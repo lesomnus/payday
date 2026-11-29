@@ -1301,6 +1301,26 @@ other two, which look for a column and an index on its table by the name the
 table has now. A plan of migration files is the same: write the move into the
 planned directory by hand before you plan.
 
+A member of a message a column holds is found by its name too, and that name
+is the storage: a field of the message renamed in the schema leaves every row
+written before holding it under the old one, which a read skips, so each reads
+as never having had a value. The column keeps its name, so `rename.Columns`
+has nothing to move. `rename.Members` carries each member you list
+(`rename.Member`: the table, the column, the path down to the message that
+holds it, and its JSON names before and after) inside every row that holds the
+old name, and nothing else; payday knows no member's former name, so nothing
+is generated and `pd new`'s `Migrate` does not call it. Call it after
+`rename.Columns`, since it finds the column by the name it has now, and
+before `rename.Indexes` and `Create`, so that by the time anything of this
+build reads, nothing is under an old name. It does not know your schema, so a
+path that names nothing does nothing: hold the list to your descriptors with a
+test of your own -- walk each path down the column's message descriptor by
+JSON name, and the message reached has a field whose JSON name is the new name
+and none that is the old. A process of the build before that is still running
+writes the old name again, and nothing refuses it; its rows read as without
+the member until the next migration carries them, so stop it first where that
+matters.
+
 Found under its name is also how an index PostgreSQL has not finished is taken
 for made. A build `CONCURRENTLY` writes the index into the catalog first and
 builds it after, marked invalid, and one that fails -- a timeout, a deadlock, a

@@ -468,6 +468,10 @@ return entmigrate.NewSchema(s.Drv).Create(ctx)
   none, so the old one is dropped and the migration makes the new one.
 - **`pd doctor` says so** of an app with a renamed table or column whose own Go
   hands it to nothing.
+- **A member of a message a column holds** is in none of the lists: payday
+  knows no member's former name. An app that renames a field of such a message
+  lists it itself for `rename.Members`, called after `rename.Columns` and
+  before `rename.Indexes` ([the server guide](guide/server.md#migrations)).
 
 What else an earlier build wrote down under an entity's old name reads as the
 entity. `pdid.Formerly` registers each old word and full name, so `DomainOf`
