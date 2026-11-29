@@ -8,11 +8,11 @@
 // written on every insert and read by nothing. Renamed first, it is found, and
 // the migration has nothing to do.
 //
-// Tables, indexes and columns are what this renames. An entity the schema
-// renamed says what it was called (`(payday.entity).formerly`), and its table
-// was named after that: a migration makes the new one, empty, and the rows stay
-// in the old one. A column of one of payday's own entities that payday
-// renames, and an index whose name changes, are moved the same way. A
+// Tables, indexes and columns are what this renames, and the members of a
+// message a column holds. An entity the schema renamed says what it was
+// called (`(payday.entity).formerly`), and its table was named after that: a
+// migration makes the new one, empty, and the rows stay in the old one. A
+// column of one of payday's own entities that payday renames, and an index whose name changes, are moved the same way. A
 // migration drops no column either, so it adds the new one, empty, beside the
 // old -- and that one fails worse than an index, since the rows written before
 // read as never having had a value. On SQLite a table whose index names the
@@ -21,7 +21,13 @@
 // an app's schema, as `pd.TableRenames`, `pd.ColumnRenames` and
 // `pd.IndexRenames` -- the last two empty while payday has renamed no column
 // or index of its own -- and an app's `Migrate` hands them here before it
-// creates, in this order:
+// creates.
+//
+// And what is inside a column: a member of a message a column holds as JSON,
+// whose name is the storage, so that a field of it renamed reads as never
+// having had a value in every row written before. Nothing is generated for
+// that -- payday knows no member's former name -- so an app that renames one
+// writes its own list for [Members]. In this order:
 //
 //	if err := rename.Tables(ctx, s.Db, s.Dialect, pd.TableRenames); err != nil {
 //		return err
@@ -29,19 +35,25 @@
 //	if err := rename.Columns(ctx, s.Db, s.Dialect, pd.ColumnRenames); err != nil {
 //		return err
 //	}
+//	if err := rename.Members(ctx, s.Db, s.Dialect, memberRenames); err != nil {
+//		return err
+//	}
 //	if err := rename.Indexes(ctx, s.Db, s.Dialect, pd.IndexRenames); err != nil {
 //		return err
 //	}
 //	return entmigrate.NewSchema(s.Drv).Create(ctx)
 //
-// The tables first, because the other two are handed each table by the name
+// The tables first, because the others are handed each table by the name
 // this build gives it: a table still under the name its entity had holds its
-// columns and its indexes where neither looks. Run before it, they find nothing
-// and do nothing, the table moves with the old column and the old index in it,
-// and the migration adds the new ones beside them as though neither had run --
-// on SQLite, making a table whose index names the column again without it.
-// Then the columns, and the indexes, and the migration last, which finds each
-// by its name and moves none of them.
+// columns and its indexes where none of them looks. Run before it, they find
+// nothing and do nothing, the table moves with the old column and the old
+// index in it, and the migration adds the new ones beside them as though
+// neither had run -- on SQLite, making a table whose index names the column
+// again without it. Then the columns; then the members, after them because a
+// column is found by the name it has now; and the indexes. The migration
+// last, like the rest, so that by the time anything of this build reads,
+// nothing is under an old name; it finds each by its name and moves none of
+// them.
 package rename
 
 import (
