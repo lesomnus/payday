@@ -23,13 +23,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/internal/decision"
 	"github.com/lesomnus/payday/pdid"
-	"github.com/lesomnus/payday/resource"
-	"github.com/lesomnus/protobuf-patch/patchpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -102,25 +100,7 @@ type Entity struct {
 // Select resolves entity patterns at startup, refusing empty or unmatched
 // patterns so a misspelled protection cannot silently leave a table open.
 func Select(patterns, names []string) ([]string, error) {
-	if len(patterns) == 0 {
-		return nil, fmt.Errorf("admission: name at least one entity")
-	}
-	var out []string
-	for _, p := range patterns {
-		matched := false
-		for _, n := range names {
-			if frame.Covers("/"+p+"/*", "/"+n+"/*") {
-				matched = true
-				if !slices.Contains(out, n) {
-					out = append(out, n)
-				}
-			}
-		}
-		if !matched {
-			return nil, fmt.Errorf("admission: entity pattern %q matches no eligible entity", p)
-		}
-	}
-	return out, nil
+	return decision.Select("admission", patterns, names)
 }
 
 // Checker is the bounded, redacting half used by the generated adapter.
@@ -128,9 +108,8 @@ func Select(patterns, names []string) ([]string, error) {
 type Checker struct {
 	policy  Policy
 	asked   func(string) bool
-	timeout time.Duration
-	slots   chan struct{}
-	secrets map[protoreflect.FullName][]protoreflect.FieldNumber
+	bound   *decision.Bound
+	secrets decision.Secrets
 	log     *slog.Logger
 }
 
@@ -142,19 +121,16 @@ func New(policy Policy, o Options, entities []Entity, secrets map[protoreflect.F
 		return nil, fmt.Errorf("admission: timeout and limit must be positive")
 	}
 	if o.Timeout == 0 {
-		o.Timeout = 2 * time.Second
+		o.Timeout = decision.DefaultTimeout
 	}
 	if o.Limit == 0 {
-		o.Limit = 32
+		o.Limit = decision.DefaultLimit
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	r := map[protoreflect.FullName][]protoreflect.FieldNumber{}
+	r := decision.Clone(secrets)
 	descriptors := map[protoreflect.FullName]protoreflect.MessageDescriptor{}
-	for name, ns := range secrets {
-		r[name] = slices.Clone(ns)
-	}
 	for _, e := range entities {
 		md := e.Row.ProtoReflect().Descriptor()
 		descriptors[md.FullName()] = md
@@ -196,44 +172,8 @@ func New(policy Policy, o Options, entities []Entity, secrets map[protoreflect.F
 		}
 	}
 
-	// Encoded values hide their descriptors from recursive protobuf traversal.
-	// Removing them prevents a secret from surviving inside a patch or Any.
-	r["google.protobuf.Any"] = append(r["google.protobuf.Any"], 2)
-	md := (&patchpb.Patch{}).ProtoReflect().Descriptor()
-	for i := 0; i < md.Fields().Len(); i++ {
-		r[md.FullName()] = append(r[md.FullName()], md.Fields().Get(i).Number())
-	}
-	return &Checker{policy: policy, asked: o.Asked, timeout: o.Timeout, slots: make(chan struct{}, o.Limit), secrets: r, log: o.Log}, nil
-}
-
-// decisionContext withholds arbitrary request values, especially bearer tokens
-// in gRPC metadata and application-specific authentication state.
-type decisionContext struct{ context.Context }
-
-func (decisionContext) Value(any) any { return nil }
-
-func (r *Checker) public(v proto.Message) proto.Message { return resource.Redact(v, r.secrets) }
-func (r *Checker) principal(f *frame.Frame) *frame.Frame {
-	out := *f
-	out.Row = r.public(f.Row)
-	if f.Caller != nil {
-		v := *f.Caller
-		v.Row = r.public(v.Row)
-		out.Caller = &v
-	}
-	if !f.Scope.All() {
-		out.Scope = frame.Only(f.Scope.Ids()...)
-	}
-	if !f.Grant.AnyTenant() {
-		out.Grant = out.Grant.In(f.Grant.TenantIds()...)
-	}
-	if !f.Grant.AnySet() {
-		out.Grant = out.Grant.Within(f.Grant.SetIds()...)
-	}
-	if !f.Grant.AnyAction() {
-		out.Grant = out.Grant.To(f.Grant.Actions()...)
-	}
-	return &out
+	r.Withhold()
+	return &Checker{policy: policy, asked: o.Asked, bound: decision.NewBound(o.Timeout, o.Limit, "admission policy is busy", "admission policy failed"), secrets: r, log: o.Log}, nil
 }
 
 // Check copies and redacts the call before invoking policy. Frame comes from the
@@ -267,45 +207,11 @@ func (r *Checker) Check(ctx context.Context, c Call) (err error) {
 	if !ok {
 		return status.Error(codes.Unauthenticated, "admission requires an authenticated frame")
 	}
-	bounded, cancel := context.WithTimeout(decisionContext{ctx}, r.timeout)
-	defer cancel()
-	if bounded.Err() != nil {
-		return status.FromContextError(bounded.Err()).Err()
-	}
-	select {
-	case r.slots <- struct{}{}:
-	default:
-		return status.Error(codes.ResourceExhausted, "admission policy is busy")
-	}
-	c.Frame = r.principal(f)
-	c.Request = r.public(c.Request)
-	c.Previous = r.public(c.Previous)
-	c.Value = r.public(c.Value)
-	decided := make(chan error, 1)
-	go func() {
-		var result error
-		defer func() {
-			if recover() != nil {
-				result = status.Error(codes.Unavailable, "admission policy failed")
-			}
-			<-r.slots
-			decided <- result
-		}()
-		result = r.policy.Admit(frame.Into(bounded, c.Frame), c)
-	}()
-	select {
-	case <-bounded.Done():
-		return status.FromContextError(bounded.Err()).Err()
-	case err = <-decided:
-		if bounded.Err() != nil {
-			return status.FromContextError(bounded.Err()).Err()
-		}
-		if err == nil {
-			return nil
-		}
-		if _, known := status.FromError(err); known {
-			return err
-		}
-		return status.Error(codes.Unavailable, "admission policy failed")
-	}
+	return r.bound.Run(ctx, func() func(context.Context) error {
+		c.Frame = r.secrets.Principal(f)
+		c.Request = r.secrets.Public(c.Request)
+		c.Previous = r.secrets.Public(c.Previous)
+		c.Value = r.secrets.Public(c.Value)
+		return func(bounded context.Context) error { return r.policy.Admit(frame.Into(bounded, c.Frame), c) }
+	})
 }
