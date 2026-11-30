@@ -171,7 +171,19 @@ func TestSpiceDBSchemaIsInTheAppsNames(t *testing.T) {
 // definition of the same type. What the guide tells an app to write is then
 // what this app is tried with, and a change to one that does not reach the
 // other fails here.
+//
+// The guide is the repository's, and a copy of this app made somewhere else
+// -- internal/pdcli's tests generate one in a temporary directory and run
+// these tests there -- has none beside it. That, and only that, is skipped,
+// decided as the adapter's own guide test decides it
+// (`relation/relationspicedb/guide_test.go`): payday's go.mod three
+// directories up says this is the repository, where a schema missing is a
+// failure. Skipping on the file alone would make a guide deleted or moved
+// inside the repository a pass.
 func TestSpiceDBSchemaIsTheGuidesAndMore(t *testing.T) {
+	if b, err := os.ReadFile("../../../go.mod"); err != nil || !regexp.MustCompile(`(?m)^module github\.com/lesomnus/payday$`).Match(b) {
+		t.Skip("not in payday's repository, so there is no guide's schema to hold this to")
+	}
 	b, err := os.ReadFile("../../../relation/relationspicedb/testdata/schema.zed")
 	require.NoError(t, err)
 	guide := spiceDefinitions(t, string(b))
