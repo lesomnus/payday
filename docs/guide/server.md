@@ -684,6 +684,14 @@ Which is why authorization is not what this is for — it would be asked again
 about reads no client made. A timer, a counter and a log line are, and so is
 anything that wants the second column on purpose.
 
+Authorization has places that are asked once and see only what they should.
+Which methods a caller may call, and which tenants it sees, is `gate.Policy`
+at `gate.Interceptor`, once per call
+([permissions §5](permissions.md#5-what-a-caller-may-see)). Which rows it
+reads is a `bare.Scope` on the sink, beside the wall. A rule about the row a
+write changes is [admission](admission.md). Asking an external engine about
+objects is [Ask a relationship engine](relationships.md).
+
 The one payday's own test app wires is a log line, and it is written out in
 [`internal/apptest/cmd/slow.go`](../../internal/apptest/cmd/slow.go):
 
@@ -1525,6 +1533,8 @@ it.
 
 - [Permissions and the wall](permissions.md) — who sees what, and where each
   part of that answer is enforced.
+- [Ask a relationship engine](relationships.md) — where an external engine's
+  answer about an object goes in this stack.
 - [Declaring an entity](schema.md) — what the schema says and what follows
   from it.
 - [An RPC of your own](schema.md#an-rpc-of-your-own) — an act the generated
