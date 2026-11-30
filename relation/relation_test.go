@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -664,4 +665,164 @@ func TestARefusedReadIsNotWarnedAbout(t *testing.T) {
 	require.Contains(t, logs.String(), robot.String())
 	require.Contains(t, logs.String(), `"action":"patch"`)
 	require.NotContains(t, logs.String(), "private-row-value")
+}
+
+// TestAStreamsChecksHaveSlotsOfTheirOwnAndWait: with every slot of Check
+// taken, Streamed is answered, and the reverse; with every slot of its own
+// taken, Streamed waits, within the timeout, for a call that finishes and
+// gives its slot back.
+func TestAStreamsChecksHaveSlotsOfTheirOwnAndWait(t *testing.T) {
+	const by = "/app.RobotService/Get"
+	synctest.Test(t, func(t *testing.T) {
+		x := require.New(t)
+		sinks := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
+		streams := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
+		release, sink := make(chan struct{}), make(chan struct{})
+		defer close(sink)
+		// The sink's calls are held until the end; the stream's until release.
+		held := relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
+			if q.Items[0].Object == sinks[0].Object {
+				<-sink
+			} else {
+				<-release
+			}
+			return []bool{true}, nil
+		})
+		g, err := relation.New(held, relation.Options{Entities: []string{"app.Robot"}, Timeout: 10 * time.Second, Limit: 1, Log: quiet()}, names(), eligible(), nil)
+		x.NoError(err)
+
+		// The sink's one slot, taken and kept: Check is abandoned at its
+		// timeout, and its Checker keeps the slot until it returns.
+		_, err = g.Check(identity(), by, sinks)
+		x.Equal(codes.DeadlineExceeded, status.Code(err))
+		_, err = g.Check(identity(), by, sinks)
+		x.Equal(codes.ResourceExhausted, status.Code(err), "Check fails fast, as it did")
+
+		// The stream's are another pool.
+		done := make(chan error, 2)
+		go func() { _, err := g.Streamed(identity(), by, streams); done <- err }()
+		synctest.Wait()
+
+		// Its one slot taken, the next waits -- within the timeout.
+		go func() { _, err := g.Streamed(identity(), by, streams); done <- err }()
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("answered while it should wait: %v", err)
+		default:
+		}
+
+		// A finishing call gives its slot back, and the one waiting is
+		// answered.
+		close(release)
+		x.NoError(<-done)
+		x.NoError(<-done)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		x := require.New(t)
+		item := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
+		release := make(chan struct{})
+		defer close(release)
+		g, err := relation.New(relation.Func(func(context.Context, relation.Query) ([]bool, error) { <-release; return []bool{true}, nil }),
+			relation.Options{Entities: []string{"app.Robot"}, Timeout: time.Hour, Limit: 1, Log: quiet()}, names(), eligible(), nil)
+		x.NoError(err)
+
+		go func() { _, _ = g.Streamed(identity(), by, item) }()
+		synctest.Wait()
+
+		// The subscriber goes away while waiting: answered at once.
+		ctx, cancel := context.WithCancel(identity())
+		waiting := make(chan error, 1)
+		go func() { _, err := g.Streamed(ctx, by, item); waiting <- err }()
+		synctest.Wait()
+		start := time.Now()
+		cancel()
+		x.Equal(codes.Canceled, status.Code(<-waiting))
+		x.Zero(time.Since(start))
+	})
+}
+
+// TestAWaitAbandonedLeavesNoSlotTaken: a Streamed whose context ended while
+// it waited takes nothing, so once the call holding the one slot returns, the
+// next is answered.
+func TestAWaitAbandonedLeavesNoSlotTaken(t *testing.T) {
+	item := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
+	const by = "/app.RobotService/Get"
+	synctest.Test(t, func(t *testing.T) {
+		x := require.New(t)
+		release := make(chan struct{}, 1)
+		g, err := relation.New(relation.Func(func(context.Context, relation.Query) ([]bool, error) { <-release; return []bool{true}, nil }),
+			relation.Options{Entities: []string{"app.Robot"}, Timeout: time.Hour, Limit: 1, Log: quiet()}, names(), eligible(), nil)
+		x.NoError(err)
+
+		first := make(chan error, 1)
+		go func() { _, err := g.Streamed(identity(), by, item); first <- err }()
+		synctest.Wait()
+		for range 3 {
+			ctx, cancel := context.WithCancel(identity())
+			waiting := make(chan error, 1)
+			go func() { _, err := g.Streamed(ctx, by, item); waiting <- err }()
+			synctest.Wait()
+			cancel()
+			x.Equal(codes.Canceled, status.Code(<-waiting))
+		}
+		release <- struct{}{}
+		x.NoError(<-first)
+
+		release <- struct{}{}
+		allowed, err := g.Streamed(identity(), by, item)
+		x.NoError(err)
+		x.Equal([]bool{true}, allowed)
+	})
+}
+
+// TestAStreamCheckThatCannotGetASlotIsRefusedAfterTheTimeout: a Checker
+// that never returns -- one that ignores cancellation keeps its slot until it
+// does -- holds every slot of the stream's; the next Streamed waits the
+// timeout and is refused ResourceExhausted, rather than waiting for ever. The
+// worst case of one call: a timeout waiting, then a timeout asking.
+func TestAStreamCheckThatCannotGetASlotIsRefusedAfterTheTimeout(t *testing.T) {
+	item := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
+	const by = "/app.RobotService/Get"
+	synctest.Test(t, func(t *testing.T) {
+		x := require.New(t)
+		never := make(chan struct{})
+		defer close(never)
+		g, err := relation.New(relation.Func(func(context.Context, relation.Query) ([]bool, error) { <-never; return []bool{true}, nil }),
+			relation.Options{Entities: []string{"app.Robot"}, Timeout: time.Second, Limit: 1, Log: quiet()}, names(), eligible(), nil)
+		x.NoError(err)
+
+		start := time.Now()
+		_, err = g.Streamed(identity(), by, item)
+		x.Equal(codes.DeadlineExceeded, status.Code(err))
+		x.Equal(time.Second, time.Since(start))
+
+		for range 3 {
+			start = time.Now()
+			_, err = g.Streamed(identity(), by, item)
+			x.Equal(codes.ResourceExhausted, status.Code(err))
+			x.Equal("relation checker is busy", status.Convert(err).Message())
+			x.Equal(time.Second, time.Since(start))
+		}
+	})
+}
+
+// TestACheckerThatEndsWithoutAnsweringIsUnavailable, through Check and
+// Streamed: a Checker that ends by runtime.Goexit gave no answer, and the
+// call is Unavailable -- where it was read as no error, and the answer it
+// never set was indexed, a panic.
+func TestACheckerThatEndsWithoutAnsweringIsUnavailable(t *testing.T) {
+	item := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
+	synctest.Test(t, func(t *testing.T) {
+		x := require.New(t)
+		g, err := relation.New(relation.Func(func(context.Context, relation.Query) ([]bool, error) { runtime.Goexit(); return nil, nil }),
+			relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
+		x.NoError(err)
+		for _, ask := range []func(context.Context, string, []relation.Item) ([]bool, error){g.Check, g.Streamed} {
+			allowed, err := ask(identity(), "/app.RobotService/Get", item)
+			x.Equal(codes.Unavailable, status.Code(err))
+			x.Nil(allowed)
+		}
+	})
 }

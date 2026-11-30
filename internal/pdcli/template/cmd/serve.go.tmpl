@@ -315,12 +315,32 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	// What changed, as a stream, and each row of it held to what a call to
 	// read it would be: the guard is read off the configuration the chain
 	// above is built from rather than written out again, which is the only way
-	// the two stay in step.
+	// the two stay in step. The scope, and the relations when the walled sink
+	// has a Guard, are the sink's own, for the same reason: the projector is
+	// made from the sink Walled is stacked on, found through the stack itself
+	// rather than kept beside it, so a sink given a Guard inline where the
+	// stack is built is the one the stream asks.
 	//
 	// Its Watch evaluates a filter because `cli/filter.go` links the language,
 	// and not because of anything here: this package is the sandbox's too, and
 	// a language named in it is linked into the page.
-	resources, err := pd.Resources(s.Watch, pd.ResourceProjector(s.Ent, pd.Wall(), c.Server.Guard(s.Policy)))
+	walled, ok := app.Find[pd.Sink](s.Walled)
+	if !ok {
+		// Its rows would be streamed held to nothing this can find, so nothing
+		// is served. Either a layer hides what is behind it -- it is not an
+		// `app.Middleware` -- or what the stack stands on is not a `pd.Sink`
+		// value: a pointer to one is another type, and is not found.
+		return nil, errors.New("the resource stream needs the walled sink Walled is stacked on, and found none: every layer must have a Next (embed app.Overlay), and the stack must stand on a pd.Sink value, not a pointer to one")
+	}
+	if walled.Store.Scope == nil {
+		// The stream is narrowed by the sink's scope, and one with none would
+		// send every tenant's rows to anybody the method guard lets in. This
+		// asks whether there is a scope at all, not whether it is the wall:
+		// a sink given relations and never the wall has the relations' scope,
+		// and passes -- its own reads are as unwalled as its stream.
+		return nil, errors.New("the resource stream needs the walled sink, and Walled stands on a sink with no scope at all: build it with bare.WithScope(pd.Wall())")
+	}
+	resources, err := pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
 	if err != nil {
 		return nil, err
 	}

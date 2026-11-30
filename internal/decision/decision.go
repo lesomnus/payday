@@ -164,18 +164,88 @@ func (b *Bound) Run(ctx context.Context, prepare func() func(context.Context) er
 	default:
 		return status.Error(codes.ResourceExhausted, b.busy)
 	}
-	call := prepare()
+	return b.call(bounded, prepare)
+}
+
+// Wait is [Run] for a caller nobody is waiting on, which waits for a slot
+// rather than failing at once for want of one -- for as long as the timeout,
+// and then is refused ResourceExhausted, in the busy words, as Run is at once.
+// A context that ends while it waits is answered with the context's own error.
+//
+// A unary call fails fast because somebody is waiting on its answer, and an
+// answer now that says "busy" is worth more to them than one later. A
+// subscription has no such caller, and a burst -- every subscriber handed the
+// same change at once -- is over in a moment: refused for want of a slot in
+// that moment, it would end, and its client would subscribe again and
+// reconcile with a List, which is more work for a callee that was already
+// busy.
+//
+// But not without bound. A callee that ignores cancellation keeps its slot
+// until it returns, and one that never returns keeps it for good; once every
+// slot is so held, a wait with no bound would never end, and its caller would
+// hold an open stream that neither sends nor fails. Nothing else ends it: the
+// context a subscription asks with is its stream's, which a broker that drops
+// the subscriber does not cancel. So the wait is bounded by the timeout, and
+// the worst case for one call is plain: up to one timeout waiting for a slot,
+// then up to one timeout for the callee.
+//
+// The callee's timeout starts once the slot is taken: it bounds the callee,
+// which is what it is for. Started before, a caller that spent it in the queue
+// would be answered DeadlineExceeded by a callee that was never called.
+func (b *Bound) Wait(ctx context.Context, prepare func() func(context.Context) error) error {
+	if ctx.Err() != nil {
+		return status.FromContextError(ctx.Err()).Err()
+	}
+	queued := time.NewTimer(b.timeout)
+	defer queued.Stop()
+	select {
+	case b.slots <- struct{}{}:
+	case <-ctx.Done():
+		return status.FromContextError(ctx.Err()).Err()
+	case <-queued.C:
+		return status.Error(codes.ResourceExhausted, b.busy)
+	}
+	bounded, cancel := context.WithTimeout(decisionContext{ctx}, b.timeout)
+	defer cancel()
+	return b.call(bounded, prepare)
+}
+
+// call is a decision once its slot is taken, under `bounded`; it gives the
+// slot back when the callee returns, or when it is not called at all.
+func (b *Bound) call(bounded context.Context, prepare func() func(context.Context) error) error {
+	if bounded.Err() != nil {
+		// The context ended while the slot was being taken -- a Wait's select
+		// with both ready picks either, and a Run's deadline can pass between
+		// its own check and taking the slot. The callee is not started. Run
+		// used to start it, and answer this same error as soon as it looked:
+		// the answer is the same, and the slot is free sooner.
+		<-b.slots
+		return status.FromContextError(bounded.Err()).Err()
+	}
+	call, err := b.prepared(prepare)
+	if err != nil {
+		return err
+	}
 	decided := make(chan error, 1)
 	go func() {
 		var result error
+		returned := false
 		defer func() {
-			if recover() != nil {
+			// A callee that did not return gave no answer, and none is read
+			// as a yes: a panic, and a runtime.Goexit -- a test's fake calling
+			// t.FailNow inside a policy or a Checker -- which runs this with
+			// the result still nil and recover answering nil. Read as the nil
+			// it left, that was an admission's admit, and a Guard's answer
+			// slice never set. Neither is logged here, as neither ever was:
+			// the caller's own failure log says Unavailable.
+			if recover() != nil || !returned {
 				result = status.Error(codes.Unavailable, b.failed)
 			}
 			<-b.slots
 			decided <- result
 		}()
 		result = call(bounded)
+		returned = true
 	}()
 	select {
 	case <-bounded.Done():
@@ -192,4 +262,24 @@ func (b *Bound) Run(ctx context.Context, prepare func() func(context.Context) er
 		}
 		return status.Error(codes.Unavailable, b.failed)
 	}
+}
+
+// prepared is what `prepare` answers, with a slot taken. A panic in it --
+// a copy of a message that cannot be made -- gives the slot back and is
+// Unavailable, as a callee's panic is: it panicked holding a slot nobody
+// would give back, and every one lost was a call refused for good. Like a
+// callee's, it is recovered without a trace: the panic's value and stack are
+// dropped, and the caller's failure log says only Unavailable.
+//
+// A runtime.Goexit here is not recovered, and cannot be: it ends the caller's
+// own goroutine, which is the one asking, and the slot goes with it. prepare
+// is payday's code, copying messages, and does not call it.
+func (b *Bound) prepared(prepare func() func(context.Context) error) (call func(context.Context) error, err error) {
+	defer func() {
+		if recover() != nil {
+			<-b.slots
+			call, err = nil, status.Error(codes.Unavailable, b.failed)
+		}
+	}()
+	return prepare(), nil
 }

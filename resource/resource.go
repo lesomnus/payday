@@ -47,6 +47,11 @@ const (
 // policy and returns its public representation. Nil with no error denies access.
 // It must not fetch the current row as a substitute for the supplied image.
 // A fresh clone is passed in; changes cannot affect another subscription.
+//
+// An error ends the subscription. One whose status is Unavailable,
+// DeadlineExceeded or ResourceExhausted ends it with that code -- what it
+// asked could not answer now, and subscribing again may be served -- and any
+// other with Internal; either way in this package's words, never the error's.
 type Project func(context.Context, proto.Message) (proto.Message, error)
 
 // Select is the application's publication policy, called once inside the write
@@ -291,6 +296,36 @@ func match(ctx context.Context, f Filter, event *pdpb.WatchEvent) (bool, error) 
 	return false, err
 }
 
+// unprojected is what a subscription ends with when its projector failed.
+//
+// Three codes are passed on, each as itself: what authorises an image could
+// not answer now -- a relationship engine down or slow, a policy out of
+// capacity -- which a subscriber answers by subscribing again, rather than
+// by reporting a fault. Every other failure is Internal, as every one was:
+// "something is broken" is what the rest mean. Folded into Internal as well,
+// the three told a subscriber to give up on what a retry would have served.
+//
+// Never in the projector's words. The projector reads somebody's row to
+// answer, and what it says is read by whoever subscribed; so the message is
+// this package's, fixed by the code, and nothing of the error or the event
+// reaches the subscriber but the code.
+func unprojected(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		// The subscriber went away, or its own deadline passed: its answer,
+		// and not the projector's, as a filter's is.
+		return status.FromContextError(ctx.Err()).Err()
+	}
+	switch status.Code(err) {
+	case codes.Unavailable:
+		return status.Error(codes.Unavailable, "watch resource authorization is unavailable; subscribe again")
+	case codes.DeadlineExceeded:
+		return status.Error(codes.DeadlineExceeded, "watch resource authorization did not answer in time; subscribe again")
+	case codes.ResourceExhausted:
+		return status.Error(codes.ResourceExhausted, "watch resource authorization is busy; subscribe again later")
+	}
+	return status.Error(codes.Internal, "watch resource authorization failed")
+}
+
 func (s *Server) public(ctx context.Context, source *pdpb.WatchEvent) (*pdpb.WatchEvent, error) {
 	event := proto.Clone(source).(*pdpb.WatchEvent)
 	for _, slot := range []struct {
@@ -308,7 +343,7 @@ func (s *Server) public(ctx context.Context, source *pdpb.WatchEvent) (*pdpb.Wat
 		}
 		projected, err := s.project(ctx, v)
 		if err != nil {
-			return nil, status.Error(codes.Internal, "watch resource authorization failed")
+			return nil, unprojected(ctx, err)
 		}
 		// Every included image must be readable. When update preimages are enabled,
 		// a move must not disclose the other tenant's side of the transition.

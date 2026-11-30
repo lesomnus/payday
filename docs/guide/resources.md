@@ -84,28 +84,60 @@ sandbox to it, list what the page links: `GOOS=js GOARCH=wasm go list -tags
 grpcnotrace -deps ./wasm` names no `cel.dev/` package
 (`internal/apptest/cli/sandbox_test.go` is payday's own).
 
-For an application with custom wiring:
+For an application with custom wiring, make the projector from the walled sink
+the served stack stands on, found through the stack rather than kept beside
+it -- so the sink is the one the stack's reads use, with whatever was
+installed on it:
 
 ```go
-project := pd.ResourceProjector(db, scope, c.Server.Guard(policy))
-resources, err := pd.Resources(w, project)
+// stack, err := app.Build(walled.WithRelations(guard).WithWatch(w), …)
+walled, ok := app.Find[pd.Sink](stack)
+if !ok { return errors.New("no layer of the stack leads to the walled sink") }
+resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy)))
 if err != nil { return err }
 pdpb.RegisterResourceServiceServer(grpcServer, resources)
 ```
 
-Pass the same `bare.Scope` used by ordinary reads, including any grouped or custom
-scope, and the same `gate.Policy` the interceptor is given. A row the stream sends
+The sink hands the projector its own database, the `bare.Scope` installed on it
+-- the wall, and any grouped or custom scope beside it -- and the
+`relation.Guard` it was given ([relationships](relationships.md#the-resource-stream)),
+so nothing is written out a second time and nothing can be left out. Pass the
+same `gate.Policy` the interceptor is given. The function
+`pd.ResourceProjector(db, scope, guard)` is still there, takes the scope by
+hand, and asks no relationship engine: an app that serves it streams what the
+sink's `Get` hides once relations are installed
+([upgrading](upgrading.md#9-the-resource-streams-projector-is-the-sinks)).
+
+A row the stream sends
 is a read made on the subscriber's behalf, and gRPC dispatched the stream rather
 than that read, so none of the interceptors has seen it. The guard
 (`resource.Guard`, built from the same `ServerConfig` as the interceptors) holds it
 to what they would: for the resource's `Get`, the subscription credential's grant,
 the methods the deployment closed, that it is no download, and the current
-application method policy. `ResourceProjector` then
-evaluates that scope against a derived SQL row containing the recorded image.
-It does not depend on the current root row existing. Related-resource predicates
+application method policy. The projector then
+evaluates that scope against a derived SQL row containing the recorded image,
+and, with a relation Guard on the sink, asks it a read of the image's object by
+identifier. It does not depend on the current root row existing. Related-resource predicates
 use current related rows; removing a required parent denies access. Every included image must be readable. Default updates are authorized against
 the postimage only. With update preimages enabled, both sides must be readable,
 including a move between tenants. The stream never exposes an unreadable preimage.
+
+A projector that cannot answer ends the subscription rather than skipping the
+event, which the subscriber could not know it missed. What it cannot answer
+*now* -- `Unavailable`, `DeadlineExceeded`, `ResourceExhausted`: an engine
+that is down, one that is slow, a relationship engine's checks that waited
+their timeout for a slot and got none
+([relationships](relationships.md#the-resource-stream)) -- ends it with that
+code, and the subscriber subscribes again and reconciles with `List`; any other
+failure is `Internal`. Either way the message is payday's, never the
+projector's.
+
+The projector answers for the entities the schema declares, and an image of
+any other type is not sent. A
+[computed read resource](schema.md#11-a-computed-read-resource)'s `Watch` is
+its own service's, not this stream, and asks no projector or relation Guard of
+payday's: its provider reads through the app's authorized servers, and what it
+sends is held to the app's own rules.
 
 A custom Get layer that adds read rules or field projections must supply their
 historical equivalent by wrapping the projector. `Resources` requires this

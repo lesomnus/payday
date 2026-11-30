@@ -1028,7 +1028,9 @@ func (s Sink) WithNamer(n slug.Namer) Sink {
 // a List that names none of its rows is narrowed by what the adapter's
 // relation.Lister says the caller may read, and refused without one. Only
 // the rows a select carried are asked about after the read. A Watch reads
-// through this server's Get and List, and is decided as they are.
+// through this server's Get and List, and is decided as they are; the
+// resource stream reads through neither, and is asked through the
+// projector [Sink.ResourceProjector] makes.
 //
 // Here and not in a layer for the reason the wall is: a layer stacked in
 // the wrong order is passed by without a word, and a Watch reads this
@@ -1053,6 +1055,27 @@ func (s Sink) WithRelations(g *relation.Guard) Sink {
 		s.Server.Store.Scope = bare.Scopes{s.Server.Store.Scope, relationsScope{}}
 	}
 	return s
+}
+
+// ResourceProjector is the projector of `pd.Resources`, made from this server:
+// each image a subscriber would be sent is held to `guard` -- the Get of its
+// kind, as the interceptors would hold a call to it; build it from their
+// configuration, `config.ServerConfig.Guard` -- to the scope installed on
+// this server, and, with a relation.Guard installed (WithRelations), to a
+// read of its object asked of that Guard by identifier. A refused image is
+// not sent, as one the scope hides is not; an engine that cannot answer
+// ends the subscription rather than skip the event.
+//
+// Made from the walled server the served stack stands on, after
+// WithRelations: what it is told after this is not seen. Find it through the
+// stack rather than keep a copy beside it, so a Guard given where the stack
+// is built is the one asked. The function ResourceProjector is this without
+// the relations, and with a scope the caller has to pass again.
+//
+//	walled, ok := app.Find[pd.Sink](stack)
+//	resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy)))
+func (s Sink) ResourceProjector(guard resource.Guard) resource.Project {
+	return resourceProjector(s.Server.Store.Db, s.Server.Store.Scope, guard, s.relations)
 }
 
 var _ apptest.Server = Sink{}
@@ -18526,8 +18549,9 @@ func Cost(method string, req any) int {
 var _ grpcx.Cost = Cost
 
 // Resources serves the common Watch API. project is required so custom read
-// layers cannot silently disappear from historical reads. ResourceProjector
-// handles bare.Scope and declared secrets; compose any additional read rules.
+// layers cannot silently disappear from historical reads. The walled sink's
+// Sink.ResourceProjector handles its bare.Scope, its relations and declared
+// secrets; compose any additional read rules.
 //
 // Watch evaluates a filter in the language the binary links, which is CEL when
 // something imports github.com/lesomnus/payday/resource/resourcecel: a process,
@@ -18582,12 +18606,25 @@ var resourceSecrets = map[protoreflect.FullName][]protoreflect.FieldNumber{
 func publicResource(v proto.Message) proto.Message { return resource.Redact(v, resourceSecrets) }
 
 // ResourceProjector applies current Get authorization and scope to the historical
-// root row. Relations are checked against current rows, failing closed if gone.
+// root row. Related rows are read as they are now, failing closed if gone.
 // Scope must be the one installed on the serving stack, and the guard built from
 // the configuration the interceptors are (`config.ServerConfig.Guard`). Custom
 // Get layers must wrap this projector with their historical equivalent before
 // serving Resources.
+//
+// It asks no relationship engine: a `relation.Guard` installed on the sink
+// (Sink.WithRelations) is not seen here, and the stream sends what the sink's
+// Get would hide. Sink.ResourceProjector is this with the sink's own scope and
+// its relations, and is what to serve.
 func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) resource.Project {
+	return resourceProjector(db, scope, guard, nil)
+}
+
+// resourceProjector is ResourceProjector, asking `relations` -- when it is not
+// nil -- about each image the guard and the scope let through; see
+// Sink.ResourceProjector. One body for both, so that the one an app serves
+// and the one it used to cannot come to differ in anything but that.
+func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, relations *relation.Guard) resource.Project {
 	return func(ctx context.Context, message proto.Message) (proto.Message, error) {
 		switch v := message.(type) {
 		case *apptest.Access:
@@ -18699,6 +18736,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.CellService_Get_FullMethodName, "app.Cell", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Event:
 			ctx, err := guard.Allow(ctx, apptest.EventService_Get_FullMethodName)
@@ -18804,6 +18846,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.FleetService_Get_FullMethodName, "app.Fleet", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Holder:
 			ctx, err := guard.Allow(ctx, apptest.HolderService_Get_FullMethodName)
@@ -18842,6 +18889,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.HolderService_Get_FullMethodName, "app.Holder", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Job:
 			ctx, err := guard.Allow(ctx, apptest.JobService_Get_FullMethodName)
@@ -18876,6 +18928,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.JobService_Get_FullMethodName, "app.Job", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Joint:
 			ctx, err := guard.Allow(ctx, apptest.JointService_Get_FullMethodName)
@@ -18906,6 +18963,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			ok, err := query.Modify(func(q *sql.Selector) { q.From(row) }).Exist(ctx)
 			if err != nil || !ok {
 				return nil, err
+			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.JointService_Get_FullMethodName, "app.Joint", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
 			}
 			return publicResource(v), nil
 		case *apptest.Machine:
@@ -18950,6 +19012,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.MachineService_Get_FullMethodName, "app.Machine", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.NotificationRecord:
 			return nil, nil
@@ -18983,6 +19050,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.PairingService_Get_FullMethodName, "app.Pairing", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Reading:
 			ctx, err := guard.Allow(ctx, apptest.ReadingService_Get_FullMethodName)
@@ -19014,6 +19086,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			ok, err := query.Modify(func(q *sql.Selector) { q.From(row) }).Exist(ctx)
 			if err != nil || !ok {
 				return nil, err
+			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.ReadingService_Get_FullMethodName, "app.Reading", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
 			}
 			return publicResource(v), nil
 		case *apptest.Robot:
@@ -19052,6 +19129,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.RobotService_Get_FullMethodName, "app.Robot", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Seal:
 			ctx, err := guard.Allow(ctx, apptest.SealService_Get_FullMethodName)
@@ -19082,6 +19164,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			ok, err := query.Modify(func(q *sql.Selector) { q.From(row) }).Exist(ctx)
 			if err != nil || !ok {
 				return nil, err
+			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.SealService_Get_FullMethodName, "app.Seal", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
 			}
 			return publicResource(v), nil
 		case *apptest.Stint:
@@ -19117,6 +19204,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.StintService_Get_FullMethodName, "app.Stint", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Tenant:
 			ctx, err := guard.Allow(ctx, apptest.TenantService_Get_FullMethodName)
@@ -19151,6 +19243,11 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.TenantService_Get_FullMethodName, "app.Tenant", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		case *apptest.Thing:
 			ctx, err := guard.Allow(ctx, apptest.ThingService_Get_FullMethodName)
@@ -19183,11 +19280,34 @@ func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) r
 			if err != nil || !ok {
 				return nil, err
 			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.ThingService_Get_FullMethodName, "shared.Thing", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
 			return publicResource(v), nil
 		default:
 			return nil, nil
 		}
 	}
+}
+
+// resourceReadable answers whether the image of `entity` with key `key` may be
+// sent, asked of `g` as a read by `by`, the entity's Get. An entity `g` does not
+// ask about, and a call its Skip says yes to, cost nothing.
+func resourceReadable(ctx context.Context, g *relation.Guard, by string, entity string, key []byte) (bool, error) {
+	if !g.Decides(ctx, by, entity) {
+		return true, nil
+	}
+	id, ok := g.Identifies(entity, key)
+	if !ok {
+		return false, nil
+	}
+	allowed, err := g.Streamed(ctx, by, []relation.Item{{Action: relation.Read, Entity: entity, Object: id}})
+	if err != nil {
+		return false, err
+	}
+	return allowed[0], nil
 }
 
 // ResourceRecorder selects and constructs one envelope for both publication paths.

@@ -226,3 +226,48 @@ message Lone {
 	x.NotContains(method("Lone) Get"), "pdNamed")
 	x.NotContains(out, "func (s sinkLone) Patch(", "a wrapper for a request that can carry no name")
 }
+
+// TestTheStreamsProjectorIsTheSinksAndTheFunctionIsWhatItWas: the walled
+// sink makes the resource stream's projector from its own database, scope
+// and relations, and the function an app's `serve.go` already calls keeps its
+// signature and asks no relations -- the same body, given none. An image of an
+// entity a Guard may select is asked about after the scope let it through,
+// before it is answered; one of an entity a Guard can never select, payday's
+// trail, is not.
+//
+// Asserted on the generated text; what the projector does is held by the
+// app's own suite (internal/apptest/cmd/relation_resource_test.go).
+func TestTheStreamsProjectorIsTheSinksAndTheFunctionIsWhatItWas(t *testing.T) {
+	x := require.New(t)
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", ownAll(t)+tenantedRobot)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	paths := pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}
+	pdgen.EmitSink(g, s, paths, "example.com/app")
+	pdgen.EmitResources(g, s, paths, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+	body := func(from string) string {
+		at := strings.Index(out, from)
+		x.GreaterOrEqual(at, 0, "%s is not written", from)
+		v := out[at:]
+		if end := strings.Index(v, " case *"); end >= 0 {
+			v = v[:end]
+		}
+		return v
+	}
+
+	x.Contains(out, "func (s Sink) ResourceProjector(guard resource.Guard) resource.Project { return resourceProjector(s.Server.Store.Db, s.Server.Store.Scope, guard, s.relations) }")
+	x.Contains(out, "func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) resource.Project { return resourceProjector(db, scope, guard, nil) }")
+
+	robot := body("case *app.Robot:")
+	scoped := strings.Index(robot, ".Exist(ctx)")
+	asked := strings.Index(robot, `if relations != nil { if ok, err := resourceReadable(ctx, relations, app.RobotService_Get_FullMethodName, "fleet.Robot", v.GetId()); err != nil || !ok { return nil, err } }`)
+	x.Greater(asked, scoped, "asked before the scope, or not at all")
+	x.Less(asked, strings.Index(robot, "return publicResource(v), nil"))
+	x.NotContains(body("case *app.Audit:"), "resourceReadable")
+}

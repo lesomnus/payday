@@ -43,6 +43,10 @@ type failing struct {
 
 func (f failing) Robot() app.RobotServiceServer { return f.robot }
 
+// Next is the stack it stands in front of, which is how the server finds the
+// walled sink the resource stream is projected through.
+func (f failing) Next() app.Server { return f.Server }
+
 // failingRobot answers a Get with what `fail` says, and a Watch with one
 // message and then that.
 type failingRobot struct {

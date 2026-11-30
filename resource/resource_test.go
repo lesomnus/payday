@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -221,6 +222,40 @@ func TestWhatAFilterFailsWithIsWhatTheSubscriberIsTold(t *testing.T) {
 			err := result(t, done)
 			require.Equal(t, test.code, status.Code(err))
 			require.NotContains(t, err.Error(), "private-error-sentinel")
+		})
+	}
+}
+
+// TestWhatAProjectorFailsWithEndsTheSubscriptionInPaydaysWords: a projector
+// that could not answer now -- Unavailable, DeadlineExceeded,
+// ResourceExhausted -- ends the subscription with that code, so the subscriber
+// knows to subscribe again; every other failure is Internal. Neither carries
+// what the projector said, and the event it failed on is not sent.
+func TestWhatAProjectorFailsWithEndsTheSubscriptionInPaydaysWords(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+		code codes.Code
+	}{
+		{"unavailable", status.Error(codes.Unavailable, "private-error-sentinel"), codes.Unavailable},
+		{"deadline", status.Error(codes.DeadlineExceeded, "private-error-sentinel"), codes.DeadlineExceeded},
+		{"exhausted", status.Error(codes.ResourceExhausted, "private-error-sentinel"), codes.ResourceExhausted},
+		{"wrapped", fmt.Errorf("asking: %w", status.Error(codes.Unavailable, "private-error-sentinel")), codes.Unavailable},
+		{"another status", status.Error(codes.PermissionDenied, "private-error-sentinel"), codes.Internal},
+		{"not found", status.Error(codes.NotFound, "private-error-sentinel"), codes.Internal},
+		{"not a status", errors.New("private-error-sentinel"), codes.Internal},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, w, event := testServer(t)
+			s.project = func(context.Context, proto.Message) (proto.Message, error) { return nil, test.err }
+			stream := newStream(t)
+			done := start(t, s, "", stream)
+			publish(w, event)
+			err := result(t, done)
+			require.Equal(t, test.code, status.Code(err))
+			require.NotContains(t, err.Error(), "private-error-sentinel")
+			require.NotContains(t, err.Error(), "public", "the event's own words")
+			require.Empty(t, stream.sent)
 		})
 	}
 }
