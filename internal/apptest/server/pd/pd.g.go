@@ -63,6 +63,7 @@ import (
 	pderr "github.com/lesomnus/payday/pderr"
 	pdid "github.com/lesomnus/payday/pdid"
 	pdpb "github.com/lesomnus/payday/pdpb"
+	relation "github.com/lesomnus/payday/relation"
 	rename "github.com/lesomnus/payday/rename"
 	resource "github.com/lesomnus/payday/resource"
 	resourcesql "github.com/lesomnus/payday/resource/resourcesql"
@@ -16429,3 +16430,188 @@ func AdmissionUnary(ctx context.Context, req any, info *grpc.UnaryServerInfo, ne
 	}
 	return next(bare.Origin(ctx, info.FullMethod, v), req)
 }
+
+// RelationNames is what each entity is called to a relationship engine: its
+// type, which is its table's name; the types it had before a rename, whose
+// tuples an engine may still hold; and each edge its row holds, by the edge's
+// field name. Hand it to `relation.New`.
+var RelationNames = relation.NewNames(
+	relation.Name{
+		Entity: "app.Access",
+		Type:   entAccess.Table,
+		Domain: AccessDomain,
+	},
+	relation.Name{
+		Entity: "app.Archived",
+		Type:   entArchived.Table,
+		Domain: ArchivedDomain,
+	},
+	relation.Name{
+		Entity: "app.Audit",
+		Type:   entAudit.Table,
+		Domain: AuditDomain,
+	},
+	relation.Name{
+		Entity: "app.Cell",
+		Type:   entCell.Table,
+		Domain: CellDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+			{Field: "within", Entity: "app.Cell"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Entitlement",
+		Type:   entEntitlement.Table,
+		Domain: EntitlementDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Event",
+		Type:   entEvent.Table,
+		Domain: EventDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Fact",
+		Type:   entFact.Table,
+		Domain: FactDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Fleet",
+		Type:   entFleet.Table,
+		Domain: FleetDomain,
+	},
+	relation.Name{
+		Entity: "app.Holder",
+		Type:   entHolder.Table,
+		Domain: HolderDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+			{Field: "robot", Entity: "app.Robot"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Job",
+		Type:   entJob.Table,
+		Domain: JobDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Joint",
+		Type:   entJoint.Table,
+		Domain: JointDomain,
+		Edges: []relation.Edge{
+			{Field: "robot", Entity: "app.Robot"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Machine",
+		Type:   entMachine.Table,
+		Domain: MachineDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+			{Field: "robot", Entity: "app.Robot"},
+		},
+	},
+	relation.Name{
+		Entity: "app.NotificationReceiptRecord",
+		Type:   entNotificationReceiptRecord.Table,
+		Domain: NotificationReceiptRecordDomain,
+	},
+	relation.Name{
+		Entity: "app.NotificationRecord",
+		Type:   entNotificationRecord.Table,
+		Domain: NotificationRecordDomain,
+	},
+	relation.Name{
+		Entity: "app.Outbox",
+		Type:   entOutbox.Table,
+		Domain: OutboxDomain,
+	},
+	relation.Name{
+		Entity: "app.Owed",
+		Type:   entOwed.Table,
+		Domain: OwedDomain,
+	},
+	relation.Name{
+		Entity: "app.Pairing",
+		Type:   entPairing.Table,
+		Domain: PairingDomain,
+		Edges: []relation.Edge{
+			{Field: "lead", Entity: "app.Robot"},
+			{Field: "follow", Entity: "app.Robot"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Pulse",
+		Type:   entPulse.Table,
+		Domain: PulseDomain,
+	},
+	relation.Name{
+		Entity: "app.Reading",
+		Type:   entReading.Table,
+		Domain: ReadingDomain,
+		Edges: []relation.Edge{
+			{Field: "robot", Entity: "app.Robot"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Robot",
+		Type:   entRobot.Table,
+		Domain: RobotDomain,
+		Formerly: []string{
+			"droid",
+		},
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+			{Field: "thing", Entity: "shared.Thing"},
+			{Field: "cell", Entity: "app.Cell"},
+		},
+	},
+	relation.Name{
+		Entity: "app.RowSeal",
+		Type:   entRowSeal.Table,
+		Domain: RowSealDomain,
+	},
+	relation.Name{
+		Entity: "app.Seal",
+		Type:   entSeal.Table,
+		Domain: SealDomain,
+	},
+	relation.Name{
+		Entity: "app.Stint",
+		Type:   entStint.Table,
+		Domain: StintDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Tally",
+		Type:   entTally.Table,
+		Domain: TallyDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Tenant",
+		Type:   entTenant.Table,
+		Domain: TenantDomain,
+	},
+	relation.Name{
+		Entity: "shared.Thing",
+		Type:   entThing.Table,
+		Domain: ThingDomain,
+	},
+)
