@@ -905,7 +905,7 @@ func TestAnOpenListIsNarrowedByWhatTheListerSays(t *testing.T) {
 	x.Equal([]string{"arm-a", "arm-c", "arm-e"}, got)
 	ls := d.listed()
 	x.Len(ls, 2, "once a page")
-	x.Equal(relation.Listing{Frame: ls[0].Frame, Method: app.RobotService_List_FullMethodName, By: app.RobotService_List_FullMethodName, Entity: "app.Robot", Type: "robot"}, ls[0])
+	x.Equal(relation.Listing{Frame: ls[0].Frame, Method: app.RobotService_List_FullMethodName, By: app.RobotService_List_FullMethodName, Entity: "app.Robot", Type: "robot", Most: relation.DefaultMost}, ls[0])
 	x.Empty(d.asked())
 
 	// A cursor written at a row the caller may not read.

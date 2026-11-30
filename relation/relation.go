@@ -391,6 +391,11 @@
 // usually take as they are; a pdid name has hyphens, and two packages can
 // make it ambiguous.
 //
+// The table also says which edges a row can hang from, nearest first -- its
+// set, then the first edge on its way to its tenant -- which are what an
+// adapter asks a write that sets one of ([Name.Parents]), and which entities
+// a caller can be ([Name.Subject]), whose types are a subject's.
+//
 // Renaming a message renames its type. payday moves its own table to the new
 // name (`(payday.entity).formerly`); it does not move the tuples an engine
 // holds under the old one. The table keeps each entity's earlier types
@@ -401,7 +406,8 @@
 // Checker gets no more methods. Apps and adapters implement it, and a method
 // added breaks every one of them. A new capability -- consuming the changes
 // to structure, say -- is a new interface of its own. Fields may be added to
-// Query and Item.
+// Query, Item and Listing; Listing.Most is one, so that a Lister is told its
+// bound rather than guessing it.
 //
 // Action stays open. payday asks [Read], [Add], [Patch] and [Erase], and an
 // app may one day ask about an action of its own. An adapter that receives an
@@ -564,6 +570,16 @@ type Listing struct {
 	// engine is told it is, from [Names].
 	Entity string
 	Type   string
+
+	// Most is how many identifiers the Guard takes before it refuses the List
+	// ResourceExhausted: [Options.Most], defaulted. A Lister need not read past
+	// one more than it, and must never answer a list it cut short as if it
+	// were whole -- one more than Most is how it says "more than you will
+	// take". The Guard counts what the Lister answered, before it leaves out
+	// what is no identifier of the entity's: more than Most answers is
+	// ResourceExhausted, whatever they are. Zero is a Listing no Guard made,
+	// which a Lister reads as [DefaultMost].
+	Most int
 }
 
 // Options is configured once, on the Guard both the reads and the writes are
@@ -637,6 +653,28 @@ type Name struct {
 
 	// Edges are its edges that its own row holds.
 	Edges []Edge
+
+	// Parents are the fields of the edges a row of it can hang from, nearest
+	// first: its set, the edge at field 3, when it declared one, then the
+	// first edge on its way to its tenant -- the tenant for most, the robot
+	// for a joint that reaches its tenant through one -- each once, and each
+	// an edge its own row holds. Empty for an entity with none: a global
+	// one, the tenant itself, one that names its tenant by a column.
+	//
+	// They are what an adapter asks an Add of -- the row does not exist yet,
+	// and the row it is put under does -- and a move. The parent of a write is
+	// the nearest of them its item sets: a robot added with a cell is under
+	// the cell, and one added with none, its set being optional, under its
+	// tenant. An Add that sets none of them has no parent to ask. An edge the
+	// item sets that points at no row (see [Link]) is that write's parent all
+	// the same, and refuses it: it does not fall through to the next, or
+	// naming a cell that does not exist would add a robot under its tenant.
+	Parents []string
+
+	// Subject says a caller can be a row of it: a frame's actor is one, so an
+	// adapter that names actors to an engine can hold this entity's type to
+	// the engine's rules when it is made rather than on a request.
+	Subject bool
 }
 
 // Edge is one edge of an entity: the relation it is to the engine.
@@ -656,6 +694,7 @@ func NewNames(vs ...Name) Names {
 	for _, v := range vs {
 		v.Formerly = slices.Clone(v.Formerly)
 		v.Edges = slices.Clone(v.Edges)
+		v.Parents = slices.Clone(v.Parents)
 		n.by[v.Entity] = v
 		n.domains[v.Domain] = v.Entity
 		n.entities = append(n.entities, v.Entity)
@@ -688,6 +727,22 @@ func (n Names) Edges(entity string) []Edge { return slices.Clone(n.by[entity].Ed
 
 // Formerly is the entity's earlier types.
 func (n Names) Formerly(entity string) []string { return slices.Clone(n.by[entity].Formerly) }
+
+// Parents is the fields of the edges a row of the entity can hang from,
+// nearest first, and none for none; see [Name.Parents].
+func (n Names) Parents(entity string) []string { return slices.Clone(n.by[entity].Parents) }
+
+// Subjects is every entity a caller can be a row of, by full name, in order;
+// see [Name.Subject].
+func (n Names) Subjects() []string {
+	out := []string{}
+	for _, e := range n.entities {
+		if n.by[e].Subject {
+			out = append(out, e)
+		}
+	}
+	return out
+}
 
 // Guard is what generated code asks through. Construct one per app and
 // install it on the walled sink, which asks it about reads and writes alike;
@@ -1070,7 +1125,7 @@ func (g *Guard) Readable(ctx context.Context, by string, entity string) (ids []p
 	var got []pdid.Id
 	var gotAll bool
 	err = g.bound.Run(ctx, func() func(context.Context) error {
-		q := Listing{Frame: g.secrets.Principal(f), Method: method, By: by, Entity: entity}
+		q := Listing{Frame: g.secrets.Principal(f), Method: method, By: by, Entity: entity, Most: g.most}
 		q.Type, _ = g.names.Type(entity)
 		return func(bounded context.Context) error {
 			vs, a, err := g.lister.Readable(frame.Into(bounded, q.Frame), q)
@@ -1088,17 +1143,20 @@ func (g *Guard) Readable(ctx context.Context, by string, entity string) (ids []p
 	if gotAll {
 		return nil, true, nil
 	}
-	ids = got
-	// An identifier the Guard could not name to the engine could not have
-	// been asked about, and is not one it answers for.
-	ids = slices.DeleteFunc(ids, func(v pdid.Id) bool {
-		_, ok := g.Identifies(entity, v[:])
-		return !ok
-	})
-	if len(ids) > g.most {
+	// Counted as answered, before anything is left out: a Lister that read
+	// Most+1 and stopped, as Listing.Most lets it, may have stopped there
+	// with one the Guard drops among them, and counted after, what was cut
+	// short would read as whole.
+	if len(got) > g.most {
 		return nil, false, status.Errorf(codes.ResourceExhausted,
 			"relations: this caller may read more than %d of %s, more than a list can be narrowed to by identifier; narrow it by a set or a scope", g.most, entity)
 	}
+	// An identifier the Guard could not name to the engine could not have
+	// been asked about, and is not one it answers for.
+	ids = slices.DeleteFunc(got, func(v pdid.Id) bool {
+		_, ok := g.Identifies(entity, v[:])
+		return !ok
+	})
 	return ids, false, nil
 }
 

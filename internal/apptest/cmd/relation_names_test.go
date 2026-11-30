@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/lesomnus/payday/pdid"
+	"github.com/lesomnus/payday/pdpb"
 
 	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
 	entmigrate "github.com/lesomnus/payday/internal/apptest/internal/ent/migrate"
@@ -98,6 +100,57 @@ func TestARobotsEdgesAreItsFields(t *testing.T) {
 		got = append(got, v.Field+" "+v.Entity)
 	}
 	x.ElementsMatch([]string{"tenant app.Tenant", "thing shared.Thing", "cell app.Cell"}, got)
+}
+
+// TestTheRelationNamesSayWhatHoldsARowAndWhoCalls: each entity's Parents
+// are, read off its message and its options rather than written here, the
+// edge at field 3 when it has one, then the first edge of the path its
+// `tenanted` option declares -- or its edge to the tenant, the path assumed
+// when it declares none -- each once and each an edge its row holds; and a
+// caller is a holder. The derivation is the generator's rule said again, so
+// the four the rule is about are pinned by name as well.
+func TestTheRelationNamesSayWhatHoldsARowAndWhoCalls(t *testing.T) {
+	x := require.New(t)
+	n := pd.RelationNames
+	for _, e := range n.Entities() {
+		m, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(e))
+		x.NoError(err, e)
+		held := map[string]string{}
+		for _, edge := range n.Edges(e) {
+			held[edge.Field] = edge.Entity
+		}
+		// The path to the tenant, as the entity's option declares it: `via`,
+		// or the edge called `tenant` when it declares no tenancy at all.
+		opts, _ := proto.GetExtension(m.Descriptor().Options(), pdpb.E_Entity).(*pdpb.Entity)
+		path := ""
+		switch {
+		case opts.HasTenanted():
+			path = opts.GetTenanted().GetVia()
+		case !opts.HasGlobal():
+			path = "tenant"
+		}
+		first, _, _ := strings.Cut(path, ".")
+		want := []string{}
+		if fd := m.Descriptor().Fields().ByNumber(3); fd != nil && held[string(fd.Name())] != "" {
+			want = append(want, string(fd.Name()))
+		}
+		if held[first] != "" && !slices.Contains(want, first) {
+			want = append(want, first)
+		}
+		got := n.Parents(e)
+		if got == nil {
+			got = []string{}
+		}
+		x.Equal(want, got, e)
+	}
+	x.Equal([]string{"cell", "tenant"}, n.Parents("app.Robot"), "its set, which is optional, then its tenant")
+	x.Equal([]string{"tenant"}, n.Parents("app.Cell"))
+	x.Equal([]string{"robot"}, n.Parents("app.Joint"), "a tenant reached through a robot")
+	x.Equal([]string{"robot"}, n.Parents("app.Reading"))
+	x.Equal([]string{"lead"}, n.Parents("app.Pairing"))
+	x.Empty(n.Parents("app.Tenant"))
+	x.Empty(n.Parents("app.Fleet"))
+	x.Equal([]string{"app.Holder"}, n.Subjects())
 }
 
 // TestARenamedEntityKeepsItsEarlierType: an engine holds tuples under the
