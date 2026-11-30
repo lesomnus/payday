@@ -600,9 +600,15 @@ claiming about their schemas, is
 
 - **No superuser.** Nothing anywhere compares an identifier against a well-known
   one and answers "everything".
-- **No roles, no per-resource ACLs.** `gate.Policy` is where those go if you want
-  them. payday supplies the wall and the seam; the rule that "admins may erase
-  Robots" is yours.
+- **No roles or per-object rules of its own.** payday supplies the wall and the
+  seams; the rules are yours, and each kind has its place. "Admins may erase
+  Robots" is a method role: `rbac` answers a holder's grants and your
+  `gate.Policy` checks the method against them
+  ([method policies](file-policy.md)). "A released revision cannot change" is
+  about the row a write changes: [admission](admission.md). "This team may read
+  this document" is about one object, which `gate.Policy` cannot say --
+  `gate.Call` names the method and the caller, and no object -- so it goes to a
+  set, a scope or an engine: [Ask a relationship engine](relationships.md).
 - **No credential minting.** Something else issues them; `auth` reads them.
 - **No IdP.** payday reads credentials and enforces them. OIDC, SAML, LDAP,
   magic links — all of that produces the credential `auth` then reads.
@@ -673,6 +679,7 @@ Before a deployment is reachable by anyone:
 | [server.md](server.md) | the stack each of these rules sits in |
 | [client.md](client.md) | reads, writes and the store a page sees this through |
 | [signing-in.md](signing-in.md) | putting a login in front of it |
+| [relationships.md](relationships.md) | asking an external relationship engine about objects |
 | [tenancy.md](../tenancy.md) | the model behind the wall, and deploying per tenant |
 | [schema.md](../schema.md) | what the schema owns, field 3, identifiers, slugs |
 | [runtime.md](../runtime.md) | every package, and how each rule is enforced |
