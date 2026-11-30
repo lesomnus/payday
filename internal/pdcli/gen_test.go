@@ -1,6 +1,7 @@
 package pdcli_test
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -49,12 +50,31 @@ func genApp(t *testing.T) pdcli.Layout {
 	x.NoError(copyDir(filepath.Join(payday, "proto"), filepath.Join(root, "payday-proto")))
 
 	// The app's go.mod replaces payday with the checkout two directories up,
-	// which is true of internal/apptest and of nothing here: so it is said
-	// where the checkout is.
-	edit := exec.Command("go", "mod", "edit", "-replace", "github.com/lesomnus/payday="+payday)
-	edit.Dir = app
-	out, err := edit.CombinedOutput()
-	x.NoError(err, "%s", out)
+	// and the SpiceDB adapter its tests import with the module beside that,
+	// which is true of internal/apptest and of nothing here: so each is said
+	// where it is. Every replace by a relative path, read from the go.mod,
+	// rather than the two named: one named here and added there later is a
+	// go.mod that names a directory under the temporary one, and every
+	// generation below failing on a missing go.mod.
+	read := exec.Command("go", "mod", "edit", "-json")
+	read.Dir = app
+	out, err := read.Output()
+	x.NoError(err)
+	var mod struct {
+		Replace []struct {
+			Old, New struct{ Path, Version string }
+		}
+	}
+	x.NoError(json.Unmarshal(out, &mod))
+	for _, r := range mod.Replace {
+		if r.New.Version != "" || filepath.IsAbs(r.New.Path) {
+			continue
+		}
+		edit := exec.Command("go", "mod", "edit", "-replace", r.Old.Path+"="+filepath.Join(payday, "internal", "apptest", r.New.Path))
+		edit.Dir = app
+		out, err := edit.CombinedOutput()
+		x.NoError(err, "%s", out)
+	}
 
 	// This checkout's own go directive, so the temporary workspace never
 	// claims less than the modules it uses.

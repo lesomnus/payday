@@ -8,8 +8,15 @@
 # revocation it does not see -- only the engine says. This provides one and
 # runs what it was handed, so the run is the ordinary run:
 #
-#     ./scripts/with-spicedb.sh                     # the adapter's tests
+#     ./scripts/with-spicedb.sh                     # the adapter's tests, and the app's
 #     ./scripts/with-spicedb.sh go test -C relation/relationspicedb -run Engine -v ./...
+#
+# With no command it runs both places an engine is asked: the adapter's own
+# tests, and the test app's (`internal/apptest/cmd`, `TestSpiceDB...`), which
+# serve the app with the adapter installed and ask this engine through the
+# whole stack -- authentication, the gate, the wall, the generated sink. The
+# first says the adapter asks what SpiceDB answers; only the second says that
+# what payday generates for an app and what the adapter asks meet.
 #
 # It is `scripts/with-postgres.sh` for another engine, and reads as that one
 # does, for its reasons -- read its header for why the engine is spoken to over
@@ -31,16 +38,24 @@ set -o pipefail
 __root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${__root}"
 
-# The module's own tests, and only those: nothing else in payday asks an
-# engine. `-count=1` because a cached pass is a pass against some earlier
-# server.
+# The module's tests, and the app's engine tests and only those: nothing
+# else in payday asks an engine, and the rest of the app's suite is
+# `scripts/test.sh`'s. `-count=1` because a cached pass is a pass against some
+# earlier server. One after the other, against the one engine, and the first
+# to fail ends the run.
+__engine_tests() {
+	go test -C relation/relationspicedb -count=1 ./...
+	go test -C internal/apptest -count=1 -run '^TestSpiceDB' ./cmd/
+}
 if [ $# -eq 0 ]; then
-	set -- go test -C relation/relationspicedb -count=1 ./...
+	set -- __engine_tests
 fi
 
 if [ -n "${PDTEST_SPICEDB:-}" ]; then
 	echo "== spicedb, the one PDTEST_SPICEDB names"
-	exec "$@"
+	# Not `exec`, which cannot run a function.
+	"$@"
+	exit
 fi
 
 for __need in curl python3; do

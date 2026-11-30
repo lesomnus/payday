@@ -1,0 +1,186 @@
+package cmd_test
+
+import (
+	_ "embed"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/lesomnus/payday/internal/apptest/server/pd"
+)
+
+// spiceSchema is the SpiceDB schema of this app's entities in the names
+// `pd.RelationNames` gives them with nothing overridden: what an app writes
+// to its engine before it installs the adapter, and what every test in
+// spicedb_test.go writes to its own.
+//
+// It is a file of its own and not the adapter's `testdata/schema.zed` read
+// from two directories over: that one is the guide's, and the guide's robot
+// has no joints, so its `robot` lacks the `add_joint` a joint is added by.
+// SpiceDB's language has no way to add a permission to a definition written
+// elsewhere, and splicing lines into the guide's text would be a schema
+// nobody can read in one place. So this one is the guide's and more, and
+// TestSpiceDBSchemaIsTheGuidesAndMore holds it to that, line for line.
+//
+//go:embed testdata/spicedb.zed
+var spiceSchema string
+
+// spiceDefinition is one `definition` of a schema: its relations, by name,
+// with the type each holds, and its permissions, by name, with their
+// expressions, and every line of it as written.
+type spiceDefinition struct {
+	relations   map[string]string
+	permissions map[string]string
+	lines       []string
+}
+
+// spiceDefinitions reads the definitions of a schema written as the ones
+// here are: one statement a line, no caveats, no wildcards, one type a
+// relation. Anything else is a line it does not know, and fails the test
+// rather than be passed over.
+func spiceDefinitions(t *testing.T, sch string) map[string]spiceDefinition {
+	t.Helper()
+	var (
+		definition = regexp.MustCompile(`^definition ([a-z0-9_/]+) \{(\})?$`)
+		relation   = regexp.MustCompile(`^relation ([a-z0-9_]+): ([a-z0-9_/]+)$`)
+		permission = regexp.MustCompile(`^permission ([a-z0-9_]+) = (.+)$`)
+	)
+	out := map[string]spiceDefinition{}
+	name := ""
+	for i, line := range strings.Split(sch, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+			continue
+		case name == "":
+			m := definition.FindStringSubmatch(line)
+			require.NotNil(t, m, "line %d: %q is no definition", i+1, line)
+			out[m[1]] = spiceDefinition{relations: map[string]string{}, permissions: map[string]string{}}
+			if m[2] == "" {
+				name = m[1]
+			}
+		case line == "}":
+			name = ""
+		default:
+			d := out[name]
+			d.lines = append(d.lines, line)
+			if m := relation.FindStringSubmatch(line); m != nil {
+				d.relations[m[1]] = m[2]
+			} else if m := permission.FindStringSubmatch(line); m != nil {
+				d.permissions[m[1]] = m[2]
+			} else {
+				t.Fatalf("line %d: %q is no relation or permission this reads", i+1, line)
+			}
+			out[name] = d
+		}
+	}
+	require.Empty(t, name, "definition %s is not closed", name)
+	return out
+}
+
+// TestSpiceDBSchemaIsInTheAppsNames holds the schema to the name table, so
+// that renaming a message or an edge fails here rather than detach the
+// engine's schema from the app without a word: every type is an entity's
+// table name, every relation to another entity is an edge of the entity
+// with that field and that target, and every parent's `add_<type>` is on the
+// type of an edge the entity's Parents name. And the other way round: every
+// entity it defines can be added under each of its parents, and has the
+// three permissions a row is asked.
+//
+// A relation whose type is one a caller can be -- `owner: holder` -- is a
+// role, which is the app's own to name and nothing the table says.
+func TestSpiceDBSchemaIsInTheAppsNames(t *testing.T) {
+	x := require.New(t)
+	n := pd.RelationNames
+	defs := spiceDefinitions(t, spiceSchema)
+
+	entityOf := map[string]string{}
+	for _, e := range n.Entities() {
+		typ, _ := n.Type(e)
+		entityOf[typ] = e
+	}
+	subject := map[string]bool{}
+	for _, e := range n.Subjects() {
+		typ, _ := n.Type(e)
+		subject[typ] = true
+	}
+	targetOf := func(entity, field string) string {
+		for _, v := range n.Edges(entity) {
+			if v.Field == field {
+				typ, _ := n.Type(v.Entity)
+				return typ
+			}
+		}
+		return ""
+	}
+
+	for typ, d := range defs {
+		e, ok := entityOf[typ]
+		x.True(ok, "definition %s is no entity's type", typ)
+		if subject[typ] {
+			continue
+		}
+		for _, p := range []string{"read", "patch", "erase"} {
+			x.Contains(d.permissions, p, "%s cannot be asked %s", typ, p)
+		}
+		for rel, target := range d.relations {
+			if subject[target] {
+				continue
+			}
+			_, ok := entityOf[target]
+			x.True(ok, "%s#%s holds %s, which is no entity's type", typ, rel, target)
+			x.Equal(target, targetOf(e, rel), "%s#%s: %s has no edge %q to a %s", typ, rel, e, rel, target)
+		}
+		for perm := range d.permissions {
+			child, ok := strings.CutPrefix(perm, "add_")
+			if !ok {
+				continue
+			}
+			c, ok := entityOf[child]
+			x.True(ok, "%s#%s adds a %s, which is no entity's type", typ, perm, child)
+			parents := []string{}
+			for _, f := range n.Parents(c) {
+				parents = append(parents, targetOf(c, f))
+			}
+			x.Contains(parents, typ, "%s#%s: a %s does not hang from a %s (its parents are %v)", typ, perm, child, typ, n.Parents(c))
+		}
+		// And each parent the table gives it can be asked to take one.
+		for _, f := range n.Parents(e) {
+			parent := targetOf(e, f)
+			x.Contains(defs, parent, "%s hangs from %s by %s, and there is no definition of it", typ, parent, f)
+			x.Contains(defs[parent].permissions, "add_"+typ, "%s cannot be added under its %s", typ, f)
+		}
+	}
+
+	// The entities the stack is tried with, the one a caller is, and one that
+	// hangs from a robot: a schema that lost any of them would pass the above
+	// and try nothing.
+	for _, e := range append(slices.Clone(spiceEntities), "app.Holder", "app.Tenant", "app.Reading") {
+		typ, _ := n.Type(e)
+		x.Contains(defs, typ, e)
+	}
+}
+
+// TestSpiceDBSchemaIsTheGuidesAndMore: every line of every definition the
+// guide's schema has -- the adapter's `testdata/schema.zed`, which the
+// adapter's tests hold docs/guide/relationships.md to -- is in this one's
+// definition of the same type. What the guide tells an app to write is then
+// what this app is tried with, and a change to one that does not reach the
+// other fails here.
+func TestSpiceDBSchemaIsTheGuidesAndMore(t *testing.T) {
+	b, err := os.ReadFile("../../../relation/relationspicedb/testdata/schema.zed")
+	require.NoError(t, err)
+	guide := spiceDefinitions(t, string(b))
+	ours := spiceDefinitions(t, spiceSchema)
+	require.NotEmpty(t, guide)
+	for typ, d := range guide {
+		require.Contains(t, ours, typ)
+		for _, line := range d.lines {
+			require.Contains(t, ours[typ].lines, line, "%s", typ)
+		}
+	}
+}
