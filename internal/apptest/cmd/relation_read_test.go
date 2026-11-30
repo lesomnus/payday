@@ -50,89 +50,8 @@ import (
 // row is looked for: so by key it is one answer, at one cost, for a row
 // present, behind the wall, erased or never made.
 
-// denier is a Checker, and a Lister, that refuses the objects it was told
-// to, and keeps every query and listing it was asked. `refuse`, when set,
-// decides instead, for a test whose answer depends on which call is asking;
-// `readable`, when set, is what it lists, and every object when it is not.
-type denier struct {
-	mu       sync.Mutex
-	denied   map[pdid.Id]bool
-	queries  []relation.Query
-	listings []relation.Listing
-	refuse   func(relation.Query, relation.Item) bool
-	readable func(relation.Listing) ([]pdid.Id, bool)
-	fail     func(context.Context) error
-}
-
-func newDenier() *denier { return &denier{denied: map[pdid.Id]bool{}} }
-
-func (d *denier) deny(ids ...[]byte) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for _, v := range ids {
-		d.denied[pdid.Id(v)] = true
-	}
-}
-
-func (d *denier) Check(ctx context.Context, q relation.Query) ([]bool, error) {
-	d.mu.Lock()
-	d.queries = append(d.queries, q)
-	fail := d.fail
-	d.mu.Unlock()
-	if fail != nil {
-		if err := fail(ctx); err != nil {
-			return nil, err
-		}
-	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := make([]bool, len(q.Items))
-	for i, v := range q.Items {
-		out[i] = !d.denied[v.Object]
-		if d.refuse != nil {
-			out[i] = !d.refuse(q, v)
-		}
-	}
-	return out, nil
-}
-
-func (d *denier) Readable(ctx context.Context, q relation.Listing) ([]pdid.Id, bool, error) {
-	d.mu.Lock()
-	d.listings = append(d.listings, q)
-	fail, readable := d.fail, d.readable
-	d.mu.Unlock()
-	if fail != nil {
-		if err := fail(ctx); err != nil {
-			return nil, false, err
-		}
-	}
-	if readable == nil {
-		return nil, true, nil
-	}
-	ids, all := readable(q)
-	return ids, all, nil
-}
-
-// asked is every query so far, and forgets them.
-func (d *denier) asked() []relation.Query {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := d.queries
-	d.queries = nil
-	return out
-}
-
-// listed is every listing so far, and forgets them.
-func (d *denier) listed() []relation.Listing {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := d.listings
-	d.listings = nil
-	return out
-}
-
-// only is a `readable` that lists `ids` of every entity.
+// only is what a Lister answers that lists `ids` of every entity, whatever
+// the engine would check: a Lister that disagrees, which this file is about.
 func only(ids ...[]byte) func(relation.Listing) ([]pdid.Id, bool) {
 	return func(relation.Listing) ([]pdid.Id, bool) {
 		out := []pdid.Id{}
@@ -254,11 +173,11 @@ func TestAGuardThatAllowsEverythingChangesNothing(t *testing.T) {
 	holder, err := b.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "probe"}.Build())
 	x.NoError(err)
 
-	unused := newDenier()
-	unused.deny(robot.GetId(), cell.GetId())
+	unused := pdtest.NewEngine(t)
+	unused.Refuse(pdid.Id(robot.GetId()), pdid.Id(cell.GetId()))
 	_, err = pd.NewRelations(unused, relation.Options{Entities: []string{"*.*"}})
 	x.NoError(err)
-	all := newDenier()
+	all := pdtest.NewEngine(t)
 	none := walledWith(t, b, nil)
 	asked := guarded(t, b, all, relation.Options{Entities: []string{"*.*"}})
 
@@ -348,8 +267,8 @@ func TestAGuardThatAllowsEverythingChangesNothing(t *testing.T) {
 	for i := range want {
 		x.Equal(string(want[i]), string(got[i]), "answer %d", i)
 	}
-	x.NotEmpty(all.asked(), "the Guard was not asked, so this compared nothing")
-	x.NotEmpty(all.listed(), "the Lister was not asked, so this compared nothing")
+	x.NotEmpty(all.Take(), "the Guard was not asked, so this compared nothing")
+	x.NotEmpty(all.TakeListings(), "the Lister was not asked, so this compared nothing")
 
 	// A Watch's snapshot, over the wire.
 	snapshot := func(s app.Server) []byte {
@@ -361,8 +280,8 @@ func TestAGuardThatAllowsEverythingChangesNothing(t *testing.T) {
 		return bytesOf(t, next(t, c))
 	}
 	x.Equal(snapshot(none), snapshot(asked))
-	x.Empty(unused.asked())
-	x.Empty(unused.listed())
+	x.Empty(unused.Take())
+	x.Empty(unused.TakeListings())
 }
 
 // refusedRead is the words a refused read is answered with: not the
@@ -390,8 +309,8 @@ func TestARefusedGetIsPermissionDenied(t *testing.T) {
 	x.NoError(err)
 	walled := b.sow(ctx, x, pdid.Id(other.GetId()), 1, "theirs-")[0]
 
-	d := newDenier()
-	d.deny(refused.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(refused.GetId()))
 	s := guarded(t, b, d, relation.Options{})
 
 	_, wall := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: walled.Ref()}.Build())
@@ -452,8 +371,8 @@ func TestARefusedCarriedRowIsTheWallsReference(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			x := require.New(t)
 			hidden := walledWith(t, b, nil, hidingCell{id: pdid.Id(tt.cell.GetId())})
-			d := newDenier()
-			d.deny(tt.cell.GetId())
+			d := pdtest.NewEngine(t)
+			d.Refuse(pdid.Id(tt.cell.GetId()))
 			refused := guarded(t, b, d, relation.Options{})
 
 			// The wall's answer, pinned.
@@ -488,8 +407,8 @@ func TestARefusedChildOfAListEdgeIsLeftOut(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	vs := b.sow(ctx, x, b.Tenant, 3, "arm-")
-	d := newDenier()
-	d.deny(vs[1].GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(vs[1].GetId()))
 	g, err := pd.NewRelations(d, relation.Options{Entities: []string{"app.Robot"}})
 	x.NoError(err)
 
@@ -498,7 +417,7 @@ func TestARefusedChildOfAListEdgeIsLeftOut(t *testing.T) {
 	x.Len(res.GetItems(), 2)
 	x.Equal(vs[0].GetId(), res.GetItems()[0].GetId())
 	x.Equal(vs[2].GetId(), res.GetItems()[1].GetId())
-	x.Len(d.asked(), 1)
+	x.Len(d.Take(), 1)
 
 	// A child that is only its key is still a child, and asked about.
 	many := app.RobotAddManyResponse_builder{Items: []*app.Robot{app.Robot_builder{Id: vs[1].GetId()}.Build()}}.Build()
@@ -536,8 +455,8 @@ func TestARowNamedByKeyIsAskedAboutBeforeItIsRead(t *testing.T) {
 	_, err = b.Ungated.Robot().Erase(ctx, erased.Ref())
 	require.NoError(t, err)
 	absent := absentRef()
-	d := newDenier()
-	d.deny(refused.GetId(), walled.GetId(), erased.GetId(), absent.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(refused.GetId()), pdid.Id(walled.GetId()), pdid.Id(erased.GetId()), pdid.Id(absent.GetId()))
 	reads, recorded := &atomic.Int64{}, &atomic.Int64{}
 	s := walledRecording(t, b, relations(t, d, relation.Options{}),
 		tallying{recorded, bare.Recorders{pd.Recorder(audit.Contents{}), pd.WatchRecorder(b.Watch)}},
@@ -548,7 +467,7 @@ func TestARowNamedByKeyIsAskedAboutBeforeItIsRead(t *testing.T) {
 	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: allowed.Ref()}.Build())
 	require.NoError(t, err)
 	require.NotZero(t, reads.Load(), "the count counts nothing")
-	d.asked()
+	d.Take()
 	trail := b.Ent.Audit.Query().CountX(ctx)
 
 	for _, tt := range []struct {
@@ -585,7 +504,7 @@ func TestARowNamedByKeyIsAskedAboutBeforeItIsRead(t *testing.T) {
 				_, err := tt.call(ref)
 				unread(t, err)
 				x.Zero(reads.Load(), "a row refused by key was looked for")
-				calls = append(calls, len(d.asked()))
+				calls = append(calls, len(d.Take()))
 			}
 			x.Equal([]int{1, 1, 1, 1}, calls, "the engine was asked a different number of times")
 		})
@@ -614,16 +533,16 @@ func TestARowNamedByNameIsWrittenByItsKey(t *testing.T) {
 
 	// Between the resolve and the write -- while the engine is asked about
 	// the key the name resolved to -- the name moves to the other row.
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	moved := false
-	d.refuse = func(_ relation.Query, v relation.Item) bool {
+	d.RefuseWith(func(_ relation.Query, v relation.Item) bool {
 		if v.Object == pdid.Id(asked.GetId()) && !moved {
 			moved = true
 			b.Ent.Robot.UpdateOneId(uuid.UUID(asked.GetId())).SetAlias("was-named").ExecX(ctx)
 			b.Ent.Robot.UpdateOneId(uuid.UUID(other.GetId())).SetAlias("named").ExecX(ctx)
 		}
 		return false
-	}
+	})
 	s := guarded(t, b, d, relation.Options{})
 	got, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{
 		Ref:              app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: z.Ptr("named")}.Build()}.Build(),
@@ -658,8 +577,8 @@ func TestARefusedRowIsRefusedBeforeTheRequestIsValidated(t *testing.T) {
 	x.NoError(err)
 	walled := b.sow(ctx, x, pdid.Id(other.GetId()), 1, "theirs-")[0]
 	absent := absentRef()
-	d := newDenier()
-	d.deny(refused.GetId(), walled.GetId(), absent.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(refused.GetId()), pdid.Id(walled.GetId()), pdid.Id(absent.GetId()))
 	s, none := guarded(t, b, d, relation.Options{}), walledWith(t, b, nil)
 	bySlug := func(alias string) *app.RobotRef {
 		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: z.Ptr(alias)}.Build()}.Build()
@@ -748,14 +667,14 @@ func TestANameIsReadAsTheCallerWould(t *testing.T) {
 		return err
 	}
 
-	d := newDenier()
-	d.deny(b.Tenant.Bytes())
+	d := pdtest.NewEngine(t)
+	d.Refuse(b.Tenant)
 	hidden := guarded(t, b, d, relation.Options{Entities: []string{"app.Robot", "app.Tenant"}})
 	x.Equal(listed(hidden, "nope"), listed(hidden, "acme"), "the hidden tenant's alias is readable through a filter")
 	x.Equal(codes.NotFound, status.Code(got(hidden, "acme")))
 	sameAnswer(t, got(hidden, "nope"), got(hidden, "acme"))
 
-	allowed := guarded(t, b, newDenier(), relation.Options{Entities: []string{"app.Robot", "app.Tenant"}})
+	allowed := guarded(t, b, pdtest.NewEngine(t), relation.Options{Entities: []string{"app.Robot", "app.Tenant"}})
 	x.NotEqual(listed(allowed, "nope"), listed(allowed, "acme"), "an allowed target no longer filters")
 	x.NoError(got(allowed, "acme"))
 }
@@ -780,10 +699,10 @@ func TestAFilterSaysNothingOfARefusedRow(t *testing.T) {
 	}.Build())
 	x.NoError(err)
 	pads := b.sow(ctx, x, b.Tenant, 9, "pad-")
-	d := newDenier()
-	d.deny(hidden.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(hidden.GetId()))
 	for _, v := range pads {
-		d.deny(v.GetId())
+		d.Refuse(pdid.Id(v.GetId()))
 	}
 	s := guarded(t, b, d, relation.Options{})
 	slug := func(alias string) *app.RobotRef {
@@ -803,7 +722,7 @@ func TestAFilterSaysNothingOfARefusedRow(t *testing.T) {
 		}
 		fs = append(fs, f)
 		res, err := s.Robot().List(b.as(ctx), app.RobotListRequest_builder{Size: 1, Filters: fs}.Build())
-		out := seen{status.Convert(err).String(), len(d.asked()), len(d.listed())}
+		out := seen{status.Convert(err).String(), len(d.Take()), len(d.TakeListings())}
 		if err == nil {
 			out.answer = string(bytesOf(t, res))
 		}
@@ -829,8 +748,8 @@ func TestABoundedListIsOneCheck(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	vs := b.sow(ctx, x, b.Tenant, 4, "arm-")
-	d := newDenier()
-	d.deny(vs[1].GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(vs[1].GetId()))
 	s := guarded(t, b, d, relation.Options{})
 	fs := []*app.RobotFilter{}
 	for _, v := range vs {
@@ -845,10 +764,10 @@ func TestABoundedListIsOneCheck(t *testing.T) {
 		for _, v := range res.GetItems() {
 			got = append(got, v.GetAlias())
 		}
-		qs := d.asked()
+		qs := d.Take()
 		x.Len(qs, 1, "one Check a List")
 		x.Len(qs[0].Items, 4)
-		x.Empty(d.listed())
+		x.Empty(d.TakeListings())
 		if after = res.GetNext(); after == "" {
 			break
 		}
@@ -861,13 +780,13 @@ func TestABoundedListIsOneCheck(t *testing.T) {
 	res := next(t, c)
 	x.Len(res.GetItems(), 2)
 	listing := 0
-	for _, q := range d.asked() {
+	for _, q := range d.Take() {
 		if q.By == app.RobotService_List_FullMethodName {
 			listing++
 		}
 	}
 	x.Equal(1, listing, "the snapshot was not one Check")
-	x.Empty(d.listed())
+	x.Empty(d.TakeListings())
 }
 
 // TestAnOpenListIsNarrowedByWhatTheListerSays: a List that names none of
@@ -881,8 +800,8 @@ func TestAnOpenListIsNarrowedByWhatTheListerSays(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	vs := b.sow(ctx, x, b.Tenant, 6, "arm-") // arm-a .. arm-f
-	d := newDenier()
-	d.readable = only(vs[0].GetId(), vs[2].GetId(), vs[4].GetId())
+	d := pdtest.NewEngine(t)
+	d.ListWith(only(vs[0].GetId(), vs[2].GetId(), vs[4].GetId()))
 	s := guarded(t, b, d, relation.Options{})
 	walk := func(s app.Server, after string) ([]string, error) {
 		got := []string{}
@@ -903,10 +822,10 @@ func TestAnOpenListIsNarrowedByWhatTheListerSays(t *testing.T) {
 	got, err := walk(s, "")
 	x.NoError(err)
 	x.Equal([]string{"arm-a", "arm-c", "arm-e"}, got)
-	ls := d.listed()
+	ls := d.TakeListings()
 	x.Len(ls, 2, "once a page")
 	x.Equal(relation.Listing{Frame: ls[0].Frame, Method: app.RobotService_List_FullMethodName, By: app.RobotService_List_FullMethodName, Entity: "app.Robot", Type: "robot", Most: relation.DefaultMost}, ls[0])
-	x.Empty(d.asked())
+	x.Empty(d.Take())
 
 	// A cursor written at a row the caller may not read.
 	forged, err := sqlpage.Encode("alias", vs[1].GetAlias(), uuid.UUID(vs[1].GetId()))
@@ -915,25 +834,25 @@ func TestAnOpenListIsNarrowedByWhatTheListerSays(t *testing.T) {
 	x.NoError(err)
 	x.Equal([]string{"arm-c", "arm-e"}, got)
 
-	d.readable = nil
+	d.ListWith(nil)
 	got, err = walk(s, "")
 	x.NoError(err)
 	x.Len(got, 6)
 
-	d.readable = only(vs[0].GetId(), vs[1].GetId(), vs[2].GetId())
+	d.ListWith(only(vs[0].GetId(), vs[1].GetId(), vs[2].GetId()))
 	_, err = walk(guarded(t, b, d, relation.Options{Most: 2}), "")
 	x.Equal(codes.ResourceExhausted, status.Code(err), "%v", err)
 
-	plain := newDenier()
-	_, err = walk(guarded(t, b, relation.Func(plain.Check), relation.Options{}), "")
+	plain := pdtest.NewEngine(t)
+	_, err = walk(guarded(t, b, plain.Checker(), relation.Options{}), "")
 	x.Equal(codes.Unimplemented, status.Code(err), "%v", err)
-	x.Empty(plain.asked())
+	x.Empty(plain.Take())
 
-	d.listed()
+	d.TakeListings()
 	got, err = walk(guarded(t, b, d, relation.Options{Skip: func(m string) bool { return m == app.RobotService_List_FullMethodName }}), "")
 	x.NoError(err)
 	x.Len(got, 6)
-	x.Empty(d.listed())
+	x.Empty(d.TakeListings())
 }
 
 // TestAWatchIsAskedThroughItsGetAndItsList: an entity Watch reads through
@@ -956,8 +875,8 @@ func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 
 	t.Run("opened on a refused row, it is PermissionDenied", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
-		d.deny(two.GetId())
+		d := pdtest.NewEngine(t)
+		d.Refuse(pdid.Id(two.GetId()))
 		b.Walled = guarded(t, b, d, relation.Options{})
 		conn := pdtest.Serve(t, b.grpc(t, pdtest.Logging(t)))
 		bySlug := app.RobotWatchRequest_builder{Filters: []*app.RobotFilter{
@@ -974,12 +893,12 @@ func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 
 	t.Run("the snapshot holds only what is allowed", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		// Refused by the time the snapshot is read, after the stream opened
 		// on it: what a List under a Watch is asked about.
-		d.refuse = func(q relation.Query, v relation.Item) bool {
+		d.RefuseWith(func(q relation.Query, v relation.Item) bool {
 			return q.By == app.RobotService_List_FullMethodName && v.Object == pdid.Id(two.GetId())
-		}
+		})
 		b.Walled = guarded(t, b, d, relation.Options{})
 		_, c, stop := b.watching(t, byRef(one, two))
 		defer stop()
@@ -988,14 +907,14 @@ func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 		x.Len(res.GetItems(), 1)
 		x.Equal(one.GetId(), res.GetItems()[0].GetId())
 
-		listed := slices.DeleteFunc(d.asked(), func(q relation.Query) bool { return q.By != app.RobotService_List_FullMethodName })
+		listed := slices.DeleteFunc(d.Take(), func(q relation.Query) bool { return q.By != app.RobotService_List_FullMethodName })
 		x.Len(listed, 1)
 		x.Equal(app.RobotService_Watch_FullMethodName, listed[0].Method, "the outer method is the Watch")
 	})
 
 	t.Run("a row refused after it was sent is gone when it is next written", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		b.Walled = guarded(t, b, d, relation.Options{})
 		c0, c, stop := b.watching(t, byRef(one))
 		defer stop()
@@ -1009,9 +928,9 @@ func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 		// stack the stream is on, which is what tells the stream, and asks
 		// about the row it names -- so the engine here refuses the read back
 		// alone, which is what a grant taken away between the two would do.
-		d.refuse = func(q relation.Query, v relation.Item) bool {
+		d.RefuseWith(func(q relation.Query, v relation.Item) bool {
 			return q.By == app.RobotService_Get_FullMethodName && v.Object == pdid.Id(one.GetId())
-		}
+		})
 		_, err := c0.Robot().Patch(b.travels(ctx), app.RobotPatchRequest_builder{Ref: one.Ref(), DateUpdated: res.GetItems()[0].GetValue().GetDateUpdated(), Alias: z.Ptr("renamed")}.Build())
 		x.NoError(err)
 
@@ -1022,9 +941,7 @@ func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 
 		// And the stream did not end on it: allowed again and written, the
 		// row is sent as it is.
-		d.mu.Lock()
-		d.refuse = nil
-		d.mu.Unlock()
+		d.RefuseWith(nil)
 		v, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: one.Ref()}.Build())
 		x.NoError(err)
 		_, err = c0.Robot().Patch(b.travels(ctx), app.RobotPatchRequest_builder{Ref: one.Ref(), DateUpdated: v.GetDateUpdated(), Alias: z.Ptr("back")}.Build())
@@ -1048,8 +965,8 @@ func TestAWriteNamingARefusedRowIsPermissionDenied(t *testing.T) {
 	refused := b.cellIn(t, ctx, b.Tenant, "refused", nil)
 	allowed := b.cellIn(t, ctx, b.Tenant, "allowed", nil)
 	hidden := b.robotIn(t, ctx, "hidden", allowed.GetId())
-	d := newDenier()
-	d.deny(refused.GetId(), hidden.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(refused.GetId()), pdid.Id(hidden.GetId()))
 	s := guarded(t, b, d, relation.Options{})
 
 	add := func(cell *app.Cell) (*app.Robot, error) {
@@ -1101,8 +1018,8 @@ func TestAWriteNamingARefusedRowIsPermissionDenied(t *testing.T) {
 func TestAnAddIsNotAskedAboutTheRowItMade(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
-	e := newDenier()
-	e.refuse = func(_ relation.Query, v relation.Item) bool { return v.Action == relation.Read }
+	e := pdtest.NewEngine(t)
+	e.RefuseWith(func(_ relation.Query, v relation.Item) bool { return v.Action == relation.Read })
 	s := guarded(t, b, e, relation.Options{Entities: []string{"app.Robot"}})
 	got, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "made"}.Build())
 	x.NoError(err)
@@ -1112,7 +1029,7 @@ func TestAnAddIsNotAskedAboutTheRowItMade(t *testing.T) {
 	}}.Build())
 	x.NoError(err)
 	x.Len(res.GetItems(), 1)
-	qs := e.asked()
+	qs := e.Take()
 	x.Len(qs, 2, "an Add and an AddMany, one Check each")
 	for _, q := range qs {
 		for _, v := range q.Items {
@@ -1139,8 +1056,8 @@ func TestACheckerThatCannotAnswerFailsTheRead(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			x := require.New(t)
-			d := newDenier()
-			d.fail = tt.fail
+			d := pdtest.NewEngine(t)
+			d.Before(tt.fail)
 			s := guarded(t, b, d, relation.Options{Timeout: 20 * time.Millisecond})
 
 			got, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: robot.Ref()}.Build())
@@ -1163,14 +1080,14 @@ func TestARelationCostsWhatItSays(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	robot := b.robotIn(t, ctx, "arm", cell.GetId())
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	s := guarded(t, b, d, relation.Options{Entities: []string{"*.*"}})
 	acme := func() *app.TenantRef { return app.TenantRef_builder{Alias: z.Ptr("acme")}.Build() }
 	slug := app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: acme(), Alias: z.Ptr("arm")}.Build()}.Build()
 	cost := func(what string, checks, lists int, call func() error) {
 		x.NoError(call(), what)
-		x.Len(d.asked(), checks, what)
-		x.Len(d.listed(), lists, what)
+		x.Len(d.Take(), checks, what)
+		x.Len(d.TakeListings(), lists, what)
 	}
 
 	cost("a Get by key", 1, 0, func() error {
@@ -1211,14 +1128,14 @@ func TestARelationCostsWhatItSays(t *testing.T) {
 		return err
 	})
 
-	only := newDenier()
+	only := pdtest.NewEngine(t)
 	s = guarded(t, b, only, relation.Options{Entities: []string{"app.Robot"}})
 	_, err := s.Cell().Get(b.as(ctx), app.CellGetRequest_builder{Ref: app.CellRef_builder{Id: cell.GetId()}.Build()}.Build())
 	x.NoError(err)
 	_, err = s.Holder().List(b.as(ctx), app.HolderListRequest_builder{}.Build())
 	x.NoError(err)
-	x.Empty(only.asked(), "an entity nobody selected was asked about")
-	x.Empty(only.listed())
+	x.Empty(only.Take(), "an entity nobody selected was asked about")
+	x.Empty(only.TakeListings())
 }
 
 // TestASkipIsByTheOuterMethod: skipping a List skips that RPC, called in
@@ -1228,13 +1145,13 @@ func TestASkipIsByTheOuterMethod(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	vs := b.sow(ctx, x, b.Tenant, 1, "arm-")
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	s := guarded(t, b, d, relation.Options{Skip: func(m string) bool { return m == app.RobotService_List_FullMethodName }})
 
 	_, err := s.Robot().List(b.as(ctx), app.RobotListRequest_builder{}.Build())
 	x.NoError(err)
-	x.Empty(d.asked())
-	x.Empty(d.listed(), "a skipped List was narrowed")
+	x.Empty(d.Take())
+	x.Empty(d.TakeListings(), "a skipped List was narrowed")
 
 	b.Walled = s
 	_, c, stop := b.watching(t, app.RobotWatchRequest_builder{Filters: []*app.RobotFilter{
@@ -1243,7 +1160,7 @@ func TestASkipIsByTheOuterMethod(t *testing.T) {
 	defer stop()
 	next(t, c)
 	byOp := map[string]string{}
-	for _, q := range d.asked() {
+	for _, q := range d.Take() {
 		byOp[q.By] = q.Method
 	}
 	x.Equal(map[string]string{
@@ -1254,8 +1171,8 @@ func TestASkipIsByTheOuterMethod(t *testing.T) {
 	conn := pdtest.Serve(t, b.grpc(t, pdtest.Logging(t)))
 	_, err = app.NewClient(conn).Robot().List(b.travels(ctx), app.RobotListRequest_builder{}.Build())
 	x.NoError(err)
-	x.Empty(d.asked(), "the List RPC was asked about")
-	x.Empty(d.listed(), "the List RPC was narrowed")
+	x.Empty(d.Take(), "the List RPC was asked about")
+	x.Empty(d.TakeListings(), "the List RPC was narrowed")
 }
 
 // TestRelationsAreAskedInsideATransaction: [pd.Sink.WithDriver] carries the
@@ -1266,8 +1183,8 @@ func TestRelationsAreAskedInsideATransaction(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	vs := b.sow(ctx, x, b.Tenant, 2, "arm-")
-	d := newDenier()
-	d.deny(vs[0].GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(vs[0].GetId()))
 	s := guarded(t, b, d, relation.Options{})
 
 	drv, tx, err := dialect.BeginTx(ctx, b.Drv)
@@ -1285,7 +1202,7 @@ func TestRelationsAreAskedInsideATransaction(t *testing.T) {
 	x.NoError(err)
 	x.Len(res.GetItems(), 1)
 	x.Equal(vs[1].GetId(), res.GetItems()[0].GetId())
-	x.Len(d.asked(), 2)
+	x.Len(d.Take(), 2)
 
 	_, err = in.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: vs[1].Ref(), DateUpdatedForce: new(true), Keeper: z.Ptr("after")}.Build())
 	x.NoError(err)
@@ -1298,7 +1215,7 @@ func TestRelationsAreAskedInsideATransaction(t *testing.T) {
 // rows are in the name table all the same.
 func TestNoPatternSelectsARecordingEntity(t *testing.T) {
 	x := require.New(t)
-	none := relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) { return make([]bool, len(q.Items)), nil })
+	none := pdtest.NewEngine(t).RefuseAll()
 	g, err := pd.NewRelations(none, relation.Options{Entities: []string{"*.*"}})
 	x.NoError(err)
 	for _, v := range []string{"app.Robot", "app.Cell", "app.Tenant", "app.Holder", "shared.Thing"} {
@@ -1371,28 +1288,28 @@ func TestANameCostsTheSameWhetherOrNotItNamesARow(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	for _, engine := range []string{"answering", "failing", "out of slots"} {
-		d := newDenier()
-		d.deny(refused.GetId())
+		d := pdtest.NewEngine(t)
+		d.Refuse(pdid.Id(refused.GetId()))
 		o := relation.Options{}
 		switch engine {
 		case "failing":
-			d.fail = func(context.Context) error { return errors.New("down") }
+			d.Fail(errors.New("down"))
 		case "out of slots":
 			// One call holds the only slot, and every other is refused.
 			o.Limit = 1
 			o.Timeout = time.Minute
 			held := make(chan struct{})
-			d.fail = func(context.Context) error { close(held); <-release; return nil }
+			d.Before(func(context.Context) error { close(held); <-release; return nil })
 			s := guarded(t, b, d, o)
 			go func() { _, _ = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: refused.Ref()}.Build()) }()
 			<-held
-			d.asked()
+			d.Take()
 			for verb, call := range calls {
 				t.Run(engine+"/"+verb, func(t *testing.T) {
 					c := cells{}
 					for _, ref := range names {
 						c.answers = append(c.answers, answer(call(s, ref)))
-						c.checks = append(c.checks, len(d.asked()))
+						c.checks = append(c.checks, len(d.Take()))
 					}
 					require.Equal(t, c.answers[0], c.answers[1], "refused and walled")
 					require.Equal(t, c.answers[0], c.answers[2], "refused and none")
@@ -1411,7 +1328,7 @@ func TestANameCostsTheSameWhetherOrNotItNamesARow(t *testing.T) {
 				c := cells{}
 				for _, ref := range names {
 					c.answers = append(c.answers, answer(call(s, ref)))
-					c.checks = append(c.checks, len(d.asked()))
+					c.checks = append(c.checks, len(d.Take()))
 				}
 				require.Equal(t, []int{1, 1, 1, 1}, c.checks, "a name cost a different number of Checks")
 				if engine == "failing" {
@@ -1436,8 +1353,8 @@ func TestANameCostsTheSameWhetherOrNotItNamesARow(t *testing.T) {
 		rec := func() bare.Recorder {
 			return bare.Recorders{pd.Recorder(audit.Contents{}), pd.ResourceRecorder(b.Watch, false, nil, resource.RecorderOptions{Previous: true})}
 		}
-		d := newDenier()
-		d.deny(refused.GetId())
+		d := pdtest.NewEngine(t)
+		d.Refuse(pdid.Id(refused.GetId()))
 		g, err := pd.NewRelations(d, relation.Options{Entities: []string{"app.Robot", "app.Cell"}})
 		require.NoError(t, err)
 		s, none := walledRecording(t, b, g, rec()), walledRecording(t, b, nil, rec())
@@ -1481,8 +1398,8 @@ func TestANameIsResolvedOnce(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	refused := b.robotIn(t, ctx, "refused", cell.GetId())
-	d := newDenier()
-	d.deny(refused.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(refused.GetId()))
 	n := 0
 	s := guarded(t, b, d, relation.Options{}, renaming{n: &n, on: func() {
 		b.Ent.Robot.UpdateOneId(uuid.UUID(refused.GetId())).SetAlias("x").ExecX(ctx)
@@ -1492,7 +1409,7 @@ func TestANameIsResolvedOnce(t *testing.T) {
 	x.Equal(codes.NotFound, status.Code(err), "%v", err)
 	x.Nil(got)
 	x.GreaterOrEqual(n, 2, "the row was not renamed between the reads")
-	qs := d.asked()
+	qs := d.Take()
 	x.Len(qs, 1)
 	x.Equal(pdid.None(pd.RobotDomain), qs[0].Items[0].Object, "a name of no row was not asked about as pdid.None")
 }
@@ -1516,7 +1433,7 @@ func TestAKeyThatIsNoIdentifierIsNotShown(t *testing.T) {
 	v, err := plain.Robot().Add(ctx, app.RobotAddRequest_builder{Id: k[:], Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Cell: app.CellRef_builder{Id: cell.GetId()}.Build(), Alias: "v4"}.Build())
 	x.NoError(err)
 	carrier := b.robotIn(t, ctx, "carrier", unnamedCell.GetId())
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	s := guarded(t, b, d, relation.Options{})
 	byKey := app.RobotRef_builder{Id: v.GetId()}.Build()
 
@@ -1526,14 +1443,14 @@ func TestAKeyThatIsNoIdentifierIsNotShown(t *testing.T) {
 	sameAnswer(t, want, err)
 	// Without asking, so the same while the engine cannot answer: the engine
 	// said nothing, and nothing is told of the row.
-	d.fail = func(context.Context) error { return errors.New("down") }
+	d.Fail(errors.New("down"))
 	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: byKey}.Build())
 	sameAnswer(t, want, err)
-	d.fail = nil
+	d.Heal()
 	res, err := s.Robot().List(b.as(ctx), app.RobotListRequest_builder{Filters: []*app.RobotFilter{app.RobotFilter_builder{Ref: byKey}.Build()}}.Build())
 	x.NoError(err)
 	x.Empty(res.GetItems())
-	x.Empty(d.asked(), "a key that is no identifier was asked about")
+	x.Empty(d.Take(), "a key that is no identifier was asked about")
 
 	// Carried: a cell with no identifier is its reference.
 	got, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: carrier.Ref(), Select: app.RobotSelect_builder{Cell: app.CellSelect_builder{Alias: new(true)}.Build()}.Build()}.Build())
@@ -1541,13 +1458,13 @@ func TestAKeyThatIsNoIdentifierIsNotShown(t *testing.T) {
 	x.True(proto.Equal(app.Cell_builder{Id: unnamedCell.GetId()}.Build(), got.GetCell()), "%v", got.GetCell())
 
 	// An open List: a list of ids holds only what could have been asked about.
-	d.readable = only(v.GetId(), carrier.GetId())
+	d.ListWith(only(v.GetId(), carrier.GetId()))
 	res, err = s.Robot().List(b.as(ctx), app.RobotListRequest_builder{}.Build())
 	x.NoError(err)
 	x.Len(res.GetItems(), 1)
 	x.Equal(carrier.GetId(), res.GetItems()[0].GetId())
 	// And every row, when the Lister says every row: the adapter's word.
-	d.readable = nil
+	d.ListWith(nil)
 	res, err = s.Robot().List(b.as(ctx), app.RobotListRequest_builder{}.Build())
 	x.NoError(err)
 	ids := []string{}
@@ -1573,8 +1490,8 @@ func TestNoRowHoldsTheIdentifierOfNoRow(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	refused := b.robotIn(t, ctx, "refused", cell.GetId())
-	d := newDenier()
-	d.deny(refused.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(refused.GetId()))
 	s := guarded(t, b, d, relation.Options{})
 	none := pdid.None(pd.RobotDomain)
 
@@ -1612,7 +1529,7 @@ func TestNoRowHoldsTheIdentifierOfNoRow(t *testing.T) {
 	res, err = s.Robot().Erase(b.as(ctx), byKey)
 	x.NoError(err)
 	x.False(res.GetErased())
-	d.deny(none.Bytes())
+	d.Refuse(none)
 	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: byKey}.Build())
 	unread(t, err)
 	_, err = s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: byKey, DateUpdatedForce: new(true), Keeper: z.Ptr("written")}.Build())
@@ -1673,8 +1590,8 @@ func TestNotFoundByKeyNeverTellsOfARowTheCallerMayNotRead(t *testing.T) {
 	k := uuid.New()
 
 	refuse := false
-	d := newDenier()
-	d.refuse = func(_ relation.Query, v relation.Item) bool { return refuse }
+	d := pdtest.NewEngine(t)
+	d.RefuseWith(func(_ relation.Query, v relation.Item) bool { return refuse })
 	s := guarded(t, b, d, relation.Options{})
 	none := walledWith(t, b, nil)
 	for _, refusing := range []bool{false, true} {
@@ -1695,7 +1612,7 @@ func TestNotFoundByKeyNeverTellsOfARowTheCallerMayNotRead(t *testing.T) {
 					refuse = refusing
 					err := call(app.RobotRef_builder{Id: key}.Build())
 					asked := map[pdid.Id]bool{}
-					for _, q := range d.asked() {
+					for _, q := range d.Take() {
 						for _, v := range q.Items {
 							if v.Action == relation.Read {
 								asked[v.Object] = true
@@ -1738,8 +1655,8 @@ func TestARefusalByNameIsOnlyInTheCallersTenant(t *testing.T) {
 	gone := b.robotIn(t, ctx, "gone", cell.GetId())
 	_, err = b.Ungated.Robot().Erase(ctx, gone.Ref())
 	require.NoError(t, err)
-	d := newDenier()
-	d.refuse = func(_ relation.Query, v relation.Item) bool { return v.Action == relation.Read }
+	d := pdtest.NewEngine(t)
+	d.RefuseWith(func(_ relation.Query, v relation.Item) bool { return v.Action == relation.Read })
 	s, none := guarded(t, b, d, relation.Options{}), walledWith(t, b, nil)
 
 	for verb, call := range byRow(b, ctx, s) {
@@ -1765,8 +1682,8 @@ func TestARefusalCarriesNothingOfTheRow(t *testing.T) {
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	one := b.robotIn(t, ctx, "one", cell.GetId())
 	two := b.robotIn(t, ctx, "two", cell.GetId())
-	d := newDenier()
-	d.deny(one.GetId(), two.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(one.GetId()), pdid.Id(two.GetId()))
 	var logs bytes.Buffer
 	g := relations(t, d, relation.Options{Log: slog.New(slog.NewJSONHandler(&logs, nil))})
 	s := walledWith(t, b, g)
@@ -1806,8 +1723,8 @@ func TestAnRPCOfTheAppsReadsAsTheGetItReadsThrough(t *testing.T) {
 	open := b.cellIn(t, ctx, b.Tenant, "open", nil)
 	robot := b.robotIn(t, ctx, "arm", from.GetId())
 	hidden := b.robotIn(t, ctx, "hidden", from.GetId())
-	d := newDenier()
-	d.deny(shut.GetId(), hidden.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(shut.GetId()), pdid.Id(hidden.GetId()))
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(b.Contents)), bare.WithScope(pd.Wall()))
 	x.NoError(err)
 	b.Walled, err = app.Build(sink.WithWatch(b.Watch).WithRelations(relations(t, d, relation.Options{})),
@@ -1860,7 +1777,7 @@ func TestAGuardThatAllowsEverythingAnswersAsNoGuard(t *testing.T) {
 	require.NoError(t, err)
 	random := uuid.New()
 
-	s, none := guarded(t, b, newDenier(), relation.Options{}), walledWith(t, b, nil)
+	s, none := guarded(t, b, pdtest.NewEngine(t), relation.Options{}), walledWith(t, b, nil)
 	byKey := func(k []byte) *app.RobotRef { return app.RobotRef_builder{Id: k}.Build() }
 	refs := []struct {
 		what string
@@ -2026,7 +1943,7 @@ func TestAnEdgeThatNamesNothingIsAKnownDifferenceFromNoGuard(t *testing.T) {
 			entities = append(entities, "app.Tenant")
 		}
 		for stack, made := range stacks {
-			s, none := made(relations(t, newDenier(), relation.Options{Entities: entities})), made(nil)
+			s, none := made(relations(t, pdtest.NewEngine(t), relation.Options{Entities: entities})), made(nil)
 			for verb, call := range calls {
 				for _, tt := range shapes {
 					t.Run(fmt.Sprintf("tenants decided=%v/%s/%s/%s", tenants, stack, verb, tt.what), func(t *testing.T) {
@@ -2145,7 +2062,7 @@ func TestAReferenceThatNamesNothingIsRefusedAsWithNoGuard(t *testing.T) {
 		},
 	}
 	for _, entities := range [][]string{{"app.Robot", "app.Cell"}, {"app.Robot", "app.Cell", "app.Tenant"}} {
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		s, none := sink(relations(t, d, relation.Options{Entities: entities})), sink(nil)
 		for verb, call := range calls {
 			for _, tt := range shapes {
@@ -2154,9 +2071,9 @@ func TestAReferenceThatNamesNothingIsRefusedAsWithNoGuard(t *testing.T) {
 					n.reset()
 					want := call(none, tt.ref)
 					unguarded := n.reset()
-					d.asked()
+					d.Take()
 					got := call(s, tt.ref)
-					statements, checks := n.reset(), len(d.asked())
+					statements, checks := n.reset(), len(d.Take())
 					t.Logf("statements: no Guard %q, Guard %q", unguarded, statements)
 					if tt.tenant && len(entities) == 3 {
 						// Kept as it was: the tenant resolved to None, and the slug
@@ -2196,8 +2113,8 @@ func TestARefusedItemOfAnAddManyIsNamedByItsIndex(t *testing.T) {
 	b, ctx := build(t)
 	open := b.cellIn(t, ctx, b.Tenant, "open", nil)
 	shut := b.cellIn(t, ctx, b.Tenant, "shut", nil)
-	d := newDenier()
-	d.deny(shut.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(shut.GetId()))
 	s := guarded(t, b, d, relation.Options{})
 	item := func(cell *app.Cell, alias string) *app.RobotAddRequest {
 		return app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Cell: app.CellRef_builder{Id: cell.GetId()}.Build(), Alias: alias}.Build()

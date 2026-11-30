@@ -49,7 +49,7 @@ const refusedWrite = "relations: this caller may not make this write"
 
 // judging is an engine that refuses the reads of `reads` and, of every other
 // action, the objects in `writes` -- or every one, when `every` is set.
-func judging(d *denier, reads, writes []pdid.Id, every bool) {
+func judging(d *pdtest.Engine, reads, writes []pdid.Id, every bool) {
 	r, w := map[pdid.Id]bool{}, map[pdid.Id]bool{}
 	for _, v := range reads {
 		r[v] = true
@@ -57,12 +57,12 @@ func judging(d *denier, reads, writes []pdid.Id, every bool) {
 	for _, v := range writes {
 		w[v] = true
 	}
-	d.refuse = func(_ relation.Query, v relation.Item) bool {
+	d.RefuseWith(func(_ relation.Query, v relation.Item) bool {
 		if v.Action == relation.Read {
 			return r[v.Object]
 		}
 		return every || w[v.Object]
-	}
+	})
 }
 
 // tallying is a recorder that counts what it is told, and tells `next`: the
@@ -157,7 +157,7 @@ func TestAWriteNeedsARead(t *testing.T) {
 	defer close(release)
 	for _, engine := range []string{"answering", "failing", "out of slots"} {
 		for _, writing := range []string{"every write refused", "every write allowed"} {
-			d := newDenier()
+			d := pdtest.NewEngine(t)
 			// The same answer of every key: what differs between them is only
 			// whether a row has it, and where.
 			judging(d, []pdid.Id{pdid.Id(target.GetId()), pdid.Id(walled.GetId()), pdid.Id(erased.GetId()), pdid.Id(absent.GetId())}, nil, writing == "every write refused")
@@ -165,16 +165,16 @@ func TestAWriteNeedsARead(t *testing.T) {
 			s := guarded(t, b, d, o)
 			switch engine {
 			case "failing":
-				d.fail = func(context.Context) error { return errors.New("down") }
+				d.Fail(errors.New("down"))
 			case "out of slots":
 				// One call holds the only slot, and every other is refused.
 				o.Limit, o.Timeout = 1, time.Minute
 				held := make(chan struct{})
-				d.fail = func(context.Context) error { close(held); <-release; return nil }
+				d.Before(func(context.Context) error { close(held); <-release; return nil })
 				s = guarded(t, b, d, o)
 				go func() { _, _ = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: target.Ref()}.Build()) }()
 				<-held
-				d.asked()
+				d.Take()
 			}
 			for verb, call := range writes(b, ctx) {
 				for by, refs := range map[string][]*app.RobotRef{"by key": keys, "by name": names} {
@@ -183,7 +183,7 @@ func TestAWriteNeedsARead(t *testing.T) {
 						answers, checks := []string{}, []int{}
 						for _, ref := range refs {
 							answers = append(answers, string(answer(call(s, ref))))
-							checks = append(checks, len(d.asked()))
+							checks = append(checks, len(d.Take()))
 						}
 						// Out of slots the Checker is never called, so a count
 						// there would compare nothing.
@@ -237,7 +237,7 @@ func TestAWriteTheCallerMayReadAndNotMakeIsPermissionDenied(t *testing.T) {
 		for by, ref := range map[string]*app.RobotRef{"by key": target.Ref(), "by name": slugIn(b.Tenant.Bytes(), "target")} {
 			t.Run(verb+"/"+by, func(t *testing.T) {
 				x := require.New(t)
-				d := newDenier()
+				d := pdtest.NewEngine(t)
 				judging(d, nil, []pdid.Id{id}, false)
 				s, n := recorded(t, b, relations(t, d, relation.Options{}))
 				trail := b.Ent.Audit.Query().CountX(ctx)
@@ -249,7 +249,7 @@ func TestAWriteTheCallerMayReadAndNotMakeIsPermissionDenied(t *testing.T) {
 				x.Zero(n.Load(), "a refused write was recorded")
 				x.Equal(trail, b.Ent.Audit.Query().CountX(ctx), "a refused write is on the trail")
 
-				qs := d.asked()
+				qs := d.Take()
 				x.Len(qs, 1, "a write is one Check")
 				x.Equal("/app.RobotService/"+verb, qs[0].By)
 				x.Equal(qs[0].By, qs[0].Method, "called in process, the outer method is the operation")
@@ -265,12 +265,12 @@ func TestAWriteTheCallerMayReadAndNotMakeIsPermissionDenied(t *testing.T) {
 	t.Run("by a name of no row", func(t *testing.T) {
 		for verb, call := range writes(b, ctx) {
 			x := require.New(t)
-			d := newDenier()
+			d := pdtest.NewEngine(t)
 			judging(d, nil, nil, true)
 			s := guarded(t, b, d, relation.Options{})
 			_, err := call(s, slugIn(b.Tenant.Bytes(), "nobody"))
 			x.NotEqual(codes.PermissionDenied, status.Code(err), "%s: %v", verb, err)
-			qs := d.asked()
+			qs := d.Take()
 			x.Len(qs, 1)
 			x.Equal(pdid.None(pd.RobotDomain), qs[0].Items[1].Object, "the write of None was not asked, so this proved nothing")
 		}
@@ -280,13 +280,13 @@ func TestAWriteTheCallerMayReadAndNotMakeIsPermissionDenied(t *testing.T) {
 	for _, verb := range []string{"Patch", "Apply", "Erase"} {
 		t.Run(verb+" allowed", func(t *testing.T) {
 			x := require.New(t)
-			d := newDenier()
+			d := pdtest.NewEngine(t)
 			s, n := recorded(t, b, relations(t, d, relation.Options{}))
 			v := b.robotIn(t, ctx, "allowed-"+strings.ToLower(verb), cell.GetId())
 			_, err := writes(b, ctx)[verb](s, v.Ref())
 			x.NoError(err)
 			x.NotZero(n.Load())
-			qs := d.asked()
+			qs := d.Take()
 			x.Len(qs, 1)
 			x.Len(qs[0].Items, 2)
 			got := b.Ent.Robot.GetX(ctx, uuid.UUID(v.GetId()))
@@ -361,12 +361,12 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 
 	t.Run("by name and by key", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		s := guarded(t, b, d, all)
 		_, err := s.Robot().Add(b.as(ctx), robot("made", cell, byAlias()))
 		x.NoError(err)
 
-		qs := writesOf(d.asked(), app.RobotService_Add_FullMethodName)
+		qs := writesOf(d.Take(), app.RobotService_Add_FullMethodName)
 		x.Len(qs, 1, "an Add is one Check")
 		x.Len(qs[0].Items, 1)
 		v := qs[0].Items[0]
@@ -386,7 +386,7 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 
 	t.Run("a key the caller supplies", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		s := guarded(t, b, d, all)
 		k := pdid.New(pd.RobotDomain)
 		req := robot("supplied", cell, byKey())
@@ -394,18 +394,18 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 		got, err := s.Robot().Add(b.as(ctx), req)
 		x.NoError(err)
 		x.Equal(k.Bytes(), got.GetId())
-		qs := writesOf(d.asked(), app.RobotService_Add_FullMethodName)
+		qs := writesOf(d.Take(), app.RobotService_Add_FullMethodName)
 		x.Len(qs, 1)
 		x.Equal(k, qs[0].Items[0].Object)
 	})
 
 	t.Run("a name of an entity not asked about is not resolved", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		s := guarded(t, b, d, relation.Options{Entities: []string{"app.Robot", "app.Cell"}})
 		_, err := s.Robot().Add(b.as(ctx), robot("unresolved", cell, byAlias()))
 		x.NoError(err)
-		qs := writesOf(d.asked(), app.RobotService_Add_FullMethodName)
+		qs := writesOf(d.Take(), app.RobotService_Add_FullMethodName)
 		x.Len(qs, 1)
 		got, ok := edgeOf(qs[0].Items[0], "tenant")
 		x.True(ok)
@@ -415,11 +415,11 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 	t.Run("a robot named by its slug", func(t *testing.T) {
 		x := require.New(t)
 		arm := b.robotIn(t, ctx, "arm", cell.GetId())
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		s := guarded(t, b, d, all)
 		_, err := s.Reading().Add(b.as(ctx), app.ReadingAddRequest_builder{Robot: slugIn(b.Tenant.Bytes(), "arm"), Celsius: 21}.Build())
 		x.NoError(err)
-		qs := writesOf(d.asked(), app.ReadingService_Add_FullMethodName)
+		qs := writesOf(d.Take(), app.ReadingService_Add_FullMethodName)
 		x.Len(qs, 1)
 		got, ok := edgeOf(qs[0].Items[0], "robot")
 		x.True(ok)
@@ -427,16 +427,16 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 	})
 
 	// The adapter refuses an Add put in the walled-off cell.
-	under := func(d *denier) {
-		d.refuse = func(_ relation.Query, v relation.Item) bool {
+	under := func(d *pdtest.Engine) {
+		d.RefuseWith(func(_ relation.Query, v relation.Item) bool {
 			l, ok := edgeOf(v, "cell")
 			return v.Action == relation.Add && ok && l.Object == pdid.Id(walledOff.GetId())
-		}
+		})
 	}
 
 	t.Run("refused", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		under(d)
 		s, n := recorded(t, b, relations(t, d, all))
 		trail := b.Ent.Audit.Query().CountX(ctx)
@@ -450,7 +450,7 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 
 	t.Run("an AddMany", func(t *testing.T) {
 		x := require.New(t)
-		d := newDenier()
+		d := pdtest.NewEngine(t)
 		under(d)
 		s, n := recorded(t, b, relations(t, d, all))
 		_, err := s.Robot().AddMany(b.as(ctx), app.RobotAddManyRequest_builder{Items: []*app.RobotAddRequest{
@@ -463,18 +463,18 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 		}
 		x.Zero(n.Load())
 
-		qs := writesOf(d.asked(), app.RobotService_AddMany_FullMethodName)
+		qs := writesOf(d.Take(), app.RobotService_AddMany_FullMethodName)
 		x.Len(qs, 1, "an AddMany is one Check")
 		x.Len(qs[0].Items, 2, "two items under one parent are one question, and two parents two")
 
 		// Allowed, it writes every row on one Check again.
-		d.refuse = nil
+		d.RefuseWith(nil)
 		res, err := s.Robot().AddMany(b.as(ctx), app.RobotAddManyRequest_builder{Items: []*app.RobotAddRequest{
 			robot("many-a", cell, byKey()), robot("many-b", walledOff, byKey()),
 		}}.Build())
 		x.NoError(err)
 		x.Len(res.GetItems(), 2)
-		x.Len(writesOf(d.asked(), app.RobotService_AddMany_FullMethodName), 1)
+		x.Len(writesOf(d.Take(), app.RobotService_AddMany_FullMethodName), 1)
 	})
 }
 
@@ -489,11 +489,11 @@ func TestAMovedEdgeIsAskedWithItsNewTarget(t *testing.T) {
 	to := b.cellIn(t, ctx, b.Tenant, "to", nil)
 	closed := b.cellIn(t, ctx, b.Tenant, "closed", nil)
 	robot := b.robotIn(t, ctx, "arm", from.GetId())
-	d := newDenier()
-	d.refuse = func(_ relation.Query, v relation.Item) bool {
+	d := pdtest.NewEngine(t)
+	d.RefuseWith(func(_ relation.Query, v relation.Item) bool {
 		l, ok := edgeOf(v, "cell")
 		return v.Action == relation.Patch && ok && l.Object == pdid.Id(closed.GetId())
-	}
+	})
 	s := guarded(t, b, d, relation.Options{})
 	moves := map[string]func(cell []byte) error{
 		"Patch": func(cell []byte) error {
@@ -510,14 +510,14 @@ func TestAMovedEdgeIsAskedWithItsNewTarget(t *testing.T) {
 	for verb, move := range moves {
 		t.Run(verb, func(t *testing.T) {
 			x := require.New(t)
-			d.asked()
+			d.Take()
 			x.Equal(codes.PermissionDenied, status.Code(move(closed.GetId())))
 			x.Equal(from.GetId(), b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).CellId[:], "a refused move moved the row")
-			d.asked()
+			d.Take()
 
 			x.NoError(move(to.GetId()))
 			x.Equal(to.GetId(), b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).CellId[:])
-			qs := writesOf(d.asked(), "/app.RobotService/"+verb)
+			qs := writesOf(d.Take(), "/app.RobotService/"+verb)
 			x.Len(qs, 1)
 			x.Equal(relation.Patch, qs[0].Items[1].Action)
 			got, ok := edgeOf(qs[0].Items[1], "cell")
@@ -535,7 +535,7 @@ func TestAMovedEdgeIsAskedWithItsNewTarget(t *testing.T) {
 		x := require.New(t)
 		_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: new(true), Cell: app.CellRef_builder{Id: closed.GetId()}.Build(), CellNull: new(true)}.Build())
 		x.NoError(err)
-		qs := writesOf(d.asked(), app.RobotService_Patch_FullMethodName)
+		qs := writesOf(d.Take(), app.RobotService_Patch_FullMethodName)
 		x.Len(qs, 1)
 		x.Nil(qs[0].Items[1].Edges)
 	})
@@ -551,7 +551,7 @@ func TestAnRPCOfTheAppsWritesThroughWhatItAsks(t *testing.T) {
 	from := b.cellIn(t, ctx, b.Tenant, "from", nil)
 	to := b.cellIn(t, ctx, b.Tenant, "to", nil)
 	robot := b.robotIn(t, ctx, "arm", from.GetId())
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	judging(d, nil, []pdid.Id{pdid.Id(robot.GetId())}, false)
 	// As `cmd` stacks it: the app's layer innermost, writing to the sink.
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(b.Contents)), bare.WithScope(pd.Wall()))
@@ -567,7 +567,7 @@ func TestAnRPCOfTheAppsWritesThroughWhatItAsks(t *testing.T) {
 	x.Equal(from.GetId(), b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).CellId[:])
 	x.Equal(events, b.Ent.Event.Query().CountX(ctx), "the event of a refused move was kept")
 
-	qs := writesOf(d.asked(), app.RobotService_Patch_FullMethodName)
+	qs := writesOf(d.Take(), app.RobotService_Patch_FullMethodName)
 	x.Len(qs, 1)
 	x.Equal(app.RobotService_Move_FullMethodName, qs[0].Method)
 	got, ok := edgeOf(qs[0].Items[1], "cell")
@@ -593,8 +593,8 @@ func TestACheckerThatCannotAnswerFailsTheWrite(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			x := require.New(t)
-			d := newDenier()
-			d.fail = tt.fail
+			d := pdtest.NewEngine(t)
+			d.Before(tt.fail)
 			s, n := recorded(t, b, relations(t, d, relation.Options{Timeout: 20 * time.Millisecond}))
 			for verb, call := range writes(b, ctx) {
 				_, err := call(s, robot.Ref())
@@ -622,7 +622,7 @@ func TestWritesAreAskedInsideATransaction(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	robot := b.robotIn(t, ctx, "arm", cell.GetId())
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	judging(d, nil, []pdid.Id{pdid.Id(robot.GetId()), pdid.None(pd.RobotDomain)}, false)
 	s := guarded(t, b, d, relation.Options{})
 
@@ -636,7 +636,7 @@ func TestWritesAreAskedInsideATransaction(t *testing.T) {
 	x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
 	_, err = in.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "inside"}.Build())
 	x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
-	x.Len(writesOf(d.asked(), app.RobotService_Patch_FullMethodName), 1)
+	x.Len(writesOf(d.Take(), app.RobotService_Patch_FullMethodName), 1)
 	x.NoError(tx.Commit())
 	b.unwritten(t, ctx, robot.GetId())
 	x.Zero(b.Ent.Robot.Query().Where(entrobot.Alias("inside")).CountX(ctx))
@@ -659,14 +659,14 @@ func TestAWriteNotAskedAboutIsNotAsked(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := require.New(t)
-			d := newDenier()
-			d.refuse = func(relation.Query, relation.Item) bool { return true }
+			d := pdtest.NewEngine(t)
+			d.RefuseWith(func(relation.Query, relation.Item) bool { return true })
 			s := guarded(t, b, d, o)
 			_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: new(true), Alias: z.Ptr("arm")}.Build())
 			x.NoError(err)
 			_, err = s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "made-" + strings.ReplaceAll(name, " ", "-")}.Build())
 			x.NoError(err)
-			for _, q := range d.asked() {
+			for _, q := range d.Take() {
 				for _, v := range q.Items {
 					x.NotEqual("app.Robot", v.Entity, "%s was asked about", q.By)
 				}
@@ -681,7 +681,7 @@ func TestAWriteNotAskedAboutIsNotAsked(t *testing.T) {
 func TestTheHolderAndTheTenantAreAskedAsAnyEntity(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	judging(d, nil, []pdid.Id{b.Holder, b.Tenant, pdid.None(pd.HolderDomain)}, false)
 	s := guarded(t, b, d, relation.Options{Entities: []string{"app.Holder", "app.Tenant"}})
 
@@ -689,7 +689,7 @@ func TestTheHolderAndTheTenantAreAskedAsAnyEntity(t *testing.T) {
 	x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
 	_, err = s.Holder().Add(b.as(ctx), app.HolderAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "another"}.Build())
 	x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
-	qs := writesOf(d.asked(), app.HolderService_Add_FullMethodName)
+	qs := writesOf(d.Take(), app.HolderService_Add_FullMethodName)
 	x.Len(qs, 1)
 	got, ok := edgeOf(qs[0].Items[0], "tenant")
 	x.True(ok)
@@ -716,8 +716,8 @@ func TestAnAddNamingARowItMayNotReadIsANameNobodyHas(t *testing.T) {
 		}
 		return s.WithRelations(g)
 	}
-	d := newDenier()
-	d.deny(b.Tenant.Bytes())
+	d := pdtest.NewEngine(t)
+	d.Refuse(b.Tenant)
 	s, none := sink(relations(t, d, relation.Options{Entities: []string{"app.Robot", "app.Tenant"}})), sink(nil)
 	in := func(alias string) *app.RobotAddRequest {
 		return app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Alias: z.Ptr(alias)}.Build(), Alias: "arm"}.Build()
@@ -775,7 +775,7 @@ func TestPermissionDeniedIsOnlyForARowTheCallerCanSee(t *testing.T) {
 		t.Run(verb, func(t *testing.T) {
 			x := require.New(t)
 			var logs bytes.Buffer
-			d := newDenier()
+			d := pdtest.NewEngine(t)
 			judging(d, nil, nil, true)
 			s := walledWith(t, b, hidden(t, d, &logs))
 			for what, ref := range map[string]*app.RobotRef{
@@ -787,13 +787,13 @@ func TestPermissionDeniedIsOnlyForARowTheCallerCanSee(t *testing.T) {
 				got := answer(call(s, ref))
 				x.Equal(answer(call(none, ref)), got, what)
 				x.NotContains(got, "PermissionDenied", what)
-				x.Len(d.asked(), 1, what)
+				x.Len(d.Take(), 1, what)
 			}
 			x.Empty(logs.String(), "a write was logged refused where a row was hidden")
 
 			_, err := call(s, seen.Ref())
 			x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
-			x.Len(d.asked(), 1)
+			x.Len(d.Take(), 1)
 			x.Contains(logs.String(), "relation refused")
 		})
 	}
@@ -813,8 +813,8 @@ func TestAnAddOfAnEntityNotAskedAboutResolvesItsNames(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	refused := b.sow(ctx, x, b.Tenant, 1, "refused-")[0]
-	d := newDenier()
-	d.deny(refused.GetId())
+	d := pdtest.NewEngine(t)
+	d.Refuse(pdid.Id(refused.GetId()))
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
 	x.NoError(err)
 	s := sink.WithRelations(relations(t, d, relation.Options{Entities: []string{"app.Robot"}}))
@@ -827,7 +827,7 @@ func TestAnAddOfAnEntityNotAskedAboutResolvesItsNames(t *testing.T) {
 	sameAnswer(t, want, add("refused-a"))
 	sameAnswer(t, want, add("nobody"))
 	x.Zero(b.Ent.Reading.Query().CountX(ctx), "a Reading was put on a robot the caller may not read")
-	for _, q := range d.asked() {
+	for _, q := range d.Take() {
 		for _, v := range q.Items {
 			x.Equal(relation.Read, v.Action, "the Add of an entity not selected was asked about")
 		}
