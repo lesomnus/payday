@@ -376,7 +376,7 @@ func TestReadableIsAskedAsACheckIs(t *testing.T) {
 	x.False(all)
 	x.Equal([]pdid.Id{robot}, ids)
 	x.Len(seen, 1)
-	x.Equal(relation.Listing{Frame: seen[0].Frame, Method: "/app.RobotService/List", By: "/app.RobotService/List", Entity: "app.Robot", Type: "robot_table"}, seen[0])
+	x.Equal(relation.Listing{Frame: seen[0].Frame, Method: "/app.RobotService/List", By: "/app.RobotService/List", Entity: "app.Robot", Type: "robot_table", Most: 2}, seen[0])
 
 	for _, tt := range []struct{ by, entity string }{{"/app.RobotService/Skipped", "app.Robot"}, {"/app.CellService/List", "app.Cell"}} {
 		ids, all, err := g.Readable(context.Background(), tt.by, tt.entity)

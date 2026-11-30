@@ -22194,6 +22194,9 @@ var RelationNames = relation.NewNames(
 			{Field: "tenant", Entity: "app.Tenant"},
 			{Field: "within", Entity: "app.Cell"},
 		},
+		Parents: []string{
+			"tenant",
+		},
 	},
 	relation.Name{
 		Entity: "app.Entitlement",
@@ -22201,6 +22204,9 @@ var RelationNames = relation.NewNames(
 		Domain: EntitlementDomain,
 		Edges: []relation.Edge{
 			{Field: "tenant", Entity: "app.Tenant"},
+		},
+		Parents: []string{
+			"tenant",
 		},
 	},
 	relation.Name{
@@ -22210,6 +22216,9 @@ var RelationNames = relation.NewNames(
 		Edges: []relation.Edge{
 			{Field: "tenant", Entity: "app.Tenant"},
 		},
+		Parents: []string{
+			"tenant",
+		},
 	},
 	relation.Name{
 		Entity: "app.Fact",
@@ -22217,6 +22226,9 @@ var RelationNames = relation.NewNames(
 		Domain: FactDomain,
 		Edges: []relation.Edge{
 			{Field: "tenant", Entity: "app.Tenant"},
+		},
+		Parents: []string{
+			"tenant",
 		},
 	},
 	relation.Name{
@@ -22232,6 +22244,10 @@ var RelationNames = relation.NewNames(
 			{Field: "tenant", Entity: "app.Tenant"},
 			{Field: "robot", Entity: "app.Robot"},
 		},
+		Parents: []string{
+			"tenant",
+		},
+		Subject: true,
 	},
 	relation.Name{
 		Entity: "app.Job",
@@ -22239,6 +22255,9 @@ var RelationNames = relation.NewNames(
 		Domain: JobDomain,
 		Edges: []relation.Edge{
 			{Field: "tenant", Entity: "app.Tenant"},
+		},
+		Parents: []string{
+			"tenant",
 		},
 	},
 	relation.Name{
@@ -22248,6 +22267,9 @@ var RelationNames = relation.NewNames(
 		Edges: []relation.Edge{
 			{Field: "robot", Entity: "app.Robot"},
 		},
+		Parents: []string{
+			"robot",
+		},
 	},
 	relation.Name{
 		Entity: "app.Machine",
@@ -22256,6 +22278,9 @@ var RelationNames = relation.NewNames(
 		Edges: []relation.Edge{
 			{Field: "tenant", Entity: "app.Tenant"},
 			{Field: "robot", Entity: "app.Robot"},
+		},
+		Parents: []string{
+			"tenant",
 		},
 	},
 	relation.Name{
@@ -22286,6 +22311,9 @@ var RelationNames = relation.NewNames(
 			{Field: "lead", Entity: "app.Robot"},
 			{Field: "follow", Entity: "app.Robot"},
 		},
+		Parents: []string{
+			"lead",
+		},
 	},
 	relation.Name{
 		Entity: "app.Pulse",
@@ -22299,6 +22327,9 @@ var RelationNames = relation.NewNames(
 		Edges: []relation.Edge{
 			{Field: "robot", Entity: "app.Robot"},
 		},
+		Parents: []string{
+			"robot",
+		},
 	},
 	relation.Name{
 		Entity: "app.Robot",
@@ -22311,6 +22342,10 @@ var RelationNames = relation.NewNames(
 			{Field: "tenant", Entity: "app.Tenant"},
 			{Field: "thing", Entity: "shared.Thing"},
 			{Field: "cell", Entity: "app.Cell"},
+		},
+		Parents: []string{
+			"cell",
+			"tenant",
 		},
 	},
 	relation.Name{
@@ -22330,6 +22365,9 @@ var RelationNames = relation.NewNames(
 		Edges: []relation.Edge{
 			{Field: "tenant", Entity: "app.Tenant"},
 		},
+		Parents: []string{
+			"tenant",
+		},
 	},
 	relation.Name{
 		Entity: "app.Tally",
@@ -22337,6 +22375,9 @@ var RelationNames = relation.NewNames(
 		Domain: TallyDomain,
 		Edges: []relation.Edge{
 			{Field: "tenant", Entity: "app.Tenant"},
+		},
+		Parents: []string{
+			"tenant",
 		},
 	},
 	relation.Name{

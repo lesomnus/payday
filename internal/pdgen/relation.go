@@ -1,6 +1,7 @@
 package pdgen
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/lesomnus/payday/pdpb"
@@ -33,6 +34,10 @@ const (
 // Written for every entity, including payday's own: a subject is a holder, an
 // edge may point at a tenant, and an identifier of any domain has to be read
 // back into a type.
+//
+// Each says which of its edges its row can hang from ([holding]), and the holder says
+// a caller is one of its rows: what an adapter asks an Add of, and the type it
+// names a subject by.
 func EmitRelationNames(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("// RelationNames is what each entity is called to a relationship engine: its")
 	g.P("// type, which is its table's name; the types it had before a rename, whose")
@@ -64,10 +69,53 @@ func EmitRelationNames(g *protogen.GeneratedFile, s *Schema, p Paths) {
 			}
 			g.P("		},")
 		}
+		if vs := holding(e, edges); len(vs) > 0 {
+			g.P("		Parents: []string{")
+			for _, v := range vs {
+				g.P("			", strconv.Quote(v), ",")
+			}
+			g.P("		},")
+		}
+		if e.Own == pdpb.Own_OWN_HOLDER {
+			// A frame's actor. A call an account makes as itself is framed as
+			// the account, which is the identity provider's and no entity of
+			// the app's, so there is nothing more to mark.
+			g.P("		Subject: true,")
+		}
 		g.P("	},")
 	}
 	g.P(")")
 	g.P("")
+}
+
+// holding is the fields of the edges to the rows `e` can hang from, nearest
+// first: its set, the edge at field 3, when it declared one, then the first
+// edge on its way to its tenant ([Entity.Via]) -- the tenant itself for
+// most, the robot for a joint that reaches its tenant through one. Both,
+// because a set may be optional, and a row with none hangs from its tenant.
+// `Via` is one declared path, so its first edge is never a guess. Empty for
+// the shapes with no such edge: the tenant, a global entity, one that names
+// its tenant by a column. Only an edge its row holds ([EmitRelationNames]'s
+// `edges`) is an answer, since it is the one a write's item carries, and
+// each is said once: a set that is also the way to the tenant is one parent.
+func holding(e *Entity, edges []graph.Edge) []string {
+	var out []string
+	add := func(v string) {
+		if v == "" || slices.Contains(out, v) {
+			return
+		}
+		for _, edge := range edges {
+			if edge.Name() == v {
+				out = append(out, v)
+				return
+			}
+		}
+	}
+	add(e.Set)
+	if len(e.Via) > 0 {
+		add(e.Via[0])
+	}
+	return out
 }
 
 // relatable is whether `relation.Options.Entities` may select `v`: what
