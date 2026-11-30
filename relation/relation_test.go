@@ -8,11 +8,13 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"uuid"
 
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/relation"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -39,6 +41,10 @@ func names() relation.Names {
 	)
 }
 
+// eligible is every entity of [names]: the tests below that are not about
+// which entities may be selected leave none out.
+func eligible() []string { return names().Entities() }
+
 func identity() context.Context {
 	return frame.Into(context.Background(), frame.New(pdid.New(2), pdid.New(1), frame.Whole()))
 }
@@ -59,18 +65,90 @@ func TestNewRefusesWhatWouldLeaveAnEntityUnasked(t *testing.T) {
 		{Entities: []string{"app.*", "missing.*"}},
 		{Entities: []string{"app.Robot"}, Timeout: -1},
 		{Entities: []string{"app.Robot"}, Limit: -1},
+		{Entities: []string{"app.Robot"}, Most: -1},
 	} {
-		_, err := relation.New(relation.Func(allow), o, names(), nil)
+		_, err := relation.New(relation.Func(allow), o, names(), eligible(), nil)
 		require.Error(t, err, "%+v", o)
 	}
-	_, err := relation.New(nil, relation.Options{Entities: []string{"app.Robot"}}, names(), nil)
+	_, err := relation.New(nil, relation.Options{Entities: []string{"app.Robot"}}, names(), eligible(), nil)
 	require.Error(t, err)
 
-	g, err := relation.New(relation.Func(allow), relation.Options{Entities: []string{"app.*"}}, names(), nil)
+	g, err := relation.New(relation.Func(allow), relation.Options{Entities: []string{"app.*"}}, names(), eligible(), nil)
 	require.NoError(t, err)
-	require.True(t, g.Asks("app.Robot"))
-	require.True(t, g.Asks("app.Cell"))
-	require.False(t, g.Asks("shared.Thing"))
+	require.True(t, g.Decides(identity(), "/x", "app.Robot"))
+	require.True(t, g.Decides(identity(), "/x", "app.Cell"))
+	require.False(t, g.Decides(identity(), "/x", "shared.Thing"))
+}
+
+// TestOnlyAnEligibleEntityIsSelected: the name table holds every entity, and
+// what a pattern selects from is the list New is given. A recording entity
+// is in the one and not the other, so `*.*` passes over it and a pattern that
+// names it alone matches nothing.
+func TestOnlyAnEligibleEntityIsSelected(t *testing.T) {
+	x := require.New(t)
+	table := relation.NewNames(
+		relation.Name{Entity: "app.Robot", Type: "robot", Domain: robotDomain},
+		relation.Name{Entity: "app.Audit", Type: "audit", Domain: 3},
+	)
+
+	g, err := relation.New(relation.Func(allow), relation.Options{Entities: []string{"*.*"}}, table, []string{"app.Robot"}, nil)
+	x.NoError(err)
+	x.True(g.Decides(identity(), "/x", "app.Robot"))
+	x.False(g.Decides(identity(), "/x", "app.Audit"), "a pattern selected an entity that is not eligible")
+
+	for _, patterns := range [][]string{{"app.Audit"}, {"*.Audit"}} {
+		_, err := relation.New(relation.Func(allow), relation.Options{Entities: patterns}, table, []string{"app.Robot"}, nil)
+		x.Error(err, "%v", patterns)
+	}
+
+	// And an eligible entity the table has no type for is a caller's
+	// mistake, said when the Guard is made rather than as an item that names
+	// nothing.
+	_, err = relation.New(relation.Func(allow), relation.Options{Entities: []string{"*.*"}}, table, []string{"app.Robot", "app.Missing"}, nil)
+	x.Error(err)
+}
+
+// dispatched is the stream gRPC puts in the context of a call it dispatched,
+// which is all grpc.Method reads.
+type dispatched string
+
+func (d dispatched) Method() string             { return string(d) }
+func (dispatched) SetHeader(metadata.MD) error  { return nil }
+func (dispatched) SendHeader(metadata.MD) error { return nil }
+func (dispatched) SetTrailer(metadata.MD) error { return nil }
+
+// TestTheOuterMethodIsTheOneDispatched: a Query carries the RPC gRPC
+// dispatched as its Method and the operation that asked as By, and Skip is
+// asked with the outer one -- so skipping a List skips that RPC, and not the
+// List a Watch reads its snapshot through.
+func TestTheOuterMethodIsTheOneDispatched(t *testing.T) {
+	x := require.New(t)
+	var calls []relation.Query
+	var skipped []string
+	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
+		calls = append(calls, q)
+		return allow(context.Background(), q)
+	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet(), Skip: func(m string) bool {
+		skipped = append(skipped, m)
+		return m == "/app.RobotService/List"
+	}}, names(), eligible(), nil)
+	x.NoError(err)
+	item := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
+
+	// In process: nothing was dispatched, so the operation is the method,
+	// and a List it skips is skipped.
+	_, err = g.Check(identity(), "/app.RobotService/List", item)
+	x.NoError(err)
+	x.Empty(calls, "a skipped List was asked about")
+
+	// Under a Watch: the same List, asked about.
+	watch := grpc.NewContextWithServerTransportStream(identity(), dispatched("/app.RobotService/Watch"))
+	_, err = g.Check(watch, "/app.RobotService/List", item)
+	x.NoError(err)
+	x.Len(calls, 1)
+	x.Equal("/app.RobotService/Watch", calls[0].Method)
+	x.Equal("/app.RobotService/List", calls[0].By)
+	x.Equal([]string{"/app.RobotService/List", "/app.RobotService/Watch"}, skipped, "Skip was asked with the operation rather than the RPC")
 }
 
 func TestNamesAreLookedUpByEntityAndByIdentifier(t *testing.T) {
@@ -112,7 +190,7 @@ func TestTheCheckerIsAskedOnlyWhatItIsAskedAbout(t *testing.T) {
 			out[i] = v.Action == relation.Read
 		}
 		return out, nil
-	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet(), Skip: func(m string) bool { return m == "/app.RobotService/Skipped" }}, names(), nil)
+	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet(), Skip: func(m string) bool { return m == "/app.RobotService/Skipped" }}, names(), eligible(), nil)
 	x.NoError(err)
 
 	robot, other, cell := pdid.New(robotDomain), pdid.New(robotDomain), pdid.New(cellDomain)
@@ -128,7 +206,8 @@ func TestTheCheckerIsAskedOnlyWhatItIsAskedAbout(t *testing.T) {
 	x.NoError(err)
 	x.Equal([]bool{true, true, false, true, true}, allowed)
 	x.Len(calls, 1, "one call for the whole of a response")
-	x.Equal("/app.RobotService/Get", calls[0].Method)
+	x.Equal("/app.RobotService/Get", calls[0].Method, "called in process, the outer method is the operation")
+	x.Equal("/app.RobotService/Get", calls[0].By)
 	x.Len(calls[0].Items, 3, "an entity not asked about was put, or one (action, object) was put twice")
 	for _, v := range calls[0].Items {
 		x.Equal("app.Robot", v.Entity)
@@ -203,7 +282,7 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 		q.Frame.Grant.Actions()[0] = "*"
 		q.Items[0].Value.ProtoReflect().Set(row.Descriptor().Fields().ByName("name"), protoreflect.ValueOfString("changed"))
 		return []bool{true, true}, nil
-	}), relation.Options{Entities: []string{"*.*"}, Log: quiet()}, names(), map[protoreflect.FullName][]protoreflect.FieldNumber{"test.Row": {2}})
+	}), relation.Options{Entities: []string{"*.*"}, Log: quiet()}, names(), eligible(), map[protoreflect.FullName][]protoreflect.FieldNumber{"test.Row": {2}})
 	x.NoError(err)
 
 	_, err = g.Check(ctx, "/app.RobotService/Patch", []relation.Item{
@@ -221,25 +300,261 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 	x.NotEmpty(hidden.GetValue())
 }
 
-func TestAReadCarriesItsRowOnlyWhenAskedTo(t *testing.T) {
-	for _, values := range []bool{false, true} {
-		var seen relation.Item
-		g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
-			seen = q.Items[0]
-			return []bool{true}, nil
-		}), relation.Options{Entities: []string{"app.Robot"}, Values: values, Log: quiet()}, names(), nil)
+// TestAReadCarriesNoRow: a read is decided before the row is read, so its
+// item is the identifier; a row a caller put in it is not handed over.
+func TestAReadCarriesNoRow(t *testing.T) {
+	var seen relation.Item
+	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
+		seen = q.Items[0]
+		return []bool{true}, nil
+	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
+	require.NoError(t, err)
+	row := wrapperspb.String("row")
+	_, err = g.Check(identity(), "/app.RobotService/Get", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain), Value: row, Previous: row}})
+	require.NoError(t, err)
+	require.Nil(t, seen.Previous)
+	require.Nil(t, seen.Value)
+}
+
+// lister is a Checker that is also a Lister.
+type lister struct {
+	relation.Func
+	readable func(context.Context, relation.Listing) ([]pdid.Id, bool, error)
+}
+
+func (l lister) Readable(ctx context.Context, q relation.Listing) ([]pdid.Id, bool, error) {
+	return l.readable(ctx, q)
+}
+
+// TestReadableIsAskedAsACheckIs: a Lister is asked inside the protections a
+// Checker is, answers ids or all, is held to Most, and is not asked about an
+// entity nobody selected or a call Skip says yes to. Without one, a List that
+// names no rows is refused the same way for everybody.
+func TestReadableIsAskedAsACheckIs(t *testing.T) {
+	x := require.New(t)
+	robot := pdid.New(robotDomain)
+	var seen []relation.Listing
+	answer := func(context.Context, relation.Listing) ([]pdid.Id, bool, error) { return []pdid.Id{robot}, false, nil }
+	l := lister{Func: relation.Func(allow), readable: func(ctx context.Context, q relation.Listing) ([]pdid.Id, bool, error) {
+		seen = append(seen, q)
+		if md, ok := metadata.FromIncomingContext(ctx); ok && len(md) > 0 {
+			return nil, false, errors.New("credentials leaked")
+		}
+		return answer(ctx, q)
+	}}
+	g, err := relation.New(l, relation.Options{Entities: []string{"app.Robot"}, Most: 2, Log: quiet(), Skip: func(m string) bool { return m == "/app.RobotService/Skipped" }}, names(), eligible(), nil)
+	x.NoError(err)
+
+	ctx := metadata.NewIncomingContext(identity(), metadata.Pairs("authorization", "Bearer secret"))
+	ids, all, err := g.Readable(ctx, "/app.RobotService/List", "app.Robot")
+	x.NoError(err)
+	x.False(all)
+	x.Equal([]pdid.Id{robot}, ids)
+	x.Len(seen, 1)
+	x.Equal(relation.Listing{Frame: seen[0].Frame, Method: "/app.RobotService/List", By: "/app.RobotService/List", Entity: "app.Robot", Type: "robot_table"}, seen[0])
+
+	for _, tt := range []struct{ by, entity string }{{"/app.RobotService/Skipped", "app.Robot"}, {"/app.CellService/List", "app.Cell"}} {
+		ids, all, err := g.Readable(context.Background(), tt.by, tt.entity)
+		x.NoError(err)
+		x.True(all)
+		x.Nil(ids)
+	}
+	x.Len(seen, 1, "asked about what it is not asked about")
+
+	answer = func(context.Context, relation.Listing) ([]pdid.Id, bool, error) {
+		return []pdid.Id{pdid.New(robotDomain), pdid.New(robotDomain), pdid.New(robotDomain)}, false, nil
+	}
+	_, _, err = g.Readable(identity(), "/app.RobotService/List", "app.Robot")
+	x.Equal(codes.ResourceExhausted, status.Code(err))
+	answer = func(context.Context, relation.Listing) ([]pdid.Id, bool, error) { return make([]pdid.Id, 3), true, nil }
+	_, all, err = g.Readable(identity(), "/app.RobotService/List", "app.Robot")
+	x.NoError(err)
+	x.True(all, "all is not held to Most")
+
+	for _, fail := range []func(context.Context, relation.Listing) ([]pdid.Id, bool, error){
+		func(context.Context, relation.Listing) ([]pdid.Id, bool, error) {
+			return nil, true, status.Error(codes.NotFound, "x")
+		},
+		func(context.Context, relation.Listing) ([]pdid.Id, bool, error) { panic("x") },
+	} {
+		answer = fail
+		ids, all, err := g.Readable(identity(), "/app.RobotService/List", "app.Robot")
+		x.Equal(codes.Unavailable, status.Code(err))
+		x.False(all)
+		x.Nil(ids)
+	}
+	_, _, err = g.Readable(context.Background(), "/app.RobotService/List", "app.Robot")
+	x.Equal(codes.Unauthenticated, status.Code(err))
+
+	plain, err := relation.New(relation.Func(allow), relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
+	x.NoError(err)
+	_, _, err = plain.Readable(identity(), "/app.RobotService/List", "app.Robot")
+	x.Equal(codes.Unimplemented, status.Code(err))
+	_, all, err = plain.Readable(identity(), "/app.CellService/List", "app.Cell")
+	x.NoError(err)
+	x.True(all)
+}
+
+func TestReadableTimesOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g, err := relation.New(lister{Func: relation.Func(allow), readable: func(ctx context.Context, _ relation.Listing) ([]pdid.Id, bool, error) {
+			<-ctx.Done()
+			return nil, true, nil
+		}}, relation.Options{Entities: []string{"app.Robot"}, Timeout: time.Second, Log: quiet()}, names(), eligible(), nil)
 		require.NoError(t, err)
-		row := wrapperspb.String("row")
-		_, err = g.Check(identity(), "/app.RobotService/Get", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain), Value: row, Previous: row}})
-		require.NoError(t, err)
-		require.Nil(t, seen.Previous, "a read has no previous row")
-		if values {
-			require.True(t, proto.Equal(row, seen.Value))
-			require.NotSame(t, row, seen.Value)
-		} else {
-			require.Nil(t, seen.Value)
+		_, all, err := g.Readable(identity(), "/app.RobotService/List", "app.Robot")
+		require.Equal(t, codes.DeadlineExceeded, status.Code(err))
+		require.False(t, all)
+	})
+}
+
+// carrying is a file of two messages named as the table's entities: a robot
+// with a single edge to a cell and a list edge to cells.
+func carrying(t *testing.T) (robot, cell protoreflect.MessageDescriptor) {
+	t.Helper()
+	opt := func(name string, n int32, typ descriptorpb.FieldDescriptorProto_Type, msg string, list bool) *descriptorpb.FieldDescriptorProto {
+		f := &descriptorpb.FieldDescriptorProto{Name: proto.String(name), Number: proto.Int32(n), Type: typ.Enum()}
+		if msg != "" {
+			f.TypeName = proto.String(msg)
+		}
+		if list {
+			f.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
+		}
+		return f
+	}
+	bytes, str, msg := descriptorpb.FieldDescriptorProto_TYPE_BYTES, descriptorpb.FieldDescriptorProto_TYPE_STRING, descriptorpb.FieldDescriptorProto_TYPE_MESSAGE
+	fd, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{Name: proto.String("carrying.proto"), Package: proto.String("app"), Syntax: proto.String("proto3"), MessageType: []*descriptorpb.DescriptorProto{
+		{Name: proto.String("Robot"), Field: []*descriptorpb.FieldDescriptorProto{opt("id", 1, bytes, "", false), opt("name", 2, str, "", false), opt("cell", 3, msg, ".app.Cell", false), opt("cells", 4, msg, ".app.Cell", true)}},
+		{Name: proto.String("Cell"), Field: []*descriptorpb.FieldDescriptorProto{opt("id", 1, bytes, "", false), opt("name", 2, str, "", false)}},
+	}}, nil)
+	require.NoError(t, err)
+	return fd.Messages().Get(0), fd.Messages().Get(1)
+}
+
+// TestCarriedRowsAreHiddenAsTheWallHidesThem: a refused row of a single edge
+// is its reference; a refused row of a list edge is left out, as the server
+// behind leaves out a child the wall hides. The top row is not asked about;
+// a reference already is not; an entity the call decided is not. One Check.
+func TestCarriedRowsAreHiddenAsTheWallHidesThem(t *testing.T) {
+	x := require.New(t)
+	rd, cd := carrying(t)
+	ids := map[string]pdid.Id{"top": pdid.New(robotDomain), "a": pdid.New(cellDomain), "b": pdid.New(cellDomain), "c": pdid.New(cellDomain), "ref": pdid.New(cellDomain)}
+	cell := func(id pdid.Id, name string) *dynamicpb.Message {
+		m := dynamicpb.NewMessage(cd)
+		m.Set(cd.Fields().ByName("id"), protoreflect.ValueOfBytes(id.Bytes()))
+		if name != "" {
+			m.Set(cd.Fields().ByName("name"), protoreflect.ValueOfString(name))
+		}
+		return m
+	}
+	build := func() *dynamicpb.Message {
+		m := dynamicpb.NewMessage(rd)
+		m.Set(rd.Fields().ByName("id"), protoreflect.ValueOfBytes(ids["top"].Bytes()))
+		m.Set(rd.Fields().ByName("cell"), protoreflect.ValueOfMessage(cell(ids["a"], "a")))
+		l := m.Mutable(rd.Fields().ByName("cells")).List()
+		for _, k := range []string{"b", "c", "ref"} {
+			name := k
+			if k == "ref" {
+				name = ""
+			}
+			l.Append(protoreflect.ValueOfMessage(cell(ids[k], name)))
+		}
+		return m
+	}
+
+	var calls []relation.Query
+	refused := map[pdid.Id]bool{ids["a"]: true, ids["b"]: true}
+	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
+		calls = append(calls, q)
+		out := make([]bool, len(q.Items))
+		for i, v := range q.Items {
+			out[i] = !refused[v.Object]
+		}
+		return out, nil
+	}), relation.Options{Entities: []string{"app.*"}, Log: quiet()}, names(), eligible(), nil)
+	x.NoError(err)
+
+	m := build()
+	x.NoError(g.Carried(identity(), "/app.RobotService/Get", m))
+	x.Len(calls, 1)
+	asked := []pdid.Id{}
+	for _, v := range calls[0].Items {
+		asked = append(asked, v.Object)
+	}
+	x.ElementsMatch([]pdid.Id{ids["a"], ids["b"], ids["c"], ids["ref"]}, asked, "the top row, or the wrong rows, were asked about")
+
+	x.True(proto.Equal(cell(ids["a"], ""), m.Get(rd.Fields().ByName("cell")).Message().Interface()), "a refused single edge is not its reference")
+	l := m.Get(rd.Fields().ByName("cells")).List()
+	x.Equal(2, l.Len(), "a refused child of a list edge was left in")
+	x.Equal(ids["c"].Bytes(), l.Get(0).Message().Get(cd.Fields().ByName("id")).Bytes())
+	x.Equal(ids["ref"].Bytes(), l.Get(1).Message().Get(cd.Fields().ByName("id")).Bytes())
+
+	// A row whose key is no identifier of its entity cannot be named to the
+	// engine, and is hidden as a refused one is, without asking: a uuid no
+	// Minter made, and an identifier of another entity's.
+	calls = nil
+	refused = map[pdid.Id]bool{}
+	m = build()
+	plain := uuid.New()
+	m.Get(rd.Fields().ByName("cell")).Message().Set(cd.Fields().ByName("id"), protoreflect.ValueOfBytes(plain[:]))
+	m.Get(rd.Fields().ByName("cells")).List().Get(0).Message().Set(cd.Fields().ByName("id"), protoreflect.ValueOfBytes(pdid.New(robotDomain).Bytes()))
+	x.NoError(g.Carried(identity(), "/app.RobotService/Get", m))
+	x.Equal(plain[:], m.Get(rd.Fields().ByName("cell")).Message().Get(cd.Fields().ByName("id")).Bytes())
+	x.False(m.Get(rd.Fields().ByName("cell")).Message().Has(cd.Fields().ByName("name")), "a row with no identifier was shown")
+	x.Equal(2, m.Get(rd.Fields().ByName("cells")).List().Len(), "a child of another entity's identifier was shown")
+	x.Len(calls, 1)
+	x.Len(calls[0].Items, 2)
+
+	// A row under the identifier of no row -- written around payday's
+	// minter, and loaded by a `with` with no predicate -- is not asked
+	// about, and not shown, whatever the engine would say.
+	calls = nil
+	m = build()
+	none := pdid.None(cellDomain)
+	m.Get(rd.Fields().ByName("cell")).Message().Set(cd.Fields().ByName("id"), protoreflect.ValueOfBytes(none.Bytes()))
+	m.Get(rd.Fields().ByName("cells")).List().Get(1).Message().Set(cd.Fields().ByName("id"), protoreflect.ValueOfBytes(none.Bytes()))
+	x.NoError(g.Carried(identity(), "/app.RobotService/Get", m))
+	x.False(m.Get(rd.Fields().ByName("cell")).Message().Has(cd.Fields().ByName("name")), "a row under None was shown")
+	x.Equal(2, m.Get(rd.Fields().ByName("cells")).List().Len(), "a child under None was shown")
+	for _, q := range calls {
+		for _, v := range q.Items {
+			x.NotEqual(none, v.Object, "None was asked about")
 		}
 	}
+
+	// And a call Skip says yes to hides nothing.
+	skipping, err := relation.New(relation.Func(allow), relation.Options{Entities: []string{"app.*"}, Log: quiet(), Skip: func(string) bool { return true }}, names(), eligible(), nil)
+	x.NoError(err)
+	m = build()
+	x.NoError(skipping.Carried(identity(), "/app.RobotService/Get", m))
+	x.Equal(3, m.Get(rd.Fields().ByName("cells")).List().Len())
+}
+
+// TestIdentifiesHoldsAKeyToItsEntity: a key is an object of an entity only
+// as a payday identifier of that entity's domain; and a Lister's answer is
+// held to it, since what the Guard cannot name could not have been asked
+// about.
+func TestIdentifiesHoldsAKeyToItsEntity(t *testing.T) {
+	x := require.New(t)
+	robot := pdid.New(robotDomain)
+	plain := uuid.New()
+	g, err := relation.New(lister{Func: relation.Func(allow), readable: func(context.Context, relation.Listing) ([]pdid.Id, bool, error) {
+		return []pdid.Id{robot, pdid.Id(plain), pdid.New(cellDomain)}, false, nil
+	}}, relation.Options{Entities: []string{"app.*"}, Log: quiet()}, names(), eligible(), nil)
+	x.NoError(err)
+	_, ok := g.Identifies("app.Robot", robot.Bytes())
+	x.True(ok)
+	_, ok = g.Identifies("app.Cell", robot.Bytes())
+	x.False(ok, "an identifier of another entity's domain")
+	_, ok = g.Identifies("app.Robot", plain[:])
+	x.False(ok, "a uuid no Minter made")
+	x.True(g.Decides(identity(), "/app.RobotService/Get", "app.Robot"))
+	x.False(g.Decides(identity(), "/app.ThingService/Get", "app.Thing"))
+
+	ids, all, err := g.Readable(identity(), "/app.RobotService/List", "app.Robot")
+	x.NoError(err)
+	x.False(all)
+	x.Equal([]pdid.Id{robot}, ids, "a Lister's id the Guard cannot name was kept")
 }
 
 func TestDeadlineAndBoundedAbandonedCheckers(t *testing.T) {
@@ -249,7 +564,7 @@ func TestDeadlineAndBoundedAbandonedCheckers(t *testing.T) {
 		release := make(chan struct{})
 		defer close(release)
 		g, err := relation.New(relation.Func(func(context.Context, relation.Query) ([]bool, error) { <-release; return []bool{true}, nil }),
-			relation.Options{Entities: []string{"app.Robot"}, Timeout: time.Second, Limit: 1, Log: quiet()}, names(), nil)
+			relation.Options{Entities: []string{"app.Robot"}, Timeout: time.Second, Limit: 1, Log: quiet()}, names(), eligible(), nil)
 		x.NoError(err)
 		start := time.Now()
 		_, err = g.Check(identity(), "/app.RobotService/Get", item)
@@ -260,7 +575,7 @@ func TestDeadlineAndBoundedAbandonedCheckers(t *testing.T) {
 	})
 	synctest.Test(t, func(t *testing.T) {
 		g, err := relation.New(relation.Func(func(ctx context.Context, _ relation.Query) ([]bool, error) { <-ctx.Done(); return []bool{true}, nil }),
-			relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), nil)
+			relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
 		require.NoError(t, err)
 		ctx, cancel := context.WithTimeout(identity(), 50*time.Millisecond)
 		defer cancel()
@@ -280,7 +595,10 @@ func TestAFailureIsNeverAnAnswer(t *testing.T) {
 		kind string
 		want codes.Code
 	}{
-		{"status", codes.PermissionDenied},
+		// A status is not the call's answer: a NotFound would hide a row
+		// rather than fail the call.
+		{"status", codes.Unavailable},
+		{"not found", codes.Unavailable},
 		{"error", codes.Unavailable},
 		{"panic", codes.Unavailable},
 		{"short", codes.Unavailable},
@@ -293,6 +611,8 @@ func TestAFailureIsNeverAnAnswer(t *testing.T) {
 				switch tt.kind {
 				case "status":
 					return nil, status.Error(codes.PermissionDenied, "private-checker-text")
+				case "not found":
+					return nil, status.Error(codes.NotFound, "private-checker-text")
 				case "panic":
 					panic("private-checker-text")
 				case "short":
@@ -304,7 +624,7 @@ func TestAFailureIsNeverAnAnswer(t *testing.T) {
 				default:
 					return nil, errors.New("private-checker-text")
 				}
-			}), relation.Options{Entities: []string{"app.Robot"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}, names(), nil)
+			}), relation.Options{Entities: []string{"app.Robot"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}, names(), eligible(), nil)
 			require.NoError(t, err)
 			allowed, err := g.Check(identity(), "/app.RobotService/List", items)
 			require.Equal(t, tt.want, status.Code(err))
@@ -319,7 +639,7 @@ func TestAFailureIsNeverAnAnswer(t *testing.T) {
 		t.Error("unframed checker ran")
 		return nil, nil
 	}),
-		relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), nil)
+		relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
 	require.NoError(t, err)
 	_, err = g.Check(context.Background(), "/app.RobotService/Get", items)
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
@@ -330,7 +650,7 @@ func TestAFailureIsNeverAnAnswer(t *testing.T) {
 func TestARefusedReadIsNotWarnedAbout(t *testing.T) {
 	var logs bytes.Buffer
 	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) { return make([]bool, len(q.Items)), nil }),
-		relation.Options{Entities: []string{"app.Robot"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}, names(), nil)
+		relation.Options{Entities: []string{"app.Robot"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}, names(), eligible(), nil)
 	require.NoError(t, err)
 
 	robot := pdid.New(robotDomain)

@@ -2,26 +2,132 @@
 // anything Zanzibar-shaped -- whether the caller may do an action to an
 // object, one object at a time, for reads and for writes alike.
 //
-// An adapter implements [Checker], one method. What generated code calls is
-// a [Guard], made once with [New] from the adapter, its [Options] and the
-// app's generated name table (`pd.RelationNames`), and asked once per
-// response or write with every object it touches, so an adapter answers with
-// one bulk call to its engine.
+// An adapter implements [Checker], one method, and, when its engine can say
+// which objects of an entity a caller may read, [Lister] too. What generated
+// code calls is a [Guard], made once from the adapter and its [Options] by
+// the generated `pd.NewRelations` -- which hands [New] the app's name table
+// (`pd.RelationNames`), its secrets and the entities that may be selected.
+//
+// # Where it is asked
+//
+// Reads are decided in the generated sink, where the tenant wall is, once a
+// Guard is installed on the walled one (`pd.Sink.WithRelations`). The rule is
+// the wall's: narrowing is a predicate, and a predicate belongs in the query.
+// Before any query a request shapes, a sink method decides which rows of its
+// entity the call may match, and a scope met with the wall's keeps every
+// other row out of every query the call makes. A refused row is then never
+// matched -- not by a filter, an order, a cursor or a page -- and the server
+// behind answers it as it answers a row behind the wall, because it is the
+// wall's own read that does not find it: NotFound, not erased, a page without
+// it. A row read and then dropped could not be made to look like one never
+// read; the time it took, and how a page came out, would say it was there.
+//
+// A call names the rows of its entity in one of three ways, and each is
+// decided its own way:
+//
+//   - By key -- a Get, a Patch, an Apply, an Erase, a List every filter of
+//     which names its row by `ref`, and so a Watch's snapshot. The keys are
+//     asked about in one [Guard.Check], before anything is read and whether or
+//     not a row has them, so neither the answer nor its time tells a refused
+//     row from one that is not there -- not even while the engine cannot
+//     answer: every such call fails alike. A key that is no identifier of the
+//     entity's -- a uuid no `pd.Minter()` made -- cannot be named to the
+//     engine, and is kept out without asking: relations need payday
+//     identifiers. Such a row is not shown by key, through a filter, or
+//     carried by a select, and a [Lister]'s list of ids is held to the ones
+//     that could have been asked about; only a Lister that answers every row
+//     shows it, on the adapter's word.
+//   - By name -- an alias, a slug. The name is resolved once, to a key,
+//     through the wall and the call's decision, and asked about in one Check
+//     whether or not it named a row: a name nobody has, or one of a row the
+//     wall hides, is asked about as the entity's `pdid.None`, whose answer is
+//     not used. The request reaches the server behind as a key -- the row's
+//     when the caller may read it, None's otherwise -- so the name is never
+//     resolved a second time onto a row nobody asked about, and a name of a
+//     refused row, of a walled row and of none cost alike and are answered
+//     alike: as a name nobody has, in the words the server behind has for
+//     one, with the engine answering, failing or out of slots.
+//   - Not at all -- a List with no filters, or with one that names no row of
+//     its own. It is narrowed by what the adapter's [Lister] answers,
+//     [Guard.Readable], to those keys or to every one; more than [Options.Most]
+//     is ResourceExhausted, which depends only on what the caller may read.
+//     With no Lister it is refused Unimplemented, the same for every caller
+//     and request: there is no way to narrow it that does not read what it
+//     must not. An app's own code that lists a selected entity this way needs
+//     a Lister, or a set or a scope and [Options.Skip] for its method.
+//
+// A row of another entity a request names by name -- a filter's `{tenant:
+// {alias}}`, a slug's tenant, an edge a Patch moves, a self-edge -- is
+// resolved the same way, as the caller would read it: a hidden or absent one
+// becomes a reference to its entity's `pdid.None`, which matches nothing. Being
+// read through the target's own narrowing, a name of a row a set or an
+// account's declared reads keep from the caller now matches nothing where it
+// was matched unscoped -- a correction a Guard brings even when it allows
+// everything.
+//
+// The rows a select carried, or a list's `with`, are the one thing asked
+// about after the read ([Guard.Carried]): they are reached through the row's
+// own edge, and no part of the request can put a predicate on them -- a
+// list's `with` loads its edge with none at all, so they are asked about
+// even of an entity the call narrowed already. A refused row of a single edge
+// is answered as its reference, and a refused child of a list edge is left
+// out -- each what the wall gives -- and so is a row whose key is no
+// identifier.
+//
+// An Add and an AddMany are not asked about the row they answer with: it did
+// not exist a moment ago, an engine has no tuples about it, and asking would
+// refuse every creation. The server with no wall -- what an app's own work and
+// its login read through, with no frame -- is never given a Guard.
+//
+// What a call costs the engine:
+//
+//   - by key, one Check;
+//   - by name, one read to resolve it and one Check, whether or not it named
+//     a row;
+//   - an open List, one [Lister] call -- a caller that pages one asks it once
+//     a page;
+//   - each other row named by name, one read and one Check;
+//   - one Check more when a select or a list's `with` carried rows of an
+//     entity asked about;
+//   - a Patch or an Add that points an edge the gate reads, one Check more for
+//     the gate's read of its target;
+//   - a Watch, one Check a named row when it opens, one a snapshot page, and
+//     one an event it reads back.
+//
+// A name named twice in a call is resolved once.
+//
+// # What it does not hide
+//
+//   - That a unique name is taken (AlreadyExists).
+//   - While the engine cannot answer or every slot is taken, a malformed
+//     request: a call decides its rows before the request is validated, so a
+//     Get, a Patch, an Apply, an Erase or an open List that main refuses
+//     InvalidArgument answers Unavailable or ResourceExhausted instead. It is
+//     the same for every row, and says nothing of any.
+//   - Whether a row of a global entity exists, through an edge set by key that
+//     the gate does not read.
+//   - What is not asked yet: writes themselves (payday#340) -- a Patch of a row
+//     the caller may read commits whatever the row becomes -- and
+//     `ResourceService.Watch` (payday#339).
+//   - What is read elsewhere: `pd.PastNames`, the trail and the past, and app
+//     code reading ent or `bare` directly.
 //
 // # What it guarantees
 //
-// The engine can only narrow. It is asked about objects a call has already
-// reached past the tenant wall, the gate and every other rule payday applies,
-// so a no hides or refuses and a yes opens nothing those closed. A failure is
-// not an answer: a Checker's plain error or panic is Unavailable, a slow one
-// is DeadlineExceeded, a Guard with every slot taken answers
+// The engine can only narrow. Its answer is met with the tenant wall, the
+// gate and every other rule payday applies, so a no keeps a row out and a yes
+// opens nothing those closed. A failure is not an answer: any error a Checker
+// or a Lister returns -- a gRPC status included, so an engine client's
+// NotFound does not become a hidden row -- and a panic are Unavailable, a slow
+// one is DeadlineExceeded, a Guard with every slot taken answers
 // ResourceExhausted, and an answer of the wrong length is Unavailable rather
 // than read as a yes for the items it left out. The whole call is refused;
 // nothing is let through because the engine could not say.
 //
-// It calls a Checker inside the protections an admission policy is called
-// inside, and through the same code, so the two cannot drift apart. The Query
-// carries a copy of the frame with the rows' secrets removed. Context values,
+// It calls a Checker, and a Lister, inside the protections an admission
+// policy is called inside, and through the same code, so the two cannot drift
+// apart. The Query and the Listing carry a copy of the frame with the rows'
+// secrets removed. Context values,
 // including transport credentials, are withheld; cancellation and the
 // deadline remain. The deadline bounds the caller even when a Checker ignores
 // cancellation, and the concurrency limit bounds the abandoned workers. An
@@ -33,6 +139,26 @@
 // no call. One (action, object) asked twice in a call is put to the Checker
 // once.
 //
+// Which entities may be named is the caller's to say, and `pd.NewRelations`
+// offers what `pd.Admission` does: the app's entities, its tenant and its
+// holder. payday's recording entities -- the trail, the outbox, the past --
+// stay in the name table, so an identifier of one can be read back into a
+// type, but no pattern selects them, `*.*` included. A row of the trail is a
+// consequence of other writes and its identifier is nothing an engine knows,
+// so a pattern that reached it would empty the trail without a word. What
+// that leaves open is said where it is: a hidden object's trail and past are
+// not hidden by this.
+//
+// # Which method
+//
+// A call is asked about by two methods. [Query.Method] is the outer one: the
+// RPC gRPC dispatched, or, when nothing was dispatched, the generated
+// operation itself. [Query.By] is that operation, the one that read or wrote
+// the objects. [Options.Skip] is asked with the outer one, as
+// `admission.Options.Asked` is, so that skipping `/app.RobotService/List`
+// skips that RPC and not the List a Watch reads its snapshot through, nor one
+// an app's own RPC makes: a skip is safest when it is narrowest.
+//
 // # How it differs from admission
 //
 // `admission` asks whether a write that is permitted may commit from the
@@ -41,10 +167,9 @@
 // the transaction, and is never asked about a read. This package is the
 // permission itself -- may this subject do this to this object -- which is a
 // question about reads as much as writes, and needs only who, what and which
-// object. So an Item carries no request, and a read's Item carries no row
-// unless [Options.Values] says to: reads outnumber writes, a row copied and
-// redacted for every one of them is a cost paid for nothing when the answer
-// is by identifier, and every value handed over is one more an adapter holds.
+// object. So an Item carries no request, and a read's Item carries no row: a
+// read is decided before its row is read, so there is none to hand over, and
+// every value handed over would be one more an adapter holds.
 //
 // # Names
 //
@@ -82,15 +207,16 @@
 //
 // # Logs
 //
-// A failure is logged at Warn with the method, the caller and the code. A
-// refused write is logged at Warn as admission logs one, with the entity,
-// object and action. A refused read is not logged: hiding what a caller may
-// not see is the ordinary outcome of a read. Request values and rows are
-// never logged, nor is a Checker's error text.
+// A failure is logged at Warn with the method, the operation, the caller and
+// the code. A refused write is logged at Warn as admission logs one, with the
+// entity, object and action. A refused read is not logged: hiding what a
+// caller may not see is the ordinary outcome of a read. Request values and
+// rows are never logged, nor is a Checker's error text.
 package relation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -100,11 +226,16 @@ import (
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/internal/decision"
 	"github.com/lesomnus/payday/pdid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
+
+// errCheckerFailed is any error a Checker returns, which is never its own
+// status; see [Guard.Check].
+var errCheckerFailed = errors.New("relation: the checker failed")
 
 // Checker answers whether each item of a query is allowed.
 type Checker interface {
@@ -123,8 +254,13 @@ type Query struct {
 	// Frame is the verified caller: a copy, with its rows' secrets removed.
 	Frame *frame.Frame
 
-	// Method is the outer RPC, such as `/app.RobotService/List`.
+	// Method is the outer RPC, such as `/app.RobotService/Watch`: the one
+	// gRPC dispatched, or By when there was none.
 	Method string
+
+	// By is the generated operation that read or wrote the objects, such as
+	// `/app.RobotService/List` for the snapshot of that Watch.
+	By string
 
 	Items []Item
 }
@@ -158,16 +294,45 @@ type Item struct {
 	Previous proto.Message
 
 	// Value is the row a write leaves, which an Add's parent edge is read
-	// from. A read carries it only with [Options.Values].
+	// from, and nil for a read: a read is decided before the row is read.
 	Value proto.Message
+}
+
+// Lister is what an adapter also implements when its engine can say which
+// objects of an entity a caller may read -- SpiceDB's LookupResources,
+// OpenFGA's ListObjects. Without it, a List of an entity the relations
+// decide that names none of its rows is refused: there is no way to narrow
+// it that does not read what it must not.
+type Lister interface {
+	// Readable answers the identifiers of the objects of q.Entity the caller
+	// may read, or all=true for every one of them. An empty answer with
+	// all=false is "none". An error means it could not say, and the whole
+	// call is refused.
+	Readable(ctx context.Context, q Listing) (ids []pdid.Id, all bool, err error)
+}
+
+// Listing is what a [Lister] is asked: which objects of one entity.
+type Listing struct {
+	// Frame is the verified caller: a copy, with its rows' secrets removed.
+	Frame *frame.Frame
+
+	// Method is the outer RPC, and By the generated operation; see [Query].
+	Method string
+	By     string
+
+	// Entity is the full name of the entity's message, and Type what the
+	// engine is told it is, from [Names].
+	Entity string
+	Type   string
 }
 
 // Options is configured once, on the Guard both the reads and the writes are
 // asked through.
 type Options struct {
 	// Entities is required: which entities are asked about, as patterns of
-	// the grammar `admission.Options.Entities` takes -- app.Robot, app.*, *.*.
-	// An empty list and a pattern that matches nothing are refused by [New].
+	// the grammar `admission.Options.Entities` takes -- app.Robot, app.*, *.*
+	// -- matched against the entities [New] is told may be selected. An empty
+	// list and a pattern that matches nothing are refused by [New].
 	Entities []string
 
 	// Timeout defaults to two seconds; a shorter caller deadline takes
@@ -179,15 +344,19 @@ type Options struct {
 	// returns. Exhaustion refuses new work.
 	Limit int
 
-	// Values hands a read's row to the Checker as [Item.Value]. Without it a
-	// read carries the object's identifier alone.
-	Values bool
+	// Most is how many identifiers a [Lister] may answer for one entity
+	// before a List is refused ResourceExhausted, rather than read by a
+	// predicate of that many keys. Zero means 5000; a negative one is refused
+	// by [New]. What it is held to is the caller's own readable set, never a
+	// row they may not read.
+	Most int
 
-	// Skip says which generated operations are not asked about, by the outer
-	// method. A call it says yes to is allowed at once: nothing is copied and
-	// no slot is taken. It is called first, on the caller's goroutine, and
-	// nothing bounds it: it must be cheap and must not block. Nil skips
-	// nothing.
+	// Skip says which calls are not asked about, by the outer method
+	// ([Query.Method]): the RPC gRPC dispatched, or the generated operation
+	// when there was none. A call it says yes to is allowed at once: nothing
+	// is copied and no slot is taken. It is called first, on the caller's
+	// goroutine, and nothing bounds it: it must be cheap and must not block.
+	// Nil skips nothing.
 	Skip func(method string) bool
 
 	Log *slog.Logger
@@ -277,21 +446,33 @@ type Guard struct {
 	checker  Checker
 	entities map[string]bool
 	skip     func(string) bool
-	values   bool
+	lister   Lister
+	most     int
 	names    Names
 	bound    *decision.Bound
 	secrets  decision.Secrets
 	log      *slog.Logger
 }
 
-// New resolves the options against the app's name table. `secrets` are the
-// generated entity secrets, removed from every row a Checker is handed.
-func New(checker Checker, o Options, names Names, secrets map[protoreflect.FullName][]protoreflect.FieldNumber) (*Guard, error) {
+// New resolves the options against the app's name table. `eligible` are the
+// entities a pattern may select, by full name, and each must be in the table;
+// the rest of the table is there to be read, not asked about. `secrets` are
+// the generated entity secrets, removed from every row a Checker is handed.
+//
+// An app calls the generated `pd.NewRelations`, which passes all three: the
+// secrets and which entities are eligible are known to generated code alone.
+func New(checker Checker, o Options, names Names, eligible []string, secrets map[protoreflect.FullName][]protoreflect.FieldNumber) (*Guard, error) {
 	if checker == nil {
 		return nil, fmt.Errorf("relation: no checker")
 	}
 	if o.Timeout < 0 || o.Limit < 0 {
 		return nil, fmt.Errorf("relation: timeout and limit must be positive")
+	}
+	if o.Most < 0 {
+		return nil, fmt.Errorf("relation: most must be positive")
+	}
+	if o.Most == 0 {
+		o.Most = DefaultMost
 	}
 	if o.Timeout == 0 {
 		o.Timeout = decision.DefaultTimeout
@@ -302,7 +483,14 @@ func New(checker Checker, o Options, names Names, secrets map[protoreflect.FullN
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	selected, err := decision.Select("relation", o.Entities, names.Entities())
+	for _, v := range eligible {
+		// Asked about with a type of its own, or not at all: an item with
+		// no type would reach the Checker naming nothing.
+		if _, ok := names.Type(v); !ok {
+			return nil, fmt.Errorf("relation: %s may be selected and has no name", v)
+		}
+	}
+	selected, err := decision.Select("relation", o.Entities, eligible)
 	if err != nil {
 		return nil, err
 	}
@@ -310,11 +498,13 @@ func New(checker Checker, o Options, names Names, secrets map[protoreflect.FullN
 	for _, v := range selected {
 		entities[v] = true
 	}
+	lister, _ := checker.(Lister)
 	return &Guard{
 		checker:  checker,
+		lister:   lister,
 		entities: entities,
 		skip:     o.Skip,
-		values:   o.Values,
+		most:     o.Most,
 		names:    names,
 		bound:    decision.NewBound(o.Timeout, o.Limit, "relation checker is busy", "relation checker failed"),
 		secrets:  decision.Clone(secrets).Withhold(),
@@ -322,18 +512,25 @@ func New(checker Checker, o Options, names Names, secrets map[protoreflect.FullN
 	}, nil
 }
 
-// Asks reports whether items of the entity are put to the Checker. It is a
-// map lookup, for a caller deciding whether to gather items at all.
-func (g *Guard) Asks(entity string) bool { return g.entities[entity] }
+// DefaultMost is [Options.Most] when it is not set.
+const DefaultMost = 5000
 
 // Check answers allowed[i] for items[i], asking the Checker about those it
 // asks about at most once, in one call. An error refuses the whole call.
+//
+// `by` is the generated operation asking ([Query.By]). The outer method is
+// worked out here, from the context, rather than by each caller: it is the
+// RPC gRPC dispatched, and `by` when there is none, which is what a call made
+// in process is. One place to get it right, and the generated callers cannot
+// each get it a little differently.
 //
 // The frame comes from the verified context. A call that has something to
 // ask and no frame to ask it for is Unauthenticated; one that has nothing to
 // ask -- every item skipped or of an entity not asked about -- is allowed
 // without one, as admission allows a call it is not asked about.
-func (g *Guard) Check(ctx context.Context, method string, items []Item) (allowed []bool, err error) {
+func (g *Guard) Check(ctx context.Context, by string, items []Item) (allowed []bool, err error) {
+	method := outer(ctx, by)
+
 	allowed = make([]bool, len(items))
 	if g.skip != nil && g.skip(method) {
 		for i := range allowed {
@@ -371,7 +568,7 @@ func (g *Guard) Check(ctx context.Context, method string, items []Item) (allowed
 
 	f, ok := frame.From(ctx)
 	// Captured before the Checker runs: its copies can be changed.
-	attrs := []any{"method", method}
+	attrs := []any{"method", method, "operation", by}
 	if ok {
 		attrs = append(attrs, "actor", f.Actor.String())
 		if f.Caller != nil {
@@ -389,24 +586,28 @@ func (g *Guard) Check(ctx context.Context, method string, items []Item) (allowed
 
 	var answer []bool
 	err = g.bound.Run(ctx, func() func(context.Context) error {
-		q := Query{Frame: g.secrets.Principal(f), Method: method, Items: make([]Item, len(asked))}
+		q := Query{Frame: g.secrets.Principal(f), Method: method, By: by, Items: make([]Item, len(asked))}
 		for j, v := range asked {
 			v.Type, _ = g.names.Type(v.Entity)
-			switch {
-			case v.Action != Read:
+			if v.Action == Read {
+				v.Previous, v.Value = nil, nil
+			} else {
 				v.Previous = g.secrets.Public(v.Previous)
 				v.Value = g.secrets.Public(v.Value)
-			case g.values:
-				v.Previous, v.Value = nil, g.secrets.Public(v.Value)
-			default:
-				v.Previous, v.Value = nil, nil
 			}
 			q.Items[j] = v
 		}
 		return func(bounded context.Context) error {
 			vs, err := g.checker.Check(frame.Into(bounded, q.Frame), q)
 			if err != nil {
-				return err
+				// Whatever it says, it is that the Checker could not say. A
+				// status passed on as it is would be the call's answer -- a
+				// NotFound from an engine's client would hide a row rather
+				// than fail the call -- which is right for an admission
+				// policy explaining a refusal and wrong for this, where a
+				// refusal is a false. The deadline and the caller going away
+				// are the context's and answered as such before this.
+				return errCheckerFailed
 			}
 			if len(vs) != len(q.Items) {
 				// Read as a yes for what it left out, a short answer would
@@ -432,4 +633,263 @@ func (g *Guard) Check(ctx context.Context, method string, items []Item) (allowed
 		}
 	}
 	return allowed, nil
+}
+
+// outer is the method a call is asked about by: the RPC gRPC dispatched, or
+// `by` when there was none.
+func outer(ctx context.Context, by string) string {
+	if v, ok := grpc.Method(ctx); ok {
+		return v
+	}
+	return by
+}
+
+// Readable answers which objects of `entity` the caller may read, asked of
+// the [Lister] inside the protections [Guard.Check] asks inside: ids, or
+// all=true for every one. An entity not asked about and a call [Options.Skip]
+// says yes to are all, without asking.
+//
+// With no Lister it is Unimplemented, the same for every caller: a List that
+// names none of its rows cannot be narrowed without reading what it must not.
+// More identifiers than [Options.Most] is ResourceExhausted.
+func (g *Guard) Readable(ctx context.Context, by string, entity string) (ids []pdid.Id, all bool, err error) {
+	method := outer(ctx, by)
+	if (g.skip != nil && g.skip(method)) || !g.entities[entity] {
+		return nil, true, nil
+	}
+	if g.lister == nil {
+		return nil, false, status.Errorf(codes.Unimplemented,
+			"relations: a list of %s that names no rows needs a relation.Lister to narrow it; name the rows by ref, or narrow the list by a set or a scope and Skip %s", entity, method)
+	}
+
+	f, ok := frame.From(ctx)
+	attrs := []any{"method", method, "operation", by, "entity", entity}
+	if ok {
+		attrs = append(attrs, "actor", f.Actor.String())
+		if f.Caller != nil {
+			attrs = append(attrs, "caller", f.Caller.Actor.String())
+		}
+	}
+	defer func() {
+		if err != nil {
+			g.log.WarnContext(ctx, "relation listing failed", append(attrs, "code", status.Code(err).String())...)
+		}
+	}()
+	if !ok {
+		return nil, false, status.Error(codes.Unauthenticated, "relation check requires an authenticated frame")
+	}
+
+	// Locals, and not the results: a Lister abandoned at the deadline may
+	// still answer after this has returned.
+	var got []pdid.Id
+	var gotAll bool
+	err = g.bound.Run(ctx, func() func(context.Context) error {
+		q := Listing{Frame: g.secrets.Principal(f), Method: method, By: by, Entity: entity}
+		q.Type, _ = g.names.Type(entity)
+		return func(bounded context.Context) error {
+			vs, a, err := g.lister.Readable(frame.Into(bounded, q.Frame), q)
+			if err != nil {
+				// As a Checker's: whatever it says, it could not say.
+				return errCheckerFailed
+			}
+			got, gotAll = slices.Clone(vs), a
+			return nil
+		}
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if gotAll {
+		return nil, true, nil
+	}
+	ids = got
+	// An identifier the Guard could not name to the engine could not have
+	// been asked about, and is not one it answers for.
+	ids = slices.DeleteFunc(ids, func(v pdid.Id) bool {
+		_, ok := g.Identifies(entity, v[:])
+		return !ok
+	})
+	if len(ids) > g.most {
+		return nil, false, status.Errorf(codes.ResourceExhausted,
+			"relations: this caller may read more than %d of %s, more than a list can be narrowed to by identifier; narrow it by a set or a scope", g.most, entity)
+	}
+	return ids, false, nil
+}
+
+// Carried asks about the rows `rows` carry -- the rows a select or a list's
+// `with` loaded through an edge, at any depth -- and hides those it refuses
+// as the wall hides one: a row of a single edge is cleared to its key, the
+// reference the server behind answers an edge with when the wall hides its
+// target; a row of a list edge is left out, as the server behind leaves out
+// a child the wall hides. The rows themselves are not asked about: whoever
+// read them decided them before the read.
+//
+// A message is a row when the name table has its type, and its key is its
+// `id`. A row of a single edge that holds nothing but its key is a reference
+// already and is not asked about. A row whose key is not an identifier of
+// its entity's ([Guard.Identifies]) cannot be named to the engine, and is
+// hidden as a refused one is, without asking. One Check for all of it.
+//
+// Every carried row of an entity asked about is asked about, even of an
+// entity the call narrowed by a predicate already: a list's `with` loads its
+// edge with no predicate at all.
+func (g *Guard) Carried(ctx context.Context, by string, rows ...proto.Message) error {
+	if g.skip != nil && g.skip(outer(ctx, by)) {
+		return nil
+	}
+	type held struct {
+		row protoreflect.Message
+		at  int
+	}
+	type listed struct {
+		parent protoreflect.Message
+		field  protoreflect.FieldDescriptor
+		rows   []held
+	}
+	items := []Item{}
+	singles := []held{}
+	lists := []listed{}
+	ask := func(m protoreflect.Message) (int, error) {
+		entity := string(m.Descriptor().FullName())
+		if !g.entities[entity] {
+			return -1, nil
+		}
+		var key []byte
+		if fd := m.Descriptor().Fields().ByName("id"); fd != nil && fd.Kind() == protoreflect.BytesKind {
+			key = m.Get(fd).Bytes()
+		}
+		id, ok := g.Identifies(entity, key)
+		if !ok || id == pdid.None(id.Domain()) {
+			// What cannot be named to the engine is not shown; nor is a row
+			// under the identifier of no row, which only a write around
+			// payday's minter makes and which a list's `with` loads with no
+			// predicate to keep it out.
+			return unnamed, nil
+		}
+		items = append(items, Item{Action: Read, Entity: entity, Object: id})
+		return len(items) - 1, nil
+	}
+
+	var walk func(m protoreflect.Message) error
+	walk = func(m protoreflect.Message) error {
+		var err error
+		m.Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if fd.Kind() != protoreflect.MessageKind || fd.IsMap() {
+				return true
+			}
+			if _, ok := g.names.Type(string(fd.Message().FullName())); !ok {
+				return true
+			}
+			if !fd.IsList() {
+				c := m.Mutable(fd).Message()
+				if !carries(c) {
+					return true
+				}
+				at, e := ask(c)
+				if e == nil {
+					singles = append(singles, held{c, at})
+					e = walk(c)
+				}
+				err = e
+				return e == nil
+			}
+			l := m.Mutable(fd).List()
+			v := listed{parent: m, field: fd}
+			for i := range l.Len() {
+				c := l.Get(i).Message()
+				at, e := ask(c)
+				if e == nil {
+					e = walk(c)
+				}
+				if e != nil {
+					err = e
+					return false
+				}
+				v.rows = append(v.rows, held{c, at})
+			}
+			lists = append(lists, v)
+			return true
+		})
+		return err
+	}
+	for _, v := range rows {
+		if err := walk(v.ProtoReflect()); err != nil {
+			return err
+		}
+	}
+	allowed := []bool{}
+	if len(items) > 0 {
+		var err error
+		if allowed, err = g.Check(ctx, by, items); err != nil {
+			return err
+		}
+	}
+	shown := func(at int) bool { return at == -1 || (at >= 0 && allowed[at]) }
+	for _, v := range singles {
+		if !shown(v.at) {
+			reduce(v.row)
+		}
+	}
+	for _, v := range lists {
+		// Cleared and written again, rather than truncated: a list left
+		// empty is a field not set, as the server behind answers one.
+		v.parent.Clear(v.field)
+		for _, c := range v.rows {
+			if shown(c.at) {
+				v.parent.Mutable(v.field).List().Append(protoreflect.ValueOfMessage(c.row))
+			}
+		}
+	}
+	return nil
+}
+
+// unnamed is where an item of a row that cannot be named to the engine would
+// be: it is not asked about, and is not shown.
+const unnamed = -2
+
+// Identifies is the identifier `key` is, as an object of `entity`: a payday
+// identifier of that entity's domain. Any other key -- a uuid no Minter made,
+// or one of another entity's -- names nothing an engine can be asked about,
+// and what cannot be named to it is not shown.
+func (g *Guard) Identifies(entity string, key []byte) (pdid.Id, bool) {
+	id, err := pdid.From(key)
+	if err != nil {
+		return pdid.Nil, false
+	}
+	n, ok := g.names.by[entity]
+	if !ok || id.Domain() != n.Domain {
+		return pdid.Nil, false
+	}
+	return id, true
+}
+
+// Decides reports whether a call of `by` is asked about rows of `entity`:
+// the entity is selected and the call is not one [Options.Skip] says yes to.
+// A key a call that decides cannot name to the engine is kept out.
+func (g *Guard) Decides(ctx context.Context, by string, entity string) bool {
+	return g.entities[entity] && (g.skip == nil || !g.skip(outer(ctx, by)))
+}
+
+// carries is whether `m`, a row of a single edge, holds more than its key: a
+// row the select carried, and not the reference an edge is answered as when
+// nobody selected it or the wall hid its target.
+func carries(m protoreflect.Message) bool {
+	carries := false
+	m.Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		carries = fd.Name() != "id"
+		return !carries
+	})
+	return carries
+}
+
+// reduce clears `m` to its key: the reference the server behind answers an
+// edge with when the wall hides its target.
+func reduce(m protoreflect.Message) {
+	m.Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		if fd.Name() != "id" {
+			m.Clear(fd)
+		}
+		return true
+	})
+	m.SetUnknown(nil)
 }

@@ -16,6 +16,7 @@ nothing an engine says reopens what the wall or the gate closed.
 | --- | --- |
 | may this caller write this row | an [admission](admission.md) policy |
 | which rows of a container a caller reads | the set at field 3: a `frame.Sets` given to `pd.Grouped` |
+| which rows a `Get`, a `List`, a `Patch`, an `Apply`, an `Erase` or an entity `Watch` may match | a `relation.Checker` (and `relation.Lister`), through `pd.NewRelations` on the walled sink -- [not yet the whole of it](#the-limit-today) |
 | which changes `ResourceService.Watch` sends | a `resource.Project` around `pd.ResourceProjector` |
 | a list with no container, "everything shared with me" | a [computed read resource](schema.md#11-a-computed-read-resource) |
 | which methods a role may call | not an engine: `rbac`, read by your `gate.Policy` ([method policies](file-policy.md)) |
@@ -224,7 +225,7 @@ that is down would quietly empty every stream rather than end it. It is a
 `Check` per event per subscriber, which is the cost to weigh against a set.
 
 On its own this narrows only the stream. The same Robot is still answered by
-`RobotService/Get` and `List`; see the limit below.
+`RobotService/Get` and `List` unless the sink asks too; see the limit below.
 
 ---
 
@@ -268,17 +269,74 @@ nothing, but it is a relationship nobody can see the reason for.
 
 ## The limit today
 
-**Hiding one object from `Get`, `List` and an entity `Watch` is possible only
-as a predicate.** The sink's reads are narrowed by a `bare.Scope`, so a rule
-about single objects has to become a `WHERE`: identifiers from the engine's
-lookup (`robot.IdIn(...)`), or a local copy of the relationships joined in SQL.
-There is no seam that asks the engine's `Check` about the rows a page has read.
-Write such a scope out for every entity rather than embedding `bare.Unscoped`,
-for the reason [permissions §7](permissions.md#7-a-second-axis-if-you-need-one)
-gives: an entity added later would be read unnarrowed, and nothing would say so.
+**The sink's reads are narrowed by the engine**, and that is all of it so far.
+`pd.NewRelations(checker, relation.Options{…})` makes a `relation.Guard` from
+an adapter that implements `relation.Checker` -- and `relation.Lister`, if its
+engine can say which objects a caller may read -- and
+`walled.WithRelations(guard)` installs it on the walled sink, never on the one
+with no wall, which resolves a credential before there is a frame to ask about.
 
-An object check on the read path is planned in payday#335. Until it lands, this
-page is what there is.
+The engine's answer becomes a predicate, met with the wall's, decided before
+any query the request shapes. A row it refuses is never matched, so it is
+answered exactly as a row behind the wall is -- `NotFound`, an `Erase` that
+erased nothing, a page without it -- and no filter, order, cursor or page size
+can tell it from a row that is not there. How each call decides:
+
+- **By key** (`Get`, `Patch`, `Apply`, `Erase`, a `List` whose every filter
+  names its row by `ref`, a `Watch`): the keys are asked about in one check,
+  before anything is read and whether or not they exist.
+- **By name** (an alias, a slug): resolved once to a key, inside the server,
+  and checked whether or not it names a row -- a name of no row is checked as
+  the entity's `pdid.None`, whose answer is not used, so an adapter
+  will be asked about it. The request goes on by that key, and a name of a
+  hidden row answers what a name nobody has does, at the same cost.
+- **Neither** (a `List` with no filters, or one that names no row of its own):
+  narrowed by what the `relation.Lister` says the caller may read -- up to
+  `relation.Options.Most` keys, or every row. **Without a Lister such a list is
+  refused `Unimplemented`.** That includes a list your own code makes of a
+  selected entity: give the adapter a Lister, or narrow the list by a set or a
+  scope and `Skip` its method.
+
+**Relations need payday identifiers.** A row is named to the engine by its
+key, so a row whose key `pd.Minter()` did not make -- a uuid written by other
+code -- cannot be asked about, and is not shown to a caller the relations
+decide: not by key, not through a filter, not carried by a `select`. A
+Lister's list of ids is held to the ones that could have been asked about; a
+Lister that answers every row shows it, on the adapter's word.
+
+**Selecting `Holder` or `Tenant` means your account code lists openly.** An
+app's own code that lists a selected entity through the sink without naming
+its rows -- the test app's `core` account code (`Memberships`) lists the
+holders and tenants a caller belongs to this way -- meets the same rule as any
+open list: it needs a Lister, or a `Skip` of the methods it runs under.
+
+A row a request names of another entity by name -- a filter's tenant alias, a
+slug's tenant -- is resolved as the caller would read it, through that
+entity's own narrowing; a name of a row a set or an account's declared reads
+hide no longer matches, as it did unscoped, even with a Guard that allows
+everything. The rows a `select`
+carries are asked about after the read: a refused one is answered as its
+reference, or left out of a list edge, as the wall does. An `Add`'s answer is
+not asked about: the row did not exist a moment ago. The package comment of
+`relation` is the contract, with what each call costs the engine.
+
+What it does not hide, or does not do yet:
+
+- **Writes are not asked** (payday#340). A `Patch` of a row the caller may read
+  commits whatever the row becomes. Until then, refuse writes in an admission
+  policy, above.
+- **`ResourceService.Watch` is not asked** (payday#339): wrap the projector,
+  above.
+- **A name is taken**: `AlreadyExists` on an `Add` or a `Patch` of a unique
+  name a hidden row holds.
+- **A malformed request while the engine is down or full**: a call decides
+  its rows before the request is validated, so with the engine failing or out
+  of slots a request main refuses `InvalidArgument` answers `Unavailable` or
+  `ResourceExhausted` instead -- the same for every row.
+- **A global row's existence by key**, through an edge set by key that the
+  gate does not read.
+- **What is read elsewhere**: a hidden object's trail and past, the title
+  `pd.PastNames` names a row by, and app code reading ent or `bare` directly.
 
 ---
 

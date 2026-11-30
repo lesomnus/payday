@@ -233,6 +233,40 @@ func TestMint(t *testing.T) {
 		var e *pdid.NobodyError
 		x.True(errors.As(err, &e))
 	})
+
+	t.Run("refuses the one of a domain that names no row", func(t *testing.T) {
+		x := require.New(t)
+
+		_, err := pdid.Mint(Robot, pdid.None(Robot).Uuid(), true)
+		x.Equal(codes.InvalidArgument, status.Code(err))
+		var e *pdid.NoneError
+		x.True(errors.As(err, &e))
+		x.Contains(err.Error(), "robot")
+
+		// One of another domain is the wrong kind before it is anything else.
+		_, err = pdid.Mint(Robot, pdid.None(Holder).Uuid(), true)
+		x.ErrorIs(err, pdid.ErrDomain)
+	})
+}
+
+// TestNone: the identifier of a domain that names no row is an identifier
+// of that domain, the same every time, one for each domain, and not one New
+// can make.
+func TestNone(t *testing.T) {
+	x := require.New(t)
+	v := pdid.None(Robot)
+	x.Equal(v, pdid.None(Robot))
+	x.NotEqual(v, pdid.None(Holder))
+	x.False(v.IsZero())
+	d, ok := pdid.Of(v.Uuid())
+	x.True(ok)
+	x.Equal(Robot, d)
+	w, err := pdid.From(v.Bytes())
+	x.NoError(err)
+	x.Equal(v, w)
+	for range 1000 {
+		x.NotEqual(v, pdid.New(Robot))
+	}
 }
 
 func TestRegistry(t *testing.T) {

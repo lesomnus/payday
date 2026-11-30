@@ -25,6 +25,10 @@ import (
 // The zero identifier is refused for the same reason it always was: the trail
 // writes it for a write nobody asked for, so a row that held it could act and
 // be recorded as the deployment writing to itself.
+//
+// And [None] is refused, of every domain: it is what a name that names no row
+// is sent on as, so a row that held it would be the row every such name
+// landed on -- read, written and erased by callers who named nothing.
 func Mint(d Domain, given uuid.UUID, ok bool) (uuid.UUID, error) {
 	if !ok {
 		return New(d).Uuid(), nil
@@ -39,6 +43,9 @@ func Mint(d Domain, given uuid.UUID, ok bool) (uuid.UUID, error) {
 	}
 	if got != d {
 		return uuid.Nil(), &DomainError{Want: d, Got: got}
+	}
+	if Id(given) == None(got) {
+		return uuid.Nil(), &NoneError{Domain: got}
 	}
 
 	return given, nil
@@ -86,6 +93,20 @@ func (e *NobodyError) Error() string {
 }
 
 func (e *NobodyError) GRPCStatus() *status.Status {
+	return status.New(codes.InvalidArgument, e.Error())
+}
+
+// NoneError is the identifier of a domain that names no row ([None]), which
+// nothing may hold.
+type NoneError struct {
+	Domain Domain
+}
+
+func (e *NoneError) Error() string {
+	return fmt.Sprintf("id: that one names no %s, so nothing may hold it", e.Domain)
+}
+
+func (e *NoneError) GRPCStatus() *status.Status {
 	return status.New(codes.InvalidArgument, e.Error())
 }
 

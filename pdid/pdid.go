@@ -72,6 +72,26 @@ type Id uuid.UUID
 // may be stored under. Its domain is [Unknown].
 var Nil = Id(uuid.Nil())
 
+// None is the identifier of domain `d` that names no row: the domain, the
+// bits that make it an identifier, and nothing else. It is always the same,
+// so whatever is told about a row by identifier -- a relationship engine --
+// can know it. [Mint] refuses it as it refuses [Nil], so no row made through
+// payday's minter holds it, and [New] cannot make it, since its time is the
+// epoch. A row written around the minter -- a server built with none, or
+// with a minter of its own -- can hold it; where relations are installed,
+// their scope keeps such a row out of every read.
+//
+// It is what a request that names a row of `d` by a name that names none is
+// sent on as, so that it reaches the server behind as a key that matches
+// nothing.
+func None(d Domain) Id {
+	var v Id
+	v[6] = 0x80
+	v[8] = 0x80
+	v[9] = byte(d)
+	return v
+}
+
 // New answers with a fresh identifier of the given domain.
 func New(d Domain) Id {
 	v := uuid.NewV7()

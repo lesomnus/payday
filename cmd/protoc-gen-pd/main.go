@@ -259,6 +259,7 @@ func run(ctx context.Context, p *protogen.Plugin, o opts) error {
 	pdgen.EmitResources(out, s, paths, root)
 	pdgen.EmitAdmission(out, s, paths, root)
 	pdgen.EmitRelationNames(out, s, paths)
+	pdgen.EmitNewRelations(out, s)
 
 	return nil
 }

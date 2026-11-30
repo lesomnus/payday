@@ -40,9 +40,12 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	//
 	// And every entity with a Get, since what a Get answers is said here too:
 	// a field its select did not ask for is absent ([emitSinkGet]).
+	for _, v := range s.Sorted() {
+		v.carries = carriesNames(s, v)
+	}
 	wraps := []*Entity{}
 	for _, v := range s.Sorted() {
-		if v.List != nil || admits(v) || names(v) || forgets(v) || answers(s, v) {
+		if v.List != nil || admits(v) || names(v) || forgets(v) || answers(s, v) || v.carries["Patch"] || v.carries["Apply"] || v.carries["Erase"] {
 			wraps = append(wraps, v)
 		}
 	}
@@ -83,6 +86,10 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("	// that has nothing to do with names, and would take the caller's other")
 	g.P("	// writes with it.")
 	g.P("	joined bool")
+	g.P("")
+	g.P("	// relations is asked about the rows a read answers with, and is nil")
+	g.P("	// for a server that asks nothing. See [Sink.WithRelations].")
+	g.P("	relations *", pkgRelation.Ident("Guard"))
 	g.P("}")
 	g.P("")
 	g.P("func NewSink(db *", p.Ent.Ident("Client"), ", opts ...", p.Bare.Ident("Option"), ") (Sink, error) {")
@@ -127,6 +134,43 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("	return s")
 	g.P("}")
 	g.P("")
+	g.P("// WithRelations answers with this server deciding, before any query a")
+	g.P("// request shapes, which rows of each entity `g` asks about the call may")
+	g.P("// match, and keeping the rest out of every query it makes by a scope met")
+	g.P("// with the wall's -- so that a row the relations refuse is, to every")
+	g.P("// request, a row behind the wall, and is answered by the wall's own reads.")
+	g.P("// A row a request names by key is asked about by its key, whether or not")
+	g.P("// it is there; one named by alias or slug is resolved to its key first;")
+	g.P("// a List that names none of its rows is narrowed by what the adapter's")
+	g.P("// relation.Lister says the caller may read, and refused without one. Only")
+	g.P("// the rows a select carried are asked about after the read. A Watch reads")
+	g.P("// through this server's Get and List, and is decided as they are.")
+	g.P("//")
+	g.P("// Here and not in a layer for the reason the wall is: a layer stacked in")
+	g.P("// the wrong order is passed by without a word, and a Watch reads this")
+	g.P("// server's Get and List and no layer's.")
+	g.P("//")
+	g.P("// **On the walled server only.** The one with no wall is what the")
+	g.P("// deployment's own work reads through, and what resolves a credential")
+	g.P("// into a frame -- before there is a frame to ask about. Given a Guard it")
+	g.P("// would refuse every read it asks about as Unauthenticated, login")
+	g.P("// first.")
+	g.P("//")
+	g.P("//	g, err := pd.NewRelations(checker, relation.Options{Entities: []string{\"app.*\"}})")
+	g.P("//	walled = walled.WithRelations(g)")
+	g.P("func (s Sink) WithRelations(g *", pkgRelation.Ident("Guard"), ") Sink {")
+	g.P("	s.relations = g")
+	g.P("")
+	g.P("	// What a call decides is a predicate, met with the wall's: a row refused")
+	g.P("	// is never matched, so nothing the request shapes can tell of it.")
+	g.P("	if s.Server.Store.Scope == nil {")
+	g.P("		s.Server.Store.Scope = relationsScope{}")
+	g.P("	} else {")
+	g.P("		s.Server.Store.Scope = ", p.Bare.Ident("Scopes"), "{s.Server.Store.Scope, relationsScope{}}")
+	g.P("	}")
+	g.P("	return s")
+	g.P("}")
+	g.P("")
 	g.P("var _ ", root.Ident("Server"), " = Sink{}")
 	g.P("var _ ", pkgEnttx.Ident("Binder"), "[", root.Ident("Server"), "] = Sink{}")
 	g.P("")
@@ -140,7 +184,7 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("	// Everything this Sink was told, carried across. A field left out here")
 	g.P("	// is a rule the requests inside a transaction go around, and it fails")
 	g.P("	// only there -- which is the hardest place to notice it.")
-	g.P("	return Sink{Server: v.(", p.Bare.Ident("Server"), "), w: s.w, namer: s.namer, joined: true}, nil")
+	g.P("	return Sink{Server: v.(", p.Bare.Ident("Server"), "), w: s.w, namer: s.namer, joined: true, relations: s.relations}, nil")
 	g.P("}")
 	g.P("")
 
@@ -153,14 +197,15 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 		g.P("	w      *", pkgWatch.Ident("Watch"))
 		g.P("	namer  ", pkgSlug.Ident("Namer"))
 		g.P("	joined bool")
+		g.P("	relations *", pkgRelation.Ident("Guard"))
 		g.P("}")
 		g.P("")
 		if admits(v) {
-			ruled(g, p, root, "Sink", e, "s.Server."+e+"(), s.Server.Store, s.w, s.namer, s.joined")
+			ruled(g, p, root, "Sink", e, "s.Server."+e+"(), s.Server.Store, s.w, s.namer, s.joined, s.relations")
 			emitSinkAdmit(g, v, root)
 		} else {
 			g.P("func (s Sink) ", e, "() ", root.Ident(e+"ServiceServer"), " {")
-			g.P("	return sink", e, "{s.Server.", e, "(), s.Server.Store, s.w, s.namer, s.joined}")
+			g.P("	return sink", e, "{s.Server.", e, "(), s.Server.Store, s.w, s.namer, s.joined, s.relations}")
 			g.P("}")
 			g.P("")
 		}
@@ -180,6 +225,13 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 		if answers(s, v) {
 			emitSinkGet(g, v, root)
 		}
+		emitNamingWrites(g, v, root)
+		if relatable(v) && ownsRefs(v) {
+			emitOwn(g, v, root)
+		}
+		if relatable(v) && v.List != nil {
+			emitDecideList(g, v, root)
+		}
 	}
 
 	for _, v := range wraps {
@@ -195,6 +247,11 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 			break
 		}
 	}
+
+	// Every Sink can be given relations, so what they decide with is written
+	// whatever the schema asks of them.
+	emitDecision(g, s, p)
+	emitNamed(g, s, p, root)
 }
 
 // SelectDepth is how many levels deep a select may go: the entity's own fields
@@ -287,6 +344,7 @@ func emitSinkGet(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPat
 	g.P("	if err := pdSelectDepthOf(req.GetSelect().ProtoReflect()); err != nil {")
 	g.P("		return nil, err")
 	g.P("	}")
+	decideFirst(g, v, "Get", "Ref", root)
 	g.P("	v, err := s.", e, "ServiceServer.Get(ctx, req)")
 	g.P("	if err != nil {")
 	g.P("		return nil, err")
@@ -294,6 +352,8 @@ func emitSinkGet(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPat
 	g.P("	if m := req.GetSelect(); m != nil {")
 	g.P("		pdUnselect(v.ProtoReflect(), m.ProtoReflect())")
 	g.P("	}")
+	g.P("")
+	carriedAfter(g, "	", g.QualifiedGoIdent(root.Ident(e+"Service_Get_FullMethodName")), "v")
 	g.P("")
 	g.P("	return v, nil")
 	g.P("}")
@@ -664,12 +724,13 @@ func emitAliasPatch(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	}
 	g.P("func (s sink", e, ") Patch(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"PatchRequest"),
 		") (*", root.Ident(e), ", error) {")
+	decideFirst(g, v, "Patch", "Ref", root)
 	if forgets(v) {
 		g.P("	", pkgSeen.Ident("Forget"), "(s.store.Db.Driver(), ", strconv.Quote(e), ", req.GetRef())")
 		g.P("")
 	}
 	g.P("	if !req.HasAlias() {")
-	g.P("		return s.", e, "ServiceServer.Patch(ctx, req)")
+	answeredThrough(g, "		", v, "Patch")
 	g.P("	}")
 	g.P("")
 	g.P("	v, err := ", pkgSlug.Ident("ParseAlias"), "(req.GetAlias())")
@@ -680,7 +741,7 @@ func emitAliasPatch(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	g.P("	req = ", pkgProto.Ident("CloneOf"), "(req)")
 	g.P("	req.SetAlias(v)")
 	g.P("")
-	g.P("	return s.", e, "ServiceServer.Patch(ctx, req)")
+	answeredThrough(g, "	", v, "Patch")
 	g.P("}")
 	g.P("")
 }
@@ -719,18 +780,19 @@ func emitAliasApply(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	}
 	g.P("func (s sink", e, ") Apply(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"ApplyRequest"),
 		") (*", root.Ident(e), ", error) {")
+	decideFirst(g, v, "Apply", "Ref", root)
 	if forgets(v) {
 		g.P("	", pkgSeen.Ident("Forget"), "(s.store.Db.Driver(), ", strconv.Quote(e), ", req.GetRef())")
 		g.P("")
 	}
 	g.P("	if !req.HasPatch() {")
-	g.P("		return s.", e, "ServiceServer.Apply(ctx, req)")
+	answeredThrough(g, "		", v, "Apply")
 	g.P("	}")
 	g.P("")
 	g.P("	plan, err := ", pkgOrmpatch.Ident("Compile"), "(", entity, ", req.GetPatch())")
 	g.P("	if err != nil {")
 	g.P("		// The server behind refuses it, in its own words.")
-	g.P("		return s.", e, "ServiceServer.Apply(ctx, req)")
+	answeredThrough(g, "		", v, "Apply")
 	g.P("	}")
 	g.P("	if w, ok := plan.WriteTo(", number, "); ok {")
 	g.P("		given := \"\"")
@@ -746,7 +808,7 @@ func emitAliasApply(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	g.P("		}")
 	g.P("	}")
 	g.P("")
-	g.P("	return s.", e, "ServiceServer.Apply(ctx, req)")
+	answeredThrough(g, "	", v, "Apply")
 	g.P("}")
 	g.P("")
 	g.P("// ", entity, " is what a ", e, " document is compiled against: the entity")
@@ -792,6 +854,7 @@ func emitForget(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath
 		g.P("// key. See [seen.Forget].")
 		g.P("func (s sink", e, ") Erase(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"Ref"),
 			") (*", root.Ident(e+"EraseResponse"), ", error) {")
+		decideFirst(g, v, "Erase", "", root)
 		forget("req")
 		g.P("	return s.", e, "ServiceServer.Erase(ctx, req)")
 		g.P("}")
@@ -805,8 +868,9 @@ func emitForget(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath
 		g.P("// [seen.Forget].")
 		g.P("func (s sink", e, ") Apply(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"ApplyRequest"),
 			") (*", root.Ident(e), ", error) {")
+		decideFirst(g, v, "Apply", "Ref", root)
 		forget("req.GetRef()")
-		g.P("	return s.", e, "ServiceServer.Apply(ctx, req)")
+		answeredThrough(g, "	", v, "Apply")
 		g.P("}")
 		g.P("")
 	}
@@ -821,8 +885,9 @@ func emitForget(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath
 	g.P("// [seen.Forget].")
 	g.P("func (s sink", e, ") Patch(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"PatchRequest"),
 		") (*", root.Ident(e), ", error) {")
+	decideFirst(g, v, "Patch", "Ref", root)
 	forget("req.GetRef()")
-	g.P("	return s.", e, "ServiceServer.Patch(ctx, req)")
+	answeredThrough(g, "	", v, "Patch")
 	g.P("}")
 	g.P("")
 }
@@ -899,6 +964,20 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	g.P("// every one there is if the request named none, a page at a time.")
 	g.P("func (s sink", e, ") List(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"ListRequest"),
 		") (*", root.Ident(e+"ListResponse"), ", error) {")
+	if !relatable(v) && v.carries["List"] {
+		nameList(g, v, root)
+	}
+	if relatable(v) {
+		g.P("	// Which rows it may match, decided before the query is built; see")
+		g.P("	// [sink", e, ".decideList].")
+		g.P("	if s.relations != nil {")
+		g.P("		var err error")
+		g.P("		if ctx, req, err = s.decideList(ctx, req); err != nil {")
+		g.P("			return nil, err")
+		g.P("		}")
+		g.P("	}")
+		g.P("")
+	}
 	g.P("	q := s.store.Db.", e, ".Query()")
 	g.P("")
 
@@ -1045,6 +1124,15 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	g.P("	if m := req.GetSelect(); m != nil {")
 	g.P("		for _, v := range items {")
 	g.P("			pdUnselect(v.ProtoReflect(), m.ProtoReflect())")
+	g.P("		}")
+	g.P("	}")
+	g.P("	if s.relations != nil {")
+	g.P("		rows := make([]", pkgProto.Ident("Message"), ", len(items))")
+	g.P("		for i, v := range items {")
+	g.P("			rows[i] = v")
+	g.P("		}")
+	g.P("		if err := s.relations.Carried(ctx, ", root.Ident(e+"Service_List_FullMethodName"), ", rows...); err != nil {")
+	g.P("			return nil, err")
 	g.P("		}")
 	g.P("	}")
 	g.P("")
