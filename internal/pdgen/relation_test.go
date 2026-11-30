@@ -89,9 +89,13 @@ message Cell {
 		x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_"+verb+"_FullMethodName, \"ref\", req)")
 	}
 	x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_Erase_FullMethodName, \"\", req)")
-	x.Contains(out, `edges, err := pdEdges(s.relations, "fleet.Robot", named) if err != nil { return nil, err } refs, err := s.own(ctx, app.RobotService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())`)
-	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)")
-	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Get_FullMethodName, pdWrite{}, named.GetRef())")
+	x.Contains(out, `edges, err := pdEdges(s.relations, "fleet.Robot", named) if err != nil { return nil, err } refs, err := s.own(ctx, app.RobotService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())`)
+	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)")
+	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())")
+	// A refused read of the row a call names is answered by the call, before
+	// anything of the row is read -- not left to the server behind.
+	x.Contains(out, "if r == pdDeny {")
+	x.Contains(out, "return nil, s.relations.Unread()")
 	x.Contains(out, "s.relations.Carried(ctx, app.RobotService_Get_FullMethodName, v)")
 	x.NotContains(out, "pdDecided")
 	x.NotContains(out, "shown(")
@@ -163,6 +167,63 @@ message Badge {
 	x.Contains(out, `named, err := pdNamed(ctx, s.store, s.relations, app.PartService_List_FullMethodName, "ref", f)`)
 	x.Contains(out, `named, err := pdNamed(ctx, s.store, s.relations, app.PartService_Patch_FullMethodName, "ref", req)`)
 	x.NotContains(out, "name == own")
+}
+
+// TestTheOwnRowReadsWhatTheWallAnsweredNotWhatAnEdgeWasRewrittenTo: the
+// call's own row and the references to other rows a request carries share
+// what the call knows of a name, and an entity whose reference can be a name
+// and that has an edge to itself can name one name both ways in one call. A
+// reference to another row by a name nobody has is rewritten to pdid.None;
+// read by the own row as "the wall found a row", it refused a name nobody
+// has PermissionDenied, as a refused row's (found by the second review of
+// payday#348, in a scratch copy of the test app's code). So what the wall
+// answered and what an edge is sent on as are two fields, each read by the
+// one that means it, and the own row's refusal of a name asks the first.
+//
+// Asserted on the generated text: apptest has no entity of this shape, and
+// every Sink call opens a decision of its own, so no request of its can name
+// one name both ways.
+func TestTheOwnRowReadsWhatTheWallAnsweredNotWhatAnEdgeWasRewrittenTo(t *testing.T) {
+	x := require.New(t)
+	const part = `
+message Part {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string alias = 4 [(orm.field) = {unique: true}];
+  Part parent = 8 [(orm.edge) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}}};
+  option (payday.entity) = {domain: 8, erase: {hard: {}}, list: {order: [{field: {name: "id"}}], by: [{name: "ref"}, {name: "parent"}], size: 2, max: 3}};
+}
+`
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", tenant+part)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	pdgen.EmitSink(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+
+	// Two fields, not one: what the wall answered, and what an edge is.
+	resolved := out[strings.Index(out, "type pdResolved struct {"):]
+	resolved = resolved[:strings.Index(resolved, "}")]
+	for _, field := range []string{" picked bool ", " key []byte found bool ", " to []byte "} {
+		x.Contains(resolved, field)
+	}
+	x.NotContains(out, "d.resolve(", "one cache read as both")
+
+	// The own row asks what the wall answered, and refuses a name only of a
+	// row the wall let the caller see by it.
+	x.Contains(out, `at, err := d.lookup("fleet.PartRef", v, func() ([]byte, bool, error) { return pdKeyOfPart(ctx, s.store, v) })`)
+	x.Contains(out, "if _, ok := s.relations.Identifies(\"fleet.Part\", k); !at.found || !ok { // Nothing, or a row the engine cannot be told of: either way a // name of no row it can answer for, asked about as one. k = none } else { seen[string(k)] = true }")
+	x.Contains(out, "case seen[string(k)] && refused[string(k)]:")
+
+	// An edge's reference is rewritten through the same lookup, into `to`.
+	x.Contains(out, `to, err := pdDecisionOf(ctx).rewritten("fleet.PartRef", ref, func() ([]byte, bool, error) { return pdKeyOfPart(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {`)
+	x.Contains(out, "if v.to != nil { return v.to, nil }")
+	x.Contains(out, "v := d.names[at] v.to = to d.names[at] = v")
 }
 
 // TestANameInAnUnselectableEntitysRequestIsResolved: an entity a Guard can
@@ -330,6 +391,6 @@ message Part {
 
 	apply := method("Part) Apply")
 	x.Contains(apply, `if plan, err := ormpatch.Compile(sinkPartEntity, named.GetPatch()); err == nil { edges = pdApplied(s.relations, "fleet.Part", plan) }`)
-	x.Contains(apply, "refs, err := s.own(ctx, app.PartService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())")
+	x.Contains(apply, "refs, err := s.own(ctx, app.PartService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())")
 	x.Contains(out, `var sinkPartEntity = ormpatch.MustEntityOf((*app.Part)(nil).ProtoReflect().Descriptor().ParentFile(), "Part")`)
 }

@@ -1,10 +1,15 @@
 package cmd_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -27,9 +32,11 @@ import (
 	"github.com/lesomnus/protobuf-patch/patch"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/internal/ent"
 	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/lesomnus/payday/internal/apptest/server/bare"
+	"github.com/lesomnus/payday/internal/apptest/server/core"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
@@ -37,8 +44,11 @@ import (
 // sink decides, before any query a request shapes, which rows of an entity
 // the relations let the call match, and the scope it meets the wall with
 // makes that a predicate. What the engine is here is a map of refused
-// objects; what is under test is that a refused row is a row behind the wall
-// to every request -- the same answer, the same calls to the engine.
+// objects; what is under test is that a row the relations refuse is never
+// matched -- a List does not show it, a filter cannot tell of it -- and that a
+// call naming one row answers its refusal PermissionDenied, decided before the
+// row is looked for: so by key it is one answer, at one cost, for a row
+// present, behind the wall, erased or never made.
 
 // denier is a Checker, and a Lister, that refuses the objects it was told
 // to, and keeps every query and listing it was asked. `refuse`, when set,
@@ -355,10 +365,22 @@ func TestAGuardThatAllowsEverythingChangesNothing(t *testing.T) {
 	x.Empty(unused.listed())
 }
 
-// TestARefusedGetIsTheWallsNotFound: a row the relations refuse is answered
-// in the code and the words of a row behind the wall, so a caller cannot tell
-// which hid it.
-func TestARefusedGetIsTheWallsNotFound(t *testing.T) {
+// refusedRead is the words a refused read is answered with: not the
+// write's, and naming nothing of the row.
+const refusedRead = "relations: this caller may not read this"
+
+// unread fails unless `err` is the answer to a refused read, exactly: the
+// code, the words, and nothing more in the status.
+func unread(t *testing.T, err error) {
+	t.Helper()
+	require.True(t, proto.Equal(status.New(codes.PermissionDenied, refusedRead).Proto(), status.Convert(err).Proto()), "%v is not a refused read", err)
+}
+
+// TestARefusedGetIsPermissionDenied: a row the relations refuse is answered
+// PermissionDenied, in the one message of a refused read -- in process and
+// over the wire, which is where a caller tells answers apart -- while a row
+// behind the wall the engine allows is still the wall's NotFound.
+func TestARefusedGetIsPermissionDenied(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
@@ -375,21 +397,20 @@ func TestARefusedGetIsTheWallsNotFound(t *testing.T) {
 	_, wall := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: walled.Ref()}.Build())
 	x.Equal(codes.NotFound, status.Code(wall))
 	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: refused.Ref()}.Build())
-	x.Equal(codes.NotFound, status.Code(err))
-	x.True(proto.Equal(status.Convert(wall).Proto(), status.Convert(err).Proto()), "%v is not %v", err, wall)
+	unread(t, err)
 
 	got, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: allowed.Ref()}.Build())
 	x.NoError(err)
 	x.Equal("allowed", got.GetAlias())
 
-	// The same over the wire, which is where a caller tells answers apart.
+	// The same over the wire.
 	b.Walled = s
 	conn := pdtest.Serve(t, b.grpc(t, pdtest.Logging(t)))
 	c := app.NewClient(conn)
 	_, wall = c.Robot().Get(b.travels(ctx), app.RobotGetRequest_builder{Ref: walled.Ref()}.Build())
+	x.Equal(codes.NotFound, status.Code(wall))
 	_, err = c.Robot().Get(b.travels(ctx), app.RobotGetRequest_builder{Ref: refused.Ref()}.Build())
-	x.Equal(codes.NotFound, status.Code(err))
-	x.True(proto.Equal(status.Convert(wall).Proto(), status.Convert(err).Proto()), "%v is not %v", err, wall)
+	unread(t, err)
 }
 
 // TestARefusedCarriedRowIsTheWallsReference pins first what the scope makes
@@ -485,11 +506,25 @@ func TestARefusedChildOfAListEdgeIsLeftOut(t *testing.T) {
 	x.Empty(many.GetItems())
 }
 
+// lookingFor is a scope that counts the Robot queries a call makes: every one
+// is narrowed, the sink's own lookups included.
+type lookingFor struct {
+	bare.Unscoped
+	n *atomic.Int64
+}
+
+func (c lookingFor) RobotScope(context.Context) (predicate.Robot, error) {
+	c.n.Add(1)
+	return nil, nil
+}
+
 // TestARowNamedByKeyIsAskedAboutBeforeItIsRead: a row a request names by key
-// is asked about before anything is read, whether or not it is there. So a
-// refused row, a row behind the wall and a row that never was answer alike
-// for every request that names one -- what they answer, and how many times
-// the engine was asked to answer it.
+// is asked about before anything is read, whether or not it is there. So,
+// refused, a row that is there, one behind the wall, one erased and one that
+// never was answer alike for every request that names one -- PermissionDenied
+// in the same bytes, on one Check -- and nothing of any of them is read or
+// written: not by a Patch that changes nothing, an Apply that only tests, nor
+// an Erase.
 func TestARowNamedByKeyIsAskedAboutBeforeItIsRead(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
@@ -497,9 +532,24 @@ func TestARowNamedByKeyIsAskedAboutBeforeItIsRead(t *testing.T) {
 	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
 	require.NoError(t, err)
 	walled := b.sow(ctx, require.New(t), pdid.Id(other.GetId()), 1, "theirs-")[0]
+	erased := b.robotIn(t, ctx, "erased", cell.GetId())
+	_, err = b.Ungated.Robot().Erase(ctx, erased.Ref())
+	require.NoError(t, err)
+	absent := absentRef()
 	d := newDenier()
-	d.deny(refused.GetId())
-	s := guarded(t, b, d, relation.Options{})
+	d.deny(refused.GetId(), walled.GetId(), erased.GetId(), absent.GetId())
+	reads, recorded := &atomic.Int64{}, &atomic.Int64{}
+	s := walledRecording(t, b, relations(t, d, relation.Options{}),
+		tallying{recorded, bare.Recorders{pd.Recorder(audit.Contents{}), pd.WatchRecorder(b.Watch)}},
+		lookingFor{n: reads})
+
+	// What the count below is worth: a Get of a row the engine allows reads it.
+	allowed := b.robotIn(t, ctx, "allowed", cell.GetId())
+	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: allowed.Ref()}.Build())
+	require.NoError(t, err)
+	require.NotZero(t, reads.Load(), "the count counts nothing")
+	d.asked()
+	trail := b.Ent.Audit.Query().CountX(ctx)
 
 	for _, tt := range []struct {
 		name string
@@ -529,24 +579,25 @@ func TestARowNamedByKeyIsAskedAboutBeforeItIsRead(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			x := require.New(t)
-			answers, calls := [][]byte{}, []int{}
-			for _, ref := range []*app.RobotRef{refused.Ref(), walled.Ref(), absentRef()} {
-				v, err := tt.call(ref)
-				if err != nil {
-					answers = append(answers, []byte(status.Convert(err).String()))
-				} else {
-					answers = append(answers, bytesOf(t, v))
-				}
+			calls := []int{}
+			for _, ref := range []*app.RobotRef{refused.Ref(), walled.Ref(), erased.Ref(), absent} {
+				reads.Store(0)
+				_, err := tt.call(ref)
+				unread(t, err)
+				x.Zero(reads.Load(), "a row refused by key was looked for")
 				calls = append(calls, len(d.asked()))
 			}
-			x.Equal(answers[0], answers[1], "refused and walled")
-			x.Equal(answers[0], answers[2], "refused and absent")
-			x.Equal([]int{1, 1, 1}, calls, "the engine was asked a different number of times")
+			x.Equal([]int{1, 1, 1, 1}, calls, "the engine was asked a different number of times")
 		})
 	}
 	got, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: refused.Ref()}.Build())
 	require.NoError(t, err)
 	require.Equal(t, "refused", got.GetAlias(), "a refused row was written")
+	b.unwritten(t, ctx, refused.GetId())
+	b.unwritten(t, ctx, walled.GetId())
+	require.Empty(t, b.Ent.Robot.GetX(ctx, uuid.UUID(erased.GetId())).Keeper)
+	require.Zero(t, recorded.Load(), "a refused write was recorded")
+	require.Equal(t, trail, b.Ent.Audit.Query().CountX(ctx), "a refused write is on the trail")
 }
 
 // TestARowNamedByNameIsWrittenByItsKey: a name is resolved once, through the
@@ -586,70 +637,89 @@ func TestARowNamedByNameIsWrittenByItsKey(t *testing.T) {
 	x.Empty(b.Ent.Robot.GetX(ctx, uuid.UUID(other.GetId())).Keeper)
 }
 
-// TestARefusedRowANamedWriteMeetsIsTheWalls: a Patch, an Apply and an Erase
-// put the row they name behind the wall when the relations hide it, and run
-// as they always do -- so what they answer before they reach the row, and what
-// they answer when they do, is what a row behind the wall or a row never there
-// gets. By identifier and by slug.
-func TestARefusedRowANamedWriteMeetsIsTheWalls(t *testing.T) {
+// TestARefusedRowIsRefusedBeforeTheRequestIsValidated: a Patch, an Apply and
+// an Erase decide the row they name before anything else, so a request that is
+// wrong in another way -- an alias that is not one, a version that is not the
+// row's, a document that does not compile, a test that fails -- naming a key
+// the engine refuses is PermissionDenied, the same for a row present, walled
+// and never made, where naming a row it allows it is the request's own
+// mistake. That tells the engine's verdict of the key, and nothing of the row.
+// By a name: the refused row's is PermissionDenied, and one nobody has answers
+// what it does with no Guard. What a layer above the sink refuses before the
+// sink is reached -- a document the gate cannot compile -- is refused there,
+// the same of every row.
+func TestARefusedRowIsRefusedBeforeTheRequestIsValidated(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	refused := b.robotIn(t, ctx, "refused", cell.GetId())
+	allowed := b.robotIn(t, ctx, "allowed", cell.GetId())
 	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
 	x.NoError(err)
 	walled := b.sow(ctx, x, pdid.Id(other.GetId()), 1, "theirs-")[0]
+	absent := absentRef()
 	d := newDenier()
-	d.deny(refused.GetId())
-	s := guarded(t, b, d, relation.Options{})
-	refs := []*app.RobotRef{refused.Ref(), walled.Ref(), absentRef()}
+	d.deny(refused.GetId(), walled.GetId(), absent.GetId())
+	s, none := guarded(t, b, d, relation.Options{}), walledWith(t, b, nil)
 	bySlug := func(alias string) *app.RobotRef {
 		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: z.Ptr(alias)}.Build()}.Build()
 	}
 
-	each := func(name string, call func(ref *app.RobotRef) error) {
+	each := func(name string, call func(s app.Server, ref *app.RobotRef) error) {
 		t.Run(name, func(t *testing.T) {
-			errs := []error{}
-			for _, ref := range refs {
-				errs = append(errs, call(ref))
+			for _, ref := range []*app.RobotRef{refused.Ref(), walled.Ref(), absent, bySlug("refused")} {
+				unread(t, call(s, ref))
 			}
-			require.Error(t, errs[0])
-			sameAnswer(t, errs...)
-			// By slug: the refused row's alias answers what an alias nobody
-			// has does.
-			sameAnswer(t, call(bySlug("nobody")), call(bySlug("refused")))
+			// Of a row the engine allows, the request's own mistake.
+			err := call(s, allowed.Ref())
+			require.Error(t, err)
+			require.NotEqual(t, codes.PermissionDenied, status.Code(err), "%v", err)
+			sameAnswer(t, call(none, allowed.Ref()), err)
+			// A name nobody has, as with no Guard.
+			sameAnswer(t, call(none, bySlug("nobody")), call(s, bySlug("nobody")))
 		})
 	}
-	each("a Patch with an alias that is not one", func(ref *app.RobotRef) error {
+	// above is a request a layer above the sink refuses before the sink is
+	// reached -- the gate compiles a document to read the edges it moves --
+	// and so refuses alike of every row, refused or not: what it says depends
+	// on the request alone.
+	above := func(name string, call func(s app.Server, ref *app.RobotRef) error) {
+		t.Run(name, func(t *testing.T) {
+			want := call(none, allowed.Ref())
+			require.Equal(t, codes.InvalidArgument, status.Code(want), "%v", want)
+			for _, ref := range []*app.RobotRef{refused.Ref(), walled.Ref(), absent, bySlug("refused"), allowed.Ref()} {
+				sameAnswer(t, want, call(s, ref))
+			}
+		})
+	}
+	each("a Patch with an alias that is not one", func(s app.Server, ref *app.RobotRef) error {
 		_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: new(true), Alias: z.Ptr("  !! not an alias !!  ")}.Build())
 		return err
 	})
-	each("a Patch with a version that is not the row's", func(ref *app.RobotRef) error {
+	each("a Patch with a version that is not the row's", func(s app.Server, ref *app.RobotRef) error {
 		_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: ref, DateUpdated: timestamppb.New(time.Unix(1, 0)), Alias: z.Ptr("x")}.Build())
 		return err
 	})
-	each("an Apply whose document does not compile", func(ref *app.RobotRef) error {
+	above("an Apply whose document does not compile", func(s app.Server, ref *app.RobotRef) error {
 		_, err := s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{Ref: ref, Patch: patch.MustNewUntyped(patch.Target(patch.Name("nope")).Assign(patch.Str("x")))}.Build())
 		return err
 	})
-	each("an Apply whose test fails", func(ref *app.RobotRef) error {
+	each("an Apply whose test fails", func(s app.Server, ref *app.RobotRef) error {
 		_, err := s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{Ref: ref, Patch: patch.MustNewUntyped(patch.Target(patch.Name("alias")).Test(patch.Str("wrong")))}.Build())
 		return err
 	})
 
 	t.Run("an Erase", func(t *testing.T) {
 		x := require.New(t)
-		answers := [][]byte{}
-		for _, ref := range append(refs, bySlug("refused"), bySlug("nobody")) {
-			v, err := s.Robot().Erase(b.as(ctx), ref)
-			x.NoError(err)
-			answers = append(answers, bytesOf(t, v))
+		for _, ref := range []*app.RobotRef{refused.Ref(), walled.Ref(), absent, bySlug("refused")} {
+			_, err := s.Robot().Erase(b.as(ctx), ref)
+			unread(t, err)
 		}
-		for _, v := range answers[1:] {
-			x.Equal(answers[0], v)
-		}
-		_, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: refused.Ref()}.Build())
-		x.NoError(err, "a row hidden was erased")
+		v, err := s.Robot().Erase(b.as(ctx), bySlug("nobody"))
+		x.NoError(err)
+		x.False(v.GetErased())
+		_, err = b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: refused.Ref()}.Build())
+		x.NoError(err, "a row refused was erased")
 	})
 }
 
@@ -867,8 +937,10 @@ func TestAnOpenListIsNarrowedByWhatTheListerSays(t *testing.T) {
 }
 
 // TestAWatchIsAskedThroughItsGetAndItsList: an entity Watch reads through
-// the sink's Get and List, so what they refuse it does not send -- opening on
-// a refused row, the snapshot, and a row refused after it was sent.
+// the sink's Get and List, so what they refuse it does not send. Opened on a
+// refused row -- by key or by name -- it is refused PermissionDenied, as the
+// Get is; the snapshot leaves a refused row out, as the List does; and a row
+// refused after it was sent is said as one gone, and the stream goes on.
 func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
@@ -882,16 +954,22 @@ func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 		return app.RobotWatchRequest_builder{Filters: fs}.Build()
 	}
 
-	t.Run("opened on a refused row, it is NotFound", func(t *testing.T) {
+	t.Run("opened on a refused row, it is PermissionDenied", func(t *testing.T) {
 		x := require.New(t)
 		d := newDenier()
 		d.deny(two.GetId())
 		b.Walled = guarded(t, b, d, relation.Options{})
 		conn := pdtest.Serve(t, b.grpc(t, pdtest.Logging(t)))
-		out, err := app.NewClient(conn).Robot().Watch(b.travels(ctx), byRef(one, two))
-		x.NoError(err)
-		_, err = out.Recv()
-		x.Equal(codes.NotFound, status.Code(err))
+		bySlug := app.RobotWatchRequest_builder{Filters: []*app.RobotFilter{
+			app.RobotFilter_builder{Ref: one.Ref()}.Build(),
+			app.RobotFilter_builder{Ref: app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: z.Ptr("two")}.Build()}.Build()}.Build(),
+		}}.Build()
+		for _, req := range []*app.RobotWatchRequest{byRef(one, two), bySlug} {
+			out, err := app.NewClient(conn).Robot().Watch(b.travels(ctx), req)
+			x.NoError(err)
+			_, err = out.Recv()
+			unread(t, err)
+		}
 	})
 
 	t.Run("the snapshot holds only what is allowed", func(t *testing.T) {
@@ -941,21 +1019,37 @@ func TestAWatchIsAskedThroughItsGetAndItsList(t *testing.T) {
 		x.Len(res.GetItems(), 1)
 		x.Equal(one.GetId(), res.GetItems()[0].GetId())
 		x.Nil(res.GetItems()[0].GetValue(), "a row refused is said as one gone")
+
+		// And the stream did not end on it: allowed again and written, the
+		// row is sent as it is.
+		d.mu.Lock()
+		d.refuse = nil
+		d.mu.Unlock()
+		v, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: one.Ref()}.Build())
+		x.NoError(err)
+		_, err = c0.Robot().Patch(b.travels(ctx), app.RobotPatchRequest_builder{Ref: one.Ref(), DateUpdated: v.GetDateUpdated(), Alias: z.Ptr("back")}.Build())
+		x.NoError(err)
+		res = next(t, c)
+		x.Len(res.GetItems(), 1)
+		x.Equal("back", res.GetItems()[0].GetValue().GetAlias())
 	})
 }
 
-// TestAWriteNamingARefusedRowIsNotFound: the gate reads an edge's target
-// behind the wall through the sink's Get before an Add or a Patch points at
-// it -- an edge is a read -- so a row refused is one a write cannot name by
-// an edge the gate reads. An edge to a global entity it does not read; see
-// the relation package comment.
-func TestAWriteNamingARefusedRowIsNotFound(t *testing.T) {
+// TestAWriteNamingARefusedRowIsPermissionDenied: the gate reads an edge's
+// target behind the wall through the sink's Get before an Add, a Patch or an
+// Apply points at it -- an edge is a read -- so a row refused is one a write
+// cannot name by an edge the gate reads, and the gate's answer is the Get's:
+// PermissionDenied, by key and by a name of a row in the caller's tenant; a
+// name nobody has is still the gate's NotFound. An edge to a global entity it
+// does not read; see the relation package comment.
+func TestAWriteNamingARefusedRowIsPermissionDenied(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	refused := b.cellIn(t, ctx, b.Tenant, "refused", nil)
 	allowed := b.cellIn(t, ctx, b.Tenant, "allowed", nil)
+	hidden := b.robotIn(t, ctx, "hidden", allowed.GetId())
 	d := newDenier()
-	d.deny(refused.GetId())
+	d.deny(refused.GetId(), hidden.GetId())
 	s := guarded(t, b, d, relation.Options{})
 
 	add := func(cell *app.Cell) (*app.Robot, error) {
@@ -966,7 +1060,7 @@ func TestAWriteNamingARefusedRowIsNotFound(t *testing.T) {
 		}.Build())
 	}
 	_, err := add(refused)
-	x.Equal(codes.NotFound, status.Code(err))
+	unread(t, err)
 	robot, err := add(allowed)
 	x.NoError(err)
 
@@ -975,8 +1069,29 @@ func TestAWriteNamingARefusedRowIsNotFound(t *testing.T) {
 		DateUpdated: robot.GetDateUpdated(),
 		Cell:        app.CellRef_builder{Id: refused.GetId()}.Build(),
 	}.Build())
-	x.Equal(codes.NotFound, status.Code(err))
-	x.Equal(1, b.Ent.Robot.Query().CountX(ctx))
+	unread(t, err)
+	_, err = s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{
+		Ref:   robot.Ref(),
+		Patch: patch.MustNewUntyped(patch.Target(patch.Name("id")).In(patch.Name("cell")).Assign(patch.Bytes(refused.GetId()))),
+	}.Build())
+	unread(t, err)
+	x.Equal(2, b.Ent.Robot.Query().CountX(ctx))
+	x.Equal(allowed.GetId(), b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).CellId[:])
+
+	// By a name: a holder's robot, by slug.
+	slug := func(alias string) *app.RobotRef {
+		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: z.Ptr(alias)}.Build()}.Build()
+	}
+	link := func(ref *app.RobotRef) error {
+		_, err := s.Holder().Patch(b.as(ctx), app.HolderPatchRequest_builder{Ref: app.HolderRef_builder{Id: b.Holder.Bytes()}.Build(), DateUpdatedForce: z.Ptr(true), Robot: ref}.Build())
+		return err
+	}
+	unread(t, link(slug("hidden")))
+	unread(t, link(hidden.Ref()))
+	err = link(slug("nobody"))
+	x.Equal(codes.NotFound, status.Code(err), "%v", err)
+	x.Equal("Robot not found", status.Convert(err).Message())
+	x.Zero(b.Ent.Holder.GetX(ctx, uuid.UUID(b.Holder)).RobotId, "a holder was pointed at a robot it may not read")
 }
 
 // TestAnAddIsNotAskedAboutTheRowItMade: the row an Add answers with did not
@@ -1144,7 +1259,9 @@ func TestASkipIsByTheOuterMethod(t *testing.T) {
 }
 
 // TestRelationsAreAskedInsideATransaction: [pd.Sink.WithDriver] carries the
-// Guard over, so a read on a shared transaction is asked as one outside it.
+// Guard over, so a read on a shared transaction is asked as one outside it --
+// and a refused read leaves the transaction as a NotFound did: nothing begun,
+// so the reads and the writes after it go on and commit.
 func TestRelationsAreAskedInsideATransaction(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -1160,7 +1277,7 @@ func TestRelationsAreAskedInsideATransaction(t *testing.T) {
 	x.NoError(err)
 
 	_, err = in.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: vs[0].Ref()}.Build())
-	x.Equal(codes.NotFound, status.Code(err))
+	unread(t, err)
 	res, err := in.Robot().List(b.as(ctx), app.RobotListRequest_builder{Filters: []*app.RobotFilter{
 		app.RobotFilter_builder{Ref: vs[0].Ref()}.Build(),
 		app.RobotFilter_builder{Ref: vs[1].Ref()}.Build(),
@@ -1169,6 +1286,11 @@ func TestRelationsAreAskedInsideATransaction(t *testing.T) {
 	x.Len(res.GetItems(), 1)
 	x.Equal(vs[1].GetId(), res.GetItems()[0].GetId())
 	x.Len(d.asked(), 2)
+
+	_, err = in.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: vs[1].Ref(), DateUpdatedForce: new(true), Keeper: z.Ptr("after")}.Build())
+	x.NoError(err)
+	x.NoError(tx.Commit())
+	x.Equal("after", b.Ent.Robot.GetX(ctx, uuid.UUID(vs[1].GetId())).Keeper)
 }
 
 // TestNoPatternSelectsARecordingEntity: `*.*` asks about the app's entities,
@@ -1199,13 +1321,16 @@ type cells struct {
 	checks  []int
 }
 
-// TestANameCostsAndAnswersTheSameWhetherOrNotItNamesARow: a name is resolved
-// once, through the wall, and asked about in one Check whether or not it
-// named a row -- a name nobody has as the entity's pdid.None -- and reaches
-// the server behind as a key. So a name of a refused row, of a walled row and
-// of no row answer alike and cost alike, with the engine answering, failing,
-// and out of slots; and a name of no row answers what it does with no Guard.
-func TestANameCostsAndAnswersTheSameWhetherOrNotItNamesARow(t *testing.T) {
+// TestANameCostsTheSameWhetherOrNotItNamesARow: a name is resolved once,
+// through the wall, and asked about in one Check whether or not it named a
+// row -- a name nobody has as the entity's pdid.None. So a name of a refused
+// row, of a walled row, of no row and of a row with no identifier cost alike,
+// with the engine answering, failing and out of slots, and answer alike while
+// it fails. Answering, a name of a row in the caller's tenant the engine
+// refuses is PermissionDenied; a name of a walled row, of none and of a row
+// with no identifier -- which the engine was never asked about, and which is
+// not shown -- answer alike, and as a name nobody has does with no Guard.
+func TestANameCostsTheSameWhetherOrNotItNamesARow(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	b.robotIn(t, ctx, "refused", cell.GetId())
@@ -1288,14 +1413,19 @@ func TestANameCostsAndAnswersTheSameWhetherOrNotItNamesARow(t *testing.T) {
 					c.answers = append(c.answers, answer(call(s, ref)))
 					c.checks = append(c.checks, len(d.asked()))
 				}
-				require.Equal(t, c.answers[0], c.answers[1], "refused and walled")
-				require.Equal(t, c.answers[0], c.answers[2], "refused and none")
-				require.Equal(t, c.answers[0], c.answers[3], "refused and no identifier")
 				require.Equal(t, []int{1, 1, 1, 1}, c.checks, "a name cost a different number of Checks")
-				if engine == "answering" {
-					// A name of no row answers what it does with no Guard.
-					require.Equal(t, answer(call(walledWith(t, b, nil), names[2])), c.answers[2])
+				if engine == "failing" {
+					require.Equal(t, c.answers[0], c.answers[1], "refused and walled")
+					require.Equal(t, c.answers[0], c.answers[2], "refused and none")
+					require.Equal(t, c.answers[0], c.answers[3], "refused and no identifier")
+					require.Contains(t, string(c.answers[0]), "Unavailable")
+					return
 				}
+				require.Equal(t, string(c.answers[0]), status.New(codes.PermissionDenied, refusedRead).String(), "refused")
+				require.Equal(t, c.answers[1], c.answers[2], "walled and none")
+				require.Equal(t, c.answers[3], c.answers[2], "no identifier and none")
+				// A name of no row answers what it does with no Guard.
+				require.Equal(t, answer(call(walledWith(t, b, nil), names[2])), c.answers[2])
 			})
 		}
 	}
@@ -1313,9 +1443,11 @@ func TestANameCostsAndAnswersTheSameWhetherOrNotItNamesARow(t *testing.T) {
 		s, none := walledRecording(t, b, g, rec()), walledRecording(t, b, nil, rec())
 		patch := calls["Patch"]
 		want := answer(patch(none, names[2]))
-		for _, ref := range names {
+		for _, ref := range names[1:] {
 			require.Equal(t, want, answer(patch(s, ref)))
 		}
+		_, err = patch(s, names[0])
+		unread(t, err)
 		// And by key, as it was.
 		require.Contains(t, string(answer(patch(none, absentRef()))), "NotFound")
 	})
@@ -1367,9 +1499,10 @@ func TestANameIsResolvedOnce(t *testing.T) {
 
 // TestAKeyThatIsNoIdentifierIsNotShown: a row whose key no Minter made
 // cannot be named to the engine, and what cannot be asked about is not shown
-// -- by key, through a filter, or carried. An open List shows it only where
-// the Lister said every row: a list of ids is held to the ones that could
-// have been asked about.
+// -- left out by key without asking, as a key nobody has, with the engine
+// answering or not; left out of a filter; reduced when carried. An open List shows it only where the Lister said
+// every row: a list of ids is held to the ones that could have been asked
+// about.
 func TestAKeyThatIsNoIdentifierIsNotShown(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -1387,8 +1520,16 @@ func TestAKeyThatIsNoIdentifierIsNotShown(t *testing.T) {
 	s := guarded(t, b, d, relation.Options{})
 	byKey := app.RobotRef_builder{Id: v.GetId()}.Build()
 
+	_, want := walledWith(t, b, nil).Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: absentRef()}.Build())
+	x.Equal(codes.NotFound, status.Code(want), "%v", want)
 	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: byKey}.Build())
-	x.Equal(codes.NotFound, status.Code(err), "%v", err)
+	sameAnswer(t, want, err)
+	// Without asking, so the same while the engine cannot answer: the engine
+	// said nothing, and nothing is told of the row.
+	d.fail = func(context.Context) error { return errors.New("down") }
+	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: byKey}.Build())
+	sameAnswer(t, want, err)
+	d.fail = nil
 	res, err := s.Robot().List(b.as(ctx), app.RobotListRequest_builder{Filters: []*app.RobotFilter{app.RobotFilter_builder{Ref: byKey}.Build()}}.Build())
 	x.NoError(err)
 	x.Empty(res.GetItems())
@@ -1423,8 +1564,10 @@ func TestAKeyThatIsNoIdentifierIsNotShown(t *testing.T) {
 // TestNoRowHoldsTheIdentifierOfNoRow: a name of no row is sent on as its
 // entity's pdid.None, so no caller may make a row under it -- and a row that
 // holds it anyway, written around the servers, is never matched where the
-// relations are installed: a name of no row, and of a refused row, are still
-// NotFound, and an Erase by either erases nothing.
+// relations are installed: a name of no row is still NotFound and an Erase by
+// it erases nothing, a name of a refused row is PermissionDenied, and None
+// named by key is answered as any key nobody has: NotFound when the engine
+// allows it, PermissionDenied when it refuses it.
 func TestNoRowHoldsTheIdentifierOfNoRow(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -1447,16 +1590,621 @@ func TestNoRowHoldsTheIdentifierOfNoRow(t *testing.T) {
 	slug := func(alias string) *app.RobotRef {
 		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: z.Ptr(alias)}.Build()}.Build()
 	}
-	for _, name := range []string{"nobody", "refused"} {
-		_, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: slug(name)}.Build())
-		x.Equal(codes.NotFound, status.Code(err), "%s: %v", name, err)
-		_, err = s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: slug(name), DateUpdatedForce: new(true), Keeper: z.Ptr("written")}.Build())
-		x.Equal(codes.NotFound, status.Code(err), "%s: %v", name, err)
-		res, err := s.Robot().Erase(b.as(ctx), slug(name))
-		x.NoError(err)
-		x.False(res.GetErased(), name)
-	}
+	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: slug("nobody")}.Build())
+	x.Equal(codes.NotFound, status.Code(err), "%v", err)
+	_, err = s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: slug("nobody"), DateUpdatedForce: new(true), Keeper: z.Ptr("written")}.Build())
+	x.Equal(codes.NotFound, status.Code(err), "%v", err)
+	res, err := s.Robot().Erase(b.as(ctx), slug("nobody"))
+	x.NoError(err)
+	x.False(res.GetErased())
+
+	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: slug("refused")}.Build())
+	unread(t, err)
+	_, err = s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: slug("refused"), DateUpdatedForce: new(true), Keeper: z.Ptr("written")}.Build())
+	unread(t, err)
+	_, err = s.Robot().Erase(b.as(ctx), slug("refused"))
+	unread(t, err)
+
+	// None by key: the engine's verdict of it, as of any key; never the row.
+	byKey := app.RobotRef_builder{Id: none.Bytes()}.Build()
+	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: byKey}.Build())
+	x.Equal(codes.NotFound, status.Code(err), "%v", err)
+	res, err = s.Robot().Erase(b.as(ctx), byKey)
+	x.NoError(err)
+	x.False(res.GetErased())
+	d.deny(none.Bytes())
+	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: byKey}.Build())
+	unread(t, err)
+	_, err = s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: byKey, DateUpdatedForce: new(true), Keeper: z.Ptr("written")}.Build())
+	unread(t, err)
+	// And a name of no row is not refused for it: its None is not used.
+	_, err = s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: slug("nobody")}.Build())
+	x.Equal(codes.NotFound, status.Code(err), "%v", err)
 	planted := b.Ent.Robot.GetX(ctx, none.Uuid())
 	x.Empty(planted.Keeper, "a name of no row was written into the planted row")
 	x.Nil(planted.DateErased, "a name of no row erased the planted row")
+}
+
+// byRow are the four calls that name one row of their own, each of which
+// answers a refused read of it PermissionDenied: an Erase's answer, when it
+// erased nothing, is NotFound's.
+func byRow(b *built, ctx context.Context, s app.Server) map[string]func(ref *app.RobotRef) error {
+	return map[string]func(ref *app.RobotRef) error{
+		"Get": func(ref *app.RobotRef) error {
+			_, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: ref}.Build())
+			return err
+		},
+		"Patch": func(ref *app.RobotRef) error {
+			_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: new(true)}.Build())
+			return err
+		},
+		"Apply": func(ref *app.RobotRef) error {
+			_, err := s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{Ref: ref, Patch: patch.MustNewUntyped(patch.Target(patch.Name("keeper")).Test(patch.Str("")))}.Build())
+			return err
+		},
+		"Erase": func(ref *app.RobotRef) error {
+			v, err := s.Robot().Erase(b.as(ctx), ref)
+			if err == nil && !v.GetErased() {
+				return status.Error(codes.NotFound, "erased nothing")
+			}
+			return err
+		},
+	}
+}
+
+// TestNotFoundByKeyNeverTellsOfARowTheCallerMayNotRead: by key, NotFound
+// -- an Erase that erased nothing -- is answered only of a key the engine was
+// asked about in that call and let the caller read, or of a key that is no
+// identifier, which names no row a Guard ever shows; and PermissionDenied is
+// answered only of a key the engine refused. A key that is no identifier is
+// never put to the engine, and answers exactly what it does with no Guard
+// when it names no row there either. Over a row that is there, one behind the
+// wall, one erased, one never made, the identifier of no row, another
+// entity's identifier, a random key and one that is no key at all.
+func TestNotFoundByKeyNeverTellsOfARowTheCallerMayNotRead(t *testing.T) {
+	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
+	require.NoError(t, err)
+	walled := b.sow(ctx, require.New(t), pdid.Id(other.GetId()), 1, "theirs-")[0]
+	erased := b.robotIn(t, ctx, "erased", cell.GetId())
+	_, err = b.Ungated.Robot().Erase(ctx, erased.Ref())
+	require.NoError(t, err)
+	k := uuid.New()
+
+	refuse := false
+	d := newDenier()
+	d.refuse = func(_ relation.Query, v relation.Item) bool { return refuse }
+	s := guarded(t, b, d, relation.Options{})
+	none := walledWith(t, b, nil)
+	for _, refusing := range []bool{false, true} {
+		for verb, call := range byRow(b, ctx, s) {
+			keys := map[string][]byte{
+				"present":          b.robotIn(t, ctx, fmt.Sprintf("present-%s-%v", strings.ToLower(verb), refusing), cell.GetId()).GetId(),
+				"behind the wall":  walled.GetId(),
+				"erased":           erased.GetId(),
+				"never made":       pdid.New(pd.RobotDomain).Bytes(),
+				"of no row":        pdid.None(pd.RobotDomain).Bytes(),
+				"another entity's": cell.GetId(),
+				"a random key":     k[:],
+				"no key":           []byte("abc"),
+			}
+			for what, key := range keys {
+				t.Run(fmt.Sprintf("%s/%s/refusing=%v", verb, what, refusing), func(t *testing.T) {
+					x := require.New(t)
+					refuse = refusing
+					err := call(app.RobotRef_builder{Id: key}.Build())
+					asked := map[pdid.Id]bool{}
+					for _, q := range d.asked() {
+						for _, v := range q.Items {
+							if v.Action == relation.Read {
+								asked[v.Object] = true
+							}
+						}
+					}
+					if what == "another entity's" || what == "a random key" || what == "no key" {
+						x.False(len(key) == 16 && asked[pdid.Id(key)], "a key that is no identifier was asked about")
+						sameAnswer(t, byRow(b, ctx, none)[verb](app.RobotRef_builder{Id: key}.Build()), err)
+						return
+					}
+					x.True(asked[pdid.Id(key)], "an identifier was not asked about")
+					if status.Code(err) == codes.NotFound {
+						x.False(refusing, "NotFound of a key the engine refused: %v", err)
+					}
+					if status.Code(err) == codes.PermissionDenied {
+						x.True(refusing, "PermissionDenied of a key the engine allowed: %v", err)
+					}
+					if refusing {
+						unread(t, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestARefusalByNameIsOnlyInTheCallersTenant: with the engine refusing every
+// read, a name is PermissionDenied only when it resolves, through the wall, to
+// a row -- of the caller's own tenant. A name of a row in another tenant, of a
+// row erased and a name nobody has are NotFound, as with no Guard: the wall,
+// and what a read answers with, are met first.
+func TestARefusalByNameIsOnlyInTheCallersTenant(t *testing.T) {
+	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	b.robotIn(t, ctx, "mine", cell.GetId())
+	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
+	require.NoError(t, err)
+	theirs := b.sow(ctx, require.New(t), pdid.Id(other.GetId()), 1, "theirs-")[0]
+	gone := b.robotIn(t, ctx, "gone", cell.GetId())
+	_, err = b.Ungated.Robot().Erase(ctx, gone.Ref())
+	require.NoError(t, err)
+	d := newDenier()
+	d.refuse = func(_ relation.Query, v relation.Item) bool { return v.Action == relation.Read }
+	s, none := guarded(t, b, d, relation.Options{}), walledWith(t, b, nil)
+
+	for verb, call := range byRow(b, ctx, s) {
+		t.Run(verb, func(t *testing.T) {
+			x := require.New(t)
+			unread(t, call(slugIn(b.Tenant.Bytes(), "mine")))
+			for _, ref := range []*app.RobotRef{slugIn(other.GetId(), theirs.GetAlias()), slugIn(b.Tenant.Bytes(), "gone"), slugIn(b.Tenant.Bytes(), "nobody")} {
+				err := call(ref)
+				x.Equal(codes.NotFound, status.Code(err), "%v", err)
+				sameAnswer(t, byRow(b, ctx, none)[verb](ref), err)
+			}
+		})
+	}
+}
+
+// TestARefusalCarriesNothingOfTheRow: every refused read is the same status,
+// whichever row, by key or by name, whatever the call: no key a name resolved
+// to, no detail, nothing of which check failed beyond that it was a read --
+// in process and over the wire. And it is not logged.
+func TestARefusalCarriesNothingOfTheRow(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	one := b.robotIn(t, ctx, "one", cell.GetId())
+	two := b.robotIn(t, ctx, "two", cell.GetId())
+	d := newDenier()
+	d.deny(one.GetId(), two.GetId())
+	var logs bytes.Buffer
+	g := relations(t, d, relation.Options{Log: slog.New(slog.NewJSONHandler(&logs, nil))})
+	s := walledWith(t, b, g)
+
+	want := status.New(codes.PermissionDenied, refusedRead).Proto()
+	x.Empty(want.GetDetails())
+	for verb, call := range byRow(b, ctx, s) {
+		for _, ref := range []*app.RobotRef{one.Ref(), two.Ref(), slugIn(b.Tenant.Bytes(), "one"), slugIn(b.Tenant.Bytes(), "two")} {
+			got := status.Convert(call(ref)).Proto()
+			x.True(proto.Equal(want, got), "%s: %v", verb, got)
+		}
+	}
+	x.Empty(logs.String(), "a refused read was logged")
+
+	b.Walled = s
+	c := app.NewClient(pdtest.Serve(t, b.grpc(t, pdtest.Logging(t))))
+	for _, ref := range []*app.RobotRef{one.Ref(), slugIn(b.Tenant.Bytes(), "two")} {
+		_, err := c.Robot().Get(b.travels(ctx), app.RobotGetRequest_builder{Ref: ref}.Build())
+		unread(t, err)
+		_, err = c.Robot().Patch(b.travels(ctx), app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: new(true)}.Build())
+		unread(t, err)
+	}
+	x.NotContains(logs.String(), "relation refused")
+}
+
+// TestAnRPCOfTheAppsReadsAsTheGetItReadsThrough: the app's own RPCs read the
+// row they name through the sink's Get, and pass on what it answers. A Move of
+// a robot the caller may not read, or into a cell it may not read, is refused
+// PermissionDenied -- the Get's answer, not the NotFound it turns a missing
+// cell into -- with nothing moved and no event kept; a cell nobody has is
+// still "Cell not found". The namesake that only reads answers the Get's.
+func TestAnRPCOfTheAppsReadsAsTheGetItReadsThrough(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	from := b.cellIn(t, ctx, b.Tenant, "from", nil)
+	shut := b.cellIn(t, ctx, b.Tenant, "shut", nil)
+	open := b.cellIn(t, ctx, b.Tenant, "open", nil)
+	robot := b.robotIn(t, ctx, "arm", from.GetId())
+	hidden := b.robotIn(t, ctx, "hidden", from.GetId())
+	d := newDenier()
+	d.deny(shut.GetId(), hidden.GetId())
+	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(b.Contents)), bare.WithScope(pd.Wall()))
+	x.NoError(err)
+	b.Walled, err = app.Build(sink.WithWatch(b.Watch).WithRelations(relations(t, d, relation.Options{})),
+		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+	x.NoError(err)
+	c := app.NewClient(pdtest.Serve(t, b.grpc(t, pdtest.Logging(t))))
+	events := b.Ent.Event.Query().CountX(ctx)
+	move := func(ref *app.RobotRef, to []byte) error {
+		_, err := c.Robot().Move(b.travels(ctx), app.RobotMoveRequest_builder{Ref: ref, To: app.CellRef_builder{Id: to}.Build()}.Build())
+		return err
+	}
+
+	unread(t, move(hidden.Ref(), open.GetId()))
+	unread(t, move(robot.Ref(), shut.GetId()))
+	err = move(robot.Ref(), pdid.New(pd.CellDomain).Bytes())
+	x.Equal(codes.NotFound, status.Code(err), "%v", err)
+	x.Equal("Cell not found", status.Convert(err).Message())
+	for _, v := range []*app.Robot{robot, hidden} {
+		x.Equal(from.GetId(), b.Ent.Robot.GetX(ctx, uuid.UUID(v.GetId())).CellId[:])
+	}
+	x.Equal(events, b.Ent.Event.Query().CountX(ctx), "the event of a refused move was kept")
+	x.NoError(move(robot.Ref(), open.GetId()), "an allowed move is refused, so this proved nothing")
+
+	_, err = c.Robot().Seal(b.travels(ctx), hidden.Ref())
+	unread(t, err)
+}
+
+// TestAGuardThatAllowsEverythingAnswersAsNoGuard: a Guard that allows every
+// read and write answers every Get, Patch, Apply and Erase, by key and by
+// name, exactly as no Guard does -- over the unusual: another entity's
+// identifier, a random key, a key of the wrong length, the identifier of no
+// row, a row behind the wall, an erased one, and references that name
+// nothing. The one difference is inherent and pinned as such: a row whose key
+// no Minter made cannot be named to the engine and is not shown, by key or by
+// its name, where no Guard shows it.
+func TestAGuardThatAllowsEverythingAnswersAsNoGuard(t *testing.T) {
+	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	seen := b.robotIn(t, ctx, "seen", cell.GetId())
+	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
+	require.NoError(t, err)
+	walled := b.sow(ctx, require.New(t), pdid.Id(other.GetId()), 1, "theirs-")[0]
+	erased := b.robotIn(t, ctx, "erased", cell.GetId())
+	_, err = b.Ungated.Robot().Erase(ctx, erased.Ref())
+	require.NoError(t, err)
+	plain, err := bare.NewServer(b.Ent)
+	require.NoError(t, err)
+	k := uuid.New()
+	v4, err := plain.Robot().Add(ctx, app.RobotAddRequest_builder{Id: k[:], Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "v4"}.Build())
+	require.NoError(t, err)
+	random := uuid.New()
+
+	s, none := guarded(t, b, newDenier(), relation.Options{}), walledWith(t, b, nil)
+	byKey := func(k []byte) *app.RobotRef { return app.RobotRef_builder{Id: k}.Build() }
+	refs := []struct {
+		what string
+		ref  *app.RobotRef
+	}{
+		{"key: a visible row", seen.Ref()},
+		{"key: another entity's identifier", byKey(cell.GetId())},
+		{"key: a random key", byKey(random[:])},
+		{"key: three bytes", byKey([]byte("abc"))},
+		{"key: the identifier of no row", byKey(pdid.None(pd.RobotDomain).Bytes())},
+		{"key: never made", absentRef()},
+		{"key: behind the wall", walled.Ref()},
+		{"key: erased", erased.Ref()},
+		{"name: a visible row", slugIn(b.Tenant.Bytes(), "seen")},
+		{"name: nobody's", slugIn(b.Tenant.Bytes(), "nobody")},
+		{"name: another tenant's", slugIn(other.GetId(), walled.GetAlias())},
+		{"name: an erased row's", slugIn(b.Tenant.Bytes(), "erased")},
+		{"nothing: nil", nil},
+		{"nothing: an empty reference", &app.RobotRef{}},
+		{"nothing: an empty slug", app.RobotRef_builder{Slug: &app.RobotRefBySlug{}}.Build()},
+		{"nothing: a slug with no tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Alias: z.Ptr("seen")}.Build()}.Build()},
+		{"nothing: a slug with an empty tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: &app.TenantRef{}, Alias: z.Ptr("seen")}.Build()}.Build()},
+	}
+	inherent := []struct {
+		what string
+		ref  *app.RobotRef
+	}{
+		{"key: a visible row no Minter made", byKey(v4.GetId())},
+		{"name: a visible row no Minter made", slugIn(b.Tenant.Bytes(), "v4")},
+	}
+	answer := func(v proto.Message, err error) string {
+		if err != nil {
+			return status.Convert(err).String()
+		}
+		return string(bytesOf(t, v))
+	}
+	calls := map[string]func(s app.Server, ref *app.RobotRef) string{
+		"Get": func(s app.Server, ref *app.RobotRef) string {
+			return answer(s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: ref}.Build()))
+		},
+		// No version: refused by validation, so a visible row is not written.
+		"Patch": func(s app.Server, ref *app.RobotRef) string {
+			return answer(s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: ref, Keeper: z.Ptr("k")}.Build()))
+		},
+		// A test that holds: nothing written, the row answered.
+		"Apply": func(s app.Server, ref *app.RobotRef) string {
+			return answer(s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{Ref: ref, Patch: patch.MustNewUntyped(patch.Target(patch.Name("keeper")).Test(patch.Str("")))}.Build()))
+		},
+		"Erase": func(s app.Server, ref *app.RobotRef) string {
+			return answer(s.Robot().Erase(b.as(ctx), ref))
+		},
+	}
+	short := func(v string) string {
+		if strings.HasPrefix(v, "rpc error: ") {
+			return strings.TrimPrefix(v, "rpc error: ")
+		}
+		return "ok"
+	}
+	for _, verb := range []string{"Get", "Patch", "Apply", "Erase"} {
+		call := calls[verb]
+		for _, tt := range refs {
+			t.Run(verb+"/"+tt.what, func(t *testing.T) {
+				if verb == "Erase" && (tt.what == "key: a visible row" || tt.what == "name: a visible row") {
+					// Erasing it is a write; each server erases a row of its own.
+					g, n := b.robotIn(t, ctx, "erase-g", cell.GetId()), b.robotIn(t, ctx, "erase-n", cell.GetId())
+					got, want := call(s, g.Ref()), call(none, n.Ref())
+					require.Equal(t, want, got)
+					t.Logf("table: %s | %s | %s | %s", verb, tt.what, short(want), short(got))
+					return
+				}
+				got := call(s, tt.ref)
+				want := call(none, tt.ref)
+				require.Equal(t, want, got)
+				t.Logf("table: %s | %s | %s | %s", verb, tt.what, short(want), short(got))
+			})
+		}
+		for _, tt := range inherent {
+			t.Run(verb+"/"+tt.what, func(t *testing.T) {
+				// The Guard first: the server with none erases the row.
+				got := call(s, tt.ref)
+				want := call(none, tt.ref)
+				switch verb {
+				case "Erase":
+					require.Equal(t, answer(app.RobotEraseResponse_builder{}.Build(), nil), got, "erased a row the Guard cannot show")
+				case "Patch":
+					// Refused for the version it did not give before the row
+					// matters, with a Guard or without.
+					require.Equal(t, want, got)
+				default:
+					require.Contains(t, got, "NotFound", "a row the Guard cannot show was shown")
+				}
+				t.Logf("table: %s | %s | %s | %s", verb, tt.what, short(want), short(got))
+			})
+		}
+	}
+}
+
+// TestAnEdgeThatNamesNothingIsAKnownDifferenceFromNoGuard pins a difference
+// a Guard that allows everything still makes, on purpose, so that whoever
+// closes it sees this test tell them. It predates payday#348 and is the same
+// on main.
+//
+// An edge in a request body whose reference names nothing -- an empty one,
+// an empty key, an empty slug, a slug with no tenant, or with an empty or a
+// malformed tenant -- is a reference to another row, and pdNamers sends it
+// on as the target's pdid.None, asking the engine about None, where no Guard
+// refuses it InvalidArgument. It cannot just be sent on as it is, as the
+// call's own row's is: the server behind may read the row being written
+// before it reads the edge, so that it refuses such a reference without a
+// query could not be shown. None of it depends on any row.
+//
+// What each configuration answers today, a Holder's Patch and Add setting
+// `robot` to each shape:
+//
+//   - on a sink with no gate in front, NotFound, in the server behind's
+//     words for a key of no row ("Holder: referenced entity not found") or,
+//     for an Add, a name's ("Robot not found");
+//   - through the gate, which reads the edge's target through the sink's Get
+//     first, what no Guard answers -- the own-row rule passes the reference on
+//     -- except a slug with an empty tenant where the Guard decides tenants,
+//     the one shape the own row keeps too: the gate's NotFound.
+func TestAnEdgeThatNamesNothingIsAKnownDifferenceFromNoGuard(t *testing.T) {
+	b, ctx := build(t)
+	slug := func(tenant *app.TenantRef, alias *string) *app.RobotRef {
+		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: tenant, Alias: alias}.Build()}.Build()
+	}
+	shapes := []struct {
+		what string
+		ref  func() *app.RobotRef
+	}{
+		{"an empty reference", func() *app.RobotRef { return &app.RobotRef{} }},
+		{"an empty key", func() *app.RobotRef { return app.RobotRef_builder{Id: []byte{}}.Build() }},
+		{"an empty slug", func() *app.RobotRef { return slug(nil, nil) }},
+		{"a slug with no tenant", func() *app.RobotRef { return slug(nil, z.Ptr("x")) }},
+		{"a slug with an empty tenant", func() *app.RobotRef { return slug(&app.TenantRef{}, z.Ptr("x")) }},
+		{"a slug with a malformed tenant", func() *app.RobotRef { return slug(app.TenantRef_builder{Id: []byte("abc")}.Build(), z.Ptr("x")) }},
+	}
+	calls := map[string]func(s app.Server, ref *app.RobotRef) error{
+		"Patch": func(s app.Server, ref *app.RobotRef) error {
+			_, err := s.Holder().Patch(b.as(ctx), app.HolderPatchRequest_builder{Ref: app.HolderRef_builder{Id: b.Holder.Bytes()}.Build(), DateUpdatedForce: z.Ptr(true), Robot: ref}.Build())
+			return err
+		},
+		"Add": func(s app.Server, ref *app.RobotRef) error {
+			_, err := s.Holder().Add(b.as(ctx), app.HolderAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Robot: ref}.Build())
+			return err
+		},
+	}
+	ungated := func(g *relation.Guard) app.Server {
+		s, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
+		require.NoError(t, err)
+		if g == nil {
+			return s
+		}
+		return s.WithRelations(g)
+	}
+	stacks := map[string]func(*relation.Guard) app.Server{
+		"gated":   func(g *relation.Guard) app.Server { return walledWith(t, b, g) },
+		"ungated": ungated,
+	}
+	for _, tenants := range []bool{false, true} {
+		entities := []string{"app.Robot", "app.Cell"}
+		if tenants {
+			entities = append(entities, "app.Tenant")
+		}
+		for stack, made := range stacks {
+			s, none := made(relations(t, newDenier(), relation.Options{Entities: entities})), made(nil)
+			for verb, call := range calls {
+				for _, tt := range shapes {
+					t.Run(fmt.Sprintf("tenants decided=%v/%s/%s/%s", tenants, stack, verb, tt.what), func(t *testing.T) {
+						x := require.New(t)
+						want := call(none, tt.ref())
+						x.Equal(codes.InvalidArgument, status.Code(want), "no Guard: %v", want)
+						got := call(s, tt.ref())
+
+						// Today's answers, the known difference among them.
+						switch {
+						case stack == "gated" && !(tenants && tt.what == "a slug with an empty tenant"):
+							sameAnswer(t, want, got)
+						case stack == "gated":
+							sameAnswer(t, status.Error(codes.NotFound, "Robot not found"), got)
+						case verb == "Patch":
+							sameAnswer(t, status.Error(codes.NotFound, "Holder: referenced entity not found"), got)
+						default:
+							sameAnswer(t, status.Error(codes.NotFound, "Robot not found"), got)
+						}
+					})
+				}
+			}
+		}
+	}
+	require.Zero(t, b.Ent.Holder.GetX(ctx, uuid.UUID(b.Holder)).RobotId, "a holder was pointed at a robot")
+}
+
+// statements is what a driver of [queries] ran: each statement, and each
+// transaction begun or ended, in the words the driver logs them in.
+type statements struct {
+	mu sync.Mutex
+	vs []string
+}
+
+func (s *statements) reset() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.vs
+	s.vs = nil
+	return out
+}
+
+// queries is a driver over `drv` that keeps what is run through it.
+func queries(drv dialect.Driver) (dialect.Driver, *statements) {
+	n := &statements{}
+	return dialect.DebugWithContext(drv, func(_ context.Context, vs ...any) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.vs = append(n.vs, fmt.Sprint(vs...))
+	}), n
+}
+
+// TestAReferenceThatNamesNothingIsRefusedAsWithNoGuard: a reference with no
+// key and no whole name -- nil, empty, a slug with nothing in it, with no
+// tenant, with an empty tenant or a tenant whose key is malformed, an empty
+// key -- is sent on as it is, and the server behind refuses it by validation
+// as it does with no Guard: in the same words, without running a statement,
+// without asking the engine. Where it was sent on as the identifier of no
+// row, a Get of it was NotFound and an Erase of it erased nothing and
+// succeeded. A slug whose tenant names nothing, with the tenant itself
+// decided by the Guard, keeps that: the tenant is a reference to another row,
+// resolved to the identifier of no row, and the slug is then a name nobody
+// has, looked up once.
+func TestAReferenceThatNamesNothingIsRefusedAsWithNoGuard(t *testing.T) {
+	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	b.robotIn(t, ctx, "seen", cell.GetId())
+	drv, n := queries(b.Drv)
+	db := ent.NewClient(ent.Driver(drv))
+	sink := func(g *relation.Guard) app.Server {
+		s, err := pd.NewSink(db, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
+		require.NoError(t, err)
+		if g == nil {
+			return s
+		}
+		return s.WithRelations(g)
+	}
+	shapes := []struct {
+		what string
+		ref  *app.RobotRef
+		// tenant is whether the shape carries a tenant reference that names
+		// nothing, which a Guard deciding tenants resolves as another row.
+		tenant bool
+	}{
+		{"nil", nil, false},
+		{"empty", &app.RobotRef{}, false},
+		{"an empty key", app.RobotRef_builder{Id: []byte{}}.Build(), false},
+		{"an empty slug", app.RobotRef_builder{Slug: &app.RobotRefBySlug{}}.Build(), false},
+		{"a slug with no tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Alias: z.Ptr("seen")}.Build()}.Build(), false},
+		{"a slug with an empty tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: &app.TenantRef{}, Alias: z.Ptr("seen")}.Build()}.Build(), true},
+		{"a slug whose tenant's key is malformed", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: []byte("abc")}.Build(), Alias: z.Ptr("seen")}.Build()}.Build(), false},
+	}
+	calls := map[string]func(s app.Server, ref *app.RobotRef) error{
+		"Get": func(s app.Server, ref *app.RobotRef) error {
+			_, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: ref}.Build())
+			return err
+		},
+		"Patch": func(s app.Server, ref *app.RobotRef) error {
+			_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: new(true), Keeper: z.Ptr("k")}.Build())
+			return err
+		},
+		"Apply": func(s app.Server, ref *app.RobotRef) error {
+			_, err := s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{Ref: ref, Patch: patch.MustNewUntyped(patch.Target(patch.Name("keeper")).Assign(patch.Str("k")))}.Build())
+			return err
+		},
+		"Erase": func(s app.Server, ref *app.RobotRef) error {
+			v, err := s.Robot().Erase(b.as(ctx), ref)
+			if err == nil {
+				return status.Errorf(codes.OK, "erased=%v", v.GetErased())
+			}
+			return err
+		},
+		"List": func(s app.Server, ref *app.RobotRef) error {
+			_, err := s.Robot().List(b.as(ctx), app.RobotListRequest_builder{Filters: []*app.RobotFilter{app.RobotFilter_builder{Ref: ref}.Build()}}.Build())
+			return err
+		},
+	}
+	for _, entities := range [][]string{{"app.Robot", "app.Cell"}, {"app.Robot", "app.Cell", "app.Tenant"}} {
+		d := newDenier()
+		s, none := sink(relations(t, d, relation.Options{Entities: entities})), sink(nil)
+		for verb, call := range calls {
+			for _, tt := range shapes {
+				t.Run(fmt.Sprintf("tenants decided=%v/%s/%s", len(entities) == 3, verb, tt.what), func(t *testing.T) {
+					x := require.New(t)
+					n.reset()
+					want := call(none, tt.ref)
+					unguarded := n.reset()
+					d.asked()
+					got := call(s, tt.ref)
+					statements, checks := n.reset(), len(d.asked())
+					t.Logf("statements: no Guard %q, Guard %q", unguarded, statements)
+					if tt.tenant && len(entities) == 3 {
+						// Kept as it was: the tenant resolved to None, and the slug
+						// looked up as a name nobody has.
+						x.NotEqual(codes.InvalidArgument, status.Code(got), "%v", got)
+						x.NotEqual(codes.PermissionDenied, status.Code(got), "%v", got)
+						t.Logf("kept: %s %s: %v (%d statements, %d checks)", verb, tt.what, got, len(statements), checks)
+						return
+					}
+					x.Equal(codes.InvalidArgument, status.Code(want), "%v", want)
+					sameAnswer(t, want, got)
+					// A Patch and an Apply begin their transaction before they read
+					// the reference, and roll it back when it names nothing -- with
+					// a Guard and without. Nothing else: no query, no name read.
+					x.Equal(len(unguarded), len(statements), "%q", statements)
+					for _, v := range statements {
+						x.True(strings.HasPrefix(v, "driver.Tx(") && strings.HasSuffix(v, "): started") ||
+							strings.HasPrefix(v, "Tx(") && strings.HasSuffix(v, "): rollbacked"),
+							"a reference that names nothing ran %q", v)
+					}
+					x.Zero(checks, "a reference that names nothing was asked about")
+				})
+			}
+		}
+	}
+}
+
+// TestARefusedItemOfAnAddManyIsNamedByItsIndex: the gate reads an edge's
+// target through the sink's Get for every item of an AddMany, and an item
+// whose target the caller may not read is refused as that Get refuses it --
+// PermissionDenied, in the read's words -- named by its index as the add rule
+// names an item it refuses. The prefix is the caller's own item, and the
+// words after it are the fixed ones; relation.IsUnread, which matches the
+// fixed answer exactly, does not match it.
+func TestARefusedItemOfAnAddManyIsNamedByItsIndex(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	open := b.cellIn(t, ctx, b.Tenant, "open", nil)
+	shut := b.cellIn(t, ctx, b.Tenant, "shut", nil)
+	d := newDenier()
+	d.deny(shut.GetId())
+	s := guarded(t, b, d, relation.Options{})
+	item := func(cell *app.Cell, alias string) *app.RobotAddRequest {
+		return app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Cell: app.CellRef_builder{Id: cell.GetId()}.Build(), Alias: alias}.Build()
+	}
+	_, err := s.Robot().AddMany(b.as(ctx), app.RobotAddManyRequest_builder{Items: []*app.RobotAddRequest{item(open, "a"), item(shut, "b")}}.Build())
+	x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
+	x.Equal("items[1]: "+refusedRead, status.Convert(err).Message())
+	x.False(relation.IsUnread(err))
+	x.Zero(b.Ent.Robot.Query().CountX(ctx), "an item of a refused AddMany was written")
 }

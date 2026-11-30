@@ -141,6 +141,9 @@ func (s Core) Robot() app.RobotServiceServer {
 //
 // Reading the robot is narrowed like every other read, so a caller who cannot
 // see it is told NotFound -- that it exists is itself something not to say.
+// A robot or a cell the relations refuse this caller a read of is what the
+// Get says of it, PermissionDenied, passed on as it is: only NotFound is
+// turned into the cell's own words below.
 //
 // The **destination** is not a narrowing. The row has not moved, so there is
 // nothing yet to filter; whether this caller may put a robot in that cell is a

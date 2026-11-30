@@ -18,11 +18,28 @@
 // Before any query a request shapes, a sink method decides which rows of its
 // entity the call may match, and a scope met with the wall's keeps every
 // other row out of every query the call makes. A refused row is then never
-// matched -- not by a filter, an order, a cursor or a page -- and the server
-// behind answers it as it answers a row behind the wall, because it is the
-// wall's own read that does not find it: NotFound, not erased, a page without
-// it. A row read and then dropped could not be made to look like one never
-// read; the time it took, and how a page came out, would say it was there.
+// matched -- not by a filter, an order, a cursor or a page: a List answers
+// without it as it answers without a row behind the wall, because it is the
+// wall's own read that does not find it. A row read and then dropped could not
+// be made to look like one never read; the time it took, and how a page came
+// out, would say it was there.
+//
+// A call that names one row of its own -- a Get, a Patch, an Apply, an Erase
+// -- answers a refused read of it as what it is: PermissionDenied
+// ([Guard.Unread]), decided before the row is looked for. Decided first, it
+// is the same answer whether the row is there, behind the wall, erased or
+// never made, so it tells the engine's verdict and nothing of the row. It
+// means the engine refused: it is answered of a key the engine was asked
+// about, or of the row a name resolved to through the wall, and of nothing
+// else. And NotFound by key never tells whether there is a row the caller may
+// not read: it is answered of a key the engine let the caller read, or of a
+// key that is no identifier, which names no row a Guard ever shows.
+// That is the rule Google's API guidance (AIP-193) and Kubernetes give: with
+// no permission the answer is PermissionDenied whether or not the resource
+// exists, and only with it can it be NotFound. Answering it as NotFound
+// instead -- which this package once did, to make a refused row one that is
+// not there -- tells a caller that already holds an identifier something that
+// is not true, and buys nothing an identifier does not already give away.
 //
 // A call names the rows of its entity in one of three ways, and each is
 // decided its own way:
@@ -30,25 +47,44 @@
 //   - By key -- a Get, a Patch, an Apply, an Erase, a List every filter of
 //     which names its row by `ref`, and so a Watch's snapshot. The keys are
 //     asked about in one [Guard.Check], before anything is read and whether or
-//     not a row has them, so neither the answer nor its time tells a refused
-//     row from one that is not there -- not even while the engine cannot
-//     answer: every such call fails alike. A key that is no identifier of the
-//     entity's -- a uuid no `pd.Minter()` made -- cannot be named to the
-//     engine, and is kept out without asking: relations need payday
-//     identifiers. Such a row is not shown by key, through a filter, or
-//     carried by a select, and a [Lister]'s list of ids is held to the ones
-//     that could have been asked about; only a Lister that answers every row
-//     shows it, on the adapter's word.
+//     not a row has them, so neither the answer nor its time tells, of a key
+//     the engine refuses, a row that is there from one that is not -- not
+//     even while the engine cannot answer: every such call fails alike. A
+//     refused key is PermissionDenied to a Get, a Patch, an Apply and an
+//     Erase, and left out of a List. A key that is no identifier of the
+//     entity's -- another entity's, a uuid no `pd.Minter()` made, or no key
+//     at all -- cannot be named to the engine, and is left out of the call
+//     without asking, with the engine answering, failing or out of slots
+//     alike: the server behind answers it as a key nobody has, or a malformed
+//     one, exactly as with no Guard. Relations need payday identifiers: a row
+//     whose key is no identifier is not shown by key, through a filter, by
+//     its name, or carried by a select, and a [Lister]'s list of ids is held
+//     to the ones that could have been asked about; only a Lister that
+//     answers every row shows it, on the adapter's word.
 //   - By name -- an alias, a slug. The name is resolved once, to a key,
 //     through the wall and the call's decision, and asked about in one Check
 //     whether or not it named a row: a name nobody has, or one of a row the
 //     wall hides, is asked about as the entity's `pdid.None`, whose answer is
-//     not used. The request reaches the server behind as a key -- the row's
-//     when the caller may read it, None's otherwise -- so the name is never
-//     resolved a second time onto a row nobody asked about, and a name of a
-//     refused row, of a walled row and of none cost alike and are answered
-//     alike: as a name nobody has, in the words the server behind has for
-//     one, with the engine answering, failing or out of slots.
+//     not used. A name of a row the wall lets the caller see and the engine
+//     refuses is refused as its key would be, PermissionDenied: what that
+//     tells is that the name names a row in the caller's own tenant, never
+//     which. Any other request reaches the server behind as a key -- the
+//     row's, or None's for a name of no row the caller can see, or of a row
+//     whose key is no identifier -- so the name is never resolved a second
+//     time onto a row nobody asked about, and those names cost alike and are
+//     answered alike: as a name nobody has, in the words the server behind
+//     has for one. With the engine failing or out of slots every name answers
+//     alike, and costs alike in every case.
+//   - Neither -- a reference with no key and no whole name: nil, empty, a
+//     slug with nothing in it or with no tenant. It names nothing, and is sent
+//     on as it is, unasked, for the server behind to refuse as with no Guard,
+//     InvalidArgument; that reads it by the same predicate builder, which
+//     reads nothing, and so runs no query and resolves no name for it. A
+//     slug whose tenant reference is empty, where the Guard decides the
+//     tenant, is kept as it was: the tenant is another row's reference,
+//     resolved to the tenant's None, and the slug is then a name nobody has
+//     -- NotFound, and an Erase that erases nothing. See below for what a
+//     Guard that allows everything still changes.
 //   - Not at all -- a List with no filters, or with one that names no row of
 //     its own. It is narrowed by what the adapter's [Lister] answers,
 //     [Guard.Readable], to those keys or to every one; more than [Options.Most]
@@ -70,8 +106,45 @@
 // may answer that other way where no Guard answered the name not found: the
 // name is sent on as a key, which the server behind finds missing later than
 // it found the name missing. A name of a hidden row answers the same, so
-// nothing is told; through the stack the gate reads every edge a request can
-// name, and answers first.
+// nothing is told.
+//
+// That is what the sink makes of another row's reference. Through the stack
+// the gate reads every edge a request can name, through this sink's Get, and
+// answers first: an edge to a row the engine refuses the caller a read of --
+// by key, or by a name of a row in the caller's tenant -- is then
+// PermissionDenied in the words of a refused read of the call's own row
+// ([Guard.Unread]), so a caller is not told which of the rows it named was
+// refused. A name of no row it can see is the gate's NotFound.
+//
+// An edge whose reference names nothing -- empty, an empty key, a slug with
+// nothing in it, with no tenant, or with an empty or a malformed tenant -- is
+// such a reference too, and is sent on as its target's None, asking the
+// engine about None: where no Guard refuses it InvalidArgument, a sink with
+// no gate in front answers NotFound. It is not sent on as it is, as the
+// call's own reference is, because the server behind may read the row being
+// written before it reads the edge, so that it refuses it without a query
+// could not be shown. Through the gate, which reads the edge through the
+// own-row rule first, only a slug with an empty tenant, where the Guard
+// decides tenants, still answers NotFound.
+//
+// # What a Guard that allows everything changes
+//
+// A Guard whose engine allows every item, and whose Lister answers every row,
+// answers every request as no Guard does, except in these cases, none of
+// which depends on what rows there are:
+//
+//   - A row whose key no `pd.Minter()` made cannot be named to an engine, and
+//     a Guard never shows it: by key, by its name, through a filter, or
+//     carried.
+//   - The call's own row named by a slug whose tenant is an empty reference,
+//     where the Guard decides tenants: NotFound, and an Erase that erases
+//     nothing, where no Guard answers InvalidArgument.
+//   - An edge in a request whose reference names nothing: NotFound on a sink
+//     with no gate in front, where no Guard answers InvalidArgument; through
+//     the gate, the empty-tenant slug of the case above.
+//   - And, a correction rather than a difference: another row's name read
+//     through that entity's narrowing -- a set, an account's declared reads
+//     -- no longer matches a row they keep from the caller.
 //
 // The rows a select carried, or a list's `with`, are the one thing asked
 // about after the read ([Guard.Carried]): they are reached through the row's
@@ -103,19 +176,19 @@
 //   - A Patch, an Apply and an Erase put the write beside the read in the one
 //     Check the call makes of the row it names: `{Read}` and `{Patch}` --
 //     an Apply is a Patch -- or `{Erase}`, by key or by a name resolved to
-//     one, whether or not a row has it. The read refused, the row is kept
-//     out as any refused row is, the write's answer is not used, and the
-//     server behind answers as it does for a row behind the wall: so a write
-//     needs a read, and a caller an engine lets write a row and not read it
-//     is told NotFound. The read allowed and the write refused, the call is
-//     PermissionDenied, in one fixed message, before anything is written,
-//     recorded or published -- for a row the caller's Get would answer, and
-//     for no other: a caller is told it may not write only a row it can
-//     read. Of a key the wall hides, a row erased or a key nobody has, the
-//     same verdicts keep the key out of the call and it is answered as with
-//     no Guard: an engine says read-yes of objects it holds tuples about,
-//     which are written when a row is made, so saying PermissionDenied of a
-//     hidden key would tell of a row a Get never shows. Whether the caller
+//     one, whether or not a row has it. The read refused, the call is
+//     refused as a read, [Guard.Unread], and the write's answer is not used:
+//     so a write needs a read, and a caller an engine lets write a row and
+//     not read it is told it may not read it. The read allowed and the write
+//     refused, the call is PermissionDenied in the write's own message
+//     ([Guard.Refused]), before anything is written, recorded or published
+//     -- for a row the caller's Get would answer, and for no other: a caller
+//     is told it may not write only a row it can read. Of a key the wall
+//     hides, a row erased or a key nobody has, the same verdicts keep the key
+//     out of the call and it is answered as with no Guard: an engine says
+//     read-yes of objects it holds tuples about, which are written when a row
+//     is made, so saying PermissionDenied of a hidden key would tell of a row
+//     a Get never shows. Whether the caller
 //     can see the row is one query, through the scope -- the wall and every
 //     other narrowing -- made only on those verdicts. Never PermissionDenied
 //     for `pdid.None`, what a name of no row the caller can see is sent on
@@ -143,7 +216,9 @@
 //
 // What a write is allowed is met with the gate and the wall, which run first:
 // the gate's reads of an edge's target are reads through this sink, and a row
-// the relations hide is NotFound to them before the write is asked about. A
+// the relations refuse is PermissionDenied to them -- by key, or by a name of
+// a row in the caller's tenant -- before the write is asked about, as it is
+// to a Get. A name of no row the caller can see is still the gate's NotFound. A
 // rule about the state of a row -- a released revision cannot be changed --
 // is not this package's; see below.
 //
@@ -160,7 +235,8 @@
 //   - by key, one Check -- a Patch, an Apply or an Erase too, with the write
 //     beside the read in it;
 //   - by name, one read to resolve it and one Check, whether or not it named
-//     a row;
+//     a row; a reference that names nothing, and a key that is no identifier,
+//     nothing;
 //   - an Add, one Check, and an AddMany one for the whole call -- and each
 //     distinct name the request carries of a row the Guard decides, one read
 //     and one Check of its own;
@@ -200,15 +276,28 @@
 //     the same for every row, and says nothing of any.
 //   - Whether a row of a global entity exists, through an edge set by key that
 //     the gate does not read.
+//   - That a name names a row in the caller's own tenant that it may not
+//     read: such a name is PermissionDenied, where a name nobody has, or one
+//     only another tenant has, is NotFound. A unique name is told taken by
+//     AlreadyExists already, so this adds little; by key, nothing of the kind
+//     is told.
+//   - The engine's verdict of a key, before the request is validated: a Get,
+//     a Patch, an Apply or an Erase naming a key the engine refuses is
+//     PermissionDenied where it would be InvalidArgument -- an alias that is
+//     no alias, a version that is not the row's, a test that fails. It is the
+//     same for every row the key could name, there or not, and says nothing
+//     of any. What a layer above the sink refuses before the sink is reached,
+//     the gate's compiling of a document, it refuses first; a key that is no
+//     identifier is not put to the engine, and is answered as with no Guard.
 //   - A write needs a read: a caller the engine lets write a row and not read
-//     it is answered NotFound, as a row it cannot see. Deciding reads first is
-//     what keeps a refused row indistinguishable from an absent one.
+//     it is answered as a refused read.
 //   - A write that clears an edge: it carries no [Link] for it, so an adapter
 //     cannot tell a row detached from its parent from one not moved.
 //   - Writes made around the sink: through ent, or a `bare` server, directly.
 //   - How long a write took, on one verdict: a key the engine lets the caller
-//     read and not write costs one primary-key lookup more than a key whose
-//     read it refuses, though the two answer alike.
+//     read and not write, of a row the caller cannot see, costs one
+//     primary-key lookup more than one it lets it write, though the two
+//     answer alike.
 //   - On `ResourceService.Watch`, that an event the wall and the scope let
 //     through was asked about: a refused image is not sent, but the Check takes
 //     the engine's time, and while the engine cannot answer it ends the
@@ -323,10 +412,11 @@
 // A failure is logged at Warn with the method, the operation, the caller and
 // the code. A refused write is logged at Warn as admission logs one, with the
 // entity, object and action -- when it is what the caller was answered
-// ([Guard.Refused]), and not when the call was answered as for a hidden row.
-// A refused read is not logged: hiding what a caller may not see is the
-// ordinary outcome of a read. Request values and rows are never logged, nor
-// is a Checker's error text.
+// ([Guard.Refused]), and not when the read was refused too, nor when the row
+// was one the caller cannot see. A refused read ([Guard.Unread]) is not
+// logged: refusing what a caller may not see is the ordinary outcome of a
+// read. Request values and rows are never logged, nor is a Checker's error
+// text.
 package relation
 
 import (
@@ -862,9 +952,9 @@ const refused = "relations: this caller may not make this write"
 // Generated code answers it only for a write the caller is told was refused:
 // of a row its Get would answer, or an Add. Check does not log the writes it
 // refuses, because a refused write is not always the answer: beside a refused
-// read, or of a row the caller cannot see, the call is answered as for a row
-// behind the wall, and a Warn that a write was refused would tell an operator
-// so when what happened was that a row was hidden.
+// read the call is answered [Guard.Unread], and of a row the caller cannot
+// see it is answered as for a row behind the wall, and a Warn that a write
+// was refused would tell an operator so when what happened was neither.
 func (g *Guard) Refused(ctx context.Context, by string, v Item) error {
 	attrs := []any{"method", outer(ctx, by), "operation", by, "entity", v.Entity, "object", v.Object.String(), "action", string(v.Action)}
 	if f, ok := frame.From(ctx); ok {
@@ -875,6 +965,46 @@ func (g *Guard) Refused(ctx context.Context, by string, v Item) error {
 	}
 	g.log.WarnContext(ctx, "relation refused", attrs...)
 	return status.Error(codes.PermissionDenied, refused)
+}
+
+// unread is what a read the relations refuse is answered with, every row
+// alike. Not the write's words: a caller told it may not make a write can
+// read the row, and one told it may not read learns nothing of whether there
+// is a row to read.
+const unread = "relations: this caller may not read this"
+
+// Unread is the answer to a read the relations refused: PermissionDenied, in
+// one fixed message that names nothing of what was asked about.
+//
+// Generated code answers it of a row a call names by key or by a name, when
+// the engine refused the read of that key -- never of a key it was not asked
+// about -- and decides it before the row is looked for: by key, whether or
+// not a row has the key, so it is the same answer for a row that is there,
+// one behind the wall, one erased and one never made. A List never answers
+// it -- a list does not fail for a row it would not show -- nor does a row a
+// select carried, which is reduced as the wall reduces one.
+//
+// A layer may put words before it, and then it is no longer this answer to
+// [IsUnread]: the gate reads an edge's target of each item of an AddMany
+// through the sink's Get, and the add rule names an item it refuses by its
+// index, `items[1]: relations: this caller may not read this`. The caller
+// wrote that item; the prefix tells them which.
+//
+// It is not logged. A refused read is the ordinary outcome of a read, and a
+// Warn for each would be an operator told, over and over, that the relations
+// did what they are for.
+func (g *Guard) Unread() error {
+	return status.Error(codes.PermissionDenied, unread)
+}
+
+// IsUnread reports whether `err` is [Guard.Unread]'s answer, exactly: a read
+// the relations refused, and not any other PermissionDenied -- nor the same
+// words with a prefix, as an AddMany's item carries them. What reads a row
+// back to see whether it is still there -- an entity Watch, after a write --
+// takes it as a row it can no longer see, and anything else as a failure.
+func IsUnread(err error) bool {
+	v, ok := status.FromError(err)
+	return ok && v.Code() == codes.PermissionDenied && v.Message() == unread
 }
 
 // linked is `vs` as a key: two items are one question only when they set the

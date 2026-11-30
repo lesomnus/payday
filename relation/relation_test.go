@@ -673,8 +673,8 @@ func TestAFailureIsNeverAnAnswer(t *testing.T) {
 // TestOnlyARefusalAnsweredIsWarnedAbout: hiding a row is what a read with
 // this on is for, and a Warn per hidden row would be a Warn per page. A write
 // Check refuses is not always what the caller is told -- beside a refused
-// read it is answered as a hidden row -- so Check warns of none, and Refused,
-// which is the answer, does.
+// read it is answered as a refused read -- so Check warns of none, and
+// Refused, which is the answer, does.
 func TestOnlyARefusalAnsweredIsWarnedAbout(t *testing.T) {
 	var logs bytes.Buffer
 	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) { return make([]bool, len(q.Items)), nil }),
@@ -692,6 +692,31 @@ func TestOnlyARefusalAnsweredIsWarnedAbout(t *testing.T) {
 	require.Contains(t, logs.String(), "relation refused")
 	require.Contains(t, logs.String(), robot.String())
 	require.Contains(t, logs.String(), `"action":"patch"`)
+}
+
+// TestARefusedReadIsItsOwnAnswerAndIsNotLogged: a refused read is
+// PermissionDenied in one message that is not the write's -- a caller told it
+// may not write can read the row, one told it may not read learns nothing --
+// and nothing is logged of it. IsUnread knows it from every other
+// PermissionDenied, the write's included, and from NotFound.
+func TestARefusedReadIsItsOwnAnswerAndIsNotLogged(t *testing.T) {
+	var logs bytes.Buffer
+	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) { return make([]bool, len(q.Items)), nil }),
+		relation.Options{Entities: []string{"app.Robot"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}, names(), eligible(), nil)
+	require.NoError(t, err)
+
+	err = g.Unread()
+	require.True(t, proto.Equal(status.New(codes.PermissionDenied, "relations: this caller may not read this").Proto(), status.Convert(err).Proto()), "%v", err)
+	require.True(t, relation.IsUnread(err))
+	require.Empty(t, logs.String())
+
+	refused := g.Refused(identity(), "/app.RobotService/Patch", relation.Item{Action: relation.Patch, Entity: "app.Robot", Object: pdid.New(robotDomain)})
+	require.NotEqual(t, status.Convert(refused).Message(), status.Convert(err).Message())
+	require.False(t, relation.IsUnread(refused))
+	require.False(t, relation.IsUnread(status.Error(codes.PermissionDenied, "something else")))
+	require.False(t, relation.IsUnread(status.Error(codes.NotFound, "relations: this caller may not read this")))
+	require.False(t, relation.IsUnread(nil))
+	require.False(t, relation.IsUnread(errors.New("relations: this caller may not read this")))
 }
 
 // TestAStreamsChecksHaveSlotsOfTheirOwnAndWait: with every slot of Check
