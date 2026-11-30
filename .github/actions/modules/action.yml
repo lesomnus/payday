@@ -16,7 +16,7 @@
 # them saves the cache saves the whole of it. Restored whole, this fetches
 # nothing: each module it asks for is in the cache already.
 name: payday's modules
-description: Every module payday's three Go modules build and test with, their tools included, in the module cache.
+description: Every module payday's four Go modules build and test with, their tools included, in the module cache.
 
 inputs:
   payday:
@@ -29,7 +29,7 @@ runs:
     - shell: bash
       working-directory: ${{ inputs.payday }}
       run: |
-        for m in . internal/apptest trail/trailawskms; do
+        for m in . internal/apptest trail/trailawskms relation/relationspicedb; do
           (
             cd "${m}"
             # What the module builds and tests with on its own, its tools
@@ -44,7 +44,7 @@ runs:
           )
         done
         # And the workspace's graph, which selects versions no module selects
-        # alone: testify there needs a go.mod none of the three reads. `go
+        # alone: testify there needs a go.mod none of the four reads. `go
         # list` reads those and writes nothing, where `go mod download` here
         # would write go.work.sum over.
         go list -m all > /dev/null

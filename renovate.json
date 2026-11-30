@@ -46,6 +46,17 @@
     },
     {
       "customType": "regex",
+      "description": "The SpiceDB `scripts/with-spicedb.sh` starts, which CI's `spicedb` job runs too, so this is the one place its version is written. The adapter it tries, `relation/relationspicedb`, is a module of its own, whose go.mod the gomod manager finds as it finds every other.",
+      "managerFilePatterns": [
+        "/^scripts/with-spicedb\\.sh$/"
+      ],
+      "matchStrings": [
+        "__image=\"(?<depName>[^\"]+)\"\\n__tag=\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "The npm that stages a release, which `.github/workflows/npm.yaml` names by its version rather than `latest`.",
       "managerFilePatterns": [
         "/^\\.github/workflows/npm\\.yaml$/"

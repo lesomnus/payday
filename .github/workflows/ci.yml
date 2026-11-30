@@ -211,6 +211,43 @@ jobs:
         run: go test ./... -count=1 -timeout 25m
         working-directory: internal/apptest
 
+  # The SpiceDB adapter (`relation/relationspicedb`), against SpiceDB.
+  #
+  # Its tests against a fake client say only that it sends what its author
+  # believed SpiceDB wants. Whether the engine reads it so -- a type it
+  # refuses, answers in another order, a revocation the next call does not
+  # see -- only the engine says, and those tests skip without one.
+  #
+  # Not a service, as `postgres` is: a service runs its image's own command,
+  # and SpiceDB's testing server is a subcommand, `serve-testing`, that
+  # nothing in a service's definition can give it. So the job runs
+  # `scripts/with-spicedb.sh`, which starts it on the runner's Docker engine
+  # -- the same script, and so the same image, a desk runs.
+  #
+  # A skip is a pass, so the step asks that the tests ran: none skipped, and
+  # every test the module has -- listed by `go test -list`, not named here,
+  # so that one deleted or renamed is not a check quietly gone -- passed.
+  spicedb:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: ./.github/actions/modules
+
+      - name: the adapter, against the engine
+        shell: bash
+        run: |
+          go test -C relation/relationspicedb -list '^Test' ./... | grep '^Test' > "$RUNNER_TEMP/spicedb.list"
+          grep -q '^TestEngine' "$RUNNER_TEMP/spicedb.list"
+          ./scripts/with-spicedb.sh go test -C relation/relationspicedb -count=1 -v ./... | tee "$RUNNER_TEMP/spicedb.out"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/spicedb.out"; then echo 'a test skipped with a SpiceDB to run against' >&2; exit 1; fi
+          while read -r name; do
+            grep -q -- "^--- PASS: ${name} (" "$RUNNER_TEMP/spicedb.out" || { echo "${name} did not pass" >&2; exit 1; }
+          done < "$RUNNER_TEMP/spicedb.list"
+
   # The keys in devices (#52), each against an emulator of its device.
   #
   # An adapter for a device is the code in payday most likely to compile, pass

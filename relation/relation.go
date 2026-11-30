@@ -549,6 +549,12 @@ type Link struct {
 // OpenFGA's ListObjects. Without it, a List of an entity the relations
 // decide that names none of its rows is refused: there is no way to narrow
 // it that does not read what it must not.
+//
+// A Lister answers only objects a [Checker] asked about a read of would
+// allow, in whatever spelling its engine keeps them: an engine that keeps
+// identifiers as strings can hold one object under two spellings -- upper
+// case, no dashes -- and the list must not name what the check, which asks
+// one of them, would refuse.
 type Lister interface {
 	// Readable answers the identifiers of the objects of q.Entity the caller
 	// may read, or all=true for every one of them. An empty answer with

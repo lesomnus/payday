@@ -1,0 +1,32 @@
+definition holder {}
+
+definition tenant {
+	relation member: holder
+	relation admin: holder
+
+	permission read = member + admin
+	permission patch = admin
+	permission erase = admin
+	permission add_cell = admin
+	permission add_robot = admin
+}
+
+definition cell {
+	relation tenant: tenant
+	relation operator: holder
+	relation viewer: holder
+
+	permission read = viewer + operator + tenant->admin
+	permission patch = operator + tenant->admin
+	permission erase = tenant->admin
+	permission add_robot = operator + tenant->admin
+}
+
+definition robot {
+	relation cell: cell
+	relation owner: holder
+
+	permission read = owner + cell->read
+	permission patch = owner + cell->patch
+	permission erase = owner + cell->erase
+}
