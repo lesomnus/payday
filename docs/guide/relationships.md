@@ -311,7 +311,21 @@ that refuses the list, even when what both may read is fewer.
   with your rows is [yours](#the-tuples-are-the-apps).
 
 To try it against a real SpiceDB, `./scripts/with-spicedb.sh` starts SpiceDB's
-in-memory testing server and runs the adapter's tests against it.
+in-memory testing server and runs the adapter's tests against it, and then
+payday's test app with the adapter installed.
+
+Test your own schema the same way: serve your app as its `cmd` does, with the
+adapter installed on a client of the engine `PDTEST_SPICEDB` names, write the
+schema and each case's tuples through SpiceDB's client, and call through a real
+connection ([testing](testing.md#4-through-a-real-connection)). `spicedb
+serve-testing` keeps a datastore for each bearer token, so a test that
+presents its own sees no other's tuples. Skip without `PDTEST_SPICEDB`, and
+make a skip fail the CI job that provides one: a skipped engine test is a pass
+that asked nothing. And hold the schema to `pd.RelationNames` in a test that
+needs no engine -- every type a table, every relation to a row an edge, every
+`add_<type>` on a parent the table names -- so that renaming a message or an
+edge fails it rather than detach the schema. payday's test app does all of
+this (`internal/apptest/cmd/spicedb_test.go`).
 
 ---
 

@@ -7,11 +7,13 @@ go 1.27.0
 
 require (
 	filippo.io/age v1.3.2
+	github.com/authzed/authzed-go v1.11.0
 	github.com/lesomnus/flob v0.0.0-20261010120939-21f89e60609e
 	github.com/lesomnus/grpc-dgram v0.0.0-20260912133542-a7366077bf6f
 	github.com/lesomnus/otx v0.0.0-20261013182912-d2af55df512e
 	github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e
-	github.com/lesomnus/payday v0.0.0-00010101000000-000000000000
+	github.com/lesomnus/payday v0.0.0-20261130161444-07fe54126434
+	github.com/lesomnus/payday/relation/relationspicedb v0.0.0-00010101000000-000000000000
 	github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da
 	github.com/lesomnus/xli v0.0.0-20261009121920-4ce270c7448c
 	github.com/lesomnus/xli/cfg v0.1.4-0.20261123042429-3e6291b33598
@@ -31,6 +33,7 @@ require (
 
 require (
 	ariga.io/atlas v1.3.0 // indirect
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.11-20260415201107-50325440f8f2.1 // indirect
 	cel.dev/cel-go v0.32.0 // indirect
 	cel.dev/expr v0.25.2 // indirect
 	connectrpc.com/connect v1.19.1 // indirect
@@ -44,6 +47,7 @@ require (
 	github.com/apparentlymart/go-textseg/v17 v17.0.1 // indirect
 	github.com/bmatcuk/doublestar v1.3.4 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/envoyproxy/protoc-gen-validate v1.3.3 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -53,6 +57,7 @@ require (
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 // indirect
 	github.com/hashicorp/hcl/v2 v2.24.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
@@ -76,6 +81,7 @@ require (
 	github.com/ncruces/go-sqlite3-wasm/v3 v3.2.35304 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
+	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261125034134-c681581d9964 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/transparency-dev/merkle v0.0.2 // indirect
@@ -115,3 +121,10 @@ tool (
 // scanner read. Without it, this file named the payday of 1 September and the
 // otel and x/net versions that one needed, which only the workspace overrode.
 replace github.com/lesomnus/payday => ../..
+
+// And the SpiceDB adapter is the one beside it, for the same reason: the app
+// is where the adapter is tried under a whole served stack
+// (cmd/spicedb_test.go), and what is tried is this checkout's. Only tests
+// import it, so SpiceDB's client is in this go.mod and in no binary the app
+// builds -- not the server, not the sandbox's wasm.
+replace github.com/lesomnus/payday/relation/relationspicedb => ../../relation/relationspicedb

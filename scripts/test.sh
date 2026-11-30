@@ -80,8 +80,9 @@ go vet ./...
 go test -timeout "${timeout}" "$@" ./...
 
 # And the SpiceDB adapter, a module of its own for the same reason. Its tests
-# against the engine skip here with no PDTEST_SPICEDB; `scripts/with-spicedb.sh`
-# and CI's `spicedb` job are where they run.
+# against the engine skip here with no PDTEST_SPICEDB, as the app's above do
+# (`TestSpiceDB...`, the adapter under its served stack);
+# `scripts/with-spicedb.sh` and CI's `spicedb` job are where both run.
 echo "== the SpiceDB adapter"
 cd "${__root}/relation/relationspicedb"
 go build ./...

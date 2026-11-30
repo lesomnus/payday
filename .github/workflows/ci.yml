@@ -218,6 +218,13 @@ jobs:
   # refuses, answers in another order, a revocation the next call does not
   # see -- only the engine says, and those tests skip without one.
   #
+  # And the test app's, `TestSpiceDB...` in `internal/apptest/cmd`, which
+  # serve the app with the adapter installed and this engine behind it: what
+  # payday generates for an app -- its name table, the gate, the wall, the
+  # sink's decisions -- and what the adapter asks meet nowhere else. They skip
+  # without an engine too, so the rest of the app's suite is not run here:
+  # `go` and `postgres` run it, and these with it, skipped.
+  #
   # Not a service, as `postgres` is: a service runs its image's own command,
   # and SpiceDB's testing server is a subcommand, `serve-testing`, that
   # nothing in a service's definition can give it. So the job runs
@@ -225,8 +232,9 @@ jobs:
   # -- the same script, and so the same image, a desk runs.
   #
   # A skip is a pass, so the step asks that the tests ran: none skipped, and
-  # every test the module has -- listed by `go test -list`, not named here,
-  # so that one deleted or renamed is not a check quietly gone -- passed.
+  # every test the module has, and every `TestSpiceDB` the app has -- listed
+  # by `go test -list`, not named here, so that one deleted or renamed is not
+  # a check quietly gone -- passed.
   spicedb:
     runs-on: ubuntu-26.04
     steps:
@@ -237,12 +245,16 @@ jobs:
           cache: true
       - uses: ./.github/actions/modules
 
-      - name: the adapter, against the engine
+      # One engine for both, as the script with no command runs them; `-v`
+      # so that every test says how it ended.
+      - name: the adapter, and the app with it, against the engine
         shell: bash
         run: |
           go test -C relation/relationspicedb -list '^Test' ./... | grep '^Test' > "$RUNNER_TEMP/spicedb.list"
           grep -q '^TestEngine' "$RUNNER_TEMP/spicedb.list"
-          ./scripts/with-spicedb.sh go test -C relation/relationspicedb -count=1 -v ./... | tee "$RUNNER_TEMP/spicedb.out"
+          go test -C internal/apptest -list '^TestSpiceDB' ./cmd/ | grep '^Test' >> "$RUNNER_TEMP/spicedb.list"
+          grep -q '^TestSpiceDBAllows' "$RUNNER_TEMP/spicedb.list"
+          ./scripts/with-spicedb.sh bash -c "go test -C relation/relationspicedb -count=1 -v ./... && go test -C internal/apptest -count=1 -v -run '^TestSpiceDB' ./cmd/" | tee "$RUNNER_TEMP/spicedb.out"
           if grep -q -- '--- SKIP' "$RUNNER_TEMP/spicedb.out"; then echo 'a test skipped with a SpiceDB to run against' >&2; exit 1; fi
           while read -r name; do
             grep -q -- "^--- PASS: ${name} (" "$RUNNER_TEMP/spicedb.out" || { echo "${name} did not pass" >&2; exit 1; }
