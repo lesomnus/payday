@@ -12,6 +12,22 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A relation adapter is asked about writes
+
+**It applies to you** if your app installs a `relation.Guard`
+(`walled.WithRelations`): an adapter that answered reads, and anything but
+`relation.Read` with no, now refuses every `Add`, `Patch`, `Apply` and `Erase`
+of the entities it selects, `PermissionDenied`.
+
+The same Check a `Patch`, an `Apply` or an `Erase` makes of the row it names
+now carries `relation.Patch` or `relation.Erase` beside the read, and an `Add`
+and every item of an `AddMany` are asked as `relation.Add`, with the edges the
+row is put under in the new `relation.Item.Edges`. Answer them -- an `Add` by
+its parents, since the engine holds nothing about a row not made yet -- or
+`Skip` the RPCs whose writes the relations are not to decide.
+`relation.Item.Previous` and `relation.Item.Value` are gone; nothing ever set
+them. See [Ask a relationship engine](guide/relationships.md#install-relations-reads-and-writes).
+
 ## A session's deadlines are what a store keeps
 
 **It applies to you** if your session store is a table (`authsession.Store`

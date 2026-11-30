@@ -14,9 +14,9 @@ nothing an engine says reopens what the wall or the gate closed.
 
 | to decide | ask the engine in |
 | --- | --- |
-| may this caller write this row | an [admission](admission.md) policy |
+| which rows a `Get`, a `List`, a `Patch`, an `Apply`, an `Erase` or an entity `Watch` may match, and whether this caller may add, patch or erase a row | a `relation.Checker` (and `relation.Lister`), through `pd.NewRelations` on the walled sink -- [install it](#install-relations-reads-and-writes), and see [what it does not cover](#what-relations-do-not-cover) |
+| whether a write is allowed by the state of its row -- a released revision, an author approving their own | an [admission](admission.md) policy |
 | which rows of a container a caller reads | the set at field 3: a `frame.Sets` given to `pd.Grouped` |
-| which rows a `Get`, a `List`, a `Patch`, an `Apply`, an `Erase` or an entity `Watch` may match | a `relation.Checker` (and `relation.Lister`), through `pd.NewRelations` on the walled sink -- [not yet the whole of it](#the-limit-today) |
 | which changes `ResourceService.Watch` sends | the same `relation.Guard`, through the projector the walled sink makes (`walled.ResourceProjector`) |
 | a list with no container, "everything shared with me" | a [computed read resource](schema.md#11-a-computed-read-resource) |
 | which methods a role may call | not an engine: `rbac`, read by your `gate.Policy` ([method policies](file-policy.md)) |
@@ -48,25 +48,209 @@ asked unless `Frame.Delegated` says the person's authority is the whole of it
 ([Work at a shared device](representing.md)). `pd.Grouped` does that for you;
 the other seams below are your code, and your code asks both.
 
+**Admission is for rules about a row's state; relations are for who may.**
+*May this caller edit this robot* is a relationship, and an adapter answers
+it. *A released revision cannot be changed* is about the row, whoever asks,
+and an admission policy answers it. A write meets both: the relations first,
+before any query, then admission inside the transaction.
+
 ---
 
-## A write: in an admission policy
+## Install relations: reads and writes
+
+One adapter answers both, installed once on the walled sink.
+
+### 1. Write the adapter
+
+`relation.Checker` is one method: given a `relation.Query` -- the caller
+(`Frame`, a copy with its secrets removed), the outer `Method` and the
+generated operation `By`, and the `Items` -- answer `allowed[i]` for
+`Items[i]`. An error means *could not say*, and fails the whole call
+`Unavailable`; it is never read as a no, nor as a yes.
+
+What each action is asked, and what the item carries:
+
+| `Item.Action` | asked by | `Item.Object` | `Item.Edges` |
+| --- | --- | --- | --- |
+| `relation.Read` | every read: `Get`, `List`, `Watch`, the resource stream, and beside every write of a row | the row's identifier, whether or not a row has it | none |
+| `relation.Patch` | `Patch` and `Apply`, in the same check as the read | the row's identifier | the edges it moves -- a `Patch`'s fields, an `Apply`'s document compiled as the server compiles it; an edge it clears is not among them |
+| `relation.Erase` | `Erase`, in the same check as the read | the row's identifier | none |
+| `relation.Add` | `Add`, and every item of an `AddMany` in one check | the identifier the caller supplied, or the entity's `pdid.None` when the server will mint one | every edge the request sets |
+
+Each edge is a `relation.Link`: the edge's field name (`cell`), the target's
+entity and type, and the target's identifier. An edge the request named by
+alias or slug arrives resolved to its key, as the rest of the request is,
+when the target's entity is one the Guard asks about. Two values of `Object`
+are no row, and an adapter reads both as *not a parent this caller may put
+anything under*: the zero identifier, for a name nothing resolved (of an
+entity the Guard does not ask about) or a key that is no identifier; and the
+target entity's `pdid.None`, for a name of no row the caller can see.
+
+An edge a write clears carries no `Link`: a `Patch` that detaches a robot
+from its cell looks, to the adapter, like one that does not move it.
+
+An engine holds no tuples about an object that does not exist yet, so decide
+an `Add` by the parent it is put under -- the Cell a Robot is added in -- and
+a move by the parent it is moved to. **Decide an `Add` that sets no parent
+too.** An optional parent edge left unset is no `Link` at all, and an adapter
+that only checks the parents it is given lets everybody add such a row; the
+one below refuses it:
+
+```go
+// adapter is the app's relation.Checker: each item, asked of the engine for
+// every party of the call.
+type adapter struct{ e Engine }
+
+func (r adapter) Check(ctx context.Context, q relation.Query) ([]bool, error) {
+	parties := []pdid.Id{q.Frame.Actor}
+	if q.Frame.Caller != nil && !q.Frame.Delegated {
+		parties = append(parties, q.Frame.Caller.Actor)
+	}
+	out := make([]bool, len(q.Items))
+	for i, v := range q.Items {
+		out[i] = true
+		for _, p := range parties {
+			if p.IsZero() {
+				out[i] = false
+				break
+			}
+			ok, err := r.allows(ctx, v, named(p))
+			if err != nil {
+				return nil, err
+			}
+			out[i] = out[i] && ok
+		}
+	}
+	return out, nil
+}
+
+// parents is which edge of a row is the parent it is put under, and the
+// relation on that parent that lets a subject put one there.
+var parents = map[string]string{"cell": "add_robot"}
+
+func (r adapter) allows(ctx context.Context, v relation.Item, subject string) (bool, error) {
+	switch v.Action {
+	case relation.Read:
+		return r.e.Check(ctx, named(v.Object), "view", subject)
+	case relation.Patch, relation.Erase:
+		if ok, err := r.e.Check(ctx, named(v.Object), "edit", subject); !ok || err != nil {
+			return false, err
+		}
+		return r.under(ctx, v, subject, false)
+	case relation.Add:
+		return r.under(ctx, v, subject, true)
+	}
+	return false, nil // an action it does not know: never yes
+}
+
+func (r adapter) under(ctx context.Context, v relation.Item, subject string, required bool) (bool, error) {
+	put := false
+	for _, l := range v.Edges {
+		rel, ok := parents[l.Field]
+		if !ok {
+			continue
+		}
+		if l.Object == pdid.Nil || l.Object == pdid.None(l.Object.Domain()) {
+			// Named by something nothing resolved, or by a name of no row
+			// the caller can see: not a parent it may put anything under.
+			return false, nil
+		}
+		if ok, err := r.e.Check(ctx, named(l.Object), rel, subject); !ok || err != nil {
+			return false, err
+		}
+		put = true
+	}
+	// A row added under no parent is a case this adapter decides: here, no.
+	// `cell` is optional, and falling through to yes would let anybody add
+	// one.
+	return put || !required, nil
+}
+```
+
+`internal/apptest/cmd/relationships_guide_test.go` runs it. Ask with the
+engine's strongest consistency (SpiceDB's `fully_consistent`, or the
+equivalent): a grant removed a moment ago must not allow a write from a
+cache. And answer an action you do not know with no: `relation.Action` is an
+open type.
+
+If the engine can say which objects of an entity a caller may read --
+SpiceDB's `LookupResources`, OpenFGA's `ListObjects` -- implement
+`relation.Lister` on the same value; without it a `List` that names none of
+its rows is refused `Unimplemented` (below).
+
+### 2. Make the Guard and install it
+
+```go
+guard, err := pd.NewRelations(adapter{engine}, relation.Options{
+	Entities: []string{"app.Robot", "app.Cell"}, // or "app.*"; never payday's trail
+})
+// …
+walled = walled.WithRelations(guard)
+```
+
+`pd.NewRelations` is generated: it hands `relation.New` the app's name table,
+its secrets and which entities may be selected. `walled.WithRelations` is the
+whole of the installation -- reads and writes alike, carried onto every
+transaction the sink is rebound to -- and goes on the walled sink only, never
+the one with no wall, which resolves a credential before there is a frame to
+ask about. `relation.Options` also holds the timeout and the concurrency limit
+the adapter is called under, `Most` for a `Lister`, and `Skip`, by the RPC
+gRPC dispatched. A call `Skip` says yes to has the relations off entirely:
+its reads and writes are not asked about, the names in its request are not
+resolved by them, and neither are the reads made inside it -- the gate's of
+an edge's target included.
+
+### What a caller is answered
+
+- **A row it may not read**, whatever the engine says of the write: what a
+  row behind the wall gets -- `NotFound`, an `Erase` that erased nothing. A
+  write needs a read: a caller the engine lets write a row and not read it is
+  told `NotFound`. That is what keeps a refused row indistinguishable from an
+  absent one, and what the wall already does.
+- **A row it may read and may not write**: `PermissionDenied`, "relations:
+  this caller may not make this write", before anything is written -- no
+  trail row, nothing published. A caller is told it may not write only a row
+  its `Get` would answer. Of a key the wall hides, a row erased, or a key
+  nobody has, the same answer from the engine is answered as with no Guard
+  at all: an engine says *read: yes* of objects it holds tuples about, so
+  `PermissionDenied` there would tell of a row that `Get` never shows. A name
+  of the row being written that names no row the caller can see is checked
+  as the entity's `pdid.None`, and that row is never answered
+  `PermissionDenied`. A name in an *edge* of an `Add` is different: it is
+  carried as the target's `pdid.None`, and an adapter that reads None as no
+  parent, as it should, refuses the `Add` `PermissionDenied` -- the same for
+  a hidden row and for none.
+- **An `Add` it may not make**: `PermissionDenied`, and for an `AddMany` the
+  item named as the add rule names one -- `items[2]: …` -- with nothing of the
+  call written. One check for the whole `AddMany`, and one for each distinct
+  name its items carry of a row the Guard decides. An edge named by name is
+  asked about twice: once by the gate's read of it, once when the sink
+  resolves the name. The names an `Add` carries are resolved in the `Add` of
+  every entity, asked about or not, as a `Patch`'s are.
+- **An engine that cannot answer**: `Unavailable`, `DeadlineExceeded` when it
+  is slow, `ResourceExhausted` when every slot is taken -- and nothing written.
+
+A refusal by the gate comes first: the gate reads an edge's target through the
+sink, so a target the caller may not read is `NotFound` before the write is
+asked about. An RPC of the app's own that writes through the generated verbs
+below it is asked as they are: a `Move` that ends in a `Patch` asks `Patch`
+with `Query.Method` the `Move` and `Query.By` the `Patch`.
+
+---
+
+## A row's state: in an admission policy
 
 Admission is handed the row a write changes -- `Previous` and `Value`, its
-`Object`, the `Frame` -- inside the write's transaction, after the gate and the
-wall. That is the place to ask *may this caller change this one*. The
+`Object`, the `Frame` -- inside the write's transaction, after the gate, the
+wall and the relations. That is the place for *may this row change now*: a
+released revision, an author approving their own. The
 [approval example](admission.md#three-application-rules) asks an engine
 through `relations.Approver`; follow it rather than a copy here.
 
-Two things to choose deliberately:
-
-- **Ask with the engine's strongest consistency** (SpiceDB's `fully_consistent`,
-  or the equivalent). A grant removed a moment ago must not admit a write from a
-  cache.
-- **The row is locked while the engine answers.** Admission runs after the
-  SQL, holding the row lock until the transaction ends, so bound the call:
-  `admission.Options.Timeout` and the client's own timeout. A refusal is a
-  status; an engine that could not answer is `Unavailable`, never an allow.
+The row is locked while a policy runs: admission runs after the SQL, holding
+the row lock until the transaction ends, so a policy that asks an engine
+bounds the call -- `admission.Options.Timeout` and the client's own timeout.
+That is the reason *who may* is not asked there.
 
 ---
 
@@ -323,15 +507,10 @@ nothing, but it is a relationship nobody can see the reason for.
 
 ---
 
-## The limit today
+## How a call decides
 
-**The sink's reads are narrowed by the engine**, and so is the resource
-stream through the projector the sink makes; that is all of it so far.
-`pd.NewRelations(checker, relation.Options{…})` makes a `relation.Guard` from
-an adapter that implements `relation.Checker` -- and `relation.Lister`, if its
-engine can say which objects a caller may read -- and
-`walled.WithRelations(guard)` installs it on the walled sink, never on the one
-with no wall, which resolves a credential before there is a frame to ask about.
+**The sink's reads and writes are decided by the engine**, and so is the
+resource stream through the projector the sink makes.
 
 The engine's answer becomes a predicate, met with the wall's, decided before
 any query the request shapes. A row it refuses is never matched, so it is
@@ -377,15 +556,31 @@ entity's own narrowing; a name of a row a set or an account's declared reads
 hide no longer matches, as it did unscoped, even with a Guard that allows
 everything. The rows a `select`
 carries are asked about after the read: a refused one is answered as its
-reference, or left out of a list edge, as the wall does. An `Add`'s answer is
-not asked about: the row did not exist a moment ago. The package comment of
-`relation` is the contract, with what each call costs the engine.
+reference, or left out of a list edge, as the wall does. The row an `Add`
+answers with is not asked a read of: it did not exist a moment ago. The
+package comment of `relation` is the contract, with what each call costs the
+engine.
 
-What it does not hide, or does not do yet:
+## What relations do not cover
 
-- **Writes are not asked** (payday#340). A `Patch` of a row the caller may read
-  commits whatever the row becomes. Until then, refuse writes in an admission
-  policy, above.
+What it does not hide, or does not decide:
+
+- **Writes made around the sink**: through ent, or a `bare` server, directly
+  -- as reads made that way are not narrowed. The app's own code that writes
+  through the walled stack is asked.
+- **A write needs a read.** A caller the engine lets write a row and not read
+  it is answered `NotFound`, as for a row it cannot see.
+- **A write that clears an edge**: it carries no `Link`, so an adapter cannot
+  tell *detached from its parent* from *not moved*.
+- **How long a write took**: a key the engine lets the caller read and not
+  write costs one primary-key lookup more than a key whose read it refuses,
+  though both answer alike.
+- **Which of two mistakes an `Add` is answered for**, on a sink with no gate in
+  front or for a named edge the gate does not read: an `Add` that names a row
+  by a name nobody has and is wrong in another way -- a later field invalid,
+  a unique value taken -- may be answered for the other mistake where no Guard
+  answered the name not found. A hidden row's name answers the same.
+- **A row's state**: that is admission's, above.
 - **That something changed behind the wall the relations draw, on the
   resource stream.** A refused image is not sent, but asking about it takes the
   engine's time, and while the engine cannot answer it ends the subscription

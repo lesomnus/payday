@@ -12,6 +12,7 @@ import (
 const (
 	pkgRelation = protogen.GoImportPath("github.com/lesomnus/payday/relation")
 	pkgSync     = protogen.GoImportPath("sync")
+	pkgStrings  = protogen.GoImportPath("strings")
 )
 
 // EmitRelationNames writes `RelationNames`, the names an app's entities are
@@ -26,8 +27,8 @@ const (
 // An edge is one the row itself holds -- not a list, not an inverse. An
 // inverse is the same relation seen from the row it points at, already named
 // by the edge it is the inverse of; named twice it would be two tuples for one
-// fact. And the row's own edges are what a write's value carries, which is
-// what an Add is asked about by.
+// fact. And the row's own edges are what a write's item carries
+// (`relation.Item.Edges`), which is what an Add is asked about by.
 //
 // Written for every entity, including payday's own: a subject is a holder, an
 // edge may point at a tenant, and an identifier of any domain has to be read
@@ -97,7 +98,7 @@ func relatable(v *Entity) bool {
 // is not handed, and which entities may be selected.
 func EmitNewRelations(g *protogen.GeneratedFile, s *Schema) {
 	g.P("// NewRelations makes the Guard the walled sink asks about the rows its")
-	g.P("// reads answer with; install it with [Sink.WithRelations].")
+	g.P("// reads match and its writes make; install it with [Sink.WithRelations].")
 	g.P("//")
 	g.P("// `o.Entities` selects from this app's entities, its tenant and its")
 	g.P("// holder. payday's recording entities -- the trail, the outbox, the past")
@@ -191,11 +192,13 @@ func refTargets(t graph.Entity, into map[string]graph.Entity) {
 
 // carriesNames says, of each Sink method of `v` by verb, whether its request
 // can name by anything but its key a row of an entity a Guard may select --
-// in its own reference's slug, a filter, or an edge a Patch moves -- other
-// than the request's own row. Those names are resolved before SQL matches
-// them, for every entity whether or not it can be selected itself: a filter
-// of an unselectable entity's List over an edge to a selected one would
-// otherwise match a refused row's name.
+// in its own reference's slug, a filter, an edge a Patch moves or an Add
+// sets -- other than the request's own row. Those names are resolved before
+// SQL matches them, for every entity whether or not it can be selected
+// itself: a filter of an unselectable entity's List over an edge to a
+// selected one would otherwise match a refused row's name, and the server
+// behind an Add resolves a name again, with no regard for what the relations
+// hide.
 func carriesNames(s *Schema, v *Entity) map[string]bool {
 	picks := picked(s)
 	resolvable := func(ts map[string]graph.Entity) bool {
@@ -230,6 +233,17 @@ func carriesNames(s *Schema, v *Entity) map[string]bool {
 		}
 		out["Patch"] = resolvable(ts)
 	}
+	if adds(v) {
+		// Every single edge an Add request may set, immutable ones too: they
+		// are set when the row is made.
+		ts := map[string]graph.Entity{}
+		for ed := range v.Edges() {
+			if !ed.IsList() {
+				withEdge(ts, ed.Target())
+			}
+		}
+		out["Add"] = resolvable(ts)
+	}
 	if v.List != nil {
 		ts := map[string]graph.Entity{}
 		for _, by := range v.List.By {
@@ -254,6 +268,13 @@ func carriesNames(s *Schema, v *Entity) map[string]bool {
 // behind does not resolve the name again -- and ask about its own key before
 // any query the request shapes ([emitOwn]). What is refused is then behind
 // the wall for the call, and the call runs as it always does.
+//
+// A write asks, in that same Check, whether it may be made: a Patch and an
+// Apply as `relation.Patch`, with the edges they move, and an Erase as
+// `relation.Erase`. Not a second Check: a call that named a refused row would
+// then cost what one that named an allowed row does only when the engine
+// answered the first the same way, and one more round trip for every write
+// besides. See pdExclude for which answer wins.
 //
 // `req` is the variable the request is in, and `ref` how its own reference is
 // read and written: "Ref" for a request that holds one, "" for an Erase,
@@ -288,14 +309,37 @@ func decideFirst(g *protogen.GeneratedFile, v *Entity, verb, ref string, root pr
 	g.P("		if err != nil {")
 	g.P("			return nil, err")
 	g.P("		}")
+	name := strconv.Quote(string(v.FullName()))
+	w := "pdWrite{}"
+	switch verb {
+	case "Patch":
+		// The edges it moves, as named after the names in it were resolved:
+		// what reaches the server behind is what is asked about.
+		g.P("		edges, err := pdEdges(s.relations, ", name, ", named)")
+		g.P("		if err != nil {")
+		g.P("			return nil, err")
+		g.P("		}")
+		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Patch")) + ", edges: edges}"
+	case "Apply":
+		// The edges its document moves, compiled as the gate and the server
+		// behind compile it; one that does not compile moves none, and is
+		// refused by whichever of them reads it first.
+		g.P("		var edges []", pkgRelation.Ident("Link"))
+		g.P("		if plan, err := ", pkgOrmpatch.Ident("Compile"), "(sink", e, "Entity, named.GetPatch()); err == nil {")
+		g.P("			edges = pdApplied(s.relations, ", name, ", plan)")
+		g.P("		}")
+		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Patch")) + ", edges: edges}"
+	case "Erase":
+		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Erase")) + "}"
+	}
 	if ref == "" {
-		g.P("		refs, err := s.own(ctx, ", by, ", named)")
+		g.P("		refs, err := s.own(ctx, ", by, ", ", w, ", named)")
 		g.P("		if err != nil {")
 		g.P("			return nil, err")
 		g.P("		}")
 		g.P("		req = refs[0]")
 	} else {
-		g.P("		refs, err := s.own(ctx, ", by, ", named.Get", ref, "())")
+		g.P("		refs, err := s.own(ctx, ", by, ", ", w, ", named.Get", ref, "())")
 		g.P("		if err != nil {")
 		g.P("			return nil, err")
 		g.P("		}")
@@ -345,8 +389,21 @@ func emitOwn(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
 	g.P("// key rewritten to a key, and keeps out of this call every row they name")
 	g.P("// that the relations refuse this caller a read of; see [pdDecide]. Every")
 	g.P("// key and every name is asked about in one Check, whether or not a row")
-	g.P("// has it.")
-	g.P("func (s sink", e, ") own(ctx ", pkgCtx.Ident("Context"), ", by string, refs ...*", ref, ") ([]*", ref, ", error) {")
+	g.P("// has it -- and, for a write, `w` asked about each beside its read, in")
+	g.P("// the same Check; see [pdExclude].")
+	g.P("//")
+	g.P("// A write the engine refuses of a row it lets the caller read is")
+	g.P("// PermissionDenied only when the caller can see the row -- when its Get")
+	g.P("// would answer it. An engine says read-yes of an object it holds tuples")
+	g.P("// about, and holds them from when the row was made: so read-yes,")
+	g.P("// write-no of a key the wall hides is, more often than not, a row of")
+	g.P("// another tenant's, or one erased, and saying PermissionDenied of it")
+	g.P("// would tell the caller what a Get of it never does. Such a key is kept")
+	g.P("// out of the call instead, and the server behind answers as for a row")
+	g.P("// behind the wall. Whether the caller can see it is one query, through")
+	g.P("// the scope and the call's decision, as a name is resolved; a key a name")
+	g.P("// was resolved to here was found that way already.")
+	g.P("func (s sink", e, ") own(ctx ", pkgCtx.Ident("Context"), ", by string, w pdWrite, refs ...*", ref, ") ([]*", ref, ", error) {")
 	g.P("	if !s.relations.Decides(ctx, by, ", name, ") {")
 	g.P("		return refs, nil")
 	g.P("	}")
@@ -356,6 +413,7 @@ func emitOwn(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
 	g.P("	out := make([]*", ref, ", len(refs))")
 	g.P("	keys := [][]byte{}")
 	g.P("	named := []int{}")
+	g.P("	seen := map[string]bool{}")
 	g.P("	for i, v := range refs {")
 	g.P("		out[i] = v")
 	g.P("		if k := v.GetId(); len(k) > 0 {")
@@ -374,12 +432,38 @@ func emitOwn(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
 	g.P("		out[i] = ", root.Ident(e+"Ref_builder"), "{Id: k}.Build()")
 	g.P("		keys = append(keys, k)")
 	g.P("		named = append(named, i)")
+	g.P("		seen[string(k)] = string(k) != string(none)")
 	g.P("	}")
 	g.P("")
-	g.P("	refused, err := pdExclude(ctx, s.relations, by, ", name, ", keys)")
+	g.P("	refused, denied, err := pdExclude(ctx, s.relations, by, ", name, ", w, keys)")
 	g.P("	if err != nil {")
 	g.P("		return nil, err")
 	g.P("	}")
+	if rp := v.Rpcs(); rp.HasPatch() || rp.HasApply() || rp.HasErase() {
+		g.P("	for _, k := range keys {")
+		g.P("		if !denied[string(k)] {")
+		g.P("			continue")
+		g.P("		}")
+		g.P("		if !seen[string(k)] {")
+		g.P("			_, visible, err := pdKeyOf", e, "(ctx, s.store, ", root.Ident(e+"Ref_builder"), "{Id: k}.Build())")
+		g.P("			if err != nil {")
+		g.P("				return nil, err")
+		g.P("			}")
+		g.P("			if !visible {")
+		g.P("				// Behind the wall, erased, or not there: what the server")
+		g.P("				// behind answers of such a row, and kept out of the call")
+		g.P("				// so that a row that comes into sight meanwhile is not")
+		g.P("				// written either.")
+		g.P("				d.exclude(", name, ", k)")
+		g.P("				continue")
+		g.P("			}")
+		g.P("		}")
+		g.P("		v, _ := s.relations.Identifies(", name, ", k)")
+		g.P("		return nil, s.relations.Refused(ctx, by, ", pkgRelation.Ident("Item"), "{Action: w.action, Entity: ", name, ", Object: v})")
+		g.P("	}")
+	} else {
+		g.P("	_ = denied // a read asks no write")
+	}
 	g.P("	for _, i := range named {")
 	g.P("		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {")
 	g.P("			out[i] = ", root.Ident(e+"Ref_builder"), "{Id: none}.Build()")
@@ -523,7 +607,7 @@ func emitDecideList(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	}
 	g.P("	}")
 	if listsByRef(v) {
-		g.P("	refs, err := s.own(ctx, ", by, ", refs...)")
+		g.P("	refs, err := s.own(ctx, ", by, ", pdWrite{}, refs...)")
 		g.P("	if err != nil {")
 		g.P("		return ctx, req, err")
 		g.P("	}")
@@ -578,6 +662,10 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	only   map[string][]", id)
 	g.P("	names  map[string]pdResolved")
 	g.P("	none   map[string]bool")
+	g.P("")
+	g.P("	// missing is, for an Add or an AddMany, the entity of the edge of each")
+	g.P("	// item a name was sent on as pdid.None for, if any; see pdAddAnswered.")
+	g.P("	missing []string")
 	g.P("}")
 	g.P("")
 	g.P("// pdResolved is what a name in a request resolved to in this call, so that")
@@ -638,6 +726,13 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	return key, found, nil")
 	g.P("}")
 	g.P("")
+	g.P("// unfound is what an Add's items sent names on as pdid.None for.")
+	g.P("func (d *pdDecision) unfound(vs []string) {")
+	g.P("	d.mu.Lock()")
+	g.P("	defer d.mu.Unlock()")
+	g.P("	d.missing = vs")
+	g.P("}")
+	g.P("")
 	g.P("// unnamed marks that the call sent a name of `entity` on as its pdid.None.")
 	g.P("func (d *pdDecision) unnamed(entity string) {")
 	g.P("	d.mu.Lock()")
@@ -665,6 +760,22 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	return ", pkgStatus.Ident("Error"), "(", pkgCodes.Ident("NotFound"), ", text)")
 	g.P("}")
 	g.P("")
+	g.P("// pdWrite is what a write asks the relations beside the read of the row it")
+	g.P("// names: the action, and the edges its request sets. The zero pdWrite is a")
+	g.P("// read, which asks nothing more.")
+	g.P("type pdWrite struct {")
+	g.P("	action ", pkgRelation.Ident("Action"))
+	g.P("	edges  []", pkgRelation.Ident("Link"))
+	g.P("}")
+	g.P("")
+	g.P("// exclude keeps the row of `entity` whose key is `k` out of every query")
+	g.P("// the call makes from here on.")
+	g.P("func (d *pdDecision) exclude(entity string, k []byte) {")
+	g.P("	d.mu.Lock()")
+	g.P("	defer d.mu.Unlock()")
+	g.P("	d.out[entity] = append(d.out[entity], ", id, "(k))")
+	g.P("}")
+	g.P("")
 	g.P("// pdExclude asks about the rows of `entity` whose keys are `keys`, in one")
 	g.P("// Check, whether or not they are there, and keeps those refused out of")
 	g.P("// every query the call makes, answering which they were. A key that is no")
@@ -673,27 +784,51 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("// of no row (pdid.None) is asked about, so that a name of no row costs what")
 	g.P("// any name does, and its answer is not used: the relations scope keeps it")
 	g.P("// out of every read whatever the engine says.")
-	g.P("func pdExclude(ctx ", pkgCtx.Ident("Context"), ", g *", pkgRelation.Ident("Guard"), ", by string, entity string, keys [][]byte) (map[string]bool, error) {")
-	g.P("	refused := map[string]bool{}")
+	g.P("//")
+	g.P("// A write asks `w` about each key beside its read, in the same Check, and")
+	g.P("// answers in `denied` the keys whose read was allowed and write refused.")
+	g.P("// A read refused wins: the row is kept out as any refused row is, and the")
+	g.P("// write's answer is not used, so the server behind answers it as a row")
+	g.P("// behind the wall -- a write needs a read. pdid.None is never denied,")
+	g.P("// whatever the engine says of it: it is a name of no row, or of one this")
+	g.P("// caller may not read, and answers as a name nobody has. What a denied")
+	g.P("// key is answered is its caller's to say, by whether the caller can see")
+	g.P("// the row.")
+	g.P("func pdExclude(ctx ", pkgCtx.Ident("Context"), ", g *", pkgRelation.Ident("Guard"), ", by string, entity string, w pdWrite, keys [][]byte) (refused, denied map[string]bool, err error) {")
+	g.P("	refused, denied = map[string]bool{}, map[string]bool{}")
 	g.P("	if !g.Decides(ctx, by, entity) {")
-	g.P("		return refused, nil")
+	g.P("		return refused, denied, nil")
 	g.P("	}")
-	g.P("	items := make([]", pkgRelation.Ident("Item"), ", 0, len(keys))")
+	g.P("	items := make([]", pkgRelation.Ident("Item"), ", 0, 2*len(keys))")
+	g.P("	// writes[i] is where the write of the read items[i] is.")
+	g.P("	writes := map[int]int{}")
 	g.P("	for _, k := range keys {")
-	g.P("		if v, ok := g.Identifies(entity, k); ok {")
-	g.P("			items = append(items, ", pkgRelation.Ident("Item"), "{Action: ", pkgRelation.Ident("Read"), ", Entity: entity, Object: v})")
-	g.P("		} else {")
+	g.P("		v, ok := g.Identifies(entity, k)")
+	g.P("		if !ok {")
 	g.P("			refused[string(k)] = true")
+	g.P("			continue")
+	g.P("		}")
+	g.P("		items = append(items, ", pkgRelation.Ident("Item"), "{Action: ", pkgRelation.Ident("Read"), ", Entity: entity, Object: v})")
+	g.P("		if w.action != \"\" {")
+	g.P("			writes[len(items)-1] = len(items)")
+	g.P("			items = append(items, ", pkgRelation.Ident("Item"), "{Action: w.action, Entity: entity, Object: v, Edges: w.edges})")
 	g.P("		}")
 	g.P("	}")
 	g.P("	if len(items) > 0 {")
 	g.P("		allowed, err := g.Check(ctx, by, items)")
 	g.P("		if err != nil {")
-	g.P("			return nil, err")
+	g.P("			return nil, nil, err")
 	g.P("		}")
 	g.P("		for i, v := range items {")
-	g.P("			if !allowed[i] && v.Object != ", pkgPdid.Ident("None"), "(v.Object.Domain()) {")
+	g.P("			if v.Action != ", pkgRelation.Ident("Read"), " || v.Object == ", pkgPdid.Ident("None"), "(v.Object.Domain()) {")
+	g.P("				continue")
+	g.P("			}")
+	g.P("			if !allowed[i] {")
 	g.P("				refused[string(v.Object[:])] = true")
+	g.P("				continue")
+	g.P("			}")
+	g.P("			if j, ok := writes[i]; ok && !allowed[j] {")
+	g.P("				denied[string(v.Object[:])] = true")
 	g.P("			}")
 	g.P("		}")
 	g.P("	}")
@@ -706,9 +841,10 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("			d.out[entity] = append(d.out[entity], ", id, "([]byte(k)))")
 	g.P("		}")
 	g.P("	}")
-	g.P("	return refused, nil")
+	g.P("	return refused, denied, nil")
 	g.P("}")
 	g.P("")
+	emitWriteEdges(g, p)
 	g.P("// pdLimit narrows the call to the rows of `entity` the Lister says the")
 	g.P("// caller may read, asking it once for the call; see relation.Guard.Readable.")
 	g.P("func pdLimit(ctx ", pkgCtx.Ident("Context"), ", g *", pkgRelation.Ident("Guard"), ", by string, entity string) error {")
@@ -972,4 +1108,373 @@ func emitNamed(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 	g.P("	return out, nil")
 	g.P("}")
 	g.P("")
+}
+
+// emitWriteEdges writes what a write's item is given its edges by: the
+// edges a request sets, read off the request (pdEdges); the ones a document
+// moves, read off the plan it compiles to (pdApplied); and the answer for an
+// Add that named, by a name, a row that is not there to it (pdUnfound).
+//
+// Off the request by reflection, against the name table, rather than written
+// out per entity: an edge's field in a request is the edge's own field name
+// -- `cell`, a `CellRef` -- because that is how protoc-gen-orm-service writes
+// every request, and [EmitRelationNames] already says which edges an
+// entity's row holds. A second list per entity would be one that drifts.
+func emitWriteEdges(g *protogen.GeneratedFile, p Paths) {
+	r := func(name string) protogen.GoIdent { return pkgReflect.Ident(name) }
+	link := pkgRelation.Ident("Link")
+
+	g.P("// pdEdges is the edges `m`, a request to write a row of `entity`, sets:")
+	g.P("// each edge the row holds whose field the request has set, to the key it")
+	g.P("// names. A target named by anything but a key -- a name of a row of an")
+	g.P("// entity the relations do not ask about, which nothing resolved -- or by")
+	g.P("// a key that is no identifier of its entity's, is the zero identifier.")
+	g.P("//")
+	g.P("// It reads an edge's field by the edge's name, where the server behind")
+	g.P("// reads it by the number protoc-gen-orm-service gave it. The two agree")
+	g.P("// for every request that generator writes; a request where they did not")
+	g.P("// would set an edge this could not see, and the write would be asked")
+	g.P("// about without it. So a reference the request sets to a row of an")
+	g.P("// entity in the name table, in a field that is none of the edges, is an")
+	g.P("// error -- the call fails, rather than ask about less than it writes.")
+	g.P("//")
+	g.P("// That check covers the request's own singular fields, which is where")
+	g.P("// every request protoc-gen-orm-service writes holds an edge's reference.")
+	g.P("// It does not look into repeated or map fields, nor below the top level:")
+	g.P("// no request holds an edge there today, and FromPatchRequest refuses a")
+	g.P("// repeated edge in a Patch.")
+	g.P("//")
+	g.P("// A Patch calls it before it knows whether its entity is asked about or")
+	g.P("// its method skipped. That is harmless: it reads only the request -- no")
+	g.P("// engine, no database -- and the one thing it refuses is a request no")
+	g.P("// generated server can be sent, the same with or without the relations.")
+	g.P("func pdEdges(g *", pkgRelation.Ident("Guard"), ", entity string, m ", pkgProto.Ident("Message"), ") ([]", link, ", error) {")
+	g.P("	v := m.ProtoReflect()")
+	g.P("	fs := v.Descriptor().Fields()")
+	g.P("	edges := RelationNames.Edges(entity)")
+	g.P("	read := map[", r("Name"), "]bool{\"ref\": true}")
+	g.P("	var out []", link)
+	g.P("	for _, e := range edges {")
+	g.P("		read[", r("Name"), "(e.Field)] = true")
+	g.P("		fd := fs.ByName(", r("Name"), "(e.Field))")
+	g.P("		if fd == nil || fd.Kind() != ", r("MessageKind"), " || fd.IsList() || fd.IsMap() || !v.Has(fd) {")
+	g.P("			continue")
+	g.P("		}")
+	g.P("		// A Patch that sets an edge and its clear both clears it, and an")
+	g.P("		// edge pointed at nothing is one there is nothing to ask about.")
+	g.P("		if null := fs.ByName(", r("Name"), "(e.Field + \"_null\")); null != nil && null.Kind() == ", r("BoolKind"), " && v.Get(null).Bool() {")
+	g.P("			continue")
+	g.P("		}")
+	g.P("		l := ", link, "{Field: e.Field, Entity: e.Entity}")
+	g.P("		ref := v.Get(fd).Message()")
+	g.P("		if id := ref.Descriptor().Fields().ByName(\"id\"); id != nil && id.Kind() == ", r("BytesKind"), " {")
+	g.P("			l.Object, _ = g.Identifies(e.Entity, ref.Get(id).Bytes())")
+	g.P("		}")
+	g.P("		out = append(out, l)")
+	g.P("	}")
+	g.P("	var err error")
+	g.P("	v.Range(func(fd ", r("FieldDescriptor"), ", _ ", r("Value"), ") bool {")
+	g.P("		if read[fd.Name()] || fd.Kind() != ", r("MessageKind"), " || fd.IsList() || fd.IsMap() {")
+	g.P("			return true")
+	g.P("		}")
+	g.P("		target := ", pkgStrings.Ident("TrimSuffix"), "(string(fd.Message().FullName()), \"Ref\")")
+	g.P("		if _, ok := RelationNames.Type(target); ok && target != string(fd.Message().FullName()) {")
+	g.P("			err = ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("Internal"), ", \"relations: %s sets %s, which is none of the edges of %s\", v.Descriptor().FullName(), fd.Name(), entity)")
+	g.P("		}")
+	g.P("		return err == nil")
+	g.P("	})")
+	g.P("	return out, err")
+	g.P("}")
+	g.P("")
+	g.P("// pdApplied is the edges `plan`, a document compiled against `entity`,")
+	g.P("// points somewhere: the key each lands in its column, however the")
+	g.P("// document spelled it. An edge it clears points at nothing and sets none.")
+	g.P("func pdApplied(g *", pkgRelation.Ident("Guard"), ", entity string, plan *", pkgOrmpatch.Ident("Plan"), ") []", link, " {")
+	g.P("	var out []", link)
+	g.P("	for _, e := range RelationNames.Edges(entity) {")
+	g.P("		for _, w := range plan.Writes {")
+	g.P("			k, ok := w.Op.(", pkgOrmpatch.Ident("SetEdge"), ")")
+	g.P("			if !ok || w.Prop.Name() != e.Field {")
+	g.P("				continue")
+	g.P("			}")
+	g.P("			l := ", link, "{Field: e.Field, Entity: e.Entity}")
+	g.P("			if b, ok := k.Key.Interface().([]byte); ok {")
+	g.P("				l.Object, _ = g.Identifies(e.Entity, b)")
+	g.P("			}")
+	g.P("			out = append(out, l)")
+	g.P("		}")
+	g.P("	}")
+	g.P("	return out")
+	g.P("}")
+	g.P("")
+	g.P("// pdSupplied is the key an Add request `m` supplies for its row, and nil")
+	g.P("// when it leaves the key to the server.")
+	g.P("func pdSupplied(m ", pkgProto.Ident("Message"), ") []byte {")
+	g.P("	v := m.ProtoReflect()")
+	g.P("	if fd := v.Descriptor().Fields().ByName(\"id\"); fd != nil && fd.Kind() == ", r("BytesKind"), " && !fd.IsList() {")
+	g.P("		return v.Get(fd).Bytes()")
+	g.P("	}")
+	g.P("	return nil")
+	g.P("}")
+	g.P("")
+	g.P("// pdUnfound is the entity of the first edge `named` -- the Add request")
+	g.P("// `req` with the names in it resolved -- sent on as its target's")
+	g.P("// pdid.None where `req` named it by a name, and \"\" when there is none. A")
+	g.P("// name of a row the caller may not read and of none are both sent on so,")
+	g.P("// and the server behind meets either as it meets a key of no row -- the")
+	g.P("// same for both, so the two answer alike. Not always as the name would")
+	g.P("// have answered with no Guard; see pdAddAnswered.")
+	g.P("func pdUnfound(entity string, req, named ", pkgProto.Ident("Message"), ") string {")
+	g.P("	was, now := req.ProtoReflect(), named.ProtoReflect()")
+	g.P("	fs := was.Descriptor().Fields()")
+	g.P("	for _, e := range RelationNames.Edges(entity) {")
+	g.P("		fd := fs.ByName(", r("Name"), "(e.Field))")
+	g.P("		if fd == nil || fd.Kind() != ", r("MessageKind"), " || fd.IsList() || fd.IsMap() || !was.Has(fd) {")
+	g.P("			continue")
+	g.P("		}")
+	g.P("		id := fd.Message().Fields().ByName(\"id\")")
+	g.P("		if id == nil || len(was.Get(fd).Message().Get(id).Bytes()) > 0 {")
+	g.P("			continue")
+	g.P("		}")
+	g.P("		k, err := ", pkgPdid.Ident("From"), "(now.Get(fd).Message().Get(id).Bytes())")
+	g.P("		if err == nil && k == ", pkgPdid.Ident("None"), "(k.Domain()) {")
+	g.P("			return e.Entity")
+	g.P("		}")
+	g.P("	}")
+	g.P("	return \"\"")
+	g.P("}")
+	g.P("")
+	g.P("// pdAddAnswered is `err`, an Add's or an AddMany's answer, in the words the")
+	g.P("// server behind has for a name it did not find, when it is the")
+	g.P("// database's refusal of a key of no row and an item sent a name on as")
+	g.P("// pdid.None, as the call's decision holds (see pdUnfound). With no Guard")
+	g.P("// the name was resolved by the server behind and found missing before")
+	g.P("// anything was written; sent on as a key it is found missing by the")
+	g.P("// database, in other words, which would tell a name that named a row the")
+	g.P("// caller may not read from one that named nothing. `many` is an")
+	g.P("// AddMany's answer, which names the item.")
+	g.P("//")
+	g.P("// That is not the only answer that differs from no Guard's. With none,")
+	g.P("// the server behind resolves a name inside its own create, before the")
+	g.P("// fields after it are validated and before any constraint is met; sent")
+	g.P("// on as a key it is not found until the INSERT. So a request that names")
+	g.P("// a row by a name nobody has and is wrong in another way answers that")
+	g.P("// other way: a later field's validation (`issuer_id: got 0 bytes, want")
+	g.P("// 16` where no Guard said `Tenant not found`), or a unique constraint")
+	g.P("// met before the foreign key (`already exists` where it said `Robot not")
+	g.P("// found`). A name of a hidden row and one of no row still answer alike,")
+	g.P("// so nothing is told; and through the stack the gate reads every edge a")
+	g.P("// request can name and answers first, so it shows only on a sink with")
+	g.P("// no gate in front, or for a named edge the gate does not read. Making")
+	g.P("// the order match would mean doing the server behind's create here.")
+	g.P("func pdAddAnswered(ctx ", pkgCtx.Ident("Context"), ", many bool, err error) error {")
+	g.P("	if ", pkgStatus.Ident("Code"), "(err) != ", pkgCodes.Ident("NotFound"), " || !", pkgStrings.Ident("HasSuffix"), "(", pkgStatus.Ident("Convert"), "(err).Message(), \": referenced entity not found\") {")
+	g.P("		return err")
+	g.P("	}")
+	g.P("	v := pdDecisionOf(ctx)")
+	g.P("	if v == nil {")
+	g.P("		return err")
+	g.P("	}")
+	g.P("	v.mu.Lock()")
+	g.P("	unfound := v.missing")
+	g.P("	v.mu.Unlock()")
+	g.P("	for i, t := range unfound {")
+	g.P("		if t == \"\" {")
+	g.P("			continue")
+	g.P("		}")
+	g.P("		out := ", pkgStatus.Ident("Error"), "(", pkgCodes.Ident("NotFound"), ", string(", r("FullName"), "(t).Name())+\" not found\")")
+	g.P("		if many {")
+	g.P("			return ", p.Bare.Ident("ItemError"), "(i, out)")
+	g.P("		}")
+	g.P("		return out")
+	g.P("	}")
+	g.P("	return err")
+	g.P("}")
+	g.P("")
+}
+
+// emitAdds writes `adds`, how an Add and an AddMany of an entity a Guard may
+// ask about are asked: one item a row, `{Add, entity, the identifier}` with
+// the edges the row is put under, every row of the call in one Check, before
+// anything is written.
+//
+// An engine has no tuples about an object that does not exist yet, so an
+// adapter decides an Add by the parent it is put under, and the item carries
+// the edges. The names a request carries of rows the relations decide are
+// resolved first, as a Patch's are ([emitNamed]), and the request goes on by
+// those keys: the parent asked about is then the parent written, and not
+// whatever row the name named by the time the server behind resolved it
+// again.
+func emitAdds(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
+	e := v.GoName()
+	name := strconv.Quote(string(v.FullName()))
+	req := root.Ident(e + "AddRequest")
+	if relatable(v) {
+		g.P("// adds asks the relations, in one Check, whether this caller may add each")
+		g.P("// row `reqs` would write, and answers them with the names they carry of")
+		g.P("// rows the relations decide resolved to keys -- so that the parent asked")
+		g.P("// about is the parent written. The first refused is PermissionDenied, at")
+		g.P("// its index; a failure is no item's, at -1. The names are resolved")
+		g.P("// whether or not this entity is asked about: a Patch's are.")
+		g.P("//")
+		g.P("// An item's object is the identifier the request supplies, or this")
+		g.P("// entity's pdid.None when the server will mint one -- and when what it")
+		g.P("// supplies is no identifier of this entity's, which the minter refuses.")
+	} else {
+		g.P("// adds answers `reqs` with the names they carry of rows the relations")
+		g.P("// decide resolved to keys, as a Patch's are, so that the server behind")
+		g.P("// does not resolve them again with no regard for what the relations hide;")
+		g.P("// an error is at the index of the item it is about, or -1. This entity is")
+		g.P("// never asked about itself.")
+	}
+	g.P("//")
+	g.P("// `unfound[i]` is the entity of the edge of item i a name was sent on as")
+	g.P("// pdid.None for, if any; see pdAddAnswered.")
+	g.P("func (s sink", e, ") adds(ctx ", pkgCtx.Ident("Context"), ", by string, reqs ...*", req, ") (out []*", req, ", unfound []string, at int, err error) {")
+	g.P("	out, unfound = make([]*", req, ", len(reqs)), make([]string, len(reqs))")
+	g.P("	for i, v := range reqs {")
+	g.P("		named, err := pdNamed(ctx, s.store, s.relations, by, \"\", v)")
+	g.P("		if err != nil {")
+	g.P("			return nil, nil, -1, err")
+	g.P("		}")
+	g.P("		out[i], unfound[i] = named, pdUnfound(", name, ", v, named)")
+	g.P("	}")
+	if !relatable(v) {
+		g.P("	return out, unfound, -1, nil")
+		g.P("}")
+		g.P("")
+		return
+	}
+	g.P("	if !s.relations.Decides(ctx, by, ", name, ") {")
+	g.P("		return out, unfound, -1, nil")
+	g.P("	}")
+	g.P("")
+	g.P("	items := make([]", pkgRelation.Ident("Item"), ", len(out))")
+	g.P("	for i, v := range out {")
+	g.P("		id := ", pkgPdid.Ident("None"), "(", e, "Domain)")
+	g.P("		if k, ok := s.relations.Identifies(", name, ", pdSupplied(v)); ok {")
+	g.P("			id = k")
+	g.P("		}")
+	g.P("		edges, err := pdEdges(s.relations, ", name, ", v)")
+	g.P("		if err != nil {")
+	g.P("			return nil, nil, -1, err")
+	g.P("		}")
+	g.P("		items[i] = ", pkgRelation.Ident("Item"), "{Action: ", pkgRelation.Ident("Add"), ", Entity: ", name, ", Object: id, Edges: edges}")
+	g.P("	}")
+	g.P("	allowed, err := s.relations.Check(ctx, by, items)")
+	g.P("	if err != nil {")
+	g.P("		return nil, nil, -1, err")
+	g.P("	}")
+	g.P("	for i, ok := range allowed {")
+	g.P("		if !ok {")
+	g.P("			return nil, nil, i, s.relations.Refused(ctx, by, items[i])")
+	g.P("		}")
+	g.P("	}")
+	g.P("")
+	g.P("	return out, unfound, -1, nil")
+	g.P("}")
+	g.P("")
+}
+
+// addsFirst writes the first thing an Add or an AddMany of an entity a Guard
+// may ask about does with one installed: ask [emitAdds]' question, and go on
+// with the request it answers.
+//
+// An AddMany of more items than it may carry is not asked about: the server
+// behind refuses it, the same for every caller, and a Check of that many
+// items would be the engine's time spent on a call that writes nothing.
+func addsFirst(g *protogen.GeneratedFile, p Paths, v *Entity, verb string, root protogen.GoImportPath) {
+	if !asksAdds(v) {
+		return
+	}
+	e := v.GoName()
+	by := root.Ident(e + "Service_" + verb + "_FullMethodName")
+	if verb == "Add" {
+		g.P("	if s.relations != nil {")
+		g.P("		ctx = pdDecide(ctx)")
+		g.P("		named, nf, _, err := s.adds(ctx, ", by, ", req)")
+		g.P("		if err != nil {")
+		g.P("			return nil, err")
+		g.P("		}")
+		g.P("		req = named[0]")
+		g.P("		pdDecisionOf(ctx).unfound(nf)")
+		g.P("	}")
+		g.P("")
+		return
+	}
+	g.P("	if s.relations != nil && len(req.GetItems()) <= ", p.Bare.Ident(e+"AddManyMax"), " {")
+	g.P("		ctx = pdDecide(ctx)")
+	g.P("		named, nf, at, err := s.adds(ctx, ", by, ", req.GetItems()...)")
+	g.P("		if err != nil {")
+	g.P("			if at >= 0 {")
+	g.P("				// Named as the add rule names an item it refuses.")
+	g.P("				err = ", p.Bare.Ident("ItemError"), "(at, err)")
+	g.P("			}")
+	g.P("			return nil, err")
+	g.P("		}")
+	g.P("		req = ", pkgProto.Ident("CloneOf"), "(req)")
+	g.P("		req.SetItems(named)")
+	g.P("		pdDecisionOf(ctx).unfound(nf)")
+	g.P("	}")
+	g.P("")
+}
+
+// addsAnswered writes, at a return site of an Add or an AddMany that
+// [addsFirst] began, the answer given the words of a name not found
+// ([pdAddAnswered]); `res` and `err` are the server behind's answer.
+func addsAnswered(g *protogen.GeneratedFile, in string, v *Entity, verb string) {
+	if !asksAdds(v) {
+		return
+	}
+	g.P(in, "if s.relations != nil {")
+	g.P(in, "	err = pdAddAnswered(ctx, ", strconv.FormatBool(verb == "AddMany"), ", err)")
+	g.P(in, "}")
+}
+
+// asksAdds is whether the Add and the AddMany of `v` do anything with a
+// Guard installed: ask about the rows they add, for an entity a Guard may
+// select, or resolve the names their requests can carry of rows of one that
+// may be, for any other ([carriesNames]). An entity that can do neither gets
+// nothing.
+func asksAdds(v *Entity) bool {
+	return adds(v) && (relatable(v) || v.carries["Add"])
+}
+
+// emitRelationAdds writes the Add and the AddMany of an entity a Guard may
+// ask about whose Sink has none of its own ([emitAlias] writes those that
+// do, and asks there): the relations asked, and the call through.
+func emitRelationAdds(g *protogen.GeneratedFile, p Paths, v *Entity, root protogen.GoImportPath) {
+	if !asksAdds(v) {
+		return
+	}
+	emitAdds(g, v, root)
+	if names(v) {
+		return
+	}
+	e := v.GoName()
+	what, many := "asks the relations whether this caller may add the row", "asks the relations, in one Check, whether this caller may add\n// every row"
+	if !relatable(v) {
+		what = "resolves the names its request carries of rows the relations\n// decide"
+		many = "resolves the names its items carry of rows the relations\n// decide"
+	}
+	if v.Rpcs().HasAdd() {
+		g.P("// Add ", what, "; see [sink", e, ".adds].")
+		g.P("func (s sink", e, ") Add(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"AddRequest"), ") (*", root.Ident(e), ", error) {")
+		addsFirst(g, p, v, "Add", root)
+		g.P("	res, err := s.", e, "ServiceServer.Add(ctx, req)")
+		addsAnswered(g, "	", v, "Add")
+		g.P("	return res, err")
+		g.P("}")
+		g.P("")
+	}
+	if v.Rpcs().HasAddMany() {
+		g.P("// AddMany ", many, "; see [sink", e, ".adds].")
+		g.P("func (s sink", e, ") AddMany(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"AddManyRequest"), ") (*", root.Ident(e+"AddManyResponse"), ", error) {")
+		addsFirst(g, p, v, "AddMany", root)
+		g.P("	res, err := s.", e, "ServiceServer.AddMany(ctx, req)")
+		addsAnswered(g, "	", v, "AddMany")
+		g.P("	return res, err")
+		g.P("}")
+		g.P("")
+	}
 }

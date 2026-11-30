@@ -89,8 +89,9 @@ message Cell {
 		x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_"+verb+"_FullMethodName, \"ref\", req)")
 	}
 	x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_Erase_FullMethodName, \"\", req)")
-	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Patch_FullMethodName, named.GetRef())")
-	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Erase_FullMethodName, named)")
+	x.Contains(out, `edges, err := pdEdges(s.relations, "fleet.Robot", named) if err != nil { return nil, err } refs, err := s.own(ctx, app.RobotService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())`)
+	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)")
+	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Get_FullMethodName, pdWrite{}, named.GetRef())")
 	x.Contains(out, "s.relations.Carried(ctx, app.RobotService_Get_FullMethodName, v)")
 	x.NotContains(out, "pdDecided")
 	x.NotContains(out, "shown(")
@@ -223,6 +224,12 @@ message Lone {
 	x.Contains(method("Note) Patch"), `named, err := pdNamed(ctx, s.store, s.relations, app.NoteService_Patch_FullMethodName, "", req)`)
 	x.NotContains(out, "func (s sinkNote) own(")
 	x.NotContains(out, "func (s sinkNote) decideList(")
+	// Its Add resolves the names it carries, and is never asked about.
+	adds := method("Note) adds")
+	x.Contains(adds, `named, err := pdNamed(ctx, s.store, s.relations, by, "", v)`)
+	x.NotContains(adds, "s.relations.Check(", "an entity a Guard can never select is asked about its Add")
+	x.Contains(method("Note) Add"), "named, nf, _, err := s.adds(ctx, app.NoteService_Add_FullMethodName, req)")
+	x.NotContains(out, "func (s sinkLone) Add(", "a wrapper for an Add that can carry no name")
 	x.NotContains(method("Lone) Get"), "pdNamed")
 	x.NotContains(out, "func (s sinkLone) Patch(", "a wrapper for a request that can carry no name")
 }
@@ -270,4 +277,59 @@ func TestTheStreamsProjectorIsTheSinksAndTheFunctionIsWhatItWas(t *testing.T) {
 	x.Greater(asked, scoped, "asked before the scope, or not at all")
 	x.Less(asked, strings.Index(robot, "return publicResource(v), nil"))
 	x.NotContains(body("case *app.Audit:"), "resourceReadable")
+}
+
+// TestAWriteIsAskedWithTheEdgesItSets: an Add of an entity a Guard may select
+// asks, before the server behind, with the edges its request sets -- one
+// with an alias of its own in its alias's Add, one without in an Add of its
+// own, an AddMany in one Check for every item -- and an Apply asks with the
+// edges its document moves, compiled against the entity, which an entity
+// with no alias of its own is now given to compile against.
+//
+// Asserted on the generated text: apptest has no selectable entity that
+// applies without an alias. What a write asks is held by the app's own
+// suite (internal/apptest/cmd/relation_write_test.go).
+func TestAWriteIsAskedWithTheEdgesItSets(t *testing.T) {
+	x := require.New(t)
+	const part = `
+message Part {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  Part parent = 8 [(orm.edge) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {many: {}}, get: {}, apply: {}}};
+  option (payday.entity) = {domain: 8, erase: {hard: {}}};
+}
+`
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", tenant+part)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	pdgen.EmitSink(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+	method := func(name string) string {
+		at := strings.Index(out, "func (s sink"+name+"(")
+		x.GreaterOrEqual(at, 0, "%s is not written", name)
+		v := out[at:]
+		return v[:strings.Index(v[1:], "func ")+1]
+	}
+
+	add := method("Part) Add")
+	asked := strings.Index(add, "named, nf, _, err := s.adds(ctx, app.PartService_Add_FullMethodName, req)")
+	x.GreaterOrEqual(asked, 0)
+	x.Less(asked, strings.Index(add, "res, err := s.PartServiceServer.Add(ctx, req)"))
+	x.Contains(add, "if s.relations != nil { err = pdAddAnswered(ctx, false, err) }")
+	many := method("Part) AddMany")
+	x.Contains(many, "if s.relations != nil && len(req.GetItems()) <= bare.PartAddManyMax {")
+	x.Contains(many, "named, nf, at, err := s.adds(ctx, app.PartService_AddMany_FullMethodName, req.GetItems()...)")
+	x.Contains(many, "err = bare.ItemError(at, err)")
+	x.Contains(method("Part) adds"), `items[i] = relation.Item{Action: relation.Add, Entity: "fleet.Part", Object: id, Edges: edges}`)
+
+	apply := method("Part) Apply")
+	x.Contains(apply, `if plan, err := ormpatch.Compile(sinkPartEntity, named.GetPatch()); err == nil { edges = pdApplied(s.relations, "fleet.Part", plan) }`)
+	x.Contains(apply, "refs, err := s.own(ctx, app.PartService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())")
+	x.Contains(out, `var sinkPartEntity = ormpatch.MustEntityOf((*app.Part)(nil).ProtoReflect().Descriptor().ParentFile(), "Part")`)
 }

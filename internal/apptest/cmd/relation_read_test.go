@@ -263,6 +263,7 @@ func TestAGuardThatAllowsEverythingChangesNothing(t *testing.T) {
 		}
 		return bytesOf(t, v)
 	}
+	run := 0
 	answers := func(s app.Server) [][]byte {
 		out := [][]byte{}
 		for _, ref := range []*app.RobotRef{robot.Ref(), slug("arm"), slug("nobody"), absentRef()} {
@@ -300,7 +301,43 @@ func TestAGuardThatAllowsEverythingChangesNothing(t *testing.T) {
 		}.Build())))
 		return out
 	}
-	x.Equal(answers(none), answers(asked))
+	// An Add and an AddMany, after every read above has been asked of both:
+	// they leave rows the reads would find.
+	adds := func(s app.Server) [][]byte {
+		out := [][]byte{}
+		// An Add and an AddMany, with their rows' own keys, stamps and the
+		// names this run gave them taken out: what is left is what either
+		// server made of the same request.
+		made := func(v *app.Robot, err error) []byte {
+			if err == nil {
+				v = proto.CloneOf(v)
+				v.SetId(nil)
+				v.ClearDateCreated()
+				v.ClearDateUpdated()
+				v.SetAlias("")
+			}
+			return answer(v, err)
+		}
+		run++
+		adding := func(alias string, tenant *app.TenantRef) *app.RobotAddRequest {
+			return app.RobotAddRequest_builder{Tenant: tenant, Cell: app.CellRef_builder{Id: cell.GetId()}.Build(), Alias: alias}.Build()
+		}
+		out = append(out, made(s.Robot().Add(b.as(ctx), adding("made-"+string(rune('0'+run)), acme()))))
+		out = append(out, made(s.Robot().Add(b.as(ctx), adding("arm", acme()))))
+		out = append(out, made(s.Robot().Add(b.as(ctx), adding("nobody", app.TenantRef_builder{Alias: z.Ptr("nobody")}.Build()))))
+		many, err := s.Robot().AddMany(b.as(ctx), app.RobotAddManyRequest_builder{Items: []*app.RobotAddRequest{
+			adding("", acme()), adding("arm", acme()),
+		}}.Build())
+		out = append(out, answer(many, err))
+		out = append(out, answer(s.Holder().Add(b.as(ctx), app.HolderAddRequest_builder{Tenant: acme(), Robot: slug("nobody")}.Build())))
+		return out
+	}
+	want, got := answers(none), answers(asked)
+	want, got = append(want, adds(none)...), append(got, adds(asked)...)
+	x.Len(got, len(want))
+	for i := range want {
+		x.Equal(string(want[i]), string(got[i]), "answer %d", i)
+	}
 	x.NotEmpty(all.asked(), "the Guard was not asked, so this compared nothing")
 	x.NotEmpty(all.listed(), "the Lister was not asked, so this compared nothing")
 
@@ -943,13 +980,14 @@ func TestAWriteNamingARefusedRowIsNotFound(t *testing.T) {
 }
 
 // TestAnAddIsNotAskedAboutTheRowItMade: the row an Add answers with did not
-// exist a moment ago; an engine has no tuples about it, and asking would
-// refuse every creation.
+// exist a moment ago; an engine has no tuples about it, and asking about a
+// read of it would refuse every creation. The Add itself is asked -- whether
+// it may be made (relation_write_test.go) -- and nothing more.
 func TestAnAddIsNotAskedAboutTheRowItMade(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	e := newDenier()
-	e.refuse = func(relation.Query, relation.Item) bool { return true }
+	e.refuse = func(_ relation.Query, v relation.Item) bool { return v.Action == relation.Read }
 	s := guarded(t, b, e, relation.Options{Entities: []string{"app.Robot"}})
 	got, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "made"}.Build())
 	x.NoError(err)
@@ -959,7 +997,13 @@ func TestAnAddIsNotAskedAboutTheRowItMade(t *testing.T) {
 	}}.Build())
 	x.NoError(err)
 	x.Len(res.GetItems(), 1)
-	x.Empty(e.asked())
+	qs := e.asked()
+	x.Len(qs, 2, "an Add and an AddMany, one Check each")
+	for _, q := range qs {
+		for _, v := range q.Items {
+			x.Equal(relation.Add, v.Action, "%s asked about a read", q.By)
+		}
+	}
 }
 
 // TestACheckerThatCannotAnswerFailsTheRead: an error, a panic or an answer

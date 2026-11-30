@@ -24,8 +24,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
-	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 const (
@@ -250,8 +248,8 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 		row.Set(row.Descriptor().Fields().ByName(name), protoreflect.ValueOfString(string(name)))
 	}
 	row.SetUnknown([]byte{0xa0, 0x06, 0x01})
-	hidden, err := anypb.New(wrapperspb.String("secret"))
-	x.NoError(err)
+	cell := pdid.New(cellDomain)
+	edges := []relation.Link{{Field: "cell", Entity: "app.Cell", Object: cell}}
 
 	f, _ := frame.From(identity())
 	f.Row = row
@@ -269,26 +267,26 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 		if got, ok := frame.From(ctx); !ok || got != q.Frame {
 			return nil, errors.New("the frame in the context is not the Query's")
 		}
-		for _, v := range []proto.Message{q.Frame.Row, q.Frame.Caller.Row, q.Items[0].Previous, q.Items[0].Value} {
+		for _, v := range []proto.Message{q.Frame.Row, q.Frame.Caller.Row} {
 			m := v.ProtoReflect()
 			if m.Has(m.Descriptor().Fields().ByName("secret")) || len(m.GetUnknown()) != 0 {
 				return nil, errors.New("secret leaked")
 			}
 		}
-		if len(q.Items[1].Value.(*anypb.Any).GetValue()) != 0 {
-			return nil, errors.New("an encoded value was handed over")
+		if q.Items[0].Edges[0].Type != "cell_table" {
+			return nil, errors.New("an edge was handed over without its type")
 		}
 		q.Frame.Scope.Ids()[0] = pdid.Nil
 		q.Frame.Grant.TenantIds()[0] = pdid.Nil
 		q.Frame.Grant.Actions()[0] = "*"
-		q.Items[0].Value.ProtoReflect().Set(row.Descriptor().Fields().ByName("name"), protoreflect.ValueOfString("changed"))
+		q.Items[0].Edges[0].Object = pdid.Nil
 		return []bool{true, true}, nil
 	}), relation.Options{Entities: []string{"*.*"}, Log: quiet()}, names(), eligible(), map[protoreflect.FullName][]protoreflect.FieldNumber{"test.Row": {2}})
 	x.NoError(err)
 
 	_, err = g.Check(ctx, "/app.RobotService/Patch", []relation.Item{
-		{Action: relation.Patch, Entity: "app.Robot", Object: pdid.New(robotDomain), Previous: row, Value: row},
-		{Action: relation.Add, Entity: "app.Cell", Object: pdid.New(cellDomain), Value: hidden},
+		{Action: relation.Patch, Entity: "app.Robot", Object: pdid.New(robotDomain), Edges: edges},
+		{Action: relation.Add, Entity: "app.Cell", Object: pdid.New(cellDomain)},
 	})
 	x.NoError(err)
 	x.NotNil(seen.Frame.Caller)
@@ -298,23 +296,49 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 	x.Equal("name", row.Get(row.Descriptor().Fields().ByName("name")).String())
 	x.Equal("secret", row.Get(row.Descriptor().Fields().ByName("secret")).String())
 	x.NotEmpty(row.GetUnknown())
-	x.NotEmpty(hidden.GetValue())
+	x.Equal(cell, edges[0].Object, "the Checker changed the caller's edges")
+	x.Empty(edges[0].Type, "the caller's edges were written to")
 }
 
-// TestAReadCarriesNoRow: a read is decided before the row is read, so its
-// item is the identifier; a row a caller put in it is not handed over.
-func TestAReadCarriesNoRow(t *testing.T) {
+// TestAReadSetsNoEdges: a read is decided by its identifier alone; edges a
+// caller put in its item are not handed over.
+func TestAReadSetsNoEdges(t *testing.T) {
 	var seen relation.Item
 	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
 		seen = q.Items[0]
 		return []bool{true}, nil
 	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
 	require.NoError(t, err)
-	row := wrapperspb.String("row")
-	_, err = g.Check(identity(), "/app.RobotService/Get", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain), Value: row, Previous: row}})
+	_, err = g.Check(identity(), "/app.RobotService/Get", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain), Edges: []relation.Link{{Field: "cell", Entity: "app.Cell", Object: pdid.New(cellDomain)}}}})
 	require.NoError(t, err)
-	require.Nil(t, seen.Previous)
-	require.Nil(t, seen.Value)
+	require.Nil(t, seen.Edges)
+}
+
+// TestTwoWritesUnderTwoParentsAreTwoQuestions: every row an AddMany mints is
+// asked about as one object, pdid.None, each with the parent it is put under.
+// One (action, object) is put to the Checker once -- but not when the edges
+// differ, or the first item's parent answered for the rest.
+func TestTwoWritesUnderTwoParentsAreTwoQuestions(t *testing.T) {
+	x := require.New(t)
+	allowed, refused := pdid.New(cellDomain), pdid.New(cellDomain)
+	var seen relation.Query
+	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
+		seen = q
+		out := make([]bool, len(q.Items))
+		for i, v := range q.Items {
+			out[i] = len(v.Edges) == 1 && v.Edges[0].Object == allowed
+		}
+		return out, nil
+	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
+	x.NoError(err)
+	under := func(cell pdid.Id) relation.Item {
+		return relation.Item{Action: relation.Add, Entity: "app.Robot", Object: pdid.None(robotDomain), Edges: []relation.Link{{Field: "cell", Entity: "app.Cell", Object: cell}}}
+	}
+
+	got, err := g.Check(identity(), "/app.RobotService/AddMany", []relation.Item{under(allowed), under(refused), under(allowed)})
+	x.NoError(err)
+	x.Equal([]bool{true, false, true}, got)
+	x.Len(seen.Items, 2, "the same parent twice is one question, and two parents two")
 }
 
 // lister is a Checker that is also a Lister.
@@ -646,25 +670,28 @@ func TestAFailureIsNeverAnAnswer(t *testing.T) {
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }
 
-// TestARefusedReadIsNotWarnedAbout: hiding a row is what a read with this
-// on is for, and a Warn per hidden row would be a Warn per page.
-func TestARefusedReadIsNotWarnedAbout(t *testing.T) {
+// TestOnlyARefusalAnsweredIsWarnedAbout: hiding a row is what a read with
+// this on is for, and a Warn per hidden row would be a Warn per page. A write
+// Check refuses is not always what the caller is told -- beside a refused
+// read it is answered as a hidden row -- so Check warns of none, and Refused,
+// which is the answer, does.
+func TestOnlyARefusalAnsweredIsWarnedAbout(t *testing.T) {
 	var logs bytes.Buffer
 	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) { return make([]bool, len(q.Items)), nil }),
 		relation.Options{Entities: []string{"app.Robot"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}, names(), eligible(), nil)
 	require.NoError(t, err)
 
 	robot := pdid.New(robotDomain)
-	_, err = g.Check(identity(), "/app.RobotService/Get", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: robot}})
+	_, err = g.Check(identity(), "/app.RobotService/Patch", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: robot}, {Action: relation.Patch, Entity: "app.Robot", Object: robot}})
 	require.NoError(t, err)
 	require.Empty(t, logs.String())
 
-	_, err = g.Check(identity(), "/app.RobotService/Patch", []relation.Item{{Action: relation.Patch, Entity: "app.Robot", Object: robot, Value: wrapperspb.String("private-row-value")}})
-	require.NoError(t, err)
+	err = g.Refused(identity(), "/app.RobotService/Patch", relation.Item{Action: relation.Patch, Entity: "app.Robot", Object: robot})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.Equal(t, "relations: this caller may not make this write", status.Convert(err).Message())
 	require.Contains(t, logs.String(), "relation refused")
 	require.Contains(t, logs.String(), robot.String())
 	require.Contains(t, logs.String(), `"action":"patch"`)
-	require.NotContains(t, logs.String(), "private-row-value")
 }
 
 // TestAStreamsChecksHaveSlotsOfTheirOwnAndWait: with every slot of Check

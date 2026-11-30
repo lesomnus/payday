@@ -19,6 +19,7 @@ import (
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
+	"github.com/lesomnus/payday/relation"
 	"github.com/lesomnus/payday/resource"
 
 	app "github.com/lesomnus/payday/internal/apptest"
@@ -26,9 +27,10 @@ import (
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
-// The two Go examples docs/guide/relationships.md gives, run: a set at field 3
-// whose members an engine answers, and a projector that asks the engine about
-// each event a subscriber would be sent. What is under test is where each
+// The Go examples docs/guide/relationships.md gives, run: a set at field 3
+// whose members an engine answers, a projector that asks the engine about
+// each event a subscriber would be sent, and the adapter a relation.Guard asks
+// about reads and writes. What is under test is where each
 // answer lands and that it only narrows -- the engine itself is a map.
 
 // engine is a relationship engine as far as these examples ask one: tuples
@@ -403,4 +405,119 @@ func TestRelationshipsGuideProjectorHidesAnEventTheEngineDenies(t *testing.T) {
 			}
 		})
 	}
+}
+
+// adapter is the guide's adapter: each item a call asks, put to the engine
+// for every party of the call -- a read as `view`, a Patch or an Erase as
+// `edit` and the parents a move puts the row under, an Add as its parents
+// alone, since there is nothing yet to hold a tuple about it.
+type adapter struct{ e *engine }
+
+func (r adapter) Check(ctx context.Context, q relation.Query) ([]bool, error) {
+	parties := []pdid.Id{q.Frame.Actor}
+	if q.Frame.Caller != nil && !q.Frame.Delegated {
+		parties = append(parties, q.Frame.Caller.Actor)
+	}
+	out := make([]bool, len(q.Items))
+	for i, v := range q.Items {
+		out[i] = true
+		for _, p := range parties {
+			if p.IsZero() {
+				// No row, so nothing the engine could hold a tuple about.
+				out[i] = false
+				break
+			}
+			ok, err := r.allows(ctx, v, named(p))
+			if err != nil {
+				// Any error is "could not say": the Guard fails the call.
+				return nil, err
+			}
+			out[i] = out[i] && ok
+		}
+	}
+	return out, nil
+}
+
+// parents is which edge of a row is the parent it is put under, and the
+// relation on that parent that lets a subject put one there.
+var parents = map[string]string{"cell": "add_robot"}
+
+func (r adapter) allows(ctx context.Context, v relation.Item, subject string) (bool, error) {
+	switch v.Action {
+	case relation.Read:
+		return r.e.Check(ctx, named(v.Object), "view", subject)
+	case relation.Patch, relation.Erase:
+		if ok, err := r.e.Check(ctx, named(v.Object), "edit", subject); !ok || err != nil {
+			return false, err
+		}
+		return r.under(ctx, v, subject, false)
+	case relation.Add:
+		return r.under(ctx, v, subject, true)
+	}
+	// An action this adapter does not know: never yes.
+	return false, nil
+}
+
+func (r adapter) under(ctx context.Context, v relation.Item, subject string, required bool) (bool, error) {
+	put := false
+	for _, l := range v.Edges {
+		rel, ok := parents[l.Field]
+		if !ok {
+			continue
+		}
+		if l.Object == pdid.Nil || l.Object == pdid.None(l.Object.Domain()) {
+			// Named by something nothing resolved, or by a name of no row
+			// the caller can see: not a parent it may put anything under.
+			return false, nil
+		}
+		if ok, err := r.e.Check(ctx, named(l.Object), rel, subject); !ok || err != nil {
+			return false, err
+		}
+		put = true
+	}
+	// A row added under no parent is a case this adapter decides: here, no.
+	// `cell` is optional, and falling through to yes would let anybody add
+	// one.
+	return put || !required, nil
+}
+
+// TestRelationshipsGuideAdapterDecidesWritesByTheirParents: the guide's
+// adapter, installed with pd.NewRelations on the walled sink. A row the
+// caller may view and not edit is PermissionDenied to a Patch; one it may not
+// view is NotFound to it, whatever the engine says of edit; an Add is decided
+// by the cell it is put in, and refused under none.
+func TestRelationshipsGuideAdapterDecidesWritesByTheirParents(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	open := b.cellIn(t, ctx, b.Tenant, "open", nil)
+	shut := b.cellIn(t, ctx, b.Tenant, "shut", nil)
+	seen := b.robotIn(t, ctx, "seen", open.GetId())
+	unseen := b.robotIn(t, ctx, "unseen", open.GetId())
+	e := newEngine()
+	me := named(b.Holder)
+	e.grant(named(pdid.Id(seen.GetId())), "view", me)
+	e.grant(named(pdid.Id(unseen.GetId())), "edit", me)
+	e.grant(named(pdid.Id(open.GetId())), "add_robot", me)
+	s := guarded(t, b, adapter{e}, relation.Options{Entities: []string{"app.Robot"}})
+	patch := func(v *app.Robot) error {
+		_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: v.Ref(), DateUpdatedForce: z.Ptr(true), Keeper: z.Ptr("k")}.Build())
+		return err
+	}
+	add := func(cell *app.Cell) error {
+		req := app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build()}.Build()
+		if cell != nil {
+			req.SetCell(app.CellRef_builder{Id: cell.GetId()}.Build())
+		}
+		_, err := s.Robot().Add(b.as(ctx), req)
+		return err
+	}
+
+	x.Equal(codes.PermissionDenied, status.Code(patch(seen)))
+	x.Equal(codes.NotFound, status.Code(patch(unseen)), "a write needs a read")
+	e.grant(named(pdid.Id(seen.GetId())), "edit", me)
+	x.NoError(patch(seen))
+
+	x.NoError(add(open))
+	x.Equal(codes.PermissionDenied, status.Code(add(shut)))
+	x.Equal(codes.PermissionDenied, status.Code(add(nil)), "an Add under no parent")
 }

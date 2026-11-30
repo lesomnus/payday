@@ -45,7 +45,7 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	}
 	wraps := []*Entity{}
 	for _, v := range s.Sorted() {
-		if v.List != nil || admits(v) || names(v) || forgets(v) || answers(s, v) || v.carries["Patch"] || v.carries["Apply"] || v.carries["Erase"] {
+		if v.List != nil || admits(v) || names(v) || forgets(v) || answers(s, v) || v.carries["Patch"] || v.carries["Apply"] || v.carries["Erase"] || asksAdds(v) {
 			wraps = append(wraps, v)
 		}
 	}
@@ -87,8 +87,8 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("	// writes with it.")
 	g.P("	joined bool")
 	g.P("")
-	g.P("	// relations is asked about the rows a read answers with, and is nil")
-	g.P("	// for a server that asks nothing. See [Sink.WithRelations].")
+	g.P("	// relations is asked about the rows a call reads and writes, and is")
+	g.P("	// nil for a server that asks nothing. See [Sink.WithRelations].")
 	g.P("	relations *", pkgRelation.Ident("Guard"))
 	g.P("}")
 	g.P("")
@@ -143,7 +143,10 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("// it is there; one named by alias or slug is resolved to its key first;")
 	g.P("// a List that names none of its rows is narrowed by what the adapter's")
 	g.P("// relation.Lister says the caller may read, and refused without one. Only")
-	g.P("// the rows a select carried are asked about after the read. A Watch reads")
+	g.P("// the rows a select carried are asked about after the read. A Patch, an")
+	g.P("// Apply and an Erase ask, in the same Check as the read of their row,")
+	g.P("// whether they may write it, and an Add and an AddMany whether they may")
+	g.P("// add their rows, with the edges they are put under. A Watch reads")
 	g.P("// through this server's Get and List, and is decided as they are; the")
 	g.P("// resource stream reads through neither, and is asked through the")
 	g.P("// projector [Sink.ResourceProjector] makes.")
@@ -151,6 +154,14 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("// Here and not in a layer for the reason the wall is: a layer stacked in")
 	g.P("// the wrong order is passed by without a word, and a Watch reads this")
 	g.P("// server's Get and List and no layer's.")
+	g.P("//")
+	g.P("// And writes in the decision their read is made in, not where an admission")
+	g.P("// policy runs, inside the transaction after the SQL: there the engine was")
+	g.P("// asked holding the row's lock, and the Guard had to be composed with the")
+	g.P("// app's one policy (`bare.WithAdmission` installs once), and a Guard on")
+	g.P("// the reads could be installed without one on the writes. What it gives")
+	g.P("// up is writes made around this server -- through ent, or a `bare`")
+	g.P("// server -- which are outside the relations as such reads are.")
 	g.P("//")
 	g.P("// **On the walled server only.** The one with no wall is what the")
 	g.P("// deployment's own work reads through, and what resolves a credential")
@@ -214,7 +225,7 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 		}
 
 		if names(v) {
-			emitAlias(g, v, root)
+			emitAlias(g, p, v, root)
 		}
 		if forgets(v) {
 			emitForget(g, v, root)
@@ -229,6 +240,7 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 			emitSinkGet(g, v, root)
 		}
 		emitNamingWrites(g, v, root)
+		emitRelationAdds(g, p, v, root)
 		if relatable(v) && ownsRefs(v) {
 			emitOwn(g, v, root)
 		}
@@ -608,12 +620,12 @@ func comment(g *protogen.GeneratedFile, text string) {
 // Each for the server that has it, and none for a server that has not: an
 // entity its servers only read has a name the app wrote, and nothing here to
 // keep it by ([names]).
-func emitAlias(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
+func emitAlias(g *protogen.GeneratedFile, p Paths, v *Entity, root protogen.GoImportPath) {
 	if v.Rpcs().HasAdd() {
-		emitAliasAdd(g, v, root)
+		emitAliasAdd(g, p, v, root)
 	}
 	if v.Rpcs().HasAddMany() {
-		emitAliasAddMany(g, v, root)
+		emitAliasAddMany(g, p, v, root)
 	}
 	if v.Rpcs().HasPatch() {
 		emitAliasPatch(g, v, root)
@@ -624,15 +636,21 @@ func emitAlias(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath)
 }
 
 // emitAliasAdd is [emitAlias] for an Add.
-func emitAliasAdd(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
+func emitAliasAdd(g *protogen.GeneratedFile, p Paths, v *Entity, root protogen.GoImportPath) {
 	e := v.GoName()
 
 	g.P("// Add tries again when the name it made up was taken.")
 	g.P("//")
 	g.P("// The name is [sink", e, ".admit]'s, and every try goes through it, so a")
 	g.P("// name made up is made up again and a name given is the same each time.")
+	if relatable(v) {
+		g.P("//")
+		g.P("// With relations, they are asked once, before the first try; see")
+		g.P("// [sink", e, ".adds].")
+	}
 	g.P("func (s sink", e, ") Add(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"AddRequest"),
 		") (*", root.Ident(e), ", error) {")
+	addsFirst(g, p, v, "Add", root)
 
 	g.P("	// How many names to try. More than one only when the caller named")
 	g.P("	// nothing -- then the name is this server's and a collision is this")
@@ -647,6 +665,7 @@ func emitAliasAdd(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPa
 	g.P("")
 	g.P("	for try := 0; ; try++ {")
 	g.P("		res, err := s.", e, "ServiceServer.Add(ctx, req)")
+	addsAnswered(g, "		", v, "Add")
 	g.P("		if err == nil || try+1 >= tries || ", pkgStatus.Ident("Code"), "(err) != ",
 		pkgCodes.Ident("AlreadyExists"), " {")
 	g.P("			// Whatever it was, said in the words it was said in. Rewriting")
@@ -661,7 +680,7 @@ func emitAliasAdd(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPa
 }
 
 // emitAliasAddMany is [emitAlias] for an AddMany.
-func emitAliasAddMany(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
+func emitAliasAddMany(g *protogen.GeneratedFile, p Paths, v *Entity, root protogen.GoImportPath) {
 	e := v.GoName()
 
 	g.P("// AddMany tries again, as Add does, when it made up the name of an item and")
@@ -671,8 +690,14 @@ func emitAliasAddMany(g *protogen.GeneratedFile, v *Entity, root protogen.GoImpo
 	g.P("//")
 	g.P("// Every name made up is a chance to collide, so a call of many is refused")
 	g.P("// more often than an Add of one; `slug.Tries` says how much more.")
+	if relatable(v) {
+		g.P("//")
+		g.P("// With relations, they are asked once, in one Check for every item,")
+		g.P("// before the first try; see [sink", e, ".adds].")
+	}
 	g.P("func (s sink", e, ") AddMany(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"AddManyRequest"),
 		") (*", root.Ident(e+"AddManyResponse"), ", error) {")
+	addsFirst(g, p, v, "AddMany", root)
 	g.P("	// More than one try only when some item was named by nobody, and only")
 	g.P("	// in a transaction of its own; see Add.")
 	g.P("	tries := 1")
@@ -687,6 +712,7 @@ func emitAliasAddMany(g *protogen.GeneratedFile, v *Entity, root protogen.GoImpo
 	g.P("")
 	g.P("	for try := 0; ; try++ {")
 	g.P("		res, err := s.", e, "ServiceServer.AddMany(ctx, req)")
+	addsAnswered(g, "		", v, "AddMany")
 	g.P("		if err == nil || try+1 >= tries || ", pkgStatus.Ident("Code"), "(err) != ",
 		pkgCodes.Ident("AlreadyExists"), " {")
 	g.P("			return res, err")
@@ -876,6 +902,15 @@ func emitForget(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath
 		answeredThrough(g, "	", v, "Apply")
 		g.P("}")
 		g.P("")
+		if relatable(v) {
+			// What its relations compile a document against, to ask about
+			// the edges it moves; [emitAliasApply] writes it for the others.
+			g.P("// sink", e, "Entity is what a ", e, " document is compiled against: the entity")
+			g.P("// parsed from the file that declares it, as the server behind parses it.")
+			g.P("var sink", e, "Entity = ", pkgOrmpatch.Ident("MustEntityOf"), "((*", root.Ident(e), ")(nil).ProtoReflect().Descriptor().ParentFile(), ",
+				strconv.Quote(string(v.Descriptor().Name())), ")")
+			g.P("")
+		}
 	}
 
 	// The Patch of an entity with an alias is the one that folds it, and
