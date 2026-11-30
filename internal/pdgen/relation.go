@@ -266,8 +266,9 @@ func carriesNames(s *Schema, v *Entity) map[string]bool {
 // decision, resolve every row the request names by anything but its key
 // ([emitNamed]) -- its own row too, rewritten to the key so that the server
 // behind does not resolve the name again -- and ask about its own key before
-// any query the request shapes ([emitOwn]). What is refused is then behind
-// the wall for the call, and the call runs as it always does.
+// any query the request shapes ([emitOwn]). A read of its row refused is
+// PermissionDenied there, before the row is looked for (pdDeny); allowed, the
+// call runs as it always does.
 //
 // A write asks, in that same Check, whether it may be made: a Patch and an
 // Apply as `relation.Patch`, with the edges they move, and an Erase as
@@ -333,13 +334,13 @@ func decideFirst(g *protogen.GeneratedFile, v *Entity, verb, ref string, root pr
 		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Erase")) + "}"
 	}
 	if ref == "" {
-		g.P("		refs, err := s.own(ctx, ", by, ", ", w, ", named)")
+		g.P("		refs, err := s.own(ctx, ", by, ", pdDeny, ", w, ", named)")
 		g.P("		if err != nil {")
 		g.P("			return nil, err")
 		g.P("		}")
 		g.P("		req = refs[0]")
 	} else {
-		g.P("		refs, err := s.own(ctx, ", by, ", ", w, ", named.Get", ref, "())")
+		g.P("		refs, err := s.own(ctx, ", by, ", pdDeny, ", w, ", named.Get", ref, "())")
 		g.P("		if err != nil {")
 		g.P("			return nil, err")
 		g.P("		}")
@@ -367,30 +368,79 @@ func carriedAfter(g *protogen.GeneratedFile, in, by string, rows string) {
 //
 // A key is asked about whether or not a row has it, and before anything is
 // read: so neither what the call answers nor how long it takes -- not even
-// while the engine cannot answer -- tells a refused row from one that is not
-// there. A key that is no identifier of the entity's cannot be named to the
-// engine, and is kept out without asking (pdExclude).
+// while the engine cannot answer -- tells, of a key the engine refuses, a row
+// that is there from one that is not. A key that is no identifier of the
+// entity's cannot be named to the engine; it is left out of the call without
+// asking, as it always was, and the server behind answers it as it answers a
+// key nobody has, or a malformed one (pdExclude).
+//
+// What a refused key is answered is the caller's to say (pdRefusal): a Get,
+// a Patch, an Apply and an Erase name one row, and a refused read of it is
+// PermissionDenied (relation.Guard.Unread), decided here, before the row is
+// looked for; a List leaves the row out of the call, because a list does not
+// fail for a row it would not show. Answering PermissionDenied of a key is
+// safe for the reason above: it was decided before the row was looked for,
+// so it is the same of a row present, walled, erased or never made. It is
+// answered only of what the engine refused: a key it was asked about, or the
+// row a name resolved to through the wall. Not of a key that is no
+// identifier, which the engine was never asked about -- answering that
+// PermissionDenied told a client with a malformed request that it may not
+// read something, and made a Guard that allows everything answer a whole
+// class of requests otherwise than no Guard. The rejected alternative to all
+// of it, which this replaced, kept a refused row out and let the server
+// behind answer NotFound, so that it was an absent row to every request --
+// at the price of a refusal told as a fact that is not true to a caller who
+// already holds the identifier.
 //
 // A name is resolved once, here, through the wall and the call's decision
 // (pdKeyOf<Entity>), and costs one Check whether or not it named a row: a
 // name nobody has is asked about as the entity's `pdid.None`, and the
-// answer is not used. What reaches the server behind is always a key -- the
-// row's when the name named one the caller may read, `pdid.None`'s otherwise
-// -- so it never resolves the name again (`bare` resolves a slug a second
-// time, unscoped, on its way to a write) and cannot land on a row the name
-// was moved to in between. A name that named a refused row, a walled row or
-// none is the same `pdid.None` to it, and answered alike; pdAnswered gives
-// that answer the words the server behind has for a name it did not find.
+// answer is not used. A name the wall let the caller see a row by, whose read
+// the engine refuses, is refused as its key would be: that a name names a row
+// in the caller's own tenant is what this tells, the wall having answered
+// first. A name of no row the wall lets the caller see, or of a row whose key
+// is no identifier, is sent on as `pdid.None`, so the server behind never
+// resolves the name again (`bare` resolves a slug a second time, unscoped, on
+// its way to a write) and cannot land on a row the name was moved to in
+// between; pdAnswered gives that answer the words the server behind has for
+// a name it did not find. Asking about None for it is kept, though its answer
+// no longer evens out two answers that are now allowed to differ: it is what
+// makes a name cost the same whatever it names, which a later change may take
+// back on its own reasoning.
+//
+// Whether the wall let the caller see a row by a name is read from what the
+// call's decision remembers the wall answered (pdDecision.lookup), and never
+// from what a reference by that name to another row was rewritten to: the
+// two are kept apart, because the second is pdid.None for a name nobody has,
+// and read as the first it refused that name as a refused row's.
+//
+// A reference that names nothing at all -- no key and no whole name, so that
+// `<Entity>Pick` refuses it -- is sent on as it is, unasked, and the server
+// behind refuses it by validation in its own words, as with no Guard. That
+// Pick builds a predicate and reads nothing, and the server behind reads the
+// reference by the same Pick before anything else, so it resolves no name
+// and runs no query for it either. Sent on as pdid.None, as it was, a Get of
+// it was NotFound and an Erase of it succeeded, erasing nothing.
 func emitOwn(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
 	e := v.GoName()
 	name := strconv.Quote(string(v.FullName()))
 	ref := root.Ident(e + "Ref")
 	g.P("// own answers `refs` with each one that names its row by anything but its")
-	g.P("// key rewritten to a key, and keeps out of this call every row they name")
-	g.P("// that the relations refuse this caller a read of; see [pdDecide]. Every")
-	g.P("// key and every name is asked about in one Check, whether or not a row")
-	g.P("// has it -- and, for a write, `w` asked about each beside its read, in")
-	g.P("// the same Check; see [pdExclude].")
+	g.P("// key rewritten to a key, and decides each row they name before anything")
+	g.P("// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny")
+	g.P("// -- a call that names one row -- and kept out of this call when it is")
+	g.P("// pdLeave, a List's; see [pdDecide]. Every identifier and every name is")
+	g.P("// asked about in one Check, whether or not a row has it -- and, for a")
+	g.P("// write, `w` asked about each beside its read, in the same Check; see")
+	g.P("// [pdExclude]. A key that is no identifier is left out unasked, and a")
+	g.P("// reference that names nothing is sent on as it is, for the server behind")
+	g.P("// to refuse.")
+	g.P("//")
+	g.P("// A name that names no row the wall lets this caller see is not refused:")
+	g.P("// it is sent on as pdid.None and answered as a name nobody has. One the")
+	g.P("// wall lets it see and the relations do not is refused as its key is, so")
+	g.P("// what a refusal of a name tells is that the name names a row in the")
+	g.P("// caller's own tenant -- never which row.")
 	g.P("//")
 	g.P("// A write the engine refuses of a row it lets the caller read is")
 	g.P("// PermissionDenied only when the caller can see the row -- when its Get")
@@ -403,7 +453,7 @@ func emitOwn(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
 	g.P("// behind the wall. Whether the caller can see it is one query, through")
 	g.P("// the scope and the call's decision, as a name is resolved; a key a name")
 	g.P("// was resolved to here was found that way already.")
-	g.P("func (s sink", e, ") own(ctx ", pkgCtx.Ident("Context"), ", by string, w pdWrite, refs ...*", ref, ") ([]*", ref, ", error) {")
+	g.P("func (s sink", e, ") own(ctx ", pkgCtx.Ident("Context"), ", by string, r pdRefusal, w pdWrite, refs ...*", ref, ") ([]*", ref, ", error) {")
 	g.P("	if !s.relations.Decides(ctx, by, ", name, ") {")
 	g.P("		return refs, nil")
 	g.P("	}")
@@ -413,31 +463,59 @@ func emitOwn(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
 	g.P("	out := make([]*", ref, ", len(refs))")
 	g.P("	keys := [][]byte{}")
 	g.P("	named := []int{}")
+	g.P("	// seen[k] is whether k is the key of a row the wall let this caller see")
+	g.P("	// by a name of refs, whatever the relations say of it.")
 	g.P("	seen := map[string]bool{}")
-	g.P("	for i, v := range refs {")
-	g.P("		out[i] = v")
+	g.P("	for _, v := range refs {")
 	g.P("		if k := v.GetId(); len(k) > 0 {")
 	g.P("			keys = append(keys, k)")
+	g.P("		}")
+	g.P("	}")
+	g.P("	for i, v := range refs {")
+	g.P("		out[i] = v")
+	g.P("		if len(v.GetId()) > 0 {")
 	g.P("			continue")
 	g.P("		}")
-	g.P("		k, ok, err := d.resolve(", strconv.Quote(string(v.FullName())+"Ref"), ", v, func() ([]byte, bool, error) { return pdKeyOf", e, "(ctx, s.store, v) })")
+	g.P("		at, err := d.lookup(", strconv.Quote(string(v.FullName())+"Ref"), ", v, func() ([]byte, bool, error) { return pdKeyOf", e, "(ctx, s.store, v) })")
 	g.P("		if err != nil {")
 	g.P("			return nil, err")
 	g.P("		}")
-	g.P("		if _, named := s.relations.Identifies(", name, ", k); !ok || !named {")
+	g.P("		if !at.picked {")
+	g.P("			// It names nothing: sent on as it is, and refused by the server")
+	g.P("			// behind as with no Guard, by the same Pick, before any query.")
+	g.P("			continue")
+	g.P("		}")
+	g.P("		k := at.key")
+	g.P("		if _, ok := s.relations.Identifies(", name, ", k); !at.found || !ok {")
 	g.P("			// Nothing, or a row the engine cannot be told of: either way a")
 	g.P("			// name of no row it can answer for, asked about as one.")
 	g.P("			k = none")
+	g.P("		} else {")
+	g.P("			seen[string(k)] = true")
 	g.P("		}")
 	g.P("		out[i] = ", root.Ident(e+"Ref_builder"), "{Id: k}.Build()")
 	g.P("		keys = append(keys, k)")
 	g.P("		named = append(named, i)")
-	g.P("		seen[string(k)] = string(k) != string(none)")
 	g.P("	}")
 	g.P("")
 	g.P("	refused, denied, err := pdExclude(ctx, s.relations, by, ", name, ", w, keys)")
 	g.P("	if err != nil {")
 	g.P("		return nil, err")
+	g.P("	}")
+	g.P("	if r == pdDeny {")
+	g.P("		for i, v := range refs {")
+	g.P("			k := out[i].GetId()")
+	g.P("			switch {")
+	g.P("			case len(v.GetId()) > 0 && refused[string(k)]:")
+	g.P("				// By key, the engine's verdict alone: the row was not looked")
+	g.P("				// for, so this is the answer whether or not it is there.")
+	g.P("			case seen[string(k)] && refused[string(k)]:")
+	g.P("				// By a name the wall let this caller see a row by.")
+	g.P("			default:")
+	g.P("				continue")
+	g.P("			}")
+	g.P("			return nil, s.relations.Unread()")
+	g.P("		}")
 	g.P("	}")
 	if rp := v.Rpcs(); rp.HasPatch() || rp.HasApply() || rp.HasErase() {
 		g.P("	for _, k := range keys {")
@@ -446,7 +524,7 @@ func emitOwn(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
 		g.P("		}")
 		g.P("		if !seen[string(k)] {")
 		g.P("			_, visible, err := pdKeyOf", e, "(ctx, s.store, ", root.Ident(e+"Ref_builder"), "{Id: k}.Build())")
-		g.P("			if err != nil {")
+		g.P("			if err != nil && !", pkgErrors.Ident("Is"), "(err, pdUnpicked) {")
 		g.P("				return nil, err")
 		g.P("			}")
 		g.P("			if !visible {")
@@ -607,7 +685,7 @@ func emitDecideList(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	}
 	g.P("	}")
 	if listsByRef(v) {
-		g.P("	refs, err := s.own(ctx, ", by, ", pdWrite{}, refs...)")
+		g.P("	refs, err := s.own(ctx, ", by, ", pdLeave, pdWrite{}, refs...)")
 		g.P("	if err != nil {")
 		g.P("		return ctx, req, err")
 		g.P("	}")
@@ -642,10 +720,11 @@ func emitDecideList(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 // `id <> pdid.None`: a name of no row is sent on as that key, and a row
 // that holds it -- written around the servers -- must not be the row such
 // names land on, whatever the engine answers about it. What is refused is so
-// kept out of every query the call
-// makes by the same predicate the wall is, and the server behind answers it
-// as it answers a row behind the wall -- the wall answering, not a copy of
-// its answers.
+// kept out of every query the call makes by the same predicate the wall is: a
+// List answers without it as it answers without a row behind the wall -- the
+// wall answering, not a copy of its answers. A call that names one row of its
+// own answers PermissionDenied of it before any query (pdDeny); the predicate
+// is what keeps a refused row out of every other read a call makes.
 //
 // Written for every entity, as [EmitGrouped] is, so that one added to the
 // schema arrives with an answer; for one a Guard can never ask about, that
@@ -668,12 +747,32 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	missing []string")
 	g.P("}")
 	g.P("")
-	g.P("// pdResolved is what a name in a request resolved to in this call, so that")
-	g.P("// one named twice is read and asked about once.")
+	g.P("// pdResolved is what the call knows of a name in a request, kept so that")
+	g.P("// one named twice is read, and asked about, once. Two things, kept apart:")
+	g.P("// what the wall answered of the name -- read by the call's own row and by")
+	g.P("// a reference to another alike -- and what a reference by it to a row of")
+	g.P("// another entity is sent on as, which is pdid.None for a name nobody has")
+	g.P("// as for a refused row's. Read as one, that None was a row found: a name")
+	g.P("// nobody has, named as the call's own row and as an edge to its own")
+	g.P("// entity, was refused PermissionDenied as a refused row's would be.")
 	g.P("type pdResolved struct {")
-	g.P("	key []byte")
-	g.P("	ok  bool")
+	g.P("	// picked is whether the reference names anything at all: a key or a")
+	g.P("	// whole name. One that does not is looked up by nothing.")
+	g.P("	picked bool")
+	g.P("")
+	g.P("	// key is the key of the row the wall let this caller see by the name,")
+	g.P("	// and found whether there was one.")
+	g.P("	key   []byte")
+	g.P("	found bool")
+	g.P("")
+	g.P("	// to is what a reference by the name to a row of another is sent on as,")
+	g.P("	// once that is decided (pdNamers); nil until then.")
+	g.P("	to []byte")
 	g.P("}")
+	g.P("")
+	g.P("// pdUnpicked is what pdKeyOf<Entity> answers of a reference that names")
+	g.P("// nothing, which its <Entity>Pick refuses without reading anything.")
+	g.P("var pdUnpicked = ", pkgErrors.Ident("New"), "(\"a reference that names nothing\")")
 	g.P("")
 	g.P("type pdDecisionKey struct{}")
 	g.P("")
@@ -702,28 +801,68 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	return d.out[entity], only, limited")
 	g.P("}")
 	g.P("")
-	g.P("// resolve is what `ref`, of the reference type `name`, resolved to in this")
-	g.P("// call, resolving it with `f` the first time.")
-	g.P("func (d *pdDecision) resolve(name string, ref ", pkgProto.Ident("Message"), ", f func() ([]byte, bool, error)) ([]byte, bool, error) {")
+	g.P("// slot is where what the call knows of `ref`, of the reference type `name`,")
+	g.P("// is kept, and false for one that cannot be kept.")
+	g.P("func (d *pdDecision) slot(name string, ref ", pkgProto.Ident("Message"), ") (string, bool) {")
 	g.P("	b, err := ", pkgProto.Ident("MarshalOptions"), "{Deterministic: true}.Marshal(ref)")
 	g.P("	if err != nil {")
-	g.P("		return f()")
+	g.P("		return \"\", false")
 	g.P("	}")
-	g.P("	k := name + \"\\x00\" + string(b)")
-	g.P("	d.mu.Lock()")
-	g.P("	v, ok := d.names[k]")
-	g.P("	d.mu.Unlock()")
-	g.P("	if ok {")
-	g.P("		return v.key, v.ok, nil")
+	g.P("	return name + \"\\x00\" + string(b), true")
+	g.P("}")
+	g.P("")
+	g.P("// lookup is what the wall answered of `ref`, of the reference type `name`,")
+	g.P("// asking it with `f` -- pdKeyOf<Entity> -- the first time in the call.")
+	g.P("func (d *pdDecision) lookup(name string, ref ", pkgProto.Ident("Message"), ", f func() ([]byte, bool, error)) (pdResolved, error) {")
+	g.P("	at, kept := d.slot(name, ref)")
+	g.P("	if kept {")
+	g.P("		d.mu.Lock()")
+	g.P("		v, ok := d.names[at]")
+	g.P("		d.mu.Unlock()")
+	g.P("		if ok {")
+	g.P("			return v, nil")
+	g.P("		}")
 	g.P("	}")
 	g.P("	key, found, err := f()")
-	g.P("	if err != nil {")
-	g.P("		return nil, false, err")
+	g.P("	v := pdResolved{picked: true, key: key, found: found}")
+	g.P("	switch {")
+	g.P("	case ", pkgErrors.Ident("Is"), "(err, pdUnpicked):")
+	g.P("		v = pdResolved{}")
+	g.P("	case err != nil:")
+	g.P("		return pdResolved{}, err")
 	g.P("	}")
-	g.P("	d.mu.Lock()")
-	g.P("	d.names[k] = pdResolved{key, found}")
-	g.P("	d.mu.Unlock()")
-	g.P("	return key, found, nil")
+	g.P("	if kept {")
+	g.P("		d.mu.Lock()")
+	g.P("		d.names[at] = v")
+	g.P("		d.mu.Unlock()")
+	g.P("	}")
+	g.P("	return v, nil")
+	g.P("}")
+	g.P("")
+	g.P("// rewritten is what a reference `ref` to a row of another, of the reference")
+	g.P("// type `name`, is sent on as: decided by `decide` from what the wall")
+	g.P("// answered of it (lookup, with `f`), once in the call. It leaves what the")
+	g.P("// wall answered as it was.")
+	g.P("func (d *pdDecision) rewritten(name string, ref ", pkgProto.Ident("Message"), ", f func() ([]byte, bool, error), decide func(pdResolved) ([]byte, error)) ([]byte, error) {")
+	g.P("	v, err := d.lookup(name, ref, f)")
+	g.P("	if err != nil {")
+	g.P("		return nil, err")
+	g.P("	}")
+	g.P("	if v.to != nil {")
+	g.P("		return v.to, nil")
+	g.P("	}")
+	g.P("	to, err := decide(v)")
+	g.P("	if err != nil {")
+	g.P("		return nil, err")
+	g.P("	}")
+	g.P("	if at, kept := d.slot(name, ref); kept {")
+	g.P("		d.mu.Lock()")
+	g.P("		v := d.names[at]")
+	g.P("		v.to = to")
+	g.P("		d.names[at] = v")
+	g.P("		d.mu.Unlock()")
+	g.P("	}")
+	g.P("	return to, nil")
 	g.P("}")
 	g.P("")
 	g.P("// unfound is what an Add's items sent names on as pdid.None for.")
@@ -744,8 +883,9 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("// did not find -- `text` -- when the call sent a name of `entity` on as its")
 	g.P("// pdid.None and the server behind answered NotFound. It finds a key it was")
 	g.P("// given missing at another point than a name, and says so in other words;")
-	g.P("// a name that named a refused row, a walled one or none is then answered as")
-	g.P("// a name nobody has always was, and the three alike.")
+	g.P("// a name that named a walled row or none is then answered as a name nobody")
+	g.P("// has always was, and the two alike. A name of a row the relations refuse")
+	g.P("// never reaches here: it was answered PermissionDenied before the call.")
 	g.P("func pdAnswered(ctx ", pkgCtx.Ident("Context"), ", entity string, text string, err error) error {")
 	g.P("	d := pdDecisionOf(ctx)")
 	g.P("	if d == nil || ", pkgStatus.Ident("Code"), "(err) != ", pkgCodes.Ident("NotFound"), " {")
@@ -759,6 +899,20 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	}")
 	g.P("	return ", pkgStatus.Ident("Error"), "(", pkgCodes.Ident("NotFound"), ", text)")
 	g.P("}")
+	g.P("")
+	g.P("// pdRefusal is what a Sink call answers of a row it names that the")
+	g.P("// relations refuse this caller a read of.")
+	g.P("type pdRefusal int")
+	g.P("")
+	g.P("const (")
+	g.P("	// pdDeny is PermissionDenied, before the row is looked for: a Get, a")
+	g.P("	// Patch, an Apply and an Erase, each of which names one row.")
+	g.P("	pdDeny pdRefusal = iota")
+	g.P("")
+	g.P("	// pdLeave keeps the row out of every query the call makes, as the wall")
+	g.P("	// keeps one: a List, which does not fail for a row it would not show.")
+	g.P("	pdLeave")
+	g.P(")")
 	g.P("")
 	g.P("// pdWrite is what a write asks the relations beside the read of the row it")
 	g.P("// names: the action, and the edges its request sets. The zero pdWrite is a")
@@ -779,21 +933,23 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("// pdExclude asks about the rows of `entity` whose keys are `keys`, in one")
 	g.P("// Check, whether or not they are there, and keeps those refused out of")
 	g.P("// every query the call makes, answering which they were. A key that is no")
-	g.P("// identifier of the entity's cannot be named to the engine and is kept out")
-	g.P("// without asking: what cannot be asked about is not shown. The identifier")
+	g.P("// identifier of the entity's cannot be named to the engine: it is kept out")
+	g.P("// without asking, and is not among those answered refused -- what cannot")
+	g.P("// be asked about is not shown, and the server behind answers it as a key")
+	g.P("// nobody has, or a malformed one, as it does with no Guard. The identifier")
 	g.P("// of no row (pdid.None) is asked about, so that a name of no row costs what")
-	g.P("// any name does, and its answer is not used: the relations scope keeps it")
-	g.P("// out of every read whatever the engine says.")
+	g.P("// any name does; the relations scope keeps it out of every read whatever")
+	g.P("// the engine says, and its verdict is answered in `refused` as any key's")
+	g.P("// is, for a caller that named it by key. A caller that sent a name on as")
+	g.P("// None does not use it.")
 	g.P("//")
 	g.P("// A write asks `w` about each key beside its read, in the same Check, and")
 	g.P("// answers in `denied` the keys whose read was allowed and write refused.")
-	g.P("// A read refused wins: the row is kept out as any refused row is, and the")
-	g.P("// write's answer is not used, so the server behind answers it as a row")
-	g.P("// behind the wall -- a write needs a read. pdid.None is never denied,")
-	g.P("// whatever the engine says of it: it is a name of no row, or of one this")
-	g.P("// caller may not read, and answers as a name nobody has. What a denied")
-	g.P("// key is answered is its caller's to say, by whether the caller can see")
-	g.P("// the row.")
+	g.P("// A read refused wins: the write's answer is not used, and the call is")
+	g.P("// answered as for any refused read -- a write needs a read. pdid.None is")
+	g.P("// never denied, whatever the engine says of it: no row has it, and a")
+	g.P("// write is refused only of a row the caller can see. What a denied key is")
+	g.P("// answered is its caller's to say, by whether the caller can see the row.")
 	g.P("func pdExclude(ctx ", pkgCtx.Ident("Context"), ", g *", pkgRelation.Ident("Guard"), ", by string, entity string, w pdWrite, keys [][]byte) (refused, denied map[string]bool, err error) {")
 	g.P("	refused, denied = map[string]bool{}, map[string]bool{}")
 	g.P("	if !g.Decides(ctx, by, entity) {")
@@ -802,10 +958,13 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	items := make([]", pkgRelation.Ident("Item"), ", 0, 2*len(keys))")
 	g.P("	// writes[i] is where the write of the read items[i] is.")
 	g.P("	writes := map[int]int{}")
+	g.P("	// unasked are the keys that are no identifier of the entity's: left out")
+	g.P("	// of the call, and not answered as refused -- the engine said nothing.")
+	g.P("	unasked := [][]byte{}")
 	g.P("	for _, k := range keys {")
 	g.P("		v, ok := g.Identifies(entity, k)")
 	g.P("		if !ok {")
-	g.P("			refused[string(k)] = true")
+	g.P("			unasked = append(unasked, k)")
 	g.P("			continue")
 	g.P("		}")
 	g.P("		items = append(items, ", pkgRelation.Ident("Item"), "{Action: ", pkgRelation.Ident("Read"), ", Entity: entity, Object: v})")
@@ -820,11 +979,14 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("			return nil, nil, err")
 	g.P("		}")
 	g.P("		for i, v := range items {")
-	g.P("			if v.Action != ", pkgRelation.Ident("Read"), " || v.Object == ", pkgPdid.Ident("None"), "(v.Object.Domain()) {")
+	g.P("			if v.Action != ", pkgRelation.Ident("Read"), " {")
 	g.P("				continue")
 	g.P("			}")
 	g.P("			if !allowed[i] {")
 	g.P("				refused[string(v.Object[:])] = true")
+	g.P("				continue")
+	g.P("			}")
+	g.P("			if v.Object == ", pkgPdid.Ident("None"), "(v.Object.Domain()) {")
 	g.P("				continue")
 	g.P("			}")
 	g.P("			if j, ok := writes[i]; ok && !allowed[j] {")
@@ -837,8 +999,13 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("	d.mu.Lock()")
 	g.P("	defer d.mu.Unlock()")
 	g.P("	for k := range refused {")
+	g.P("		d.out[entity] = append(d.out[entity], ", id, "([]byte(k)))")
+	g.P("	}")
+	g.P("	for _, k := range unasked {")
+	g.P("		// One of another length is no key a row has; the server behind")
+	g.P("		// refuses it in its own words.")
 	g.P("		if len(k) == 16 {")
-	g.P("			d.out[entity] = append(d.out[entity], ", id, "([]byte(k)))")
+	g.P("			d.out[entity] = append(d.out[entity], ", id, "(k))")
 	g.P("		}")
 	g.P("	}")
 	g.P("	return refused, denied, nil")
@@ -1003,8 +1170,9 @@ func emitNamed(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		g.P("func pdKeyOf", e, "(ctx ", pkgCtx.Ident("Context"), ", st ", p.Bare.Ident("Store"), ", ref *", root.Ident(e+"Ref"), ") ([]byte, bool, error) {")
 		g.P("	p, err := ", p.Bare.Ident(e+"Pick"), "(ref)")
 		g.P("	if err != nil {")
-		g.P("		// Not a reference; the server behind says so in its own words.")
-		g.P("		return nil, false, nil")
+		g.P("		// Not a reference: it names nothing, and Pick read nothing to say")
+		g.P("		// so. The server behind says so in its own words.")
+		g.P("		return nil, false, pdUnpicked")
 		g.P("	}")
 		g.P("	if p, err = ", p.Bare.Ident(e+"Narrow"), "(ctx, st.Scope, p); err != nil {")
 		g.P("		return nil, false, err")
@@ -1035,23 +1203,28 @@ func emitNamed(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		g.P("		if !g.Decides(ctx, by, ", name, ") {")
 		g.P("			return nil, false, nil")
 		g.P("		}")
-		g.P("		none := ", pkgPdid.Ident("None"), "(", e, "Domain)")
-		g.P("		k, ok, err := pdKeyOf", e, "(ctx, st, m.(*", root.Ident(e+"Ref"), "))")
+		g.P("		ref := m.(*", root.Ident(e+"Ref"), ")")
+		g.P("		to, err := pdDecisionOf(ctx).rewritten(", strconv.Quote(string(v.FullName())+"Ref"), ", ref, func() ([]byte, bool, error) { return pdKeyOf", e, "(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {")
+		g.P("			none := ", pkgPdid.Ident("None"), "(", e, "Domain)")
+		g.P("			id, named := g.Identifies(", name, ", at.key)")
+		g.P("			if !at.found || !named {")
+		g.P("				// Nothing, a reference that names nothing, or a row the")
+		g.P("				// engine cannot be told of.")
+		g.P("				id = none")
+		g.P("			}")
+		g.P("			allowed, err := g.Check(ctx, by, []", pkgRelation.Ident("Item"), "{{Action: ", pkgRelation.Ident("Read"), ", Entity: ", name, ", Object: id}})")
+		g.P("			if err != nil {")
+		g.P("				return nil, err")
+		g.P("			}")
+		g.P("			if id == none || !allowed[0] {")
+		g.P("				return none.Bytes(), nil")
+		g.P("			}")
+		g.P("			return at.key, nil")
+		g.P("		})")
 		g.P("		if err != nil {")
 		g.P("			return nil, false, err")
 		g.P("		}")
-		g.P("		id, named := g.Identifies(", name, ", k)")
-		g.P("		if !ok || !named {")
-		g.P("			id = none")
-		g.P("		}")
-		g.P("		allowed, err := g.Check(ctx, by, []", pkgRelation.Ident("Item"), "{{Action: ", pkgRelation.Ident("Read"), ", Entity: ", name, ", Object: id}})")
-		g.P("		if err != nil {")
-		g.P("			return nil, false, err")
-		g.P("		}")
-		g.P("		if id == none || !allowed[0] {")
-		g.P("			return none.Bytes(), true, nil")
-		g.P("		}")
-		g.P("		return k, true, nil")
+		g.P("		return to, true, nil")
 		g.P("	},")
 	}
 	g.P("}")
@@ -1062,7 +1235,6 @@ func emitNamed(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 	g.P("// row is named by, which its caller decides: it is walked into, and not")
 	g.P("// resolved here.")
 	g.P("func pdNamed[T ", pkgProto.Ident("Message"), "](ctx ", pkgCtx.Ident("Context"), ", st ", p.Bare.Ident("Store"), ", g *", pkgRelation.Ident("Guard"), ", by string, top ", r("Name"), ", req T) (T, error) {")
-	g.P("	d := pdDecisionOf(ctx)")
 	g.P("	out := ", pkgProto.Ident("CloneOf"), "(req)")
 	g.P("	var walk func(m ", r("Message"), ", depth int) error")
 	g.P("	walk = func(m ", r("Message"), ", depth int) error {")
@@ -1087,7 +1259,7 @@ func emitNamed(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 	g.P("			if id == nil || len(c.Get(id).Bytes()) > 0 {")
 	g.P("				return true")
 	g.P("			}")
-	g.P("			k, rewrite, e := d.resolve(string(name), c.Interface(), func() ([]byte, bool, error) { return resolve(ctx, st, g, by, c.Interface()) })")
+	g.P("			k, rewrite, e := resolve(ctx, st, g, by, c.Interface())")
 	g.P("			if e != nil {")
 	g.P("				err = e")
 	g.P("				return false")

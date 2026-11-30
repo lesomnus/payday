@@ -202,11 +202,38 @@ an edge's target included.
 
 ### What a caller is answered
 
-- **A row it may not read**, whatever the engine says of the write: what a
-  row behind the wall gets -- `NotFound`, an `Erase` that erased nothing. A
-  write needs a read: a caller the engine lets write a row and not read it is
-  told `NotFound`. That is what keeps a refused row indistinguishable from an
-  absent one, and what the wall already does.
+- **A row it may not read**, named by key or by a name, whatever the engine
+  says of the write: `PermissionDenied`, "relations: this caller may not read
+  this" -- to a `Get`, a `Patch`, an `Apply` and an `Erase` alike. It is
+  decided before the row is looked for, so by key it is the same answer, at
+  the same cost, for a row that is there, one behind the wall, one erased and
+  one never made: it says what the engine said of the key, and nothing of the
+  row. `PermissionDenied` here always means the engine refused. A write needs
+  a read: a caller the engine lets write a row and not read it is told it may
+  not read it. A `List` never fails for such a row; it answers without it.
+- **A key the engine allowed, of no row it can see** -- behind the wall,
+  erased, never made: what no Guard answers, `NotFound` (an `Erase` erases
+  nothing). `NotFound` by key never tells whether there is a row the caller
+  may not read.
+- **A key that is no identifier** -- another entity's, a uuid `pd.Minter()`
+  did not make, one of the wrong length: never put to the engine, and
+  answered exactly as with no Guard, `NotFound` or the request's own
+  `InvalidArgument` -- whether or not the engine can answer. A row that holds
+  such a key is not shown.
+- **A name of no row it can see** -- nobody's, only another tenant's, an
+  erased row's, or a row's whose key is no identifier: what a name nobody has
+  gets with no Guard, `NotFound`. A name is resolved through the wall first,
+  so a name is `PermissionDenied` only when it names a row in the caller's
+  own tenant that the engine refuses.
+- **A reference that names nothing** -- none, an empty one, a slug with
+  nothing in it or with no tenant -- as the row of the call: the request's
+  own `InvalidArgument`, as with no Guard, and nothing asked. A slug whose
+  tenant is an empty reference, where the Guard decides tenants, and such a
+  reference in an edge, answer otherwise; see
+  [What a Guard that allows everything changes](#what-a-guard-that-allows-everything-changes).
+- **An item of an `AddMany` whose edge points at a row it may not read**: the
+  gate's read of the target, refused, named by the item --
+  `items[1]: relations: this caller may not read this`.
 - **A row it may read and may not write**: `PermissionDenied`, "relations:
   this caller may not make this write", before anything is written -- no
   trail row, nothing published. A caller is told it may not write only a row
@@ -231,10 +258,14 @@ an edge's target included.
   is slow, `ResourceExhausted` when every slot is taken -- and nothing written.
 
 A refusal by the gate comes first: the gate reads an edge's target through the
-sink, so a target the caller may not read is `NotFound` before the write is
-asked about. An RPC of the app's own that writes through the generated verbs
-below it is asked as they are: a `Move` that ends in a `Patch` asks `Patch`
-with `Query.Method` the `Move` and `Query.By` the `Patch`.
+sink, so a target the caller may not read is `PermissionDenied` -- by key, or
+by a name of a row in its tenant -- before the write is asked about, and a
+target nobody has is the gate's `NotFound`. An RPC of the app's own that
+writes through the generated verbs below it is asked as they are: a `Move`
+that ends in a `Patch` asks `Patch` with `Query.Method` the `Move` and
+`Query.By` the `Patch`. One that reads through the sink's `Get` is answered
+what the `Get` answers: a `Move` of a robot, or into a cell, the caller may
+not read is `PermissionDenied`.
 
 ---
 
@@ -513,23 +544,30 @@ nothing, but it is a relationship nobody can see the reason for.
 resource stream through the projector the sink makes.
 
 The engine's answer becomes a predicate, met with the wall's, decided before
-any query the request shapes. A row it refuses is never matched, so it is
-answered exactly as a row behind the wall is -- `NotFound`, an `Erase` that
-erased nothing, a page without it -- and no filter, order, cursor or page size
-can tell it from a row that is not there. How each call decides:
+any query the request shapes. A row it refuses is never matched: a list
+answers without it, as without a row behind the wall, and no filter, order,
+cursor or page size can tell of it. A call that names one row -- a `Get`, a
+`Patch`, an `Apply`, an `Erase`, a `Watch` opening -- answers a refused read
+of it `PermissionDenied`, decided before the row is looked for. How each call
+decides:
 
 - **By key** (`Get`, `Patch`, `Apply`, `Erase`, a `List` whose every filter
   names its row by `ref`, a `Watch`): the keys are asked about in one check,
-  before anything is read and whether or not they exist.
+  before anything is read and whether or not they exist. A refused key is
+  `PermissionDenied` to a call of one row and left out of a `List`. A
+  `Watch` opened on one is refused; a row refused after the `Watch` sent it
+  is said as gone, as a row walled off is, and the stream goes on.
 - **An image on the resource stream**: asked about by its identifier once the
   wall and the scope let it through, through the projector the sink makes
   ([above](#the-resource-stream)). An app that serves the function
   `pd.ResourceProjector` instead asks nothing there.
-- **By name** (an alias, a slug): resolved once to a key, inside the server,
-  and checked whether or not it names a row -- a name of no row is checked as
-  the entity's `pdid.None`, whose answer is not used, so an adapter
-  will be asked about it. The request goes on by that key, and a name of a
-  hidden row answers what a name nobody has does, at the same cost.
+- **By name** (an alias, a slug): resolved once to a key through the wall,
+  inside the server, and checked whether or not it names a row -- a name of
+  no row is checked as the entity's `pdid.None`, whose answer is not used, so
+  an adapter will be asked about it. A name of a row the caller may not read
+  is refused as its key is; otherwise the request goes on by that key, and a
+  name of a row behind the wall answers what a name nobody has does, at the
+  same cost.
 - **Neither** (a `List` with no filters, or one that names no row of its own):
   narrowed by what the `relation.Lister` says the caller may read -- up to
   `relation.Options.Most` keys, or every row. **Without a Lister such a list is
@@ -540,9 +578,11 @@ can tell it from a row that is not there. How each call decides:
 **Relations need payday identifiers.** A row is named to the engine by its
 key, so a row whose key `pd.Minter()` did not make -- a uuid written by other
 code -- cannot be asked about, and is not shown to a caller the relations
-decide: not by key, not through a filter, not carried by a `select`. A
-Lister's list of ids is held to the ones that could have been asked about; a
-Lister that answers every row shows it, on the adapter's word.
+decide: not by key -- such a key is left out without asking, and answered
+as a key nobody has -- not by its name, not through a filter, not carried by
+a `select`. A Lister's list of ids is held to the ones that could have been
+asked about; a Lister that answers every row shows it, on the adapter's
+word.
 
 **Selecting `Holder` or `Tenant` means your account code lists openly.** An
 app's own code that lists a selected entity through the sink without naming
@@ -551,15 +591,51 @@ holders and tenants a caller belongs to this way -- meets the same rule as any
 open list: it needs a Lister, or a `Skip` of the methods it runs under.
 
 A row a request names of another entity by name -- a filter's tenant alias, a
-slug's tenant -- is resolved as the caller would read it, through that
-entity's own narrowing; a name of a row a set or an account's declared reads
-hide no longer matches, as it did unscoped, even with a Guard that allows
-everything. The rows a `select`
-carries are asked about after the read: a refused one is answered as its
-reference, or left out of a list edge, as the wall does. The row an `Add`
-answers with is not asked a read of: it did not exist a moment ago. The
-package comment of `relation` is the contract, with what each call costs the
-engine.
+slug's tenant, an edge a write sets -- is resolved inside the sink as the
+caller would read it, through that entity's own narrowing: a row it may not
+read, or that is not there, becomes a reference to no row, which matches
+nothing. A name of a row a set or an account's declared reads hide no longer
+matches, as it did unscoped, even with a Guard that allows everything.
+Through the stack, the gate reads an edge's target through the sink's `Get`
+before that: an edge to a row the caller may not read is then
+`PermissionDenied`, in the same words as a refused row named as the call's
+own, so a caller is not told which of the rows it named was refused. The
+rows a `select` carries are asked about after the read: a refused one is
+answered as its reference, or left out of a list edge, as the wall does. The
+row an `Add` answers with is not asked a read of: it did not exist a moment
+ago. The package comment of `relation` is the contract, with what each call
+costs the engine.
+
+### What a Guard that allows everything changes
+
+A Guard whose adapter allows every item, and lists every row, answers every
+request as no Guard does, except in these cases. None of them depends on what
+rows there are:
+
+- **A row whose key `pd.Minter()` did not make** is never shown -- by key, by
+  its name, through a filter, or carried -- where no Guard shows it: it
+  cannot be named to an engine.
+- **The call's own row named by a slug whose tenant is an empty reference**,
+  when the Guard decides `Tenant`: `NotFound`, and an `Erase` that erases
+  nothing, where no Guard answers `InvalidArgument`. The tenant is another
+  row's reference and resolves to no row; the slug is then a name nobody
+  has.
+- **An edge in a request whose reference names nothing** -- empty, an empty
+  key, an empty slug, a slug with no tenant or with an empty or malformed
+  tenant: the sink sends it on as a reference to no row, asking the adapter
+  about that, so a sink with no gate in front answers `NotFound`
+  (`"Holder: referenced entity not found"`, or `"Robot not found"` from an
+  `Add`) where no Guard answers `InvalidArgument`. Through the gate, which
+  reads the edge as a `Get` first, only the slug with an empty tenant of the
+  case above still answers `NotFound`. It is not sent on as it is, as the
+  call's own reference is, because the server behind may read the row being
+  written before it reads the edge, and that it then runs no query for it
+  could not be shown. This was so before relations refused reads, and is
+  pinned in the test app as a known difference.
+
+And, a correction rather than a difference: a name of another row is read
+through that entity's narrowing, so one a set or an account's declared reads
+keep from the caller no longer matches.
 
 ## What relations do not cover
 
@@ -568,13 +644,22 @@ What it does not hide, or does not decide:
 - **Writes made around the sink**: through ent, or a `bare` server, directly
   -- as reads made that way are not narrowed. The app's own code that writes
   through the walled stack is asked.
+- **That a name names a row the caller may not read**, in its own tenant: such
+  a name is `PermissionDenied`, where a name nobody has -- or only another
+  tenant has -- is `NotFound`. A unique name is told taken by `AlreadyExists`
+  anyway. By key nothing of the kind is told.
+- **What the engine says of a key, before the request is validated.** A
+  `Get`, `Patch`, `Apply` or `Erase` naming a key the engine refuses is
+  `PermissionDenied` where it would be `InvalidArgument`. The same for any
+  row the key could name, there or not. What a layer above the sink refuses
+  first, such as the gate compiling an `Apply`'s document, it refuses first.
 - **A write needs a read.** A caller the engine lets write a row and not read
-  it is answered `NotFound`, as for a row it cannot see.
+  it is told it may not read it.
 - **A write that clears an edge**: it carries no `Link`, so an adapter cannot
   tell *detached from its parent* from *not moved*.
 - **How long a write took**: a key the engine lets the caller read and not
-  write costs one primary-key lookup more than a key whose read it refuses,
-  though both answer alike.
+  write, of a row the caller cannot see, costs one primary-key lookup more
+  than one it lets it write, though both answer alike.
 - **Which of two mistakes an `Add` is answered for**, on a sink with no gate in
   front or for a named edge the gate does not read: an `Add` that names a row
   by a name nobody has and is wrong in another way -- a later field invalid,

@@ -483,9 +483,10 @@ func (r adapter) under(ctx context.Context, v relation.Item, subject string, req
 
 // TestRelationshipsGuideAdapterDecidesWritesByTheirParents: the guide's
 // adapter, installed with pd.NewRelations on the walled sink. A row the
-// caller may view and not edit is PermissionDenied to a Patch; one it may not
-// view is NotFound to it, whatever the engine says of edit; an Add is decided
-// by the cell it is put in, and refused under none.
+// caller may view and not edit is PermissionDenied to a Patch, as a write; one
+// it may not view is PermissionDenied to it as a read, whatever the engine
+// says of edit; an Add is decided by the cell it is put in, and refused under
+// none.
 func TestRelationshipsGuideAdapterDecidesWritesByTheirParents(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -513,7 +514,9 @@ func TestRelationshipsGuideAdapterDecidesWritesByTheirParents(t *testing.T) {
 	}
 
 	x.Equal(codes.PermissionDenied, status.Code(patch(seen)))
-	x.Equal(codes.NotFound, status.Code(patch(unseen)), "a write needs a read")
+	x.Equal("relations: this caller may not make this write", status.Convert(patch(seen)).Message())
+	x.Equal(codes.PermissionDenied, status.Code(patch(unseen)), "a write needs a read")
+	x.Equal("relations: this caller may not read this", status.Convert(patch(unseen)).Message(), "a write needs a read")
 	e.grant(named(pdid.Id(seen.GetId())), "edit", me)
 	x.NoError(patch(seen))
 

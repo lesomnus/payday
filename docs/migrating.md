@@ -12,6 +12,36 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A read the relations refuse is PermissionDenied
+
+**It applies to you** if your app installs a `relation.Guard`
+(`walled.WithRelations`) and your code, a client, or a test reads `NotFound`
+from a `Get`, `Patch`, `Apply` or `Erase` -- or an RPC of your own that reads
+through one -- as "this caller may not see it".
+
+A row the engine refuses the caller a read of, named by key or by a name of a
+row in the caller's tenant, is now `PermissionDenied`, "relations: this caller
+may not read this", where it was `NotFound` (an `Erase` erased nothing). It is
+decided before the row is looked for, so by key it is the same whether the row
+is there or not; a name of no row the caller can see is still `NotFound`, and
+a `List` still answers without the row. An entity `Watch` opened on a refused
+row is refused; one that sent the row says it gone when it is refused later,
+as before. A key that is no payday identifier is not put to the engine, and
+is answered as with no Guard. A reference that names nothing -- none, an empty
+one, an empty slug -- as the row of the call is now refused `InvalidArgument`
+as with no Guard, where it was `NotFound` and an `Erase` of it succeeded,
+erasing nothing. Three answers still differ from no Guard's even when the
+adapter allows everything, as before: a row whose key `pd.Minter()` did not
+make, a slug of the call's own row whose tenant is an empty reference when the
+Guard decides tenants, and an edge whose reference names nothing; see
+[What a Guard that allows everything changes](guide/relationships.md#what-a-guard-that-allows-everything-changes).
+
+Code that tells a refused read from any other `PermissionDenied` -- the
+write's, "relations: this caller may not make this write" -- asks
+`relation.IsUnread`; an `AddMany`'s item refused so carries the same words
+after `items[i]: `, which it does not match. See
+[What a caller is answered](guide/relationships.md#what-a-caller-is-answered).
+
 ## A relation adapter is asked about writes
 
 **It applies to you** if your app installs a `relation.Guard`

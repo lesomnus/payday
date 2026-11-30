@@ -1022,8 +1022,10 @@ func (s Sink) WithNamer(n slug.Namer) Sink {
 // WithRelations answers with this server deciding, before any query a
 // request shapes, which rows of each entity `g` asks about the call may
 // match, and keeping the rest out of every query it makes by a scope met
-// with the wall's -- so that a row the relations refuse is, to every
-// request, a row behind the wall, and is answered by the wall's own reads.
+// with the wall's -- so that no filter, order, cursor or page can tell of a
+// row the relations refuse. A Get, a Patch, an Apply or an Erase of such a
+// row is PermissionDenied, decided before the row is looked for; a List
+// answers without it, as without a row behind the wall.
 // A row a request names by key is asked about by its key, whether or not
 // it is there; one named by alias or slug is resolved to its key first;
 // a List that names none of its rows is narrowed by what the adapter's
@@ -1738,7 +1740,7 @@ func (s sinkCell) Apply(ctx context.Context, req *apptest.CellApplyRequest) (*ap
 		if plan, err := ormpatch.Compile(sinkCellEntity, named.GetPatch()); err == nil {
 			edges = pdApplied(s.relations, "app.Cell", plan)
 		}
-		refs, err := s.own(ctx, apptest.CellService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.CellService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -1801,7 +1803,7 @@ func (s sinkCell) Erase(ctx context.Context, req *apptest.CellRef) (*apptest.Cel
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.CellService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.CellService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -1825,7 +1827,7 @@ func (s sinkCell) Get(ctx context.Context, req *apptest.CellGetRequest) (*apptes
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.CellService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.CellService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -1902,11 +1904,21 @@ func (s sinkCell) adds(ctx context.Context, by string, reqs ...*apptest.CellAddR
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -1919,7 +1931,7 @@ func (s sinkCell) adds(ctx context.Context, by string, reqs ...*apptest.CellAddR
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkCell) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.CellRef) ([]*apptest.CellRef, error) {
+func (s sinkCell) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.CellRef) ([]*apptest.CellRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Cell") {
 		return refs, nil
 	}
@@ -1929,31 +1941,59 @@ func (s sinkCell) own(ctx context.Context, by string, w pdWrite, refs ...*apptes
 	out := make([]*apptest.CellRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.CellRef", v, func() ([]byte, bool, error) { return pdKeyOfCell(ctx, s.store, v) })
+		at, err := d.lookup("app.CellRef", v, func() ([]byte, bool, error) { return pdKeyOfCell(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Cell", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Cell", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.CellRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Cell", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -1961,7 +2001,7 @@ func (s sinkCell) own(ctx context.Context, by string, w pdWrite, refs ...*apptes
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfCell(ctx, s.store, apptest.CellRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -2752,7 +2792,7 @@ func (s sinkFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.FleetService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.FleetService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -2796,7 +2836,7 @@ func (s sinkFleet) Erase(ctx context.Context, req *apptest.FleetRef) (*apptest.F
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.FleetService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.FleetService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -2820,7 +2860,7 @@ func (s sinkFleet) Get(ctx context.Context, req *apptest.FleetGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.FleetService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.FleetService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -2897,11 +2937,21 @@ func (s sinkFleet) adds(ctx context.Context, by string, reqs ...*apptest.FleetAd
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -2914,7 +2964,7 @@ func (s sinkFleet) adds(ctx context.Context, by string, reqs ...*apptest.FleetAd
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkFleet) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.FleetRef) ([]*apptest.FleetRef, error) {
+func (s sinkFleet) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.FleetRef) ([]*apptest.FleetRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Fleet") {
 		return refs, nil
 	}
@@ -2924,31 +2974,59 @@ func (s sinkFleet) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 	out := make([]*apptest.FleetRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.FleetRef", v, func() ([]byte, bool, error) { return pdKeyOfFleet(ctx, s.store, v) })
+		at, err := d.lookup("app.FleetRef", v, func() ([]byte, bool, error) { return pdKeyOfFleet(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Fleet", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Fleet", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.FleetRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Fleet", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -2956,7 +3034,7 @@ func (s sinkFleet) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfFleet(ctx, s.store, apptest.FleetRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -3092,7 +3170,7 @@ func (s sinkHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.HolderService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3143,7 +3221,7 @@ func (s sinkHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 		if plan, err := ormpatch.Compile(sinkHolderEntity, named.GetPatch()); err == nil {
 			edges = pdApplied(s.relations, "app.Holder", plan)
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.HolderService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3206,7 +3284,7 @@ func (s sinkHolder) Erase(ctx context.Context, req *apptest.HolderRef) (*apptest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.HolderService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -3596,7 +3674,9 @@ func (s sinkHolder) watchNow(
 //
 // The Get is what keeps the wall out of this file. It goes through the same
 // server every other read does, with the context of the caller who asked, so
-// a row they may not see comes back NotFound and is never sent.
+// a row they may not see comes back NotFound and is never sent -- or, of a
+// row the relations refuse a read of, PermissionDenied, which is the same
+// nil here.
 func (s sinkHolder) watchRead(
 	ctx context.Context, watching []pdid.Id, k pdid.Id,
 ) (*apptest.Holder, error) {
@@ -3611,6 +3691,12 @@ func (s sinkHolder) watchRead(
 	}.Build())
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
+			return nil, nil
+		}
+		if s.relations != nil && relation.IsUnread(err) {
+			// A row the relations no longer let this caller read is gone to
+			// it, as one walled off is, and the stream goes on: a grant taken
+			// away is no failure. Any other PermissionDenied is still one.
 			return nil, nil
 		}
 
@@ -3629,6 +3715,9 @@ func (s sinkHolder) watchRead(
 // refused when the stream opens rather than silently watching nothing, and a
 // row renamed while the stream is open goes on being the row that was asked
 // for -- which is what somebody watching a thing meant.
+//
+// Each is read through the Get, so a row the relations refuse this caller a
+// read of refuses the stream as the Get refuses it: PermissionDenied.
 func (s sinkHolder) watchHolderKeys(
 	ctx context.Context, fs []*apptest.HolderFilter,
 ) ([]pdid.Id, error) {
@@ -3667,7 +3756,7 @@ func (s sinkHolder) Get(ctx context.Context, req *apptest.HolderGetRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.HolderService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3744,11 +3833,21 @@ func (s sinkHolder) adds(ctx context.Context, by string, reqs ...*apptest.Holder
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -3761,7 +3860,7 @@ func (s sinkHolder) adds(ctx context.Context, by string, reqs ...*apptest.Holder
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkHolder) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.HolderRef) ([]*apptest.HolderRef, error) {
+func (s sinkHolder) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.HolderRef) ([]*apptest.HolderRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Holder") {
 		return refs, nil
 	}
@@ -3771,31 +3870,59 @@ func (s sinkHolder) own(ctx context.Context, by string, w pdWrite, refs ...*appt
 	out := make([]*apptest.HolderRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.HolderRef", v, func() ([]byte, bool, error) { return pdKeyOfHolder(ctx, s.store, v) })
+		at, err := d.lookup("app.HolderRef", v, func() ([]byte, bool, error) { return pdKeyOfHolder(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Holder", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Holder", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.HolderRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Holder", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -3803,7 +3930,7 @@ func (s sinkHolder) own(ctx context.Context, by string, w pdWrite, refs ...*appt
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfHolder(ctx, s.store, apptest.HolderRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -3861,7 +3988,7 @@ func (s sinkHolder) decideList(ctx context.Context, req *apptest.HolderListReque
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.HolderService_List_FullMethodName, pdWrite{}, refs...)
+	refs, err := s.own(ctx, apptest.HolderService_List_FullMethodName, pdLeave, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -3907,7 +4034,7 @@ func (s sinkJob) Erase(ctx context.Context, req *apptest.JobRef) (*apptest.JobEr
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JobService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.JobService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -3933,7 +4060,7 @@ func (s sinkJob) Patch(ctx context.Context, req *apptest.JobPatchRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JobService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.JobService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3962,7 +4089,7 @@ func (s sinkJob) Get(ctx context.Context, req *apptest.JobGetRequest) (*apptest.
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JobService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.JobService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4058,11 +4185,21 @@ func (s sinkJob) Add(ctx context.Context, req *apptest.JobAddRequest) (*apptest.
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -4075,7 +4212,7 @@ func (s sinkJob) Add(ctx context.Context, req *apptest.JobAddRequest) (*apptest.
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkJob) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.JobRef) ([]*apptest.JobRef, error) {
+func (s sinkJob) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.JobRef) ([]*apptest.JobRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Job") {
 		return refs, nil
 	}
@@ -4085,31 +4222,59 @@ func (s sinkJob) own(ctx context.Context, by string, w pdWrite, refs ...*apptest
 	out := make([]*apptest.JobRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.JobRef", v, func() ([]byte, bool, error) { return pdKeyOfJob(ctx, s.store, v) })
+		at, err := d.lookup("app.JobRef", v, func() ([]byte, bool, error) { return pdKeyOfJob(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Job", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Job", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.JobRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Job", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -4117,7 +4282,7 @@ func (s sinkJob) own(ctx context.Context, by string, w pdWrite, refs ...*apptest
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfJob(ctx, s.store, apptest.JobRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -4253,7 +4418,7 @@ func (s sinkJoint) Patch(ctx context.Context, req *apptest.JointPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JointService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.JointService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4297,7 +4462,7 @@ func (s sinkJoint) Erase(ctx context.Context, req *apptest.JointRef) (*apptest.J
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JointService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.JointService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -4321,7 +4486,7 @@ func (s sinkJoint) Get(ctx context.Context, req *apptest.JointGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JointService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.JointService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4398,11 +4563,21 @@ func (s sinkJoint) adds(ctx context.Context, by string, reqs ...*apptest.JointAd
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -4415,7 +4590,7 @@ func (s sinkJoint) adds(ctx context.Context, by string, reqs ...*apptest.JointAd
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkJoint) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.JointRef) ([]*apptest.JointRef, error) {
+func (s sinkJoint) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.JointRef) ([]*apptest.JointRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Joint") {
 		return refs, nil
 	}
@@ -4425,31 +4600,59 @@ func (s sinkJoint) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 	out := make([]*apptest.JointRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.JointRef", v, func() ([]byte, bool, error) { return pdKeyOfJoint(ctx, s.store, v) })
+		at, err := d.lookup("app.JointRef", v, func() ([]byte, bool, error) { return pdKeyOfJoint(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Joint", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Joint", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.JointRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Joint", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -4457,7 +4660,7 @@ func (s sinkJoint) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfJoint(ctx, s.store, apptest.JointRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -4593,7 +4796,7 @@ func (s sinkMachine) Patch(ctx context.Context, req *apptest.MachinePatchRequest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.MachineService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.MachineService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4637,7 +4840,7 @@ func (s sinkMachine) Erase(ctx context.Context, req *apptest.MachineRef) (*appte
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.MachineService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.MachineService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -4661,7 +4864,7 @@ func (s sinkMachine) Get(ctx context.Context, req *apptest.MachineGetRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.MachineService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.MachineService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4738,11 +4941,21 @@ func (s sinkMachine) adds(ctx context.Context, by string, reqs ...*apptest.Machi
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -4755,7 +4968,7 @@ func (s sinkMachine) adds(ctx context.Context, by string, reqs ...*apptest.Machi
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkMachine) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.MachineRef) ([]*apptest.MachineRef, error) {
+func (s sinkMachine) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.MachineRef) ([]*apptest.MachineRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Machine") {
 		return refs, nil
 	}
@@ -4765,31 +4978,59 @@ func (s sinkMachine) own(ctx context.Context, by string, w pdWrite, refs ...*app
 	out := make([]*apptest.MachineRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.MachineRef", v, func() ([]byte, bool, error) { return pdKeyOfMachine(ctx, s.store, v) })
+		at, err := d.lookup("app.MachineRef", v, func() ([]byte, bool, error) { return pdKeyOfMachine(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Machine", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Machine", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.MachineRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Machine", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -4797,7 +5038,7 @@ func (s sinkMachine) own(ctx context.Context, by string, w pdWrite, refs ...*app
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfMachine(ctx, s.store, apptest.MachineRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -4866,7 +5107,7 @@ func (s sinkPairing) Erase(ctx context.Context, req *apptest.PairingRef) (*appte
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.PairingService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.PairingService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -4892,7 +5133,7 @@ func (s sinkPairing) Patch(ctx context.Context, req *apptest.PairingPatchRequest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.PairingService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.PairingService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5004,7 +5245,7 @@ func (s sinkPairing) Get(ctx context.Context, req *apptest.PairingGetRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.PairingService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.PairingService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5100,11 +5341,21 @@ func (s sinkPairing) Add(ctx context.Context, req *apptest.PairingAddRequest) (*
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -5117,7 +5368,7 @@ func (s sinkPairing) Add(ctx context.Context, req *apptest.PairingAddRequest) (*
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkPairing) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.PairingRef) ([]*apptest.PairingRef, error) {
+func (s sinkPairing) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.PairingRef) ([]*apptest.PairingRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Pairing") {
 		return refs, nil
 	}
@@ -5127,31 +5378,59 @@ func (s sinkPairing) own(ctx context.Context, by string, w pdWrite, refs ...*app
 	out := make([]*apptest.PairingRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.PairingRef", v, func() ([]byte, bool, error) { return pdKeyOfPairing(ctx, s.store, v) })
+		at, err := d.lookup("app.PairingRef", v, func() ([]byte, bool, error) { return pdKeyOfPairing(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Pairing", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Pairing", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.PairingRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Pairing", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -5159,7 +5438,7 @@ func (s sinkPairing) own(ctx context.Context, by string, w pdWrite, refs ...*app
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfPairing(ctx, s.store, apptest.PairingRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -5228,7 +5507,7 @@ func (s sinkReading) Erase(ctx context.Context, req *apptest.ReadingRef) (*appte
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ReadingService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.ReadingService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -5254,7 +5533,7 @@ func (s sinkReading) Patch(ctx context.Context, req *apptest.ReadingPatchRequest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ReadingService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.ReadingService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5329,7 +5608,7 @@ func (s sinkReading) Get(ctx context.Context, req *apptest.ReadingGetRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ReadingService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.ReadingService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5450,11 +5729,21 @@ func (s sinkReading) AddMany(ctx context.Context, req *apptest.ReadingAddManyReq
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -5467,7 +5756,7 @@ func (s sinkReading) AddMany(ctx context.Context, req *apptest.ReadingAddManyReq
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkReading) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.ReadingRef) ([]*apptest.ReadingRef, error) {
+func (s sinkReading) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.ReadingRef) ([]*apptest.ReadingRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Reading") {
 		return refs, nil
 	}
@@ -5477,31 +5766,59 @@ func (s sinkReading) own(ctx context.Context, by string, w pdWrite, refs ...*app
 	out := make([]*apptest.ReadingRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.ReadingRef", v, func() ([]byte, bool, error) { return pdKeyOfReading(ctx, s.store, v) })
+		at, err := d.lookup("app.ReadingRef", v, func() ([]byte, bool, error) { return pdKeyOfReading(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Reading", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Reading", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.ReadingRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Reading", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -5509,7 +5826,7 @@ func (s sinkReading) own(ctx context.Context, by string, w pdWrite, refs ...*app
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfReading(ctx, s.store, apptest.ReadingRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -5694,7 +6011,7 @@ func (s sinkRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.RobotService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5745,7 +6062,7 @@ func (s sinkRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 		if plan, err := ormpatch.Compile(sinkRobotEntity, named.GetPatch()); err == nil {
 			edges = pdApplied(s.relations, "app.Robot", plan)
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.RobotService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5808,7 +6125,7 @@ func (s sinkRobot) Erase(ctx context.Context, req *apptest.RobotRef) (*apptest.R
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.RobotService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -6262,7 +6579,9 @@ func (s sinkRobot) watchNow(
 //
 // The Get is what keeps the wall out of this file. It goes through the same
 // server every other read does, with the context of the caller who asked, so
-// a row they may not see comes back NotFound and is never sent.
+// a row they may not see comes back NotFound and is never sent -- or, of a
+// row the relations refuse a read of, PermissionDenied, which is the same
+// nil here.
 func (s sinkRobot) watchRead(
 	ctx context.Context, watching []pdid.Id, k pdid.Id,
 ) (*apptest.Robot, error) {
@@ -6277,6 +6596,12 @@ func (s sinkRobot) watchRead(
 	}.Build())
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
+			return nil, nil
+		}
+		if s.relations != nil && relation.IsUnread(err) {
+			// A row the relations no longer let this caller read is gone to
+			// it, as one walled off is, and the stream goes on: a grant taken
+			// away is no failure. Any other PermissionDenied is still one.
 			return nil, nil
 		}
 
@@ -6295,6 +6620,9 @@ func (s sinkRobot) watchRead(
 // refused when the stream opens rather than silently watching nothing, and a
 // row renamed while the stream is open goes on being the row that was asked
 // for -- which is what somebody watching a thing meant.
+//
+// Each is read through the Get, so a row the relations refuse this caller a
+// read of refuses the stream as the Get refuses it: PermissionDenied.
 func (s sinkRobot) watchRobotKeys(
 	ctx context.Context, fs []*apptest.RobotFilter,
 ) ([]pdid.Id, error) {
@@ -6333,7 +6661,7 @@ func (s sinkRobot) Get(ctx context.Context, req *apptest.RobotGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.RobotService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6410,11 +6738,21 @@ func (s sinkRobot) adds(ctx context.Context, by string, reqs ...*apptest.RobotAd
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -6427,7 +6765,7 @@ func (s sinkRobot) adds(ctx context.Context, by string, reqs ...*apptest.RobotAd
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkRobot) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.RobotRef) ([]*apptest.RobotRef, error) {
+func (s sinkRobot) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.RobotRef) ([]*apptest.RobotRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Robot") {
 		return refs, nil
 	}
@@ -6437,31 +6775,59 @@ func (s sinkRobot) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 	out := make([]*apptest.RobotRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.RobotRef", v, func() ([]byte, bool, error) { return pdKeyOfRobot(ctx, s.store, v) })
+		at, err := d.lookup("app.RobotRef", v, func() ([]byte, bool, error) { return pdKeyOfRobot(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Robot", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Robot", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.RobotRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Robot", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -6469,7 +6835,7 @@ func (s sinkRobot) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfRobot(ctx, s.store, apptest.RobotRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -6527,7 +6893,7 @@ func (s sinkRobot) decideList(ctx context.Context, req *apptest.RobotListRequest
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.RobotService_List_FullMethodName, pdWrite{}, refs...)
+	refs, err := s.own(ctx, apptest.RobotService_List_FullMethodName, pdLeave, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -6660,7 +7026,7 @@ func (s sinkSeal) Patch(ctx context.Context, req *apptest.SealPatchRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.SealService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.SealService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6704,7 +7070,7 @@ func (s sinkSeal) Erase(ctx context.Context, req *apptest.SealRef) (*apptest.Sea
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.SealService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.SealService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -6728,7 +7094,7 @@ func (s sinkSeal) Get(ctx context.Context, req *apptest.SealGetRequest) (*apptes
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.SealService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.SealService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6805,11 +7171,21 @@ func (s sinkSeal) adds(ctx context.Context, by string, reqs ...*apptest.SealAddR
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -6822,7 +7198,7 @@ func (s sinkSeal) adds(ctx context.Context, by string, reqs ...*apptest.SealAddR
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkSeal) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.SealRef) ([]*apptest.SealRef, error) {
+func (s sinkSeal) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.SealRef) ([]*apptest.SealRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Seal") {
 		return refs, nil
 	}
@@ -6832,31 +7208,59 @@ func (s sinkSeal) own(ctx context.Context, by string, w pdWrite, refs ...*apptes
 	out := make([]*apptest.SealRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.SealRef", v, func() ([]byte, bool, error) { return pdKeyOfSeal(ctx, s.store, v) })
+		at, err := d.lookup("app.SealRef", v, func() ([]byte, bool, error) { return pdKeyOfSeal(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Seal", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Seal", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.SealRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Seal", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -6864,7 +7268,7 @@ func (s sinkSeal) own(ctx context.Context, by string, w pdWrite, refs ...*apptes
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfSeal(ctx, s.store, apptest.SealRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -6913,7 +7317,7 @@ func (s sinkStint) Erase(ctx context.Context, req *apptest.StintRef) (*apptest.S
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.StintService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.StintService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -6939,7 +7343,7 @@ func (s sinkStint) Patch(ctx context.Context, req *apptest.StintPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.StintService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.StintService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6968,7 +7372,7 @@ func (s sinkStint) Get(ctx context.Context, req *apptest.StintGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.StintService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.StintService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -7064,11 +7468,21 @@ func (s sinkStint) Add(ctx context.Context, req *apptest.StintAddRequest) (*appt
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -7081,7 +7495,7 @@ func (s sinkStint) Add(ctx context.Context, req *apptest.StintAddRequest) (*appt
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkStint) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.StintRef) ([]*apptest.StintRef, error) {
+func (s sinkStint) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.StintRef) ([]*apptest.StintRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Stint") {
 		return refs, nil
 	}
@@ -7091,31 +7505,59 @@ func (s sinkStint) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 	out := make([]*apptest.StintRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.StintRef", v, func() ([]byte, bool, error) { return pdKeyOfStint(ctx, s.store, v) })
+		at, err := d.lookup("app.StintRef", v, func() ([]byte, bool, error) { return pdKeyOfStint(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Stint", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Stint", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.StintRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Stint", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -7123,7 +7565,7 @@ func (s sinkStint) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfStint(ctx, s.store, apptest.StintRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -7259,7 +7701,7 @@ func (s sinkTenant) Patch(ctx context.Context, req *apptest.TenantPatchRequest) 
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.TenantService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.TenantService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -7516,7 +7958,7 @@ func (s sinkTenant) Get(ctx context.Context, req *apptest.TenantGetRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.TenantService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.TenantService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -7593,11 +8035,21 @@ func (s sinkTenant) adds(ctx context.Context, by string, reqs ...*apptest.Tenant
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -7610,7 +8062,7 @@ func (s sinkTenant) adds(ctx context.Context, by string, reqs ...*apptest.Tenant
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkTenant) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.TenantRef) ([]*apptest.TenantRef, error) {
+func (s sinkTenant) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.TenantRef) ([]*apptest.TenantRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Tenant") {
 		return refs, nil
 	}
@@ -7620,31 +8072,59 @@ func (s sinkTenant) own(ctx context.Context, by string, w pdWrite, refs ...*appt
 	out := make([]*apptest.TenantRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("app.TenantRef", v, func() ([]byte, bool, error) { return pdKeyOfTenant(ctx, s.store, v) })
+		at, err := d.lookup("app.TenantRef", v, func() ([]byte, bool, error) { return pdKeyOfTenant(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("app.Tenant", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Tenant", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.TenantRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Tenant", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -7652,7 +8132,7 @@ func (s sinkTenant) own(ctx context.Context, by string, w pdWrite, refs ...*appt
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfTenant(ctx, s.store, apptest.TenantRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -7710,7 +8190,7 @@ func (s sinkTenant) decideList(ctx context.Context, req *apptest.TenantListReque
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.TenantService_List_FullMethodName, pdWrite{}, refs...)
+	refs, err := s.own(ctx, apptest.TenantService_List_FullMethodName, pdLeave, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -7843,7 +8323,7 @@ func (s sinkThing) Patch(ctx context.Context, req *apptest.ThingPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.ThingService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -7894,7 +8374,7 @@ func (s sinkThing) Apply(ctx context.Context, req *apptest.ThingApplyRequest) (*
 		if plan, err := ormpatch.Compile(sinkThingEntity, named.GetPatch()); err == nil {
 			edges = pdApplied(s.relations, "shared.Thing", plan)
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.ThingService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -7957,7 +8437,7 @@ func (s sinkThing) Erase(ctx context.Context, req *apptest.ThingRef) (*apptest.T
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
+		refs, err := s.own(ctx, apptest.ThingService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -8193,7 +8673,7 @@ func (s sinkThing) Get(ctx context.Context, req *apptest.ThingGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Get_FullMethodName, pdWrite{}, named.GetRef())
+		refs, err := s.own(ctx, apptest.ThingService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -8270,11 +8750,21 @@ func (s sinkThing) adds(ctx context.Context, by string, reqs ...*apptest.ThingAd
 }
 
 // own answers `refs` with each one that names its row by anything but its
-// key rewritten to a key, and keeps out of this call every row they name
-// that the relations refuse this caller a read of; see [pdDecide]. Every
-// key and every name is asked about in one Check, whether or not a row
-// has it -- and, for a write, `w` asked about each beside its read, in
-// the same Check; see [pdExclude].
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
 //
 // A write the engine refuses of a row it lets the caller read is
 // PermissionDenied only when the caller can see the row -- when its Get
@@ -8287,7 +8777,7 @@ func (s sinkThing) adds(ctx context.Context, by string, reqs ...*apptest.ThingAd
 // behind the wall. Whether the caller can see it is one query, through
 // the scope and the call's decision, as a name is resolved; a key a name
 // was resolved to here was found that way already.
-func (s sinkThing) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.ThingRef) ([]*apptest.ThingRef, error) {
+func (s sinkThing) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.ThingRef) ([]*apptest.ThingRef, error) {
 	if !s.relations.Decides(ctx, by, "shared.Thing") {
 		return refs, nil
 	}
@@ -8297,31 +8787,59 @@ func (s sinkThing) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 	out := make([]*apptest.ThingRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
 	seen := map[string]bool{}
-	for i, v := range refs {
-		out[i] = v
+	for _, v := range refs {
 		if k := v.GetId(); len(k) > 0 {
 			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
 			continue
 		}
-		k, ok, err := d.resolve("shared.ThingRef", v, func() ([]byte, bool, error) { return pdKeyOfThing(ctx, s.store, v) })
+		at, err := d.lookup("shared.ThingRef", v, func() ([]byte, bool, error) { return pdKeyOfThing(ctx, s.store, v) })
 		if err != nil {
 			return nil, err
 		}
-		if _, named := s.relations.Identifies("shared.Thing", k); !ok || !named {
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("shared.Thing", k); !at.found || !ok {
 			// Nothing, or a row the engine cannot be told of: either way a
 			// name of no row it can answer for, asked about as one.
 			k = none
+		} else {
+			seen[string(k)] = true
 		}
 		out[i] = apptest.ThingRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
-		seen[string(k)] = string(k) != string(none)
 	}
 
 	refused, denied, err := pdExclude(ctx, s.relations, by, "shared.Thing", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
 	}
 	for _, k := range keys {
 		if !denied[string(k)] {
@@ -8329,7 +8847,7 @@ func (s sinkThing) own(ctx context.Context, by string, w pdWrite, refs ...*appte
 		}
 		if !seen[string(k)] {
 			_, visible, err := pdKeyOfThing(ctx, s.store, apptest.ThingRef_builder{Id: k}.Build())
-			if err != nil {
+			if err != nil && !errors.Is(err, pdUnpicked) {
 				return nil, err
 			}
 			if !visible {
@@ -8387,7 +8905,7 @@ func (s sinkThing) decideList(ctx context.Context, req *apptest.ThingListRequest
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.ThingService_List_FullMethodName, pdWrite{}, refs...)
+	refs, err := s.own(ctx, apptest.ThingService_List_FullMethodName, pdLeave, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -8544,12 +9062,32 @@ type pdDecision struct {
 	missing []string
 }
 
-// pdResolved is what a name in a request resolved to in this call, so that
-// one named twice is read and asked about once.
+// pdResolved is what the call knows of a name in a request, kept so that
+// one named twice is read, and asked about, once. Two things, kept apart:
+// what the wall answered of the name -- read by the call's own row and by
+// a reference to another alike -- and what a reference by it to a row of
+// another entity is sent on as, which is pdid.None for a name nobody has
+// as for a refused row's. Read as one, that None was a row found: a name
+// nobody has, named as the call's own row and as an edge to its own
+// entity, was refused PermissionDenied as a refused row's would be.
 type pdResolved struct {
-	key []byte
-	ok  bool
+	// picked is whether the reference names anything at all: a key or a
+	// whole name. One that does not is looked up by nothing.
+	picked bool
+
+	// key is the key of the row the wall let this caller see by the name,
+	// and found whether there was one.
+	key   []byte
+	found bool
+
+	// to is what a reference by the name to a row of another is sent on as,
+	// once that is decided (pdNamers); nil until then.
+	to []byte
 }
+
+// pdUnpicked is what pdKeyOf<Entity> answers of a reference that names
+// nothing, which its <Entity>Pick refuses without reading anything.
+var pdUnpicked = errors.New("a reference that names nothing")
 
 type pdDecisionKey struct{}
 
@@ -8578,28 +9116,68 @@ func (d *pdDecision) of(entity string) (out, only []pdid.Id, limited bool) {
 	return d.out[entity], only, limited
 }
 
-// resolve is what `ref`, of the reference type `name`, resolved to in this
-// call, resolving it with `f` the first time.
-func (d *pdDecision) resolve(name string, ref proto.Message, f func() ([]byte, bool, error)) ([]byte, bool, error) {
+// slot is where what the call knows of `ref`, of the reference type `name`,
+// is kept, and false for one that cannot be kept.
+func (d *pdDecision) slot(name string, ref proto.Message) (string, bool) {
 	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(ref)
 	if err != nil {
-		return f()
+		return "", false
 	}
-	k := name + "\x00" + string(b)
-	d.mu.Lock()
-	v, ok := d.names[k]
-	d.mu.Unlock()
-	if ok {
-		return v.key, v.ok, nil
+	return name + "\x00" + string(b), true
+}
+
+// lookup is what the wall answered of `ref`, of the reference type `name`,
+// asking it with `f` -- pdKeyOf<Entity> -- the first time in the call.
+func (d *pdDecision) lookup(name string, ref proto.Message, f func() ([]byte, bool, error)) (pdResolved, error) {
+	at, kept := d.slot(name, ref)
+	if kept {
+		d.mu.Lock()
+		v, ok := d.names[at]
+		d.mu.Unlock()
+		if ok {
+			return v, nil
+		}
 	}
 	key, found, err := f()
-	if err != nil {
-		return nil, false, err
+	v := pdResolved{picked: true, key: key, found: found}
+	switch {
+	case errors.Is(err, pdUnpicked):
+		v = pdResolved{}
+	case err != nil:
+		return pdResolved{}, err
 	}
-	d.mu.Lock()
-	d.names[k] = pdResolved{key, found}
-	d.mu.Unlock()
-	return key, found, nil
+	if kept {
+		d.mu.Lock()
+		d.names[at] = v
+		d.mu.Unlock()
+	}
+	return v, nil
+}
+
+// rewritten is what a reference `ref` to a row of another, of the reference
+// type `name`, is sent on as: decided by `decide` from what the wall
+// answered of it (lookup, with `f`), once in the call. It leaves what the
+// wall answered as it was.
+func (d *pdDecision) rewritten(name string, ref proto.Message, f func() ([]byte, bool, error), decide func(pdResolved) ([]byte, error)) ([]byte, error) {
+	v, err := d.lookup(name, ref, f)
+	if err != nil {
+		return nil, err
+	}
+	if v.to != nil {
+		return v.to, nil
+	}
+	to, err := decide(v)
+	if err != nil {
+		return nil, err
+	}
+	if at, kept := d.slot(name, ref); kept {
+		d.mu.Lock()
+		v := d.names[at]
+		v.to = to
+		d.names[at] = v
+		d.mu.Unlock()
+	}
+	return to, nil
 }
 
 // unfound is what an Add's items sent names on as pdid.None for.
@@ -8620,8 +9198,9 @@ func (d *pdDecision) unnamed(entity string) {
 // did not find -- `text` -- when the call sent a name of `entity` on as its
 // pdid.None and the server behind answered NotFound. It finds a key it was
 // given missing at another point than a name, and says so in other words;
-// a name that named a refused row, a walled one or none is then answered as
-// a name nobody has always was, and the three alike.
+// a name that named a walled row or none is then answered as a name nobody
+// has always was, and the two alike. A name of a row the relations refuse
+// never reaches here: it was answered PermissionDenied before the call.
 func pdAnswered(ctx context.Context, entity string, text string, err error) error {
 	d := pdDecisionOf(ctx)
 	if d == nil || status.Code(err) != codes.NotFound {
@@ -8635,6 +9214,20 @@ func pdAnswered(ctx context.Context, entity string, text string, err error) erro
 	}
 	return status.Error(codes.NotFound, text)
 }
+
+// pdRefusal is what a Sink call answers of a row it names that the
+// relations refuse this caller a read of.
+type pdRefusal int
+
+const (
+	// pdDeny is PermissionDenied, before the row is looked for: a Get, a
+	// Patch, an Apply and an Erase, each of which names one row.
+	pdDeny pdRefusal = iota
+
+	// pdLeave keeps the row out of every query the call makes, as the wall
+	// keeps one: a List, which does not fail for a row it would not show.
+	pdLeave
+)
 
 // pdWrite is what a write asks the relations beside the read of the row it
 // names: the action, and the edges its request sets. The zero pdWrite is a
@@ -8655,21 +9248,23 @@ func (d *pdDecision) exclude(entity string, k []byte) {
 // pdExclude asks about the rows of `entity` whose keys are `keys`, in one
 // Check, whether or not they are there, and keeps those refused out of
 // every query the call makes, answering which they were. A key that is no
-// identifier of the entity's cannot be named to the engine and is kept out
-// without asking: what cannot be asked about is not shown. The identifier
+// identifier of the entity's cannot be named to the engine: it is kept out
+// without asking, and is not among those answered refused -- what cannot
+// be asked about is not shown, and the server behind answers it as a key
+// nobody has, or a malformed one, as it does with no Guard. The identifier
 // of no row (pdid.None) is asked about, so that a name of no row costs what
-// any name does, and its answer is not used: the relations scope keeps it
-// out of every read whatever the engine says.
+// any name does; the relations scope keeps it out of every read whatever
+// the engine says, and its verdict is answered in `refused` as any key's
+// is, for a caller that named it by key. A caller that sent a name on as
+// None does not use it.
 //
 // A write asks `w` about each key beside its read, in the same Check, and
 // answers in `denied` the keys whose read was allowed and write refused.
-// A read refused wins: the row is kept out as any refused row is, and the
-// write's answer is not used, so the server behind answers it as a row
-// behind the wall -- a write needs a read. pdid.None is never denied,
-// whatever the engine says of it: it is a name of no row, or of one this
-// caller may not read, and answers as a name nobody has. What a denied
-// key is answered is its caller's to say, by whether the caller can see
-// the row.
+// A read refused wins: the write's answer is not used, and the call is
+// answered as for any refused read -- a write needs a read. pdid.None is
+// never denied, whatever the engine says of it: no row has it, and a
+// write is refused only of a row the caller can see. What a denied key is
+// answered is its caller's to say, by whether the caller can see the row.
 func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string, w pdWrite, keys [][]byte) (refused, denied map[string]bool, err error) {
 	refused, denied = map[string]bool{}, map[string]bool{}
 	if !g.Decides(ctx, by, entity) {
@@ -8678,10 +9273,13 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 	items := make([]relation.Item, 0, 2*len(keys))
 	// writes[i] is where the write of the read items[i] is.
 	writes := map[int]int{}
+	// unasked are the keys that are no identifier of the entity's: left out
+	// of the call, and not answered as refused -- the engine said nothing.
+	unasked := [][]byte{}
 	for _, k := range keys {
 		v, ok := g.Identifies(entity, k)
 		if !ok {
-			refused[string(k)] = true
+			unasked = append(unasked, k)
 			continue
 		}
 		items = append(items, relation.Item{Action: relation.Read, Entity: entity, Object: v})
@@ -8696,11 +9294,14 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 			return nil, nil, err
 		}
 		for i, v := range items {
-			if v.Action != relation.Read || v.Object == pdid.None(v.Object.Domain()) {
+			if v.Action != relation.Read {
 				continue
 			}
 			if !allowed[i] {
 				refused[string(v.Object[:])] = true
+				continue
+			}
+			if v.Object == pdid.None(v.Object.Domain()) {
 				continue
 			}
 			if j, ok := writes[i]; ok && !allowed[j] {
@@ -8713,8 +9314,13 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for k := range refused {
+		d.out[entity] = append(d.out[entity], pdid.Id([]byte(k)))
+	}
+	for _, k := range unasked {
+		// One of another length is no key a row has; the server behind
+		// refuses it in its own words.
 		if len(k) == 16 {
-			d.out[entity] = append(d.out[entity], pdid.Id([]byte(k)))
+			d.out[entity] = append(d.out[entity], pdid.Id(k))
 		}
 	}
 	return refused, denied, nil
@@ -9411,8 +10017,9 @@ func (relationsScope) ThingScope(ctx context.Context) (predicate.Thing, error) {
 func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]byte, bool, error) {
 	p, err := bare.CellPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.CellNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9433,8 +10040,9 @@ func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]by
 func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]byte, bool, error) {
 	p, err := bare.FleetPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.FleetNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9455,8 +10063,9 @@ func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]
 func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) ([]byte, bool, error) {
 	p, err := bare.HolderPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.HolderNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9477,8 +10086,9 @@ func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) (
 func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte, bool, error) {
 	p, err := bare.JobPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.JobNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9499,8 +10109,9 @@ func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte
 func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]byte, bool, error) {
 	p, err := bare.JointPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.JointNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9521,8 +10132,9 @@ func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]
 func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef) ([]byte, bool, error) {
 	p, err := bare.MachinePick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.MachineNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9543,8 +10155,9 @@ func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef)
 func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef) ([]byte, bool, error) {
 	p, err := bare.PairingPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.PairingNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9565,8 +10178,9 @@ func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef)
 func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef) ([]byte, bool, error) {
 	p, err := bare.ReadingPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.ReadingNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9587,8 +10201,9 @@ func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef)
 func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]byte, bool, error) {
 	p, err := bare.RobotPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.RobotNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9609,8 +10224,9 @@ func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]
 func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]byte, bool, error) {
 	p, err := bare.SealPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.SealNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9631,8 +10247,9 @@ func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]by
 func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]byte, bool, error) {
 	p, err := bare.StintPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.StintNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9653,8 +10270,9 @@ func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]
 func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) ([]byte, bool, error) {
 	p, err := bare.TenantPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.TenantNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9675,8 +10293,9 @@ func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) (
 func pdKeyOfThing(ctx context.Context, st bare.Store, ref *apptest.ThingRef) ([]byte, bool, error) {
 	p, err := bare.ThingPick(ref)
 	if err != nil {
-		// Not a reference; the server behind says so in its own words.
-		return nil, false, nil
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
 	}
 	if p, err = bare.ThingNarrow(ctx, st.Scope, p); err != nil {
 		return nil, false, err
@@ -9702,287 +10321,352 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if !g.Decides(ctx, by, "app.Cell") {
 			return nil, false, nil
 		}
-		none := pdid.None(CellDomain)
-		k, ok, err := pdKeyOfCell(ctx, st, m.(*apptest.CellRef))
+		ref := m.(*apptest.CellRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.CellRef", ref, func() ([]byte, bool, error) { return pdKeyOfCell(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(CellDomain)
+			id, named := g.Identifies("app.Cell", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Cell", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Cell", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Cell", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.FleetRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Fleet") {
 			return nil, false, nil
 		}
-		none := pdid.None(FleetDomain)
-		k, ok, err := pdKeyOfFleet(ctx, st, m.(*apptest.FleetRef))
+		ref := m.(*apptest.FleetRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.FleetRef", ref, func() ([]byte, bool, error) { return pdKeyOfFleet(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(FleetDomain)
+			id, named := g.Identifies("app.Fleet", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Fleet", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Fleet", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Fleet", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.HolderRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Holder") {
 			return nil, false, nil
 		}
-		none := pdid.None(HolderDomain)
-		k, ok, err := pdKeyOfHolder(ctx, st, m.(*apptest.HolderRef))
+		ref := m.(*apptest.HolderRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.HolderRef", ref, func() ([]byte, bool, error) { return pdKeyOfHolder(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(HolderDomain)
+			id, named := g.Identifies("app.Holder", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Holder", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Holder", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Holder", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.JobRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Job") {
 			return nil, false, nil
 		}
-		none := pdid.None(JobDomain)
-		k, ok, err := pdKeyOfJob(ctx, st, m.(*apptest.JobRef))
+		ref := m.(*apptest.JobRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.JobRef", ref, func() ([]byte, bool, error) { return pdKeyOfJob(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(JobDomain)
+			id, named := g.Identifies("app.Job", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Job", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Job", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Job", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.JointRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Joint") {
 			return nil, false, nil
 		}
-		none := pdid.None(JointDomain)
-		k, ok, err := pdKeyOfJoint(ctx, st, m.(*apptest.JointRef))
+		ref := m.(*apptest.JointRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.JointRef", ref, func() ([]byte, bool, error) { return pdKeyOfJoint(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(JointDomain)
+			id, named := g.Identifies("app.Joint", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Joint", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Joint", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Joint", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.MachineRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Machine") {
 			return nil, false, nil
 		}
-		none := pdid.None(MachineDomain)
-		k, ok, err := pdKeyOfMachine(ctx, st, m.(*apptest.MachineRef))
+		ref := m.(*apptest.MachineRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.MachineRef", ref, func() ([]byte, bool, error) { return pdKeyOfMachine(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(MachineDomain)
+			id, named := g.Identifies("app.Machine", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Machine", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Machine", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Machine", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.PairingRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Pairing") {
 			return nil, false, nil
 		}
-		none := pdid.None(PairingDomain)
-		k, ok, err := pdKeyOfPairing(ctx, st, m.(*apptest.PairingRef))
+		ref := m.(*apptest.PairingRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.PairingRef", ref, func() ([]byte, bool, error) { return pdKeyOfPairing(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(PairingDomain)
+			id, named := g.Identifies("app.Pairing", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Pairing", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Pairing", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Pairing", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.ReadingRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Reading") {
 			return nil, false, nil
 		}
-		none := pdid.None(ReadingDomain)
-		k, ok, err := pdKeyOfReading(ctx, st, m.(*apptest.ReadingRef))
+		ref := m.(*apptest.ReadingRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.ReadingRef", ref, func() ([]byte, bool, error) { return pdKeyOfReading(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(ReadingDomain)
+			id, named := g.Identifies("app.Reading", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Reading", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Reading", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Reading", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.RobotRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Robot") {
 			return nil, false, nil
 		}
-		none := pdid.None(RobotDomain)
-		k, ok, err := pdKeyOfRobot(ctx, st, m.(*apptest.RobotRef))
+		ref := m.(*apptest.RobotRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.RobotRef", ref, func() ([]byte, bool, error) { return pdKeyOfRobot(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(RobotDomain)
+			id, named := g.Identifies("app.Robot", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Robot", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.SealRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Seal") {
 			return nil, false, nil
 		}
-		none := pdid.None(SealDomain)
-		k, ok, err := pdKeyOfSeal(ctx, st, m.(*apptest.SealRef))
+		ref := m.(*apptest.SealRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.SealRef", ref, func() ([]byte, bool, error) { return pdKeyOfSeal(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(SealDomain)
+			id, named := g.Identifies("app.Seal", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Seal", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Seal", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Seal", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.StintRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Stint") {
 			return nil, false, nil
 		}
-		none := pdid.None(StintDomain)
-		k, ok, err := pdKeyOfStint(ctx, st, m.(*apptest.StintRef))
+		ref := m.(*apptest.StintRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.StintRef", ref, func() ([]byte, bool, error) { return pdKeyOfStint(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(StintDomain)
+			id, named := g.Identifies("app.Stint", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Stint", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Stint", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Stint", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"app.TenantRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Tenant") {
 			return nil, false, nil
 		}
-		none := pdid.None(TenantDomain)
-		k, ok, err := pdKeyOfTenant(ctx, st, m.(*apptest.TenantRef))
+		ref := m.(*apptest.TenantRef)
+		to, err := pdDecisionOf(ctx).rewritten("app.TenantRef", ref, func() ([]byte, bool, error) { return pdKeyOfTenant(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(TenantDomain)
+			id, named := g.Identifies("app.Tenant", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Tenant", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("app.Tenant", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Tenant", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 	"shared.ThingRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "shared.Thing") {
 			return nil, false, nil
 		}
-		none := pdid.None(ThingDomain)
-		k, ok, err := pdKeyOfThing(ctx, st, m.(*apptest.ThingRef))
+		ref := m.(*apptest.ThingRef)
+		to, err := pdDecisionOf(ctx).rewritten("shared.ThingRef", ref, func() ([]byte, bool, error) { return pdKeyOfThing(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(ThingDomain)
+			id, named := g.Identifies("shared.Thing", at.key)
+			if !at.found || !named {
+				// Nothing, a reference that names nothing, or a row the
+				// engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "shared.Thing", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
 		if err != nil {
 			return nil, false, err
 		}
-		id, named := g.Identifies("shared.Thing", k)
-		if !ok || !named {
-			id = none
-		}
-		allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "shared.Thing", Object: id}})
-		if err != nil {
-			return nil, false, err
-		}
-		if id == none || !allowed[0] {
-			return none.Bytes(), true, nil
-		}
-		return k, true, nil
+		return to, true, nil
 	},
 }
 
@@ -9992,7 +10676,6 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 // row is named by, which its caller decides: it is walked into, and not
 // resolved here.
 func pdNamed[T proto.Message](ctx context.Context, st bare.Store, g *relation.Guard, by string, top protoreflect.Name, req T) (T, error) {
-	d := pdDecisionOf(ctx)
 	out := proto.CloneOf(req)
 	var walk func(m protoreflect.Message, depth int) error
 	walk = func(m protoreflect.Message, depth int) error {
@@ -10017,7 +10700,7 @@ func pdNamed[T proto.Message](ctx context.Context, st bare.Store, g *relation.Gu
 			if id == nil || len(c.Get(id).Bytes()) > 0 {
 				return true
 			}
-			k, rewrite, e := d.resolve(string(name), c.Interface(), func() ([]byte, bool, error) { return resolve(ctx, st, g, by, c.Interface()) })
+			k, rewrite, e := resolve(ctx, st, g, by, c.Interface())
 			if e != nil {
 				err = e
 				return false

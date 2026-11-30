@@ -39,10 +39,10 @@ import (
 // carries the write beside the read; an Add and an AddMany are asked with
 // the edges the new rows are put under. What is under test is the rule the
 // read half is held to, kept with the write in it -- a row the caller may not
-// read is, to every write, a row behind the wall or no row at all, in what it
-// answers and in what it costs the engine -- and that a write the engine
-// refuses of a row the caller may read is PermissionDenied before anything is
-// written.
+// read is refused as a read, PermissionDenied before anything of it is
+// looked for, in one answer and at one cost whether or not it is there --
+// and that a write the engine refuses of a row the caller may read is
+// PermissionDenied, in other words, before anything is written.
 
 // refusedWrite is the words a refused write is answered with.
 const refusedWrite = "relations: this caller may not make this write"
@@ -117,13 +117,14 @@ func slugIn(tenant []byte, alias string) *app.RobotRef {
 }
 
 // TestAWriteNeedsARead: a Patch, an Apply and an Erase of a row the caller may
-// not read is answered as one of a row behind the wall and of a row that is
-// not there -- by key, the engine saying the same of each key, and by a name
-// that named a refused row, a walled row, no row and a row with no identifier
-// -- with the engine answering, failing and out of slots, and whatever it says
-// of the write: a refused read wins. The same answer, never
-// PermissionDenied, and what a row that is not there answers with no Guard at
-// all -- and, where the engine is called, the same number of Checks.
+// not read is refused as a read, whatever the engine says of the write: a
+// refused read wins, in the read's words and never the write's. By key -- a
+// row that is there, one behind the wall, one erased and one never made, the
+// engine saying the same of each -- that is one answer and one Check; by a
+// name, a refused row's is refused, and a walled row's, no row's and that of
+// a row with no identifier -- never put to the engine -- answer as a name
+// nobody has does with no Guard, all four on one Check. With the engine failing or out of slots every one
+// answers alike. Nothing is written.
 func TestAWriteNeedsARead(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
@@ -131,6 +132,9 @@ func TestAWriteNeedsARead(t *testing.T) {
 	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
 	require.NoError(t, err)
 	walled := b.sow(ctx, require.New(t), pdid.Id(other.GetId()), 1, "theirs-")[0]
+	erased := b.robotIn(t, ctx, "erased-row", cell.GetId())
+	_, err = b.Ungated.Robot().Erase(ctx, erased.Ref())
+	require.NoError(t, err)
 	plain, err := bare.NewServer(b.Ent)
 	require.NoError(t, err)
 	k := uuid.New()
@@ -138,7 +142,7 @@ func TestAWriteNeedsARead(t *testing.T) {
 	require.NoError(t, err)
 
 	absent := absentRef()
-	keys := []*app.RobotRef{target.Ref(), walled.Ref(), absent}
+	keys := []*app.RobotRef{target.Ref(), walled.Ref(), erased.Ref(), absent}
 	names := []*app.RobotRef{slugIn(b.Tenant.Bytes(), "refused-row"), slugIn(other.GetId(), walled.GetAlias()), slugIn(b.Tenant.Bytes(), "nobody"), slugIn(b.Tenant.Bytes(), "unnamed-row")}
 	answer := func(v proto.Message, err error) []byte {
 		if err != nil {
@@ -147,6 +151,7 @@ func TestAWriteNeedsARead(t *testing.T) {
 		return bytesOf(t, v)
 	}
 	none := walledWith(t, b, nil)
+	refusal := status.New(codes.PermissionDenied, refusedRead).String()
 
 	release := make(chan struct{})
 	defer close(release)
@@ -155,7 +160,7 @@ func TestAWriteNeedsARead(t *testing.T) {
 			d := newDenier()
 			// The same answer of every key: what differs between them is only
 			// whether a row has it, and where.
-			judging(d, []pdid.Id{pdid.Id(target.GetId()), pdid.Id(walled.GetId()), pdid.Id(absent.GetId())}, nil, writing == "every write refused")
+			judging(d, []pdid.Id{pdid.Id(target.GetId()), pdid.Id(walled.GetId()), pdid.Id(erased.GetId()), pdid.Id(absent.GetId())}, nil, writing == "every write refused")
 			o := relation.Options{}
 			s := guarded(t, b, d, o)
 			switch engine {
@@ -175,29 +180,36 @@ func TestAWriteNeedsARead(t *testing.T) {
 				for by, refs := range map[string][]*app.RobotRef{"by key": keys, "by name": names} {
 					t.Run(engine+"/"+writing+"/"+verb+"/"+by, func(t *testing.T) {
 						x := require.New(t)
-						answers, checks := [][]byte{}, []int{}
+						answers, checks := []string{}, []int{}
 						for _, ref := range refs {
-							answers = append(answers, answer(call(s, ref)))
+							answers = append(answers, string(answer(call(s, ref))))
 							checks = append(checks, len(d.asked()))
 						}
-						for i := range answers[1:] {
-							x.Equal(string(answers[0]), string(answers[i+1]), "%d answered otherwise", i+1)
-							// Out of slots the Checker is never called, so a
-							// count there would compare nothing.
-							if engine != "out of slots" {
+						// Out of slots the Checker is never called, so a count
+						// there would compare nothing.
+						if engine != "out of slots" {
+							for i := range checks[1:] {
 								x.Equal(checks[0], checks[i+1], "%d cost otherwise", i+1)
 							}
 						}
-						x.NotContains(string(answers[0]), "PermissionDenied")
-						switch engine {
-						case "answering":
+						x.NotContains(answers, status.New(codes.PermissionDenied, refusedWrite).String(), "a refused read was answered as a refused write")
+						switch {
+						case engine == "failing":
+							x.Equal([]string{answers[0], answers[0], answers[0], answers[0]}, answers)
+							x.Contains(answers[0], "Unavailable")
+						case engine == "out of slots":
+							x.Equal([]string{answers[0], answers[0], answers[0], answers[0]}, answers)
+							x.Contains(answers[0], "ResourceExhausted")
+						case by == "by key":
 							x.Equal(1, checks[0], "a write is not one Check")
-							// What a row that is not there answers with no Guard.
-							x.Equal(string(answer(call(none, refs[2]))), string(answers[0]))
-						case "failing":
-							x.Contains(string(answers[0]), "Unavailable")
-						case "out of slots":
-							x.Contains(string(answers[0]), "ResourceExhausted")
+							x.Equal([]string{refusal, refusal, refusal, refusal}, answers)
+						default:
+							x.Equal(1, checks[0], "a write is not one Check")
+							x.Equal(refusal, answers[0], "a refused row's name")
+							x.Equal(answers[1], answers[2], "a walled row's name and a name nobody has")
+							x.Equal(answers[3], answers[2], "a name of a row with no identifier and a name nobody has")
+							// What a name nobody has answers with no Guard.
+							x.Equal(string(answer(call(none, refs[2]))), answers[2])
 						}
 					})
 				}
@@ -207,6 +219,7 @@ func TestAWriteNeedsARead(t *testing.T) {
 	b.unwritten(t, ctx, target.GetId())
 	b.unwritten(t, ctx, walled.GetId())
 	b.unwritten(t, ctx, unnamed.GetId())
+	require.Empty(t, b.Ent.Robot.GetX(ctx, uuid.UUID(erased.GetId())).Keeper)
 }
 
 // TestAWriteTheCallerMayReadAndNotMakeIsPermissionDenied: the read allowed
