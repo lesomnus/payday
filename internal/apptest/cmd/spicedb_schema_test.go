@@ -16,7 +16,14 @@ import (
 // spiceSchema is the SpiceDB schema of this app's entities in the names
 // `pd.RelationNames` gives them with nothing overridden: what an app writes
 // to its engine before it installs the adapter, and what every test in
-// spicedb_test.go writes to its own.
+// spicedb_test.go and spicedb_walk_test.go writes to its own.
+//
+// It defines every entity `pd.NewRelations` may select, and not only the ones
+// the stack tests decide: the walk (spicedb_walk_test.go) decides `*.*`, as
+// the walk with the fake does, and an item of a type the engine's schema
+// lacks fails the whole call Unavailable rather than answer no. The ones no
+// test writes a tuple for -- a job, a seal -- have the roles an app would
+// give them, so that each is asked as the engine would be asked.
 //
 // It is a file of its own and not the adapter's `testdata/schema.zed` read
 // from two directories over: that one is the guide's, and the guide's robot

@@ -581,6 +581,26 @@ relations decide, with its reason.
 An entity or an RPC added tomorrow is walked, or the walk fails until it is
 excepted; an exception that excepts nothing served fails too.
 
+#### With your adapter and a real engine
+
+The two refusing walks run with your adapter too. Give `Engine` the adapter
+on an engine that holds your schema and no relationships -- it refuses
+everything, as `RefuseAll` does, and lists nothing through a real Lister --
+with the same `Serve` and `Except`, and set `EngineOnly`. That leaves out the
+other three walks: they script their engine for each call, about keys the walk
+makes up as it goes, and a real engine allows an object only through a tuple
+about it. They stay the fake's.
+
+What the refusing walks prove beyond the fake's run: every entity the walk
+decides is asked through the adapter, in your generated names, of the
+engine's schema, and the refusal comes back. A type or a permission the
+schema lacks, or a name the adapter spells otherwise, fails the whole call
+`Unavailable`, and the walk wants the refused read or write. So the schema
+must define every entity `*.*` selects. The test app's
+`TestSpiceDBRefusesEveryGeneratedPath` does this with the SpiceDB adapter,
+against the server `PDTEST_SPICEDB` names; `./scripts/with-spicedb.sh`
+starts one and runs it.
+
 #### Exceptions
 
 `Except` names an RPC by its full method (`/app.RobotService/Move`) -- any RPC
