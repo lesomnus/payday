@@ -1,0 +1,228 @@
+package pdgen_test
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/lesomnus/payday/internal/pdgen"
+)
+
+// TestRelationsSelectWhatAdmissionOffers: the entities `pd.NewRelations`
+// lets a pattern select are the ones `pd.Admission` does -- the app's own,
+// its tenant and its holder -- and never payday's recording entities, which
+// stay in the name table to be read back.
+func TestRelationsSelectWhatAdmissionOffers(t *testing.T) {
+	x := require.New(t)
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", ownAll(t)+tenantedRobot)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	paths := pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}
+	pdgen.EmitAdmission(g, s, paths, "example.com/app")
+	pdgen.EmitRelationNames(g, s, paths)
+	pdgen.EmitNewRelations(g, s)
+	b, err := g.Content()
+	x.NoError(err)
+	out := string(b)
+
+	listed := func(from, open string) []string {
+		at := out[strings.Index(out, from):]
+		at = at[strings.Index(at, open)+len(open):]
+		at = at[:strings.Index(at, "}")]
+		return regexp.MustCompile(`"([^"]+)"`).FindAllString(at, -1)
+	}
+	relations := listed("func NewRelations(", "[]string{")
+	x.Equal(listed("func Admission(", "[]string{"), relations)
+	x.Contains(relations, `"fleet.Robot"`)
+	x.Contains(relations, `"fleet.Tenant"`)
+	x.Contains(relations, `"fleet.Holder"`)
+	for _, v := range []string{"Audit", "Outbox", "Archived", "Access", "RowSeal", "Owed"} {
+		x.NotContains(relations, `"fleet.`+v+`"`)
+		x.Contains(out, `Entity: "fleet.`+v+`"`, "%s is not in the name table", v)
+	}
+}
+
+// TestTheSinkDecidesBeforeItReadsAndCarriesTheGuardAcross: what is
+// generated for a Sink with a Guard -- each method of an entity a Guard may
+// select decides its rows before it reads, a List keeps its one query, the
+// rows a select carried are asked about after -- and every way a Sink is
+// copied, into an entity's server or onto a transaction, takes the Guard with
+// it: a field left out is a rule the requests there go around. Asserted on
+// the generated text; that a Sink with no Guard answers as main's does is
+// held by the app's own suite, which runs without one.
+func TestTheSinkDecidesBeforeItReadsAndCarriesTheGuardAcross(t *testing.T) {
+	x := require.New(t)
+	const listed = `
+message Cell {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string alias = 4;
+  option (orm.message) = {rpc: {get: {}}};
+  option (payday.entity) = {domain: 8, erase: {hard: {}}, trail: {recorded: {}}, list: {order: [{field: {name: "id"}}], size: 2, max: 3}};
+}
+`
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", ownAll(t)+tenantedRobot+listed)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	pdgen.EmitSink(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+
+	x.Contains(out, "func (s Sink) WithRelations(g *relation.Guard) Sink {")
+	x.Contains(out, "joined: true, relations: s.relations}")
+	x.Contains(out, "return sinkCell{s.Server.Cell(), s.Server.Store, s.w, s.namer, s.joined, s.relations}")
+	x.Contains(out, "s.Server.Store.Scope = bare.Scopes{s.Server.Store.Scope, relationsScope{}}")
+	x.Contains(out, "func (relationsScope) RobotScope(")
+
+	// By key: decided before the call, by the row's own key, and nothing
+	// asked of the row answered -- only of the rows a select carried.
+	for _, verb := range []string{"Get", "Patch"} {
+		x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_"+verb+"_FullMethodName, \"ref\", req)")
+	}
+	x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_Erase_FullMethodName, \"\", req)")
+	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Patch_FullMethodName, named.GetRef())")
+	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Erase_FullMethodName, named)")
+	x.Contains(out, "s.relations.Carried(ctx, app.RobotService_Get_FullMethodName, v)")
+	x.NotContains(out, "pdDecided")
+	x.NotContains(out, "shown(")
+	x.NotContains(out, "pdAllowed")
+	x.NotContains(out, "app.RobotService_Add_FullMethodName, v)")
+
+	// The List decides before its one query, and is otherwise the one
+	// query it was.
+	list := out[strings.Index(out, "func (s sinkCell) List("):]
+	list = list[:strings.Index(list[1:], "func ")+1]
+	x.Contains(list, "if ctx, req, err = s.decideList(ctx, req); err != nil {")
+	x.Equal(1, strings.Count(list, ".All(ctx)"), "the List reads more than once")
+	x.NotContains(out, "listRelated")
+	x.NotContains(out, "cursorShown")
+	x.Contains(out, "return ctx, req, pdLimit(ctx, s.relations, app.CellService_List_FullMethodName, \"fleet.Cell\")")
+
+	// And nothing of it for an entity a Guard can never ask about.
+	x.NotContains(out, "func (s sinkAudit) own(")
+	x.NotContains(out, "func (s sinkAudit) decideList(")
+	x.Contains(out, "func (relationsScope) AuditScope(ctx context.Context) (predicate.Audit, error) { return nil, nil }")
+}
+
+// TestEveryNameOfASelectableEntityIsResolved: a reference by name is resolved
+// before SQL matches it, for every entity a Guard may select -- one with no
+// Get to read it through too -- and a self-edge named by name is resolved as
+// any other row: only the request's own top-level `ref` is left to `own`.
+//
+// Asserted on the generated text: apptest has neither shape.
+func TestEveryNameOfASelectableEntityIsResolved(t *testing.T) {
+	x := require.New(t)
+	const part = `
+message Part {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string alias = 4 [(orm.field) = {unique: true}];
+  Part parent = 8 [(orm.edge) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}}};
+  option (payday.entity) = {domain: 8, erase: {hard: {}}, list: {order: [{field: {name: "id"}}], by: [{name: "ref"}, {name: "parent"}], size: 2, max: 3}};
+}
+`
+	const badge = `
+message Badge {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string alias = 4 [(orm.field) = {unique: true}];
+  option (orm.message) = {rpc: {patch: {}}};
+  option (payday.entity) = {domain: 9, erase: {hard: {}}};
+}
+`
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", tenant+part+badge)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	pdgen.EmitSink(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+
+	for _, e := range []string{"Part", "Badge", "Tenant"} {
+		x.Contains(out, "func pdKeyOf"+e+"(ctx context.Context, st bare.Store, ref *app."+e+"Ref) ([]byte, bool, error) {")
+		x.Contains(out, `"fleet.`+e+`Ref": func(`)
+	}
+	x.NotContains(out, "bare.Server{Store: st}", "a name is read through a Get, which an entity may not have")
+
+	// The own reference by position, not by type.
+	x.Contains(out, "if depth == 0 && fd.Name() == top { return true }")
+	x.Contains(out, `named, err := pdNamed(ctx, s.store, s.relations, app.PartService_List_FullMethodName, "ref", f)`)
+	x.Contains(out, `named, err := pdNamed(ctx, s.store, s.relations, app.PartService_Patch_FullMethodName, "ref", req)`)
+	x.NotContains(out, "name == own")
+}
+
+// TestANameInAnUnselectableEntitysRequestIsResolved: an entity a Guard can
+// never select still has its requests' names of rows one can resolved
+// before SQL matches them -- a filter over an edge, an edge a Patch moves --
+// and its own rows left undecided; an entity whose requests can carry no
+// such name gets nothing.
+//
+// Asserted on the generated text.
+func TestANameInAnUnselectableEntitysRequestIsResolved(t *testing.T) {
+	x := require.New(t)
+	const part = `
+message Part {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string alias = 4 [(orm.field) = {unique: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}}};
+  option (payday.entity) = {domain: 8, erase: {hard: {}}};
+}
+`
+	// Keyed by something other than `id`, so never selectable.
+	const note = `
+message Note {
+  bytes key = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  Part part = 8 [(orm.edge) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}}};
+  option (payday.entity) = {domain: 9, erase: {hard: {}}, list: {order: [{field: {name: "key"}}], by: [{name: "part"}], size: 2, max: 3}};
+}
+`
+	const lone = `
+message Lone {
+  bytes key = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  string word = 8;
+  option (orm.message) = {rpc: {get: {}, patch: {}}};
+  option (payday.entity) = {domain: 10, erase: {hard: {}}, global: {}};
+}
+`
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", tenant+part+note+lone)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	pdgen.EmitSink(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+	method := func(name string) string {
+		at := strings.Index(out, "func (s sink"+name+"(")
+		if at < 0 {
+			return ""
+		}
+		v := out[at:]
+		return v[:strings.Index(v[1:], "func ")+1]
+	}
+
+	x.Contains(method("Note) List"), `named, err := pdNamed(ctx, s.store, s.relations, app.NoteService_List_FullMethodName, "", f)`)
+	x.Contains(method("Note) Patch"), `named, err := pdNamed(ctx, s.store, s.relations, app.NoteService_Patch_FullMethodName, "", req)`)
+	x.NotContains(out, "func (s sinkNote) own(")
+	x.NotContains(out, "func (s sinkNote) decideList(")
+	x.NotContains(method("Lone) Get"), "pdNamed")
+	x.NotContains(out, "func (s sinkLone) Patch(", "a wrapper for a request that can carry no name")
+}

@@ -43,6 +43,11 @@ import (
 type Entity struct {
 	graph.Entity
 
+	// carries says, by verb, whether a request of this entity's Sink can
+	// name a row a relation.Guard may select by anything but its key; see
+	// [carriesNames]. Set by [EmitSink].
+	carries map[string]bool
+
 	// Opts is the `payday.entity` option, and is never nil by the time
 	// anything reads it: [Read] refuses an entity that has none.
 	Opts *pdpb.Entity
