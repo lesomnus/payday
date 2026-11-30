@@ -158,8 +158,8 @@ func TestAResourceWatchSendsNoEventOfARefusedObject(t *testing.T) {
 	x.NoError(err)
 
 	hidden, walled, shown := pdid.New(pd.RobotDomain), pdid.New(pd.RobotDomain), pdid.New(pd.RobotDomain)
-	d := newDenier()
-	d.deny(hidden.Bytes())
+	d := pdtest.NewEngine(t)
+	d.Refuse(hidden)
 	sink := relatedSink(t, b, relations(t, d, relation.Options{}))
 	s, done := streaming(t, b, ctx, sink.ResourceProjector(cmd0.Server.Guard(b.Policy)), "")
 
@@ -178,7 +178,7 @@ func TestAResourceWatchSendsNoEventOfARefusedObject(t *testing.T) {
 
 	// One Check an image: three of the refused Robot's, the erase among them,
 	// and three of the allowed one's. None of the walled one's.
-	asked := d.asked()
+	asked := d.Take()
 	x.Len(asked, 6)
 	for i, q := range asked {
 		want := hidden
@@ -216,9 +216,9 @@ func TestAnUpdateWithItsPreviousImageIsSentOnlyIfBothAreReadable(t *testing.T) {
 
 	// The first ask refused is the first update's previous image; the third,
 	// the second update's value.
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	n := 0
-	d.refuse = func(relation.Query, relation.Item) bool { n++; return n == 1 || n == 3 }
+	d.RefuseWith(func(relation.Query, relation.Item) bool { n++; return n == 1 || n == 3 })
 	sink := relatedSink(t, b, relations(t, d, relation.Options{}))
 	s, done := streaming(t, b, ctx, sink.ResourceProjector(cmd0.Server.Guard(b.Policy)), "")
 
@@ -235,7 +235,7 @@ func TestAnUpdateWithItsPreviousImageIsSentOnlyIfBothAreReadable(t *testing.T) {
 	x.Equal("fourth", r.GetAlias())
 	x.Empty(s.sent)
 
-	asked := d.asked()
+	asked := d.Take()
 	x.Len(asked, 5, "one for the first update, two for each other")
 	for _, q := range asked {
 		x.Len(q.Items, 1)
@@ -262,8 +262,8 @@ func TestAnEngineThatCannotAnswerEndsTheSubscription(t *testing.T) {
 			x := require.New(t)
 			b, ctx := build(t)
 
-			d := newDenier()
-			d.fail = tt.fail
+			d := pdtest.NewEngine(t)
+			d.Before(tt.fail)
 			sink := relatedSink(t, b, relations(t, d, relation.Options{Timeout: 20 * time.Millisecond}))
 			s, done := streaming(t, b, ctx, sink.ResourceProjector(cmd0.Server.Guard(b.Policy)), "")
 
@@ -311,8 +311,8 @@ func TestAResourceWatchAsksNothingItNeedNot(t *testing.T) {
 			b, ctx := build(t)
 
 			hidden, shown := pdid.New(pd.RobotDomain), pdid.New(pd.RobotDomain)
-			d := newDenier()
-			d.deny(hidden.Bytes())
+			d := pdtest.NewEngine(t)
+			d.Refuse(hidden)
 			g := relations(t, d, tt.o)
 			if !tt.installed {
 				g = nil
@@ -326,7 +326,7 @@ func TestAResourceWatchAsksNothingItNeedNot(t *testing.T) {
 			r, _ := imageOf(t, sentNext(t, s, done))
 			if tt.asked {
 				x.Equal(shown.Bytes(), r.GetId())
-				asked := d.asked()
+				asked := d.Take()
 				x.Len(asked, 2)
 				x.Equal(pdpb.ResourceService_Watch_FullMethodName, asked[0].Method)
 				x.Equal(app.RobotService_Get_FullMethodName, asked[0].By)
@@ -335,7 +335,7 @@ func TestAResourceWatchAsksNothingItNeedNot(t *testing.T) {
 			x.Equal(hidden.Bytes(), r.GetId())
 			r, _ = imageOf(t, sentNext(t, s, done))
 			x.Equal(shown.Bytes(), r.GetId())
-			x.Empty(d.asked())
+			x.Empty(d.Take())
 		})
 	}
 }
@@ -361,7 +361,7 @@ func TestTheSinksScopeIsWhatTheStreamIsNarrowedBy(t *testing.T) {
 	e := newEngine()
 	e.grant(named(mustId(x, north.GetId())), "view", named(b.Holder))
 
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	sink := relatedSink(t, b, relations(t, d, relation.Options{}), pd.Grouped(cellsOf(e)))
 	s, done := streaming(t, b, ctx, sink.ResourceProjector(cmd0.Server.Guard(b.Policy)), "")
 
@@ -378,7 +378,7 @@ func TestTheSinksScopeIsWhatTheStreamIsNarrowedBy(t *testing.T) {
 	r, _ := imageOf(t, sentNext(t, s, done))
 	x.Equal("in-north", r.GetAlias())
 	x.Empty(s.sent)
-	x.Len(d.asked(), 1, "the image the set hid is not asked about")
+	x.Len(d.Take(), 1, "the image the set hid is not asked about")
 }
 
 // TestAFilterIsNeverMatchedAgainstARefusedImage: a filter is matched against
@@ -392,8 +392,8 @@ func TestAFilterIsNeverMatchedAgainstARefusedImage(t *testing.T) {
 	b, ctx := build(t)
 
 	hidden, shown := pdid.New(pd.RobotDomain), pdid.New(pd.RobotDomain)
-	d := newDenier()
-	d.deny(hidden.Bytes())
+	d := pdtest.NewEngine(t)
+	d.Refuse(hidden)
 	sink := relatedSink(t, b, relations(t, d, relation.Options{}))
 	// Division by zero for an alias of six letters, which "hidden" is.
 	const filter = `has(event.value) && type(event.value) == app.Robot && (event.value.alias == "shown" || 1 / (size(event.value.alias) - 6) == 0)`
@@ -405,7 +405,7 @@ func TestAFilterIsNeverMatchedAgainstARefusedImage(t *testing.T) {
 	r, _ := imageOf(t, sentNext(t, s, done))
 	x.Equal(shown.Bytes(), r.GetId())
 	x.Empty(s.sent)
-	x.Len(d.asked(), 2)
+	x.Len(d.Take(), 2)
 }
 
 // TestOneWriteSeenByManySubscribersStarvesNothing: every subscription is
@@ -424,6 +424,11 @@ func TestOneWriteSeenByManySubscribersStarvesNothing(t *testing.T) {
 	// The engine holds the stream's checks until it is told to answer, so
 	// "at once" is a state the test waits for rather than a race it hopes to
 	// win; the sink's are answered at once.
+	//
+	// A Checker of its own rather than pdtest.Engine: it holds a check by the
+	// method it is asked for, which an Engine's Before cannot see -- it is
+	// handed the context an adapter is, with the call's values withheld --
+	// and a RefuseWith that waited would wait holding the Engine's lock.
 	const limit, subscribers = 32, 40
 	var held, projecting atomic.Int32
 	release := make(chan struct{})
@@ -495,7 +500,7 @@ func TestAStreamThatCannotGetASlotEnds(t *testing.T) {
 
 	never := make(chan struct{})
 	defer close(never)
-	engine := relation.Func(func(context.Context, relation.Query) ([]bool, error) { <-never; return []bool{true}, nil })
+	engine := pdtest.NewEngine(t).Before(func(context.Context) error { <-never; return nil })
 	sink := relatedSink(t, b, relations(t, engine, relation.Options{Limit: 1, Timeout: 200 * time.Millisecond}))
 	project := sink.ResourceProjector(cmd0.Server.Guard(b.Policy))
 
@@ -538,15 +543,15 @@ func TestAStreamThatFallsBehindWhileItsChecksWaitIsEndedAsAnySlowOne(t *testing.
 
 	release := make(chan struct{})
 	entered := make(chan struct{}, 1)
-	d := newDenier()
-	d.fail = func(context.Context) error {
+	d := pdtest.NewEngine(t)
+	d.Before(func(context.Context) error {
 		select {
 		case entered <- struct{}{}:
 		default:
 		}
 		<-release
 		return nil
-	}
+	})
 	sink := relatedSink(t, b, relations(t, d, relation.Options{Timeout: time.Minute}))
 	_, done := streaming(t, b, ctx, sink.ResourceProjector(cmd0.Server.Guard(b.Policy)), "")
 
@@ -580,8 +585,8 @@ func TestAStreamServedAsksTheRelationsOfTheSinkItsStackStandsOn(t *testing.T) {
 	b, ctx := build(t)
 
 	hidden, shown := pdid.New(pd.RobotDomain), pdid.New(pd.RobotDomain)
-	d := newDenier()
-	d.deny(hidden.Bytes())
+	d := pdtest.NewEngine(t)
+	d.Refuse(hidden)
 	walled, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
 	x.NoError(err)
 	b.Walled, err = app.Build(walled.WithRelations(relations(t, d, relation.Options{})).WithWatch(b.Watch), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
@@ -602,7 +607,7 @@ func TestAStreamServedAsksTheRelationsOfTheSinkItsStackStandsOn(t *testing.T) {
 	r, _ := imageOf(t, event)
 	x.Equal(shown.Bytes(), r.GetId())
 
-	asked := d.asked()
+	asked := d.Take()
 	x.Len(asked, 2)
 	x.Equal(pdpb.ResourceService_Watch_FullMethodName, asked[0].Method)
 
@@ -638,7 +643,7 @@ func TestAStreamWithNoFrameIsNotHidingItEnds(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()))
 	x.NoError(err)
 	sink = sink.WithRelations(relations(t, d, relation.Options{}))
@@ -660,7 +665,7 @@ func TestAStreamWithNoFrameIsNotHidingItEnds(t *testing.T) {
 		t.Fatal("the subscription went on")
 	}
 	x.Empty(s.sent)
-	x.Empty(d.asked())
+	x.Empty(d.Take())
 }
 
 // TestAnImageWithNoIdentifierIsNotSent: a row whose key is no identifier of
@@ -675,7 +680,7 @@ func TestAnImageWithNoIdentifierIsNotSent(t *testing.T) {
 	unminted, err := pd.NewSink(b.Ent, bare.WithRecorder(rec))
 	x.NoError(err)
 
-	d := newDenier()
+	d := pdtest.NewEngine(t)
 	sink := relatedSink(t, b, relations(t, d, relation.Options{}))
 	s, done := streaming(t, b, ctx, sink.ResourceProjector(cmd0.Server.Guard(b.Policy)), "")
 
@@ -691,7 +696,7 @@ func TestAnImageWithNoIdentifierIsNotSent(t *testing.T) {
 	r, _ := imageOf(t, sentNext(t, s, done))
 	x.Equal(shown.Bytes(), r.GetId())
 	x.Empty(s.sent)
-	asked := d.asked()
+	asked := d.Take()
 	x.Len(asked, 1)
 	x.Equal(shown, asked[0].Items[0].Object)
 }

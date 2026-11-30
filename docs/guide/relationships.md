@@ -869,7 +869,11 @@ decides:
 - **An image on the resource stream**: asked about by its identifier once the
   wall and the scope let it through, through the projector the sink makes
   ([above](#the-resource-stream)). An app that serves the function
-  `pd.ResourceProjector` instead asks nothing there.
+  `pd.ResourceProjector` instead asks nothing there; `pd doctor` says so of
+  an app that builds a Guard (`pd.NewRelations`) and refers to the function,
+  in any file some build of the app could include. It reads the syntax, and
+  does not see what only the types would show: a Guard built otherwise, or
+  the function reached through another package that re-exports it.
 - **By name** (an alias, a slug): resolved once to a key through the wall,
   inside the server, and checked whether or not it names a row -- a name of
   no row is checked as the entity's `pdid.None`, whose answer is not used, so
@@ -997,6 +1001,26 @@ What it does not hide, or does not decide:
   gate does not read.
 - **What is read elsewhere**: a hidden object's trail and past, the title
   `pd.PastNames` names a row by, and app code reading ent or `bare` directly.
+
+Three things hold what is covered, and answer three questions. Whether the
+sink behaves rightly is held by payday's own tests of one entity in depth;
+whether that behaviour is generated for every entity, by payday's generator
+test, on the generated text, which shows a piece is there and not that it is
+right; and whether every RPC of an app is asked about and its answer used, by
+`pdtest.Covered`, the walk an app runs on its own server. An app relies on
+the first two because its sink comes from the same generator. The walk holds
+each generated operation of an entity the relations decide to the Check it
+asks and what it answers, through engines that refuse everything, allow
+everything, and allow reads and refuse writes; and, for each entity the app
+hands it a row of, to the plain cases of that row -- a read or a write refused
+by key and by name, a List naming it, an open List's first page, a Get's
+carried rows. An entity walked without a row is held only to what it asks.
+It fails for any other RPC nobody wrote a reason beside, and does not hold
+the RPCs an app wrote itself, which read and write whatever their code does,
+nor the resource stream: those are the app's to test. `pdtest.Engine` is the
+engine for that walk and for the app's own rules. See
+[Testing, relationships](testing.md#9-relationships) for exactly what each
+part proves.
 
 ---
 

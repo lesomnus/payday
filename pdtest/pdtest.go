@@ -9,7 +9,9 @@
 // can say which status code came back, a listener that is a channel rather than
 // a port, somewhere to put the rows that needs no server to be there -- see
 // [DB] -- and a way to get what a server logged attached to the test that ran
-// it.
+// it. And, for an app that asks a relationship engine, an engine to ask
+// ([Engine]) and a walk of everything it serves that says nothing gets round
+// it ([Covered]).
 //
 // # Why an in-process connection rather than calling the server
 //

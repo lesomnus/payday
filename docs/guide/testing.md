@@ -18,6 +18,7 @@ a test travels as, because those are the things your app decides.
 - [6. Golden files](#6-golden-files)
 - [7. Testing the wall](#7-testing-the-wall)
 - [8. The browser](#8-the-browser)
+- [9. Relationships](#9-relationships)
 
 ## 1. The harness
 
@@ -382,6 +383,265 @@ built actually runs, and that the two halves are the same program. Why that
 distinction is worth paying for, and what a sandbox costs measured, are in
 [the browser](../client.md#2-the-whole-app-in-a-page).
 
+## 9. Relationships
+
+An app that asks a relationship engine
+([Ask a relationship engine](relationships.md)) tests its own rules -- this
+caller may move that robot, that one may not -- and relies on three things
+for the generated paths, each answering a different question:
+
+1. **Is the sink's behaviour right?** payday's own tests of one entity in
+   depth (`internal/apptest/cmd/relation_read_test.go`, `relation_write_test.go`,
+   `relation_resource_test.go`: Robot, and Holder and Tenant where they
+   differ). They are what show that a refused write by name is refused, that
+   a `List` is narrowed on every page, that a `List`'s carried rows are
+   asked about, that a `Watch` reads back through the decision, that an item
+   carries the edges its request sets.
+2. **Is that behaviour generated for every entity?** payday's generator test
+   (`internal/pdgen/coverage_test.go`): for every entity the relations decide,
+   each piece of the template is emitted -- on the generated text, which
+   shows a piece is there and not that it is right.
+3. **Is every RPC of *your* app asked about, and is the answer used?** The
+   walk, `pdtest.Covered`, below: the one you run.
+
+You have no copy of the first two. You rely on payday's, because your sink
+comes from the same generator; the walk is what holds your app -- what it
+serves, what it excepts, and how it is stacked. `pdtest` also gives you an
+engine to write your own rules' tests with.
+
+### An engine for a test
+
+`pdtest.Engine` is a `relation.Checker` and a `relation.Lister` that answers
+from what the test tells it and keeps what it was asked:
+
+```go
+e := pdtest.NewEngine(t).Refuse(arm) // everything else is allowed
+g, err := pd.NewRelations(e, relation.Options{Entities: []string{"app.Robot", "app.Cell"}})
+x.NoError(err)
+walled = walled.WithRelations(g)
+
+_, err = walled.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: arm.Bytes()}.Build()}.Build())
+x.ErrCode(codes.PermissionDenied, err)
+x.Len(e.Items("app.Robot"), 1) // asked once, by key, before the row was looked for
+```
+
+`internal/apptest/cmd/testing_guide_test.go` runs it.
+
+**Allow, refuse.** It allows everything until it is told otherwise:
+`Refuse(ids...)` refuses every action on those objects, `RefuseAction`,
+`RefuseEntity` and `RefuseActionOf(action, entity)` what they say, `RefuseAll`
+everything, and `RefuseWith(f)` whatever `f` says yes to -- the rule a test is
+about, *an Add under this cell*. An item is refused when any of them refuses
+it, and `Allow()` forgets them all.
+
+**What it lists, and when that agrees with what it checks.** An open `List`
+is narrowed by the Lister, so a fake whose Lister answered *every row* while
+its Checker refused one would show that row in a list and refuse it to a
+`Get`: a test that passes for a reason no adapter has. While every refusal it
+was told decides by the item alone -- objects, actions, entities, and a
+`RefuseWith` function that reads only the item and keeps no state -- **it never
+lists a row a read of which `Check` would refuse, and lists fewer than `Check`
+allows only of rows it was not told of.** It lists every object while nothing
+it was told can refuse a read of one of the entity, none when a read of every
+one is refused, and, when particular objects or a function are refused, the
+rows told with `Exist(ids...)` that a read of is allowed -- so a row it was
+not told of is left out. A function is asked about each of those rows as a
+read under the `List`'s own method, so one that reads `q.By` or `q.Method`,
+or keeps a count, is answered otherwise there than a `Get` would be: such a
+function scripts a `Check`, and a test that uses one and lists says what it
+lists with `ListWith`. With `RefuseWith` set an open `List` needs `Exist` even
+when the function refuses no read; say a refused write with `RefuseAction`
+or `RefuseActionOf` to keep open lists whole. Told of no rows where it needs
+them, it **fails the test**, saying so -- the Guard would only have answered
+`Unavailable` -- which is why `NewEngine` takes the test (and, asked after the
+test ended, it answers the error alone). `ListWith(f)` is for
+a test about a Lister that does disagree, and `Fail` for one that fails.
+
+**No Lister.** `e.Checker()` is the same engine with no `Lister`, which is a
+configuration an adapter may well be: an open `List` is then `Unimplemented`.
+
+**What it was asked.** `Queries()`, `Listings()`, `Items(entity)` and `Checks()`
+read everything since `Reset()`; `Take()` and `TakeListings()` are what one step
+asked, and forget it.
+
+**Failing.** `Fail(err)`, `Panic(v)` and `Delay(d)` -- which ends with the
+context, as an adapter should -- fail every Check and every Readable as the
+Guard says it fails one: `Unavailable` or `DeadlineExceeded`, never an
+answer. `Short(true)` makes every Check answer one item too few, which is
+`Unavailable`; a Readable has no length and is not touched. `Before(f)` runs
+first and is how a test holds the engine, or makes one that ignores
+cancellation. `Heal()` takes them all away.
+
+### Walk what you serve
+
+`pdtest.Covered` walks every service your server registers, by its
+descriptors -- nobody lists them -- and calls each generated operation of an
+entity the Guard decides with a key of that entity's domain that nobody made.
+A call that names a row by key asks the engine before it looks for the row,
+so what it asks and what it answers are there without a row to see them by:
+
+```go
+func TestNoGeneratedPathGetsRoundTheRelations(t *testing.T) {
+	pdtest.Covered(t, pdtest.Coverage{
+		Engine: pdtest.NewEngine(t).RefuseAll(),
+		Serve: func(t *testing.T, engine relation.Checker) pdtest.Served {
+			a := NewApp(t)
+			guard, err := pd.NewRelations(engine, relation.Options{Entities: []string{"*.*"}})
+			require.NoError(t, err)
+			stack, err := app.Build(a.WalledSink.WithRelations(guard) /* your layers, as serve.go stacks them */, pd.GateBuild())
+			require.NoError(t, err)
+			return pdtest.Served{
+				Server: a.Grpc(t, stack), // the *grpc.Server serve.go builds, interceptors and all
+				Guard:  guard,
+				Caller: a.As,        // ctx -> ctx carrying an ordinary caller's credential
+				Tenant: a.Tenant,    // that caller's tenant
+				Rows:   a.CountRows, // every row of every table, the trail's too
+				Row:    a.RowOf,     // optional: a row of an entity the caller can see, from your fixtures
+			}
+		},
+		Except: except,
+	})
+}
+```
+
+What you supply is your own harness ([section 1](#1-the-harness)) under any
+names:
+
+- `Serve` is called once a walk, on a fresh database, with the engine the
+  walk asks; it builds the Guard from that engine for `*.*` and installs it on
+  the walled sink the way `serve.go` does.
+- `Server` is the `*grpc.Server` your app serves -- its interceptors and every
+  service registered, since what is registered is what is walked.
+- `Guard` is the one installed: the walk asks it which entities it decides.
+- `Caller` turns a context into one carrying an ordinary caller's credential,
+  which your interceptors turn into a frame; `Tenant` is that caller's tenant.
+  An `Add`'s reference to the tenant entity is set to it, so that an `Add` of
+  an entity that must name its tenant reaches the relations; no other
+  reference is set.
+- `Rows` counts every row of every table, so a refused call that wrote is seen.
+- `Row`, optional, makes a row of an entity the caller can see with your own
+  fixtures, and a reference naming it by alias or slug where it has one.
+  Without it, the walk holds each operation only to what it asks.
+- `Except` is every RPC the walk does not call, each with why -- below.
+
+`internal/apptest/cmd/testing_guide_test.go` runs this, and
+`relation_coverage_test.go` is the test app's own spelling of it.
+
+#### What the walk proves
+
+Each call is held to **one Check by its own operation** (`Query.By`; a
+`Watch`'s by its entity's `Get`) **under the RPC dispatched**
+(`Query.Method`), whose items, compared by action, entity and object, are: a
+`Get` a read; a `Patch` and an `Apply` a read and a patch; an `Erase` a read
+and an erase; an `Add` an add of its key; an `AddMany`, sent two items, an
+add of each. Each add must carry the edge to the caller's tenant the walk
+set; no other edge is held -- one a `Patch` moves, an `Apply`'s document --
+which is payday's own tests'. Any other Check of the call may only read, and
+nothing of the key. A refused call writes nothing, by `Rows`. Then, walk by
+walk:
+
+- **Refusing everything** (your `Engine`): a `Get`, `Patch`, `Apply`, `Erase`
+  and a `Watch` opened on the key are the refused read; an `Add` and an
+  `AddMany` the refused write -- or, where the tenant they name is decided, the
+  gate's refused read of it; an open `List` an empty page that asked the
+  Lister, and `Unimplemented` when walked again with no Lister.
+- **Allowing everything**: nothing is `PermissionDenied`, so the refusals
+  above were the relations', not the gate's.
+- **Reads allowed, writes refused**: an `Add` and an `AddMany` are the refused
+  write; every other call answers with the code it got with everything
+  allowed -- a write refused of a row the caller cannot see is not told. It
+  needs the allowing walk to have run first, and fails, saying so, when it
+  did not.
+- **With a row**, for each entity `Row` makes one of, the engine scripted case
+  by case:
+  - a read refused, by key and by the row's name where `Row` gave one, is the
+    refused read;
+  - a `Patch`, `Apply` or `Erase` of the row, its read allowed and its write
+    refused, by key and by name, is the refused write;
+  - each of those wrote nothing: by the row counts, and, where the entity has
+    a `Get`, by a `Get` of that row;
+  - a `List` naming the row by key shows it on its first page when the read
+    is allowed, and does not when it is refused;
+  - an open `List`'s first page is the row alone when the Lister lists the row
+    alone, and empty when it lists nothing; later pages are payday's own
+    tests';
+  - a `Watch` opened on the row refused is refused;
+  - a row a `Get` selecting every edge carries, refused, comes back as its
+    reference, or is left out of a list edge. A `List`'s carried rows are not
+    held here.
+
+**An entity walked without a row is held to what it asks and under which
+method; nothing in the walk shows its answer is used.** The test's log says
+what was not proven: the entities walked without a row; of those with one,
+the ones that could be named and were given no name (no call by name was
+made), the ones with no `List` by key, the ones with no `Get` (seen unchanged
+by the row counts alone); and each excepted operation of an entity the
+relations decide, with its reason.
+
+An entity or an RPC added tomorrow is walked, or the walk fails until it is
+excepted; an exception that excepts nothing served fails too.
+
+#### Exceptions
+
+`Except` names an RPC by its full method (`/app.RobotService/Move`) -- any RPC
+-- or a service (`app.AuditService`), which excepts only that service's
+generated operations of an entity the relations do not decide. Anything else
+on such a service, added later, needs a line of its own. A method of an
+entity's service that the walk does not know is reported as such: either
+payday generates it and `pdtest` must learn it, or it is yours.
+
+```go
+var except = map[string]string{
+	"app.AuditService":              "the trail: a recording entity, which no pattern selects",
+	"/app.TenantService/Add":        "the gate refuses it Unimplemented to everybody",
+	"/app.RobotService/Move":        "this app's own: reads through the sink's Get and writes through its Patch",
+	"/payday.ResourceService/Watch": "the resource stream: held by a test of the projector",
+	// …
+}
+```
+
+#### What payday's own tests prove
+
+payday's generator test (`internal/pdgen/coverage_test.go`, payday's and not
+yours) holds what the generator writes, for every entity the relations decide
+in a schema of every shape, **on the generated text**: each operation calls
+the decision before the server behind, by its own method and with the write
+it makes; a bounded `List` decides its keys and an open one calls the Lister;
+the relations scope keeps out the refused keys and all but what the Lister
+listed; a `Get` and a `List` call `Carried` with what they read; a name is
+looked up and its key asked with the others; a `Watch`'s key resolution and
+read-back call the sink's own `Get` and `List`; the projector of the
+resource stream asks; and which entities are decided is one rule. Text shows
+a piece is there, not that it is right -- the expected call beside a wrong
+argument passes -- so whether each piece behaves rightly is held, in
+behaviour, by payday's tests of one entity in depth. Neither runs on your
+schema: your walk is what holds your generated code.
+
+#### What is left to you
+
+- **Your own RPCs.** An RPC you wrote reads and writes whatever its code
+  does: through the sink, and it is asked; through ent or a `bare` server, and
+  nothing is. The walk calls none of them. Test each one's refusals as the
+  test app tests `Move` (`TestAnRPCOfTheAppsWritesThroughWhatItAsks`), with an
+  `Engine` refusing what it should.
+- **Everything you excepted**, for the reason you wrote.
+- **The resource stream.** It reads through no `Get`: hand the projector the
+  walled sink makes an image of each kind -- its key and every other key
+  filled from the descriptor, through a sink with relations and no wall --
+  through an engine that allows everything, then one that refuses
+  everything, and see it sent and then not, asked both times. The test app's
+  `TestEveryResourceKindIsAskedAbout` is that.
+- **An open `Watch` after a refusal.** The walk refuses a `Watch` opened on a
+  refused row; that a row refused *after* it opened is said as gone needs a
+  write of the row the walk does not know how to make. payday's
+  `TestAWatchIsAskedThroughItsGetAndItsList` does it for Robot, and the
+  generator test holds the call for every entity on the text.
+- **An entity walked without a row**, and what the log lists as not proven:
+  give `Row` a fixture for it, and a name where it has one.
+- **Your adapter's rules** -- *an Add under this cell*, *a viewer may not
+  edit* -- with an `Engine` scripted to them, or your adapter against a real
+  engine.
+
 ## Where to go next
 
 - [The server](server.md) — the stack a harness builds.
@@ -389,3 +649,5 @@ distinction is worth paying for, and what a sandbox costs measured, are in
   asserting.
 - [Declaring an entity](schema.md) — where the minter and the wall come from.
 - [The browser](../client.md) — the client the TypeScript suite is about.
+- [Ask a relationship engine](relationships.md) — what the engine of section 9
+  stands in for.
