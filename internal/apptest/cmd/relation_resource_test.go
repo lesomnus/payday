@@ -192,8 +192,7 @@ func TestAResourceWatchSendsNoEventOfARefusedObject(t *testing.T) {
 		x.Equal("app.Robot", v.Entity)
 		x.Equal("robot", v.Type)
 		x.Equal(want, v.Object)
-		x.Nil(v.Previous, "a read is asked about by identifier, with no row")
-		x.Nil(v.Value, "a read is asked about by identifier, with no row")
+		x.Nil(v.Edges, "a read is asked about by identifier, and sets nothing")
 		x.NotNil(q.Frame)
 		x.Equal(b.Holder, q.Frame.Actor)
 	}

@@ -95,6 +95,7 @@ import (
 	regexp "regexp"
 	slices "slices"
 	sort "sort"
+	strings "strings"
 	sync "sync"
 	time "time"
 	uuid "uuid"
@@ -972,8 +973,8 @@ type Sink struct {
 	// writes with it.
 	joined bool
 
-	// relations is asked about the rows a read answers with, and is nil
-	// for a server that asks nothing. See [Sink.WithRelations].
+	// relations is asked about the rows a call reads and writes, and is
+	// nil for a server that asks nothing. See [Sink.WithRelations].
 	relations *relation.Guard
 }
 
@@ -1027,7 +1028,10 @@ func (s Sink) WithNamer(n slug.Namer) Sink {
 // it is there; one named by alias or slug is resolved to its key first;
 // a List that names none of its rows is narrowed by what the adapter's
 // relation.Lister says the caller may read, and refused without one. Only
-// the rows a select carried are asked about after the read. A Watch reads
+// the rows a select carried are asked about after the read. A Patch, an
+// Apply and an Erase ask, in the same Check as the read of their row,
+// whether they may write it, and an Add and an AddMany whether they may
+// add their rows, with the edges they are put under. A Watch reads
 // through this server's Get and List, and is decided as they are; the
 // resource stream reads through neither, and is asked through the
 // projector [Sink.ResourceProjector] makes.
@@ -1035,6 +1039,14 @@ func (s Sink) WithNamer(n slug.Namer) Sink {
 // Here and not in a layer for the reason the wall is: a layer stacked in
 // the wrong order is passed by without a word, and a Watch reads this
 // server's Get and List and no layer's.
+//
+// And writes in the decision their read is made in, not where an admission
+// policy runs, inside the transaction after the SQL: there the engine was
+// asked holding the row's lock, and the Guard had to be composed with the
+// app's one policy (`bare.WithAdmission` installs once), and a Guard on
+// the reads could be installed without one on the writes. What it gives
+// up is writes made around this server -- through ent, or a `bare`
+// server -- which are outside the relations as such reads are.
 //
 // **On the walled server only.** The one with no wall is what the
 // deployment's own work reads through, and what resolves a credential
@@ -1668,7 +1680,20 @@ func (s sinkCell) admit(ctx context.Context, req *apptest.CellAddRequest) (*appt
 //
 // The name is [sinkCell.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkCell.adds].
 func (s sinkCell) Add(ctx context.Context, req *apptest.CellAddRequest) (*apptest.Cell, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.CellService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -1682,6 +1707,9 @@ func (s sinkCell) Add(ctx context.Context, req *apptest.CellAddRequest) (*apptes
 
 	for try := 0; ; try++ {
 		res, err := s.CellServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -1706,7 +1734,11 @@ func (s sinkCell) Apply(ctx context.Context, req *apptest.CellApplyRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.CellService_Apply_FullMethodName, named.GetRef())
+		var edges []relation.Link
+		if plan, err := ormpatch.Compile(sinkCellEntity, named.GetPatch()); err == nil {
+			edges = pdApplied(s.relations, "app.Cell", plan)
+		}
+		refs, err := s.own(ctx, apptest.CellService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -1769,7 +1801,7 @@ func (s sinkCell) Erase(ctx context.Context, req *apptest.CellRef) (*apptest.Cel
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.CellService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.CellService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -1793,7 +1825,7 @@ func (s sinkCell) Get(ctx context.Context, req *apptest.CellGetRequest) (*apptes
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.CellService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.CellService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -1818,12 +1850,76 @@ func (s sinkCell) Get(ctx context.Context, req *apptest.CellGetRequest) (*apptes
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkCell) adds(ctx context.Context, by string, reqs ...*apptest.CellAddRequest) (out []*apptest.CellAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.CellAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Cell", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Cell") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(CellDomain)
+		if k, ok := s.relations.Identifies("app.Cell", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Cell", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Cell", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkCell) own(ctx context.Context, by string, refs ...*apptest.CellRef) ([]*apptest.CellRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkCell) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.CellRef) ([]*apptest.CellRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Cell") {
 		return refs, nil
 	}
@@ -1833,6 +1929,7 @@ func (s sinkCell) own(ctx context.Context, by string, refs ...*apptest.CellRef) 
 	out := make([]*apptest.CellRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -1851,11 +1948,33 @@ func (s sinkCell) own(ctx context.Context, by string, refs ...*apptest.CellRef) 
 		out[i] = apptest.CellRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Cell", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Cell", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfCell(ctx, s.store, apptest.CellRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Cell", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Cell", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Cell", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -2133,6 +2252,71 @@ func (s sinkEvent) Get(ctx context.Context, req *apptest.EventGetRequest) (*appt
 	return v, nil
 }
 
+// adds answers `reqs` with the names they carry of rows the relations
+// decide resolved to keys, as a Patch's are, so that the server behind
+// does not resolve them again with no regard for what the relations hide;
+// an error is at the index of the item it is about, or -1. This entity is
+// never asked about itself.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkEvent) adds(ctx context.Context, by string, reqs ...*apptest.EventAddRequest) (out []*apptest.EventAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.EventAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Event", v, named)
+	}
+	return out, unfound, -1, nil
+}
+
+// Add resolves the names its request carries of rows the relations
+// decide; see [sinkEvent.adds].
+func (s sinkEvent) Add(ctx context.Context, req *apptest.EventAddRequest) (*apptest.Event, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.EventService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.EventServiceServer.Add(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, false, err)
+	}
+	return res, err
+}
+
+// AddMany resolves the names its items carry of rows the relations
+// decide; see [sinkEvent.adds].
+func (s sinkEvent) AddMany(ctx context.Context, req *apptest.EventAddManyRequest) (*apptest.EventAddManyResponse, error) {
+	if s.relations != nil && len(req.GetItems()) <= bare.EventAddManyMax {
+		ctx = pdDecide(ctx)
+		named, nf, at, err := s.adds(ctx, apptest.EventService_AddMany_FullMethodName, req.GetItems()...)
+		if err != nil {
+			if at >= 0 {
+				// Named as the add rule names an item it refuses.
+				err = bare.ItemError(at, err)
+			}
+			return nil, err
+		}
+		req = proto.CloneOf(req)
+		req.SetItems(named)
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.EventServiceServer.AddMany(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, true, err)
+	}
+	return res, err
+}
+
 type sinkFact struct {
 	apptest.FactServiceServer
 	store     bare.Store
@@ -2392,6 +2576,71 @@ func (s sinkFact) Get(ctx context.Context, req *apptest.FactGetRequest) (*apptes
 	return v, nil
 }
 
+// adds answers `reqs` with the names they carry of rows the relations
+// decide resolved to keys, as a Patch's are, so that the server behind
+// does not resolve them again with no regard for what the relations hide;
+// an error is at the index of the item it is about, or -1. This entity is
+// never asked about itself.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkFact) adds(ctx context.Context, by string, reqs ...*apptest.FactAddRequest) (out []*apptest.FactAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.FactAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Fact", v, named)
+	}
+	return out, unfound, -1, nil
+}
+
+// Add resolves the names its request carries of rows the relations
+// decide; see [sinkFact.adds].
+func (s sinkFact) Add(ctx context.Context, req *apptest.FactAddRequest) (*apptest.Fact, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.FactService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.FactServiceServer.Add(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, false, err)
+	}
+	return res, err
+}
+
+// AddMany resolves the names its items carry of rows the relations
+// decide; see [sinkFact.adds].
+func (s sinkFact) AddMany(ctx context.Context, req *apptest.FactAddManyRequest) (*apptest.FactAddManyResponse, error) {
+	if s.relations != nil && len(req.GetItems()) <= bare.FactAddManyMax {
+		ctx = pdDecide(ctx)
+		named, nf, at, err := s.adds(ctx, apptest.FactService_AddMany_FullMethodName, req.GetItems()...)
+		if err != nil {
+			if at >= 0 {
+				// Named as the add rule names an item it refuses.
+				err = bare.ItemError(at, err)
+			}
+			return nil, err
+		}
+		req = proto.CloneOf(req)
+		req.SetItems(named)
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.FactServiceServer.AddMany(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, true, err)
+	}
+	return res, err
+}
+
 type sinkFleet struct {
 	apptest.FleetServiceServer
 	store     bare.Store
@@ -2437,7 +2686,20 @@ func (s sinkFleet) admit(ctx context.Context, req *apptest.FleetAddRequest) (*ap
 //
 // The name is [sinkFleet.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkFleet.adds].
 func (s sinkFleet) Add(ctx context.Context, req *apptest.FleetAddRequest) (*apptest.Fleet, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.FleetService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -2451,6 +2713,9 @@ func (s sinkFleet) Add(ctx context.Context, req *apptest.FleetAddRequest) (*appt
 
 	for try := 0; ; try++ {
 		res, err := s.FleetServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -2483,7 +2748,11 @@ func (s sinkFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.FleetService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Fleet", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.FleetService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -2527,7 +2796,7 @@ func (s sinkFleet) Erase(ctx context.Context, req *apptest.FleetRef) (*apptest.F
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.FleetService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.FleetService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -2551,7 +2820,7 @@ func (s sinkFleet) Get(ctx context.Context, req *apptest.FleetGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.FleetService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.FleetService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -2576,12 +2845,76 @@ func (s sinkFleet) Get(ctx context.Context, req *apptest.FleetGetRequest) (*appt
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkFleet) adds(ctx context.Context, by string, reqs ...*apptest.FleetAddRequest) (out []*apptest.FleetAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.FleetAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Fleet", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Fleet") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(FleetDomain)
+		if k, ok := s.relations.Identifies("app.Fleet", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Fleet", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Fleet", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkFleet) own(ctx context.Context, by string, refs ...*apptest.FleetRef) ([]*apptest.FleetRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkFleet) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.FleetRef) ([]*apptest.FleetRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Fleet") {
 		return refs, nil
 	}
@@ -2591,6 +2924,7 @@ func (s sinkFleet) own(ctx context.Context, by string, refs ...*apptest.FleetRef
 	out := make([]*apptest.FleetRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -2609,11 +2943,33 @@ func (s sinkFleet) own(ctx context.Context, by string, refs ...*apptest.FleetRef
 		out[i] = apptest.FleetRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Fleet", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Fleet", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfFleet(ctx, s.store, apptest.FleetRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Fleet", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Fleet", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Fleet", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -2670,7 +3026,20 @@ func (s sinkHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 //
 // The name is [sinkHolder.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkHolder.adds].
 func (s sinkHolder) Add(ctx context.Context, req *apptest.HolderAddRequest) (*apptest.Holder, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.HolderService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -2684,6 +3053,9 @@ func (s sinkHolder) Add(ctx context.Context, req *apptest.HolderAddRequest) (*ap
 
 	for try := 0; ; try++ {
 		res, err := s.HolderServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -2716,7 +3088,11 @@ func (s sinkHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Holder", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.HolderService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -2763,7 +3139,11 @@ func (s sinkHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Apply_FullMethodName, named.GetRef())
+		var edges []relation.Link
+		if plan, err := ormpatch.Compile(sinkHolderEntity, named.GetPatch()); err == nil {
+			edges = pdApplied(s.relations, "app.Holder", plan)
+		}
+		refs, err := s.own(ctx, apptest.HolderService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -2826,7 +3206,7 @@ func (s sinkHolder) Erase(ctx context.Context, req *apptest.HolderRef) (*apptest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.HolderService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -3287,7 +3667,7 @@ func (s sinkHolder) Get(ctx context.Context, req *apptest.HolderGetRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.HolderService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3312,12 +3692,76 @@ func (s sinkHolder) Get(ctx context.Context, req *apptest.HolderGetRequest) (*ap
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkHolder) adds(ctx context.Context, by string, reqs ...*apptest.HolderAddRequest) (out []*apptest.HolderAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.HolderAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Holder", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Holder") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(HolderDomain)
+		if k, ok := s.relations.Identifies("app.Holder", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Holder", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Holder", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkHolder) own(ctx context.Context, by string, refs ...*apptest.HolderRef) ([]*apptest.HolderRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkHolder) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.HolderRef) ([]*apptest.HolderRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Holder") {
 		return refs, nil
 	}
@@ -3327,6 +3771,7 @@ func (s sinkHolder) own(ctx context.Context, by string, refs ...*apptest.HolderR
 	out := make([]*apptest.HolderRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -3345,11 +3790,33 @@ func (s sinkHolder) own(ctx context.Context, by string, refs ...*apptest.HolderR
 		out[i] = apptest.HolderRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Holder", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Holder", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfHolder(ctx, s.store, apptest.HolderRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Holder", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Holder", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Holder", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -3394,7 +3861,7 @@ func (s sinkHolder) decideList(ctx context.Context, req *apptest.HolderListReque
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.HolderService_List_FullMethodName, refs...)
+	refs, err := s.own(ctx, apptest.HolderService_List_FullMethodName, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -3440,7 +3907,7 @@ func (s sinkJob) Erase(ctx context.Context, req *apptest.JobRef) (*apptest.JobEr
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JobService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.JobService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -3462,7 +3929,11 @@ func (s sinkJob) Patch(ctx context.Context, req *apptest.JobPatchRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JobService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Job", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.JobService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3491,7 +3962,7 @@ func (s sinkJob) Get(ctx context.Context, req *apptest.JobGetRequest) (*apptest.
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JobService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.JobService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3516,12 +3987,95 @@ func (s sinkJob) Get(ctx context.Context, req *apptest.JobGetRequest) (*apptest.
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkJob) adds(ctx context.Context, by string, reqs ...*apptest.JobAddRequest) (out []*apptest.JobAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.JobAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Job", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Job") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(JobDomain)
+		if k, ok := s.relations.Identifies("app.Job", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Job", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Job", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
+// Add asks the relations whether this caller may add the row; see [sinkJob.adds].
+func (s sinkJob) Add(ctx context.Context, req *apptest.JobAddRequest) (*apptest.Job, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.JobService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.JobServiceServer.Add(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, false, err)
+	}
+	return res, err
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkJob) own(ctx context.Context, by string, refs ...*apptest.JobRef) ([]*apptest.JobRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkJob) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.JobRef) ([]*apptest.JobRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Job") {
 		return refs, nil
 	}
@@ -3531,6 +4085,7 @@ func (s sinkJob) own(ctx context.Context, by string, refs ...*apptest.JobRef) ([
 	out := make([]*apptest.JobRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -3549,11 +4104,33 @@ func (s sinkJob) own(ctx context.Context, by string, refs ...*apptest.JobRef) ([
 		out[i] = apptest.JobRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Job", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Job", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfJob(ctx, s.store, apptest.JobRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Job", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Job", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Job", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -3610,7 +4187,20 @@ func (s sinkJoint) admit(ctx context.Context, req *apptest.JointAddRequest) (*ap
 //
 // The name is [sinkJoint.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkJoint.adds].
 func (s sinkJoint) Add(ctx context.Context, req *apptest.JointAddRequest) (*apptest.Joint, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.JointService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -3624,6 +4214,9 @@ func (s sinkJoint) Add(ctx context.Context, req *apptest.JointAddRequest) (*appt
 
 	for try := 0; ; try++ {
 		res, err := s.JointServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -3656,7 +4249,11 @@ func (s sinkJoint) Patch(ctx context.Context, req *apptest.JointPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JointService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Joint", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.JointService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3700,7 +4297,7 @@ func (s sinkJoint) Erase(ctx context.Context, req *apptest.JointRef) (*apptest.J
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JointService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.JointService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -3724,7 +4321,7 @@ func (s sinkJoint) Get(ctx context.Context, req *apptest.JointGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.JointService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.JointService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3749,12 +4346,76 @@ func (s sinkJoint) Get(ctx context.Context, req *apptest.JointGetRequest) (*appt
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkJoint) adds(ctx context.Context, by string, reqs ...*apptest.JointAddRequest) (out []*apptest.JointAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.JointAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Joint", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Joint") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(JointDomain)
+		if k, ok := s.relations.Identifies("app.Joint", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Joint", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Joint", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkJoint) own(ctx context.Context, by string, refs ...*apptest.JointRef) ([]*apptest.JointRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkJoint) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.JointRef) ([]*apptest.JointRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Joint") {
 		return refs, nil
 	}
@@ -3764,6 +4425,7 @@ func (s sinkJoint) own(ctx context.Context, by string, refs ...*apptest.JointRef
 	out := make([]*apptest.JointRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -3782,11 +4444,33 @@ func (s sinkJoint) own(ctx context.Context, by string, refs ...*apptest.JointRef
 		out[i] = apptest.JointRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Joint", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Joint", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfJoint(ctx, s.store, apptest.JointRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Joint", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Joint", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Joint", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -3843,7 +4527,20 @@ func (s sinkMachine) admit(ctx context.Context, req *apptest.MachineAddRequest) 
 //
 // The name is [sinkMachine.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkMachine.adds].
 func (s sinkMachine) Add(ctx context.Context, req *apptest.MachineAddRequest) (*apptest.Machine, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.MachineService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -3857,6 +4554,9 @@ func (s sinkMachine) Add(ctx context.Context, req *apptest.MachineAddRequest) (*
 
 	for try := 0; ; try++ {
 		res, err := s.MachineServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -3889,7 +4589,11 @@ func (s sinkMachine) Patch(ctx context.Context, req *apptest.MachinePatchRequest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.MachineService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Machine", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.MachineService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3933,7 +4637,7 @@ func (s sinkMachine) Erase(ctx context.Context, req *apptest.MachineRef) (*appte
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.MachineService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.MachineService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -3957,7 +4661,7 @@ func (s sinkMachine) Get(ctx context.Context, req *apptest.MachineGetRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.MachineService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.MachineService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3982,12 +4686,76 @@ func (s sinkMachine) Get(ctx context.Context, req *apptest.MachineGetRequest) (*
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkMachine) adds(ctx context.Context, by string, reqs ...*apptest.MachineAddRequest) (out []*apptest.MachineAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.MachineAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Machine", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Machine") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(MachineDomain)
+		if k, ok := s.relations.Identifies("app.Machine", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Machine", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Machine", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkMachine) own(ctx context.Context, by string, refs ...*apptest.MachineRef) ([]*apptest.MachineRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkMachine) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.MachineRef) ([]*apptest.MachineRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Machine") {
 		return refs, nil
 	}
@@ -3997,6 +4765,7 @@ func (s sinkMachine) own(ctx context.Context, by string, refs ...*apptest.Machin
 	out := make([]*apptest.MachineRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -4015,11 +4784,33 @@ func (s sinkMachine) own(ctx context.Context, by string, refs ...*apptest.Machin
 		out[i] = apptest.MachineRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Machine", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Machine", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfMachine(ctx, s.store, apptest.MachineRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Machine", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Machine", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Machine", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -4075,7 +4866,7 @@ func (s sinkPairing) Erase(ctx context.Context, req *apptest.PairingRef) (*appte
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.PairingService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.PairingService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -4097,7 +4888,11 @@ func (s sinkPairing) Patch(ctx context.Context, req *apptest.PairingPatchRequest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.PairingService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Pairing", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.PairingService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4209,7 +5004,7 @@ func (s sinkPairing) Get(ctx context.Context, req *apptest.PairingGetRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.PairingService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.PairingService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4234,12 +5029,95 @@ func (s sinkPairing) Get(ctx context.Context, req *apptest.PairingGetRequest) (*
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkPairing) adds(ctx context.Context, by string, reqs ...*apptest.PairingAddRequest) (out []*apptest.PairingAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.PairingAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Pairing", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Pairing") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(PairingDomain)
+		if k, ok := s.relations.Identifies("app.Pairing", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Pairing", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Pairing", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
+// Add asks the relations whether this caller may add the row; see [sinkPairing.adds].
+func (s sinkPairing) Add(ctx context.Context, req *apptest.PairingAddRequest) (*apptest.Pairing, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.PairingService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.PairingServiceServer.Add(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, false, err)
+	}
+	return res, err
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkPairing) own(ctx context.Context, by string, refs ...*apptest.PairingRef) ([]*apptest.PairingRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkPairing) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.PairingRef) ([]*apptest.PairingRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Pairing") {
 		return refs, nil
 	}
@@ -4249,6 +5127,7 @@ func (s sinkPairing) own(ctx context.Context, by string, refs ...*apptest.Pairin
 	out := make([]*apptest.PairingRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -4267,11 +5146,33 @@ func (s sinkPairing) own(ctx context.Context, by string, refs ...*apptest.Pairin
 		out[i] = apptest.PairingRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Pairing", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Pairing", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfPairing(ctx, s.store, apptest.PairingRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Pairing", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Pairing", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Pairing", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -4327,7 +5228,7 @@ func (s sinkReading) Erase(ctx context.Context, req *apptest.ReadingRef) (*appte
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ReadingService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.ReadingService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -4349,7 +5250,11 @@ func (s sinkReading) Patch(ctx context.Context, req *apptest.ReadingPatchRequest
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ReadingService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Reading", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.ReadingService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4424,7 +5329,7 @@ func (s sinkReading) Get(ctx context.Context, req *apptest.ReadingGetRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ReadingService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.ReadingService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4449,12 +5354,120 @@ func (s sinkReading) Get(ctx context.Context, req *apptest.ReadingGetRequest) (*
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkReading) adds(ctx context.Context, by string, reqs ...*apptest.ReadingAddRequest) (out []*apptest.ReadingAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.ReadingAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Reading", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Reading") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(ReadingDomain)
+		if k, ok := s.relations.Identifies("app.Reading", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Reading", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Reading", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
+// Add asks the relations whether this caller may add the row; see [sinkReading.adds].
+func (s sinkReading) Add(ctx context.Context, req *apptest.ReadingAddRequest) (*apptest.Reading, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.ReadingService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.ReadingServiceServer.Add(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, false, err)
+	}
+	return res, err
+}
+
+// AddMany asks the relations, in one Check, whether this caller may add
+// every row; see [sinkReading.adds].
+func (s sinkReading) AddMany(ctx context.Context, req *apptest.ReadingAddManyRequest) (*apptest.ReadingAddManyResponse, error) {
+	if s.relations != nil && len(req.GetItems()) <= bare.ReadingAddManyMax {
+		ctx = pdDecide(ctx)
+		named, nf, at, err := s.adds(ctx, apptest.ReadingService_AddMany_FullMethodName, req.GetItems()...)
+		if err != nil {
+			if at >= 0 {
+				// Named as the add rule names an item it refuses.
+				err = bare.ItemError(at, err)
+			}
+			return nil, err
+		}
+		req = proto.CloneOf(req)
+		req.SetItems(named)
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.ReadingServiceServer.AddMany(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, true, err)
+	}
+	return res, err
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkReading) own(ctx context.Context, by string, refs ...*apptest.ReadingRef) ([]*apptest.ReadingRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkReading) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.ReadingRef) ([]*apptest.ReadingRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Reading") {
 		return refs, nil
 	}
@@ -4464,6 +5477,7 @@ func (s sinkReading) own(ctx context.Context, by string, refs ...*apptest.Readin
 	out := make([]*apptest.ReadingRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -4482,11 +5496,33 @@ func (s sinkReading) own(ctx context.Context, by string, refs ...*apptest.Readin
 		out[i] = apptest.ReadingRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Reading", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Reading", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfReading(ctx, s.store, apptest.ReadingRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Reading", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Reading", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Reading", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -4543,7 +5579,20 @@ func (s sinkRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 //
 // The name is [sinkRobot.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkRobot.adds].
 func (s sinkRobot) Add(ctx context.Context, req *apptest.RobotAddRequest) (*apptest.Robot, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.RobotService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -4557,6 +5606,9 @@ func (s sinkRobot) Add(ctx context.Context, req *apptest.RobotAddRequest) (*appt
 
 	for try := 0; ; try++ {
 		res, err := s.RobotServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -4574,7 +5626,25 @@ func (s sinkRobot) Add(ctx context.Context, req *apptest.RobotAddRequest) (*appt
 //
 // Every name made up is a chance to collide, so a call of many is refused
 // more often than an Add of one; `slug.Tries` says how much more.
+//
+// With relations, they are asked once, in one Check for every item,
+// before the first try; see [sinkRobot.adds].
 func (s sinkRobot) AddMany(ctx context.Context, req *apptest.RobotAddManyRequest) (*apptest.RobotAddManyResponse, error) {
+	if s.relations != nil && len(req.GetItems()) <= bare.RobotAddManyMax {
+		ctx = pdDecide(ctx)
+		named, nf, at, err := s.adds(ctx, apptest.RobotService_AddMany_FullMethodName, req.GetItems()...)
+		if err != nil {
+			if at >= 0 {
+				// Named as the add rule names an item it refuses.
+				err = bare.ItemError(at, err)
+			}
+			return nil, err
+		}
+		req = proto.CloneOf(req)
+		req.SetItems(named)
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// More than one try only when some item was named by nobody, and only
 	// in a transaction of its own; see Add.
 	tries := 1
@@ -4589,6 +5659,9 @@ func (s sinkRobot) AddMany(ctx context.Context, req *apptest.RobotAddManyRequest
 
 	for try := 0; ; try++ {
 		res, err := s.RobotServiceServer.AddMany(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, true, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			return res, err
 		}
@@ -4617,7 +5690,11 @@ func (s sinkRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Robot", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.RobotService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4664,7 +5741,11 @@ func (s sinkRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Apply_FullMethodName, named.GetRef())
+		var edges []relation.Link
+		if plan, err := ormpatch.Compile(sinkRobotEntity, named.GetPatch()); err == nil {
+			edges = pdApplied(s.relations, "app.Robot", plan)
+		}
+		refs, err := s.own(ctx, apptest.RobotService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4727,7 +5808,7 @@ func (s sinkRobot) Erase(ctx context.Context, req *apptest.RobotRef) (*apptest.R
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.RobotService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -5252,7 +6333,7 @@ func (s sinkRobot) Get(ctx context.Context, req *apptest.RobotGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.RobotService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5277,12 +6358,76 @@ func (s sinkRobot) Get(ctx context.Context, req *apptest.RobotGetRequest) (*appt
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkRobot) adds(ctx context.Context, by string, reqs ...*apptest.RobotAddRequest) (out []*apptest.RobotAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.RobotAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Robot", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Robot") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(RobotDomain)
+		if k, ok := s.relations.Identifies("app.Robot", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Robot", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Robot", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkRobot) own(ctx context.Context, by string, refs ...*apptest.RobotRef) ([]*apptest.RobotRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkRobot) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.RobotRef) ([]*apptest.RobotRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Robot") {
 		return refs, nil
 	}
@@ -5292,6 +6437,7 @@ func (s sinkRobot) own(ctx context.Context, by string, refs ...*apptest.RobotRef
 	out := make([]*apptest.RobotRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -5310,11 +6456,33 @@ func (s sinkRobot) own(ctx context.Context, by string, refs ...*apptest.RobotRef
 		out[i] = apptest.RobotRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Robot", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Robot", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfRobot(ctx, s.store, apptest.RobotRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Robot", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Robot", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Robot", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -5359,7 +6527,7 @@ func (s sinkRobot) decideList(ctx context.Context, req *apptest.RobotListRequest
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.RobotService_List_FullMethodName, refs...)
+	refs, err := s.own(ctx, apptest.RobotService_List_FullMethodName, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -5426,7 +6594,20 @@ func (s sinkSeal) admit(ctx context.Context, req *apptest.SealAddRequest) (*appt
 //
 // The name is [sinkSeal.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkSeal.adds].
 func (s sinkSeal) Add(ctx context.Context, req *apptest.SealAddRequest) (*apptest.Seal, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.SealService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -5440,6 +6621,9 @@ func (s sinkSeal) Add(ctx context.Context, req *apptest.SealAddRequest) (*apptes
 
 	for try := 0; ; try++ {
 		res, err := s.SealServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -5472,7 +6656,11 @@ func (s sinkSeal) Patch(ctx context.Context, req *apptest.SealPatchRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.SealService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Seal", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.SealService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5516,7 +6704,7 @@ func (s sinkSeal) Erase(ctx context.Context, req *apptest.SealRef) (*apptest.Sea
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.SealService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.SealService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -5540,7 +6728,7 @@ func (s sinkSeal) Get(ctx context.Context, req *apptest.SealGetRequest) (*apptes
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.SealService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.SealService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5565,12 +6753,76 @@ func (s sinkSeal) Get(ctx context.Context, req *apptest.SealGetRequest) (*apptes
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkSeal) adds(ctx context.Context, by string, reqs ...*apptest.SealAddRequest) (out []*apptest.SealAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.SealAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Seal", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Seal") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(SealDomain)
+		if k, ok := s.relations.Identifies("app.Seal", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Seal", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Seal", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkSeal) own(ctx context.Context, by string, refs ...*apptest.SealRef) ([]*apptest.SealRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkSeal) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.SealRef) ([]*apptest.SealRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Seal") {
 		return refs, nil
 	}
@@ -5580,6 +6832,7 @@ func (s sinkSeal) own(ctx context.Context, by string, refs ...*apptest.SealRef) 
 	out := make([]*apptest.SealRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -5598,11 +6851,33 @@ func (s sinkSeal) own(ctx context.Context, by string, refs ...*apptest.SealRef) 
 		out[i] = apptest.SealRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Seal", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Seal", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfSeal(ctx, s.store, apptest.SealRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Seal", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Seal", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Seal", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -5638,7 +6913,7 @@ func (s sinkStint) Erase(ctx context.Context, req *apptest.StintRef) (*apptest.S
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.StintService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.StintService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -5660,7 +6935,11 @@ func (s sinkStint) Patch(ctx context.Context, req *apptest.StintPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.StintService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Stint", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.StintService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5689,7 +6968,7 @@ func (s sinkStint) Get(ctx context.Context, req *apptest.StintGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.StintService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.StintService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -5714,12 +6993,95 @@ func (s sinkStint) Get(ctx context.Context, req *apptest.StintGetRequest) (*appt
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkStint) adds(ctx context.Context, by string, reqs ...*apptest.StintAddRequest) (out []*apptest.StintAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.StintAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Stint", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Stint") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(StintDomain)
+		if k, ok := s.relations.Identifies("app.Stint", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Stint", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Stint", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
+// Add asks the relations whether this caller may add the row; see [sinkStint.adds].
+func (s sinkStint) Add(ctx context.Context, req *apptest.StintAddRequest) (*apptest.Stint, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.StintService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.StintServiceServer.Add(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, false, err)
+	}
+	return res, err
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkStint) own(ctx context.Context, by string, refs ...*apptest.StintRef) ([]*apptest.StintRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkStint) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.StintRef) ([]*apptest.StintRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Stint") {
 		return refs, nil
 	}
@@ -5729,6 +7091,7 @@ func (s sinkStint) own(ctx context.Context, by string, refs ...*apptest.StintRef
 	out := make([]*apptest.StintRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -5747,11 +7110,33 @@ func (s sinkStint) own(ctx context.Context, by string, refs ...*apptest.StintRef
 		out[i] = apptest.StintRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Stint", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Stint", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfStint(ctx, s.store, apptest.StintRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Stint", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Stint", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Stint", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -5808,7 +7193,20 @@ func (s sinkTenant) admit(ctx context.Context, req *apptest.TenantAddRequest) (*
 //
 // The name is [sinkTenant.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkTenant.adds].
 func (s sinkTenant) Add(ctx context.Context, req *apptest.TenantAddRequest) (*apptest.Tenant, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.TenantService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -5822,6 +7220,9 @@ func (s sinkTenant) Add(ctx context.Context, req *apptest.TenantAddRequest) (*ap
 
 	for try := 0; ; try++ {
 		res, err := s.TenantServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -5854,7 +7255,11 @@ func (s sinkTenant) Patch(ctx context.Context, req *apptest.TenantPatchRequest) 
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.TenantService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "app.Tenant", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.TenantService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6111,7 +7516,7 @@ func (s sinkTenant) Get(ctx context.Context, req *apptest.TenantGetRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.TenantService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.TenantService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6136,12 +7541,76 @@ func (s sinkTenant) Get(ctx context.Context, req *apptest.TenantGetRequest) (*ap
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkTenant) adds(ctx context.Context, by string, reqs ...*apptest.TenantAddRequest) (out []*apptest.TenantAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.TenantAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Tenant", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Tenant") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(TenantDomain)
+		if k, ok := s.relations.Identifies("app.Tenant", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "app.Tenant", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Tenant", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkTenant) own(ctx context.Context, by string, refs ...*apptest.TenantRef) ([]*apptest.TenantRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkTenant) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.TenantRef) ([]*apptest.TenantRef, error) {
 	if !s.relations.Decides(ctx, by, "app.Tenant") {
 		return refs, nil
 	}
@@ -6151,6 +7620,7 @@ func (s sinkTenant) own(ctx context.Context, by string, refs ...*apptest.TenantR
 	out := make([]*apptest.TenantRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -6169,11 +7639,33 @@ func (s sinkTenant) own(ctx context.Context, by string, refs ...*apptest.TenantR
 		out[i] = apptest.TenantRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "app.Tenant", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Tenant", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfTenant(ctx, s.store, apptest.TenantRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Tenant", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Tenant", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Tenant", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -6218,7 +7710,7 @@ func (s sinkTenant) decideList(ctx context.Context, req *apptest.TenantListReque
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.TenantService_List_FullMethodName, refs...)
+	refs, err := s.own(ctx, apptest.TenantService_List_FullMethodName, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -6285,7 +7777,20 @@ func (s sinkThing) admit(ctx context.Context, req *apptest.ThingAddRequest) (*ap
 //
 // The name is [sinkThing.admit]'s, and every try goes through it, so a
 // name made up is made up again and a name given is the same each time.
+//
+// With relations, they are asked once, before the first try; see
+// [sinkThing.adds].
 func (s sinkThing) Add(ctx context.Context, req *apptest.ThingAddRequest) (*apptest.Thing, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.ThingService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
 	// How many names to try. More than one only when the caller named
 	// nothing -- then the name is this server's and a collision is this
 	// server's to resolve. A name the caller gave is theirs, and quietly
@@ -6299,6 +7804,9 @@ func (s sinkThing) Add(ctx context.Context, req *apptest.ThingAddRequest) (*appt
 
 	for try := 0; ; try++ {
 		res, err := s.ThingServiceServer.Add(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, false, err)
+		}
 		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			// Whatever it was, said in the words it was said in. Rewriting
 			// it into "no free name" would assert the one thing this cannot
@@ -6331,7 +7839,11 @@ func (s sinkThing) Patch(ctx context.Context, req *apptest.ThingPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Patch_FullMethodName, named.GetRef())
+		edges, err := pdEdges(s.relations, "shared.Thing", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.ThingService_Patch_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6378,7 +7890,11 @@ func (s sinkThing) Apply(ctx context.Context, req *apptest.ThingApplyRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Apply_FullMethodName, named.GetRef())
+		var edges []relation.Link
+		if plan, err := ormpatch.Compile(sinkThingEntity, named.GetPatch()); err == nil {
+			edges = pdApplied(s.relations, "shared.Thing", plan)
+		}
+		refs, err := s.own(ctx, apptest.ThingService_Apply_FullMethodName, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6441,7 +7957,7 @@ func (s sinkThing) Erase(ctx context.Context, req *apptest.ThingRef) (*apptest.T
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Erase_FullMethodName, named)
+		refs, err := s.own(ctx, apptest.ThingService_Erase_FullMethodName, pdWrite{action: relation.Erase}, named)
 		if err != nil {
 			return nil, err
 		}
@@ -6677,7 +8193,7 @@ func (s sinkThing) Get(ctx context.Context, req *apptest.ThingGetRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.ThingService_Get_FullMethodName, named.GetRef())
+		refs, err := s.own(ctx, apptest.ThingService_Get_FullMethodName, pdWrite{}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6702,12 +8218,76 @@ func (s sinkThing) Get(ctx context.Context, req *apptest.ThingGetRequest) (*appt
 	return v, nil
 }
 
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkThing) adds(ctx context.Context, by string, reqs ...*apptest.ThingAddRequest) (out []*apptest.ThingAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.ThingAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("shared.Thing", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "shared.Thing") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(ThingDomain)
+		if k, ok := s.relations.Identifies("shared.Thing", pdSupplied(v)); ok {
+			id = k
+		}
+		edges, err := pdEdges(s.relations, "shared.Thing", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "shared.Thing", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
 // own answers `refs` with each one that names its row by anything but its
 // key rewritten to a key, and keeps out of this call every row they name
 // that the relations refuse this caller a read of; see [pdDecide]. Every
 // key and every name is asked about in one Check, whether or not a row
-// has it.
-func (s sinkThing) own(ctx context.Context, by string, refs ...*apptest.ThingRef) ([]*apptest.ThingRef, error) {
+// has it -- and, for a write, `w` asked about each beside its read, in
+// the same Check; see [pdExclude].
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkThing) own(ctx context.Context, by string, w pdWrite, refs ...*apptest.ThingRef) ([]*apptest.ThingRef, error) {
 	if !s.relations.Decides(ctx, by, "shared.Thing") {
 		return refs, nil
 	}
@@ -6717,6 +8297,7 @@ func (s sinkThing) own(ctx context.Context, by string, refs ...*apptest.ThingRef
 	out := make([]*apptest.ThingRef, len(refs))
 	keys := [][]byte{}
 	named := []int{}
+	seen := map[string]bool{}
 	for i, v := range refs {
 		out[i] = v
 		if k := v.GetId(); len(k) > 0 {
@@ -6735,11 +8316,33 @@ func (s sinkThing) own(ctx context.Context, by string, refs ...*apptest.ThingRef
 		out[i] = apptest.ThingRef_builder{Id: k}.Build()
 		keys = append(keys, k)
 		named = append(named, i)
+		seen[string(k)] = string(k) != string(none)
 	}
 
-	refused, err := pdExclude(ctx, s.relations, by, "shared.Thing", keys)
+	refused, denied, err := pdExclude(ctx, s.relations, by, "shared.Thing", w, keys)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfThing(ctx, s.store, apptest.ThingRef_builder{Id: k}.Build())
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("shared.Thing", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("shared.Thing", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "shared.Thing", Object: v})
 	}
 	for _, i := range named {
 		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
@@ -6784,7 +8387,7 @@ func (s sinkThing) decideList(ctx context.Context, req *apptest.ThingListRequest
 			open = true
 		}
 	}
-	refs, err := s.own(ctx, apptest.ThingService_List_FullMethodName, refs...)
+	refs, err := s.own(ctx, apptest.ThingService_List_FullMethodName, pdWrite{}, refs...)
 	if err != nil {
 		return ctx, req, err
 	}
@@ -6935,6 +8538,10 @@ type pdDecision struct {
 	only  map[string][]pdid.Id
 	names map[string]pdResolved
 	none  map[string]bool
+
+	// missing is, for an Add or an AddMany, the entity of the edge of each
+	// item a name was sent on as pdid.None for, if any; see pdAddAnswered.
+	missing []string
 }
 
 // pdResolved is what a name in a request resolved to in this call, so that
@@ -6995,6 +8602,13 @@ func (d *pdDecision) resolve(name string, ref proto.Message, f func() ([]byte, b
 	return key, found, nil
 }
 
+// unfound is what an Add's items sent names on as pdid.None for.
+func (d *pdDecision) unfound(vs []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.missing = vs
+}
+
 // unnamed marks that the call sent a name of `entity` on as its pdid.None.
 func (d *pdDecision) unnamed(entity string) {
 	d.mu.Lock()
@@ -7022,6 +8636,22 @@ func pdAnswered(ctx context.Context, entity string, text string, err error) erro
 	return status.Error(codes.NotFound, text)
 }
 
+// pdWrite is what a write asks the relations beside the read of the row it
+// names: the action, and the edges its request sets. The zero pdWrite is a
+// read, which asks nothing more.
+type pdWrite struct {
+	action relation.Action
+	edges  []relation.Link
+}
+
+// exclude keeps the row of `entity` whose key is `k` out of every query
+// the call makes from here on.
+func (d *pdDecision) exclude(entity string, k []byte) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.out[entity] = append(d.out[entity], pdid.Id(k))
+}
+
 // pdExclude asks about the rows of `entity` whose keys are `keys`, in one
 // Check, whether or not they are there, and keeps those refused out of
 // every query the call makes, answering which they were. A key that is no
@@ -7030,27 +8660,51 @@ func pdAnswered(ctx context.Context, entity string, text string, err error) erro
 // of no row (pdid.None) is asked about, so that a name of no row costs what
 // any name does, and its answer is not used: the relations scope keeps it
 // out of every read whatever the engine says.
-func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string, keys [][]byte) (map[string]bool, error) {
-	refused := map[string]bool{}
+//
+// A write asks `w` about each key beside its read, in the same Check, and
+// answers in `denied` the keys whose read was allowed and write refused.
+// A read refused wins: the row is kept out as any refused row is, and the
+// write's answer is not used, so the server behind answers it as a row
+// behind the wall -- a write needs a read. pdid.None is never denied,
+// whatever the engine says of it: it is a name of no row, or of one this
+// caller may not read, and answers as a name nobody has. What a denied
+// key is answered is its caller's to say, by whether the caller can see
+// the row.
+func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string, w pdWrite, keys [][]byte) (refused, denied map[string]bool, err error) {
+	refused, denied = map[string]bool{}, map[string]bool{}
 	if !g.Decides(ctx, by, entity) {
-		return refused, nil
+		return refused, denied, nil
 	}
-	items := make([]relation.Item, 0, len(keys))
+	items := make([]relation.Item, 0, 2*len(keys))
+	// writes[i] is where the write of the read items[i] is.
+	writes := map[int]int{}
 	for _, k := range keys {
-		if v, ok := g.Identifies(entity, k); ok {
-			items = append(items, relation.Item{Action: relation.Read, Entity: entity, Object: v})
-		} else {
+		v, ok := g.Identifies(entity, k)
+		if !ok {
 			refused[string(k)] = true
+			continue
+		}
+		items = append(items, relation.Item{Action: relation.Read, Entity: entity, Object: v})
+		if w.action != "" {
+			writes[len(items)-1] = len(items)
+			items = append(items, relation.Item{Action: w.action, Entity: entity, Object: v, Edges: w.edges})
 		}
 	}
 	if len(items) > 0 {
 		allowed, err := g.Check(ctx, by, items)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for i, v := range items {
-			if !allowed[i] && v.Object != pdid.None(v.Object.Domain()) {
+			if v.Action != relation.Read || v.Object == pdid.None(v.Object.Domain()) {
+				continue
+			}
+			if !allowed[i] {
 				refused[string(v.Object[:])] = true
+				continue
+			}
+			if j, ok := writes[i]; ok && !allowed[j] {
+				denied[string(v.Object[:])] = true
 			}
 		}
 	}
@@ -7063,7 +8717,174 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 			d.out[entity] = append(d.out[entity], pdid.Id([]byte(k)))
 		}
 	}
-	return refused, nil
+	return refused, denied, nil
+}
+
+// pdEdges is the edges `m`, a request to write a row of `entity`, sets:
+// each edge the row holds whose field the request has set, to the key it
+// names. A target named by anything but a key -- a name of a row of an
+// entity the relations do not ask about, which nothing resolved -- or by
+// a key that is no identifier of its entity's, is the zero identifier.
+//
+// It reads an edge's field by the edge's name, where the server behind
+// reads it by the number protoc-gen-orm-service gave it. The two agree
+// for every request that generator writes; a request where they did not
+// would set an edge this could not see, and the write would be asked
+// about without it. So a reference the request sets to a row of an
+// entity in the name table, in a field that is none of the edges, is an
+// error -- the call fails, rather than ask about less than it writes.
+//
+// That check covers the request's own singular fields, which is where
+// every request protoc-gen-orm-service writes holds an edge's reference.
+// It does not look into repeated or map fields, nor below the top level:
+// no request holds an edge there today, and FromPatchRequest refuses a
+// repeated edge in a Patch.
+//
+// A Patch calls it before it knows whether its entity is asked about or
+// its method skipped. That is harmless: it reads only the request -- no
+// engine, no database -- and the one thing it refuses is a request no
+// generated server can be sent, the same with or without the relations.
+func pdEdges(g *relation.Guard, entity string, m proto.Message) ([]relation.Link, error) {
+	v := m.ProtoReflect()
+	fs := v.Descriptor().Fields()
+	edges := RelationNames.Edges(entity)
+	read := map[protoreflect.Name]bool{"ref": true}
+	var out []relation.Link
+	for _, e := range edges {
+		read[protoreflect.Name(e.Field)] = true
+		fd := fs.ByName(protoreflect.Name(e.Field))
+		if fd == nil || fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() || !v.Has(fd) {
+			continue
+		}
+		// A Patch that sets an edge and its clear both clears it, and an
+		// edge pointed at nothing is one there is nothing to ask about.
+		if null := fs.ByName(protoreflect.Name(e.Field + "_null")); null != nil && null.Kind() == protoreflect.BoolKind && v.Get(null).Bool() {
+			continue
+		}
+		l := relation.Link{Field: e.Field, Entity: e.Entity}
+		ref := v.Get(fd).Message()
+		if id := ref.Descriptor().Fields().ByName("id"); id != nil && id.Kind() == protoreflect.BytesKind {
+			l.Object, _ = g.Identifies(e.Entity, ref.Get(id).Bytes())
+		}
+		out = append(out, l)
+	}
+	var err error
+	v.Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		if read[fd.Name()] || fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() {
+			return true
+		}
+		target := strings.TrimSuffix(string(fd.Message().FullName()), "Ref")
+		if _, ok := RelationNames.Type(target); ok && target != string(fd.Message().FullName()) {
+			err = status.Errorf(codes.Internal, "relations: %s sets %s, which is none of the edges of %s", v.Descriptor().FullName(), fd.Name(), entity)
+		}
+		return err == nil
+	})
+	return out, err
+}
+
+// pdApplied is the edges `plan`, a document compiled against `entity`,
+// points somewhere: the key each lands in its column, however the
+// document spelled it. An edge it clears points at nothing and sets none.
+func pdApplied(g *relation.Guard, entity string, plan *ormpatch.Plan) []relation.Link {
+	var out []relation.Link
+	for _, e := range RelationNames.Edges(entity) {
+		for _, w := range plan.Writes {
+			k, ok := w.Op.(ormpatch.SetEdge)
+			if !ok || w.Prop.Name() != e.Field {
+				continue
+			}
+			l := relation.Link{Field: e.Field, Entity: e.Entity}
+			if b, ok := k.Key.Interface().([]byte); ok {
+				l.Object, _ = g.Identifies(e.Entity, b)
+			}
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// pdSupplied is the key an Add request `m` supplies for its row, and nil
+// when it leaves the key to the server.
+func pdSupplied(m proto.Message) []byte {
+	v := m.ProtoReflect()
+	if fd := v.Descriptor().Fields().ByName("id"); fd != nil && fd.Kind() == protoreflect.BytesKind && !fd.IsList() {
+		return v.Get(fd).Bytes()
+	}
+	return nil
+}
+
+// pdUnfound is the entity of the first edge `named` -- the Add request
+// `req` with the names in it resolved -- sent on as its target's
+// pdid.None where `req` named it by a name, and "" when there is none. A
+// name of a row the caller may not read and of none are both sent on so,
+// and the server behind meets either as it meets a key of no row -- the
+// same for both, so the two answer alike. Not always as the name would
+// have answered with no Guard; see pdAddAnswered.
+func pdUnfound(entity string, req, named proto.Message) string {
+	was, now := req.ProtoReflect(), named.ProtoReflect()
+	fs := was.Descriptor().Fields()
+	for _, e := range RelationNames.Edges(entity) {
+		fd := fs.ByName(protoreflect.Name(e.Field))
+		if fd == nil || fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() || !was.Has(fd) {
+			continue
+		}
+		id := fd.Message().Fields().ByName("id")
+		if id == nil || len(was.Get(fd).Message().Get(id).Bytes()) > 0 {
+			continue
+		}
+		k, err := pdid.From(now.Get(fd).Message().Get(id).Bytes())
+		if err == nil && k == pdid.None(k.Domain()) {
+			return e.Entity
+		}
+	}
+	return ""
+}
+
+// pdAddAnswered is `err`, an Add's or an AddMany's answer, in the words the
+// server behind has for a name it did not find, when it is the
+// database's refusal of a key of no row and an item sent a name on as
+// pdid.None, as the call's decision holds (see pdUnfound). With no Guard
+// the name was resolved by the server behind and found missing before
+// anything was written; sent on as a key it is found missing by the
+// database, in other words, which would tell a name that named a row the
+// caller may not read from one that named nothing. `many` is an
+// AddMany's answer, which names the item.
+//
+// That is not the only answer that differs from no Guard's. With none,
+// the server behind resolves a name inside its own create, before the
+// fields after it are validated and before any constraint is met; sent
+// on as a key it is not found until the INSERT. So a request that names
+// a row by a name nobody has and is wrong in another way answers that
+// other way: a later field's validation (`issuer_id: got 0 bytes, want
+// 16` where no Guard said `Tenant not found`), or a unique constraint
+// met before the foreign key (`already exists` where it said `Robot not
+// found`). A name of a hidden row and one of no row still answer alike,
+// so nothing is told; and through the stack the gate reads every edge a
+// request can name and answers first, so it shows only on a sink with
+// no gate in front, or for a named edge the gate does not read. Making
+// the order match would mean doing the server behind's create here.
+func pdAddAnswered(ctx context.Context, many bool, err error) error {
+	if status.Code(err) != codes.NotFound || !strings.HasSuffix(status.Convert(err).Message(), ": referenced entity not found") {
+		return err
+	}
+	v := pdDecisionOf(ctx)
+	if v == nil {
+		return err
+	}
+	v.mu.Lock()
+	unfound := v.missing
+	v.mu.Unlock()
+	for i, t := range unfound {
+		if t == "" {
+			continue
+		}
+		out := status.Error(codes.NotFound, string(protoreflect.FullName(t).Name())+" not found")
+		if many {
+			return bare.ItemError(i, out)
+		}
+		return out
+	}
+	return err
 }
 
 // pdLimit narrows the call to the rows of `entity` the Lister says the
@@ -19848,7 +21669,7 @@ var RelationNames = relation.NewNames(
 )
 
 // NewRelations makes the Guard the walled sink asks about the rows its
-// reads answer with; install it with [Sink.WithRelations].
+// reads match and its writes make; install it with [Sink.WithRelations].
 //
 // `o.Entities` selects from this app's entities, its tenant and its
 // holder. payday's recording entities -- the trail, the outbox, the past

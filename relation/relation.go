@@ -10,9 +10,11 @@
 //
 // # Where it is asked
 //
-// Reads are decided in the generated sink, where the tenant wall is, once a
-// Guard is installed on the walled one (`pd.Sink.WithRelations`). The rule is
-// the wall's: narrowing is a predicate, and a predicate belongs in the query.
+// Reads and writes are decided in the generated sink, where the tenant wall
+// is, once a Guard is installed on the walled one (`pd.Sink.WithRelations`):
+// one installation for both, so there is no state in which one is asked and
+// the other is not. The rule is the wall's: narrowing is a predicate, and a
+// predicate belongs in the query.
 // Before any query a request shapes, a sink method decides which rows of its
 // entity the call may match, and a scope met with the wall's keeps every
 // other row out of every query the call makes. A refused row is then never
@@ -63,7 +65,13 @@
 // read through the target's own narrowing, a name of a row a set or an
 // account's declared reads keep from the caller now matches nothing where it
 // was matched unscoped -- a correction a Guard brings even when it allows
-// everything.
+// everything. And an Add that names a row by a name nobody has, and is also
+// wrong in another way -- a field after it invalid, a unique value taken --
+// may answer that other way where no Guard answered the name not found: the
+// name is sent on as a key, which the server behind finds missing later than
+// it found the name missing. A name of a hidden row answers the same, so
+// nothing is told; through the stack the gate reads every edge a request can
+// name, and answers first.
 //
 // The rows a select carried, or a list's `with`, are the one thing asked
 // about after the read ([Guard.Carried]): they are reached through the row's
@@ -87,23 +95,90 @@
 // rather than skip an event the subscriber could not know it missed. The
 // function `pd.ResourceProjector` asks nothing.
 //
-// An Add and an AddMany are not asked about the row they answer with: it did
-// not exist a moment ago, an engine has no tuples about it, and asking would
-// refuse every creation. The server with no wall -- what an app's own work and
-// its login read through, with no frame -- is never given a Guard.
+// # Writes
+//
+// A write is asked before it is made, by identifier, as a read is -- in the
+// same decision, before any query:
+//
+//   - A Patch, an Apply and an Erase put the write beside the read in the one
+//     Check the call makes of the row it names: `{Read}` and `{Patch}` --
+//     an Apply is a Patch -- or `{Erase}`, by key or by a name resolved to
+//     one, whether or not a row has it. The read refused, the row is kept
+//     out as any refused row is, the write's answer is not used, and the
+//     server behind answers as it does for a row behind the wall: so a write
+//     needs a read, and a caller an engine lets write a row and not read it
+//     is told NotFound. The read allowed and the write refused, the call is
+//     PermissionDenied, in one fixed message, before anything is written,
+//     recorded or published -- for a row the caller's Get would answer, and
+//     for no other: a caller is told it may not write only a row it can
+//     read. Of a key the wall hides, a row erased or a key nobody has, the
+//     same verdicts keep the key out of the call and it is answered as with
+//     no Guard: an engine says read-yes of objects it holds tuples about,
+//     which are written when a row is made, so saying PermissionDenied of a
+//     hidden key would tell of a row a Get never shows. Whether the caller
+//     can see the row is one query, through the scope -- the wall and every
+//     other narrowing -- made only on those verdicts. Never PermissionDenied
+//     for `pdid.None`, what a name of no row the caller can see is sent on
+//     as: that is answered as a name nobody has, always.
+//   - An Add is one item, `{Add}`, with the object the caller supplied or
+//     the entity's `pdid.None` when the server will mint one, and an AddMany
+//     one item a row, all in one Check, refused PermissionDenied naming the
+//     first item refused, with nothing written. An engine has no tuples about
+//     an object that does not exist yet, so what an adapter decides an Add by
+//     is the parent it is put under: an item carries the edges its request
+//     sets ([Item.Edges]), a Patch's and an Apply's the edges they move, and
+//     the names a request carries of rows the Guard decides are resolved to
+//     keys first, and sent on as those keys, so the parent asked about is
+//     the parent written. They are resolved so in the Add of every entity,
+//     asked about or not, as a Patch's are: the server behind would resolve
+//     them again with no regard for what the relations hide. A name of a row
+//     the caller cannot see, or of none, is carried as the target's
+//     `pdid.None`, and how such an Add is answered is the adapter's first: one
+//     that reads None as no parent, as it should, refuses it PermissionDenied
+//     -- the same for a hidden row and for none -- and only an Add it allows
+//     reaches the server behind, which answers it as a name nobody has. An adapter
+//     decides an Add that sets no parent too: an optional parent edge left
+//     unset is no edge at all, and an adapter that only checks the parents
+//     it is given allows such an Add to everybody.
+//
+// What a write is allowed is met with the gate and the wall, which run first:
+// the gate's reads of an edge's target are reads through this sink, and a row
+// the relations hide is NotFound to them before the write is asked about. A
+// rule about the state of a row -- a released revision cannot be changed --
+// is not this package's; see below.
+//
+// The row an Add or an AddMany answers with is not asked about: it did not
+// exist a moment ago, an engine has no tuples about it, and a read of it
+// asked would refuse every creation. The server with no wall -- what an
+// app's own work and its login read through, with no frame -- is never given
+// a Guard, and neither is ent or a `bare` server an app writes through
+// directly: writes made around the sink are outside the relations, as such
+// reads are.
 //
 // What a call costs the engine:
 //
-//   - by key, one Check;
+//   - by key, one Check -- a Patch, an Apply or an Erase too, with the write
+//     beside the read in it;
 //   - by name, one read to resolve it and one Check, whether or not it named
 //     a row;
+//   - an Add, one Check, and an AddMany one for the whole call -- and each
+//     distinct name the request carries of a row the Guard decides, one read
+//     and one Check of its own;
 //   - an open List, one [Lister] call -- a caller that pages one asks it once
 //     a page;
 //   - each other row named by name, one read and one Check;
 //   - one Check more when a select or a list's `with` carried rows of an
 //     entity asked about;
 //   - a Patch or an Add that points an edge the gate reads, one Check more for
-//     the gate's read of its target;
+//     the gate's read of its target -- so an edge named by name is asked
+//     about twice in a call, by the gate's read and by the sink resolving
+//     the name;
+//   - a write the engine lets the caller read and not make, one query more,
+//     to see whether the caller can see the row, and no Check;
+//   - with a Guard installed, an Add or an AddMany of any entity whose
+//     request can name a row the Guard may decide copies its request to
+//     resolve the names in it -- all of it, a past event's or fact's
+//     `google.protobuf.Any` value included -- whether or not it names one;
 //   - a Watch, one Check a named row when it opens, one a snapshot page, and
 //     one an event it reads back;
 //   - `ResourceService.Watch`, one Check an image the scope lets through, for
@@ -125,8 +200,15 @@
 //     the same for every row, and says nothing of any.
 //   - Whether a row of a global entity exists, through an edge set by key that
 //     the gate does not read.
-//   - What is not asked yet: writes themselves (payday#340) -- a Patch of a row
-//     the caller may read commits whatever the row becomes.
+//   - A write needs a read: a caller the engine lets write a row and not read
+//     it is answered NotFound, as a row it cannot see. Deciding reads first is
+//     what keeps a refused row indistinguishable from an absent one.
+//   - A write that clears an edge: it carries no [Link] for it, so an adapter
+//     cannot tell a row detached from its parent from one not moved.
+//   - Writes made around the sink: through ent, or a `bare` server, directly.
+//   - How long a write took, on one verdict: a key the engine lets the caller
+//     read and not write costs one primary-key lookup more than a key whose
+//     read it refuses, though the two answer alike.
 //   - On `ResourceService.Watch`, that an event the wall and the scope let
 //     through was asked about: a refused image is not sent, but the Check takes
 //     the engine's time, and while the engine cannot answer it ends the
@@ -163,8 +245,8 @@
 //
 // Items of entities [Options.Entities] does not name, and calls of methods
 // [Options.Skip] says yes to, are allowed without asking: no slot, no copy,
-// no call. One (action, object) asked twice in a call is put to the Checker
-// once.
+// no call. One (action, object) asked twice in a call, with the same edges,
+// is put to the Checker once.
 //
 // Which entities may be named is the caller's to say, and `pd.NewRelations`
 // offers what `pd.Admission` does: the app's entities, its tenant and its
@@ -194,9 +276,13 @@
 // the transaction, and is never asked about a read. This package is the
 // permission itself -- may this subject do this to this object -- which is a
 // question about reads as much as writes, and needs only who, what and which
-// object. So an Item carries no request, and a read's Item carries no row: a
-// read is decided before its row is read, so there is none to hand over, and
-// every value handed over would be one more an adapter holds.
+// object, and, for a write, under which parents. So an Item carries no
+// request and no row: a read and a write are both decided before the row is
+// read, so there is none to hand over, and every value handed over would be
+// one more an adapter holds. The two are installed apart and asked apart --
+// relations in the sink before any query, admission in the transaction
+// after the SQL -- and a write meets both: relations first, for who may;
+// admission, for whether the row's state allows it now.
 //
 // # Names
 //
@@ -236,9 +322,11 @@
 //
 // A failure is logged at Warn with the method, the operation, the caller and
 // the code. A refused write is logged at Warn as admission logs one, with the
-// entity, object and action. A refused read is not logged: hiding what a
-// caller may not see is the ordinary outcome of a read. Request values and
-// rows are never logged, nor is a Checker's error text.
+// entity, object and action -- when it is what the caller was answered
+// ([Guard.Refused]), and not when the call was answered as for a hidden row.
+// A refused read is not logged: hiding what a caller may not see is the
+// ordinary outcome of a read. Request values and rows are never logged, nor
+// is a Checker's error text.
 package relation
 
 import (
@@ -315,14 +403,49 @@ type Item struct {
 	// Guard sets it; what a caller puts here is replaced.
 	Type string
 
+	// Object is the identifier of the object: for an Add, the one the
+	// caller supplied, or the entity's [pdid.None] when the server will mint
+	// one -- it does not exist yet either way.
 	Object pdid.Id
 
-	// Previous is the row before a write, and nil for a read and for Add.
-	Previous proto.Message
+	// Edges are, for a write, the edges its request sets, in the order of
+	// the entity's edges in [Names]: every one an Add sets, the ones a Patch
+	// or an Apply moves. Nil for a read and an Erase, which set none. An edge
+	// a write clears points at nothing and is not among them: a row
+	// detached from its parent carries what one not moved does.
+	//
+	// They are what an Add is decided by: an engine has no tuples about an
+	// object that does not exist yet, so "may add" is a question about the
+	// parent the row is put under -- the Cell a Robot is added in. A write is
+	// asked before it is made, so they are what the request says, resolved
+	// to keys as the rest of the request is, not a row read back.
+	Edges []Link
+}
 
-	// Value is the row a write leaves, which an Add's parent edge is read
-	// from, and nil for a read: a read is decided before the row is read.
-	Value proto.Message
+// Link is one edge a write sets: the relation the new or moved object will
+// have, to the engine, with the object at its other end.
+type Link struct {
+	// Field is the edge's proto field name, which is the relation's name;
+	// see [Edge].
+	Field string
+
+	// Entity is the full name of the message the edge points at, and Type
+	// what the engine is told it is, from [Names]. The Guard sets Type.
+	Entity string
+	Type   string
+
+	// Object is the identifier of the row the edge points at. Two values
+	// are no row, and an adapter reads each as "not a parent this caller may
+	// put anything under":
+	//
+	//   - the zero identifier, when the request named the row by something
+	//     the Guard could not resolve -- a name of a row of an entity it does
+	//     not ask about, or a key that is no identifier of its entity's --
+	//     so there is nothing to decide by;
+	//   - the target entity's [pdid.None], when it named the row by a name
+	//     that names no row this caller can see, which is how the request is
+	//     sent on to the server behind, or by that key itself.
+	Object pdid.Id
 }
 
 // Lister is what an adapter also implements when its engine can say which
@@ -386,6 +509,13 @@ type Options struct {
 	// is copied and no slot is taken. It is called first, on the caller's
 	// goroutine, and nothing bounds it: it must be cheap and must not block.
 	// Nil skips nothing.
+	//
+	// It turns the relations off for that call entirely, not for one check
+	// of it: its reads and its writes are not asked about, the names its
+	// request carries are not resolved by them, and, under an RPC gRPC
+	// dispatched, neither are the reads made inside it -- the gate's of an
+	// edge's target, an app's own. A call made in process has no outer RPC,
+	// and each generated operation inside it is its own method.
 	Skip func(method string) bool
 
 	Log *slog.Logger
@@ -470,7 +600,8 @@ func (n Names) Edges(entity string) []Edge { return slices.Clone(n.by[entity].Ed
 func (n Names) Formerly(entity string) []string { return slices.Clone(n.by[entity].Formerly) }
 
 // Guard is what generated code asks through. Construct one per app and
-// install it on both the reads and the writes; it may be called concurrently.
+// install it on the walled sink, which asks it about reads and writes alike;
+// it may be called concurrently.
 type Guard struct {
 	checker  Checker
 	entities map[string]bool
@@ -614,9 +745,15 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 	}
 
 	// at[i] is which asked item answers items[i], and -1 for one not asked.
+	//
+	// An item is the same question as another only when its edges are too:
+	// every row an AddMany mints is asked about as one object, pdid.None,
+	// and each under a parent of its own. Keyed by the object alone, the
+	// first item's parent answered for every other's.
 	type key struct {
 		action Action
 		object pdid.Id
+		edges  string
 	}
 	at := make([]int, len(items))
 	asked := []Item{}
@@ -627,7 +764,10 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 			allowed[i] = true
 			continue
 		}
-		k := key{v.Action, v.Object}
+		k := key{action: v.Action, object: v.Object}
+		if v.Action != Read {
+			k.edges = linked(v.Edges)
+		}
 		j, ok := index[k]
 		if !ok {
 			j = len(asked)
@@ -664,10 +804,15 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 		for j, v := range asked {
 			v.Type, _ = g.names.Type(v.Entity)
 			if v.Action == Read {
-				v.Previous, v.Value = nil, nil
+				// A read sets nothing.
+				v.Edges = nil
 			} else {
-				v.Previous = g.secrets.Public(v.Previous)
-				v.Value = g.secrets.Public(v.Value)
+				// A copy: the Checker may change what it was handed, and
+				// the caller's slice is the caller's.
+				v.Edges = slices.Clone(v.Edges)
+				for k := range v.Edges {
+					v.Edges[k].Type, _ = g.names.Type(v.Edges[k].Entity)
+				}
 			}
 			q.Items[j] = v
 		}
@@ -697,16 +842,53 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 		return nil, err
 	}
 
-	for i, v := range items {
+	for i := range items {
 		if at[i] < 0 {
 			continue
 		}
 		allowed[i] = answer[at[i]]
-		if !allowed[i] && v.Action != Read {
-			g.log.WarnContext(ctx, "relation refused", append(attrs, "entity", v.Entity, "object", v.Object.String(), "action", string(v.Action))...)
-		}
 	}
 	return allowed, nil
+}
+
+// refused is what a write the relations refuse is answered with, every write
+// of every row alike.
+const refused = "relations: this caller may not make this write"
+
+// Refused is the answer to a write the relations refused, `v`, asked by the
+// generated operation `by`: PermissionDenied, in one fixed message, logged at
+// Warn with the entity, the object and the action.
+//
+// Generated code answers it only for a write the caller is told was refused:
+// of a row its Get would answer, or an Add. Check does not log the writes it
+// refuses, because a refused write is not always the answer: beside a refused
+// read, or of a row the caller cannot see, the call is answered as for a row
+// behind the wall, and a Warn that a write was refused would tell an operator
+// so when what happened was that a row was hidden.
+func (g *Guard) Refused(ctx context.Context, by string, v Item) error {
+	attrs := []any{"method", outer(ctx, by), "operation", by, "entity", v.Entity, "object", v.Object.String(), "action", string(v.Action)}
+	if f, ok := frame.From(ctx); ok {
+		attrs = append(attrs, "actor", f.Actor.String())
+		if f.Caller != nil {
+			attrs = append(attrs, "caller", f.Caller.Actor.String())
+		}
+	}
+	g.log.WarnContext(ctx, "relation refused", attrs...)
+	return status.Error(codes.PermissionDenied, refused)
+}
+
+// linked is `vs` as a key: two items are one question only when they set the
+// same edges to the same objects, in the same order.
+func linked(vs []Link) string {
+	b := []byte{}
+	for _, v := range vs {
+		b = append(b, v.Field...)
+		b = append(b, 0)
+		b = append(b, v.Entity...)
+		b = append(b, 0)
+		b = append(b, v.Object[:]...)
+	}
+	return string(b)
 }
 
 // outer is the method a call is asked about by: the RPC gRPC dispatched, or
