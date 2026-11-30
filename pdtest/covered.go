@@ -29,7 +29,7 @@ type Coverage struct {
 	// `NewEngine(t).RefuseAll()`, or the adapter of a real engine that
 	// holds no relationships. When it is a [relation.Lister] too, the walk
 	// is made again with it as a Checker alone. The other walks are asked of
-	// an [Engine] the walk scripts.
+	// an [Engine] the walk scripts, unless EngineOnly leaves them out.
 	Engine relation.Checker
 
 	// Serve serves the app on a database of its own, with a Guard made from
@@ -50,6 +50,13 @@ type Coverage struct {
 	// The walk fails for an RPC served that is neither walked nor excepted,
 	// and for an exception that excepts nothing served.
 	Except map[string]string
+
+	// EngineOnly makes only the walks asked of Engine -- refusing, and again
+	// with no Lister -- and none of those asked of an [Engine] the walk
+	// scripts. It is for Engine an adapter of a real engine, which no walk
+	// can script: the scripted walks would be the fake's again, and a test of
+	// their own already.
+	EngineOnly bool
 }
 
 // Served is an app [Coverage.Serve] served.
@@ -170,11 +177,13 @@ func Covered(t *testing.T, c Coverage) {
 	if _, ok := c.Engine.(relation.Lister); ok {
 		runs = append(runs, run{"refusing, with no Lister", hidden{c.Engine}, (*walker).refusing, false})
 	}
-	runs = append(runs,
-		run{"allowing", nil, func(w *walker, t *testing.T) { w.allowing(t, answered) }, false},
-		run{"reads allowed, writes refused", nil, func(w *walker, t *testing.T) { w.writesRefused(t, answered) }, false},
-		run{"with rows", nil, (*walker).withRows, false},
-	)
+	if !c.EngineOnly {
+		runs = append(runs,
+			run{"allowing", nil, func(w *walker, t *testing.T) { w.allowing(t, answered) }, false},
+			run{"reads allowed, writes refused", nil, func(w *walker, t *testing.T) { w.writesRefused(t, answered) }, false},
+			run{"with rows", nil, (*walker).withRows, false},
+		)
+	}
 	for _, r := range runs {
 		t.Run(r.name, func(t *testing.T) {
 			var e *Engine

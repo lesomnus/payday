@@ -1,4 +1,10 @@
-definition holder {}
+definition holder {
+	relation tenant: tenant
+
+	permission read = tenant->read
+	permission patch = tenant->admin
+	permission erase = tenant->admin
+}
 
 definition tenant {
 	relation member: holder
@@ -9,6 +15,11 @@ definition tenant {
 	permission erase = admin
 	permission add_cell = admin
 	permission add_robot = admin
+	permission add_holder = admin
+	permission add_job = admin
+	permission add_machine = admin
+	permission add_stint = admin
+	permission add_tally = admin
 }
 
 definition cell {
@@ -31,6 +42,7 @@ definition robot {
 	permission erase = owner + cell->erase
 	permission add_joint = patch
 	permission add_reading = patch
+	permission add_pairing = patch
 }
 
 definition joint {
@@ -47,4 +59,76 @@ definition reading {
 	permission read = robot->read
 	permission patch = robot->patch
 	permission erase = robot->erase
+}
+
+definition pairing {
+	relation lead: robot
+
+	permission read = lead->read
+	permission patch = lead->patch
+	permission erase = lead->patch
+}
+
+definition job {
+	relation tenant: tenant
+
+	permission read = tenant->read
+	permission patch = tenant->admin
+	permission erase = tenant->admin
+}
+
+definition machine {
+	relation tenant: tenant
+
+	permission read = tenant->read
+	permission patch = tenant->admin
+	permission erase = tenant->admin
+}
+
+definition stint {
+	relation tenant: tenant
+
+	permission read = tenant->read
+	permission patch = tenant->admin
+	permission erase = tenant->admin
+}
+
+definition tally {
+	relation tenant: tenant
+
+	permission read = tenant->read
+	permission patch = tenant->admin
+	permission erase = tenant->admin
+}
+
+definition fleet {
+	relation keeper: holder
+
+	permission read = keeper
+	permission patch = keeper
+	permission erase = keeper
+}
+
+definition pulse {
+	relation keeper: holder
+
+	permission read = keeper
+	permission patch = keeper
+	permission erase = keeper
+}
+
+definition seal {
+	relation keeper: holder
+
+	permission read = keeper
+	permission patch = keeper
+	permission erase = keeper
+}
+
+definition thing {
+	relation keeper: holder
+
+	permission read = keeper
+	permission patch = keeper
+	permission erase = keeper
 }

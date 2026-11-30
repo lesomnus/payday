@@ -325,7 +325,11 @@ that asked nothing. And hold the schema to `pd.RelationNames` in a test that
 needs no engine -- every type a table, every relation to a row an edge, every
 `add_<type>` on a parent the table names -- so that renaming a message or an
 edge fails it rather than detach the schema. payday's test app does all of
-this (`internal/apptest/cmd/spicedb_test.go`).
+this (`internal/apptest/cmd/spicedb_test.go`). And run the walk's refusing
+passes with the adapter against your schema
+([testing](testing.md#with-your-adapter-and-a-real-engine)): every generated
+path is then asked in your names, and a type or permission the schema lacks
+fails it.
 
 ---
 
