@@ -344,3 +344,55 @@ has the same change as an entry, with how to tell whether it applies:
 
 Nothing is kept for the old spelling: a schema that says `crud` is refused
 until it names its verbs.
+
+## 9. The resource stream's projector is the sink's
+
+`ResourceService.Watch` reads through no `Get` of the sink's, so a
+`relation.Guard` installed with `walled.WithRelations` reaches it only through
+the projector the walled sink makes, `walled.ResourceProjector(guard)`. The
+function an app's `cmd/serve.go` has called until now,
+`pd.ResourceProjector(db, scope, guard)`, keeps its signature and what it does:
+it asks no relationship engine. **An app that installs relations and still
+serves the function streams to a subscriber the changes of rows its `Get`
+answers `NotFound`.** It compiles, and nothing says so.
+
+To tell whether it applies: search `cmd/` for `pd.ResourceProjector(`. An app
+that installs no `relation.Guard` loses nothing by keeping it, and gains by
+moving all the same -- the scope is then the sink's rather than written out a
+second time.
+
+To switch, make the projector where the gRPC server is built, from the sink
+the served stack stands on -- found through the stack, so that what was
+installed on the sink, inline where the stack is built or anywhere else, is
+what the stream reads with. What `pd new` writes now does this, in `Grpc`:
+
+```go
+// in place of pd.ResourceProjector(s.Ent, pd.Wall(), …)
+walled, ok := app.Find[pd.Sink](s.Walled)
+if !ok {
+	return nil, errors.New("the resource stream needs the walled sink Walled is stacked on, and found none: …")
+}
+if walled.Store.Scope == nil {
+	return nil, errors.New("… Walled stands on a sink with no scope at all: build it with bare.WithScope(pd.Wall())")
+}
+resources, err := pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
+```
+
+`app.Find` walks the stack through each layer's `Next`, which every layer
+that embeds `app.Overlay` has. A layer of the app's own that hides what is
+behind it leads nowhere, and so does a stack standing on a pointer to the
+sink rather than the sink itself; the server refuses to start rather than
+stream rows held to nothing. So it does for a sink with no scope at all, whose
+stream would be narrowed by the method guard alone (it checks for a scope,
+not that the scope is the wall) -- the projector used to
+take `pd.Wall()` whatever the sink held, and now takes the sink's. Do not keep a second copy of the sink for this: one
+given a Guard where the stack is built, and not the copy, streams what the
+`Get` hides.
+
+A projector the app wraps around the function wraps the method instead.
+
+One more thing a subscriber may now see: a projector error whose code is
+`Unavailable`, `DeadlineExceeded` or `ResourceExhausted` ends the subscription
+with that code and payday's own message, where every projector error used to
+be `Internal`. Each means "subscribe again, and reconcile with `List`"; a
+client that gave up on `Internal` and retried on the rest needs nothing.

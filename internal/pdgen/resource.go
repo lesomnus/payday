@@ -19,8 +19,9 @@ const pkgResourceSQL = protogen.GoImportPath("github.com/lesomnus/payday/resourc
 // ordinary reads, evaluated against the recorded root row.
 func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImportPath) {
 	g.P("// Resources serves the common Watch API. project is required so custom read")
-	g.P("// layers cannot silently disappear from historical reads. ResourceProjector")
-	g.P("// handles bare.Scope and declared secrets; compose any additional read rules.")
+	g.P("// layers cannot silently disappear from historical reads. The walled sink's")
+	g.P("// Sink.ResourceProjector handles its bare.Scope, its relations and declared")
+	g.P("// secrets; compose any additional read rules.")
 	g.P("//")
 	g.P("// Watch evaluates a filter in the language the binary links, which is CEL when")
 	g.P("// something imports github.com/lesomnus/payday/resource/resourcecel: a process,")
@@ -45,12 +46,24 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 	g.P("}")
 	g.P("func publicResource(v ", pkgProto.Ident("Message"), ") ", pkgProto.Ident("Message"), " {return ", pkgResource.Ident("Redact"), "(v,resourceSecrets)}")
 	g.P("// ResourceProjector applies current Get authorization and scope to the historical")
-	g.P("// root row. Relations are checked against current rows, failing closed if gone.")
+	g.P("// root row. Related rows are read as they are now, failing closed if gone.")
 	g.P("// Scope must be the one installed on the serving stack, and the guard built from")
 	g.P("// the configuration the interceptors are (`config.ServerConfig.Guard`). Custom")
 	g.P("// Get layers must wrap this projector with their historical equivalent before")
 	g.P("// serving Resources.")
+	g.P("//")
+	g.P("// It asks no relationship engine: a `relation.Guard` installed on the sink")
+	g.P("// (Sink.WithRelations) is not seen here, and the stream sends what the sink's")
+	g.P("// Get would hide. Sink.ResourceProjector is this with the sink's own scope and")
+	g.P("// its relations, and is what to serve.")
 	g.P("func ResourceProjector(db *", p.Ent.Ident("Client"), ", scope ", p.Bare.Ident("Scope"), ", guard ", pkgResource.Ident("Guard"), ") ", pkgResource.Ident("Project"), " {")
+	g.P("return resourceProjector(db,scope,guard,nil)")
+	g.P("}")
+	g.P("// resourceProjector is ResourceProjector, asking `relations` -- when it is not")
+	g.P("// nil -- about each image the guard and the scope let through; see")
+	g.P("// Sink.ResourceProjector. One body for both, so that the one an app serves")
+	g.P("// and the one it used to cannot come to differ in anything but that.")
+	g.P("func resourceProjector(db *", p.Ent.Ident("Client"), ", scope ", p.Bare.Ident("Scope"), ", guard ", pkgResource.Ident("Guard"), ", relations *", pkgRelation.Ident("Guard"), ") ", pkgResource.Ident("Project"), " {")
 	g.P("return func(ctx ", pkgCtx.Ident("Context"), ", message ", pkgProto.Ident("Message"), ") (", pkgProto.Ident("Message"), ",error) {")
 	g.P("switch v:=message.(type) {")
 	for _, e := range s.Sorted() {
@@ -104,10 +117,96 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 		g.P("},v);if err!=nil{return nil,err}")
 		g.P("query:=db.", name, ".Query();if pred!=nil{query.Where(pred)}")
 		g.P("ok,err:=query.Modify(func(q *", pkgEntsql.Ident("Selector"), "){q.From(row)}).Exist(ctx)")
-		g.P("if err!=nil || !ok {return nil,err};return publicResource(v),nil")
+		g.P("if err!=nil || !ok {return nil,err}")
+		if relatable(e) {
+			// After the scope, and so only of an image it let through: the
+			// wall's refusal is not about relations, and an image it hides
+			// costs no call. Before the filter, which is matched only against
+			// what this answers: a filter cannot put a predicate on an image
+			// the engine refused.
+			g.P("if relations!=nil {if ok,err:=resourceReadable(ctx,relations,", root.Ident(name+"Service_Get_FullMethodName"), ",", strconv.Quote(string(e.FullName())), ",v.GetId());err!=nil || !ok {return nil,err}}")
+		}
+		g.P("return publicResource(v),nil")
 	}
 	g.P("default:return nil,nil\n}\n}\n}")
+	emitResourceReadable(g)
 	emitResourceRecorder(g, s, p, root)
+}
+
+// emitResourceReadable writes what a resource stream asks a relationship
+// engine about one image: a read of its object, by identifier, as the
+// entity's Get would be asked about it.
+//
+// By identifier and nothing else, as every read is (`relation`'s package
+// comment): the image is the row as it was written, and handing it over would
+// make the engine's answer depend on a value no read is asked with.
+//
+// An image whose key is no identifier of its entity's cannot be named to the
+// engine and is not sent -- what the sink's reads do with such a row. An image
+// under the identifier of no row (`pdid.None`) is not asked about here: the
+// projector that has a Guard is made by Sink.ResourceProjector, whose scope is
+// met with the relations scope (Sink.WithRelations), which keeps None out of
+// the query this follows, so such an image never reaches it.
+//
+// Asked through `relation.Guard.Streamed`, not Check: every subscription asks
+// about a change at the same moment, and the stream's checks take slots of
+// their own and wait for one, up to the Guard's timeout, rather than take the
+// sink's and fail at once.
+//
+// A Guard that cannot answer is an error, and the stream ends with it. Read as
+// "not this one", the event would be skipped, and a subscriber cannot know it
+// missed an event that was skipped.
+func emitResourceReadable(g *protogen.GeneratedFile) {
+	g.P("// resourceReadable answers whether the image of `entity` with key `key` may be")
+	g.P("// sent, asked of `g` as a read by `by`, the entity's Get. An entity `g` does not")
+	g.P("// ask about, and a call its Skip says yes to, cost nothing.")
+	g.P("func resourceReadable(ctx ", pkgCtx.Ident("Context"), ", g *", pkgRelation.Ident("Guard"), ", by string, entity string, key []byte) (bool, error) {")
+	g.P("	if !g.Decides(ctx, by, entity) {")
+	g.P("		return true, nil")
+	g.P("	}")
+	g.P("	id, ok := g.Identifies(entity, key)")
+	g.P("	if !ok {")
+	g.P("		return false, nil")
+	g.P("	}")
+	g.P("	allowed, err := g.Streamed(ctx, by, []", pkgRelation.Ident("Item"), "{{Action: ", pkgRelation.Ident("Read"), ", Entity: entity, Object: id}})")
+	g.P("	if err != nil {")
+	g.P("		return false, err")
+	g.P("	}")
+	g.P("	return allowed[0], nil")
+	g.P("}")
+	g.P("")
+}
+
+// emitSinkResourceProjector writes Sink.ResourceProjector: the resource
+// stream's projector made from what the sink was told, rather than from a
+// scope the app hands over a second time. It is written with the Sink, which
+// a schema with nothing to wrap has none of.
+//
+// A method beside the function and not a new signature for it: the function
+// is in every app's `serve.go`, and changing what it takes breaks each of
+// them on upgrade. The function stays, and is what it was.
+func emitSinkResourceProjector(g *protogen.GeneratedFile) {
+	g.P("// ResourceProjector is the projector of `pd.Resources`, made from this server:")
+	g.P("// each image a subscriber would be sent is held to `guard` -- the Get of its")
+	g.P("// kind, as the interceptors would hold a call to it; build it from their")
+	g.P("// configuration, `config.ServerConfig.Guard` -- to the scope installed on")
+	g.P("// this server, and, with a relation.Guard installed (WithRelations), to a")
+	g.P("// read of its object asked of that Guard by identifier. A refused image is")
+	g.P("// not sent, as one the scope hides is not; an engine that cannot answer")
+	g.P("// ends the subscription rather than skip the event.")
+	g.P("//")
+	g.P("// Made from the walled server the served stack stands on, after")
+	g.P("// WithRelations: what it is told after this is not seen. Find it through the")
+	g.P("// stack rather than keep a copy beside it, so a Guard given where the stack")
+	g.P("// is built is the one asked. The function ResourceProjector is this without")
+	g.P("// the relations, and with a scope the caller has to pass again.")
+	g.P("//")
+	g.P("//	walled, ok := app.Find[pd.Sink](stack)")
+	g.P("//	resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy)))")
+	g.P("func (s Sink) ResourceProjector(guard ", pkgResource.Ident("Guard"), ") ", pkgResource.Ident("Project"), " {")
+	g.P("	return resourceProjector(s.Server.Store.Db, s.Server.Store.Scope, guard, s.relations)")
+	g.P("}")
+	g.P("")
 }
 
 func emitResourceRecorder(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImportPath) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -136,7 +137,10 @@ func TestCallerDeadlineAndFailClosedResults(t *testing.T) {
 		require.Equal(t, codes.DeadlineExceeded, status.Code(check.Check(ctx, admission.Call{})))
 		require.Equal(t, 50*time.Millisecond, time.Since(start))
 	})
-	for _, kind := range []string{"deny", "error", "panic"} {
+	// "goexit" is a policy that ends without answering -- runtime.Goexit, as a
+	// test's fake calling t.FailNow does -- which was read as the nil its
+	// goroutine left, and admitted the write.
+	for _, kind := range []string{"deny", "error", "panic", "goexit"} {
 		t.Run(kind, func(t *testing.T) {
 			var logs bytes.Buffer
 			check, err := admission.New(admission.Func(func(context.Context, admission.Call) error {
@@ -145,6 +149,9 @@ func TestCallerDeadlineAndFailClosedResults(t *testing.T) {
 					return status.Error(codes.PermissionDenied, "private-policy-text")
 				case "panic":
 					panic("private-policy-text")
+				case "goexit":
+					runtime.Goexit()
+					return nil
 				default:
 					return errors.New("private-policy-text")
 				}

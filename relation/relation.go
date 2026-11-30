@@ -74,6 +74,19 @@
 // out -- each what the wall gives -- and so is a row whose key is no
 // identifier.
 //
+// `ResourceService.Watch` reads through no Get of the sink's: it sends the
+// images of committed changes, which are on its broker before any subscriber
+// is asked about. Its projector, made by the walled sink
+// (`Sink.ResourceProjector`) from the scope and the Guard installed on it,
+// asks about each image the guard and the scope let through as a read of its
+// object, by identifier and by the entity's Get, before the subscription's
+// filter is matched against it -- the filter is matched only against what the
+// projector answers, so no part of the request puts a predicate on a refused
+// image. A refused image is answered as one the scope hides: not sent, with
+// no error and no gap. A Guard that cannot answer ends the subscription,
+// rather than skip an event the subscriber could not know it missed. The
+// function `pd.ResourceProjector` asks nothing.
+//
 // An Add and an AddMany are not asked about the row they answer with: it did
 // not exist a moment ago, an engine has no tuples about it, and asking would
 // refuse every creation. The server with no wall -- what an app's own work and
@@ -92,7 +105,13 @@
 //   - a Patch or an Add that points an edge the gate reads, one Check more for
 //     the gate's read of its target;
 //   - a Watch, one Check a named row when it opens, one a snapshot page, and
-//     one an event it reads back.
+//     one an event it reads back;
+//   - `ResourceService.Watch`, one Check an image the scope lets through, for
+//     each subscriber: two for an update that carries its previous image.
+//     Those are asked through [Guard.Streamed], on slots of their own, and
+//     wait for one up to the timeout: a burst on the stream refuses no read or
+//     write. One that cannot get a slot in that time ends its subscription
+//     ResourceExhausted; see Streamed.
 //
 // A name named twice in a call is resolved once.
 //
@@ -107,8 +126,16 @@
 //   - Whether a row of a global entity exists, through an edge set by key that
 //     the gate does not read.
 //   - What is not asked yet: writes themselves (payday#340) -- a Patch of a row
-//     the caller may read commits whatever the row becomes -- and
-//     `ResourceService.Watch` (payday#339).
+//     the caller may read commits whatever the row becomes.
+//   - On `ResourceService.Watch`, that an event the wall and the scope let
+//     through was asked about: a refused image is not sent, but the Check takes
+//     the engine's time, and while the engine cannot answer it ends the
+//     subscription as an allowed image would. Which event, and anything in it,
+//     is not told. The stream's slots are one pool for the deployment, so a
+//     subscriber's events also wait while other subscribers' checks, of any
+//     tenant, hold them -- how busy the stream is, not what with -- and
+//     sustained load from one tenant can end another's stream
+//     ResourceExhausted. A computed read resource's own Watch is the app's.
 //   - What is read elsewhere: `pd.PastNames`, the trail and the past, and app
 //     code reading ent or `bare` directly.
 //
@@ -341,7 +368,9 @@ type Options struct {
 
 	// Limit defaults to 32 calls to the Checker outstanding at once. A
 	// timed-out Checker that ignores cancellation keeps its slot until it
-	// returns. Exhaustion refuses new work.
+	// returns. Exhaustion refuses new work. The resource stream's checks have
+	// as many slots again, of their own, and wait for one up to Timeout
+	// ([Guard.Streamed]).
 	Limit int
 
 	// Most is how many identifiers a [Lister] may answer for one entity
@@ -450,6 +479,7 @@ type Guard struct {
 	most     int
 	names    Names
 	bound    *decision.Bound
+	stream   *decision.Bound
 	secrets  decision.Secrets
 	log      *slog.Logger
 }
@@ -507,6 +537,7 @@ func New(checker Checker, o Options, names Names, eligible []string, secrets map
 		most:     o.Most,
 		names:    names,
 		bound:    decision.NewBound(o.Timeout, o.Limit, "relation checker is busy", "relation checker failed"),
+		stream:   decision.NewBound(o.Timeout, o.Limit, "relation checker is busy", "relation checker failed"),
 		secrets:  decision.Clone(secrets).Withhold(),
 		log:      o.Log,
 	}, nil
@@ -529,6 +560,49 @@ const DefaultMost = 5000
 // ask -- every item skipped or of an entity not asked about -- is allowed
 // without one, as admission allows a call it is not asked about.
 func (g *Guard) Check(ctx context.Context, by string, items []Item) (allowed []bool, err error) {
+	return g.check(ctx, by, items, g.bound.Run)
+}
+
+// Streamed is [Guard.Check] for a stream that sends what it reads -- the
+// resource stream's projector -- in every respect but how it takes a slot:
+// from slots of its own, as many as [Options.Limit] says, and by waiting for
+// one, for up to Options.Timeout, rather than failing at once for want of
+// one. Past that it is ResourceExhausted, in the busy words Check uses, and
+// the subscription ends with it. Options.Timeout then starts again once it
+// has a slot, and bounds the Checker: the worst case of one call is a timeout
+// waiting and a timeout asking.
+//
+// Slots of its own, because every subscription is handed each change at the
+// same moment and each asks about it: one write seen by more subscribers than
+// there are slots took every slot at once, and every Get, List and write the
+// sink asked about in that moment -- from any tenant -- was refused
+// ResourceExhausted. The reverse held too. One number for both pools, because
+// nothing yet asks for them to differ, and Limit is already what an operator
+// sizes against the engine.
+//
+// Waiting, because a subscription has no caller waiting on its answer, and a
+// burst is over in a moment: refused for want of a slot in that moment it
+// ended, and its client subscribed again and listed what it missed -- more
+// work for an engine already too busy. Not without bound, because a Checker
+// that ignores cancellation keeps its slot until it returns: once every slot
+// is so held, nothing else ends the wait -- the context is the stream's, which
+// a broker dropping the subscriber does not cancel -- and the subscriber would
+// hold a stream that neither sends nor fails.
+//
+// The slots are one pool for the deployment, served in no order of tenant: a
+// tenant whose subscriptions and writes keep them busy long enough can make
+// another tenant's check wait past the timeout, and end its subscription.
+//
+// Separately, a stream that waits is not reading its broker, and one that
+// falls behind is dropped by the broker, which the stream answers with its
+// own ResourceExhausted, "fell behind". It finds out once it reads again, so
+// it first asks about the events it was holding, up to the backlog.
+func (g *Guard) Streamed(ctx context.Context, by string, items []Item) (allowed []bool, err error) {
+	return g.check(ctx, by, items, g.stream.Wait)
+}
+
+// check is Check, taking its slot through `run`.
+func (g *Guard) check(ctx context.Context, by string, items []Item, run func(context.Context, func() func(context.Context) error) error) (allowed []bool, err error) {
 	method := outer(ctx, by)
 
 	allowed = make([]bool, len(items))
@@ -585,7 +659,7 @@ func (g *Guard) Check(ctx context.Context, by string, items []Item) (allowed []b
 	}
 
 	var answer []bool
-	err = g.bound.Run(ctx, func() func(context.Context) error {
+	err = run(ctx, func() func(context.Context) error {
 		q := Query{Frame: g.secrets.Principal(f), Method: method, By: by, Items: make([]Item, len(asked))}
 		for j, v := range asked {
 			v.Type, _ = g.names.Type(v.Entity)

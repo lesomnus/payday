@@ -261,10 +261,10 @@ func viewable(e *engine, next resource.Project) resource.Project {
 		for _, p := range parties {
 			ok, err := e.Check(ctx, named(id), "view", named(p))
 			if err != nil {
-				// Ends the subscription with Internal. Nil here would be "may
-				// not view", and an engine that is down would quietly empty
-				// every stream instead of ending them.
-				return nil, err
+				// Ends the subscription, Unavailable: subscribe again. Nil
+				// here would be "may not view", and an engine that is down
+				// would quietly empty every stream instead of ending them.
+				return nil, status.Error(codes.Unavailable, "relationships are unavailable")
 			}
 			if !ok {
 				return nil, nil
@@ -349,7 +349,9 @@ func TestRelationshipsGuideProjectorHidesAnEventTheEngineDenies(t *testing.T) {
 				}
 			}
 
-			project := viewable(e, pd.ResourceProjector(b.Ent, pd.Wall(), cmd0.Server.Guard(b.Policy)))
+			walled, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
+			x.NoError(err)
+			project := viewable(e, walled.ResourceProjector(cmd0.Server.Guard(b.Policy)))
 			resources, err := pd.Resources(b.Watch, project)
 			x.NoError(err)
 
