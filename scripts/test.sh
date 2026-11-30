@@ -32,7 +32,7 @@ fi
 echo "== shared Go dependency preset"
 go run ./scripts/renovate-go-common.go -check
 
-# Each module's go.mod, read on its own. go.work makes the three one build, in
+# Each module's go.mod, read on its own. go.work makes the four one build, in
 # which the highest version any of them asks for wins -- so a go.mod can name
 # an old payday, old versions with known vulnerabilities, or no module at all
 # for a package it imports, and every build below still passes. An app gets
@@ -40,7 +40,7 @@ go run ./scripts/renovate-go-common.go -check
 # protobuf-patch, which `audit` imports, and apptest's named the payday of
 # 1 September.
 echo "== each go.mod, without go.work"
-for m in . internal/apptest trail/trailawskms; do
+for m in . internal/apptest trail/trailawskms relation/relationspicedb; do
 	if ! (cd "${__root}/${m}" && GOWORK=off go mod tidy -diff); then
 		echo "${m}/go.mod is not what that module builds with on its own:" >&2
 		echo >&2
@@ -75,6 +75,15 @@ go test -timeout "${timeout}" "$@" ./...
 # but its own (#52): `./...` at the root does not see it either.
 echo "== the KMS signer"
 cd "${__root}/trail/trailawskms"
+go build ./...
+go vet ./...
+go test -timeout "${timeout}" "$@" ./...
+
+# And the SpiceDB adapter, a module of its own for the same reason. Its tests
+# against the engine skip here with no PDTEST_SPICEDB; `scripts/with-spicedb.sh`
+# and CI's `spicedb` job are where they run.
+echo "== the SpiceDB adapter"
+cd "${__root}/relation/relationspicedb"
 go build ./...
 go vet ./...
 go test -timeout "${timeout}" "$@" ./...

@@ -21,6 +21,298 @@ nothing an engine says reopens what the wall or the gate closed.
 | a list with no container, "everything shared with me" | a [computed read resource](schema.md#11-a-computed-read-resource) |
 | which methods a role may call | not an engine: `rbac`, read by your `gate.Policy` ([method policies](file-policy.md)) |
 
+On SpiceDB, start with [the reference adapter](#spicedb-the-reference-adapter):
+payday ships it, and the rest of this page is what it plugs into.
+
+---
+
+## SpiceDB: the reference adapter
+
+`github.com/lesomnus/payday/relation/relationspicedb` is a `relation.Checker`
+and a `relation.Lister` answered by SpiceDB, and a `frame.Sets` for the set at
+field 3. It is a Go module of its own, so SpiceDB's client is in your
+`go.mod` only if you ask for it:
+
+```sh
+go get github.com/lesomnus/payday/relation/relationspicedb
+```
+
+### Install it
+
+```go
+adapter, err := relationspicedb.New(client, relationspicedb.Options{Names: pd.RelationNames})
+guard, err := pd.NewRelations(adapter, relation.Options{Entities: []string{"app.Robot"}})
+walled = walled.WithRelations(guard)
+```
+
+`client` is anything with SpiceDB's `CheckBulkPermissions` and
+`LookupResources` -- an `authzed.Client`, or
+`v1.NewPermissionsServiceClient(conn)` -- connected and authenticated as you
+connect it; the adapter adds no credentials, retries or caches of its own.
+`relationspicedb.New` refuses, at start, every name SpiceDB would refuse --
+a type, a permission, an `add_<type>`, the type of a caller -- rather than
+leave it to the first request.
+
+An `Add` is asked of the parent the row is put under, since a row that does
+not exist yet has no tuples to ask about. `pd.RelationNames` says which rows
+an entity can hang from, nearest first: its set at field 3 when it has one,
+then the first edge on its way to its tenant -- a robot's cell and then its
+tenant, a cell's tenant, a joint's robot when a joint reaches its tenant
+through one (`robot:<robot>#add_joint`). **The parent of a write is the
+nearest of these its request sets**: a robot added in a cell is asked
+`cell:<cell>#add_robot`, and one added in no cell -- the set is optional --
+`tenant:<tenant>#add_robot`. A type that can hang from two kinds of parent
+needs its `add_<type>` on both, as `robot` does in the schema below. A cell
+named by nothing the caller can see is that robot's parent all the same, and
+refuses the `Add`: it does not fall through to the tenant, or naming a cell
+that does not exist would add a robot under its tenant.
+
+`Parents` names one edge instead, or none:
+
+```go
+adapter, err := relationspicedb.New(client, relationspicedb.Options{
+	Names:   pd.RelationNames,
+	Parents: map[string]string{"app.Cell": ""},
+})
+```
+
+That refuses every `Add` of a cell without asking: with no parent there is
+nothing to ask, and the answer to a question nobody wrote a rule for is no.
+**The parent is the only edge whose target a write is asked about**, so
+naming another, or none, says the table's are not containers to your app:
+with `"app.Robot": "tenant"`, moving a robot from one cell to another is
+decided by `robot#patch` alone, and with `"app.Robot": ""` every `Add` of a
+robot is refused while a move is its `patch`. An entity with no parent at
+all -- a global one, the tenant itself, or one that names its tenant by a
+column -- has none unless `Parents` names one.
+
+### What it asks
+
+Every name is `relation`'s default: an object's type is its entity's table
+name, its id is the identifier, a permission is the action's value, and the
+subject is the caller, `holder:<actor>`. One `Check` is one
+`CheckBulkPermissions` request, however many items it carries:
+
+| the item | is asked |
+| --- | --- |
+| `Read` of a robot | `robot:<robot>#read` |
+| `Patch` of a robot | `robot:<robot>#patch` |
+| `Patch` that carries its cell -- a move, or the cell it already has | `robot:<robot>#patch` and `cell:<that cell>#add_robot` |
+| `Patch` that carries its tenant and no cell | `robot:<robot>#patch` and `tenant:<tenant>#add_robot` |
+| `Erase` of a robot | `robot:<robot>#erase` |
+| `Add` of a robot in a cell | `cell:<its cell>#add_robot` -- the parent, never the row |
+| `Add` of a robot in no cell | `tenant:<its tenant>#add_robot` |
+| `Add` or `Patch` whose nearest parent is named by nothing the caller can see | nothing: refused |
+| `Add` that sets no parent, or of an entity with none | nothing: refused |
+| `Patch` that sets no parent | its own `patch` alone: there is nothing to be moved under |
+| an action it was given no permission for | nothing: refused |
+| `Read` of an entity's `pdid.None`, what a name of no row is asked as | asked, so that it costs what a refused row costs, and answered no |
+
+An `Add` and a move into the same parent are one rule, so they are never
+answered differently. A `Patch` is handed every edge its request sets, changed
+or not, and nothing says which parent the row had before: one that restates
+its cell is asked `add_robot` of it, as a move is.
+
+**A `Patch` that clears an optional set** -- takes a robot out of its cell,
+leaving it under its tenant -- carries no edge, since a write that clears one
+carries nothing for it, and so is decided by the robot's `patch` alone, where
+*adding* a robot under the tenant needs `tenant#add_robot`. The adapter cannot
+see it; a schema that must stop it makes `patch` on the row as strong as it
+needs to be.
+
+Edges other than the parents are not asked about. A represented call
+(`Frame.Caller`) is asked for the person and for the device, in the same
+request, and allowed only when both are; a delegated one (`Frame.Delegated`)
+for the person alone -- the rule `gate.Decide` applies. A call with no
+persistent actor, or one of an entity `pd.RelationNames` does not have, is
+refused without asking.
+
+**The schema needs a definition for each type a caller can be**, even an
+empty one -- `holder` below -- since every request names one, and a call
+whose caller's type the engine's schema lacks fails `Unavailable` rather than
+answer. A caller is a row of your holder entity. A call an account makes as
+itself is the account, whose identifier is the identity provider's: it is
+typed by that identifier's domain as any row is -- asked as that entity's
+type when the domain is one in `pd.RelationNames`, and refused without
+asking when it is none.
+
+A read or write the relations refuse is `PermissionDenied`; a list simply does
+not show the row.
+
+### A schema in the default names
+
+For the robots in cells in tenants this page uses -- the cell is the set at
+field 3, the tenant the cell's parent and the cell the robot's:
+
+```zed
+definition holder {}
+
+definition tenant {
+	relation member: holder
+	relation admin: holder
+
+	permission read = member + admin
+	permission patch = admin
+	permission erase = admin
+	permission add_cell = admin
+	permission add_robot = admin
+}
+
+definition cell {
+	relation tenant: tenant
+	relation operator: holder
+	relation viewer: holder
+
+	permission read = viewer + operator + tenant->admin
+	permission patch = operator + tenant->admin
+	permission erase = tenant->admin
+	permission add_robot = operator + tenant->admin
+}
+
+definition robot {
+	relation cell: cell
+	relation owner: holder
+
+	permission read = owner + cell->read
+	permission patch = owner + cell->patch
+	permission erase = owner + cell->erase
+}
+```
+
+Each row is `read`, `patch` and `erase`; each parent is `add_<child type>`
+besides, one per kind of child, so that who may add a robot to a cell and who
+may add a tool to it are two rules. The relation from a row to its parent is
+named by the edge's field (`cell`, not `cell_id`).
+
+What makes a holder able to read a robot is two tuples, written by you: where
+the robot is, and who views the cell.
+
+```text
+robot:<robot>#cell@cell:<cell>
+cell:<cell>#viewer@holder:<holder>
+```
+
+Write every id exactly as `pdid.Id.String()` renders it -- lower case,
+dashed. SpiceDB keeps an id as the string it was given, so a tuple under any
+other spelling of the same identifier is another object to it: one this
+adapter neither asks about nor lists.
+
+The adapter's tests write this schema, from this page, into a real SpiceDB.
+
+### Override a name
+
+Each default can be replaced: a prefix before every type, for one engine that
+holds several apps' tuples; a type per entity; a permission per action -- the
+one of `relation.Add` is the stem of `add_<type>` -- and who a caller is to the
+engine, for an app whose subjects are not its actors.
+
+```go
+adapter, err := relationspicedb.New(client, relationspicedb.Options{
+	Names:       pd.RelationNames,
+	Prefix:      "myapp", // myapp/robot, myapp/holder
+	Types:       map[string]string{"app.Robot": "droid"},
+	Permissions: map[relation.Action]string{relation.Read: "view", relation.Add: "create"},
+	Parents:     map[string]string{"app.Robot": "cell"},
+	Subject: func(f *frame.Frame) (string, string, bool) {
+		return "myapp/account", f.Account.String(), !f.Account.IsZero()
+	},
+})
+```
+
+That asks `myapp/droid:<robot>#view` and `myapp/cell:<cell>#create_droid`.
+`Subject` is called once for each party of a call; answering `false` is
+nobody, and refuses the call. What it answers is an engine object, so the id
+is an identifier, not a name: SpiceDB takes letters, digits and `/ _ | - = +`
+in one -- no `@`, so not an email address -- and never `*`, which is every
+subject of the type. One it refuses fails the call `Unavailable`, before
+anything is sent.
+
+`relationspicedb.Options.Entities` takes the patterns you give the Guard. Left
+out, every entity in `pd.RelationNames` is held to SpiceDB's rules at start,
+so an entity the relations do not decide whose name SpiceDB cannot take -- a
+two-letter one -- would stop the app starting; name the ones they decide.
+
+### Consistency, and what it costs
+
+**Every request is fully consistent by default**: a tuple deleted is not seen
+by the very next request. That is SpiceDB's `fully_consistent`, which reads
+past its caches -- in SpiceDB's own words it "dramatically" impacts latency --
+so the default is the slowest answer the engine has, on every read and every
+write.
+
+Reads can be made faster; writes cannot. A request with any write in it is
+fully consistent whatever the options say.
+
+```go
+adapter, err := relationspicedb.New(client, relationspicedb.Options{
+	Names: pd.RelationNames,
+	Reads: relationspicedb.AtLeastAsFresh,
+	Token: func(ctx context.Context) (string, bool) {
+		return tokens.Newest(frame.Must(ctx).Tenant) // what your tuple writes got back
+	},
+})
+```
+
+- `relationspicedb.MinimizeLatency` reads whatever the engine has nearest: a
+  revoked permission still reads for as long as its caches keep the old
+  answer.
+- `relationspicedb.AtLeastAsFresh` reads data at least as new as the ZedToken
+  `Token` answers -- the one SpiceDB gave back when you wrote the tuples that
+  must be seen. With no token it reads fully consistent. The Guard calls the
+  adapter with the frame and **none of the request's context values**, so the
+  token is found from the frame or from your own state, not from a value an
+  interceptor put in the request's context. (`Sets`, below, has a `Token` of
+  its own, which is called with the request's context, values and all.)
+
+### The set at field 3
+
+The hand-written `cellsOf` [below](#the-rows-of-a-container-the-set-at-field-3),
+written once, and installed where `cellsOf` is, beside `pd.Wall()`:
+
+```go
+cells, err := adapter.Sets("app.Cell", relationspicedb.SetsOptions{})
+grouped := pd.Grouped(cells)
+```
+
+It asks `LookupResources` for `cell`, `read` and the caller, and keeps the
+answer for the call when the call has a place for it: install
+`relationspicedb.Remembered` as a unary interceptor. It fails `Unavailable`
+when the engine does, and `ResourceExhausted` past `relation.DefaultMost`
+sets -- that bound, whatever `relation.Options.Most` is, since no Guard
+stands in front of it to say another.
+
+**It is fully consistent** whatever the adapter's `Reads` are. A set narrows
+every query of the sink it is on -- the row a `Patch`, an `Apply` or an
+`Erase` matches, the cell the gate reads for an `Add` -- and is not told
+which it is serving, so a membership it reads from a cache narrows writes
+from that cache too. `SetsOptions.Reads` relaxes it, knowing that.
+
+### A list that names no rows
+
+The adapter is a `relation.Lister`: an open `List` is narrowed to what
+`LookupResources` answers. The Guard tells it the bound it holds a list to,
+`relation.Options.Most`, and it reads one more than that and stops, so a
+caller who may read more is refused `ResourceExhausted` rather than shown a
+list cut short. On a represented call either party able to read more than
+that refuses the list, even when what both may read is fewer.
+
+### Running it
+
+- **The engine down** closes the reads and writes of every entity the Guard
+  decides, `Unavailable`, and an engine too slow for `relation.Options.Timeout`
+  closes them `DeadlineExceeded`. Every other entity, and every call `Skip`
+  says yes to, is untouched. A type or a permission the engine's schema
+  lacks closes the call the same way: one such item fails all of it, rather
+  than answer no and hide the mistake.
+- **Renaming a message renames its type.** `(payday.entity).formerly` moves
+  your table; the tuples under the old type are yours to move, and the old
+  names are in `pd.RelationNames` (`Names.Formerly`).
+- **It writes no tuples**, and no schema. Keeping the engine's tuples in step
+  with your rows is [yours](#the-tuples-are-the-apps).
+
+To try it against a real SpiceDB, `./scripts/with-spicedb.sh` starts SpiceDB's
+in-memory testing server and runs the adapter's tests against it.
+
 ---
 
 ## Name objects and subjects the way the engine will
@@ -61,6 +353,9 @@ before any query, then admission inside the transaction.
 One adapter answers both, installed once on the walled sink.
 
 ### 1. Write the adapter
+
+On SpiceDB, [use the one payday ships](#spicedb-the-reference-adapter). The
+one below is the interface, for any other engine.
 
 `relation.Checker` is one method: given a `relation.Query` -- the caller
 (`Frame`, a copy with its secrets removed), the outer `Method` and the
