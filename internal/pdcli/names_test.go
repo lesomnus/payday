@@ -43,6 +43,94 @@ func TestAnEntityMayBeNamedWhatTheGeneratedServerNamesItsOwn(t *testing.T) {
 
 	l := genApp(t)
 
+	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"), []byte(namedEntities(100, "Image", "Wall", "Page", "Read")), 0o644))
+	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
+
+	build := exec.Command("go", "build", "./...")
+	build.Dir = l.Root
+	out, err := build.CombinedOutput()
+	x.NoError(err, "%s", out)
+}
+
+// TestAnEntityMayBeNamedWhatTheEntGeneratorNamesItsOwn.
+//
+// An entity named `Record`, `Scope`, `Previous`, `Pred` or `Doc` did not
+// compile, in what protoc-gen-orm-ent writes into `server/bare` rather than in
+// what payday does (payday#174): each met a name of the generator's own, a
+// declaration of the file or a local, because the entity's ent package was
+// imported under the entity's name folded down. The generator imports it as
+// `ent<Entity>` now, as payday does (protoc-gen-orm-ent#17), so these build,
+// through everything `pd gen` writes -- the bare servers, and payday's layers
+// above them. `Request`, `Join`, `Req` and `Q` are more of the names the
+// generator binds where a package of ent's is in scope. `Scope` is not here:
+// it is a member of the generated Store, and refused (below).
+func TestAnEntityMayBeNamedWhatTheEntGeneratorNamesItsOwn(t *testing.T) {
+	x := require.New(t)
+
+	l := genApp(t)
+
+	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"),
+		[]byte(namedEntities(110, "Record", "Request", "Doc", "Join", "Previous", "Pred", "Req", "Q")), 0o644))
+	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
+
+	build := exec.Command("go", "build", "./...")
+	build.Dir = l.Root
+	out, err := build.CombinedOutput()
+	x.NoError(err, "%s", out)
+}
+
+// TestWhatTheEntGeneratorRefusesIsSaidByPdGen: what protoc-gen-orm-ent
+// refuses, it refuses with a sentence that names the entity, the edge or the
+// file and says why, and `pd gen` is where an app's author reads it -- not a
+// stack, and not an exit status alone. Each was code that did not compile,
+// or a file buf dropped without a word, before the generator refused it.
+func TestWhatTheEntGeneratorRefusesIsSaidByPdGen(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file string
+		src  string
+		want string
+	}{
+		{
+			name: "an entity named after a member of the generated Store",
+			file: "named.proto",
+			src:  namedEntities(110, "Scope"),
+			want: "app.Scope: the generated Server has a method named after each entity, and Scope is already a field of the generated Store; name the entity otherwise",
+		},
+		{
+			name: "a list edge",
+			file: "named.proto",
+			src: strings.Replace(
+				strings.Replace(namedEntities(110, "Shelf"), `import "app/payday/tenant.proto";`, "import \"app/payday/tenant.proto\";\nimport \"app/robot.proto\";", 1),
+				"  string name = 5", "  repeated Cell cells = 16 [(orm.edge) = {}];\n  string name = 5", 1),
+			want: "app.Shelf.cells is a list edge, and protoc-gen-orm-ent does not write one yet: declare the single side alone",
+		},
+		{
+			name: "a file whose server would be the store's",
+			file: "store.proto",
+			src:  namedEntities(110, "Crate"),
+			want: "app/store.proto: its server would be written to",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := require.New(t)
+
+			l := genApp(t)
+
+			x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", tc.file), []byte(tc.src), 0o644))
+			err := pdcli.Gen{Layout: l}.Run(t.Context())
+			x.Error(err)
+			x.ErrorContains(err, tc.want)
+		})
+	}
+}
+
+// namedEntities is a file of the test app with an entity of each name,
+// numbered from `domain` on: behind the wall, listed and watched, erased
+// softly, and with a name about a person, so that each is in every part of
+// what `pd gen` writes for an entity like that -- the wall, the list, the
+// trail's check of the rows and its seals, the past's names.
+func namedEntities(domain int, names ...string) string {
 	var b strings.Builder
 	b.WriteString(`edition = "2023";
 
@@ -56,11 +144,7 @@ import "payday.proto";
 option features.field_presence = IMPLICIT;
 option go_package = "github.com/lesomnus/payday/internal/apptest";
 `)
-	// Behind the wall, listed and watched, erased softly, and with a name about
-	// a person, so that each is in every part of the file that is written for
-	// an entity like that: the wall, the list, the trail's check of the rows
-	// and its seals, the past's names.
-	for i, name := range []string{"Image", "Wall", "Page", "Read"} {
+	for i, name := range names {
 		fmt.Fprintf(&b, `
 message %s {
   bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
@@ -86,16 +170,10 @@ message %s {
     watch: {}
   };
 }
-`, name, 100+i)
+`, name, domain+i)
 	}
 
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"), []byte(b.String()), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-
-	build := exec.Command("go", "build", "./...")
-	build.Dir = l.Root
-	out, err := build.CombinedOutput()
-	x.NoError(err, "%s", out)
+	return b.String()
 }
 
 // TestEveryEntPackageIsImportedUnderPaydaysName.
