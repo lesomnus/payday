@@ -527,6 +527,14 @@ second copy of itself, in the one table nothing erases.
 Reads go through `AuditService.List`, filtered by object, actor, object tenant,
 actor tenant, or counterpart tenant.
 
+With [relations](relationships.md) installed, who may read the trail is a
+role's question and not the engine's. The trail is not narrowed by them: a
+holder the engine refuses a row reads that row's trail as any holder of its
+tenant does, and with no `gate.Policy` that is every holder. Restrict
+`AuditService` -- and the past's and the access record's reads beside it -- to
+an auditing role in your `gate.Policy`;
+[the records about a row](relationships.md#the-records-about-a-row) shows how.
+
 ### What the trail is not
 
 **It records writes.** A read leaves nothing here, and that is not an omission
