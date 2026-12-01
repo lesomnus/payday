@@ -3,8 +3,9 @@ package pdgen
 import "github.com/protobuf-orm/protobuf-orm/graph"
 
 // Asserted is [asserted], for the test that holds it against every shape a
-// field can have in an `Add` request.
-func Asserted(p graph.Prop) string { return asserted(p) }
+// field can have in an `Add` request, of an entity with no files to ask
+// ([Entity.get]).
+func Asserted(p graph.Prop) string { return asserted(&Entity{}, "AddRequest", p) }
 
 // PaydayCalls is [paydayCalls], for the test that holds it to the code that
 // calls each verb.

@@ -1263,10 +1263,8 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 		// every field that does not end in one, which is why this was one
 		// variable until a filter on `object_id` was declared.
 		if by.Edge != "" {
-			at := camel(by.Edge)
-
-			g.P("	if f.Has", at, "() {")
-			g.P("		w := f.Get", at, "()")
+			g.P("	if f.", v.has("Filter", by.Edge), "() {")
+			g.P("		w := f.", v.get("Filter", by.Edge), "()")
 			g.P("		if b := w.GetId(); len(b) > 0 {")
 			g.P("			// The **foreign key column** on this row, which is what an")
 			g.P("			// edge is. A subquery for a comparison against an indexed")
@@ -1298,24 +1296,24 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 			continue
 		}
 
-		at, col := camel(by.Field), pascal(by.Field)
+		get, col := v.get("Filter", by.Field), pascal(by.Field)
 
 		if by.Map {
-			emitMapFilter(g, v, by, at, p, entPkg)
+			emitMapFilter(g, v, by, get, p, entPkg)
 			continue
 		}
 
-		g.P("	if f.Has", at, "() {")
+		g.P("	if f.", v.has("Filter", by.Field), "() {")
 		switch by.Type {
 		case ormpb.Type_TYPE_UUID:
-			g.P("		k, err := ", pkgEntUuid.Ident("FromBytes"), "(f.Get", at, "())")
+			g.P("		k, err := ", pkgEntUuid.Ident("FromBytes"), "(f.", get, "())")
 			g.P("		if err != nil {")
 			g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", \"", by.Field, ": %s\", err)")
 			g.P("		}")
 			g.P("")
 			g.P("		ps = append(ps, ", entPkg.Ident(col+"EQ"), "(k))")
 		default:
-			g.P("		ps = append(ps, ", entPkg.Ident(col+"EQ"), "(f.Get", at, "()))")
+			g.P("		ps = append(ps, ", entPkg.Ident(col+"EQ"), "(f.", get, "()))")
 		}
 		g.P("	}")
 	}
@@ -1350,11 +1348,11 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 // So that the same filter is the same SQL. A map's iteration order is
 // deliberately not stable, and an unstable statement is one a prepared-statement
 // cache holds several copies of and a test cannot be written against.
-func emitMapFilter(g *protogen.GeneratedFile, v *Entity, by By, at string, p Paths, entPkg protogen.GoImportPath) {
+func emitMapFilter(g *protogen.GeneratedFile, v *Entity, by By, get string, p Paths, entPkg protogen.GoImportPath) {
 	e := v.GoName()
 	col := pascal(by.Field)
 
-	g.P("	if m := f.Get", at, "(); len(m) > 0 {")
+	g.P("	if m := f.", get, "(); len(m) > 0 {")
 	g.P("		ks := make([]string, 0, len(m))")
 	g.P("		for k := range m {")
 	g.P("			ks = append(ks, k)")
@@ -1475,7 +1473,7 @@ func emitTenancy(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root 
 	g.P("func (s sink", e, ") tenancy(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"AddRequest"), ") error {")
 
 	if v.Stamp != "" {
-		g.P("	want, err := s.tenantAt", pathName(v.Via), "(ctx, req.Get", camel(v.Via[0]), "())")
+		g.P("	want, err := s.tenantAt", pathName(v.Via), "(ctx, req.", v.get("AddRequest", v.Via[0]), "())")
 		g.P("	if err != nil {")
 		g.P("		return err")
 		g.P("	}")
@@ -1483,21 +1481,20 @@ func emitTenancy(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root 
 		g.P("	// Stamped, whatever the caller said. It is not a field of the request")
 		g.P("	// and a caller that reached this server another way does not get to")
 		g.P("	// keep what they put there.")
-		g.P("	req.Set", camel(v.Stamp), "(want)")
+		g.P("	req.", v.set("AddRequest", v.Stamp), "(want)")
 	} else {
 		// Nothing to stamp, so the first `agrees` path is what the rest are
 		// compared against -- and it is `via` itself.
-		g.P("	want, err := s.tenantAt", pathName(v.Via), "(ctx, req.Get", camel(v.Via[0]), "())")
+		g.P("	want, err := s.tenantAt", pathName(v.Via), "(ctx, req.", v.get("AddRequest", v.Via[0]), "())")
 		g.P("	if err != nil {")
 		g.P("		return err")
 		g.P("	}")
 	}
 
 	for _, path := range v.Agrees {
-		at := camel(path[0])
 		g.P("")
-		g.P("	if req.Has", at, "() {")
-		g.P("		got, err := s.tenantAt", pathName(path), "(ctx, req.Get", at, "())")
+		g.P("	if req.", v.has("AddRequest", path[0]), "() {")
+		g.P("		got, err := s.tenantAt", pathName(path), "(ctx, req.", v.get("AddRequest", path[0]), "())")
 		g.P("		if err != nil {")
 		g.P("			return err")
 		g.P("		}")
