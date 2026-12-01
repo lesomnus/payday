@@ -250,6 +250,7 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 	row.SetUnknown([]byte{0xa0, 0x06, 0x01})
 	cell := pdid.New(cellDomain)
 	edges := []relation.Link{{Field: "cell", Entity: "app.Cell", Object: cell}}
+	clears := []string{"cell"}
 
 	f, _ := frame.From(identity())
 	f.Row = row
@@ -279,13 +280,18 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 		q.Frame.Scope.Ids()[0] = pdid.Nil
 		q.Frame.Grant.TenantIds()[0] = pdid.Nil
 		q.Frame.Grant.Actions()[0] = "*"
+		if len(q.Items[1].Cleared) != 1 || q.Items[1].Cleared[0] != "cell" {
+			return nil, errors.New("what a write clears was not handed over")
+		}
 		q.Items[0].Edges[0].Object = pdid.Nil
-		return []bool{true, true}, nil
+		q.Items[1].Cleared[0] = "changed"
+		return []bool{true, true, true}, nil
 	}), relation.Options{Entities: []string{"*.*"}, Log: quiet()}, names(), eligible(), map[protoreflect.FullName][]protoreflect.FieldNumber{"test.Row": {2}})
 	x.NoError(err)
 
 	_, err = g.Check(ctx, "/app.RobotService/Patch", []relation.Item{
 		{Action: relation.Patch, Entity: "app.Robot", Object: pdid.New(robotDomain), Edges: edges},
+		{Action: relation.Patch, Entity: "app.Robot", Object: pdid.New(robotDomain), Cleared: clears},
 		{Action: relation.Add, Entity: "app.Cell", Object: pdid.New(cellDomain)},
 	})
 	x.NoError(err)
@@ -298,10 +304,11 @@ func TestACheckerSeesCopiesWithoutSecretsOrContextValues(t *testing.T) {
 	x.NotEmpty(row.GetUnknown())
 	x.Equal(cell, edges[0].Object, "the Checker changed the caller's edges")
 	x.Empty(edges[0].Type, "the caller's edges were written to")
+	x.Equal([]string{"cell"}, clears, "the Checker changed what the caller's item clears")
 }
 
 // TestAReadSetsNoEdges: a read is decided by its identifier alone; edges a
-// caller put in its item are not handed over.
+// caller put in its item, set or cleared, are not handed over.
 func TestAReadSetsNoEdges(t *testing.T) {
 	var seen relation.Item
 	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
@@ -309,9 +316,10 @@ func TestAReadSetsNoEdges(t *testing.T) {
 		return []bool{true}, nil
 	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
 	require.NoError(t, err)
-	_, err = g.Check(identity(), "/app.RobotService/Get", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain), Edges: []relation.Link{{Field: "cell", Entity: "app.Cell", Object: pdid.New(cellDomain)}}}})
+	_, err = g.Check(identity(), "/app.RobotService/Get", []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain), Edges: []relation.Link{{Field: "cell", Entity: "app.Cell", Object: pdid.New(cellDomain)}}, Cleared: []string{"cell"}}})
 	require.NoError(t, err)
 	require.Nil(t, seen.Edges)
+	require.Nil(t, seen.Cleared)
 }
 
 // TestTwoWritesUnderTwoParentsAreTwoQuestions: every row an AddMany mints is
@@ -339,6 +347,34 @@ func TestTwoWritesUnderTwoParentsAreTwoQuestions(t *testing.T) {
 	x.NoError(err)
 	x.Equal([]bool{true, false, true}, got)
 	x.Len(seen.Items, 2, "the same parent twice is one question, and two parents two")
+}
+
+// TestAWriteThatClearsIsAnotherQuestion: a Patch of one row that takes it
+// out of its cell and one that does not are two questions -- an adapter asks
+// the first more than the second -- and the same clear twice is one.
+func TestAWriteThatClearsIsAnotherQuestion(t *testing.T) {
+	x := require.New(t)
+	var seen relation.Query
+	g, err := relation.New(relation.Func(func(_ context.Context, q relation.Query) ([]bool, error) {
+		seen = q
+		out := make([]bool, len(q.Items))
+		for i, v := range q.Items {
+			out[i] = len(v.Cleared) == 0
+		}
+		return out, nil
+	}), relation.Options{Entities: []string{"app.Robot"}, Log: quiet()}, names(), eligible(), nil)
+	x.NoError(err)
+	robot := pdid.New(robotDomain)
+	patch := func(clears ...string) relation.Item {
+		return relation.Item{Action: relation.Patch, Entity: "app.Robot", Object: robot, Cleared: clears}
+	}
+
+	got, err := g.Check(identity(), "/app.RobotService/Patch", []relation.Item{patch(), patch("cell"), patch(), patch("cell")})
+	x.NoError(err)
+	x.Equal([]bool{true, false, true, false}, got, "the item that clears nothing answered for the one that clears")
+	x.Len(seen.Items, 2, "the same clear twice is one question, and two clears two")
+	x.Nil(seen.Items[0].Cleared)
+	x.Equal([]string{"cell"}, seen.Items[1].Cleared)
 }
 
 // lister is a Checker that is also a Lister.

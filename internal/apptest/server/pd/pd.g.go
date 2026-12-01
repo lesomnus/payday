@@ -1737,10 +1737,11 @@ func (s sinkCell) Apply(ctx context.Context, req *apptest.CellApplyRequest) (*ap
 			return nil, err
 		}
 		var edges []relation.Link
+		var cleared []string
 		if plan, err := ormpatch.Compile(sinkCellEntity, named.GetPatch()); err == nil {
-			edges = pdApplied(s.relations, "app.Cell", plan)
+			edges, cleared = pdApplied(s.relations, "app.Cell", plan)
 		}
-		refs, err := s.own(ctx, apptest.CellService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.CellService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -1884,7 +1885,8 @@ func (s sinkCell) adds(ctx context.Context, by string, reqs ...*apptest.CellAddR
 		if k, ok := s.relations.Identifies("app.Cell", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Cell", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Cell", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -2788,7 +2790,7 @@ func (s sinkFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Fleet", named)
+		edges, _, err := pdEdges(s.relations, "app.Fleet", named)
 		if err != nil {
 			return nil, err
 		}
@@ -2917,7 +2919,8 @@ func (s sinkFleet) adds(ctx context.Context, by string, reqs ...*apptest.FleetAd
 		if k, ok := s.relations.Identifies("app.Fleet", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Fleet", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Fleet", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -3166,11 +3169,11 @@ func (s sinkHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Holder", named)
+		edges, cleared, err := pdEdges(s.relations, "app.Holder", named)
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.HolderService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3218,10 +3221,11 @@ func (s sinkHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 			return nil, err
 		}
 		var edges []relation.Link
+		var cleared []string
 		if plan, err := ormpatch.Compile(sinkHolderEntity, named.GetPatch()); err == nil {
-			edges = pdApplied(s.relations, "app.Holder", plan)
+			edges, cleared = pdApplied(s.relations, "app.Holder", plan)
 		}
-		refs, err := s.own(ctx, apptest.HolderService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.HolderService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -3813,7 +3817,8 @@ func (s sinkHolder) adds(ctx context.Context, by string, reqs ...*apptest.Holder
 		if k, ok := s.relations.Identifies("app.Holder", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Holder", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Holder", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -4056,7 +4061,7 @@ func (s sinkJob) Patch(ctx context.Context, req *apptest.JobPatchRequest) (*appt
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Job", named)
+		edges, _, err := pdEdges(s.relations, "app.Job", named)
 		if err != nil {
 			return nil, err
 		}
@@ -4146,7 +4151,8 @@ func (s sinkJob) adds(ctx context.Context, by string, reqs ...*apptest.JobAddReq
 		if k, ok := s.relations.Identifies("app.Job", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Job", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Job", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -4414,7 +4420,7 @@ func (s sinkJoint) Patch(ctx context.Context, req *apptest.JointPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Joint", named)
+		edges, _, err := pdEdges(s.relations, "app.Joint", named)
 		if err != nil {
 			return nil, err
 		}
@@ -4543,7 +4549,8 @@ func (s sinkJoint) adds(ctx context.Context, by string, reqs ...*apptest.JointAd
 		if k, ok := s.relations.Identifies("app.Joint", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Joint", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Joint", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -4792,11 +4799,11 @@ func (s sinkMachine) Patch(ctx context.Context, req *apptest.MachinePatchRequest
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Machine", named)
+		edges, cleared, err := pdEdges(s.relations, "app.Machine", named)
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.MachineService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.MachineService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -4921,7 +4928,8 @@ func (s sinkMachine) adds(ctx context.Context, by string, reqs ...*apptest.Machi
 		if k, ok := s.relations.Identifies("app.Machine", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Machine", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Machine", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -5129,7 +5137,7 @@ func (s sinkPairing) Patch(ctx context.Context, req *apptest.PairingPatchRequest
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Pairing", named)
+		edges, _, err := pdEdges(s.relations, "app.Pairing", named)
 		if err != nil {
 			return nil, err
 		}
@@ -5302,7 +5310,8 @@ func (s sinkPairing) adds(ctx context.Context, by string, reqs ...*apptest.Pairi
 		if k, ok := s.relations.Identifies("app.Pairing", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Pairing", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Pairing", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -5529,7 +5538,7 @@ func (s sinkReading) Patch(ctx context.Context, req *apptest.ReadingPatchRequest
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Reading", named)
+		edges, _, err := pdEdges(s.relations, "app.Reading", named)
 		if err != nil {
 			return nil, err
 		}
@@ -5665,7 +5674,8 @@ func (s sinkReading) adds(ctx context.Context, by string, reqs ...*apptest.Readi
 		if k, ok := s.relations.Identifies("app.Reading", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Reading", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Reading", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -6007,11 +6017,11 @@ func (s sinkRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Robot", named)
+		edges, cleared, err := pdEdges(s.relations, "app.Robot", named)
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.RobotService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6059,10 +6069,11 @@ func (s sinkRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 			return nil, err
 		}
 		var edges []relation.Link
+		var cleared []string
 		if plan, err := ormpatch.Compile(sinkRobotEntity, named.GetPatch()); err == nil {
-			edges = pdApplied(s.relations, "app.Robot", plan)
+			edges, cleared = pdApplied(s.relations, "app.Robot", plan)
 		}
-		refs, err := s.own(ctx, apptest.RobotService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		refs, err := s.own(ctx, apptest.RobotService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
 		if err != nil {
 			return nil, err
 		}
@@ -6718,7 +6729,8 @@ func (s sinkRobot) adds(ctx context.Context, by string, reqs ...*apptest.RobotAd
 		if k, ok := s.relations.Identifies("app.Robot", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Robot", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Robot", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -7022,7 +7034,7 @@ func (s sinkSeal) Patch(ctx context.Context, req *apptest.SealPatchRequest) (*ap
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Seal", named)
+		edges, _, err := pdEdges(s.relations, "app.Seal", named)
 		if err != nil {
 			return nil, err
 		}
@@ -7151,7 +7163,8 @@ func (s sinkSeal) adds(ctx context.Context, by string, reqs ...*apptest.SealAddR
 		if k, ok := s.relations.Identifies("app.Seal", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Seal", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Seal", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -7339,7 +7352,7 @@ func (s sinkStint) Patch(ctx context.Context, req *apptest.StintPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Stint", named)
+		edges, _, err := pdEdges(s.relations, "app.Stint", named)
 		if err != nil {
 			return nil, err
 		}
@@ -7429,7 +7442,8 @@ func (s sinkStint) adds(ctx context.Context, by string, reqs ...*apptest.StintAd
 		if k, ok := s.relations.Identifies("app.Stint", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Stint", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Stint", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -7697,7 +7711,7 @@ func (s sinkTenant) Patch(ctx context.Context, req *apptest.TenantPatchRequest) 
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "app.Tenant", named)
+		edges, _, err := pdEdges(s.relations, "app.Tenant", named)
 		if err != nil {
 			return nil, err
 		}
@@ -8015,7 +8029,8 @@ func (s sinkTenant) adds(ctx context.Context, by string, reqs ...*apptest.Tenant
 		if k, ok := s.relations.Identifies("app.Tenant", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "app.Tenant", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Tenant", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -8319,7 +8334,7 @@ func (s sinkThing) Patch(ctx context.Context, req *apptest.ThingPatchRequest) (*
 		if err != nil {
 			return nil, err
 		}
-		edges, err := pdEdges(s.relations, "shared.Thing", named)
+		edges, _, err := pdEdges(s.relations, "shared.Thing", named)
 		if err != nil {
 			return nil, err
 		}
@@ -8372,7 +8387,7 @@ func (s sinkThing) Apply(ctx context.Context, req *apptest.ThingApplyRequest) (*
 		}
 		var edges []relation.Link
 		if plan, err := ormpatch.Compile(sinkThingEntity, named.GetPatch()); err == nil {
-			edges = pdApplied(s.relations, "shared.Thing", plan)
+			edges, _ = pdApplied(s.relations, "shared.Thing", plan)
 		}
 		refs, err := s.own(ctx, apptest.ThingService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
 		if err != nil {
@@ -8730,7 +8745,8 @@ func (s sinkThing) adds(ctx context.Context, by string, reqs ...*apptest.ThingAd
 		if k, ok := s.relations.Identifies("shared.Thing", pdSupplied(v)); ok {
 			id = k
 		}
-		edges, err := pdEdges(s.relations, "shared.Thing", v)
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "shared.Thing", v)
 		if err != nil {
 			return nil, nil, -1, err
 		}
@@ -9230,11 +9246,12 @@ const (
 )
 
 // pdWrite is what a write asks the relations beside the read of the row it
-// names: the action, and the edges its request sets. The zero pdWrite is a
-// read, which asks nothing more.
+// names: the action, the edges its request sets and the fields of the ones
+// it clears. The zero pdWrite is a read, which asks nothing more.
 type pdWrite struct {
-	action relation.Action
-	edges  []relation.Link
+	action  relation.Action
+	edges   []relation.Link
+	cleared []string
 }
 
 // exclude keeps the row of `entity` whose key is `k` out of every query
@@ -9285,7 +9302,7 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 		items = append(items, relation.Item{Action: relation.Read, Entity: entity, Object: v})
 		if w.action != "" {
 			writes[len(items)-1] = len(items)
-			items = append(items, relation.Item{Action: w.action, Entity: entity, Object: v, Edges: w.edges})
+			items = append(items, relation.Item{Action: w.action, Entity: entity, Object: v, Edges: w.edges, Cleared: w.cleared})
 		}
 	}
 	if len(items) > 0 {
@@ -9332,6 +9349,13 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 // entity the relations do not ask about, which nothing resolved -- or by
 // a key that is no identifier of its entity's, is the zero identifier.
 //
+// `cleared` is the fields of the edges the row holds that a Patch clears,
+// by `<edge>_null`, in the order of the entity's edges. An Add has no such
+// field, and its caller does not carry what this answers for it. Read off
+// the companion as the server behind reads it (ormpatch.FromPatchRequest):
+// set, it wins outright, so an edge both set and cleared is cleared and not
+// set -- asked as what is written, not as what the request also said.
+//
 // It reads an edge's field by the edge's name, where the server behind
 // reads it by the number protoc-gen-orm-service gave it. The two agree
 // for every request that generator writes; a request where they did not
@@ -9350,21 +9374,21 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 // its method skipped. That is harmless: it reads only the request -- no
 // engine, no database -- and the one thing it refuses is a request no
 // generated server can be sent, the same with or without the relations.
-func pdEdges(g *relation.Guard, entity string, m proto.Message) ([]relation.Link, error) {
+func pdEdges(g *relation.Guard, entity string, m proto.Message) (out []relation.Link, cleared []string, err error) {
 	v := m.ProtoReflect()
 	fs := v.Descriptor().Fields()
 	edges := RelationNames.Edges(entity)
 	read := map[protoreflect.Name]bool{"ref": true}
-	var out []relation.Link
 	for _, e := range edges {
 		read[protoreflect.Name(e.Field)] = true
-		fd := fs.ByName(protoreflect.Name(e.Field))
-		if fd == nil || fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() || !v.Has(fd) {
+		// A Patch that sets an edge and its clear both clears it: the edge
+		// points at nothing, which is no Link, and is carried as cleared.
+		if null := fs.ByName(protoreflect.Name(e.Field + "_null")); null != nil && null.Kind() == protoreflect.BoolKind && !null.IsList() && v.Get(null).Bool() {
+			cleared = append(cleared, e.Field)
 			continue
 		}
-		// A Patch that sets an edge and its clear both clears it, and an
-		// edge pointed at nothing is one there is nothing to ask about.
-		if null := fs.ByName(protoreflect.Name(e.Field + "_null")); null != nil && null.Kind() == protoreflect.BoolKind && v.Get(null).Bool() {
+		fd := fs.ByName(protoreflect.Name(e.Field))
+		if fd == nil || fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() || !v.Has(fd) {
 			continue
 		}
 		l := relation.Link{Field: e.Field, Entity: e.Entity}
@@ -9374,7 +9398,6 @@ func pdEdges(g *relation.Guard, entity string, m proto.Message) ([]relation.Link
 		}
 		out = append(out, l)
 	}
-	var err error
 	v.Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
 		if read[fd.Name()] || fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() {
 			return true
@@ -9385,28 +9408,34 @@ func pdEdges(g *relation.Guard, entity string, m proto.Message) ([]relation.Link
 		}
 		return err == nil
 	})
-	return out, err
+	return out, cleared, err
 }
 
 // pdApplied is the edges `plan`, a document compiled against `entity`,
 // points somewhere: the key each lands in its column, however the
-// document spelled it. An edge it clears points at nothing and sets none.
-func pdApplied(g *relation.Guard, entity string, plan *ormpatch.Plan) []relation.Link {
-	var out []relation.Link
+// document spelled it. An edge it clears points at nothing and sets none;
+// its field is in `cleared`, in the order of the entity's edges. A plan
+// writes a column once, folded in document order, so an edge the document
+// sets and then clears is cleared, as it is written.
+func pdApplied(g *relation.Guard, entity string, plan *ormpatch.Plan) (out []relation.Link, cleared []string) {
 	for _, e := range RelationNames.Edges(entity) {
 		for _, w := range plan.Writes {
-			k, ok := w.Op.(ormpatch.SetEdge)
-			if !ok || w.Prop.Name() != e.Field {
+			if w.Prop.Name() != e.Field {
 				continue
 			}
-			l := relation.Link{Field: e.Field, Entity: e.Entity}
-			if b, ok := k.Key.Interface().([]byte); ok {
-				l.Object, _ = g.Identifies(e.Entity, b)
+			switch k := w.Op.(type) {
+			case ormpatch.SetEdge:
+				l := relation.Link{Field: e.Field, Entity: e.Entity}
+				if b, ok := k.Key.Interface().([]byte); ok {
+					l.Object, _ = g.Identifies(e.Entity, b)
+				}
+				out = append(out, l)
+			case ormpatch.ClearEdge:
+				cleared = append(cleared, e.Field)
 			}
-			out = append(out, l)
 		}
 	}
-	return out
+	return out, cleared
 }
 
 // pdSupplied is the key an Add request `m` supplies for its row, and nil

@@ -224,10 +224,11 @@ func TestNoGeneratedPathOfADecidedEntityGetsRoundTheRelations(t *testing.T) {
 				switch verb {
 				case "Get", "Patch", "Apply", "Erase":
 					// Asked by its own method, with the write it makes beside
-					// the read: a Get none, a Patch and an Apply a patch, an
-					// Erase an erase.
-					write := map[string]string{"Get": "pdWrite{}", "Patch": "pdWrite{action: relation.Patch, edges: edges}", "Apply": "pdWrite{action: relation.Patch, edges: edges}", "Erase": "pdWrite{action: relation.Erase}"}[verb]
-					asked := "s.own(ctx, " + by(verb) + ", pdDeny, " + write + ", "
+					// the read: a Get none, a Patch and an Apply a patch --
+					// with what it clears, of an entity that has an edge to
+					// clear -- an Erase an erase.
+					write := map[string]string{"Get": "pdWrite{}, ", "Patch": "pdWrite{action: relation.Patch, edges: edges", "Apply": "pdWrite{action: relation.Patch, edges: edges", "Erase": "pdWrite{action: relation.Erase}, "}[verb]
+					asked := "s.own(ctx, " + by(verb) + ", pdDeny, " + write
 					x.True(first(body, asked, behind(verb)), "%s of %s reaches the server behind without asking, by its own method, the write it makes:\n%s", verb, full, body)
 					// The names its request carries, resolved by the same
 					// method before it asks.
