@@ -107,7 +107,12 @@ tcp://* | http://* | https://*)
 esac
 
 __tmp="$(mktemp -d)"
+# The id of the container this run created, and empty until the engine says
+# it created one: the name is chosen before that, and a name is what another
+# run on a shared engine may already hold. `__creating` is set while the
+# create's answer may be in the body and not yet in `__container`.
 __container=""
+__creating=""
 
 # Removed however this ends, including a failing run -- the engine is shared
 # with whatever else is on this machine, and a container left behind holds its
@@ -115,6 +120,13 @@ __container=""
 # directory, and a forgotten anonymous volume is the same leak more slowly.
 __clean() {
 	local status=$?
+	if [ -z "${__container}" ] && [ -n "${__creating}" ]; then
+		# Interrupted between the engine answering the create and the id
+		# being recorded: the answer is in the body, and it holds an Id only
+		# when the engine created the container. Otherwise this run would
+		# leave behind the one container it did make.
+		__container="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("Id", ""))' <"${__tmp}/body" 2>/dev/null || true)"
+	fi
 	if [ -n "${__container}" ]; then
 		__request DELETE "/containers/${__container}?force=1&v=1" >/dev/null || true
 	fi
@@ -160,7 +172,7 @@ fi
 # Named for what it is and for the process that owns it, since the engine is
 # shared: two runs at once are two databases, and one that outlives its run says
 # which shell to blame.
-__container="payday-pdtest-${$}"
+__name="payday-pdtest-${$}"
 
 # `postgres:17` is the image CI's postgres job uses, and matching it is the
 # point of the exercise -- the alpine variant is a smaller pull whose initdb
@@ -199,13 +211,25 @@ cat >"${__tmp}/create.json" <<'JSON'
 }
 JSON
 
+# A create is let finish however this is interrupted, so that the engine's
+# answer -- and the Id in it, when it made the container -- reaches the body
+# for the EXIT trap to read. An interrupt sent to the process group takes curl
+# with it, and the engine carries out a create it has already been sent, so
+# that container was left behind with nobody holding its id; deleting by the
+# name instead is what removed another run's container. This runs only in the
+# subshell `$(...)` makes, so the traps it clears are that subshell's, and the
+# shell's own fire once curl returns, at most `--max-time` later.
 __create() {
-	__request POST "/containers/create?name=${__container}" \
+	trap '' INT TERM
+	__request POST "/containers/create?name=${__name}" \
 		--header 'Content-Type: application/json' \
 		--data-binary "@${__tmp}/create.json"
 }
 
-echo "== postgres in ${__container}"
+echo "== postgres in ${__name}"
+# Here and not in __create, which runs in the subshell `$(...)` makes and
+# could set nothing the EXIT trap sees.
+__creating=1
 __code="$(__create)"
 if [ "${__code}" = 404 ]; then
 	# The one call that is slow, and only ever on a machine that has not run
@@ -215,20 +239,28 @@ if [ "${__code}" = 404 ]; then
 	__code="$(__create)"
 fi
 if [ "${__code}" != 201 ]; then
-	echo "create ${__container}: ${__code}" >&2
+	# 409 is a container of that name already there -- another run on a
+	# shared engine, in another PID namespace with the same `$$` -- and it is
+	# not this run's to remove: nothing is.
+	echo "create ${__name}: ${__code}" >&2
 	__body >&2
 	exit 1
 fi
+# Only now is there a container that is this run's, and everything after
+# names it by the id the engine gave it rather than by the name. Recording the
+# name before the create, as this once did, had the EXIT trap of a run whose
+# create was refused force-delete the other run's container.
+__container="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["Id"])' <"${__tmp}/body")"
 
 __code="$(__request POST "/containers/${__container}/start")"
 if [ "${__code}" != 204 ]; then
-	echo "start ${__container}: ${__code}" >&2
+	echo "start ${__name}: ${__code}" >&2
 	__body >&2
 	exit 1
 fi
 
 __died() {
-	echo "${__container} never accepted connections: $1" >&2
+	echo "${__name} never accepted connections: $1" >&2
 	__request GET "/containers/${__container}/logs?stdout=1&stderr=1&tail=40" >/dev/null || true
 	__body >&2
 	exit 1
