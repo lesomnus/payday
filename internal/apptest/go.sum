@@ -147,8 +147,8 @@ github.com/petermattis/goid v0.0.0-20260113132338-7c7de50cc741/go.mod h1:pxMtw7c
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/protobuf-orm/ent v0.0.0-20261024205432-0dd7dadc81bc h1:s7vAHYRJjACWjxMVsOEUqbRZybXwTvi7xbxWCBuEXSg=
-github.com/protobuf-orm/ent v0.0.0-20261024205432-0dd7dadc81bc/go.mod h1:JKSVsmxOY0wMq7X+n6Kikb9T20FZHhXYwbY31ijmoM0=
+github.com/protobuf-orm/ent v0.0.0-20261201085214-e551484c9f32 h1:/xj9AvVgUFXw0KEu12fwCMlMvYkIfqGZy6DbBlW4M1M=
+github.com/protobuf-orm/ent v0.0.0-20261201085214-e551484c9f32/go.mod h1:JKSVsmxOY0wMq7X+n6Kikb9T20FZHhXYwbY31ijmoM0=
 github.com/protobuf-orm/protobuf-orm v0.0.0-20261125011452-a062a5dd25fc h1:LAoozbacow/JnVvm4RS/RUHZUPE1oKpaOQb1s8nyC2g=
 github.com/protobuf-orm/protobuf-orm v0.0.0-20261125011452-a062a5dd25fc/go.mod h1:OYlbo4/9t+Hgj/XZwdgN8Z9MyViTLPHxBWLUR4+j52o=
 github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261128022808-7cf4f3348db4 h1:Tco3Gv3pAPKVlDkGnGYxteUReRyN+A0ciRI6TVHwGoc=

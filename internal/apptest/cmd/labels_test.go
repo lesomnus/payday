@@ -113,3 +113,54 @@ func TestListByLabels(t *testing.T) {
 		x.Len(res.GetItems(), 6, "the five sown and the admin the harness put there, labelled or not")
 	})
 }
+
+// TestListByLabelsKeyIsTheCallersString: a filter's key is whatever string the
+// caller sent, and it names that key and no other.
+//
+// The predicate writes the key into the statement as a JSON path, not as a
+// bound argument (ent's sqljson does, for reasons on its quote.go). Until ent
+// quoted each segment for its dialect, a key went in as given: a quote ended
+// the string literal and the list failed, and a backslash or a double quote
+// was read by the engine's path syntax and named another key, or nothing.
+//
+// Every key but the last sits beside `ab`, which it differs from only by its
+// awkward character, so a key that is read wrongly answers with the decoy
+// rather than with nothing at all. Every row carries the same value, so the key
+// is the only thing that tells them apart.
+//
+// Keys that `sqljson.Path` still reads as path syntax -- `*`, `[0]`, a name in
+// double quotes -- are not here: that is what ent's Path means, not what the
+// quoting changed, and whether a filter should read them literally is a
+// separate decision.
+func TestListByLabelsKeyIsTheCallersString(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+
+	keys := []struct {
+		alias string
+		key   string
+	}{
+		{"quote", `a'b`},
+		// On SQLite, ent writes this `"` as `"` in the path, which the
+		// SQLite this app runs on (3.45 and later, with the JSON code that
+		// decodes a path's label before comparing it) reads as the key
+		// stored. An older SQLite would answer with nothing here -- never with
+		// another row.
+		{"double-quote", `a"b`},
+		{"backslash", `a\b`},
+		{"trailing-backslash", `ab\`},
+		{"korean", `a팀b`},
+		{"space", `a b`},
+		{"decoy", `ab`},
+	}
+	for _, v := range keys {
+		b.sowLabelled(ctx, x, v.alias, map[string]string{v.key: "v"})
+	}
+
+	for _, v := range keys {
+		t.Run(v.alias, func(t *testing.T) {
+			x := require.New(t)
+			x.Equal([]string{v.alias}, b.aliases(ctx, x, map[string]string{v.key: "v"}))
+		})
+	}
+}

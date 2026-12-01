@@ -46,7 +46,7 @@ require (
 	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/nats-io/nats.go v1.56.0
 	github.com/ncruces/go-sqlite3 v0.35.3
-	github.com/protobuf-orm/ent v0.0.0-20261024205432-0dd7dadc81bc
+	github.com/protobuf-orm/ent v0.0.0-20261201085214-e551484c9f32
 	github.com/protobuf-orm/protobuf-orm v0.0.0-20261125011452-a062a5dd25fc
 	github.com/rivo/uniseg v0.4.7
 	github.com/stretchr/testify v1.12.1
