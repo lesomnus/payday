@@ -1048,8 +1048,11 @@ What it does not hide, or does not decide:
   `ResourceExhausted` instead -- the same for every row.
 - **A global row's existence by key**, through an edge set by key that the
   gate does not read.
-- **What is read elsewhere**: a hidden object's trail and past, the title
-  `pd.PastNames` names a row by, and app code reading ent or `bare` directly.
+- **What is recorded about a row**: its trail, its past and its access record
+  are read by RPCs of their own, which no relation decides --
+  [below](#the-records-about-a-row).
+- **What is read elsewhere**: the title `pd.PastNames` names a row by, and app
+  code reading ent or `bare` directly.
 
 Three things hold what is covered, and answer three questions. Whether the
 sink behaves rightly is held by payday's own tests of one entity in depth;
@@ -1070,6 +1073,138 @@ nor the resource stream: those are the app's to test. `pdtest.Engine` is the
 engine for that walk and for the app's own rules. See
 [Testing, relationships](testing.md#9-relationships) for exactly what each
 part proves.
+
+### The records about a row
+
+A Guard hides a row. It does not hide what was recorded about the row, which
+payday keeps in three stores of its own and serves through RPCs of their own:
+
+| | read by | what a caller reads of a row the engine refuses it |
+| --- | --- | --- |
+| the trail | `AuditService.Get`, `List` by `object_id` | each write of it: who made it, the RPC, the patch -- an `Add`'s sets every field it wrote -- and, at `audit.content: value`, the row as the write left it. No `personal` or `secret` value; `fields` still names them as set |
+| the past | `EventService.Get`, `List` by `subject_id`; `FactService.Get`, `List` by `subject_id` | the events about it, each with its message, and its facts: each field and its value from a moment on |
+| the access record | `AccessService.Get`, `List` by tenant | each call that carried its personal data: who, the RPC, when, and how it ended -- a read the engine refused included |
+
+Each is behind the wall, so a caller of another tenant reads none of it.
+Inside the tenant nothing else stands in the way: **with no `gate.Policy`, the
+gate asks no question of the method, so every holder of the tenant may call all
+eight** -- and one the engine refuses a robot reads the robot's trail, events,
+facts and access rows exactly as with no Guard.
+
+The trail is not narrowed by the relations, and that is the decision rather
+than a gap. A row of it is a write as it was made, for whoever answers for what
+happened in a tenant -- an auditor -- and not for everybody who may read the row
+today: it holds the patch and the row the write left, more than a reader of the
+row is shown. Its rows are keyed by identifiers of their own that no engine
+holds a tuple about, which is why no pattern of `relation.Options.Entities`
+selects them, `*.*` included; narrowing a read of them by the object each is
+about would make the trail's shape a product API, and its rows, which nothing
+rewrites, the history a product corrects. The generated `EventService` and
+`FactService` read the past as plainly, with no relation asked, and
+`AccessService` the access record, so all three are treated as the trail is.
+
+An app that installs relations does two things about it.
+
+**Restrict the record reads to a role**, in its `gate.Policy`. That is the one
+seam that reaches payday's own services: their `.proto` files are copied into
+the app by `pd gen`, so it cannot annotate them, and a Guard selects none of
+them. `May` is asked of every RPC gRPC dispatches, by the name gRPC knows it
+by, before anything is read:
+
+```go
+// recordReads are the RPCs that read what was recorded about rows: the
+// trail, the past and the access record. A pattern per service rather than
+// its Get and List, so a method the service gains later is restricted
+// before anybody thinks of it -- the direction this has to fail in.
+var recordReads = []string{
+	"/app.AuditService/*",
+	"/app.EventService/*",
+	"/app.FactService/*",
+	"/app.AccessService/*",
+}
+
+func (p auditing) May(ctx context.Context, c gate.Call) error {
+	if !slices.ContainsFunc(recordReads, func(m string) bool { return frame.Covers(m, c.Action) }) {
+		return nil
+	}
+	if c.Actor.IsZero() || c.Tenant.IsZero() {
+		// A principal with no row is no name a binding can hold.
+		return status.Errorf(codes.PermissionDenied, "%s: the records are an auditor's to read", c.Action)
+	}
+
+	// By identifier and not by alias: an alias can be renamed onto
+	// somebody, and a binding would follow it.
+	gs, err := p.roles.Grants(ctx, "@"+c.Tenant.String()+"/"+c.Actor.String())
+	if err != nil {
+		// Never read as no grants: that is a refusal nobody can tell from
+		// a real one.
+		return status.Error(codes.Unavailable, "roles are unavailable")
+	}
+	if !rbac.Allows(gs, c.Action) {
+		return status.Errorf(codes.PermissionDenied, "%s: the records are an auditor's to read", c.Action)
+	}
+	return nil
+}
+
+// Where is the answer with no policy: the caller's own tenant. A policy
+// answers both questions, and this one changes only the first.
+func (auditing) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
+	if c.Tenant.IsZero() {
+		return frame.Only(), nil
+	}
+	return frame.Only(c.Tenant), nil
+}
+```
+
+`auditing` is `struct{ roles rbac.Source }`, set as the server's `Policy` --
+which the test app's `serve.go` hands to `gate.Interceptor` and to
+`c.Server.Guard` both -- and its roles are [`rbac`](file-policy.md)'s, a file
+or a store of your own, binding the role to holders by identifier:
+
+```yaml
+roles:
+  '@<tenant id>/auditor':
+    methods: ['/app.AuditService/*', '/app.EventService/*', '/app.FactService/*', '/app.AccessService/*']
+bindings:
+  - role: '@<tenant id>/auditor'
+    holder: '@<tenant id>/<holder id>'
+```
+
+A holder without the role is refused each of the eight `PermissionDenied`, in
+the policy's words; one with it reads the records of a robot the engine refuses
+it, which is what an auditor is for. The policy decides the RPC gRPC
+dispatched, so an RPC of your own that reads the trail inside it is decided by
+its own name, and is yours to restrict as well.
+
+**Answer a resource's history from the past**, through an RPC of your own that
+reads the resource through the walled sink first. The past is the history
+people read in the product ([Keeping a past](past.md)), and the `Get` is the
+relations' question: decided before the row is looked for, `PermissionDenied`
+to a caller refused it, and then nothing of the past is read.
+
+```go
+func robotHistory(ctx context.Context, sink pd.Sink, s past.Store, ref *app.RobotRef) ([]past.Line, error) {
+	v, err := sink.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: ref}.Build())
+	if err != nil {
+		// PermissionDenied, refused by the relations; NotFound, behind the
+		// wall or never there.
+		return nil, err
+	}
+	return past.Timeline(ctx, s, pdid.Id(v.GetId()), past.Known{})
+}
+```
+
+The `Get` is the whole of it. The past's reads are narrowed by the wall and by
+nothing else, so the same handler without it answers a robot's history to a
+caller who may not read the robot. Where such an RPC is declared is
+[an RPC of your own](schema.md#an-rpc-of-your-own), and its answer is yours to
+shape from the lines.
+
+`internal/apptest/cmd/relation_records_test.go` runs all of it: the eight RPCs
+answered to a holder the engine refuses the robot, the same app with
+`auditing` installed, and `robotHistory` called for a holder the engine allows
+and for one it refuses -- with the store asked for no read the second time --
+and without its `Get`.
 
 ---
 

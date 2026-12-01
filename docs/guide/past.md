@@ -546,7 +546,12 @@ identifier that names no row, are refused.
 ## 8. Reading the past
 
 Every read is narrowed to the tenants the caller may see, as a server's reads
-are.
+are -- by the wall, and not by [relations](relationships.md): a subject the
+engine refuses its caller is read here as any other. So an RPC that answers a
+subject's history reads the subject through the walled sink first, and reads
+the past only once that read is answered; the generated `EventService` and
+`FactService`, which ask nothing, are an auditing role's, as the trail is.
+[The records about a row](relationships.md#the-records-about-a-row) has both.
 
 ```go
 states, err := past.StateAt(ctx, st, []pdid.Id{robot}, at, nil)    // as known now

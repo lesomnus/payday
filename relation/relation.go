@@ -335,8 +335,17 @@
 //     tenant, hold them -- how busy the stream is, not what with -- and
 //     sustained load from one tenant can end another's stream
 //     ResourceExhausted. A computed read resource's own Watch is the app's.
-//   - What is read elsewhere: `pd.PastNames`, the trail and the past, and app
-//     code reading ent or `bare` directly.
+//   - What is recorded about a row: its trail, its past and its access
+//     record, read by `AuditService`, `EventService`, `FactService` and
+//     `AccessService`, which no relation decides -- behind the wall, and with
+//     no `gate.Policy` callable by every holder of the tenant. The trail is an
+//     auditor's and is not narrowed by this: an app that installs relations
+//     restricts those RPCs to a role in its `gate.Policy`, and answers a
+//     resource's history through an RPC of its own that reads the resource
+//     through the walled sink before it reads the past; see
+//     docs/guide/relationships.md, "The records about a row".
+//   - What is read elsewhere: `pd.PastNames`, and app code reading ent or
+//     `bare` directly.
 //
 // # What it guarantees
 //
@@ -372,8 +381,8 @@
 // type, but no pattern selects them, `*.*` included. A row of the trail is a
 // consequence of other writes and its identifier is nothing an engine knows,
 // so a pattern that reached it would empty the trail without a word. What
-// that leaves open is said where it is: a hidden object's trail and past are
-// not hidden by this.
+// that leaves open is said where it is: a hidden object's records are not
+// hidden by this, and who may read them is a role's question.
 //
 // # Which method
 //
