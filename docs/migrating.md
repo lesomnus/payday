@@ -12,6 +12,94 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## An edge to its own kind is many-to-one
+
+**It applies to you** if an entity of yours has a single edge to its own kind
+and nothing declares its other side -- `Cell within = 20` on `Cell`, a
+parent, a manager, a predecessor -- and a database was made before this
+payday.
+
+protoc-gen-orm-ent wrote such an edge as ent's one-to-one, with its column
+UNIQUE: two cells could not be within one, and a second was refused
+`AlreadyExists`. It writes it as ent's many-to-one now (protoc-gen-orm-ent#20):
+any number of rows may point at one, and pointing a row at another writes
+nothing of any other row. What it generates for it:
+
+- **The ent schema** has two statements for the edge, `edge.To("<edge>_inverse",
+  T)` holding the foreign key under the name it had, and `edge.From("<edge>",
+  T)` reading it, so the ent code of the entity gains a `<edge>_inverse` edge
+  (`QueryWithinInverse`, `WithWithinInverse`). Your Go that names the edge
+  itself is unchanged. An entity that already has a field or an edge called
+  `<edge>_inverse` is refused by `pd gen`, in a sentence naming both.
+- **The column** `<edge>_id` is no longer UNIQUE in the schema, and a
+  database made from it has no unique index on it.
+- **A database made before** keeps the index, `<table>_<edge>_id_key`
+  (`cell_within_id_key`), and with it the refusal: the migration drops no
+  index the schema no longer declares, and the schema check a server makes
+  before serving does not notice one. Drop it once, on SQLite or PostgreSQL:
+  `DROP INDEX cell_within_id_key;`. `pd new`'s `Migrate` does not hand
+  `schema.WithDropIndex(true)` to the migration, which would drop it and every
+  other index the schema does not declare.
+- **The foreign key** keeps its name, `<table>_<table>_<edge>`, so nothing else
+  moves in the database.
+
+## An entity may be called what the ent generator names its own, and a name it cannot take is refused
+
+**It applies to you** if an entity of yours was renamed, or not declared,
+because a name did not compile: `Record`, `Previous`, `Pred`, `Doc`, or
+another name of something protoc-gen-orm-ent writes in `server/bare`. Or if
+an entity is named after a member of the generated `Store` or `Server`, a
+proto file of yours is `store.proto`, or an edge of yours is a list.
+
+protoc-gen-orm-ent imports each entity's ent package as `ent<Entity>` in
+every file it writes (protoc-gen-orm-ent#17), as payday has since payday#174,
+so its locals and declarations meet no entity: `Record`, `Request`, `Doc`,
+`Join`, `Previous`, `Pred`, `Req` and `Q` build, through everything `pd gen`
+writes. What it writes into `server/bare` moves in every app, and only in
+its imports and what they qualify.
+
+What it cannot take, `pd gen` refuses, in the generator's words, before
+anything is written:
+
+- **An entity named after a member of the generated `Store` or `Server`** --
+  `Db`, `Rec`, `Scope`, `Mint`, `Now`, `Store`, `WithDriver` -- since the
+  `Server` has a method named after each entity: `app.Scope: the generated
+  Server has a method named after each entity, and Scope is already a field
+  of the generated Store; name the entity otherwise`. It generated, and did
+  not build.
+- **A proto file whose server would be written where the store is**, a
+  `store.proto` with an entity in it: `app/store.proto: its
+  server would be written to …, which is the generated store's own file; name
+  the file otherwise`. buf kept one of the two files and dropped the other
+  without a word.
+- **A list edge**, `repeated Cell cells = 16 [(orm.edge) = {}]`, which no form
+  of has built: `app.Shelf.cells is a list edge, and protoc-gen-orm-ent does
+  not write one yet: declare the single side alone`. The single side is the
+  other entity's edge to this one; a `repeated` field of messages with no
+  `(orm.edge)` is a column, as it was.
+
+## A field's accessors are the ones protoc-gen-go wrote
+
+**It applies to you** if an entity of yours has a field protoc-gen-go does not
+name by folding its name -- `build`, whose accessors are `GetBuild_` and
+`HasBuild_` and whose builder field is `Build_` -- or if your app runs the
+generators with a buf template of its own and generates its messages with an
+API other than the opaque one.
+
+protoc-gen-orm-ent, protoc-gen-orm-go and payday's own generator wrote an
+accessor as `Get` and the field's name, and a field like `build` did not
+compile in `server/bare`, in the query code, or in `server/pd` where a List
+filters on it. Each asks protogen now (protoc-gen-orm-ent#21,
+protoc-gen-orm-go 80c9bae), and so takes the messages to be generated with
+the API `pd gen` gives protoc-gen-go, the opaque one, unless told otherwise.
+`pd gen` tells them nothing, and needs nothing.
+
+A template of your own that gives protoc-gen-go `default_api_level` or
+`apilevelM<file>` gives the same to `protoc-gen-orm-ent`, `protoc-gen-orm-go`
+and `protoc-gen-pd`; a file's own `features.(pb.go).api_level` is read by all
+of them. protoc-gen-orm-ent refuses messages of the open API, which writes
+no setters.
+
 ## A reference that names nothing is InvalidArgument with relations installed
 
 **It applies to you** if your app installs a `relation.Guard`
