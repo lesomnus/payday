@@ -25,9 +25,9 @@ const (
 // name is protoc-gen-orm-ent's, and what the engine holds has to agree with
 // the table the rows are in, which is the one ent made.
 //
-// An edge is one the row itself holds -- not a list, not an inverse. An
-// inverse is the same relation seen from the row it points at, already named
-// by the edge it is the inverse of; named twice it would be two tuples for one
+// An edge is one whose key the row itself holds ([holdsKey]). The other side
+// of the relation is the same fact seen from the row it points at, already
+// named by the edge that holds it; named twice it would be two tuples for one
 // fact. And the row's own edges are what a write's item carries
 // (`relation.Item.Edges`), which is what an Add is asked about by.
 //
@@ -58,7 +58,7 @@ func EmitRelationNames(g *protogen.GeneratedFile, s *Schema, p Paths) {
 		}
 		var edges []graph.Edge
 		for prop := range e.Props() {
-			if edge, ok := prop.(graph.Edge); ok && !edge.IsList() && edge.Inverse() == nil {
+			if edge, ok := prop.(graph.Edge); ok && holdsKey(edge) {
 				edges = append(edges, edge)
 			}
 		}
@@ -116,6 +116,49 @@ func holding(e *Entity, edges []graph.Edge) []string {
 		add(e.Via[0])
 	}
 	return out
+}
+
+// holdsKey is whether the row of the entity `edge` is declared on holds the
+// edge's key -- a column of that row naming the row it points at -- rather
+// than the rows it points at holding one naming this. It is the one answer to
+// that in this package: the name table's edges ([EmitRelationNames]), what a
+// meter may say `set:` of ([condition]), and the edge columns a resource image
+// is matched by ([EmitResources]) all ask it.
+//
+// The rule is protobuf-orm's, stated on `graph.Edge.OnDelete` and applied by
+// its unexported `checkOnDelete`: an edge that is not a list holds the key,
+// unless it is the To side of a one-to-one -- no Inverse, and a Reverse that
+// is not a list -- for then the key is on the other side, the edge written
+// `from` this one. Said again here because the library does not export it;
+// the day it does, this is that and nothing more.
+//
+// The three used to ask `!IsList() && Inverse() == nil` each, which reads an
+// Inverse as "the other side holds it". Two kinds of edge that are not lists
+// have an Inverse and hold the key all the same: the side of a one-to-one
+// written `from` the other, and the single side of a many-to-one declared
+// `from` its list (Arm.site from Site.arms). And the To side of a one-to-one
+// has none and holds no key. So of a one-to-one it picked exactly the wrong
+// side -- the name table hung a row from the side that holds no key and lost
+// a set declared on the side that does, a meter refused `set:` of the side
+// whose row has the column and asked it of the row that has none, a resource
+// image was matched by a column of the wrong table -- and of a many-to-one
+// declared from its list it lost the edge from all three.
+//
+// No app has a one-to-one today, and none can: `pd gen`'s ent step refuses
+// every one, since protoc-gen-orm-ent writes a key field on both sides and
+// ent refuses it on the side that holds no key. So internal/apptest has none,
+// and relation_names_test.go is where the shape is tried until upstream
+// changes that. internal/apptest declares no edge `from` another either.
+func holdsKey(edge graph.Edge) bool {
+	if edge.IsList() {
+		return false
+	}
+	if edge.Inverse() == nil {
+		if rev := edge.Reverse(); rev != nil && !rev.IsList() {
+			return false
+		}
+	}
+	return true
 }
 
 // relatable is whether `relation.Options.Entities` may select `v`: what

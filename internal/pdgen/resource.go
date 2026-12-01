@@ -103,9 +103,9 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 			typ := prop.Type()
 			key := int32(0)
 			if edge, ok := prop.(graph.Edge); ok {
-				// Foreign-key edges are root-row columns. Collection/inverse relations are
-				// read from current related rows by the existing scope predicate.
-				if edge.IsList() || edge.Inverse() != nil {
+				// An edge whose key this row holds is a column of the row. One whose key
+				// the rows it points at hold is read from them by the scope predicate.
+				if !holdsKey(edge) {
 					continue
 				}
 				col = ep.Ident(pascal(prop.Name()) + "Column")
