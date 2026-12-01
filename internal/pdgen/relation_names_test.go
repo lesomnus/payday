@@ -233,3 +233,59 @@ func TestTheSingleSideOfAManyToOneWrittenFromItsListHoldsTheKey(t *testing.T) {
 `)})
 	x.ErrorContains(err, `where: "site" is never null`, "a meter: refused, but for being required, which is asked only of an edge its row holds")
 }
+
+// TestAWriteCarriesWhatItClearsOfTheEdgesItsRowHolds: whether a Patch and an
+// Apply carry the edges they clear is asked by the rule the name table is
+// written by (holdsKey), so the two cannot disagree. An optional set declared
+// `from` its list -- Arm.site from Site.arms -- is in the table, is a parent,
+// and its writes carry `cleared`; so is the side of a one-to-one written from
+// the other, Robot.site. The side that holds no key, Site.robot, is in
+// neither: a Site's writes carry nothing of it. Asked as `!IsList() &&
+// Inverse() == nil`, it was the other way round on all three, and a
+// `cell_null` of a set declared from its list detached the row with nothing
+// said.
+func TestAWriteCarriesWhatItClearsOfTheEdgesItsRowHolds(t *testing.T) {
+	x := require.New(t)
+	src := strings.Replace(shapes, "  Robot robot = 8 [(orm.edge) = {nullable: true}];\n",
+		"  Robot robot = 8 [(orm.edge) = {nullable: true}];\n  repeated Arm arms = 9 [(orm.edge) = {}];\n", 1)
+	src = strings.Replace(src, `Site site = 3 [(orm.edge) = {}];`, `Site site = 3 [(orm.edge) = {nullable: true, from: {name: "arms", number: 9}}];`, 1)
+	src = strings.ReplaceAll(src, `rpc: {add: {}, get: {}, patch: {}, erase: {}}`, `rpc: {add: {}, get: {}, patch: {}, apply: {}, erase: {}}`)
+	x.Equal(3, strings.Count(src, "apply: {}"))
+
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", ownAll(t)+src)})
+	x.NoError(err)
+	paths := pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	pdgen.EmitRelationNames(g, s, paths)
+	pdgen.EmitSink(g, s, paths, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+	of := func(entity string) string {
+		m := regexp.MustCompile(`(?s)Entity:\s+"` + regexp.QuoteMeta(entity) + `",.*?\n\t},`).FindString(string(b))
+		x.NotEmpty(m, "%s is not in the name table", entity)
+		return strings.Join(strings.Fields(m), " ")
+	}
+	method := func(name string) string {
+		at := strings.Index(out, "func (s sink"+name+"(")
+		x.GreaterOrEqual(at, 0, "%s is not written", name)
+		v := out[at:]
+		return v[:strings.Index(v[1:], "func ")+1]
+	}
+
+	x.Contains(of("fleet.Arm"), `{Field: "site", Entity: "fleet.Site"}`)
+	x.Contains(of("fleet.Arm"), `Parents: []string{ "site", "tenant", }`)
+	x.NotContains(of("fleet.Site"), `Field: "robot"`)
+
+	for _, e := range []string{"Arm", "Robot"} {
+		x.Contains(method(e+") Patch"), `edges, cleared, err := pdEdges(s.relations, "fleet.`+e+`", named)`, "the %s's Patch", e)
+		x.Contains(method(e+") Patch"), "pdWrite{action: relation.Patch, edges: edges, cleared: cleared}", "the %s's Patch", e)
+		x.Contains(method(e+") Apply"), `edges, cleared = pdApplied(s.relations, "fleet.`+e+`", plan)`, "the %s's Apply", e)
+		x.Contains(method(e+") Apply"), "pdWrite{action: relation.Patch, edges: edges, cleared: cleared}", "the %s's Apply", e)
+	}
+	for _, verb := range []string{"Patch", "Apply"} {
+		x.NotContains(method("Site) "+verb), "cleared", "the Site's %s, whose row holds no key of the one-to-one", verb)
+	}
+}

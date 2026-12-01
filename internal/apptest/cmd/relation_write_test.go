@@ -373,6 +373,7 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 		x.Equal(relation.Add, v.Action)
 		x.Equal("app.Robot", v.Entity)
 		x.Equal(pdid.None(pd.RobotDomain), v.Object, "a row the server mints the key of is asked about as None")
+		x.Nil(v.Cleared, "an Add clears nothing")
 		for field, want := range map[string]relation.Link{
 			"tenant": {Field: "tenant", Entity: "app.Tenant", Type: typed("app.Tenant"), Object: b.Tenant},
 			"cell":   {Field: "cell", Entity: "app.Cell", Type: typed("app.Cell"), Object: pdid.Id(cell.GetId())},
@@ -482,7 +483,7 @@ func TestAnAddIsAskedWithTheEdgesItSets(t *testing.T) {
 // Apply whose document does, carry the row the edge is moved to -- so an
 // adapter can refuse a move under a parent the caller may not put things
 // under, and the row stays where it was. A Patch that clears the edge sets
-// none.
+// none, and carries it as cleared (TestAClearedEdgeIsCarriedAsCleared).
 func TestAMovedEdgeIsAskedWithItsNewTarget(t *testing.T) {
 	b, ctx := build(t)
 	from := b.cellIn(t, ctx, b.Tenant, "from", nil)
@@ -538,6 +539,149 @@ func TestAMovedEdgeIsAskedWithItsNewTarget(t *testing.T) {
 		qs := writesOf(d.Take(), app.RobotService_Patch_FullMethodName)
 		x.Len(qs, 1)
 		x.Nil(qs[0].Items[1].Edges)
+		x.Equal([]string{"cell"}, qs[0].Items[1].Cleared)
+	})
+}
+
+// TestAClearedEdgeIsCarriedAsCleared: a Patch that clears an edge by its
+// `<edge>_null`, and an Apply whose document removes it, carry the edge's
+// field in what they clear and no Link for it -- in the order of the entity's
+// edges, a parent and an edge that is none alike -- so an adapter can tell a
+// row taken out of its cell from one not moved. One that sets the edge carries
+// the Link and clears nothing. A Patch that sets an edge and clears it in one
+// request is the clear, as the server behind writes it, and so is a document
+// that sets and then removes it; one that removes and then sets is the set.
+// The read beside the write, and an Add, clear nothing.
+func TestAClearedEdgeIsCarriedAsCleared(t *testing.T) {
+	b, ctx := build(t)
+	from := b.cellIn(t, ctx, b.Tenant, "from", nil)
+	to := b.cellIn(t, ctx, b.Tenant, "to", nil)
+	robot := b.robotIn(t, ctx, "arm", from.GetId())
+	thing, err := b.Ungated.Thing().Add(ctx, app.ThingAddRequest_builder{Alias: "widget"}.Build())
+	require.NoError(t, err)
+	d := pdtest.NewEngine(t)
+	s := guarded(t, b, d, relation.Options{})
+	cellOf := func() []byte {
+		v := b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).CellId
+		if v == (uuid.UUID{}) {
+			return nil
+		}
+		return v[:]
+	}
+	back := func(t *testing.T) {
+		_, err := b.Ungated.Robot().Patch(ctx, app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: new(true), Cell: app.CellRef_builder{Id: from.GetId()}.Build(), Thing: app.ThingRef_builder{Id: thing.GetId()}.Build()}.Build())
+		require.NoError(t, err)
+	}
+	patched := func(t *testing.T, req *app.RobotPatchRequest) relation.Item {
+		t.Helper()
+		d.Take()
+		_, err := s.Robot().Patch(b.as(ctx), req)
+		require.NoError(t, err)
+		qs := writesOf(d.Take(), app.RobotService_Patch_FullMethodName)
+		require.Len(t, qs, 1)
+		require.Nil(t, qs[0].Items[0].Cleared, "the read clears something")
+		return qs[0].Items[1]
+	}
+	applied := func(t *testing.T, first patch.Op, rest ...patch.Op) relation.Item {
+		t.Helper()
+		d.Take()
+		_, err := s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{Ref: robot.Ref(), Patch: patch.MustNewUntyped(first, rest...)}.Build())
+		require.NoError(t, err)
+		qs := writesOf(d.Take(), app.RobotService_Apply_FullMethodName)
+		require.Len(t, qs, 1)
+		require.Nil(t, qs[0].Items[0].Cleared, "the read clears something")
+		return qs[0].Items[1]
+	}
+	setCell := func(cell []byte) patch.Op {
+		return patch.Target(patch.Name("id")).In(patch.Name("cell")).Assign(patch.Bytes(cell))
+	}
+	removeCell := patch.Target(patch.Name("cell")).Remove()
+
+	t.Run("a Patch by its _null", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := patched(t, app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: new(true), CellNull: new(true)}.Build())
+		x.Equal(relation.Patch, v.Action)
+		x.Equal([]string{"cell"}, v.Cleared)
+		x.Nil(v.Edges)
+		x.Nil(cellOf(), "the cell was not cleared")
+	})
+
+	t.Run("a Patch that clears two, in the order of the edges", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := patched(t, app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: new(true), CellNull: new(true), ThingNull: new(true)}.Build())
+		x.Equal([]string{"thing", "cell"}, v.Cleared)
+	})
+
+	t.Run("a Patch that sets it", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := patched(t, app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: new(true), Cell: app.CellRef_builder{Id: to.GetId()}.Build()}.Build())
+		x.Nil(v.Cleared)
+		got, ok := edgeOf(v, "cell")
+		x.True(ok)
+		x.Equal(pdid.Id(to.GetId()), got.Object)
+	})
+
+	t.Run("a Patch that sets it and clears it", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := patched(t, app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: new(true), Cell: app.CellRef_builder{Id: to.GetId()}.Build(), CellNull: new(true)}.Build())
+		x.Equal([]string{"cell"}, v.Cleared)
+		_, ok := edgeOf(v, "cell")
+		x.False(ok, "a cleared edge is carried as set")
+		x.Nil(cellOf(), "the server behind wrote what was not asked about")
+	})
+
+	t.Run("an Apply that removes it", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := applied(t, removeCell)
+		x.Equal([]string{"cell"}, v.Cleared)
+		x.Nil(v.Edges)
+		x.Nil(cellOf())
+	})
+
+	t.Run("an Apply that sets it", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := applied(t, setCell(to.GetId()))
+		x.Nil(v.Cleared)
+		got, ok := edgeOf(v, "cell")
+		x.True(ok)
+		x.Equal(pdid.Id(to.GetId()), got.Object)
+	})
+
+	t.Run("an Apply that sets it and then removes it", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := applied(t, setCell(to.GetId()), removeCell)
+		x.Equal([]string{"cell"}, v.Cleared)
+		_, ok := edgeOf(v, "cell")
+		x.False(ok)
+		x.Nil(cellOf())
+	})
+
+	t.Run("an Apply that removes it and then sets it", func(t *testing.T) {
+		x := require.New(t)
+		back(t)
+		v := applied(t, removeCell, setCell(to.GetId()))
+		x.Nil(v.Cleared)
+		got, ok := edgeOf(v, "cell")
+		x.True(ok)
+		x.Equal(pdid.Id(to.GetId()), got.Object)
+		x.Equal(to.GetId(), cellOf())
+	})
+
+	t.Run("an Add, which clears nothing", func(t *testing.T) {
+		x := require.New(t)
+		d.Take()
+		_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "loose"}.Build())
+		x.NoError(err)
+		qs := writesOf(d.Take(), app.RobotService_Add_FullMethodName)
+		x.Len(qs, 1)
+		x.Nil(qs[0].Items[0].Cleared)
 	})
 }
 

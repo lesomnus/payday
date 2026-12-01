@@ -199,7 +199,8 @@
 //     first item refused, with nothing written. An engine has no tuples about
 //     an object that does not exist yet, so what an adapter decides an Add by
 //     is the parent it is put under: an item carries the edges its request
-//     sets ([Item.Edges]), a Patch's and an Apply's the edges they move, and
+//     sets ([Item.Edges]), a Patch's and an Apply's the edges they move --
+//     and the fields of the edges they clear ([Item.Cleared]) -- and
 //     the names a request carries of rows the Guard decides are resolved to
 //     keys first, and sent on as those keys, so the parent asked about is
 //     the parent written. They are resolved so in the Add of every entity,
@@ -291,8 +292,12 @@
 //     identifier is not put to the engine, and is answered as with no Guard.
 //   - A write needs a read: a caller the engine lets write a row and not read
 //     it is answered as a refused read.
-//   - A write that clears an edge: it carries no [Link] for it, so an adapter
-//     cannot tell a row detached from its parent from one not moved.
+//   - Where a row moved from: a write that moves an edge carries its new
+//     target, and one that clears an edge carries the edge's field
+//     ([Item.Cleared]), but neither carries the row the edge pointed at
+//     before -- a write is asked before the row is read. An adapter that
+//     must guard leaving a parent asks a question of the row itself, whose
+//     present relations its engine holds.
 //   - Writes made around the sink: through ent, or a `bare` server, directly.
 //   - How long a write took, on one verdict: a key the engine lets the caller
 //     read and not write, of a row the caller cannot see, costs one
@@ -334,8 +339,8 @@
 //
 // Items of entities [Options.Entities] does not name, and calls of methods
 // [Options.Skip] says yes to, are allowed without asking: no slot, no copy,
-// no call. One (action, object) asked twice in a call, with the same edges,
-// is put to the Checker once.
+// no call. One (action, object) asked twice in a call, with the same edges
+// set and the same cleared, is put to the Checker once.
 //
 // Which entities may be named is the caller's to say, and `pd.NewRelations`
 // offers what `pd.Admission` does: the app's entities, its tenant and its
@@ -507,8 +512,8 @@ type Item struct {
 	// Edges are, for a write, the edges its request sets, in the order of
 	// the entity's edges in [Names]: every one an Add sets, the ones a Patch
 	// or an Apply moves. Nil for a read and an Erase, which set none. An edge
-	// a write clears points at nothing and is not among them: a row
-	// detached from its parent carries what one not moved does.
+	// a write clears points at nothing and is not among them; it is in
+	// Cleared.
 	//
 	// They are what an Add is decided by: an engine has no tuples about an
 	// object that does not exist yet, so "may add" is a question about the
@@ -516,6 +521,22 @@ type Item struct {
 	// asked before it is made, so they are what the request says, resolved
 	// to keys as the rest of the request is, not a row read back.
 	Edges []Link
+
+	// Cleared are, for a Patch or an Apply, the fields of the edges its
+	// request clears -- a Patch's `<edge>_null`, an Apply's document removing
+	// the edge -- in the order of the entity's edges in [Names], and only
+	// edges the row itself holds ([Names.Edges]). An edge is in Edges or here,
+	// never both: a Patch that sets an edge and clears it in one request
+	// clears it, as the server behind does. Nil for a read, an Erase and an
+	// Add, which clears nothing.
+	//
+	// A field and not a [Link]: the edge is left pointing at nothing, and the
+	// row it pointed at is not known when the write is asked -- a write is
+	// asked before the row is read. What an adapter can ask is a question
+	// of the row itself, whose present relations its engine holds: who may
+	// take this robot out of its cell. Without it a row detached from its
+	// parent carried what one not moved does, and was decided as that.
+	Cleared []string
 }
 
 // Link is one edge a write sets: the relation the new or moved object will
@@ -668,8 +689,10 @@ type Name struct {
 	// one, the tenant itself, one that names its tenant by a column.
 	//
 	// They are what an adapter asks an Add of -- the row does not exist yet,
-	// and the row it is put under does -- and a move. The parent of a write is
-	// the nearest of them its item sets: a robot added with a cell is under
+	// and the row it is put under does -- and a move; and they tell it which
+	// edges a write clears ([Item.Cleared]) take the row out of a container,
+	// rather than unset an edge that is none. The parent of a write is the
+	// nearest of them its item sets: a robot added with a cell is under
 	// the cell, and one added with none, its set being optional, under its
 	// tenant. An Add that sets none of them has no parent to ask. An edge the
 	// item sets that points at no row (see [Link]) is that write's parent all
@@ -900,11 +923,14 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 	// An item is the same question as another only when its edges are too:
 	// every row an AddMany mints is asked about as one object, pdid.None,
 	// and each under a parent of its own. Keyed by the object alone, the
-	// first item's parent answered for every other's.
+	// first item's parent answered for every other's. And what it clears:
+	// an adapter asks a write that takes a row out of its parent more than
+	// one that does not, so the one that does not must not answer for it.
 	type key struct {
-		action Action
-		object pdid.Id
-		edges  string
+		action  Action
+		object  pdid.Id
+		edges   string
+		cleared string
 	}
 	at := make([]int, len(items))
 	asked := []Item{}
@@ -918,6 +944,7 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 		k := key{action: v.Action, object: v.Object}
 		if v.Action != Read {
 			k.edges = linked(v.Edges)
+			k.cleared = cleared(v.Cleared)
 		}
 		j, ok := index[k]
 		if !ok {
@@ -955,8 +982,8 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 		for j, v := range asked {
 			v.Type, _ = g.names.Type(v.Entity)
 			if v.Action == Read {
-				// A read sets nothing.
-				v.Edges = nil
+				// A read sets nothing, and clears nothing.
+				v.Edges, v.Cleared = nil, nil
 			} else {
 				// A copy: the Checker may change what it was handed, and
 				// the caller's slice is the caller's.
@@ -964,6 +991,7 @@ func (g *Guard) check(ctx context.Context, by string, items []Item, run func(con
 				for k := range v.Edges {
 					v.Edges[k].Type, _ = g.names.Type(v.Edges[k].Entity)
 				}
+				v.Cleared = slices.Clone(v.Cleared)
 			}
 			q.Items[j] = v
 		}
@@ -1078,6 +1106,17 @@ func linked(vs []Link) string {
 		b = append(b, v.Entity...)
 		b = append(b, 0)
 		b = append(b, v.Object[:]...)
+	}
+	return string(b)
+}
+
+// cleared is `vs` as a key: two items are one question only when they clear
+// the same edges, in the same order. A field name holds no zero byte.
+func cleared(vs []string) string {
+	b := []byte{}
+	for _, v := range vs {
+		b = append(b, v...)
+		b = append(b, 0)
 	}
 	return string(b)
 }

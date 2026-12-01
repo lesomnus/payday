@@ -406,21 +406,33 @@ func decideFirst(g *protogen.GeneratedFile, v *Entity, verb, ref string, root pr
 	switch verb {
 	case "Patch":
 		// The edges it moves, as named after the names in it were resolved:
-		// what reaches the server behind is what is asked about.
-		g.P("		edges, err := pdEdges(s.relations, ", name, ", named)")
+		// what reaches the server behind is what is asked about. And the
+		// ones it clears, for an entity whose row holds an edge that can be
+		// cleared; for any other there are none to carry.
+		cleared, carry := "_", ""
+		if clearable(v) {
+			cleared, carry = "cleared", ", cleared: cleared"
+		}
+		g.P("		edges, ", cleared, ", err := pdEdges(s.relations, ", name, ", named)")
 		g.P("		if err != nil {")
 		g.P("			return nil, err")
 		g.P("		}")
-		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Patch")) + ", edges: edges}"
+		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Patch")) + ", edges: edges" + carry + "}"
 	case "Apply":
 		// The edges its document moves, compiled as the gate and the server
 		// behind compile it; one that does not compile moves none, and is
-		// refused by whichever of them reads it first.
+		// refused by whichever of them reads it first. And the ones it
+		// clears, as a Patch's.
 		g.P("		var edges []", pkgRelation.Ident("Link"))
+		cleared, carry := "_", ""
+		if clearable(v) {
+			g.P("		var cleared []string")
+			cleared, carry = "cleared", ", cleared: cleared"
+		}
 		g.P("		if plan, err := ", pkgOrmpatch.Ident("Compile"), "(sink", e, "Entity, named.GetPatch()); err == nil {")
-		g.P("			edges = pdApplied(s.relations, ", name, ", plan)")
+		g.P("			edges, ", cleared, " = pdApplied(s.relations, ", name, ", plan)")
 		g.P("		}")
-		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Patch")) + ", edges: edges}"
+		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Patch")) + ", edges: edges" + carry + "}"
 	case "Erase":
 		w = "pdWrite{action: " + g.QualifiedGoIdent(pkgRelation.Ident("Erase")) + "}"
 	}
@@ -1006,11 +1018,12 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P(")")
 	g.P("")
 	g.P("// pdWrite is what a write asks the relations beside the read of the row it")
-	g.P("// names: the action, and the edges its request sets. The zero pdWrite is a")
-	g.P("// read, which asks nothing more.")
+	g.P("// names: the action, the edges its request sets and the fields of the ones")
+	g.P("// it clears. The zero pdWrite is a read, which asks nothing more.")
 	g.P("type pdWrite struct {")
-	g.P("	action ", pkgRelation.Ident("Action"))
-	g.P("	edges  []", pkgRelation.Ident("Link"))
+	g.P("	action  ", pkgRelation.Ident("Action"))
+	g.P("	edges   []", pkgRelation.Ident("Link"))
+	g.P("	cleared []string")
 	g.P("}")
 	g.P("")
 	g.P("// exclude keeps the row of `entity` whose key is `k` out of every query")
@@ -1061,7 +1074,7 @@ func emitDecision(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("		items = append(items, ", pkgRelation.Ident("Item"), "{Action: ", pkgRelation.Ident("Read"), ", Entity: entity, Object: v})")
 	g.P("		if w.action != \"\" {")
 	g.P("			writes[len(items)-1] = len(items)")
-	g.P("			items = append(items, ", pkgRelation.Ident("Item"), "{Action: w.action, Entity: entity, Object: v, Edges: w.edges})")
+	g.P("			items = append(items, ", pkgRelation.Ident("Item"), "{Action: w.action, Entity: entity, Object: v, Edges: w.edges, Cleared: w.cleared})")
 	g.P("		}")
 	g.P("	}")
 	g.P("	if len(items) > 0 {")
@@ -1373,6 +1386,23 @@ func emitNamed(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 	g.P("")
 }
 
+// clearable is whether a write of `v` can clear an edge its row holds -- one
+// whose key it holds ([holdsKey], the rule [EmitRelationNames] names edges
+// by), nullable and not immutable, which is the edge a Patch has an
+// `<edge>_null` for and an Apply's document may remove -- and so
+// whether its Patch and its Apply carry what they clear
+// (`relation.Item.Cleared`). One with none has nothing to carry, and its
+// Patch and its Apply say nothing of it: a `cleared` that is always nil would
+// be a field a reader looks for a way to fill.
+func clearable(v *Entity) bool {
+	for prop := range v.Props() {
+		if edge, ok := prop.(graph.Edge); ok && holdsKey(edge) && edge.IsNullable() && !edge.IsImmutable() {
+			return true
+		}
+	}
+	return false
+}
+
 // emitWriteEdges writes what a write's item is given its edges by: the
 // edges a request sets, read off the request (pdEdges); the ones a document
 // moves, read off the plan it compiles to (pdApplied); and the answer for an
@@ -1393,6 +1423,13 @@ func emitWriteEdges(g *protogen.GeneratedFile, p Paths) {
 	g.P("// entity the relations do not ask about, which nothing resolved -- or by")
 	g.P("// a key that is no identifier of its entity's, is the zero identifier.")
 	g.P("//")
+	g.P("// `cleared` is the fields of the edges the row holds that a Patch clears,")
+	g.P("// by `<edge>_null`, in the order of the entity's edges. An Add has no such")
+	g.P("// field, and its caller does not carry what this answers for it. Read off")
+	g.P("// the companion as the server behind reads it (ormpatch.FromPatchRequest):")
+	g.P("// set, it wins outright, so an edge both set and cleared is cleared and not")
+	g.P("// set -- asked as what is written, not as what the request also said.")
+	g.P("//")
 	g.P("// It reads an edge's field by the edge's name, where the server behind")
 	g.P("// reads it by the number protoc-gen-orm-service gave it. The two agree")
 	g.P("// for every request that generator writes; a request where they did not")
@@ -1411,21 +1448,21 @@ func emitWriteEdges(g *protogen.GeneratedFile, p Paths) {
 	g.P("// its method skipped. That is harmless: it reads only the request -- no")
 	g.P("// engine, no database -- and the one thing it refuses is a request no")
 	g.P("// generated server can be sent, the same with or without the relations.")
-	g.P("func pdEdges(g *", pkgRelation.Ident("Guard"), ", entity string, m ", pkgProto.Ident("Message"), ") ([]", link, ", error) {")
+	g.P("func pdEdges(g *", pkgRelation.Ident("Guard"), ", entity string, m ", pkgProto.Ident("Message"), ") (out []", link, ", cleared []string, err error) {")
 	g.P("	v := m.ProtoReflect()")
 	g.P("	fs := v.Descriptor().Fields()")
 	g.P("	edges := RelationNames.Edges(entity)")
 	g.P("	read := map[", r("Name"), "]bool{\"ref\": true}")
-	g.P("	var out []", link)
 	g.P("	for _, e := range edges {")
 	g.P("		read[", r("Name"), "(e.Field)] = true")
-	g.P("		fd := fs.ByName(", r("Name"), "(e.Field))")
-	g.P("		if fd == nil || fd.Kind() != ", r("MessageKind"), " || fd.IsList() || fd.IsMap() || !v.Has(fd) {")
+	g.P("		// A Patch that sets an edge and its clear both clears it: the edge")
+	g.P("		// points at nothing, which is no Link, and is carried as cleared.")
+	g.P("		if null := fs.ByName(", r("Name"), "(e.Field + \"_null\")); null != nil && null.Kind() == ", r("BoolKind"), " && !null.IsList() && v.Get(null).Bool() {")
+	g.P("			cleared = append(cleared, e.Field)")
 	g.P("			continue")
 	g.P("		}")
-	g.P("		// A Patch that sets an edge and its clear both clears it, and an")
-	g.P("		// edge pointed at nothing is one there is nothing to ask about.")
-	g.P("		if null := fs.ByName(", r("Name"), "(e.Field + \"_null\")); null != nil && null.Kind() == ", r("BoolKind"), " && v.Get(null).Bool() {")
+	g.P("		fd := fs.ByName(", r("Name"), "(e.Field))")
+	g.P("		if fd == nil || fd.Kind() != ", r("MessageKind"), " || fd.IsList() || fd.IsMap() || !v.Has(fd) {")
 	g.P("			continue")
 	g.P("		}")
 	g.P("		l := ", link, "{Field: e.Field, Entity: e.Entity}")
@@ -1435,7 +1472,6 @@ func emitWriteEdges(g *protogen.GeneratedFile, p Paths) {
 	g.P("		}")
 	g.P("		out = append(out, l)")
 	g.P("	}")
-	g.P("	var err error")
 	g.P("	v.Range(func(fd ", r("FieldDescriptor"), ", _ ", r("Value"), ") bool {")
 	g.P("		if read[fd.Name()] || fd.Kind() != ", r("MessageKind"), " || fd.IsList() || fd.IsMap() {")
 	g.P("			return true")
@@ -1446,28 +1482,34 @@ func emitWriteEdges(g *protogen.GeneratedFile, p Paths) {
 	g.P("		}")
 	g.P("		return err == nil")
 	g.P("	})")
-	g.P("	return out, err")
+	g.P("	return out, cleared, err")
 	g.P("}")
 	g.P("")
 	g.P("// pdApplied is the edges `plan`, a document compiled against `entity`,")
 	g.P("// points somewhere: the key each lands in its column, however the")
-	g.P("// document spelled it. An edge it clears points at nothing and sets none.")
-	g.P("func pdApplied(g *", pkgRelation.Ident("Guard"), ", entity string, plan *", pkgOrmpatch.Ident("Plan"), ") []", link, " {")
-	g.P("	var out []", link)
+	g.P("// document spelled it. An edge it clears points at nothing and sets none;")
+	g.P("// its field is in `cleared`, in the order of the entity's edges. A plan")
+	g.P("// writes a column once, folded in document order, so an edge the document")
+	g.P("// sets and then clears is cleared, as it is written.")
+	g.P("func pdApplied(g *", pkgRelation.Ident("Guard"), ", entity string, plan *", pkgOrmpatch.Ident("Plan"), ") (out []", link, ", cleared []string) {")
 	g.P("	for _, e := range RelationNames.Edges(entity) {")
 	g.P("		for _, w := range plan.Writes {")
-	g.P("			k, ok := w.Op.(", pkgOrmpatch.Ident("SetEdge"), ")")
-	g.P("			if !ok || w.Prop.Name() != e.Field {")
+	g.P("			if w.Prop.Name() != e.Field {")
 	g.P("				continue")
 	g.P("			}")
-	g.P("			l := ", link, "{Field: e.Field, Entity: e.Entity}")
-	g.P("			if b, ok := k.Key.Interface().([]byte); ok {")
-	g.P("				l.Object, _ = g.Identifies(e.Entity, b)")
+	g.P("			switch k := w.Op.(type) {")
+	g.P("			case ", pkgOrmpatch.Ident("SetEdge"), ":")
+	g.P("				l := ", link, "{Field: e.Field, Entity: e.Entity}")
+	g.P("				if b, ok := k.Key.Interface().([]byte); ok {")
+	g.P("					l.Object, _ = g.Identifies(e.Entity, b)")
+	g.P("				}")
+	g.P("				out = append(out, l)")
+	g.P("			case ", pkgOrmpatch.Ident("ClearEdge"), ":")
+	g.P("				cleared = append(cleared, e.Field)")
 	g.P("			}")
-	g.P("			out = append(out, l)")
 	g.P("		}")
 	g.P("	}")
-	g.P("	return out")
+	g.P("	return out, cleared")
 	g.P("}")
 	g.P("")
 	g.P("// pdSupplied is the key an Add request `m` supplies for its row, and nil")
@@ -1618,7 +1660,8 @@ func emitAdds(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) 
 	g.P("		if k, ok := s.relations.Identifies(", name, ", pdSupplied(v)); ok {")
 	g.P("			id = k")
 	g.P("		}")
-	g.P("		edges, err := pdEdges(s.relations, ", name, ", v)")
+	g.P("		// An Add clears nothing: what it does not set it leaves unset.")
+	g.P("		edges, _, err := pdEdges(s.relations, ", name, ", v)")
 	g.P("		if err != nil {")
 	g.P("			return nil, nil, -1, err")
 	g.P("		}")

@@ -89,7 +89,7 @@ message Cell {
 		x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_"+verb+"_FullMethodName, \"ref\", req)")
 	}
 	x.Contains(out, "ctx = pdDecide(ctx) named, err := pdNamed(ctx, s.store, s.relations, app.RobotService_Erase_FullMethodName, \"\", req)")
-	x.Contains(out, `edges, err := pdEdges(s.relations, "fleet.Robot", named) if err != nil { return nil, err } refs, err := s.own(ctx, app.RobotService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())`)
+	x.Contains(out, `edges, _, err := pdEdges(s.relations, "fleet.Robot", named) if err != nil { return nil, err } refs, err := s.own(ctx, app.RobotService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())`)
 	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Erase_FullMethodName, pdDeny, pdWrite{action: relation.Erase}, named)")
 	x.Contains(out, "refs, err := s.own(ctx, app.RobotService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())")
 	// A refused read of the row a call names is answered by the call, before
@@ -390,7 +390,89 @@ message Part {
 	x.Contains(method("Part) adds"), `items[i] = relation.Item{Action: relation.Add, Entity: "fleet.Part", Object: id, Edges: edges}`)
 
 	apply := method("Part) Apply")
-	x.Contains(apply, `if plan, err := ormpatch.Compile(sinkPartEntity, named.GetPatch()); err == nil { edges = pdApplied(s.relations, "fleet.Part", plan) }`)
-	x.Contains(apply, "refs, err := s.own(ctx, app.PartService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())")
+	x.Contains(apply, `if plan, err := ormpatch.Compile(sinkPartEntity, named.GetPatch()); err == nil { edges, cleared = pdApplied(s.relations, "fleet.Part", plan) }`)
+	x.Contains(apply, "refs, err := s.own(ctx, app.PartService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())")
 	x.Contains(out, `var sinkPartEntity = ormpatch.MustEntityOf((*app.Part)(nil).ProtoReflect().Descriptor().ParentFile(), "Part")`)
+}
+
+// TestAWriteCarriesTheEdgesItClears: a Patch and an Apply of an entity whose
+// row holds an edge that can be cleared carry the fields of the edges they
+// clear beside the ones they set -- a Patch's off its `<edge>_null`, which
+// wins over the edge set beside it, as the server behind reads it; an
+// Apply's off the plan its document compiles to -- and an entity with no such
+// edge carries nothing of it. An Add discards what pdEdges says it clears.
+//
+// Asserted on the generated text; what reaches an adapter is held by the
+// app's own suite (internal/apptest/cmd/relation_write_test.go).
+func TestAWriteCarriesTheEdgesItClears(t *testing.T) {
+	x := require.New(t)
+	const part = `
+message Part {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  Part parent = 8 [(orm.edge) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}, apply: {}}};
+  option (payday.entity) = {domain: 8, erase: {hard: {}}};
+}
+`
+	// Its one edge is immutable, and its own nullable column is no edge.
+	const badge = `
+message Badge {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string note = 8 [(orm.field) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}, apply: {}}};
+  option (payday.entity) = {domain: 9, erase: {hard: {}}};
+}
+`
+	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", tenant+part+badge)})
+	x.NoError(err)
+
+	g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+	g.P("package pd")
+	g.P()
+	pdgen.EmitSink(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, "example.com/app")
+	b, err := g.Content()
+	x.NoError(err)
+	out := strings.Join(strings.Fields(string(b)), " ")
+	method := func(name string) string {
+		at := strings.Index(out, "func (s sink"+name+"(")
+		x.GreaterOrEqual(at, 0, "%s is not written", name)
+		v := out[at:]
+		return v[:strings.Index(v[1:], "func ")+1]
+	}
+	function := func(name string) string {
+		at := strings.Index(out, "func "+name+"(")
+		x.GreaterOrEqual(at, 0, "%s is not written", name)
+		v := out[at:]
+		return v[:strings.Index(v[1:], "func ")+1]
+	}
+
+	x.Contains(method("Part) Patch"), `edges, cleared, err := pdEdges(s.relations, "fleet.Part", named)`)
+	x.Contains(method("Part) Patch"), "pdWrite{action: relation.Patch, edges: edges, cleared: cleared}")
+	x.Contains(method("Part) Apply"), `var edges []relation.Link var cleared []string if plan, err := ormpatch.Compile(sinkPartEntity, named.GetPatch()); err == nil { edges, cleared = pdApplied(s.relations, "fleet.Part", plan) }`)
+	x.Contains(method("Part) Apply"), "pdWrite{action: relation.Patch, edges: edges, cleared: cleared}")
+	x.Contains(out, "action relation.Action edges []relation.Link cleared []string }")
+	x.Contains(out, "relation.Item{Action: w.action, Entity: entity, Object: v, Edges: w.edges, Cleared: w.cleared}")
+
+	// Nothing of it for the entity that has nothing to clear.
+	for _, verb := range []string{"Patch", "Apply"} {
+		x.NotContains(method("Badge) "+verb), "cleared", "%s of an entity with no edge to clear", verb)
+	}
+	x.Contains(method("Badge) Patch"), `edges, _, err := pdEdges(s.relations, "fleet.Badge", named)`)
+	x.Contains(method("Badge) Apply"), `edges, _ = pdApplied(s.relations, "fleet.Badge", plan)`)
+	// And an Add clears nothing.
+	x.Contains(method("Part) adds"), `edges, _, err := pdEdges(s.relations, "fleet.Part", v)`)
+	x.Contains(method("Part) adds"), `relation.Item{Action: relation.Add, Entity: "fleet.Part", Object: id, Edges: edges}`)
+
+	// The clear is read before the edge, and wins over it.
+	edges := function("pdEdges")
+	null := strings.Index(edges, `if null := fs.ByName(protoreflect.Name(e.Field + "_null")); null != nil && null.Kind() == protoreflect.BoolKind && !null.IsList() && v.Get(null).Bool() { cleared = append(cleared, e.Field) continue }`)
+	x.GreaterOrEqual(null, 0)
+	x.Less(null, strings.Index(edges, "out = append(out, l)"))
+	x.Contains(edges, "return out, cleared, err")
+	applied := function("pdApplied")
+	x.Contains(applied, "case ormpatch.SetEdge:")
+	x.Contains(applied, "case ormpatch.ClearEdge: cleared = append(cleared, e.Field)")
+	x.Contains(applied, "return out, cleared")
 }
