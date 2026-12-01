@@ -12,6 +12,35 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A write that takes a row out of its parent asks the row, on SpiceDB
+
+**It applies to you** if your app installs `relationspicedb` and a `Patch` or
+an `Apply` of an entity it decides clears one of the entity's parents -- a
+robot's optional cell, by `cell_null` or by a document that removes `cell`.
+With no such write, nothing changes.
+
+Such a write is now asked `clear_<field>` of the row itself, beside its
+`patch` -- `robot:<robot>#clear_cell` -- and needs both, where it was decided
+by `patch` alone. Until your schema defines the permission, every such write
+fails `Unavailable`, as a permission the schema lacks always has. Add it to
+the row's definition, with the relation to the parent it is left under if
+the rule names one, and write that relation's tuples:
+
+```zed
+definition robot {
+	relation tenant: tenant
+	relation cell: cell
+	// ...
+	permission clear_cell = cell->operator + tenant->admin
+}
+```
+
+The parents are the table's, or the one `Options.Parents` names, as for
+`add_<type>`; clearing an edge that is no parent asks nothing more. An
+adapter of your own is handed the fields such a write clears in the new
+`relation.Item.Cleared`. See
+[What it asks](guide/relationships.md#what-it-asks).
+
 ## A read the relations refuse is PermissionDenied
 
 **It applies to you** if your app installs a `relation.Guard`

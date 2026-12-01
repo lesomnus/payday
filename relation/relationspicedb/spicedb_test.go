@@ -118,6 +118,133 @@ func TestAnswersAreTheItemsInOrderAndAMoveNeedsBoth(t *testing.T) {
 	require.Equal(t, []bool{false, true, false, true, true, true}, allowed)
 }
 
+// A Patch that clears a parent -- takes a robot out of its cell -- is asked
+// `clear_<field>` of the row itself, beside its `patch`, in the one request,
+// and needs both; one that clears an edge that is no parent asks nothing
+// more. Which edges are parents is the table's, or what Options.Parents
+// says.
+func TestAWriteThatClearsAParentIsAskedOfTheRow(t *testing.T) {
+	robot := pdid.New(robotDomain)
+	clears := func(fields ...string) relation.Item {
+		return relation.Item{Action: relation.Patch, Entity: "app.Robot", Object: robot, Cleared: fields}
+	}
+
+	t.Run("the question", func(t *testing.T) {
+		f := &fake{}
+		p := person()
+		_, err := adapter(t, f, options()).Check(context.Background(), relation.Query{Frame: p, Items: []relation.Item{clears("cell")}})
+		require.NoError(t, err)
+		h := "@holder:" + p.Actor.String()
+		require.Equal(t, []string{
+			"robot:" + robot.String() + "#patch" + h,
+			"robot:" + robot.String() + "#clear_cell" + h,
+		}, lines(f.checks[0]))
+		require.True(t, full(f.checks[0].GetConsistency()))
+	})
+
+	t.Run("needs both", func(t *testing.T) {
+		for _, tc := range []struct {
+			perms []string
+			want  bool
+		}{
+			{[]string{"robot#patch", "robot#clear_cell"}, true},
+			{[]string{"robot#patch"}, false},
+			{[]string{"robot#clear_cell"}, false},
+			// Adding under the tenant is no say over leaving the cell.
+			{[]string{"robot#patch", "tenant#add_robot", "cell#add_robot"}, false},
+		} {
+			allowed, err := adapter(t, grants(tc.perms...), options()).Check(context.Background(), relation.Query{Frame: person(), Items: []relation.Item{clears("cell")}})
+			require.NoError(t, err)
+			require.Equal(t, []bool{tc.want}, allowed, "%v", tc.perms)
+		}
+	})
+
+	t.Run("an edge that is no parent asks nothing more", func(t *testing.T) {
+		for _, tc := range []struct {
+			what  string
+			o     relationspicedb.Options
+			item  relation.Item
+			asked []string
+		}{
+			{"one the row does not hang from", options(), clears("thing"), []string{"patch"}},
+			{"the cell, under Parents naming the tenant", relationspicedb.Options{Names: names(), Parents: map[string]string{"app.Robot": "tenant"}}, clears("cell"), []string{"patch"}},
+			{"the tenant, under Parents naming it", relationspicedb.Options{Names: names(), Parents: map[string]string{"app.Robot": "tenant"}}, clears("cell", "tenant"), []string{"patch", "clear_tenant"}},
+			{"the cell, under Parents naming none", relationspicedb.Options{Names: names(), Parents: map[string]string{"app.Robot": ""}}, clears("cell"), []string{"patch"}},
+			{"two parents, in the order of the parents", options(), clears("tenant", "cell"), []string{"patch", "clear_cell", "clear_tenant"}},
+			// An Add sets or does not set; what an item of one says it
+			// clears is not asked about.
+			{"an Add", options(), relation.Item{Action: relation.Add, Entity: "app.Robot", Object: pdid.None(robotDomain), Edges: []relation.Link{{Field: "tenant", Entity: "app.Tenant", Object: pdid.New(tenantDomain)}}, Cleared: []string{"cell"}}, []string{"add_robot"}},
+			{"an Erase", options(), relation.Item{Action: relation.Erase, Entity: "app.Robot", Object: robot, Cleared: []string{"cell"}}, []string{"erase"}},
+		} {
+			t.Run(tc.what, func(t *testing.T) {
+				f := &fake{}
+				_, err := adapter(t, f, tc.o).Check(context.Background(), relation.Query{Frame: person(), Items: []relation.Item{tc.item}})
+				require.NoError(t, err)
+				got := []string{}
+				for _, v := range f.checks[0].GetItems() {
+					got = append(got, v.GetPermission())
+				}
+				require.Equal(t, tc.asked, got)
+			})
+		}
+	})
+
+	t.Run("beside a move of another parent, and a parent that names no row", func(t *testing.T) {
+		f := grants("robot#patch", "robot#clear_cell", "tenant#add_robot")
+		p := person()
+		tenant := pdid.New(tenantDomain)
+		allowed, err := adapter(t, f, options()).Check(context.Background(), relation.Query{Frame: p, Items: []relation.Item{
+			{Action: relation.Patch, Entity: "app.Robot", Object: robot, Edges: []relation.Link{{Field: "tenant", Entity: "app.Tenant", Object: tenant}}, Cleared: []string{"cell"}},
+			{Action: relation.Patch, Entity: "app.Robot", Object: robot, Edges: []relation.Link{{Field: "tenant", Entity: "app.Tenant", Object: pdid.None(tenantDomain)}}, Cleared: []string{"cell"}},
+		}})
+		require.NoError(t, err)
+		require.Equal(t, []bool{true, false}, allowed)
+		h := "@holder:" + p.Actor.String()
+		require.Equal(t, []string{
+			"robot:" + robot.String() + "#patch" + h,
+			"tenant:" + tenant.String() + "#add_robot" + h,
+			"robot:" + robot.String() + "#clear_cell" + h,
+		}, lines(f.checks[0]), "a parent that names no row refuses the write without asking")
+	})
+
+	t.Run("of None, asked and answered no", func(t *testing.T) {
+		f := grants("robot#patch", "robot#clear_cell")
+		allowed, err := adapter(t, f, options()).Check(context.Background(), relation.Query{Frame: person(), Items: []relation.Item{
+			{Action: relation.Patch, Entity: "app.Robot", Object: pdid.None(robotDomain), Cleared: []string{"cell"}},
+		}})
+		require.NoError(t, err)
+		require.Equal(t, []bool{false}, allowed)
+		require.Len(t, f.checks[0].GetItems(), 2)
+	})
+
+	t.Run("for both parties of a represented call", func(t *testing.T) {
+		device, other := pdid.New(holderDomain), pdid.New(robotDomain)
+		p := person()
+		p.Caller = &frame.Principal{Actor: device, Tenant: p.Tenant}
+		// The person may do all of it; the device may patch both robots and
+		// take only `other` out of its cell.
+		f := &fake{check: func(_ context.Context, v *v1.CheckBulkPermissionsRequestItem) *v1.CheckBulkPermissionsPair {
+			subject := v.GetSubject().GetObject().GetObjectId()
+			return answer(v, subject != device.String() || v.GetPermission() == "patch" || v.GetResource().GetObjectId() == other.String())
+		}}
+		allowed, err := adapter(t, f, options()).Check(context.Background(), relation.Query{Frame: p, Items: []relation.Item{
+			clears("cell"),
+			{Action: relation.Patch, Entity: "app.Robot", Object: other, Cleared: []string{"cell"}},
+			{Action: relation.Patch, Entity: "app.Robot", Object: robot},
+		}})
+		require.NoError(t, err)
+		require.Equal(t, []bool{false, true, true}, allowed)
+		hp, hd := "@holder:"+p.Actor.String(), "@holder:"+device.String()
+		require.Equal(t, []string{
+			"robot:" + robot.String() + "#patch" + hp, "robot:" + robot.String() + "#patch" + hd,
+			"robot:" + robot.String() + "#clear_cell" + hp, "robot:" + robot.String() + "#clear_cell" + hd,
+			"robot:" + other.String() + "#patch" + hp, "robot:" + other.String() + "#patch" + hd,
+			"robot:" + other.String() + "#clear_cell" + hp, "robot:" + other.String() + "#clear_cell" + hd,
+			"robot:" + robot.String() + "#patch" + hp, "robot:" + robot.String() + "#patch" + hd,
+		}, lines(f.checks[0]))
+	})
+}
+
 func TestAnAddWithNoParentToAskIsRefusedWithoutAsking(t *testing.T) {
 	everything := func(_ context.Context, v *v1.CheckBulkPermissionsRequestItem) *v1.CheckBulkPermissionsPair {
 		return answer(v, true)
@@ -566,6 +693,12 @@ func TestNewRefusesNamesTheEngineCannotTake(t *testing.T) {
 	me := relation.NewNames(append(entries(), relation.Name{Entity: "app.Holder", Type: "me", Domain: holderDomain, Subject: true})...)
 	orphan := relation.NewNames(relation.Name{Entity: "app.Robot", Type: "robot", Domain: robotDomain, Parents: []string{"cell"}})
 	long := relation.NewNames(append(entries(), relation.Name{Entity: "app.Long", Type: strings.Repeat("l", 61), Domain: 21, Edges: []relation.Edge{{Field: "cell", Entity: "app.Cell"}}})...)
+	// Parents whose `add_<type>` the engine takes and whose `clear_<field>`
+	// it does not: a field of 59 letters is 65 with the stem, one more than a
+	// permission holds, and a capital is no permission's.
+	deep := relation.NewNames(append(entries(), relation.Name{Entity: "app.Deep", Type: "deep", Domain: 22, Edges: []relation.Edge{{Field: strings.Repeat("c", 59), Entity: "app.Cell"}}, Parents: []string{strings.Repeat("c", 59)}})...)
+	capital := relation.NewNames(append(entries(), relation.Name{Entity: "app.Upper", Type: "upper", Domain: 23, Edges: []relation.Edge{{Field: "Cell", Entity: "app.Cell"}}, Parents: []string{"Cell"}})...)
+	unparented := relation.NewNames(append(entries(), relation.Name{Entity: "app.Upper", Type: "upper", Domain: 23, Edges: []relation.Edge{{Field: "Cell", Entity: "app.Cell"}}})...)
 	for _, tc := range []struct {
 		what string
 		o    relationspicedb.Options
@@ -590,6 +723,9 @@ func TestNewRefusesNamesTheEngineCannotTake(t *testing.T) {
 		{"a type a caller can be that the engine cannot take, even undecided", relationspicedb.Options{Names: me, Entities: []string{"app.Robot"}}, "app.Holder"},
 		{"the same under a prefix it cannot take", relationspicedb.Options{Names: names(), Entities: []string{"app.Robot"}, Types: map[string]string{"app.Holder": "Holder-Bad"}}, "app.Holder"},
 		{"a default parent with no such edge", relationspicedb.Options{Names: orphan}, "app.Robot"},
+		{"a clear_<field> too long", relationspicedb.Options{Names: deep}, strings.Repeat("c", 59)},
+		{"a clear_<field> with a capital", relationspicedb.Options{Names: capital}, "Cell"},
+		{"the same, of a parent the options name", relationspicedb.Options{Names: unparented, Parents: map[string]string{"app.Upper": "Cell"}}, "Cell"},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			_, err := relationspicedb.New(&fake{}, tc.o)

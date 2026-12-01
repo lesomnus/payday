@@ -9,7 +9,7 @@ go 1.27.0
 
 require (
 	github.com/authzed/authzed-go v1.11.0
-	github.com/lesomnus/payday v0.0.0-20261130161444-07fe54126434
+	github.com/lesomnus/payday v0.0.0-20261201064143-bfa178c95fb0
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc
 	google.golang.org/grpc v1.83.2
