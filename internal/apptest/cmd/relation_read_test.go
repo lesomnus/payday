@@ -2174,7 +2174,11 @@ var txName = regexp.MustCompile(`Tx\([^)]*\)`)
 // it is, the table it is on and its arguments -- without the identifier of
 // no row of any entity, which the relations scope adds to every read of an
 // entity a Guard may decide (`id <> None`), and without the name of a
-// transaction.
+// transaction. Read so that it is the same on every dialect: a table is
+// quoted in backticks on SQLite and in double quotes on PostgreSQL, the
+// placeholders are `?` on one and `$N` on the other, and the scope's
+// predicate is put in parentheses with the wall's -- so the text of the
+// conditions is set aside, and the arguments, in order, stand for them.
 func statementShapes(vs []string) []string {
 	out := make([]string, len(vs))
 	for i, v := range sameStatements(vs) {
@@ -2196,7 +2200,7 @@ func statementShapes(vs []string) []string {
 
 var (
 	statementOp    = regexp.MustCompile(`query=(\w+)`)
-	statementTable = regexp.MustCompile("(?:FROM|INTO|UPDATE) `([^`]+)`")
+	statementTable = regexp.MustCompile("(?:FROM|INTO|UPDATE) [`\"]([^`\"]+)[`\"]")
 	statementArgs  = regexp.MustCompile(`args=\[(.*)\]$`)
 	noRow          = regexp.MustCompile(`^00000000-0000-8000-80[0-9a-f]{2}-000000000000$`)
 )
@@ -2394,15 +2398,22 @@ func TestAReferenceThatNamesNothingLeavesATransactionUsable(t *testing.T) {
 				in, err := enttx.Rebind(made(g), drv)
 				x.NoError(err)
 
+				answers := map[string]error{}
 				for what, call := range refused {
-					err := call(in)
-					x.Equal(codes.InvalidArgument, status.Code(err), "%s: %v", what, err)
+					answers[what] = call(in)
 				}
+				// The transaction first, then the answers: on PostgreSQL a
+				// statement that failed inside it -- a write refused by a
+				// foreign key, as one sent on as None was -- aborts it, and
+				// this is where that shows.
 				keeper := fmt.Sprintf("%s-%v", stack, guard)
 				_, err = in.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: z.Ptr(true), Keeper: z.Ptr(keeper)}.Build())
-				x.NoError(err)
+				x.NoError(err, "the transaction is not usable after the refusals")
 				x.NoError(tx.Commit())
 				x.Equal(keeper, b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).Keeper)
+				for what, err := range answers {
+					x.Equal(codes.InvalidArgument, status.Code(err), "%s: %v", what, err)
+				}
 			})
 		}
 	}
