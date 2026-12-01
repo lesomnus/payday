@@ -221,8 +221,13 @@ message Part {
 	x.Contains(out, "case seen[string(k)] && refused[string(k)]:")
 
 	// An edge's reference is rewritten through the same lookup, into `to`.
-	x.Contains(out, `to, err := pdDecisionOf(ctx).rewritten("fleet.PartRef", ref, func() ([]byte, bool, error) { return pdKeyOfPart(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {`)
-	x.Contains(out, "if v.to != nil { return v.to, nil }")
+	x.Contains(out, `to, ok, err := pdDecisionOf(ctx).rewritten("fleet.PartRef", ref, func() ([]byte, bool, error) { return pdKeyOfPart(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {`)
+	x.Contains(out, "if v.to != nil { return v.to, true, nil }")
+
+	// One that names nothing is neither rewritten nor decided, and is sent
+	// on as it is (payday#356).
+	x.Contains(out, "if !v.picked { return nil, false, nil } if v.to != nil {")
+	x.Contains(out, "return to, ok, nil },")
 	x.Contains(out, "v := d.names[at] v.to = to d.names[at] = v")
 }
 

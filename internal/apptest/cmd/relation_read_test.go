@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/lesomnus/payday/admission"
 	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdtest"
@@ -1128,9 +1130,34 @@ func TestARelationCostsWhatItSays(t *testing.T) {
 		return err
 	})
 
+	// A reference that names nothing is asked nothing, wherever it is in the
+	// request (payday#356): a slug whose tenant names nothing, and the slug
+	// itself, cost no Check; a Patch whose edge names nothing costs the Check
+	// of its own row on the sink alone, and none through the gate, whose Get
+	// of the edge refuses it first.
+	refused := func(what string, checks int, err error) {
+		x.Equal(codes.InvalidArgument, status.Code(err), "%s: %v", what, err)
+		x.Len(d.Take(), checks, what)
+		x.Empty(d.TakeListings(), what)
+	}
+	nothing := app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: &app.TenantRef{}, Alias: z.Ptr("arm")}.Build()}.Build()
+	_, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: nothing}.Build())
+	refused("a Get by a slug whose tenant names nothing", 0, err)
+	_, err = s.Holder().Patch(b.as(ctx), app.HolderPatchRequest_builder{Ref: app.HolderRef_builder{Id: b.Holder.Bytes()}.Build(), DateUpdatedForce: new(true), Robot: nothing}.Build())
+	refused("a Patch by key whose edge names nothing, through the gate", 0, err)
+	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
+	x.NoError(err)
+	alone := sink.WithRelations(relations(t, d, relation.Options{Entities: []string{"*.*"}}))
+	_, err = alone.Holder().Patch(b.as(ctx), app.HolderPatchRequest_builder{Ref: app.HolderRef_builder{Id: b.Holder.Bytes()}.Build(), DateUpdatedForce: new(true), Robot: nothing}.Build())
+	refused("a Patch by key whose edge names nothing, on the sink alone", 1, err)
+	_, err = alone.Robot().List(b.as(ctx), app.RobotListRequest_builder{Filters: []*app.RobotFilter{app.RobotFilter_builder{Tenant: &app.TenantRef{}}.Build()}}.Build())
+	x.Equal(codes.InvalidArgument, status.Code(err), "%v", err)
+	x.Empty(d.Take(), "a List whose filter names nothing")
+	x.Len(d.TakeListings(), 1, "an open List, before it is validated")
+
 	only := pdtest.NewEngine(t)
 	s = guarded(t, b, only, relation.Options{Entities: []string{"app.Robot"}})
-	_, err := s.Cell().Get(b.as(ctx), app.CellGetRequest_builder{Ref: app.CellRef_builder{Id: cell.GetId()}.Build()}.Build())
+	_, err = s.Cell().Get(b.as(ctx), app.CellGetRequest_builder{Ref: app.CellRef_builder{Id: cell.GetId()}.Build()}.Build())
 	x.NoError(err)
 	_, err = s.Holder().List(b.as(ctx), app.HolderListRequest_builder{}.Build())
 	x.NoError(err)
@@ -1757,9 +1784,10 @@ func TestAnRPCOfTheAppsReadsAsTheGetItReadsThrough(t *testing.T) {
 // name, exactly as no Guard does -- over the unusual: another entity's
 // identifier, a random key, a key of the wrong length, the identifier of no
 // row, a row behind the wall, an erased one, and references that name
-// nothing. The one difference is inherent and pinned as such: a row whose key
-// no Minter made cannot be named to the engine and is not shown, by key or by
-// its name, where no Guard shows it.
+// nothing -- with the tenant decided by the Guard and without. The one
+// difference is inherent and pinned as such: a row whose key no Minter made
+// cannot be named to the engine and is not shown, by key or by its name, where
+// no Guard shows it. Edges are [TestAnEdgeThatNamesNothingIsRefusedAsWithNoGuard]'s.
 func TestAGuardThatAllowsEverythingAnswersAsNoGuard(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
@@ -1777,7 +1805,6 @@ func TestAGuardThatAllowsEverythingAnswersAsNoGuard(t *testing.T) {
 	require.NoError(t, err)
 	random := uuid.New()
 
-	s, none := guarded(t, b, pdtest.NewEngine(t), relation.Options{}), walledWith(t, b, nil)
 	byKey := func(k []byte) *app.RobotRef { return app.RobotRef_builder{Id: k}.Build() }
 	refs := []struct {
 		what string
@@ -1836,75 +1863,83 @@ func TestAGuardThatAllowsEverythingAnswersAsNoGuard(t *testing.T) {
 		}
 		return "ok"
 	}
-	for _, verb := range []string{"Get", "Patch", "Apply", "Erase"} {
-		call := calls[verb]
-		for _, tt := range refs {
-			t.Run(verb+"/"+tt.what, func(t *testing.T) {
-				if verb == "Erase" && (tt.what == "key: a visible row" || tt.what == "name: a visible row") {
-					// Erasing it is a write; each server erases a row of its own.
-					g, n := b.robotIn(t, ctx, "erase-g", cell.GetId()), b.robotIn(t, ctx, "erase-n", cell.GetId())
-					got, want := call(s, g.Ref()), call(none, n.Ref())
+	// With the tenant decided too, a slug's tenant is a reference to a row
+	// the Guard decides: one that names nothing is sent on as it is, as the
+	// slug's own is (payday#356).
+	for _, decided := range [][]string{{"app.Robot", "app.Cell"}, {"app.Robot", "app.Cell", "app.Tenant"}} {
+		s, none := guarded(t, b, pdtest.NewEngine(t), relation.Options{Entities: decided}), walledWith(t, b, nil)
+		tenants := fmt.Sprintf("tenants decided=%v", len(decided) == 3)
+		for _, verb := range []string{"Get", "Patch", "Apply", "Erase"} {
+			call := calls[verb]
+			for _, tt := range refs {
+				t.Run(tenants+"/"+verb+"/"+tt.what, func(t *testing.T) {
+					if verb == "Erase" && (tt.what == "key: a visible row" || tt.what == "name: a visible row") {
+						// Erasing it is a write; each server erases a row of its own.
+						g, n := b.robotIn(t, ctx, fmt.Sprint("erase-g-", len(decided)), cell.GetId()), b.robotIn(t, ctx, fmt.Sprint("erase-n-", len(decided)), cell.GetId())
+						got, want := call(s, g.Ref()), call(none, n.Ref())
+						require.Equal(t, want, got)
+						t.Logf("table: %s | %s | %s | %s | %s", tenants, verb, tt.what, short(want), short(got))
+						return
+					}
+					got := call(s, tt.ref)
+					want := call(none, tt.ref)
 					require.Equal(t, want, got)
-					t.Logf("table: %s | %s | %s | %s", verb, tt.what, short(want), short(got))
-					return
-				}
-				got := call(s, tt.ref)
-				want := call(none, tt.ref)
-				require.Equal(t, want, got)
-				t.Logf("table: %s | %s | %s | %s", verb, tt.what, short(want), short(got))
-			})
-		}
-		for _, tt := range inherent {
-			t.Run(verb+"/"+tt.what, func(t *testing.T) {
-				// The Guard first: the server with none erases the row.
-				got := call(s, tt.ref)
-				want := call(none, tt.ref)
-				switch verb {
-				case "Erase":
-					require.Equal(t, answer(app.RobotEraseResponse_builder{}.Build(), nil), got, "erased a row the Guard cannot show")
-				case "Patch":
-					// Refused for the version it did not give before the row
-					// matters, with a Guard or without.
-					require.Equal(t, want, got)
-				default:
-					require.Contains(t, got, "NotFound", "a row the Guard cannot show was shown")
-				}
-				t.Logf("table: %s | %s | %s | %s", verb, tt.what, short(want), short(got))
-			})
+					t.Logf("table: %s | %s | %s | %s | %s", tenants, verb, tt.what, short(want), short(got))
+				})
+			}
+			for _, tt := range inherent {
+				t.Run(tenants+"/"+verb+"/"+tt.what, func(t *testing.T) {
+					// The Guard first: the server with none erases the row.
+					got := call(s, tt.ref)
+					want := call(none, tt.ref)
+					switch verb {
+					case "Erase":
+						require.Equal(t, answer(app.RobotEraseResponse_builder{}.Build(), nil), got, "erased a row the Guard cannot show")
+					case "Patch":
+						// Refused for the version it did not give before the row
+						// matters, with a Guard or without.
+						require.Equal(t, want, got)
+					default:
+						require.Contains(t, got, "NotFound", "a row the Guard cannot show was shown")
+					}
+					t.Logf("table: %s | %s | %s | %s | %s", tenants, verb, tt.what, short(want), short(got))
+				})
+			}
 		}
 	}
 }
 
-// TestAnEdgeThatNamesNothingIsAKnownDifferenceFromNoGuard pins a difference
-// a Guard that allows everything still makes, on purpose, so that whoever
-// closes it sees this test tell them. It predates payday#348 and is the same
-// on main.
+// TestAnEdgeThatNamesNothingIsRefusedAsWithNoGuard: an edge in a request
+// body whose reference names nothing -- an empty one, an empty key, an empty
+// slug, a slug with no tenant, or with an empty or a malformed tenant -- is
+// sent on as it is, as the call's own reference is, and the server behind
+// refuses it as it does with no Guard: in the same words, with the same
+// statements run, in the same order, and without the engine being asked
+// about it. It was pinned as a known difference until payday#356: pdNamers
+// sent it on as the target's pdid.None, asking the engine about None, and a
+// sink with no gate in front answered NotFound ("Holder: referenced entity not
+// found", or "Robot not found" from an Add); through the gate, a slug with an
+// empty tenant, where the Guard decides tenants, answered the gate's NotFound.
 //
-// An edge in a request body whose reference names nothing -- an empty one,
-// an empty key, an empty slug, a slug with no tenant, or with an empty or a
-// malformed tenant -- is a reference to another row, and pdNamers sends it
-// on as the target's pdid.None, asking the engine about None, where no Guard
-// refuses it InvalidArgument. It cannot just be sent on as it is, as the
-// call's own row's is: the server behind may read the row being written
-// before it reads the edge, so that it refuses such a reference without a
-// query could not be shown. None of it depends on any row.
-//
-// What each configuration answers today, a Holder's Patch and Add setting
-// `robot` to each shape:
-//
-//   - on a sink with no gate in front, NotFound, in the server behind's
-//     words for a key of no row ("Holder: referenced entity not found") or,
-//     for an Add, a name's ("Robot not found");
-//   - through the gate, which reads the edge's target through the sink's Get
-//     first, what no Guard answers -- the own-row rule passes the reference on
-//     -- except a slug with an empty tenant where the Guard decides tenants,
-//     the one shape the own row keeps too: the gate's NotFound.
-func TestAnEdgeThatNamesNothingIsAKnownDifferenceFromNoGuard(t *testing.T) {
+// Every request a reference can be put in by pdNamers is one of: an edge an
+// Add or an AddMany sets, read by the server behind through the target's
+// GetKey; one a Patch moves, read through GetKey before the Patch begins its
+// transaction; one a List filter names, read by the target's Pick into a
+// predicate; and a slug's tenant, read by the slug's Pick. Each of those
+// refuses whatever Pick refuses before it runs a statement for it, so sending
+// it on can never make the server behind resolve a name. The stacks: the sink
+// alone, and the walled stack with the trail, with a recorder that takes the
+// row as it was, and with an admission policy -- the two that make the
+// server behind read rows earlier.
+func TestAnEdgeThatNamesNothingIsRefusedAsWithNoGuard(t *testing.T) {
 	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	robot := b.robotIn(t, ctx, "arm", cell.GetId())
+	drv, n := queries(b.Drv)
 	slug := func(tenant *app.TenantRef, alias *string) *app.RobotRef {
 		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: tenant, Alias: alias}.Build()}.Build()
 	}
-	shapes := []struct {
+	robots := []struct {
 		what string
 		ref  func() *app.RobotRef
 	}{
@@ -1915,61 +1950,256 @@ func TestAnEdgeThatNamesNothingIsAKnownDifferenceFromNoGuard(t *testing.T) {
 		{"a slug with an empty tenant", func() *app.RobotRef { return slug(&app.TenantRef{}, z.Ptr("x")) }},
 		{"a slug with a malformed tenant", func() *app.RobotRef { return slug(app.TenantRef_builder{Id: []byte("abc")}.Build(), z.Ptr("x")) }},
 	}
-	calls := map[string]func(s app.Server, ref *app.RobotRef) error{
-		"Patch": func(s app.Server, ref *app.RobotRef) error {
-			_, err := s.Holder().Patch(b.as(ctx), app.HolderPatchRequest_builder{Ref: app.HolderRef_builder{Id: b.Holder.Bytes()}.Build(), DateUpdatedForce: z.Ptr(true), Robot: ref}.Build())
-			return err
-		},
-		"Add": func(s app.Server, ref *app.RobotRef) error {
-			_, err := s.Holder().Add(b.as(ctx), app.HolderAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Robot: ref}.Build())
-			return err
-		},
+	cells := []struct {
+		what string
+		ref  func() *app.CellRef
+	}{
+		{"an empty reference", func() *app.CellRef { return &app.CellRef{} }},
+		{"an empty key", func() *app.CellRef { return app.CellRef_builder{Id: []byte{}}.Build() }},
 	}
-	ungated := func(g *relation.Guard) app.Server {
-		s, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
-		require.NoError(t, err)
-		if g == nil {
-			return s
-		}
-		return s.WithRelations(g)
+	tenants := []struct {
+		what string
+		ref  func() *app.TenantRef
+	}{
+		{"an empty reference", func() *app.TenantRef { return &app.TenantRef{} }},
+		{"an empty key", func() *app.TenantRef { return app.TenantRef_builder{Id: []byte{}}.Build() }},
 	}
-	stacks := map[string]func(*relation.Guard) app.Server{
-		"gated":   func(g *relation.Guard) app.Server { return walledWith(t, b, g) },
-		"ungated": ungated,
+	tenant := func() *app.TenantRef { return app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build() }
+	robotAdd := func(cell *app.CellRef, alias string) *app.RobotAddRequest {
+		return app.RobotAddRequest_builder{Tenant: tenant(), Cell: cell, Alias: alias}.Build()
 	}
-	for _, tenants := range []bool{false, true} {
-		entities := []string{"app.Robot", "app.Cell"}
-		if tenants {
-			entities = append(entities, "app.Tenant")
-		}
-		for stack, made := range stacks {
-			s, none := made(relations(t, pdtest.NewEngine(t), relation.Options{Entities: entities})), made(nil)
-			for verb, call := range calls {
-				for _, tt := range shapes {
-					t.Run(fmt.Sprintf("tenants decided=%v/%s/%s/%s", tenants, stack, verb, tt.what), func(t *testing.T) {
-						x := require.New(t)
-						want := call(none, tt.ref())
-						x.Equal(codes.InvalidArgument, status.Code(want), "no Guard: %v", want)
-						got := call(s, tt.ref())
 
-						// Today's answers, the known difference among them.
-						switch {
-						case stack == "gated" && !(tenants && tt.what == "a slug with an empty tenant"):
-							sameAnswer(t, want, got)
-						case stack == "gated":
-							sameAnswer(t, status.Error(codes.NotFound, "Robot not found"), got)
-						case verb == "Patch":
-							sameAnswer(t, status.Error(codes.NotFound, "Holder: referenced entity not found"), got)
-						default:
-							sameAnswer(t, status.Error(codes.NotFound, "Robot not found"), got)
+	// Each call, its shape, and the entity whose reference names nothing.
+	type call struct {
+		what   string
+		target string
+		domain pdid.Domain
+		do     func(s app.Server) error
+	}
+	calls := []call{}
+	for _, tt := range robots {
+		calls = append(calls,
+			call{"Holder.Patch robot/" + tt.what, "app.Robot", pd.RobotDomain, func(s app.Server) error {
+				_, err := s.Holder().Patch(b.as(ctx), app.HolderPatchRequest_builder{Ref: app.HolderRef_builder{Id: b.Holder.Bytes()}.Build(), DateUpdatedForce: z.Ptr(true), Robot: tt.ref()}.Build())
+				return err
+			}},
+			call{"Holder.Add robot/" + tt.what, "app.Robot", pd.RobotDomain, func(s app.Server) error {
+				_, err := s.Holder().Add(b.as(ctx), app.HolderAddRequest_builder{Tenant: tenant(), Robot: tt.ref()}.Build())
+				return err
+			}},
+		)
+	}
+	for _, tt := range cells {
+		calls = append(calls,
+			call{"Robot.Patch cell/" + tt.what, "app.Cell", pd.CellDomain, func(s app.Server) error {
+				_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: z.Ptr(true), Cell: tt.ref()}.Build())
+				return err
+			}},
+			call{"Robot.Add cell/" + tt.what, "app.Cell", pd.CellDomain, func(s app.Server) error {
+				_, err := s.Robot().Add(b.as(ctx), robotAdd(tt.ref(), "added"))
+				return err
+			}},
+			// The first item is whole, so the second is refused by its index.
+			call{"Robot.AddMany cell/" + tt.what, "app.Cell", pd.CellDomain, func(s app.Server) error {
+				_, err := s.Robot().AddMany(b.as(ctx), app.RobotAddManyRequest_builder{Items: []*app.RobotAddRequest{
+					robotAdd(app.CellRef_builder{Id: cell.GetId()}.Build(), "many-0"),
+					robotAdd(tt.ref(), "many-1"),
+				}}.Build())
+				return err
+			}},
+		)
+	}
+	for _, tt := range tenants {
+		calls = append(calls,
+			call{"Robot.Add tenant/" + tt.what, "app.Tenant", pd.TenantDomain, func(s app.Server) error {
+				_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: tt.ref(), Alias: "added"}.Build())
+				return err
+			}},
+			call{"Robot.List tenant/" + tt.what, "app.Tenant", pd.TenantDomain, func(s app.Server) error {
+				_, err := s.Robot().List(b.as(ctx), app.RobotListRequest_builder{Filters: []*app.RobotFilter{app.RobotFilter_builder{Tenant: tt.ref()}.Build()}}.Build())
+				return err
+			}},
+			call{"Holder.List tenant/" + tt.what, "app.Tenant", pd.TenantDomain, func(s app.Server) error {
+				_, err := s.Holder().List(b.as(ctx), app.HolderListRequest_builder{Filters: []*app.HolderFilter{app.HolderFilter_builder{Tenant: tt.ref()}.Build()}}.Build())
+				return err
+			}},
+		)
+	}
+
+	before := b.Ent.Robot.Query().CountX(ctx)
+	for _, decided := range [][]string{{"app.Robot", "app.Cell"}, {"app.Robot", "app.Cell", "app.Tenant"}} {
+		for stack, made := range namesNothingStacks(t, b, drv) {
+			d := pdtest.NewEngine(t)
+			s, none := made(relations(t, d, relation.Options{Entities: decided})), made(nil)
+			for _, c := range calls {
+				t.Run(fmt.Sprintf("tenants decided=%v/%s/%s", len(decided) == 3, stack, c.what), func(t *testing.T) {
+					x := require.New(t)
+					n.reset()
+					want := c.do(none)
+					unguarded := n.reset()
+					d.Take()
+					got := c.do(s)
+					guarded, asked := n.reset(), d.Take()
+					t.Logf("%s: %v; statements: no Guard %q, Guard %q", c.what, got, unguarded, guarded)
+
+					x.Equal(codes.InvalidArgument, status.Code(want), "no Guard: %v", want)
+					sameAnswer(t, want, got)
+					// The same statements, on the same tables, with the same
+					// arguments, in the same order. Through the gate they are the
+					// reads of the other rows the request names by key, before
+					// the edge -- each through the sink's Get, which with a Guard
+					// carries the relations scope's `id <> None` as every read
+					// does; on the sink alone, no query at all -- an AddMany's
+					// transaction begun and rolled back.
+					x.Equal(statementShapes(unguarded), statementShapes(guarded), "a Guard that allows everything ran other statements")
+					if strings.HasPrefix(stack, "ungated") {
+						x.Equal(sameStatements(unguarded), sameStatements(guarded))
+						for _, v := range guarded {
+							x.True(strings.HasPrefix(v, "driver.Tx(") && strings.HasSuffix(v, "): started") ||
+								strings.HasPrefix(v, "Tx(") && strings.HasSuffix(v, "): rollbacked"),
+								"an edge that names nothing ran %q", v)
 						}
-					})
-				}
+					}
+					none := pdid.None(c.domain)
+					for _, q := range asked {
+						for _, v := range q.Items {
+							x.False(v.Entity == c.target && v.Object == none, "asked about %s's None: %+v", c.target, v)
+							for _, l := range v.Edges {
+								// The edge that names nothing is to the zero
+								// identifier; the AddMany's first item's is to its cell.
+								x.False(l.Object == none, "an edge was handed to the engine as %s's None: %+v", c.target, l)
+								if l.Entity == c.target {
+									x.True(l.Object.IsZero() || l.Object == pdid.Id(cell.GetId()), "%+v", l)
+								}
+							}
+						}
+					}
+				})
 			}
 		}
 	}
+	// The one read a Guard adds before such an edge is refused: the call's own
+	// row named by a name, which the sink reads -- through the wall, by the
+	// slug -- to decide it, before the server behind is called. With no Guard
+	// the server behind refuses the edge first and reads nothing.
+	t.Run("the own row by a name", func(t *testing.T) {
+		x := require.New(t)
+		d := pdtest.NewEngine(t)
+		made := namesNothingStacks(t, b, drv)["ungated"]
+		s, none := made(relations(t, d, relation.Options{Entities: []string{"app.Robot", "app.Cell"}})), made(nil)
+		patch := func(s app.Server) error {
+			_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: slugIn(b.Tenant.Bytes(), "arm"), DateUpdatedForce: z.Ptr(true), Cell: &app.CellRef{}}.Build())
+			return err
+		}
+		n.reset()
+		want := patch(none)
+		unguarded := n.reset()
+		d.Take()
+		got := patch(s)
+		guarded, asked := n.reset(), d.Take()
+		sameAnswer(t, want, got)
+		x.Equal(codes.InvalidArgument, status.Code(got), "%v", got)
+		x.Empty(unguarded)
+		x.Len(guarded, 1, "%q", guarded)
+		x.True(strings.HasPrefix(statementShapes(guarded)[0], "SELECT robot [arm "), "%q", guarded)
+		x.Len(asked, 1, "the own row, and nothing of the edge")
+	})
+
+	require.Equal(t, before, b.Ent.Robot.Query().CountX(ctx), "a robot was added")
 	require.Zero(t, b.Ent.Holder.GetX(ctx, uuid.UUID(b.Holder)).RobotId, "a holder was pointed at a robot")
+	require.Equal(t, cell.GetId(), b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).CellId[:], "a robot was moved")
 }
+
+// namesNothingStacks is each configuration a request that names nothing is
+// tried on: the sink with no gate in front, and the walled stack -- each with
+// no recorder or the trail and the Watch's, with a recorder that takes the
+// row as it was, and with an admission policy that admits everything. Each is built
+// over a client of its own on `drv`, with the Guard it is handed installed
+// when that is not nil: an admission policy is installed on the client.
+func namesNothingStacks(t *testing.T, b *built, drv dialect.Driver) map[string]func(*relation.Guard) app.Server {
+	t.Helper()
+	sink := func(g *relation.Guard, opts ...bare.Option) pd.Sink {
+		db := ent.NewClient(ent.Driver(drv))
+		s, err := pd.NewSink(db, append([]bare.Option{bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall())}, opts...)...)
+		require.NoError(t, err)
+		if g != nil {
+			s = s.WithRelations(g)
+		}
+		return s
+	}
+	gated := func(g *relation.Guard, opts ...bare.Option) app.Server {
+		stack, err := app.Build(sink(g, opts...).WithWatch(b.Watch), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+		require.NoError(t, err)
+		return stack
+	}
+	trail := func() bare.Recorder {
+		return bare.Recorders{pd.Recorder(audit.Contents{}), pd.WatchRecorder(b.Watch)}
+	}
+	previous := func() bare.Option {
+		return bare.WithRecorder(bare.Recorders{pd.Recorder(audit.Contents{}), pd.ResourceRecorder(b.Watch, false, nil, resource.RecorderOptions{Previous: true})})
+	}
+	admitted := func() bare.Option {
+		admit := admission.Func(func(context.Context, admission.Call) error { return nil })
+		return pd.Admission(admit, admission.Options{Entities: []string{"app.Robot", "app.Holder"}})
+	}
+	return map[string]func(*relation.Guard) app.Server{
+		"ungated": func(g *relation.Guard) app.Server { return sink(g) },
+		// The gate refuses an edge it reads before the server behind sees
+		// it; these are the server behind meeting it with each installed.
+		"ungated, previous images": func(g *relation.Guard) app.Server { return sink(g, previous()) },
+		"ungated, admission": func(g *relation.Guard) app.Server {
+			return sink(g, bare.WithRecorder(trail()), admitted())
+		},
+		"gated":                  func(g *relation.Guard) app.Server { return gated(g, bare.WithRecorder(trail())) },
+		"gated, previous images": func(g *relation.Guard) app.Server { return gated(g, previous()) },
+		"gated, admission": func(g *relation.Guard) app.Server {
+			return gated(g, bare.WithRecorder(trail()), admitted())
+		},
+	}
+}
+
+// sameStatements is what a driver of [queries] ran, with the name of each
+// transaction left out: a transaction's identifier is new every time.
+func sameStatements(vs []string) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = txName.ReplaceAllString(v, "Tx")
+	}
+	return out
+}
+
+var txName = regexp.MustCompile(`Tx\([^)]*\)`)
+
+// statementShapes is what a driver of [queries] ran, each statement as what
+// it is, the table it is on and its arguments -- without the identifier of
+// no row of any entity, which the relations scope adds to every read of an
+// entity a Guard may decide (`id <> None`), and without the name of a
+// transaction.
+func statementShapes(vs []string) []string {
+	out := make([]string, len(vs))
+	for i, v := range sameStatements(vs) {
+		op, table, args := statementOp.FindStringSubmatch(v), statementTable.FindStringSubmatch(v), statementArgs.FindStringSubmatch(v)
+		if op == nil || table == nil || args == nil {
+			out[i] = v
+			continue
+		}
+		kept := []string{}
+		for _, a := range strings.Fields(args[1]) {
+			if !noRow.MatchString(a) {
+				kept = append(kept, a)
+			}
+		}
+		out[i] = fmt.Sprintf("%s %s %v", op[1], table[1], kept)
+	}
+	return out
+}
+
+var (
+	statementOp    = regexp.MustCompile(`query=(\w+)`)
+	statementTable = regexp.MustCompile("(?:FROM|INTO|UPDATE) `([^`]+)`")
+	statementArgs  = regexp.MustCompile(`args=\[(.*)\]$`)
+	noRow          = regexp.MustCompile(`^00000000-0000-8000-80[0-9a-f]{2}-000000000000$`)
+)
 
 // statements is what a driver of [queries] ran: each statement, and each
 // transaction begun or ended, in the words the driver logs them in.
@@ -2000,41 +2230,32 @@ func queries(drv dialect.Driver) (dialect.Driver, *statements) {
 // key and no whole name -- nil, empty, a slug with nothing in it, with no
 // tenant, with an empty tenant or a tenant whose key is malformed, an empty
 // key -- is sent on as it is, and the server behind refuses it by validation
-// as it does with no Guard: in the same words, without running a statement,
-// without asking the engine. Where it was sent on as the identifier of no
-// row, a Get of it was NotFound and an Erase of it erased nothing and
-// succeeded. A slug whose tenant names nothing, with the tenant itself
-// decided by the Guard, keeps that: the tenant is a reference to another row,
-// resolved to the identifier of no row, and the slug is then a name nobody
-// has, looked up once.
+// as it does with no Guard: in the same words, with the same statements run
+// -- none but a transaction begun and rolled back -- and without asking the
+// engine. Where it was sent on as the identifier of no row, a Get of it was
+// NotFound and an Erase of it erased nothing and succeeded. A slug whose
+// tenant names nothing, with the tenant itself decided by the Guard, was so
+// until payday#356: the tenant, a reference to another row, was resolved to
+// the identifier of no row, and the slug was then a name nobody has, looked
+// up once. The tenant is now sent on as it is too, and the slug's Pick
+// refuses it. On the sink alone and on each walled stack of
+// [namesNothingStacks].
 func TestAReferenceThatNamesNothingIsRefusedAsWithNoGuard(t *testing.T) {
 	b, ctx := build(t)
 	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
 	b.robotIn(t, ctx, "seen", cell.GetId())
 	drv, n := queries(b.Drv)
-	db := ent.NewClient(ent.Driver(drv))
-	sink := func(g *relation.Guard) app.Server {
-		s, err := pd.NewSink(db, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
-		require.NoError(t, err)
-		if g == nil {
-			return s
-		}
-		return s.WithRelations(g)
-	}
 	shapes := []struct {
 		what string
 		ref  *app.RobotRef
-		// tenant is whether the shape carries a tenant reference that names
-		// nothing, which a Guard deciding tenants resolves as another row.
-		tenant bool
 	}{
-		{"nil", nil, false},
-		{"empty", &app.RobotRef{}, false},
-		{"an empty key", app.RobotRef_builder{Id: []byte{}}.Build(), false},
-		{"an empty slug", app.RobotRef_builder{Slug: &app.RobotRefBySlug{}}.Build(), false},
-		{"a slug with no tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Alias: z.Ptr("seen")}.Build()}.Build(), false},
-		{"a slug with an empty tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: &app.TenantRef{}, Alias: z.Ptr("seen")}.Build()}.Build(), true},
-		{"a slug whose tenant's key is malformed", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: []byte("abc")}.Build(), Alias: z.Ptr("seen")}.Build()}.Build(), false},
+		{"nil", nil},
+		{"empty", &app.RobotRef{}},
+		{"an empty key", app.RobotRef_builder{Id: []byte{}}.Build()},
+		{"an empty slug", app.RobotRef_builder{Slug: &app.RobotRefBySlug{}}.Build()},
+		{"a slug with no tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Alias: z.Ptr("seen")}.Build()}.Build()},
+		{"a slug with an empty tenant", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: &app.TenantRef{}, Alias: z.Ptr("seen")}.Build()}.Build()},
+		{"a slug whose tenant's key is malformed", app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: []byte("abc")}.Build(), Alias: z.Ptr("seen")}.Build()}.Build()},
 	}
 	calls := map[string]func(s app.Server, ref *app.RobotRef) error{
 		"Get": func(s app.Server, ref *app.RobotRef) error {
@@ -2062,43 +2283,234 @@ func TestAReferenceThatNamesNothingIsRefusedAsWithNoGuard(t *testing.T) {
 		},
 	}
 	for _, entities := range [][]string{{"app.Robot", "app.Cell"}, {"app.Robot", "app.Cell", "app.Tenant"}} {
-		d := pdtest.NewEngine(t)
-		s, none := sink(relations(t, d, relation.Options{Entities: entities})), sink(nil)
-		for verb, call := range calls {
-			for _, tt := range shapes {
-				t.Run(fmt.Sprintf("tenants decided=%v/%s/%s", len(entities) == 3, verb, tt.what), func(t *testing.T) {
-					x := require.New(t)
-					n.reset()
-					want := call(none, tt.ref)
-					unguarded := n.reset()
-					d.Take()
-					got := call(s, tt.ref)
-					statements, checks := n.reset(), len(d.Take())
-					t.Logf("statements: no Guard %q, Guard %q", unguarded, statements)
-					if tt.tenant && len(entities) == 3 {
-						// Kept as it was: the tenant resolved to None, and the slug
-						// looked up as a name nobody has.
-						x.NotEqual(codes.InvalidArgument, status.Code(got), "%v", got)
-						x.NotEqual(codes.PermissionDenied, status.Code(got), "%v", got)
-						t.Logf("kept: %s %s: %v (%d statements, %d checks)", verb, tt.what, got, len(statements), checks)
-						return
-					}
-					x.Equal(codes.InvalidArgument, status.Code(want), "%v", want)
-					sameAnswer(t, want, got)
-					// A Patch and an Apply begin their transaction before they read
-					// the reference, and roll it back when it names nothing -- with
-					// a Guard and without. Nothing else: no query, no name read.
-					x.Equal(len(unguarded), len(statements), "%q", statements)
-					for _, v := range statements {
-						x.True(strings.HasPrefix(v, "driver.Tx(") && strings.HasSuffix(v, "): started") ||
-							strings.HasPrefix(v, "Tx(") && strings.HasSuffix(v, "): rollbacked"),
-							"a reference that names nothing ran %q", v)
-					}
-					x.Zero(checks, "a reference that names nothing was asked about")
-				})
+		for stack, made := range namesNothingStacks(t, b, drv) {
+			d := pdtest.NewEngine(t)
+			s, none := made(relations(t, d, relation.Options{Entities: entities})), made(nil)
+			for verb, call := range calls {
+				for _, tt := range shapes {
+					t.Run(fmt.Sprintf("tenants decided=%v/%s/%s/%s", len(entities) == 3, stack, verb, tt.what), func(t *testing.T) {
+						x := require.New(t)
+						n.reset()
+						want := call(none, tt.ref)
+						unguarded := n.reset()
+						d.Take()
+						got := call(s, tt.ref)
+						statements, checks := n.reset(), len(d.Take())
+						t.Logf("statements: no Guard %q, Guard %q", unguarded, statements)
+						x.Equal(codes.InvalidArgument, status.Code(want), "%v", want)
+						sameAnswer(t, want, got)
+						// A Patch and an Apply begin their transaction before they
+						// read the reference, and roll it back when it names nothing
+						// -- with a Guard and without. Nothing else: no query, no name
+						// read.
+						x.Equal(sameStatements(unguarded), sameStatements(statements))
+						for _, v := range statements {
+							x.True(strings.HasPrefix(v, "driver.Tx(") && strings.HasSuffix(v, "): started") ||
+								strings.HasPrefix(v, "Tx(") && strings.HasSuffix(v, "): rollbacked"),
+								"a reference that names nothing ran %q", v)
+						}
+						x.Zero(checks, "a reference that names nothing was asked about")
+					})
+				}
 			}
 		}
 	}
+}
+
+// TestAReferenceThatNamesNothingLeavesATransactionUsable: inside a caller's
+// transaction, a request refused for a reference that names nothing -- an
+// edge's, a filter's, or the slug's tenant of the call's own row -- runs
+// nothing in it, and the transaction goes on and commits, with a Guard as
+// with none, on the sink alone and through the gate.
+func TestAReferenceThatNamesNothingLeavesATransactionUsable(t *testing.T) {
+	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	robot := b.robotIn(t, ctx, "arm", cell.GetId())
+	empty := func() *app.RobotRef {
+		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: &app.TenantRef{}, Alias: z.Ptr("arm")}.Build()}.Build()
+	}
+	refused := map[string]func(s app.Server) error{
+		"Holder.Patch robot": func(s app.Server) error {
+			_, err := s.Holder().Patch(b.as(ctx), app.HolderPatchRequest_builder{Ref: app.HolderRef_builder{Id: b.Holder.Bytes()}.Build(), DateUpdatedForce: z.Ptr(true), Robot: empty()}.Build())
+			return err
+		},
+		"Holder.Add robot": func(s app.Server) error {
+			_, err := s.Holder().Add(b.as(ctx), app.HolderAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Robot: empty()}.Build())
+			return err
+		},
+		"Robot.Patch cell": func(s app.Server) error {
+			_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: z.Ptr(true), Cell: &app.CellRef{}}.Build())
+			return err
+		},
+		"Robot.AddMany cell": func(s app.Server) error {
+			_, err := s.Robot().AddMany(b.as(ctx), app.RobotAddManyRequest_builder{Items: []*app.RobotAddRequest{
+				app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Cell: &app.CellRef{}, Alias: "many"}.Build(),
+			}}.Build())
+			return err
+		},
+		"Robot.List tenant": func(s app.Server) error {
+			_, err := s.Robot().List(b.as(ctx), app.RobotListRequest_builder{Filters: []*app.RobotFilter{app.RobotFilter_builder{Tenant: &app.TenantRef{}}.Build()}}.Build())
+			return err
+		},
+		"Robot.Get": func(s app.Server) error {
+			_, err := s.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: empty()}.Build())
+			return err
+		},
+		"Robot.Patch": func(s app.Server) error {
+			_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: empty(), DateUpdatedForce: z.Ptr(true)}.Build())
+			return err
+		},
+		"Robot.Apply": func(s app.Server) error {
+			_, err := s.Robot().Apply(b.as(ctx), app.RobotApplyRequest_builder{Ref: empty(), Patch: patch.MustNewUntyped(patch.Target(patch.Name("keeper")).Assign(patch.Str("k")))}.Build())
+			return err
+		},
+		"Robot.Erase": func(s app.Server) error {
+			_, err := s.Robot().Erase(b.as(ctx), empty())
+			return err
+		},
+	}
+	stacks := map[string]func(*relation.Guard) app.Server{
+		"gated": func(g *relation.Guard) app.Server { return walledWith(t, b, g) },
+		"ungated": func(g *relation.Guard) app.Server {
+			s, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
+			require.NoError(t, err)
+			if g == nil {
+				return s
+			}
+			return s.WithRelations(g)
+		},
+	}
+	for stack, made := range stacks {
+		for _, guard := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/guard=%v", stack, guard), func(t *testing.T) {
+				x := require.New(t)
+				var g *relation.Guard
+				if guard {
+					g = relations(t, pdtest.NewEngine(t), relation.Options{Entities: []string{"app.Robot", "app.Cell", "app.Tenant"}})
+				}
+				drv, tx, err := dialect.BeginTx(ctx, b.Drv)
+				x.NoError(err)
+				defer tx.Rollback()
+				in, err := enttx.Rebind(made(g), drv)
+				x.NoError(err)
+
+				for what, call := range refused {
+					err := call(in)
+					x.Equal(codes.InvalidArgument, status.Code(err), "%s: %v", what, err)
+				}
+				keeper := fmt.Sprintf("%s-%v", stack, guard)
+				_, err = in.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: z.Ptr(true), Keeper: z.Ptr(keeper)}.Build())
+				x.NoError(err)
+				x.NoError(tx.Commit())
+				x.Equal(keeper, b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).Keeper)
+			})
+		}
+	}
+}
+
+// TestAWriteWhoseEdgeNamesNothingIsStillAskedOfTheEngine: an edge that names
+// nothing is not resolved and not asked about as a row to read, but a write
+// that sets it is still asked of the engine, in its own Check, with the edge
+// as a Link to the zero identifier (see relation.Link). An adapter that
+// decides the write by that edge -- the SpiceDB one refuses a parent it
+// cannot name, zero or None -- refuses it before the server behind validates
+// the request: on a sink with no gate in front an Add and a Patch are
+// PermissionDenied in the write's words where no Guard answers
+// InvalidArgument. Through the gate its read of the edge answers first,
+// InvalidArgument, as with no Guard. Neither tells anything of any row.
+func TestAWriteWhoseEdgeNamesNothingIsStillAskedOfTheEngine(t *testing.T) {
+	b, ctx := build(t)
+	cell := b.cellIn(t, ctx, b.Tenant, "bay", nil)
+	robot := b.robotIn(t, ctx, "arm", cell.GetId())
+	// Refuses a write whose parent link names no row, as the SpiceDB adapter
+	// does, and allows everything else.
+	parentless := func() *pdtest.Engine {
+		return pdtest.NewEngine(t).RefuseWith(func(_ relation.Query, v relation.Item) bool {
+			for _, l := range v.Edges {
+				if l.Object.IsZero() || l.Object == pdid.None(l.Object.Domain()) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	calls := map[string]func(s app.Server) error{
+		"Add": func(s app.Server) error {
+			_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Cell: &app.CellRef{}, Alias: "added"}.Build())
+			return err
+		},
+		"Patch": func(s app.Server) error {
+			_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: robot.Ref(), DateUpdatedForce: z.Ptr(true), Cell: &app.CellRef{}}.Build())
+			return err
+		},
+	}
+	ungated := func(g *relation.Guard) app.Server {
+		s, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
+		require.NoError(t, err)
+		if g == nil {
+			return s
+		}
+		return s.WithRelations(g)
+	}
+	for verb, call := range calls {
+		t.Run(verb, func(t *testing.T) {
+			x := require.New(t)
+			want := call(ungated(nil))
+			x.Equal(codes.InvalidArgument, status.Code(want), "%v", want)
+			sameAnswer(t, want, call(walledWith(t, b, nil)))
+
+			d := parentless()
+			got := call(ungated(relations(t, d, relation.Options{})))
+			x.Equal(codes.PermissionDenied, status.Code(got), "%v", got)
+			x.False(relation.IsUnread(got), "refused as a read: %v", got)
+			x.Len(d.Take(), 1, "the write's own Check, and nothing of the edge")
+
+			d = parentless()
+			sameAnswer(t, want, call(walledWith(t, b, relations(t, d, relation.Options{}))))
+		})
+	}
+	x := require.New(t)
+	x.Equal(cell.GetId(), b.Ent.Robot.GetX(ctx, uuid.UUID(robot.GetId())).CellId[:], "a robot was moved")
+	x.Equal(1, b.Ent.Robot.Query().CountX(ctx), "a robot was added")
+}
+
+// TestARequestWithTwoFaultsMayBeAnsweredForTheOther: an Add that names its
+// tenant by a name nobody has and also sets an edge that names nothing is
+// answered, with no Guard, for the name: the server behind resolves it first,
+// "Tenant not found". With a Guard deciding Tenant, even one that allows
+// everything, the name is resolved in the sink and sent on as the tenant's
+// pdid.None key, which the server behind takes without a lookup, so on a sink
+// with no gate in front the edge is refused first, InvalidArgument. It is
+// the caveat of which of two mistakes an Add is answered for; a name of a
+// hidden row answers the same, so it tells nothing. Through the gate, whose
+// read of the tenant answers first, both are the gate's NotFound.
+func TestARequestWithTwoFaultsMayBeAnsweredForTheOther(t *testing.T) {
+	b, ctx := build(t)
+	add := func(s app.Server) error {
+		_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Alias: z.Ptr("nobody-has-this")}.Build(), Cell: &app.CellRef{}, Alias: "added"}.Build())
+		return err
+	}
+	ungated := func(g *relation.Guard) app.Server {
+		s, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
+		require.NoError(t, err)
+		if g == nil {
+			return s
+		}
+		return s.WithRelations(g)
+	}
+	everything := func() *relation.Guard {
+		return relations(t, pdtest.NewEngine(t), relation.Options{Entities: []string{"app.Robot", "app.Cell", "app.Tenant"}})
+	}
+
+	t.Run("ungated", func(t *testing.T) {
+		sameAnswer(t, status.Error(codes.NotFound, "Tenant not found"), add(ungated(nil)))
+		sameAnswer(t, status.Error(codes.InvalidArgument, "key not set: Cell"), add(ungated(everything())))
+	})
+	t.Run("gated", func(t *testing.T) {
+		want := add(walledWith(t, b, nil))
+		require.Equal(t, codes.NotFound, status.Code(want), "%v", want)
+		sameAnswer(t, want, add(walledWith(t, b, everything())))
+	})
 }
 
 // TestARefusedItemOfAnAddManyIsNamedByItsIndex: the gate reads an edge's

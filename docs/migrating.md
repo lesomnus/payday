@@ -12,6 +12,40 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A reference that names nothing is InvalidArgument with relations installed
+
+**It applies to you** if your app installs a `relation.Guard`
+(`walled.WithRelations`) and your code, a client, or a test sends a reference
+that names nothing -- an empty one, an empty key, a slug with nothing in it,
+with no tenant, or with an empty or a malformed tenant -- as an edge an
+`Add`, an `AddMany` or a `Patch` sets, or as a `List` filter's edge, and
+reads the `NotFound` or the empty page that came back; or names the row of
+a `Get`, `Patch`, `Apply` or `Erase` by a slug whose tenant is an empty
+reference, where the Guard decides `Tenant`, and reads its `NotFound`, or
+an `Erase` that succeeded.
+
+Such a reference is now sent on as it is, not resolved and not asked about
+as a row to read, and a request whose only fault it is is refused
+`InvalidArgument`, in the words and field path the server answers with no
+Guard (`"key not set: Robot"`, `"slug.tenant: key not set: Tenant"`). It was sent
+on as a reference to no row: a write answered `NotFound` (`"Holder:
+referenced entity not found"`, `"Robot not found"`), a `List` an empty page,
+and an `Erase` erased nothing and succeeded. The adapter is no longer asked
+about the target's `pdid.None` for it; a write's `relation.Item.Edges`
+carries such an edge as a `Link` to the zero identifier, as it does a key
+that is no identifier, and the write is still asked: on a sink with no gate
+in front, an adapter that refuses a write whose parent it cannot name -- the
+SpiceDB one does -- answers `PermissionDenied` before the request is
+validated, as it did before. Through the gate, which reads an `Add`'s and a
+`Patch`'s edge as a `Get` first and answers `InvalidArgument`, the one edge
+whose answer changes is a slug with an empty tenant, where the Guard decides
+`Tenant`. A request with a second fault may be answered for that one: an
+`Add` on a sink with no gate in front that also names a row by a name nobody
+has is now `InvalidArgument` for the edge where it was `NotFound` for the
+name, as such an `Add` already could be for another mistake.
+Nothing changes without a Guard. See
+[What a caller is answered](guide/relationships.md#what-a-caller-is-answered).
+
 ## A write that takes a row out of its parent asks the row, on SpiceDB
 
 **It applies to you** if your app installs `relationspicedb` and a `Patch` or
@@ -59,10 +93,11 @@ as before. A key that is no payday identifier is not put to the engine, and
 is answered as with no Guard. A reference that names nothing -- none, an empty
 one, an empty slug -- as the row of the call is now refused `InvalidArgument`
 as with no Guard, where it was `NotFound` and an `Erase` of it succeeded,
-erasing nothing. Three answers still differ from no Guard's even when the
-adapter allows everything, as before: a row whose key `pd.Minter()` did not
-make, a slug of the call's own row whose tenant is an empty reference when the
-Guard decides tenants, and an edge whose reference names nothing; see
+erasing nothing. Three answers still differed from no Guard's even when the
+adapter allowed everything: a row whose key `pd.Minter()` did not make, which
+still does, and a slug of the call's own row whose tenant is an empty
+reference when the Guard decides tenants and an edge whose reference names
+nothing, which no longer do (the entry above); see
 [What a Guard that allows everything changes](guide/relationships.md#what-a-guard-that-allows-everything-changes).
 
 Code that tells a refused read from any other `PermissionDenied` -- the

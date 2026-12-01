@@ -75,16 +75,15 @@
 //     answered alike: as a name nobody has, in the words the server behind
 //     has for one. With the engine failing or out of slots every name answers
 //     alike, and costs alike in every case.
-//   - Neither -- a reference with no key and no whole name: nil, empty, a
-//     slug with nothing in it or with no tenant. It names nothing, and is sent
-//     on as it is, unasked, for the server behind to refuse as with no Guard,
+//   - Neither -- a reference with no key and no whole name: nil, empty, an
+//     empty key, a slug with nothing in it, with no tenant, or with a tenant
+//     that itself names nothing. It names nothing, and is sent on as it is,
+//     unasked, for the server behind to refuse as with no Guard,
 //     InvalidArgument; that reads it by the same predicate builder, which
 //     reads nothing, and so runs no query and resolves no name for it. A
-//     slug whose tenant reference is empty, where the Guard decides the
-//     tenant, is kept as it was: the tenant is another row's reference,
-//     resolved to the tenant's None, and the slug is then a name nobody has
-//     -- NotFound, and an Erase that erases nothing. See below for what a
-//     Guard that allows everything still changes.
+//     slug's tenant is such a reference too, and is left as it is even where
+//     the Guard decides tenants, so the slug's own predicate builder refuses
+//     it.
 //   - Not at all -- a List with no filters, or with one that names no row of
 //     its own. It is narrowed by what the adapter's [Lister] answers,
 //     [Guard.Readable], to those keys or to every one; more than [Options.Most]
@@ -116,16 +115,28 @@
 // ([Guard.Unread]), so a caller is not told which of the rows it named was
 // refused. A name of no row it can see is the gate's NotFound.
 //
-// An edge whose reference names nothing -- empty, an empty key, a slug with
-// nothing in it, with no tenant, or with an empty or a malformed tenant -- is
-// such a reference too, and is sent on as its target's None, asking the
-// engine about None: where no Guard refuses it InvalidArgument, a sink with
-// no gate in front answers NotFound. It is not sent on as it is, as the
-// call's own reference is, because the server behind may read the row being
-// written before it reads the edge, so that it refuses it without a query
-// could not be shown. Through the gate, which reads the edge through the
-// own-row rule first, only a slug with an empty tenant, where the Guard
-// decides tenants, still answers NotFound.
+// A reference to another row that names nothing -- an edge an Add, an AddMany
+// or a Patch sets, a filter's edge, a slug's tenant; empty, an empty key, a
+// slug with nothing in it, with no tenant, or with an empty or a malformed
+// tenant -- is not resolved and not rewritten, and nobody is asked about it
+// as a row to read: it is sent on as it is, as the call's own reference is,
+// and the server behind refuses it InvalidArgument in its own words, as with
+// no Guard. A write that carries such an edge is still asked of the engine,
+// in its own Check, with the edge as a [Link] to the zero identifier; an
+// adapter that decides the write by that edge -- as the SpiceDB one does a
+// parent it cannot name -- refuses it PermissionDenied before the server
+// behind validates the request, as every decision comes before validation.
+// Through the gate it is the gate's read of the edge that answers first,
+// InvalidArgument; with no gate in front, the engine's verdict on the write
+// comes first, and validation after it. Either way it tells nothing of any
+// row. The server behind reads such a reference through the target's predicate builder,
+// or a check of its key that refuses what that refuses, before it runs any
+// statement for it: an Add's and a Patch's edges before anything but the
+// edges ahead of them and an Add's transaction, a filter's into a predicate.
+// So it resolves no name from it, with a gate in front or not, and with a
+// recorder of the previous image or an admission policy installed. A Patch
+// whose own row is named by a name reads that row in the sink first, as
+// every call by a name does, to decide it.
 //
 // # What a Guard that allows everything changes
 //
@@ -136,15 +147,23 @@
 //   - A row whose key no `pd.Minter()` made cannot be named to an engine, and
 //     a Guard never shows it: by key, by its name, through a filter, or
 //     carried.
-//   - The call's own row named by a slug whose tenant is an empty reference,
-//     where the Guard decides tenants: NotFound, and an Erase that erases
-//     nothing, where no Guard answers InvalidArgument.
-//   - An edge in a request whose reference names nothing: NotFound on a sink
-//     with no gate in front, where no Guard answers InvalidArgument; through
-//     the gate, the empty-tenant slug of the case above.
+//   - A request with two faults may be answered for the other one. An Add
+//     that names a row by a name nobody has and is wrong in another way --
+//     a field after it invalid, a unique value taken, an edge that names
+//     nothing -- may be answered for that other way where no Guard answered
+//     the name not found, on a sink with no gate in front or for a named
+//     edge the gate does not read: the name is sent on as a key, which the
+//     server behind finds missing later than it found the name missing. A
+//     name of a hidden row and of a visible one answer the same.
 //   - And, a correction rather than a difference: another row's name read
 //     through that entity's narrowing -- a set, an account's declared reads
 //     -- no longer matches a row they keep from the caller.
+//
+// A request whose only fault is a reference that names nothing, wherever it
+// is in the request, is answered as with no Guard and has the server behind
+// run the statements it runs with no Guard; the reference is not asked about
+// as a row to read. A write's item still carries such an edge, as a [Link]
+// to the zero identifier, which an engine that allows everything allows.
 //
 // The rows a select carried, or a list's `with`, are the one thing asked
 // about after the read ([Guard.Carried]): they are reached through the row's
@@ -243,13 +262,17 @@
 //     and one Check of its own;
 //   - an open List, one [Lister] call -- a caller that pages one asks it once
 //     a page;
-//   - each other row named by name, one read and one Check;
+//   - each other row named by name, one read and one Check -- and a
+//     reference to one that names nothing, an edge's, a filter's or a slug's
+//     tenant, nothing of its own: it is not resolved, and a write that sets
+//     such an edge carries it in the write's one Check as a Link to the zero
+//     identifier;
 //   - one Check more when a select or a list's `with` carried rows of an
 //     entity asked about;
 //   - a Patch or an Add that points an edge the gate reads, one Check more for
-//     the gate's read of its target -- so an edge named by name is asked
-//     about twice in a call, by the gate's read and by the sink resolving
-//     the name;
+//     the gate's read of its target, unless the edge names nothing -- so an
+//     edge named by name is asked about twice in a call, by the gate's read
+//     and by the sink resolving the name;
 //   - a write the engine lets the caller read and not make, one query more,
 //     to see whether the caller can see the row, and no Check;
 //   - with a Guard installed, an Add or an AddMany of any entity whose
@@ -557,7 +580,8 @@ type Link struct {
 	//
 	//   - the zero identifier, when the request named the row by something
 	//     the Guard could not resolve -- a name of a row of an entity it does
-	//     not ask about, or a key that is no identifier of its entity's --
+	//     not ask about, a key that is no identifier of its entity's, or a
+	//     reference that names nothing, which the server behind refuses --
 	//     so there is nothing to decide by;
 	//   - the target entity's [pdid.None], when it named the row by a name
 	//     that names no row this caller can see, which is how the request is

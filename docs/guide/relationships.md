@@ -423,8 +423,9 @@ alias or slug arrives resolved to its key, as the rest of the request is,
 when the target's entity is one the Guard asks about. Two values of `Object`
 are no row, and an adapter reads both as *not a parent this caller may put
 anything under*: the zero identifier, for a name nothing resolved (of an
-entity the Guard does not ask about) or a key that is no identifier; and the
-target entity's `pdid.None`, for a name of no row the caller can see.
+entity the Guard does not ask about), a key that is no identifier, or a
+reference that names nothing, which the server then refuses; and the target
+entity's `pdid.None`, for a name of no row the caller can see.
 
 An edge a write clears carries no `Link` -- it points at nothing -- and its
 field is in `Item.Cleared`, in the order of the entity's edges: a `Patch`
@@ -571,12 +572,22 @@ an edge's target included.
   gets with no Guard, `NotFound`. A name is resolved through the wall first,
   so a name is `PermissionDenied` only when it names a row in the caller's
   own tenant that the engine refuses.
-- **A reference that names nothing** -- none, an empty one, a slug with
-  nothing in it or with no tenant -- as the row of the call: the request's
-  own `InvalidArgument`, as with no Guard, and nothing asked. A slug whose
-  tenant is an empty reference, where the Guard decides tenants, and such a
-  reference in an edge, answer otherwise; see
-  [What a Guard that allows everything changes](#what-a-guard-that-allows-everything-changes).
+- **A reference that names nothing** -- none, an empty one, an empty key, a
+  slug with nothing in it, with no tenant, or with a tenant that names
+  nothing -- wherever it is in the request: as the row of the call, as an
+  edge an `Add`, an `AddMany` or a `Patch` sets, in a `List` filter, or as a
+  slug's tenant. It is not resolved, not rewritten, and nobody is asked about
+  it as a row to read: it is sent on as it is, and the server behind refuses
+  it with the request's own `InvalidArgument`, in the words and field path
+  no Guard gives, before it runs any statement for it. A *write* that sets
+  such an edge is still asked of the adapter, in the write's own check, with
+  the edge as a `Link` to the zero identifier, and the decision comes before
+  validation: through the gate, the gate's read of the edge answers first,
+  `InvalidArgument`; on a sink with no gate in front, an adapter that decides
+  the write by that edge -- as the SpiceDB one refuses a parent it cannot
+  name -- answers `PermissionDenied`, "relations: this caller may not make
+  this write", before the server behind validates the request. Neither tells
+  anything of any row.
 - **An item of an `AddMany` whose edge points at a row it may not read**: the
   gate's read of the target, refused, named by the item --
   `items[1]: relations: this caller may not read this`.
@@ -965,27 +976,25 @@ rows there are:
 - **A row whose key `pd.Minter()` did not make** is never shown -- by key, by
   its name, through a filter, or carried -- where no Guard shows it: it
   cannot be named to an engine.
-- **The call's own row named by a slug whose tenant is an empty reference**,
-  when the Guard decides `Tenant`: `NotFound`, and an `Erase` that erases
-  nothing, where no Guard answers `InvalidArgument`. The tenant is another
-  row's reference and resolves to no row; the slug is then a name nobody
-  has.
-- **An edge in a request whose reference names nothing** -- empty, an empty
-  key, an empty slug, a slug with no tenant or with an empty or malformed
-  tenant: the sink sends it on as a reference to no row, asking the adapter
-  about that, so a sink with no gate in front answers `NotFound`
-  (`"Holder: referenced entity not found"`, or `"Robot not found"` from an
-  `Add`) where no Guard answers `InvalidArgument`. Through the gate, which
-  reads the edge as a `Get` first, only the slug with an empty tenant of the
-  case above still answers `NotFound`. It is not sent on as it is, as the
-  call's own reference is, because the server behind may read the row being
-  written before it reads the edge, and that it then runs no query for it
-  could not be shown. This was so before relations refused reads, and is
-  pinned in the test app as a known difference.
+- **A request with two faults may be answered for the other one.** An `Add`
+  that names a row by a name nobody has and is wrong in another way -- a
+  later field invalid, a unique value taken, an edge that names nothing --
+  may be answered for that other way where no Guard answered the name not
+  found, on a sink with no gate in front or for a named edge the gate does
+  not read; see [What relations do not cover](#what-relations-do-not-cover).
 
 And, a correction rather than a difference: a name of another row is read
 through that entity's narrowing, so one a set or an account's declared reads
 keep from the caller no longer matches.
+
+A request whose only fault is a reference that names nothing, wherever it is,
+is not among them: the reference is sent on as it is, not asked about as a
+row to read, and the server behind refuses it `InvalidArgument` in its own
+words, running the statements it runs with no Guard -- it reads such a
+reference through the same predicate builder the sink tried it with, before
+any statement of its own, so it never resolves a name from it. A write that
+sets such an edge still carries it to the adapter as a `Link` to the zero
+identifier, which one that allows everything allows.
 
 ## What relations do not cover
 
@@ -1015,7 +1024,8 @@ What it does not hide, or does not decide:
 - **Which of two mistakes an `Add` is answered for**, on a sink with no gate in
   front or for a named edge the gate does not read: an `Add` that names a row
   by a name nobody has and is wrong in another way -- a later field invalid,
-  a unique value taken -- may be answered for the other mistake where no Guard
+  a unique value taken, an edge that names nothing -- may be answered for the
+  other mistake where no Guard
   answered the name not found. A hidden row's name answers the same.
 - **A row's state**: that is admission's, above.
 - **That something changed behind the wall the relations draw, on the

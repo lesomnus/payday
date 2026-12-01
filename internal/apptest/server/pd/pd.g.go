@@ -9174,17 +9174,29 @@ func (d *pdDecision) lookup(name string, ref proto.Message, f func() ([]byte, bo
 // type `name`, is sent on as: decided by `decide` from what the wall
 // answered of it (lookup, with `f`), once in the call. It leaves what the
 // wall answered as it was.
-func (d *pdDecision) rewritten(name string, ref proto.Message, f func() ([]byte, bool, error), decide func(pdResolved) ([]byte, error)) ([]byte, error) {
+//
+// False for a reference that names nothing -- one <Entity>Pick refuses --
+// which is not rewritten and not decided: it is sent on as it is, as the
+// call's own reference is (see own), and the server behind refuses it in
+// its own words, by that same Pick or by the check of a key ahead of it,
+// which refuses what Pick's does, before it runs a statement for it.
+// Rewritten to pdid.None, as it was, the engine was asked about None for
+// a request that is malformed, and the server behind answered it as a
+// key of no row, NotFound, where with no Guard it is InvalidArgument.
+func (d *pdDecision) rewritten(name string, ref proto.Message, f func() ([]byte, bool, error), decide func(pdResolved) ([]byte, error)) ([]byte, bool, error) {
 	v, err := d.lookup(name, ref, f)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	if !v.picked {
+		return nil, false, nil
 	}
 	if v.to != nil {
-		return v.to, nil
+		return v.to, true, nil
 	}
 	to, err := decide(v)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if at, kept := d.slot(name, ref); kept {
 		d.mu.Lock()
@@ -9193,7 +9205,7 @@ func (d *pdDecision) rewritten(name string, ref proto.Message, f func() ([]byte,
 		d.names[at] = v
 		d.mu.Unlock()
 	}
-	return to, nil
+	return to, true, nil
 }
 
 // unfound is what an Add's items sent names on as pdid.None for.
@@ -9346,7 +9358,8 @@ func pdExclude(ctx context.Context, g *relation.Guard, by string, entity string,
 // pdEdges is the edges `m`, a request to write a row of `entity`, sets:
 // each edge the row holds whose field the request has set, to the key it
 // names. A target named by anything but a key -- a name of a row of an
-// entity the relations do not ask about, which nothing resolved -- or by
+// entity the relations do not ask about, which nothing resolved, or a
+// reference that names nothing, which the server behind refuses -- or by
 // a key that is no identifier of its entity's, is the zero identifier.
 //
 // `cleared` is the fields of the edges the row holds that a Patch clears,
@@ -10344,19 +10357,19 @@ func pdKeyOfThing(ctx context.Context, st bare.Store, ref *apptest.ThingRef) ([]
 // may ask about, by the reference's full name, as the caller would read
 // it: the row's key when the caller may read it, the entity's
 // pdid.None otherwise -- asked about in one Check either way -- and
-// false to leave the reference as it is.
+// false to leave the reference as it is: one of an entity the call does
+// not decide, or one that names nothing, which is asked nothing.
 var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *relation.Guard, string, proto.Message) ([]byte, bool, error){
 	"app.CellRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Cell") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.CellRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.CellRef", ref, func() ([]byte, bool, error) { return pdKeyOfCell(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.CellRef", ref, func() ([]byte, bool, error) { return pdKeyOfCell(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(CellDomain)
 			id, named := g.Identifies("app.Cell", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Cell", Object: id}})
@@ -10371,19 +10384,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.FleetRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Fleet") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.FleetRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.FleetRef", ref, func() ([]byte, bool, error) { return pdKeyOfFleet(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.FleetRef", ref, func() ([]byte, bool, error) { return pdKeyOfFleet(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(FleetDomain)
 			id, named := g.Identifies("app.Fleet", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Fleet", Object: id}})
@@ -10398,19 +10410,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.HolderRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Holder") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.HolderRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.HolderRef", ref, func() ([]byte, bool, error) { return pdKeyOfHolder(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.HolderRef", ref, func() ([]byte, bool, error) { return pdKeyOfHolder(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(HolderDomain)
 			id, named := g.Identifies("app.Holder", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Holder", Object: id}})
@@ -10425,19 +10436,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.JobRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Job") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.JobRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.JobRef", ref, func() ([]byte, bool, error) { return pdKeyOfJob(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.JobRef", ref, func() ([]byte, bool, error) { return pdKeyOfJob(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(JobDomain)
 			id, named := g.Identifies("app.Job", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Job", Object: id}})
@@ -10452,19 +10462,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.JointRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Joint") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.JointRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.JointRef", ref, func() ([]byte, bool, error) { return pdKeyOfJoint(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.JointRef", ref, func() ([]byte, bool, error) { return pdKeyOfJoint(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(JointDomain)
 			id, named := g.Identifies("app.Joint", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Joint", Object: id}})
@@ -10479,19 +10488,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.MachineRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Machine") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.MachineRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.MachineRef", ref, func() ([]byte, bool, error) { return pdKeyOfMachine(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.MachineRef", ref, func() ([]byte, bool, error) { return pdKeyOfMachine(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(MachineDomain)
 			id, named := g.Identifies("app.Machine", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Machine", Object: id}})
@@ -10506,19 +10514,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.PairingRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Pairing") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.PairingRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.PairingRef", ref, func() ([]byte, bool, error) { return pdKeyOfPairing(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.PairingRef", ref, func() ([]byte, bool, error) { return pdKeyOfPairing(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(PairingDomain)
 			id, named := g.Identifies("app.Pairing", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Pairing", Object: id}})
@@ -10533,19 +10540,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.ReadingRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Reading") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.ReadingRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.ReadingRef", ref, func() ([]byte, bool, error) { return pdKeyOfReading(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.ReadingRef", ref, func() ([]byte, bool, error) { return pdKeyOfReading(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(ReadingDomain)
 			id, named := g.Identifies("app.Reading", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Reading", Object: id}})
@@ -10560,19 +10566,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.RobotRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Robot") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.RobotRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.RobotRef", ref, func() ([]byte, bool, error) { return pdKeyOfRobot(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.RobotRef", ref, func() ([]byte, bool, error) { return pdKeyOfRobot(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(RobotDomain)
 			id, named := g.Identifies("app.Robot", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: id}})
@@ -10587,19 +10592,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.SealRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Seal") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.SealRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.SealRef", ref, func() ([]byte, bool, error) { return pdKeyOfSeal(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.SealRef", ref, func() ([]byte, bool, error) { return pdKeyOfSeal(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(SealDomain)
 			id, named := g.Identifies("app.Seal", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Seal", Object: id}})
@@ -10614,19 +10618,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.StintRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Stint") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.StintRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.StintRef", ref, func() ([]byte, bool, error) { return pdKeyOfStint(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.StintRef", ref, func() ([]byte, bool, error) { return pdKeyOfStint(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(StintDomain)
 			id, named := g.Identifies("app.Stint", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Stint", Object: id}})
@@ -10641,19 +10644,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"app.TenantRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "app.Tenant") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.TenantRef)
-		to, err := pdDecisionOf(ctx).rewritten("app.TenantRef", ref, func() ([]byte, bool, error) { return pdKeyOfTenant(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.TenantRef", ref, func() ([]byte, bool, error) { return pdKeyOfTenant(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(TenantDomain)
 			id, named := g.Identifies("app.Tenant", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Tenant", Object: id}})
@@ -10668,19 +10670,18 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 	"shared.ThingRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
 		if !g.Decides(ctx, by, "shared.Thing") {
 			return nil, false, nil
 		}
 		ref := m.(*apptest.ThingRef)
-		to, err := pdDecisionOf(ctx).rewritten("shared.ThingRef", ref, func() ([]byte, bool, error) { return pdKeyOfThing(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+		to, ok, err := pdDecisionOf(ctx).rewritten("shared.ThingRef", ref, func() ([]byte, bool, error) { return pdKeyOfThing(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
 			none := pdid.None(ThingDomain)
 			id, named := g.Identifies("shared.Thing", at.key)
 			if !at.found || !named {
-				// Nothing, a reference that names nothing, or a row the
-				// engine cannot be told of.
+				// Nothing, or a row the engine cannot be told of.
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "shared.Thing", Object: id}})
@@ -10695,7 +10696,7 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 		if err != nil {
 			return nil, false, err
 		}
-		return to, true, nil
+		return to, ok, nil
 	},
 }
 
