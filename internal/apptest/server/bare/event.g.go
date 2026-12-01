@@ -7,7 +7,6 @@ import (
 	context "context"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	event "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	dialect "github.com/protobuf-orm/ent/dialect"
 	sql "github.com/protobuf-orm/ent/dialect/sql"
@@ -18,6 +17,10 @@ import (
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	uuid "uuid"
+)
+
+import (
+	entEvent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
 )
 
 type EventServiceServer struct {
@@ -69,7 +72,7 @@ func EventNarrow(ctx context.Context, scope Scope, p predicate.Event) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return event.And(ps...), nil
+		return entEvent.And(ps...), nil
 	}
 }
 
@@ -429,50 +432,50 @@ func (s EventServiceServer) Get(ctx context.Context, req *apptest.EventGetReques
 }
 
 func selectEventKey(q *ent.EventQuery) {
-	q.Select(event.FieldId)
+	q.Select(entEvent.FieldId)
 }
 
 func EventSelectedFields(m *apptest.EventSelect) []string {
 	if m.GetAll() {
-		return event.Columns
+		return entEvent.Columns
 	}
 
-	vs := make([]string, 0, len(event.Columns))
+	vs := make([]string, 0, len(entEvent.Columns))
 	{
-		vs = append(vs, event.FieldId)
+		vs = append(vs, entEvent.FieldId)
 	}
 	if m.GetKind() {
-		vs = append(vs, event.FieldKind)
+		vs = append(vs, entEvent.FieldKind)
 	}
 	if m.GetActorId() {
-		vs = append(vs, event.FieldActorId)
+		vs = append(vs, entEvent.FieldActorId)
 	}
 	if m.GetDateOccurred() {
-		vs = append(vs, event.FieldDateOccurred)
+		vs = append(vs, entEvent.FieldDateOccurred)
 	}
 	if m.GetReason() {
-		vs = append(vs, event.FieldReason)
+		vs = append(vs, entEvent.FieldReason)
 	}
 	if m.GetSubjectId() {
-		vs = append(vs, event.FieldSubjectId)
+		vs = append(vs, entEvent.FieldSubjectId)
 	}
 	if m.GetDateUpdated() {
-		vs = append(vs, event.FieldDateUpdated)
+		vs = append(vs, entEvent.FieldDateUpdated)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, event.FieldDateCreated)
+		vs = append(vs, entEvent.FieldDateCreated)
 	}
 	if m.GetTraceId() {
-		vs = append(vs, event.FieldTraceId)
+		vs = append(vs, entEvent.FieldTraceId)
 	}
 	if m.GetCauseId() {
-		vs = append(vs, event.FieldCauseId)
+		vs = append(vs, entEvent.FieldCauseId)
 	}
 	if m.GetValue() {
-		vs = append(vs, event.FieldValue)
+		vs = append(vs, entEvent.FieldValue)
 	}
 	if m.GetSaid() {
-		vs = append(vs, event.FieldSaid)
+		vs = append(vs, entEvent.FieldSaid)
 	}
 
 	return vs
@@ -520,7 +523,7 @@ func EventPick(req *apptest.EventRef) (predicate.Event, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return event.IdEQ(v), nil
+			return entEvent.IdEQ(v), nil
 		}
 	case apptest.EventRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Event")

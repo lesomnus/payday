@@ -9,7 +9,6 @@ import (
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	seal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
 	sql "github.com/protobuf-orm/ent/dialect/sql"
@@ -21,6 +20,10 @@ import (
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	uuid "uuid"
+)
+
+import (
+	entSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
 )
 
 type SealServiceServer struct {
@@ -56,7 +59,7 @@ func SealNarrow(ctx context.Context, scope Scope, p predicate.Seal) (predicate.S
 	ps := make([]predicate.Seal, 0, 3)
 
 	// A row that was erased is not a row a read answers with.
-	ps = append(ps, seal.DateErasedIsNil())
+	ps = append(ps, entSeal.DateErasedIsNil())
 	if p != nil {
 		ps = append(ps, p)
 	}
@@ -76,7 +79,7 @@ func SealNarrow(ctx context.Context, scope Scope, p predicate.Seal) (predicate.S
 	case 1:
 		return ps[0], nil
 	default:
-		return seal.And(ps...), nil
+		return entSeal.And(ps...), nil
 	}
 }
 
@@ -250,32 +253,32 @@ func (s SealServiceServer) Get(ctx context.Context, req *apptest.SealGetRequest)
 }
 
 func selectSealKey(q *ent.SealQuery) {
-	q.Select(seal.FieldId)
+	q.Select(entSeal.FieldId)
 }
 
 func SealSelectedFields(m *apptest.SealSelect) []string {
 	if m.GetAll() {
-		return seal.Columns
+		return entSeal.Columns
 	}
 
-	vs := make([]string, 0, len(seal.Columns))
+	vs := make([]string, 0, len(entSeal.Columns))
 	{
-		vs = append(vs, seal.FieldId)
+		vs = append(vs, entSeal.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, seal.FieldAlias)
+		vs = append(vs, entSeal.FieldAlias)
 	}
 	if m.GetSecret() {
-		vs = append(vs, seal.FieldSecret)
+		vs = append(vs, entSeal.FieldSecret)
 	}
 	if m.GetCode() {
-		vs = append(vs, seal.FieldCode)
+		vs = append(vs, entSeal.FieldCode)
 	}
 	if m.GetDateErased() {
-		vs = append(vs, seal.FieldDateErased)
+		vs = append(vs, entSeal.FieldDateErased)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, seal.FieldDateCreated)
+		vs = append(vs, entSeal.FieldDateCreated)
 	}
 
 	return vs
@@ -352,7 +355,7 @@ func SealGetKey(ctx context.Context, db *ent.Client, ref *apptest.SealRef) (uuid
 var sealOrmEntity = ormpatch.MustEntityOf(apptest.File_app_seal_proto, "Seal")
 
 var sealPatchColumns = entpatch.Columns{
-	1: seal.FieldId, 4: seal.FieldAlias, 8: seal.FieldSecret, 9: seal.FieldCode, 14: seal.FieldDateErased, 15: seal.FieldDateCreated}
+	1: entSeal.FieldId, 4: entSeal.FieldAlias, 8: entSeal.FieldSecret, 9: entSeal.FieldCode, 14: entSeal.FieldDateErased, 15: entSeal.FieldDateCreated}
 
 func (s SealServiceServer) apply(ctx context.Context, ref *apptest.SealRef, doc *patchpb.Patch, by string) (*apptest.Seal, error) {
 	plan := &ormpatch.Plan{Entity: sealOrmEntity}
@@ -398,7 +401,7 @@ func (s SealServiceServer) apply(ctx context.Context, ref *apptest.SealRef, doc 
 	}
 	at := &apptest.SealRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, seal.IdEQ(k))
+	p, err := s.narrow(ctx, entSeal.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -518,7 +521,7 @@ func (s SealServiceServer) Erase(ctx context.Context, req *apptest.SealRef) (*ap
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Seal.Query().Where(p).Select(seal.FieldId).Only(ctx)
+			v, err = st.Db.Seal.Query().Where(p).Select(entSeal.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -531,7 +534,7 @@ func (s SealServiceServer) Erase(ctx context.Context, req *apptest.SealRef) (*ap
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = seal.And(p, seal.IdEQ(v.Id))
+		p = entSeal.And(p, entSeal.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -575,7 +578,7 @@ func SealPick(req *apptest.SealRef) (predicate.Seal, error) {
 		return nil, err
 	}
 
-	return seal.And(seal.DateErasedIsNil(), p), nil
+	return entSeal.And(entSeal.DateErasedIsNil(), p), nil
 }
 
 func pickSeal(req *apptest.SealRef) (predicate.Seal, error) {
@@ -584,7 +587,7 @@ func pickSeal(req *apptest.SealRef) (predicate.Seal, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return seal.IdEQ(v), nil
+			return entSeal.IdEQ(v), nil
 		}
 	case apptest.SealRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Seal")

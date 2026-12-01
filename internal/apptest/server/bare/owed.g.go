@@ -7,8 +7,11 @@ import (
 	context "context"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	owed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+)
+
+import (
+	entOwed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
 )
 
 type OwedServiceServer struct {
@@ -60,7 +63,7 @@ func OwedNarrow(ctx context.Context, scope Scope, p predicate.Owed) (predicate.O
 	case 1:
 		return ps[0], nil
 	default:
-		return owed.And(ps...), nil
+		return entOwed.And(ps...), nil
 	}
 }
 

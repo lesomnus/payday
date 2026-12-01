@@ -84,6 +84,21 @@ func (_u *CellUpdate) ClearWithinId() *CellUpdate {
 	return _u
 }
 
+// AddWithinInverseIds adds the "within_inverse" edge to the Cell entity by Ids.
+func (_u *CellUpdate) AddWithinInverseIds(ids ...uuid.UUID) *CellUpdate {
+	_u.mutation.AddWithinInverseIds(ids...)
+	return _u
+}
+
+// AddWithinInverse adds the "within_inverse" edges to the Cell entity.
+func (_u *CellUpdate) AddWithinInverse(v ...*Cell) *CellUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].Id
+	}
+	return _u.AddWithinInverseIds(ids...)
+}
+
 // SetWithin sets the "within" edge to the Cell entity.
 func (_u *CellUpdate) SetWithin(v *Cell) *CellUpdate {
 	return _u.SetWithinId(v.Id)
@@ -92,6 +107,27 @@ func (_u *CellUpdate) SetWithin(v *Cell) *CellUpdate {
 // Mutation returns the CellMutation object of the builder.
 func (_u *CellUpdate) Mutation() *CellMutation {
 	return _u.mutation
+}
+
+// ClearWithinInverse clears all "within_inverse" edges to the Cell entity.
+func (_u *CellUpdate) ClearWithinInverse() *CellUpdate {
+	_u.mutation.ClearWithinInverse()
+	return _u
+}
+
+// RemoveWithinInverseIds removes the "within_inverse" edge to Cell entities by Ids.
+func (_u *CellUpdate) RemoveWithinInverseIds(ids ...uuid.UUID) *CellUpdate {
+	_u.mutation.RemoveWithinInverseIds(ids...)
+	return _u
+}
+
+// RemoveWithinInverse removes "within_inverse" edges to Cell entities.
+func (_u *CellUpdate) RemoveWithinInverse(v ...*Cell) *CellUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].Id
+	}
+	return _u.RemoveWithinInverseIds(ids...)
 }
 
 // ClearWithin clears the "within" edge to the Cell entity.
@@ -168,13 +204,58 @@ func (_u *CellUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.DateErasedCleared() {
 		_spec.ClearField(cell.FieldDateErased, field.TypeTime)
 	}
+	if _u.mutation.WithinInverseCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   cell.WithinInverseTable,
+			Columns: []string{cell.WithinInverseColumn},
+			Bidi:    true,
+			Target: &sqlgraph.EdgeTarget{
+				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedWithinInverseIds(); len(nodes) > 0 && !_u.mutation.WithinInverseCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   cell.WithinInverseTable,
+			Columns: []string{cell.WithinInverseColumn},
+			Bidi:    true,
+			Target: &sqlgraph.EdgeTarget{
+				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.WithinInverseIds(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   cell.WithinInverseTable,
+			Columns: []string{cell.WithinInverseColumn},
+			Bidi:    true,
+			Target: &sqlgraph.EdgeTarget{
+				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _u.mutation.WithinCleared() {
 		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2O,
-			Inverse: false,
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
 			Table:   cell.WithinTable,
 			Columns: []string{cell.WithinColumn},
-			Bidi:    true,
+			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
 			},
@@ -183,11 +264,11 @@ func (_u *CellUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if nodes := _u.mutation.WithinIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2O,
-			Inverse: false,
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
 			Table:   cell.WithinTable,
 			Columns: []string{cell.WithinColumn},
-			Bidi:    true,
+			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
 			},
@@ -273,6 +354,21 @@ func (_u *CellUpdateOne) ClearWithinId() *CellUpdateOne {
 	return _u
 }
 
+// AddWithinInverseIds adds the "within_inverse" edge to the Cell entity by Ids.
+func (_u *CellUpdateOne) AddWithinInverseIds(ids ...uuid.UUID) *CellUpdateOne {
+	_u.mutation.AddWithinInverseIds(ids...)
+	return _u
+}
+
+// AddWithinInverse adds the "within_inverse" edges to the Cell entity.
+func (_u *CellUpdateOne) AddWithinInverse(v ...*Cell) *CellUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].Id
+	}
+	return _u.AddWithinInverseIds(ids...)
+}
+
 // SetWithin sets the "within" edge to the Cell entity.
 func (_u *CellUpdateOne) SetWithin(v *Cell) *CellUpdateOne {
 	return _u.SetWithinId(v.Id)
@@ -281,6 +377,27 @@ func (_u *CellUpdateOne) SetWithin(v *Cell) *CellUpdateOne {
 // Mutation returns the CellMutation object of the builder.
 func (_u *CellUpdateOne) Mutation() *CellMutation {
 	return _u.mutation
+}
+
+// ClearWithinInverse clears all "within_inverse" edges to the Cell entity.
+func (_u *CellUpdateOne) ClearWithinInverse() *CellUpdateOne {
+	_u.mutation.ClearWithinInverse()
+	return _u
+}
+
+// RemoveWithinInverseIds removes the "within_inverse" edge to Cell entities by Ids.
+func (_u *CellUpdateOne) RemoveWithinInverseIds(ids ...uuid.UUID) *CellUpdateOne {
+	_u.mutation.RemoveWithinInverseIds(ids...)
+	return _u
+}
+
+// RemoveWithinInverse removes "within_inverse" edges to Cell entities.
+func (_u *CellUpdateOne) RemoveWithinInverse(v ...*Cell) *CellUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].Id
+	}
+	return _u.RemoveWithinInverseIds(ids...)
 }
 
 // ClearWithin clears the "within" edge to the Cell entity.
@@ -387,13 +504,58 @@ func (_u *CellUpdateOne) sqlSave(ctx context.Context) (_node *Cell, err error) {
 	if _u.mutation.DateErasedCleared() {
 		_spec.ClearField(cell.FieldDateErased, field.TypeTime)
 	}
+	if _u.mutation.WithinInverseCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   cell.WithinInverseTable,
+			Columns: []string{cell.WithinInverseColumn},
+			Bidi:    true,
+			Target: &sqlgraph.EdgeTarget{
+				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedWithinInverseIds(); len(nodes) > 0 && !_u.mutation.WithinInverseCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   cell.WithinInverseTable,
+			Columns: []string{cell.WithinInverseColumn},
+			Bidi:    true,
+			Target: &sqlgraph.EdgeTarget{
+				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.WithinInverseIds(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   cell.WithinInverseTable,
+			Columns: []string{cell.WithinInverseColumn},
+			Bidi:    true,
+			Target: &sqlgraph.EdgeTarget{
+				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _u.mutation.WithinCleared() {
 		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2O,
-			Inverse: false,
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
 			Table:   cell.WithinTable,
 			Columns: []string{cell.WithinColumn},
-			Bidi:    true,
+			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
 			},
@@ -402,11 +564,11 @@ func (_u *CellUpdateOne) sqlSave(ctx context.Context) (_node *Cell, err error) {
 	}
 	if nodes := _u.mutation.WithinIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2O,
-			Inverse: false,
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
 			Table:   cell.WithinTable,
 			Columns: []string{cell.WithinColumn},
-			Bidi:    true,
+			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
 			},

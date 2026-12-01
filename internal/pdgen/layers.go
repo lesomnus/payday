@@ -380,7 +380,7 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		stamps(g, v)
 
 		if walled {
-			seen(g, root, hop, to)
+			seen(g, root, v, "AddRequest", hop, to)
 		}
 
 		// And the second axis, when the app declared one. It is an isolation
@@ -388,7 +388,7 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		// field 3 as one -- so an Add into a set the caller cannot see is the
 		// same bug one level down.
 		if walled && v.Set != "" && s.Set != nil {
-			seen(g, root, v.Set, s.Set)
+			seen(g, root, v, "AddRequest", v.Set, s.Set)
 		}
 
 		// And every other edge, for the reason at the top of this function,
@@ -543,7 +543,7 @@ func emitAdmitPatchOf(g *protogen.GeneratedFile, v *Entity, s *Schema, moves []m
 		accountRefused(g, s, v, "patch")
 	}
 	for _, m := range moves {
-		seen(g, root, m.at, m.to)
+		seen(g, root, v, "PatchRequest", m.at, m.to)
 	}
 	g.P("	return s.", name, "ServiceServer.Patch(ctx, req)")
 	g.P("}")
@@ -659,7 +659,7 @@ func stamps(g *protogen.GeneratedFile, v *Entity) {
 			continue
 		}
 
-		g.P("	if ", asserted(p), " {")
+		g.P("	if ", asserted(v, "AddRequest", p), " {")
 		g.P("		return nil, ", pkgPderr.Ident("Invalidf"), "(", strconv.Quote(at), ", ",
 			strconv.Quote("is established by this deployment and not asserted by a request"), ")")
 		g.P("	}")
@@ -680,33 +680,34 @@ func stamps(g *protogen.GeneratedFile, v *Entity) {
 // Where there is presence it is the test, being the stronger one: a value set
 // on purpose to its zero is still a request saying something. Where there is
 // none, a zero is saying nothing, and so is an empty list or map.
-func asserted(p graph.Prop) string {
-	at := pascal(p.Name())
+func asserted(v *Entity, msg string, p graph.Prop) string {
+	get := "req." + v.get(msg, p.Name()) + "()"
 	fd := p.Descriptor()
 
 	if fd.IsList() || fd.IsMap() {
-		return "len(req.Get" + at + "()) != 0"
+		return "len(" + get + ") != 0"
 	}
 	if _, ok := p.(graph.Field); !ok || !p.Type().IsScalar() || p.IsOptional() {
-		return "req.Has" + at + "()"
+		return "req." + v.has(msg, p.Name()) + "()"
 	}
 
 	switch fd.Kind() {
 	case protoreflect.BoolKind:
-		return "req.Get" + at + "()"
+		return get
 	case protoreflect.StringKind:
-		return "req.Get" + at + "() != \"\""
+		return get + " != \"\""
 	case protoreflect.BytesKind:
-		return "len(req.Get" + at + "()) != 0"
+		return "len(" + get + ") != 0"
 	default:
 		// A number, or an enum, whose zero is the value that names nothing.
-		return "req.Get" + at + "() != 0"
+		return get + " != 0"
 	}
 }
 
 // others writes [seen] for every edge of `v` but the ones in `skip`: an edge is
 // a read, so one pointing out of the caller's scope is a way through the wall
-// one hop later (see [emitAdmit]).
+// one hop later (see [emitAdmit]). Of an `Add`: the request is `v`'s
+// AddRequest.
 //
 // In declaration order, so that the generated file is stable.
 func others(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath, v *Entity, skip ...string) {
@@ -723,7 +724,7 @@ func others(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath, v 
 			continue
 		}
 
-		seen(g, root, at, target)
+		seen(g, root, v, "AddRequest", at, target)
 	}
 }
 
@@ -732,8 +733,8 @@ func others(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath, v 
 // Through the layer's own `Next()`, so it travels every scope the app installed
 // -- the wall, and the second axis if there is one -- rather than comparing
 // against one of them and missing the other.
-func seen(g *protogen.GeneratedFile, root protogen.GoImportPath, edge string, to *Entity) {
-	g.P("	if ref := req.Get", pascal(edge), "(); ref != nil {")
+func seen(g *protogen.GeneratedFile, root protogen.GoImportPath, v *Entity, msg string, edge string, to *Entity) {
+	g.P("	if ref := req.", v.get(msg, edge), "(); ref != nil {")
 	readThrough(g, root, "ref", to, "		")
 	g.P("	}")
 	g.P("")
@@ -1477,8 +1478,8 @@ func emitNotNull(g *protogen.GeneratedFile) {
 // caller already handles by falling back to the actor's own tenant. The row's
 // bytes go back either way: the trail can still say what happened even when it
 // cannot say whose.
-func emitViaAbsent(g *protogen.GeneratedFile, via string) {
-	g.P("		if !row.Has", camel(via), "() {")
+func emitViaAbsent(g *protogen.GeneratedFile, v *Entity, via string) {
+	g.P("		if !row.", v.has("", via), "() {")
 	g.P("			return ", pkgUuid.Ident("Nil"), "()", ", b, nil")
 	g.P("		}")
 	g.P("")
@@ -1611,18 +1612,18 @@ func emitSubject(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.Go
 		case len(v.Columns) > 0:
 			// A row that names its tenant with a column. The trail is the only
 			// one, and it is never the subject of a write anybody records.
-			g.P("		k, err := ", pkgEntUuid.Ident("FromBytes"), "(row.Get", camel(v.Columns[0]), "())")
+			g.P("		k, err := ", pkgEntUuid.Ident("FromBytes"), "(row.", v.get("", v.Columns[0]), "())")
 
 		case len(v.Via) == 1:
-			emitViaAbsent(g, v.Via[0])
-			g.P("		k, err := ", pkgEntUuid.Ident("FromBytes"), "(row.Get", camel(v.Via[0]), "().GetId())")
+			emitViaAbsent(g, v, v.Via[0])
+			g.P("		k, err := ", pkgEntUuid.Ident("FromBytes"), "(row.", v.get("", v.Via[0]), "().GetId())")
 
 		default:
 			// It reaches the tenant through another row, so the walk is a
 			// second read -- and a third, if the schema ever declares one that
 			// far away.
-			emitViaAbsent(g, v.Via[0])
-			g.P("		up, err := ", pkgPdid.Ident("From"), "(row.Get", camel(v.Via[0]), "().GetId())")
+			emitViaAbsent(g, v, v.Via[0])
+			g.P("		up, err := ", pkgPdid.Ident("From"), "(row.", v.get("", v.Via[0]), "().GetId())")
 			g.P("		if err != nil {")
 			g.P("			return ", pkgUuid.Ident("Nil"), "()", ", nil, err")
 			g.P("		}")

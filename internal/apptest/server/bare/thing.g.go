@@ -9,7 +9,6 @@ import (
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	thing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
 	sql "github.com/protobuf-orm/ent/dialect/sql"
@@ -21,6 +20,10 @@ import (
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	uuid "uuid"
+)
+
+import (
+	entThing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 )
 
 type ThingServiceServer struct {
@@ -56,7 +59,7 @@ func ThingNarrow(ctx context.Context, scope Scope, p predicate.Thing) (predicate
 	ps := make([]predicate.Thing, 0, 3)
 
 	// A row that was erased is not a row a read answers with.
-	ps = append(ps, thing.DateErasedIsNil())
+	ps = append(ps, entThing.DateErasedIsNil())
 	if p != nil {
 		ps = append(ps, p)
 	}
@@ -76,7 +79,7 @@ func ThingNarrow(ctx context.Context, scope Scope, p predicate.Thing) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return thing.And(ps...), nil
+		return entThing.And(ps...), nil
 	}
 }
 
@@ -253,29 +256,29 @@ func (s ThingServiceServer) Get(ctx context.Context, req *apptest.ThingGetReques
 }
 
 func selectThingKey(q *ent.ThingQuery) {
-	q.Select(thing.FieldId)
+	q.Select(entThing.FieldId)
 }
 
 func ThingSelectedFields(m *apptest.ThingSelect) []string {
 	if m.GetAll() {
-		return thing.Columns
+		return entThing.Columns
 	}
 
-	vs := make([]string, 0, len(thing.Columns))
+	vs := make([]string, 0, len(entThing.Columns))
 	{
-		vs = append(vs, thing.FieldId)
+		vs = append(vs, entThing.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, thing.FieldAlias)
+		vs = append(vs, entThing.FieldAlias)
 	}
 	if m.GetDescription() {
-		vs = append(vs, thing.FieldDescription)
+		vs = append(vs, entThing.FieldDescription)
 	}
 	if m.GetDateErased() {
-		vs = append(vs, thing.FieldDateErased)
+		vs = append(vs, entThing.FieldDateErased)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, thing.FieldDateCreated)
+		vs = append(vs, entThing.FieldDateCreated)
 	}
 
 	return vs
@@ -352,7 +355,7 @@ func ThingGetKey(ctx context.Context, db *ent.Client, ref *apptest.ThingRef) (uu
 var thingOrmEntity = ormpatch.MustEntityOf(apptest.File_shared_thing_proto, "Thing")
 
 var thingPatchColumns = entpatch.Columns{
-	1: thing.FieldId, 4: thing.FieldAlias, 8: thing.FieldDescription, 14: thing.FieldDateErased, 15: thing.FieldDateCreated}
+	1: entThing.FieldId, 4: entThing.FieldAlias, 8: entThing.FieldDescription, 14: entThing.FieldDateErased, 15: entThing.FieldDateCreated}
 
 func (s ThingServiceServer) Apply(ctx context.Context, req *apptest.ThingApplyRequest) (*apptest.Thing, error) {
 	if s.admission != nil {
@@ -408,7 +411,7 @@ func (s ThingServiceServer) apply(ctx context.Context, ref *apptest.ThingRef, do
 	}
 	at := &apptest.ThingRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, thing.IdEQ(k))
+	p, err := s.narrow(ctx, entThing.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +531,7 @@ func (s ThingServiceServer) Erase(ctx context.Context, req *apptest.ThingRef) (*
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Thing.Query().Where(p).Select(thing.FieldId).Only(ctx)
+			v, err = st.Db.Thing.Query().Where(p).Select(entThing.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -541,7 +544,7 @@ func (s ThingServiceServer) Erase(ctx context.Context, req *apptest.ThingRef) (*
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = thing.And(p, thing.IdEQ(v.Id))
+		p = entThing.And(p, entThing.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -585,7 +588,7 @@ func ThingPick(req *apptest.ThingRef) (predicate.Thing, error) {
 		return nil, err
 	}
 
-	return thing.And(thing.DateErasedIsNil(), p), nil
+	return entThing.And(entThing.DateErasedIsNil(), p), nil
 }
 
 func pickThing(req *apptest.ThingRef) (predicate.Thing, error) {
@@ -594,7 +597,7 @@ func pickThing(req *apptest.ThingRef) (predicate.Thing, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return thing.IdEQ(v), nil
+			return entThing.IdEQ(v), nil
 		}
 	case apptest.ThingRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Thing")

@@ -161,7 +161,7 @@ var (
 		{Name: "alias", Type: field.TypeString},
 		{Name: "date_erased", Type: field.TypeTime, Nullable: true},
 		{Name: "tenant_id", Type: field.TypeUuid},
-		{Name: "within_id", Type: field.TypeUuid, Unique: true, Nullable: true},
+		{Name: "within_id", Type: field.TypeUuid, Nullable: true},
 	}
 	// CellTable holds the schema information for the "cell" table.
 	CellTable = &schema.Table{

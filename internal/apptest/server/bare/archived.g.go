@@ -7,8 +7,11 @@ import (
 	context "context"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	archived "github.com/lesomnus/payday/internal/apptest/internal/ent/archived"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+)
+
+import (
+	entArchived "github.com/lesomnus/payday/internal/apptest/internal/ent/archived"
 )
 
 type ArchivedServiceServer struct {
@@ -60,7 +63,7 @@ func ArchivedNarrow(ctx context.Context, scope Scope, p predicate.Archived) (pre
 	case 1:
 		return ps[0], nil
 	default:
-		return archived.And(ps...), nil
+		return entArchived.And(ps...), nil
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	errors "errors"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	fact "github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
@@ -22,6 +21,10 @@ import (
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	uuid "uuid"
+)
+
+import (
+	entFact "github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
 )
 
 type FactServiceServer struct {
@@ -73,7 +76,7 @@ func FactNarrow(ctx context.Context, scope Scope, p predicate.Fact) (predicate.F
 	case 1:
 		return ps[0], nil
 	default:
-		return fact.And(ps...), nil
+		return entFact.And(ps...), nil
 	}
 }
 
@@ -425,50 +428,50 @@ func (s FactServiceServer) Get(ctx context.Context, req *apptest.FactGetRequest)
 }
 
 func selectFactKey(q *ent.FactQuery) {
-	q.Select(fact.FieldId)
+	q.Select(entFact.FieldId)
 }
 
 func FactSelectedFields(m *apptest.FactSelect) []string {
 	if m.GetAll() {
-		return fact.Columns
+		return entFact.Columns
 	}
 
-	vs := make([]string, 0, len(fact.Columns))
+	vs := make([]string, 0, len(entFact.Columns))
 	{
-		vs = append(vs, fact.FieldId)
+		vs = append(vs, entFact.FieldId)
 	}
 	if m.GetSubjectId() {
-		vs = append(vs, fact.FieldSubjectId)
+		vs = append(vs, entFact.FieldSubjectId)
 	}
 	if m.GetKey() {
-		vs = append(vs, fact.FieldKey)
+		vs = append(vs, entFact.FieldKey)
 	}
 	if m.GetValue() {
-		vs = append(vs, fact.FieldValue)
+		vs = append(vs, entFact.FieldValue)
 	}
 	if m.GetFieldNumber() {
-		vs = append(vs, fact.FieldFieldNumber)
+		vs = append(vs, entFact.FieldFieldNumber)
 	}
 	if m.GetDateUpdated() {
-		vs = append(vs, fact.FieldDateUpdated)
+		vs = append(vs, entFact.FieldDateUpdated)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, fact.FieldDateCreated)
+		vs = append(vs, entFact.FieldDateCreated)
 	}
 	if m.GetDomain() {
-		vs = append(vs, fact.FieldDomain)
+		vs = append(vs, entFact.FieldDomain)
 	}
 	if m.GetDateStart() {
-		vs = append(vs, fact.FieldDateStart)
+		vs = append(vs, entFact.FieldDateStart)
 	}
 	if m.GetEventId() {
-		vs = append(vs, fact.FieldEventId)
+		vs = append(vs, entFact.FieldEventId)
 	}
 	if m.GetDateSuperseded() {
-		vs = append(vs, fact.FieldDateSuperseded)
+		vs = append(vs, entFact.FieldDateSuperseded)
 	}
 	if m.GetSupersededBy() {
-		vs = append(vs, fact.FieldSupersededBy)
+		vs = append(vs, entFact.FieldSupersededBy)
 	}
 
 	return vs
@@ -560,7 +563,7 @@ func FactGetKey(ctx context.Context, db *ent.Client, ref *apptest.FactRef) (uuid
 var factOrmEntity = ormpatch.MustEntityOf(apptest.File_app_payday_fact_proto, "Fact")
 
 var factPatchColumns = entpatch.Columns{
-	1: fact.FieldId, 2: fact.TenantColumn, 8: fact.FieldSubjectId, 9: fact.FieldKey, 10: fact.FieldValue, 12: fact.FieldFieldNumber, 13: fact.FieldDateUpdated, 15: fact.FieldDateCreated, 16: fact.FieldDomain, 17: fact.FieldDateStart, 19: fact.FieldEventId, 20: fact.FieldDateSuperseded, 21: fact.FieldSupersededBy}
+	1: entFact.FieldId, 2: entFact.TenantColumn, 8: entFact.FieldSubjectId, 9: entFact.FieldKey, 10: entFact.FieldValue, 12: entFact.FieldFieldNumber, 13: entFact.FieldDateUpdated, 15: entFact.FieldDateCreated, 16: entFact.FieldDomain, 17: entFact.FieldDateStart, 19: entFact.FieldEventId, 20: entFact.FieldDateSuperseded, 21: entFact.FieldSupersededBy}
 
 func (s FactServiceServer) apply(ctx context.Context, ref *apptest.FactRef, doc *patchpb.Patch, by string) (*apptest.Fact, error) {
 	plan := &ormpatch.Plan{Entity: factOrmEntity}
@@ -606,7 +609,7 @@ func (s FactServiceServer) apply(ctx context.Context, ref *apptest.FactRef, doc 
 	}
 	at := &apptest.FactRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, fact.IdEQ(k))
+	p, err := s.narrow(ctx, entFact.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -704,7 +707,7 @@ func FactPick(req *apptest.FactRef) (predicate.Fact, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return fact.IdEQ(v), nil
+			return entFact.IdEQ(v), nil
 		}
 	case apptest.FactRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Fact")

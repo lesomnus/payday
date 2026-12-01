@@ -43,6 +43,10 @@ import (
 type Entity struct {
 	graph.Entity
 
+	// accessors are what protoc-gen-go called the accessors of this
+	// entity's messages, and of every other; see [Accessors]. Set by [Read].
+	accessors *Accessors
+
 	// carries says, by verb, whether a request of this entity's Sink can
 	// name a row a relation.Guard may select by anything but its key; see
 	// [carriesNames]. Set by [EmitSink].
@@ -335,6 +339,7 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 
 	// By file and then by declaration, so that the output does not move about
 	// between runs for reasons nobody asked for.
+	accessors := NewAccessors(files)
 	for _, f := range files {
 		if !f.Generate {
 			continue
@@ -349,6 +354,7 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", m.Desc.FullName(), err)
 			}
+			v.accessors = accessors
 
 			s.Entities = append(s.Entities, v)
 		}

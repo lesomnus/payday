@@ -7,7 +7,6 @@ import (
 	context "context"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	notificationrecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationrecord"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	dialect "github.com/protobuf-orm/ent/dialect"
 	sql "github.com/protobuf-orm/ent/dialect/sql"
@@ -17,6 +16,10 @@ import (
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	uuid "uuid"
+)
+
+import (
+	entNotificationRecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationrecord"
 )
 
 type NotificationRecordServiceServer struct {
@@ -68,7 +71,7 @@ func NotificationRecordNarrow(ctx context.Context, scope Scope, p predicate.Noti
 	case 1:
 		return ps[0], nil
 	default:
-		return notificationrecord.And(ps...), nil
+		return entNotificationRecord.And(ps...), nil
 	}
 }
 
@@ -263,50 +266,50 @@ func (s NotificationRecordServiceServer) Get(ctx context.Context, req *apptest.N
 }
 
 func selectNotificationRecordKey(q *ent.NotificationRecordQuery) {
-	q.Select(notificationrecord.FieldId)
+	q.Select(entNotificationRecord.FieldId)
 }
 
 func NotificationRecordSelectedFields(m *apptest.NotificationRecordSelect) []string {
 	if m.GetAll() {
-		return notificationrecord.Columns
+		return entNotificationRecord.Columns
 	}
 
-	vs := make([]string, 0, len(notificationrecord.Columns))
+	vs := make([]string, 0, len(entNotificationRecord.Columns))
 	{
-		vs = append(vs, notificationrecord.FieldId)
+		vs = append(vs, entNotificationRecord.FieldId)
 	}
 	if m.GetTenantId() {
-		vs = append(vs, notificationrecord.FieldTenantId)
+		vs = append(vs, entNotificationRecord.FieldTenantId)
 	}
 	if m.GetKind() {
-		vs = append(vs, notificationrecord.FieldKind)
+		vs = append(vs, entNotificationRecord.FieldKind)
 	}
 	if m.GetTopicKey() {
-		vs = append(vs, notificationrecord.FieldTopicKey)
+		vs = append(vs, entNotificationRecord.FieldTopicKey)
 	}
 	if m.GetSourceId() {
-		vs = append(vs, notificationrecord.FieldSourceId)
+		vs = append(vs, entNotificationRecord.FieldSourceId)
 	}
 	if m.GetPayloadType() {
-		vs = append(vs, notificationrecord.FieldPayloadType)
+		vs = append(vs, entNotificationRecord.FieldPayloadType)
 	}
 	if m.GetPayloadValue() {
-		vs = append(vs, notificationrecord.FieldPayloadValue)
+		vs = append(vs, entNotificationRecord.FieldPayloadValue)
 	}
 	if m.GetDateUpdated() {
-		vs = append(vs, notificationrecord.FieldDateUpdated)
+		vs = append(vs, entNotificationRecord.FieldDateUpdated)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, notificationrecord.FieldDateCreated)
+		vs = append(vs, entNotificationRecord.FieldDateCreated)
 	}
 	if m.GetProducer() {
-		vs = append(vs, notificationrecord.FieldProducer)
+		vs = append(vs, entNotificationRecord.FieldProducer)
 	}
 	if m.GetIdempotencyKey() {
-		vs = append(vs, notificationrecord.FieldIdempotencyKey)
+		vs = append(vs, entNotificationRecord.FieldIdempotencyKey)
 	}
 	if m.GetPayloadPresent() {
-		vs = append(vs, notificationrecord.FieldPayloadPresent)
+		vs = append(vs, entNotificationRecord.FieldPayloadPresent)
 	}
 
 	return vs
@@ -339,7 +342,7 @@ func NotificationRecordPick(req *apptest.NotificationRecordRef) (predicate.Notif
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return notificationrecord.IdEQ(v), nil
+			return entNotificationRecord.IdEQ(v), nil
 		}
 	case apptest.NotificationRecordRef_Publication_case:
 		k := req.GetPublication()
@@ -347,11 +350,11 @@ func NotificationRecordPick(req *apptest.NotificationRecordRef) (predicate.Notif
 		if v, err := entuuid.FromBytes(k.GetTenantId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "publication.tenant_id: %s", err)
 		} else {
-			ps = append(ps, notificationrecord.TenantIdEQ(v))
+			ps = append(ps, entNotificationRecord.TenantIdEQ(v))
 		}
-		ps = append(ps, notificationrecord.ProducerEQ(k.GetProducer()))
-		ps = append(ps, notificationrecord.IdempotencyKeyEQ(k.GetIdempotencyKey()))
-		return notificationrecord.And(ps...), nil
+		ps = append(ps, entNotificationRecord.ProducerEQ(k.GetProducer()))
+		ps = append(ps, entNotificationRecord.IdempotencyKeyEQ(k.GetIdempotencyKey()))
+		return entNotificationRecord.And(ps...), nil
 	case apptest.NotificationRecordRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: NotificationRecord")
 	default:

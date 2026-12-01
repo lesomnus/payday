@@ -271,7 +271,7 @@ func EmitAccounts(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.G
 	g.P("// it in `", a.Field.Name(), "`, and false for one that names none -- or was read")
 	g.P("// without the field.")
 	g.P("func HolderAccount(v *", root.Ident(holder.GoName()), ") (", id, ", bool) {")
-	g.P("	a, err := ", pkgPdid.Ident("From"), "(v.Get", field, "())")
+	g.P("	a, err := ", pkgPdid.Ident("From"), "(v.", holder.get("", a.Field.Name()), "())")
 	g.P("	if err != nil || a.IsZero() {")
 	g.P("		return ", pkgPdid.Ident("Nil"), ", false")
 	g.P("	}")
@@ -560,7 +560,6 @@ func accountRefused(g *protogen.GeneratedFile, s *Schema, holder *Entity, kind s
 
 	f := s.Accounts.Field
 	name := f.Name()
-	at := pascal(name)
 	why := "is the account this membership is of, and is written by the deployment through the server it holds, never by a request"
 
 	switch kind {
@@ -571,12 +570,12 @@ func accountRefused(g *protogen.GeneratedFile, s *Schema, holder *Entity, kind s
 				return
 			}
 		}
-		g.P("	if ", asserted(f), " {")
+		g.P("	if ", asserted(holder, "AddRequest", f), " {")
 
 	case "patch":
-		cond := "req.Has" + at + "()"
+		cond := "req." + holder.has("PatchRequest", name) + "()"
 		if f.IsNullable() {
-			cond += " || req.Get" + at + "Null()"
+			cond += " || req." + holder.get("PatchRequest", name+"_null") + "()"
 		}
 		g.P("	if ", cond, " {")
 

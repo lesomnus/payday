@@ -9,7 +9,6 @@ import (
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	stint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
 	sql "github.com/protobuf-orm/ent/dialect/sql"
@@ -22,6 +21,10 @@ import (
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	uuid "uuid"
+)
+
+import (
+	entStint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
 )
 
 type StintServiceServer struct {
@@ -73,7 +76,7 @@ func StintNarrow(ctx context.Context, scope Scope, p predicate.Stint) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return stint.And(ps...), nil
+		return entStint.And(ps...), nil
 	}
 }
 
@@ -285,32 +288,32 @@ func (s StintServiceServer) Get(ctx context.Context, req *apptest.StintGetReques
 }
 
 func selectStintKey(q *ent.StintQuery) {
-	q.Select(stint.FieldId)
+	q.Select(entStint.FieldId)
 }
 
 func StintSelectedFields(m *apptest.StintSelect) []string {
 	if m.GetAll() {
-		return stint.Columns
+		return entStint.Columns
 	}
 
-	vs := make([]string, 0, len(stint.Columns))
+	vs := make([]string, 0, len(entStint.Columns))
 	{
-		vs = append(vs, stint.FieldId)
+		vs = append(vs, entStint.FieldId)
 	}
 	if m.GetRobotId() {
-		vs = append(vs, stint.FieldRobotId)
+		vs = append(vs, entStint.FieldRobotId)
 	}
 	if m.GetDateStart() {
-		vs = append(vs, stint.FieldDateStart)
+		vs = append(vs, entStint.FieldDateStart)
 	}
 	if m.GetDateEnd() {
-		vs = append(vs, stint.FieldDateEnd)
+		vs = append(vs, entStint.FieldDateEnd)
 	}
 	if m.GetEventId() {
-		vs = append(vs, stint.FieldEventId)
+		vs = append(vs, entStint.FieldEventId)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, stint.FieldDateCreated)
+		vs = append(vs, entStint.FieldDateCreated)
 	}
 
 	return vs
@@ -402,7 +405,7 @@ func StintGetKey(ctx context.Context, db *ent.Client, ref *apptest.StintRef) (uu
 var stintOrmEntity = ormpatch.MustEntityOf(apptest.File_app_stint_proto, "Stint")
 
 var stintPatchColumns = entpatch.Columns{
-	1: stint.FieldId, 2: stint.TenantColumn, 8: stint.FieldRobotId, 9: stint.FieldDateStart, 10: stint.FieldDateEnd, 11: stint.FieldEventId, 15: stint.FieldDateCreated}
+	1: entStint.FieldId, 2: entStint.TenantColumn, 8: entStint.FieldRobotId, 9: entStint.FieldDateStart, 10: entStint.FieldDateEnd, 11: entStint.FieldEventId, 15: entStint.FieldDateCreated}
 
 func (s StintServiceServer) apply(ctx context.Context, ref *apptest.StintRef, doc *patchpb.Patch, by string) (*apptest.Stint, error) {
 	plan := &ormpatch.Plan{Entity: stintOrmEntity}
@@ -448,7 +451,7 @@ func (s StintServiceServer) apply(ctx context.Context, ref *apptest.StintRef, do
 	}
 	at := &apptest.StintRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, stint.IdEQ(k))
+	p, err := s.narrow(ctx, entStint.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +571,7 @@ func (s StintServiceServer) Erase(ctx context.Context, req *apptest.StintRef) (*
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Stint.Query().Where(p).Select(stint.FieldId).Only(ctx)
+			v, err = st.Db.Stint.Query().Where(p).Select(entStint.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -581,7 +584,7 @@ func (s StintServiceServer) Erase(ctx context.Context, req *apptest.StintRef) (*
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = stint.And(p, stint.IdEQ(v.Id))
+		p = entStint.And(p, entStint.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -617,7 +620,7 @@ func StintPick(req *apptest.StintRef) (predicate.Stint, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return stint.IdEQ(v), nil
+			return entStint.IdEQ(v), nil
 		}
 	case apptest.StintRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Stint")

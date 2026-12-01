@@ -22,6 +22,8 @@ const (
 	FieldWithinId = "within_id"
 	// EdgeTenant holds the string denoting the tenant edge name in mutations.
 	EdgeTenant = "tenant"
+	// EdgeWithinInverse holds the string denoting the within_inverse edge name in mutations.
+	EdgeWithinInverse = "within_inverse"
 	// EdgeWithin holds the string denoting the within edge name in mutations.
 	EdgeWithin = "within"
 	// Table holds the table name of the cell in the database.
@@ -33,6 +35,10 @@ const (
 	TenantInverseTable = "tenant"
 	// TenantColumn is the table column denoting the tenant relation/edge.
 	TenantColumn = "tenant_id"
+	// WithinInverseTable is the table that holds the within_inverse relation/edge.
+	WithinInverseTable = "cell"
+	// WithinInverseColumn is the table column denoting the within_inverse relation/edge.
+	WithinInverseColumn = "within_id"
 	// WithinTable is the table that holds the within relation/edge.
 	WithinTable = "cell"
 	// WithinColumn is the table column denoting the within relation/edge.
@@ -93,6 +99,20 @@ func ByTenantField(field string, opts ...sql.OrderTermOption) OrderOption {
 	}
 }
 
+// ByWithinInverseCount orders the results by within_inverse count.
+func ByWithinInverseCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newWithinInverseStep(), opts...)
+	}
+}
+
+// ByWithinInverse orders the results by within_inverse terms.
+func ByWithinInverse(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newWithinInverseStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByWithinField orders the results by within field.
 func ByWithinField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -106,10 +126,17 @@ func newTenantStep() *sqlgraph.Step {
 		sqlgraph.Edge(sqlgraph.M2O, false, TenantTable, TenantColumn),
 	)
 }
+func newWithinInverseStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldId),
+		sqlgraph.To(Table, FieldId),
+		sqlgraph.Edge(sqlgraph.O2M, false, WithinInverseTable, WithinInverseColumn),
+	)
+}
 func newWithinStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldId),
 		sqlgraph.To(Table, FieldId),
-		sqlgraph.Edge(sqlgraph.O2O, false, WithinTable, WithinColumn),
+		sqlgraph.Edge(sqlgraph.M2O, true, WithinTable, WithinColumn),
 	)
 }

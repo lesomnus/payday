@@ -404,6 +404,14 @@ fails loudly rather than quietly, in the way §3 above describes.
 referencing it — `generated filepath to the entity not found`. Declare the
 target first.
 
+### An edge to its own kind
+
+A single edge to the entity's own kind with no inverse declared, `Cell within`,
+is ent's many-to-one: many rows may point at one. protoc-gen-orm-ent writes its
+list side as `<edge>_inverse`, so a member of that name beside it is refused,
+and a database made before it was so keeps a unique index on the column until
+it is dropped ([migrating](migrating.md#an-edge-to-its-own-kind-is-many-to-one)).
+
 ## 5. Identifiers
 
 A UUIDv8 carrying one byte that says what kind of thing it names.
@@ -558,6 +566,10 @@ has no second half to carry, so its ref takes the alias bare on the oneof: that
 is Tenant, and it is why there is no `TenantRefBySlug`. An entity with an
 `alias` and no uniqueness at all gets neither, since an alias nothing keeps
 unique cannot name a row.
+
+Every other unique index gives the reference a case of its own,
+`<E>RefBy<Index>`, with a field for each of its columns that says whether it
+was set, so a bool in one is looked up by `false` as by `true`.
 
 The domain can be left off when the surrounding context implies it:
 `RobotService.Get` expects a Robot, so `Slug.Expect` fills it in and

@@ -213,13 +213,16 @@ func (h *hiding) emitHeld(g *protogen.GeneratedFile, root protogen.GoImportPath,
 			continue
 		}
 
+		// The getter protoc-gen-go wrote, which is not always `Get` and the
+		// field's Go name: see [Accessors].
+		get, _ := f.MethodName("Get")
 		switch {
 		case f.Desc.IsMap() || f.Desc.IsList():
-			g.P("	for _, w := range v.Get", f.GoName, "() {")
+			g.P("	for _, w := range v.", get, "() {")
 			g.P("		", hideName(v, root), "(w)")
 			g.P("	}")
 		default:
-			g.P("	", hideName(v, root), "(v.Get", f.GoName, "())")
+			g.P("	", hideName(v, root), "(v.", get, "())")
 		}
 	}
 	g.P("")

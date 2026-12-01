@@ -39,6 +39,7 @@ import (
 	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/gofeaturespb"
 	"google.golang.org/protobuf/types/pluginpb"
 
 	"github.com/lesomnus/payday/internal/pdgen"
@@ -89,7 +90,19 @@ func main() {
 
 	// An ent package is imported under a name of payday's, which its path
 	// carries until the import is written; see [pdgen.Paths.EntPkg].
-	protogen.Options{ParamFunc: fs.Set, ImportRewriteFunc: pdgen.RewriteImport}.Run(func(p *protogen.Plugin) error {
+	//
+	// And the messages are taken to be generated with the opaque API, which
+	// is what `pd gen` tells protoc-gen-go: the accessors this plugin writes
+	// are asked of protogen ([pdgen.Accessors]), and what it answers depends
+	// on the API, which is protoc-gen-go's option and not this plugin's to
+	// know. `default_api_level` and `apilevelM<file>`, given to this plugin as
+	// they are to protoc-gen-go, say otherwise, and so does a file's own
+	// `features.(pb.go).api_level`.
+	protogen.Options{
+		ParamFunc:         fs.Set,
+		ImportRewriteFunc: pdgen.RewriteImport,
+		DefaultAPILevel:   gofeaturespb.GoFeatures_API_OPAQUE,
+	}.Run(func(p *protogen.Plugin) error {
 		return run(context.Background(), p, o)
 	})
 }
