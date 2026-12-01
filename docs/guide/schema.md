@@ -647,7 +647,7 @@ present and equal — `{team: core, tier: gold}` is rows carrying both.
 by: [{name: "ref"}, {name: "tenant"}, {name: "labels"}]
 ```
 
-Two things it is worth knowing the answer to before asking:
+Three things it is worth knowing the answer to before asking:
 
 - **A missing key is not an empty value.** `{team: ""}` is rows that say the
   team is empty, and not rows that have never heard of `team`. Reading a map by
@@ -656,6 +656,11 @@ Two things it is worth knowing the answer to before asking:
 - **An empty map constrains nothing**, the way an absent scalar does. A filter
   that names nothing else is then a filter that names nothing, which was already
   refused.
+- **A key is the caller's string**, written into the statement quoted for the
+  database, so a quote or a backslash in it is part of the key. A few spellings
+  are still read as JSON path syntax rather than as a key: an index such as
+  `[0]` on every engine, a name in double quotes (`"team"` is `team`) on SQLite
+  and MySQL, and `*` on MySQL.
 
 No selector grammar — `k in (...)`, `!k`. That is a language, and a language in
 a generator is where an `Rpc` somebody wrote is the better answer.
