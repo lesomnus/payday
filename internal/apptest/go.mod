@@ -20,7 +20,7 @@ require (
 	github.com/lesomnus/z v0.0.0-20260531102454-3f1853bb4278
 	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/ncruces/go-sqlite3 v0.35.3
-	github.com/protobuf-orm/ent v0.0.0-20261024205432-0dd7dadc81bc
+	github.com/protobuf-orm/ent v0.0.0-20261201085214-e551484c9f32
 	github.com/protobuf-orm/protobuf-orm v0.0.0-20261125011452-a062a5dd25fc
 	github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261128022808-7cf4f3348db4
 	github.com/stretchr/testify v1.12.1
