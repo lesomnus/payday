@@ -24,6 +24,7 @@
 //
 //	Read   of a robot     robot:<id>#read
 //	Patch  of a robot     robot:<id>#patch, and cell:<new cell>#add_robot when it moves
+//	                      and robot:<id>#clear_cell when it takes it out of its cell
 //	Erase  of a robot     robot:<id>#erase
 //	Add    of a robot     cell:<its cell>#add_robot -- the parent, not the row
 //
@@ -43,15 +44,26 @@
 // wrote a rule for, and its answer is no. A Patch that sets no parent is
 // decided by the row's own `patch`: there is nothing to be moved under.
 //
+// A write that clears one of its parents -- a Patch that takes a robot out of
+// its cell, leaving it under its tenant -- is asked `clear_<field>` of the row
+// itself, beside its `patch`, and needs both. Not `add_<type>` of the parent
+// it is left under, as an Add with no cell is: the request that clears a cell
+// does not name the tenant, a write is asked before the row is read, and the
+// caller's tenant is not necessarily the row's. What it does name is the row,
+// and the engine holds the row's present relations, so a permission on the
+// row can say who may detach it -- `clear_cell = cell->operator +
+// tenant->admin`. It is asked whenever the edge is a parent, by the same rule
+// that asks `add_<type>`: a schema whose writes never clear a parent needs
+// none, and one whose writes do fails them closed until it defines it, as it
+// fails any permission it lacks. Clearing an edge that is not a parent asks
+// nothing more, as setting one does not.
+//
 // The generated sink hands a write every edge its request sets, whether or
 // not it changed, and nothing tells an adapter the row's previous parent: a
 // Patch that only restates its parent is asked `add_<type>` of that parent
-// too. And a write that clears an edge carries no Link for it, so a Patch
-// that takes a robot out of its cell, leaving it under its tenant, sets no
-// parent and is decided by the row's `patch` alone -- where adding a robot
-// under the tenant needs `tenant#add_robot`. An engine schema that must stop
-// it makes `patch` on the row as strong as it needs to be; the adapter cannot
-// see it.
+// too, and a Patch that moves a robot to another cell is asked nothing of the
+// cell it leaves. A schema that must guard leaving a cell for another writes
+// it into the row's `patch`, as `clear_<field>` guards leaving it for none.
 //
 // A represented call -- a person at a device, [frame.Frame.Caller] -- is
 // asked for the person and the device, and allowed only when both are; a
@@ -147,6 +159,12 @@ type Options struct {
 	// [relation.Add] is the stem of the parent's permission: `create` asks
 	// `cell:…#create_robot`. An action of the app's own is asked of the object
 	// once it is given a permission here; one with none is refused.
+	//
+	// It does not rename the stem of `clear_<field>`, which a write that
+	// clears a parent is asked of its row: that is no action's -- the write
+	// is a Patch, asked `patch` beside it -- and a key here for it would be
+	// an Action payday never asks. A schema in other names writes
+	// `clear_<field>` as it is.
 	Permissions map[relation.Action]string
 
 	// Parents overrides which edge of an entity is the parent a write that
@@ -155,10 +173,11 @@ type Options struct {
 	// says ([relation.Names.Parents]), nearest first; one here has that one
 	// edge alone, and one here with "" has none.
 	//
-	// The parent is the only edge whose target a write is asked about, so
-	// naming another, or none, says the table's are not containers to this
-	// app. With `app.Robot: tenant`, moving a robot from one cell to another
-	// is decided by `robot#patch` alone, and a robot is added under its
+	// The parent is the only edge whose target a write is asked about, and
+	// the only edge whose clearing is asked about, so naming another, or
+	// none, says the table's are not containers to this app. With
+	// `app.Robot: tenant`, moving a robot from one cell to another, or out of
+	// any, is decided by `robot#patch` alone, and a robot is added under its
 	// tenant whatever cell it names; with `app.Robot: ""`, every Add of a
 	// robot is refused -- there is nothing to ask it of -- and a move is the
 	// row's `patch`.
@@ -221,16 +240,18 @@ type named struct {
 	add     string
 }
 
-// parent is one edge a row can hang from: the edge's field, and the type of
-// the row it points at as the engine is told it.
+// parent is one edge a row can hang from: the edge's field, the type of the
+// row it points at as the engine is told it, and the permission a write that
+// clears it is asked of the row itself: `clear_cell`.
 type parent struct {
 	field string
 	typ   string
+	clear string
 }
 
 // New resolves the options against the name table, and refuses every name
-// SpiceDB would refuse -- a type, a permission, an `add_<type>` -- now rather
-// than on the first request that carries it.
+// SpiceDB would refuse -- a type, a permission, an `add_<type>`, a
+// `clear_<field>` -- now rather than on the first request that carries it.
 func New(client Client, o Options) (*Adapter, error) {
 	if client == nil {
 		return nil, errors.New("relationspicedb: no client")
@@ -343,7 +364,16 @@ func New(client Client, o Options) (*Adapter, error) {
 			if err := claim(target, pt); err != nil {
 				return nil, err
 			}
-			n.parents = append(n.parents, parent{field: field, typ: pt})
+			// Held to the rules for every parent, whether or not a write can
+			// clear it: whether it can is the schema's, which the name table
+			// does not say, and a field the engine cannot take as a
+			// permission would otherwise be found by the first write that
+			// clears it.
+			detach := "clear_" + field
+			if err := permission(detach); err != nil {
+				return nil, fmt.Errorf("relationspicedb: the permission a write of %s that clears its %s is asked of the row: %w", e, field, err)
+			}
+			n.parents = append(n.parents, parent{field: field, typ: pt, clear: detach})
 		}
 		n.add = a.perms[relation.Add] + "_" + a.bare(e)
 		if err := permission(n.add); err != nil {
@@ -679,6 +709,17 @@ func (a *Adapter) questions(n named, v relation.Item) []asked {
 			return nil
 		case set:
 			qs = append(qs, k)
+		}
+		// A row taken out of a parent is asked of itself: the parent it is
+		// left under is in no request that clears one, and the parent it
+		// leaves is known only to the engine, by the row's own relations.
+		// Asking `add_<type>` of the next parent out, as an Add with none
+		// set is, would need the row read first -- and the caller's tenant
+		// is not necessarily the row's.
+		for _, p := range n.parents {
+			if slices.Contains(v.Cleared, p.field) {
+				qs = append(qs, asked{object: self.object, perm: p.clear, none: self.none})
+			}
 		}
 	}
 	return qs

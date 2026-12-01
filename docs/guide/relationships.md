@@ -50,8 +50,8 @@ walled = walled.WithRelations(guard)
 `v1.NewPermissionsServiceClient(conn)` -- connected and authenticated as you
 connect it; the adapter adds no credentials, retries or caches of its own.
 `relationspicedb.New` refuses, at start, every name SpiceDB would refuse --
-a type, a permission, an `add_<type>`, the type of a caller -- rather than
-leave it to the first request.
+a type, a permission, an `add_<type>`, a `clear_<field>`, the type of a
+caller -- rather than leave it to the first request.
 
 An `Add` is asked of the parent the row is put under, since a row that does
 not exist yet has no tuples to ask about. `pd.RelationNames` says which rows
@@ -78,11 +78,12 @@ adapter, err := relationspicedb.New(client, relationspicedb.Options{
 
 That refuses every `Add` of a cell without asking: with no parent there is
 nothing to ask, and the answer to a question nobody wrote a rule for is no.
-**The parent is the only edge whose target a write is asked about**, so
-naming another, or none, says the table's are not containers to your app:
-with `"app.Robot": "tenant"`, moving a robot from one cell to another is
-decided by `robot#patch` alone, and with `"app.Robot": ""` every `Add` of a
-robot is refused while a move is its `patch`. An entity with no parent at
+**The parent is the only edge whose target a write is asked about**, and the
+only one whose clearing is, so naming another, or none, says the table's are
+not containers to your app: with `"app.Robot": "tenant"`, moving a robot from
+one cell to another, or out of any, is decided by `robot#patch` alone, and
+with `"app.Robot": ""` every `Add` of a robot is refused while a move is its
+`patch`. An entity with no parent at
 all -- a global one, the tenant itself, or one that names its tenant by a
 column -- has none unless `Parents` names one.
 
@@ -99,12 +100,14 @@ subject is the caller, `holder:<actor>`. One `Check` is one
 | `Patch` of a robot | `robot:<robot>#patch` |
 | `Patch` that carries its cell -- a move, or the cell it already has | `robot:<robot>#patch` and `cell:<that cell>#add_robot` |
 | `Patch` that carries its tenant and no cell | `robot:<robot>#patch` and `tenant:<tenant>#add_robot` |
+| `Patch` or `Apply` that clears its cell -- takes it out, under its tenant | `robot:<robot>#patch` and `robot:<robot>#clear_cell` -- the row, not a parent |
 | `Erase` of a robot | `robot:<robot>#erase` |
 | `Add` of a robot in a cell | `cell:<its cell>#add_robot` -- the parent, never the row |
 | `Add` of a robot in no cell | `tenant:<its tenant>#add_robot` |
 | `Add` or `Patch` whose nearest parent is named by nothing the caller can see | nothing: refused |
 | `Add` that sets no parent, or of an entity with none | nothing: refused |
-| `Patch` that sets no parent | its own `patch` alone: there is nothing to be moved under |
+| `Patch` that sets no parent and clears none | its own `patch` alone: there is nothing to be moved under |
+| `Patch` that clears an edge that is no parent | its own `patch` alone, as one that sets such an edge |
 | an action it was given no permission for | nothing: refused |
 | `Read` of an entity's `pdid.None`, what a name of no row is asked as | asked, so that it costs what a refused row costs, and answered no |
 
@@ -113,12 +116,23 @@ answered differently. A `Patch` is handed every edge its request sets, changed
 or not, and nothing says which parent the row had before: one that restates
 its cell is asked `add_robot` of it, as a move is.
 
-**A `Patch` that clears an optional set** -- takes a robot out of its cell,
-leaving it under its tenant -- carries no edge, since a write that clears one
-carries nothing for it, and so is decided by the robot's `patch` alone, where
-*adding* a robot under the tenant needs `tenant#add_robot`. The adapter cannot
-see it; a schema that must stop it makes `patch` on the row as strong as it
-needs to be.
+**A write that clears a parent is asked of the row**: a `Patch` with
+`cell_null`, or an `Apply` whose document removes `cell`, takes the robot out
+of its cell and leaves it under its tenant, and is asked
+`robot:<robot>#clear_cell` beside its `patch`. Not `tenant#add_robot`, as an
+`Add` in no cell is: the request that clears a cell does not name the tenant,
+a write is asked before the row is read, and the caller's tenant is not
+necessarily the robot's. What the request does name is the robot, and the
+engine knows what the robot is in -- so the schema says, on the robot, who may
+detach it. It is asked by the same rule as `add_<type>`, whenever the edge is
+a parent: a schema whose writes never clear a parent needs no `clear_<field>`,
+and one whose writes do fails them `Unavailable` until it defines it. A
+`Patch` that sets and clears an edge in one request clears it, as the server
+writes it, and is asked as a clear.
+
+A move from one cell to another asks nothing of the cell it leaves: nothing
+says which that was. A schema that must guard leaving a cell for another puts
+it in the robot's own `patch`, as `clear_cell` guards leaving it for none.
 
 Edges other than the parents are not asked about. A represented call
 (`Frame.Caller`) is asked for the person and for the device, in the same
@@ -170,19 +184,31 @@ definition cell {
 }
 
 definition robot {
+	relation tenant: tenant
 	relation cell: cell
 	relation owner: holder
 
 	permission read = owner + cell->read
 	permission patch = owner + cell->patch
 	permission erase = owner + cell->erase
+	permission clear_cell = cell->operator + tenant->admin
 }
 ```
 
 Each row is `read`, `patch` and `erase`; each parent is `add_<child type>`
 besides, one per kind of child, so that who may add a robot to a cell and who
-may add a tool to it are two rules. The relation from a row to its parent is
-named by the edge's field (`cell`, not `cell_id`).
+may add a tool to it are two rules; and a row that can be taken out of a
+parent is `clear_<field>`, here `clear_cell`: whoever operates the cell the
+robot is in *at that moment*, or administers its tenant, may take it out.
+Owning the robot is not enough on its own -- but an owner who operates
+another cell may move the robot there (its `patch`, and that cell's
+`add_robot`) and then take it out, since by then they operate the cell it is
+in. That is the rule as written: leaving a cell for another is decided by
+the robot's `patch`, above. A schema that must stop the two steps makes
+`patch` on the robot, or `add_robot` on a cell, as strong as it needs to be.
+The relation from a row to its parent is named by the edge's field (`cell`,
+not `cell_id`), and `tenant` is there for that rule, with its tuple written
+as `cell` is.
 
 What makes a holder able to read a robot is two tuples, written by you: where
 the robot is, and who views the cell.
@@ -323,8 +349,9 @@ presents its own sees no other's tuples. Skip without `PDTEST_SPICEDB`, and
 make a skip fail the CI job that provides one: a skipped engine test is a pass
 that asked nothing. And hold the schema to `pd.RelationNames` in a test that
 needs no engine -- every type a table, every relation to a row an edge, every
-`add_<type>` on a parent the table names -- so that renaming a message or an
-edge fails it rather than detach the schema. payday's test app does all of
+`add_<type>` on a parent the table names, every `clear_<field>` on a row whose
+parents name it -- so that renaming a message or an edge fails it rather than
+detach the schema. payday's test app does all of
 this (`internal/apptest/cmd/spicedb_test.go`). And run the walk's refusing
 passes with the adapter against your schema
 ([testing](testing.md#with-your-adapter-and-a-real-engine)): every generated
@@ -386,7 +413,7 @@ What each action is asked, and what the item carries:
 | `Item.Action` | asked by | `Item.Object` | `Item.Edges` |
 | --- | --- | --- | --- |
 | `relation.Read` | every read: `Get`, `List`, `Watch`, the resource stream, and beside every write of a row | the row's identifier, whether or not a row has it | none |
-| `relation.Patch` | `Patch` and `Apply`, in the same check as the read | the row's identifier | the edges it moves -- a `Patch`'s fields, an `Apply`'s document compiled as the server compiles it; an edge it clears is not among them |
+| `relation.Patch` | `Patch` and `Apply`, in the same check as the read | the row's identifier | the edges it moves -- a `Patch`'s fields, an `Apply`'s document compiled as the server compiles it; an edge it clears is not among them, and its field is in `Item.Cleared` |
 | `relation.Erase` | `Erase`, in the same check as the read | the row's identifier | none |
 | `relation.Add` | `Add`, and every item of an `AddMany` in one check | the identifier the caller supplied, or the entity's `pdid.None` when the server will mint one | every edge the request sets |
 
@@ -399,8 +426,14 @@ anything under*: the zero identifier, for a name nothing resolved (of an
 entity the Guard does not ask about) or a key that is no identifier; and the
 target entity's `pdid.None`, for a name of no row the caller can see.
 
-An edge a write clears carries no `Link`: a `Patch` that detaches a robot
-from its cell looks, to the adapter, like one that does not move it.
+An edge a write clears carries no `Link` -- it points at nothing -- and its
+field is in `Item.Cleared`, in the order of the entity's edges: a `Patch`
+with `cell_null`, or an `Apply` whose document removes `cell`, carries
+`Cleared: ["cell"]`. An edge set and cleared in one `Patch` is cleared, as the
+server writes it. Nothing says which row the edge pointed at before -- a
+write is asked before the row is read -- so decide a clear by the row
+itself: the engine holds the row's present relations. An `Add`, a read and an
+`Erase` clear nothing.
 
 An engine holds no tuples about an object that does not exist yet, so decide
 an `Add` by the parent it is put under -- the Cell a Robot is added in -- and
@@ -972,8 +1005,10 @@ What it does not hide, or does not decide:
   first, such as the gate compiling an `Apply`'s document, it refuses first.
 - **A write needs a read.** A caller the engine lets write a row and not read
   it is told it may not read it.
-- **A write that clears an edge**: it carries no `Link`, so an adapter cannot
-  tell *detached from its parent* from *not moved*.
+- **Where a row moved from**: a write that moves an edge carries its new
+  target, and one that clears an edge the edge's field (`Item.Cleared`), but
+  neither the row the edge pointed at before. A rule about leaving a parent
+  is asked of the row itself.
 - **How long a write took**: a key the engine lets the caller read and not
   write, of a row the caller cannot see, costs one primary-key lookup more
   than one it lets it write, though both answer alike.

@@ -23,10 +23,12 @@ definition cell {
 }
 
 definition robot {
+	relation tenant: tenant
 	relation cell: cell
 	relation owner: holder
 
 	permission read = owner + cell->read
 	permission patch = owner + cell->patch
 	permission erase = owner + cell->erase
+	permission clear_cell = cell->operator + tenant->admin
 }

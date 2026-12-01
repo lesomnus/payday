@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
+	"github.com/lesomnus/protobuf-patch/patch"
 	"github.com/lesomnus/z"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -627,6 +628,75 @@ func TestSpiceDBDecidesAddsAndMovesByTheParent(t *testing.T) {
 		require.Equal(t, j, joints())
 		require.NoError(t, jointOn(w.as("owner"), "elbow"))
 		require.Equal(t, j+1, joints())
+	})
+}
+
+// TestSpiceDBDecidesTakingARobotOutOfItsCellByTheRobot, through the generated
+// RPCs: a Patch that clears the robot's cell, and an Apply whose document
+// removes it, are `clear_cell` on the robot beside its `patch`. Its owner, who
+// may patch it, may not take it out, and nothing is written; an operator of
+// its cell may. A schema without `clear_cell` closes such a write
+// Unavailable, and leaves a Patch that clears nothing as it was.
+func TestSpiceDBDecidesTakingARobotOutOfItsCellByTheRobot(t *testing.T) {
+	e := spiceDB(t, spiceSchema)
+	w := spiceWorldOf(t, e, spiceDefault(), relation.Options{})
+	e.write(spiceTuple{"robot", w.robot, "tenant", "tenant", w.Tenant})
+	cellOf := func() pdid.Id {
+		return pdid.Id(w.Ent.Robot.GetX(w.ctx, uuid.UUID(w.robot)).CellId)
+	}
+	back := func(t *testing.T) {
+		_, err := w.Ungated.Robot().Patch(w.ctx, app.RobotPatchRequest_builder{Ref: spiceRef(w.robot), Cell: app.CellRef_builder{Id: w.cell.Bytes()}.Build(), DateUpdatedForce: z.Ptr(true)}.Build())
+		require.NoError(t, err)
+	}
+	takes := map[string]func(ctx context.Context) error{
+		"Patch": func(ctx context.Context) error {
+			_, err := w.client.Robot().Patch(ctx, app.RobotPatchRequest_builder{Ref: spiceRef(w.robot), CellNull: z.Ptr(true), DateUpdatedForce: z.Ptr(true)}.Build())
+			return err
+		},
+		"Apply": func(ctx context.Context) error {
+			_, err := w.client.Robot().Apply(ctx, app.RobotApplyRequest_builder{Ref: spiceRef(w.robot), Patch: patch.MustNewUntyped(patch.Target(patch.Name("cell")).Remove())}.Build())
+			return err
+		},
+	}
+	for verb, take := range takes {
+		t.Run(verb, func(t *testing.T) {
+			x := require.New(t)
+			x.NoError(w.patch(w.as("owner"), w.robot, "the owner"), "the owner may patch it")
+			spiceUnwritten(t, take(w.as("owner")), "and not take it out of its cell")
+			x.Equal(w.cell, cellOf())
+
+			w.counted.take()
+			x.NoError(take(w.as("operator")), "an operator of its cell")
+			x.True(cellOf().IsZero(), "taken out of its cell")
+			checks, _ := w.counted.take()
+			x.Contains(checks, 3, "the read, the patch and the clear, in one request: %v", checks)
+			back(t)
+
+			x.NoError(take(w.as("admin")), "an admin of its tenant")
+			x.True(cellOf().IsZero())
+			back(t)
+		})
+	}
+
+	t.Run("and a schema without clear_cell", func(t *testing.T) {
+		lacking := strings.Replace(spiceSchema, "\tpermission clear_cell = cell->operator + tenant->admin\n", "", 1)
+		require.NotEqual(t, spiceSchema, lacking)
+		w := spiceWorldOf(t, spiceDB(t, lacking), spiceDefault(), relation.Options{})
+		for verb, take := range map[string]func(ctx context.Context) error{
+			"Patch": func(ctx context.Context) error {
+				_, err := w.client.Robot().Patch(ctx, app.RobotPatchRequest_builder{Ref: spiceRef(w.robot), CellNull: z.Ptr(true), DateUpdatedForce: z.Ptr(true)}.Build())
+				return err
+			},
+			"Apply": func(ctx context.Context) error {
+				_, err := w.client.Robot().Apply(ctx, app.RobotApplyRequest_builder{Ref: spiceRef(w.robot), Patch: patch.MustNewUntyped(patch.Target(patch.Name("cell")).Remove())}.Build())
+				return err
+			},
+		} {
+			err := take(w.as("operator"))
+			require.Equal(t, codes.Unavailable, status.Code(err), "%s: %v", verb, err)
+			require.Equal(t, w.cell, pdid.Id(w.Ent.Robot.GetX(w.ctx, uuid.UUID(w.robot)).CellId))
+		}
+		require.NoError(t, w.patch(w.as("operator"), w.robot, "the operator"), "a Patch that clears nothing")
 	})
 }
 

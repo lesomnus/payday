@@ -275,6 +275,69 @@ func TestEngineDecidesAnAddByItsParent(t *testing.T) {
 	})
 }
 
+// A robot taken out of its cell is asked of the robot, `clear_cell`, beside
+// its `patch`: in the guide's schema an operator of the cell it is in and an
+// admin of its tenant may, and its owner, who may patch it, may not. A
+// schema with no `clear_cell` fails such a write closed, and leaves every
+// other write as it was.
+func TestEngineDecidesTakingARowOutOfItsParentByTheRow(t *testing.T) {
+	e := spicedb(t, schema)
+	w := populate(e)
+	admin := pdid.New(holderDomain)
+	e.write(
+		tuple("robot", w.robot, "tenant", "tenant", w.tenant),
+		tuple("tenant", w.tenant, "admin", "holder", admin),
+	)
+	a := adapter(t, e, engineOptions())
+	patch := func(robot pdid.Id) relation.Item {
+		return relation.Item{Action: relation.Patch, Entity: "app.Robot", Object: robot}
+	}
+	out := func(robot pdid.Id) relation.Item {
+		return relation.Item{Action: relation.Patch, Entity: "app.Robot", Object: robot, Cleared: []string{"cell"}}
+	}
+
+	require.Equal(t, []bool{true, false}, check(t, a, as(w.owner), patch(w.robot), out(w.robot)), "the owner may patch it, and not take it out of its cell")
+	require.Equal(t, []bool{true, true}, check(t, a, as(w.operator), patch(w.robot), out(w.robot)), "an operator of its cell")
+	require.Equal(t, []bool{true, true}, check(t, a, as(admin), patch(w.robot), out(w.robot)), "an admin of its tenant")
+	require.Equal(t, []bool{false, false}, check(t, a, as(w.viewer), patch(w.robot), out(w.robot)))
+	require.Equal(t, []bool{false}, check(t, a, as(w.operator), out(pdid.None(robotDomain))), "None")
+
+	t.Run("and with clear_cell held, patch is still needed", func(t *testing.T) {
+		// Granted clear_cell through the cell, and nothing that patches.
+		e := spicedb(t, strings.Replace(schema, "permission clear_cell = cell->operator + tenant->admin", "permission clear_cell = cell->operator + cell->viewer + tenant->admin", 1))
+		w := populate(e)
+		a := adapter(t, e, engineOptions())
+		require.Equal(t, []bool{false}, check(t, a, as(w.viewer), out(w.robot)))
+		// Not because the engine refuses the viewer clear_cell: it allows it.
+		res, err := e.CheckPermission(context.Background(), &v1.CheckPermissionRequest{
+			Consistency: &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}},
+			Resource:    &v1.ObjectReference{ObjectType: "robot", ObjectId: w.robot.String()},
+			Permission:  "clear_cell",
+			Subject:     &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "holder", ObjectId: w.viewer.String()}},
+		})
+		require.NoError(t, err)
+		require.Equal(t, v1.CheckPermissionResponse_PERMISSIONSHIP_HAS_PERMISSION, res.GetPermissionship())
+	})
+
+	t.Run("and a schema without clear_cell fails it closed", func(t *testing.T) {
+		lacking := strings.Replace(schema, "\tpermission clear_cell = cell->operator + tenant->admin\n", "", 1)
+		require.NotEqual(t, schema, lacking)
+		e := spicedb(t, lacking)
+		w := populate(e)
+		a := adapter(t, e, engineOptions())
+		require.Equal(t, []bool{true}, check(t, a, as(w.owner), patch(w.robot)), "a write that clears nothing is as it was")
+		allowed, err := a.Check(context.Background(), relation.Query{Frame: as(w.operator), Items: []relation.Item{patch(w.robot), out(w.robot)}})
+		require.Error(t, err, "one item the engine cannot answer fails the call")
+		require.Nil(t, allowed)
+		t.Logf("the engine said: %v", err)
+
+		g, err := relation.New(a, relation.Options{Entities: []string{"app.Robot"}}, engineNames(), engineNames().Entities(), nil)
+		require.NoError(t, err)
+		_, err = g.Check(frame.Into(context.Background(), as(w.operator)), "/app.RobotService/Patch", []relation.Item{read(w.robot), out(w.robot)})
+		require.Equal(t, codes.Unavailable, status.Code(err))
+	})
+}
+
 func TestEngineAsksBothPartiesOfARepresentedCall(t *testing.T) {
 	e := spicedb(t, schema)
 	w := populate(e)

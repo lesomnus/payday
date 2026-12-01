@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
@@ -93,10 +95,16 @@ func spiceDefinitions(t *testing.T, sch string) map[string]spiceDefinition {
 // that renaming a message or an edge fails here rather than detach the
 // engine's schema from the app without a word: every type is an entity's
 // table name, every relation to another entity is an edge of the entity
-// with that field and that target, and every parent's `add_<type>` is on the
-// type of an edge the entity's Parents name. And the other way round: every
-// entity it defines can be added under each of its parents, and has the
-// three permissions a row is asked.
+// with that field and that target, every parent's `add_<type>` is on the
+// type of an edge the entity's Parents name, and every `clear_<field>` is on
+// the entity whose Parents name that field. And the other way round: every
+// entity it defines can be added under each of its parents, has the three
+// permissions a row is asked, and can be taken out of each parent its Patch
+// can clear -- the parents with an `<field>_null` in its PatchRequest, which
+// is what a write that clears one is asked of the row by. That last is read
+// off the Patch alone: an entity with an Apply and no Patch, whose document
+// can remove a parent, is not caught here. In this app the Cell is the one
+// with an Apply and no Patch, and its one parent, its tenant, is immutable.
 //
 // A relation whose type is one a caller can be -- `owner: holder` -- is a
 // role, which is the app's own to name and nothing the table says.
@@ -143,6 +151,10 @@ func TestSpiceDBSchemaIsInTheAppsNames(t *testing.T) {
 			x.Equal(target, targetOf(e, rel), "%s#%s: %s has no edge %q to a %s", typ, rel, e, rel, target)
 		}
 		for perm := range d.permissions {
+			if field, ok := strings.CutPrefix(perm, "clear_"); ok {
+				x.Contains(n.Parents(e), field, "%s#%s: %s does not hang from its %q (its parents are %v)", typ, perm, e, field, n.Parents(e))
+				continue
+			}
 			child, ok := strings.CutPrefix(perm, "add_")
 			if !ok {
 				continue
@@ -155,21 +167,29 @@ func TestSpiceDBSchemaIsInTheAppsNames(t *testing.T) {
 			}
 			x.Contains(parents, typ, "%s#%s: a %s does not hang from a %s (its parents are %v)", typ, perm, child, typ, n.Parents(c))
 		}
-		// And each parent the table gives it can be asked to take one.
+		// And each parent the table gives it can be asked to take one, and
+		// each its Patch can clear, to let one go.
+		patch, _ := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(e + "PatchRequest"))
 		for _, f := range n.Parents(e) {
 			parent := targetOf(e, f)
 			x.Contains(defs, parent, "%s hangs from %s by %s, and there is no definition of it", typ, parent, f)
 			x.Contains(defs[parent].permissions, "add_"+typ, "%s cannot be added under its %s", typ, f)
+			if patch != nil && patch.Descriptor().Fields().ByName(protoreflect.Name(f+"_null")) != nil {
+				x.Contains(d.permissions, "clear_"+f, "%s cannot be taken out of its %s, which its Patch clears", typ, f)
+			}
 		}
 	}
 
 	// The entities the stack is tried with, the one a caller is, and one that
 	// hangs from a robot: a schema that lost any of them would pass the above
-	// and try nothing.
+	// and try nothing. And the robot's PatchRequest, by the name the check
+	// above looks it up by: a name that found nothing would hold nothing.
 	for _, e := range append(slices.Clone(spiceEntities), "app.Holder", "app.Tenant", "app.Reading") {
 		typ, _ := n.Type(e)
 		x.Contains(defs, typ, e)
 	}
+	_, err := protoregistry.GlobalTypes.FindMessageByName("app.RobotPatchRequest")
+	x.NoError(err)
 }
 
 // TestSpiceDBSchemaIsTheGuidesAndMore: every line of every definition the
