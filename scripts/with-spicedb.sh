@@ -192,7 +192,15 @@ cat >"${__tmp}/create.json" <<JSON
 }
 JSON
 
+# The create finishes however this is interrupted, so that the engine's
+# answer reaches the body for the EXIT trap to read the Id from. An interrupt
+# sent to the process group kills curl too, the engine still carries out a
+# create it was already sent, and the container was left behind with no id
+# for this run to remove it by. Only the subshell `$(...)` makes ignores the
+# signals: the shell's own traps fire when curl returns, at most `--max-time`
+# later.
 __create() {
+	trap '' INT TERM
 	__request POST "/containers/create?name=${__name}" \
 		--header 'Content-Type: application/json' \
 		--data-binary "@${__tmp}/create.json"
