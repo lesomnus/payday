@@ -332,7 +332,7 @@ func condition(e *Entity, w *pdpb.Meter_Where) (Where, error) {
 
 	if w.HasSet() {
 		switch {
-		case isEdge && (edge.IsList() || edge.Inverse() != nil):
+		case isEdge && !holdsKey(edge):
 			return Where{}, fmt.Errorf("where: %q is held by the rows it points at and not by this one, which is a join", name)
 		case !p.IsNullable():
 			return Where{}, fmt.Errorf("where: %q is never null, so whether it is set says nothing of a row", name)
