@@ -8,13 +8,7 @@ import (
 	errors "errors"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	cell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
-	fleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
-	joint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
-	pairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	reading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
-	robot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
 	sql "github.com/protobuf-orm/ent/dialect/sql"
@@ -28,6 +22,15 @@ import (
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	uuid "uuid"
+)
+
+import (
+	entCell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	entFleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
+	entJoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
+	entPairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entReading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
+	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 )
 
 type CellServiceServer struct {
@@ -63,7 +66,7 @@ func CellNarrow(ctx context.Context, scope Scope, p predicate.Cell) (predicate.C
 	ps := make([]predicate.Cell, 0, 3)
 
 	// A row that was erased is not a row a read answers with.
-	ps = append(ps, cell.DateErasedIsNil())
+	ps = append(ps, entCell.DateErasedIsNil())
 	if p != nil {
 		ps = append(ps, p)
 	}
@@ -83,7 +86,7 @@ func CellNarrow(ctx context.Context, scope Scope, p predicate.Cell) (predicate.C
 	case 1:
 		return ps[0], nil
 	default:
-		return cell.And(ps...), nil
+		return entCell.And(ps...), nil
 	}
 }
 
@@ -297,23 +300,23 @@ func (s CellServiceServer) Get(ctx context.Context, req *apptest.CellGetRequest)
 }
 
 func selectCellKey(q *ent.CellQuery) {
-	q.Select(cell.FieldId)
+	q.Select(entCell.FieldId)
 }
 
 func CellSelectedFields(m *apptest.CellSelect) []string {
 	if m.GetAll() {
-		return cell.Columns
+		return entCell.Columns
 	}
 
-	vs := make([]string, 0, len(cell.Columns))
+	vs := make([]string, 0, len(entCell.Columns))
 	{
-		vs = append(vs, cell.FieldId)
+		vs = append(vs, entCell.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, cell.FieldAlias)
+		vs = append(vs, entCell.FieldAlias)
 	}
 	if m.GetDateErased() {
-		vs = append(vs, cell.FieldDateErased)
+		vs = append(vs, entCell.FieldDateErased)
 	}
 
 	return vs
@@ -399,7 +402,7 @@ func CellGetKey(ctx context.Context, db *ent.Client, ref *apptest.CellRef) (uuid
 var cellOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Cell")
 
 var cellPatchColumns = entpatch.Columns{
-	1: cell.FieldId, 2: cell.TenantColumn, 4: cell.FieldAlias, 20: cell.WithinColumn, 14: cell.FieldDateErased}
+	1: entCell.FieldId, 2: entCell.TenantColumn, 4: entCell.FieldAlias, 20: entCell.WithinColumn, 14: entCell.FieldDateErased}
 
 func (s CellServiceServer) Apply(ctx context.Context, req *apptest.CellApplyRequest) (*apptest.Cell, error) {
 	if s.admission != nil {
@@ -455,7 +458,7 @@ func (s CellServiceServer) apply(ctx context.Context, ref *apptest.CellRef, doc 
 	}
 	at := &apptest.CellRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, cell.IdEQ(k))
+	p, err := s.narrow(ctx, entCell.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -575,7 +578,7 @@ func (s CellServiceServer) Erase(ctx context.Context, req *apptest.CellRef) (*ap
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Cell.Query().Where(p).Select(cell.FieldId).Only(ctx)
+			v, err = st.Db.Cell.Query().Where(p).Select(entCell.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -588,7 +591,7 @@ func (s CellServiceServer) Erase(ctx context.Context, req *apptest.CellRef) (*ap
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = cell.And(p, cell.IdEQ(v.Id))
+		p = entCell.And(p, entCell.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -632,7 +635,7 @@ func CellPick(req *apptest.CellRef) (predicate.Cell, error) {
 		return nil, err
 	}
 
-	return cell.And(cell.DateErasedIsNil(), p), nil
+	return entCell.And(entCell.DateErasedIsNil(), p), nil
 }
 
 func pickCell(req *apptest.CellRef) (predicate.Cell, error) {
@@ -641,7 +644,7 @@ func pickCell(req *apptest.CellRef) (predicate.Cell, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return cell.IdEQ(v), nil
+			return entCell.IdEQ(v), nil
 		}
 	case apptest.CellRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Cell")
@@ -683,7 +686,7 @@ func RobotNarrow(ctx context.Context, scope Scope, p predicate.Robot) (predicate
 	ps := make([]predicate.Robot, 0, 3)
 
 	// A row that was erased is not a row a read answers with.
-	ps = append(ps, robot.DateErasedIsNil())
+	ps = append(ps, entRobot.DateErasedIsNil())
 	if p != nil {
 		ps = append(ps, p)
 	}
@@ -703,7 +706,7 @@ func RobotNarrow(ctx context.Context, scope Scope, p predicate.Robot) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return robot.And(ps...), nil
+		return entRobot.And(ps...), nil
 	}
 }
 
@@ -1091,41 +1094,41 @@ func (s RobotServiceServer) Get(ctx context.Context, req *apptest.RobotGetReques
 }
 
 func selectRobotKey(q *ent.RobotQuery) {
-	q.Select(robot.FieldId)
+	q.Select(entRobot.FieldId)
 }
 
 func RobotSelectedFields(m *apptest.RobotSelect) []string {
 	if m.GetAll() {
-		return robot.Columns
+		return entRobot.Columns
 	}
 
-	vs := make([]string, 0, len(robot.Columns))
+	vs := make([]string, 0, len(entRobot.Columns))
 	{
-		vs = append(vs, robot.FieldId)
+		vs = append(vs, entRobot.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, robot.FieldAlias)
+		vs = append(vs, entRobot.FieldAlias)
 	}
 	if m.GetSecret() {
-		vs = append(vs, robot.FieldSecret)
+		vs = append(vs, entRobot.FieldSecret)
 	}
 	if m.GetDateAttested() {
-		vs = append(vs, robot.FieldDateAttested)
+		vs = append(vs, entRobot.FieldDateAttested)
 	}
 	if m.GetKeeper() {
-		vs = append(vs, robot.FieldKeeper)
+		vs = append(vs, entRobot.FieldKeeper)
 	}
 	if m.GetOwnerId() {
-		vs = append(vs, robot.FieldOwnerId)
+		vs = append(vs, entRobot.FieldOwnerId)
 	}
 	if m.GetDateUpdated() {
-		vs = append(vs, robot.FieldDateUpdated)
+		vs = append(vs, entRobot.FieldDateUpdated)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, robot.FieldDateCreated)
+		vs = append(vs, entRobot.FieldDateCreated)
 	}
 	if m.GetDateErased() {
-		vs = append(vs, robot.FieldDateErased)
+		vs = append(vs, entRobot.FieldDateErased)
 	}
 
 	return vs
@@ -1263,7 +1266,7 @@ func RobotGetKey(ctx context.Context, db *ent.Client, ref *apptest.RobotRef) (uu
 var robotOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Robot")
 
 var robotPatchColumns = entpatch.Columns{
-	1: robot.FieldId, 2: robot.TenantColumn, 30: robot.ThingColumn, 3: robot.CellColumn, 4: robot.FieldAlias, 8: robot.FieldSecret, 31: robot.FieldDateAttested, 32: robot.FieldKeeper, 33: robot.FieldOwnerId, 13: robot.FieldDateUpdated, 15: robot.FieldDateCreated, 14: robot.FieldDateErased}
+	1: entRobot.FieldId, 2: entRobot.TenantColumn, 30: entRobot.ThingColumn, 3: entRobot.CellColumn, 4: entRobot.FieldAlias, 8: entRobot.FieldSecret, 31: entRobot.FieldDateAttested, 32: entRobot.FieldKeeper, 33: entRobot.FieldOwnerId, 13: entRobot.FieldDateUpdated, 15: entRobot.FieldDateCreated, 14: entRobot.FieldDateErased}
 
 func (s RobotServiceServer) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
 	if s.admission != nil {
@@ -1319,7 +1322,7 @@ func (s RobotServiceServer) apply(ctx context.Context, ref *apptest.RobotRef, do
 	}
 	at := &apptest.RobotRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, robot.IdEQ(k))
+	p, err := s.narrow(ctx, entRobot.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -1442,7 +1445,7 @@ func (s RobotServiceServer) Erase(ctx context.Context, req *apptest.RobotRef) (*
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Robot.Query().Where(p).Select(robot.FieldId).Only(ctx)
+			v, err = st.Db.Robot.Query().Where(p).Select(entRobot.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -1455,7 +1458,7 @@ func (s RobotServiceServer) Erase(ctx context.Context, req *apptest.RobotRef) (*
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = robot.And(p, robot.IdEQ(v.Id))
+		p = entRobot.And(p, entRobot.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -1500,7 +1503,7 @@ func RobotPick(req *apptest.RobotRef) (predicate.Robot, error) {
 		return nil, err
 	}
 
-	return robot.And(robot.DateErasedIsNil(), p), nil
+	return entRobot.And(entRobot.DateErasedIsNil(), p), nil
 }
 
 func pickRobot(req *apptest.RobotRef) (predicate.Robot, error) {
@@ -1509,18 +1512,18 @@ func pickRobot(req *apptest.RobotRef) (predicate.Robot, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return robot.IdEQ(v), nil
+			return entRobot.IdEQ(v), nil
 		}
 	case apptest.RobotRef_Slug_case:
 		k := req.GetSlug()
 		ps := make([]predicate.Robot, 0, 2)
-		ps = append(ps, robot.AliasEQ(k.GetAlias()))
+		ps = append(ps, entRobot.AliasEQ(k.GetAlias()))
 		if p, err := TenantPick(k.GetTenant()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "slug.tenant: %s", err)
 		} else {
-			ps = append(ps, robot.HasTenantWith(p))
+			ps = append(ps, entRobot.HasTenantWith(p))
 		}
-		return robot.And(ps...), nil
+		return entRobot.And(ps...), nil
 	case apptest.RobotRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Robot")
 	default:
@@ -1577,7 +1580,7 @@ func PairingNarrow(ctx context.Context, scope Scope, p predicate.Pairing) (predi
 	case 1:
 		return ps[0], nil
 	default:
-		return pairing.And(ps...), nil
+		return entPairing.And(ps...), nil
 	}
 }
 
@@ -1793,20 +1796,20 @@ func (s PairingServiceServer) Get(ctx context.Context, req *apptest.PairingGetRe
 }
 
 func selectPairingKey(q *ent.PairingQuery) {
-	q.Select(pairing.FieldId)
+	q.Select(entPairing.FieldId)
 }
 
 func PairingSelectedFields(m *apptest.PairingSelect) []string {
 	if m.GetAll() {
-		return pairing.Columns
+		return entPairing.Columns
 	}
 
-	vs := make([]string, 0, len(pairing.Columns))
+	vs := make([]string, 0, len(entPairing.Columns))
 	{
-		vs = append(vs, pairing.FieldId)
+		vs = append(vs, entPairing.FieldId)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, pairing.FieldDateCreated)
+		vs = append(vs, entPairing.FieldDateCreated)
 	}
 
 	return vs
@@ -1913,7 +1916,7 @@ func PairingGetKey(ctx context.Context, db *ent.Client, ref *apptest.PairingRef)
 var pairingOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Pairing")
 
 var pairingPatchColumns = entpatch.Columns{
-	1: pairing.FieldId, 2: pairing.LeadColumn, 8: pairing.FollowColumn, 15: pairing.FieldDateCreated}
+	1: entPairing.FieldId, 2: entPairing.LeadColumn, 8: entPairing.FollowColumn, 15: entPairing.FieldDateCreated}
 
 func (s PairingServiceServer) apply(ctx context.Context, ref *apptest.PairingRef, doc *patchpb.Patch, by string) (*apptest.Pairing, error) {
 	plan := &ormpatch.Plan{Entity: pairingOrmEntity}
@@ -1959,7 +1962,7 @@ func (s PairingServiceServer) apply(ctx context.Context, ref *apptest.PairingRef
 	}
 	at := &apptest.PairingRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, pairing.IdEQ(k))
+	p, err := s.narrow(ctx, entPairing.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -2079,7 +2082,7 @@ func (s PairingServiceServer) Erase(ctx context.Context, req *apptest.PairingRef
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Pairing.Query().Where(p).Select(pairing.FieldId).Only(ctx)
+			v, err = st.Db.Pairing.Query().Where(p).Select(entPairing.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -2092,7 +2095,7 @@ func (s PairingServiceServer) Erase(ctx context.Context, req *apptest.PairingRef
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = pairing.And(p, pairing.IdEQ(v.Id))
+		p = entPairing.And(p, entPairing.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -2128,7 +2131,7 @@ func PairingPick(req *apptest.PairingRef) (predicate.Pairing, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return pairing.IdEQ(v), nil
+			return entPairing.IdEQ(v), nil
 		}
 	case apptest.PairingRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Pairing")
@@ -2170,7 +2173,7 @@ func JointNarrow(ctx context.Context, scope Scope, p predicate.Joint) (predicate
 	ps := make([]predicate.Joint, 0, 3)
 
 	// A row that was erased is not a row a read answers with.
-	ps = append(ps, joint.DateErasedIsNil())
+	ps = append(ps, entJoint.DateErasedIsNil())
 	if p != nil {
 		ps = append(ps, p)
 	}
@@ -2190,7 +2193,7 @@ func JointNarrow(ctx context.Context, scope Scope, p predicate.Joint) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return joint.And(ps...), nil
+		return entJoint.And(ps...), nil
 	}
 }
 
@@ -2382,23 +2385,23 @@ func (s JointServiceServer) Get(ctx context.Context, req *apptest.JointGetReques
 }
 
 func selectJointKey(q *ent.JointQuery) {
-	q.Select(joint.FieldId)
+	q.Select(entJoint.FieldId)
 }
 
 func JointSelectedFields(m *apptest.JointSelect) []string {
 	if m.GetAll() {
-		return joint.Columns
+		return entJoint.Columns
 	}
 
-	vs := make([]string, 0, len(joint.Columns))
+	vs := make([]string, 0, len(entJoint.Columns))
 	{
-		vs = append(vs, joint.FieldId)
+		vs = append(vs, entJoint.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, joint.FieldAlias)
+		vs = append(vs, entJoint.FieldAlias)
 	}
 	if m.GetDateErased() {
-		vs = append(vs, joint.FieldDateErased)
+		vs = append(vs, entJoint.FieldDateErased)
 	}
 
 	return vs
@@ -2490,7 +2493,7 @@ func JointGetKey(ctx context.Context, db *ent.Client, ref *apptest.JointRef) (uu
 var jointOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Joint")
 
 var jointPatchColumns = entpatch.Columns{
-	1: joint.FieldId, 2: joint.RobotColumn, 4: joint.FieldAlias, 14: joint.FieldDateErased}
+	1: entJoint.FieldId, 2: entJoint.RobotColumn, 4: entJoint.FieldAlias, 14: entJoint.FieldDateErased}
 
 func (s JointServiceServer) apply(ctx context.Context, ref *apptest.JointRef, doc *patchpb.Patch, by string) (*apptest.Joint, error) {
 	plan := &ormpatch.Plan{Entity: jointOrmEntity}
@@ -2536,7 +2539,7 @@ func (s JointServiceServer) apply(ctx context.Context, ref *apptest.JointRef, do
 	}
 	at := &apptest.JointRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, joint.IdEQ(k))
+	p, err := s.narrow(ctx, entJoint.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -2656,7 +2659,7 @@ func (s JointServiceServer) Erase(ctx context.Context, req *apptest.JointRef) (*
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Joint.Query().Where(p).Select(joint.FieldId).Only(ctx)
+			v, err = st.Db.Joint.Query().Where(p).Select(entJoint.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -2669,7 +2672,7 @@ func (s JointServiceServer) Erase(ctx context.Context, req *apptest.JointRef) (*
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = joint.And(p, joint.IdEQ(v.Id))
+		p = entJoint.And(p, entJoint.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -2713,7 +2716,7 @@ func JointPick(req *apptest.JointRef) (predicate.Joint, error) {
 		return nil, err
 	}
 
-	return joint.And(joint.DateErasedIsNil(), p), nil
+	return entJoint.And(entJoint.DateErasedIsNil(), p), nil
 }
 
 func pickJoint(req *apptest.JointRef) (predicate.Joint, error) {
@@ -2722,7 +2725,7 @@ func pickJoint(req *apptest.JointRef) (predicate.Joint, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return joint.IdEQ(v), nil
+			return entJoint.IdEQ(v), nil
 		}
 	case apptest.JointRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Joint")
@@ -2764,7 +2767,7 @@ func FleetNarrow(ctx context.Context, scope Scope, p predicate.Fleet) (predicate
 	ps := make([]predicate.Fleet, 0, 3)
 
 	// A row that was erased is not a row a read answers with.
-	ps = append(ps, fleet.DateErasedIsNil())
+	ps = append(ps, entFleet.DateErasedIsNil())
 	if p != nil {
 		ps = append(ps, p)
 	}
@@ -2784,7 +2787,7 @@ func FleetNarrow(ctx context.Context, scope Scope, p predicate.Fleet) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return fleet.And(ps...), nil
+		return entFleet.And(ps...), nil
 	}
 }
 
@@ -2951,23 +2954,23 @@ func (s FleetServiceServer) Get(ctx context.Context, req *apptest.FleetGetReques
 }
 
 func selectFleetKey(q *ent.FleetQuery) {
-	q.Select(fleet.FieldId)
+	q.Select(entFleet.FieldId)
 }
 
 func FleetSelectedFields(m *apptest.FleetSelect) []string {
 	if m.GetAll() {
-		return fleet.Columns
+		return entFleet.Columns
 	}
 
-	vs := make([]string, 0, len(fleet.Columns))
+	vs := make([]string, 0, len(entFleet.Columns))
 	{
-		vs = append(vs, fleet.FieldId)
+		vs = append(vs, entFleet.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, fleet.FieldAlias)
+		vs = append(vs, entFleet.FieldAlias)
 	}
 	if m.GetDateErased() {
-		vs = append(vs, fleet.FieldDateErased)
+		vs = append(vs, entFleet.FieldDateErased)
 	}
 
 	return vs
@@ -3044,7 +3047,7 @@ func FleetGetKey(ctx context.Context, db *ent.Client, ref *apptest.FleetRef) (uu
 var fleetOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Fleet")
 
 var fleetPatchColumns = entpatch.Columns{
-	1: fleet.FieldId, 4: fleet.FieldAlias, 14: fleet.FieldDateErased}
+	1: entFleet.FieldId, 4: entFleet.FieldAlias, 14: entFleet.FieldDateErased}
 
 func (s FleetServiceServer) apply(ctx context.Context, ref *apptest.FleetRef, doc *patchpb.Patch, by string) (*apptest.Fleet, error) {
 	plan := &ormpatch.Plan{Entity: fleetOrmEntity}
@@ -3090,7 +3093,7 @@ func (s FleetServiceServer) apply(ctx context.Context, ref *apptest.FleetRef, do
 	}
 	at := &apptest.FleetRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, fleet.IdEQ(k))
+	p, err := s.narrow(ctx, entFleet.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -3210,7 +3213,7 @@ func (s FleetServiceServer) Erase(ctx context.Context, req *apptest.FleetRef) (*
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Fleet.Query().Where(p).Select(fleet.FieldId).Only(ctx)
+			v, err = st.Db.Fleet.Query().Where(p).Select(entFleet.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -3223,7 +3226,7 @@ func (s FleetServiceServer) Erase(ctx context.Context, req *apptest.FleetRef) (*
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = fleet.And(p, fleet.IdEQ(v.Id))
+		p = entFleet.And(p, entFleet.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -3267,7 +3270,7 @@ func FleetPick(req *apptest.FleetRef) (predicate.Fleet, error) {
 		return nil, err
 	}
 
-	return fleet.And(fleet.DateErasedIsNil(), p), nil
+	return entFleet.And(entFleet.DateErasedIsNil(), p), nil
 }
 
 func pickFleet(req *apptest.FleetRef) (predicate.Fleet, error) {
@@ -3276,10 +3279,10 @@ func pickFleet(req *apptest.FleetRef) (predicate.Fleet, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return fleet.IdEQ(v), nil
+			return entFleet.IdEQ(v), nil
 		}
 	case apptest.FleetRef_Alias_case:
-		return fleet.AliasEQ(req.GetAlias()), nil
+		return entFleet.AliasEQ(req.GetAlias()), nil
 	case apptest.FleetRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Fleet")
 	default:
@@ -3336,7 +3339,7 @@ func ReadingNarrow(ctx context.Context, scope Scope, p predicate.Reading) (predi
 	case 1:
 		return ps[0], nil
 	default:
-		return reading.And(ps...), nil
+		return entReading.And(ps...), nil
 	}
 }
 
@@ -3664,26 +3667,26 @@ func (s ReadingServiceServer) Get(ctx context.Context, req *apptest.ReadingGetRe
 }
 
 func selectReadingKey(q *ent.ReadingQuery) {
-	q.Select(reading.FieldId)
+	q.Select(entReading.FieldId)
 }
 
 func ReadingSelectedFields(m *apptest.ReadingSelect) []string {
 	if m.GetAll() {
-		return reading.Columns
+		return entReading.Columns
 	}
 
-	vs := make([]string, 0, len(reading.Columns))
+	vs := make([]string, 0, len(entReading.Columns))
 	{
-		vs = append(vs, reading.FieldId)
+		vs = append(vs, entReading.FieldId)
 	}
 	if m.GetTenantId() {
-		vs = append(vs, reading.FieldTenantId)
+		vs = append(vs, entReading.FieldTenantId)
 	}
 	if m.GetCelsius() {
-		vs = append(vs, reading.FieldCelsius)
+		vs = append(vs, entReading.FieldCelsius)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, reading.FieldDateCreated)
+		vs = append(vs, entReading.FieldDateCreated)
 	}
 
 	return vs
@@ -3775,7 +3778,7 @@ func ReadingGetKey(ctx context.Context, db *ent.Client, ref *apptest.ReadingRef)
 var readingOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Reading")
 
 var readingPatchColumns = entpatch.Columns{
-	1: reading.FieldId, 2: reading.RobotColumn, 9: reading.FieldTenantId, 8: reading.FieldCelsius, 15: reading.FieldDateCreated}
+	1: entReading.FieldId, 2: entReading.RobotColumn, 9: entReading.FieldTenantId, 8: entReading.FieldCelsius, 15: entReading.FieldDateCreated}
 
 func (s ReadingServiceServer) apply(ctx context.Context, ref *apptest.ReadingRef, doc *patchpb.Patch, by string) (*apptest.Reading, error) {
 	plan := &ormpatch.Plan{Entity: readingOrmEntity}
@@ -3821,7 +3824,7 @@ func (s ReadingServiceServer) apply(ctx context.Context, ref *apptest.ReadingRef
 	}
 	at := &apptest.ReadingRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, reading.IdEQ(k))
+	p, err := s.narrow(ctx, entReading.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -3941,7 +3944,7 @@ func (s ReadingServiceServer) Erase(ctx context.Context, req *apptest.ReadingRef
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Reading.Query().Where(p).Select(reading.FieldId).Only(ctx)
+			v, err = st.Db.Reading.Query().Where(p).Select(entReading.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -3954,7 +3957,7 @@ func (s ReadingServiceServer) Erase(ctx context.Context, req *apptest.ReadingRef
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = reading.And(p, reading.IdEQ(v.Id))
+		p = entReading.And(p, entReading.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -3990,7 +3993,7 @@ func ReadingPick(req *apptest.ReadingRef) (predicate.Reading, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return reading.IdEQ(v), nil
+			return entReading.IdEQ(v), nil
 		}
 	case apptest.ReadingRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Reading")

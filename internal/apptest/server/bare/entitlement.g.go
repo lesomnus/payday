@@ -7,8 +7,11 @@ import (
 	context "context"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	entitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+)
+
+import (
+	entEntitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
 )
 
 type EntitlementServiceServer struct {
@@ -60,7 +63,7 @@ func EntitlementNarrow(ctx context.Context, scope Scope, p predicate.Entitlement
 	case 1:
 		return ps[0], nil
 	default:
-		return entitlement.And(ps...), nil
+		return entEntitlement.And(ps...), nil
 	}
 }
 

@@ -39,7 +39,9 @@ func (Cell) Edges() []ent.Edge {
 			Field("tenant_id").
 			Required().
 			Immutable(),
-		edge.To("within", Cell.Type).
+		edge.To("within_inverse", Cell.Type).
+			StorageKey(edge.Symbol("cell_cell_within")),
+		edge.From("within", Cell.Type).Ref("within_inverse").
 			Unique().
 			Field("within_id"),
 	}

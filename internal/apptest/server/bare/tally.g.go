@@ -8,8 +8,11 @@ import (
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	pulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
-	tally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
+)
+
+import (
+	entPulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
+	entTally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 )
 
 type TallyServiceServer struct {
@@ -61,7 +64,7 @@ func TallyNarrow(ctx context.Context, scope Scope, p predicate.Tally) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return tally.And(ps...), nil
+		return entTally.And(ps...), nil
 	}
 }
 
@@ -119,7 +122,7 @@ func PulseNarrow(ctx context.Context, scope Scope, p predicate.Pulse) (predicate
 	case 1:
 		return ps[0], nil
 	default:
-		return pulse.And(ps...), nil
+		return entPulse.And(ps...), nil
 	}
 }
 

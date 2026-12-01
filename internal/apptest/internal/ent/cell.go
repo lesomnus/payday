@@ -37,11 +37,13 @@ type Cell struct {
 type CellEdges struct {
 	// Tenant holds the value of the tenant edge.
 	Tenant *Tenant `json:"tenant,omitempty"`
+	// WithinInverse holds the value of the within_inverse edge.
+	WithinInverse []*Cell `json:"within_inverse,omitempty"`
 	// Within holds the value of the within edge.
 	Within *Cell `json:"within,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
+	loadedTypes [3]bool
 }
 
 // TenantOrErr returns the Tenant value or an error if the edge
@@ -55,12 +57,21 @@ func (e CellEdges) TenantOrErr() (*Tenant, error) {
 	return nil, &NotLoadedError{edge: "tenant"}
 }
 
+// WithinInverseOrErr returns the WithinInverse value or an error if the edge
+// was not loaded in eager-loading.
+func (e CellEdges) WithinInverseOrErr() ([]*Cell, error) {
+	if e.loadedTypes[1] {
+		return e.WithinInverse, nil
+	}
+	return nil, &NotLoadedError{edge: "within_inverse"}
+}
+
 // WithinOrErr returns the Within value or an error if the edge
 // was not loaded in eager-loading, or loaded but was not found.
 func (e CellEdges) WithinOrErr() (*Cell, error) {
 	if e.Within != nil {
 		return e.Within, nil
-	} else if e.loadedTypes[1] {
+	} else if e.loadedTypes[2] {
 		return nil, &NotFoundError{label: cell.Label}
 	}
 	return nil, &NotLoadedError{edge: "within"}
@@ -141,6 +152,11 @@ func (_m *Cell) Value(name string) (ent.Value, error) {
 // QueryTenant queries the "tenant" edge of the Cell entity.
 func (_m *Cell) QueryTenant() *TenantQuery {
 	return NewCellClient(_m.config).QueryTenant(_m)
+}
+
+// QueryWithinInverse queries the "within_inverse" edge of the Cell entity.
+func (_m *Cell) QueryWithinInverse() *CellQuery {
+	return NewCellClient(_m.config).QueryWithinInverse(_m)
 }
 
 // QueryWithin queries the "within" edge of the Cell entity.

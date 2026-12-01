@@ -264,12 +264,35 @@ func HasTenantWith(preds ...predicate.Tenant) predicate.Cell {
 	})
 }
 
+// HasWithinInverse applies the HasEdge predicate on the "within_inverse" edge.
+func HasWithinInverse() predicate.Cell {
+	return predicate.Cell(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldId),
+			sqlgraph.Edge(sqlgraph.O2M, false, WithinInverseTable, WithinInverseColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasWithinInverseWith applies the HasEdge predicate on the "within_inverse" edge with a given conditions (other predicates).
+func HasWithinInverseWith(preds ...predicate.Cell) predicate.Cell {
+	return predicate.Cell(func(s *sql.Selector) {
+		step := newWithinInverseStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasWithin applies the HasEdge predicate on the "within" edge.
 func HasWithin() predicate.Cell {
 	return predicate.Cell(func(s *sql.Selector) {
 		step := sqlgraph.NewStep(
 			sqlgraph.From(Table, FieldId),
-			sqlgraph.Edge(sqlgraph.O2O, false, WithinTable, WithinColumn),
+			sqlgraph.Edge(sqlgraph.M2O, true, WithinTable, WithinColumn),
 		)
 		sqlgraph.HasNeighbors(s, step)
 	})

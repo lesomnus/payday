@@ -75,6 +75,21 @@ func (_c *CellCreate) SetTenant(v *Tenant) *CellCreate {
 	return _c.SetTenantId(v.Id)
 }
 
+// AddWithinInverseIds adds the "within_inverse" edge to the Cell entity by Ids.
+func (_c *CellCreate) AddWithinInverseIds(ids ...uuid.UUID) *CellCreate {
+	_c.mutation.AddWithinInverseIds(ids...)
+	return _c
+}
+
+// AddWithinInverse adds the "within_inverse" edges to the Cell entity.
+func (_c *CellCreate) AddWithinInverse(v ...*Cell) *CellCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].Id
+	}
+	return _c.AddWithinInverseIds(ids...)
+}
+
 // SetWithin sets the "within" edge to the Cell entity.
 func (_c *CellCreate) SetWithin(v *Cell) *CellCreate {
 	return _c.SetWithinId(v.Id)
@@ -202,13 +217,29 @@ func (_c *CellCreate) createSpec() (*Cell, *sqlgraph.CreateSpec) {
 		_node.TenantId = nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
+	if nodes := _c.mutation.WithinInverseIds(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   cell.WithinInverseTable,
+			Columns: []string{cell.WithinInverseColumn},
+			Bidi:    true,
+			Target: &sqlgraph.EdgeTarget{
+				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
 	if nodes := _c.mutation.WithinIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2O,
-			Inverse: false,
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
 			Table:   cell.WithinTable,
 			Columns: []string{cell.WithinColumn},
-			Bidi:    true,
+			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
 			},

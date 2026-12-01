@@ -8,33 +8,7 @@ import (
 	fmt "fmt"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	access "github.com/lesomnus/payday/internal/apptest/internal/ent/access"
-	archived "github.com/lesomnus/payday/internal/apptest/internal/ent/archived"
-	audit "github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
-	cell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
-	entitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
-	event "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
-	fact "github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
-	fleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
-	holder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
-	job "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
-	joint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
-	machine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
-	notificationreceiptrecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
-	notificationrecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationrecord"
-	outbox "github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
-	owed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
-	pairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	pulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
-	reading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
-	robot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	rowseal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
-	seal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
-	stint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
-	tally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
-	tenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
-	thing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	ent1 "github.com/protobuf-orm/ent"
 	dialect "github.com/protobuf-orm/ent/dialect"
@@ -49,6 +23,35 @@ import (
 	strings "strings"
 	time "time"
 	uuid "uuid"
+)
+
+import (
+	entAccess "github.com/lesomnus/payday/internal/apptest/internal/ent/access"
+	entArchived "github.com/lesomnus/payday/internal/apptest/internal/ent/archived"
+	entAudit "github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
+	entCell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	entEntitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
+	entEvent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
+	entFact "github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
+	entFleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
+	entHolder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
+	entJob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
+	entJoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
+	entMachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+	entNotificationReceiptRecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
+	entNotificationRecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationrecord"
+	entOutbox "github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
+	entOwed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
+	entPairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entPulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
+	entReading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
+	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entRowSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
+	entSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entStint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
+	entTally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
+	entTenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entThing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 )
 
 // Store is what every server of this package runs with: the client its
@@ -874,7 +877,7 @@ func (ss Scopes) TenantScope(ctx context.Context) (predicate.Tenant, error) {
 		return nil, nil
 	}
 
-	return tenant.And(ps...), nil
+	return entTenant.And(ps...), nil
 }
 
 func (ss Scopes) ThingScope(ctx context.Context) (predicate.Thing, error) {
@@ -894,7 +897,7 @@ func (ss Scopes) ThingScope(ctx context.Context) (predicate.Thing, error) {
 		return nil, nil
 	}
 
-	return thing.And(ps...), nil
+	return entThing.And(ps...), nil
 }
 
 func (ss Scopes) CellScope(ctx context.Context) (predicate.Cell, error) {
@@ -914,7 +917,7 @@ func (ss Scopes) CellScope(ctx context.Context) (predicate.Cell, error) {
 		return nil, nil
 	}
 
-	return cell.And(ps...), nil
+	return entCell.And(ps...), nil
 }
 
 func (ss Scopes) RobotScope(ctx context.Context) (predicate.Robot, error) {
@@ -934,7 +937,7 @@ func (ss Scopes) RobotScope(ctx context.Context) (predicate.Robot, error) {
 		return nil, nil
 	}
 
-	return robot.And(ps...), nil
+	return entRobot.And(ps...), nil
 }
 
 func (ss Scopes) PairingScope(ctx context.Context) (predicate.Pairing, error) {
@@ -954,7 +957,7 @@ func (ss Scopes) PairingScope(ctx context.Context) (predicate.Pairing, error) {
 		return nil, nil
 	}
 
-	return pairing.And(ps...), nil
+	return entPairing.And(ps...), nil
 }
 
 func (ss Scopes) JointScope(ctx context.Context) (predicate.Joint, error) {
@@ -974,7 +977,7 @@ func (ss Scopes) JointScope(ctx context.Context) (predicate.Joint, error) {
 		return nil, nil
 	}
 
-	return joint.And(ps...), nil
+	return entJoint.And(ps...), nil
 }
 
 func (ss Scopes) FleetScope(ctx context.Context) (predicate.Fleet, error) {
@@ -994,7 +997,7 @@ func (ss Scopes) FleetScope(ctx context.Context) (predicate.Fleet, error) {
 		return nil, nil
 	}
 
-	return fleet.And(ps...), nil
+	return entFleet.And(ps...), nil
 }
 
 func (ss Scopes) ReadingScope(ctx context.Context) (predicate.Reading, error) {
@@ -1014,7 +1017,7 @@ func (ss Scopes) ReadingScope(ctx context.Context) (predicate.Reading, error) {
 		return nil, nil
 	}
 
-	return reading.And(ps...), nil
+	return entReading.And(ps...), nil
 }
 
 func (ss Scopes) JobScope(ctx context.Context) (predicate.Job, error) {
@@ -1034,7 +1037,7 @@ func (ss Scopes) JobScope(ctx context.Context) (predicate.Job, error) {
 		return nil, nil
 	}
 
-	return job.And(ps...), nil
+	return entJob.And(ps...), nil
 }
 
 func (ss Scopes) MachineScope(ctx context.Context) (predicate.Machine, error) {
@@ -1054,7 +1057,7 @@ func (ss Scopes) MachineScope(ctx context.Context) (predicate.Machine, error) {
 		return nil, nil
 	}
 
-	return machine.And(ps...), nil
+	return entMachine.And(ps...), nil
 }
 
 func (ss Scopes) AccessScope(ctx context.Context) (predicate.Access, error) {
@@ -1074,7 +1077,7 @@ func (ss Scopes) AccessScope(ctx context.Context) (predicate.Access, error) {
 		return nil, nil
 	}
 
-	return access.And(ps...), nil
+	return entAccess.And(ps...), nil
 }
 
 func (ss Scopes) ArchivedScope(ctx context.Context) (predicate.Archived, error) {
@@ -1094,7 +1097,7 @@ func (ss Scopes) ArchivedScope(ctx context.Context) (predicate.Archived, error) 
 		return nil, nil
 	}
 
-	return archived.And(ps...), nil
+	return entArchived.And(ps...), nil
 }
 
 func (ss Scopes) AuditScope(ctx context.Context) (predicate.Audit, error) {
@@ -1114,7 +1117,7 @@ func (ss Scopes) AuditScope(ctx context.Context) (predicate.Audit, error) {
 		return nil, nil
 	}
 
-	return audit.And(ps...), nil
+	return entAudit.And(ps...), nil
 }
 
 func (ss Scopes) EntitlementScope(ctx context.Context) (predicate.Entitlement, error) {
@@ -1134,7 +1137,7 @@ func (ss Scopes) EntitlementScope(ctx context.Context) (predicate.Entitlement, e
 		return nil, nil
 	}
 
-	return entitlement.And(ps...), nil
+	return entEntitlement.And(ps...), nil
 }
 
 func (ss Scopes) EventScope(ctx context.Context) (predicate.Event, error) {
@@ -1154,7 +1157,7 @@ func (ss Scopes) EventScope(ctx context.Context) (predicate.Event, error) {
 		return nil, nil
 	}
 
-	return event.And(ps...), nil
+	return entEvent.And(ps...), nil
 }
 
 func (ss Scopes) FactScope(ctx context.Context) (predicate.Fact, error) {
@@ -1174,7 +1177,7 @@ func (ss Scopes) FactScope(ctx context.Context) (predicate.Fact, error) {
 		return nil, nil
 	}
 
-	return fact.And(ps...), nil
+	return entFact.And(ps...), nil
 }
 
 func (ss Scopes) HolderScope(ctx context.Context) (predicate.Holder, error) {
@@ -1194,7 +1197,7 @@ func (ss Scopes) HolderScope(ctx context.Context) (predicate.Holder, error) {
 		return nil, nil
 	}
 
-	return holder.And(ps...), nil
+	return entHolder.And(ps...), nil
 }
 
 func (ss Scopes) NotificationRecordScope(ctx context.Context) (predicate.NotificationRecord, error) {
@@ -1214,7 +1217,7 @@ func (ss Scopes) NotificationRecordScope(ctx context.Context) (predicate.Notific
 		return nil, nil
 	}
 
-	return notificationrecord.And(ps...), nil
+	return entNotificationRecord.And(ps...), nil
 }
 
 func (ss Scopes) NotificationReceiptRecordScope(ctx context.Context) (predicate.NotificationReceiptRecord, error) {
@@ -1234,7 +1237,7 @@ func (ss Scopes) NotificationReceiptRecordScope(ctx context.Context) (predicate.
 		return nil, nil
 	}
 
-	return notificationreceiptrecord.And(ps...), nil
+	return entNotificationReceiptRecord.And(ps...), nil
 }
 
 func (ss Scopes) OutboxScope(ctx context.Context) (predicate.Outbox, error) {
@@ -1254,7 +1257,7 @@ func (ss Scopes) OutboxScope(ctx context.Context) (predicate.Outbox, error) {
 		return nil, nil
 	}
 
-	return outbox.And(ps...), nil
+	return entOutbox.And(ps...), nil
 }
 
 func (ss Scopes) OwedScope(ctx context.Context) (predicate.Owed, error) {
@@ -1274,7 +1277,7 @@ func (ss Scopes) OwedScope(ctx context.Context) (predicate.Owed, error) {
 		return nil, nil
 	}
 
-	return owed.And(ps...), nil
+	return entOwed.And(ps...), nil
 }
 
 func (ss Scopes) RowSealScope(ctx context.Context) (predicate.RowSeal, error) {
@@ -1294,7 +1297,7 @@ func (ss Scopes) RowSealScope(ctx context.Context) (predicate.RowSeal, error) {
 		return nil, nil
 	}
 
-	return rowseal.And(ps...), nil
+	return entRowSeal.And(ps...), nil
 }
 
 func (ss Scopes) SealScope(ctx context.Context) (predicate.Seal, error) {
@@ -1314,7 +1317,7 @@ func (ss Scopes) SealScope(ctx context.Context) (predicate.Seal, error) {
 		return nil, nil
 	}
 
-	return seal.And(ps...), nil
+	return entSeal.And(ps...), nil
 }
 
 func (ss Scopes) StintScope(ctx context.Context) (predicate.Stint, error) {
@@ -1334,7 +1337,7 @@ func (ss Scopes) StintScope(ctx context.Context) (predicate.Stint, error) {
 		return nil, nil
 	}
 
-	return stint.And(ps...), nil
+	return entStint.And(ps...), nil
 }
 
 func (ss Scopes) TallyScope(ctx context.Context) (predicate.Tally, error) {
@@ -1354,7 +1357,7 @@ func (ss Scopes) TallyScope(ctx context.Context) (predicate.Tally, error) {
 		return nil, nil
 	}
 
-	return tally.And(ps...), nil
+	return entTally.And(ps...), nil
 }
 
 func (ss Scopes) PulseScope(ctx context.Context) (predicate.Pulse, error) {
@@ -1374,7 +1377,7 @@ func (ss Scopes) PulseScope(ctx context.Context) (predicate.Pulse, error) {
 		return nil, nil
 	}
 
-	return pulse.And(ps...), nil
+	return entPulse.And(ps...), nil
 }
 
 // Minter decides the key a row is stored under. It is asked once per Add,

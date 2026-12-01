@@ -8,7 +8,10 @@ import (
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	rowseal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
+)
+
+import (
+	entRowSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
 )
 
 type RowSealServiceServer struct {
@@ -60,7 +63,7 @@ func RowSealNarrow(ctx context.Context, scope Scope, p predicate.RowSeal) (predi
 	case 1:
 		return ps[0], nil
 	default:
-		return rowseal.And(ps...), nil
+		return entRowSeal.And(ps...), nil
 	}
 }
 

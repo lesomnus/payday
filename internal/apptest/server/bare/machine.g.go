@@ -8,7 +8,6 @@ import (
 	errors "errors"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	machine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
@@ -23,6 +22,10 @@ import (
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	uuid "uuid"
+)
+
+import (
+	entMachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
 )
 
 type MachineServiceServer struct {
@@ -58,7 +61,7 @@ func MachineNarrow(ctx context.Context, scope Scope, p predicate.Machine) (predi
 	ps := make([]predicate.Machine, 0, 3)
 
 	// A row that was erased is not a row a read answers with.
-	ps = append(ps, machine.DateErasedIsNil())
+	ps = append(ps, entMachine.DateErasedIsNil())
 	if p != nil {
 		ps = append(ps, p)
 	}
@@ -78,7 +81,7 @@ func MachineNarrow(ctx context.Context, scope Scope, p predicate.Machine) (predi
 	case 1:
 		return ps[0], nil
 	default:
-		return machine.And(ps...), nil
+		return entMachine.And(ps...), nil
 	}
 }
 
@@ -329,68 +332,68 @@ func (s MachineServiceServer) Get(ctx context.Context, req *apptest.MachineGetRe
 }
 
 func selectMachineKey(q *ent.MachineQuery) {
-	q.Select(machine.FieldId)
+	q.Select(entMachine.FieldId)
 }
 
 func MachineSelectedFields(m *apptest.MachineSelect) []string {
 	if m.GetAll() {
-		return machine.Columns
+		return entMachine.Columns
 	}
 
-	vs := make([]string, 0, len(machine.Columns))
+	vs := make([]string, 0, len(entMachine.Columns))
 	{
-		vs = append(vs, machine.FieldId)
+		vs = append(vs, entMachine.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, machine.FieldAlias)
+		vs = append(vs, entMachine.FieldAlias)
 	}
 	if m.GetModel() {
-		vs = append(vs, machine.FieldModel)
+		vs = append(vs, entMachine.FieldModel)
 	}
 	if m.GetHours() {
-		vs = append(vs, machine.FieldHours)
+		vs = append(vs, entMachine.FieldHours)
 	}
 	if m.GetLoad() {
-		vs = append(vs, machine.FieldLoad)
+		vs = append(vs, entMachine.FieldLoad)
 	}
 	if m.GetRunning() {
-		vs = append(vs, machine.FieldRunning)
+		vs = append(vs, entMachine.FieldRunning)
 	}
 	if m.GetFirmware() {
-		vs = append(vs, machine.FieldFirmware)
+		vs = append(vs, entMachine.FieldFirmware)
 	}
 	if m.GetCycles() {
-		vs = append(vs, machine.FieldCycles)
+		vs = append(vs, entMachine.FieldCycles)
 	}
 	if m.GetMakerId() {
-		vs = append(vs, machine.FieldMakerId)
+		vs = append(vs, entMachine.FieldMakerId)
 	}
 	if m.GetMode() {
-		vs = append(vs, machine.FieldMode)
+		vs = append(vs, entMachine.FieldMode)
 	}
 	if m.GetDateServiced() {
-		vs = append(vs, machine.FieldDateServiced)
+		vs = append(vs, entMachine.FieldDateServiced)
 	}
 	if m.GetSpec() {
-		vs = append(vs, machine.FieldSpec)
+		vs = append(vs, entMachine.FieldSpec)
 	}
 	if m.GetTags() {
-		vs = append(vs, machine.FieldTags)
+		vs = append(vs, entMachine.FieldTags)
 	}
 	if m.GetSettings() {
-		vs = append(vs, machine.FieldSettings)
+		vs = append(vs, entMachine.FieldSettings)
 	}
 	if m.GetOperator() {
-		vs = append(vs, machine.FieldOperator)
+		vs = append(vs, entMachine.FieldOperator)
 	}
 	if m.GetDateUpdated() {
-		vs = append(vs, machine.FieldDateUpdated)
+		vs = append(vs, entMachine.FieldDateUpdated)
 	}
 	if m.GetDateErased() {
-		vs = append(vs, machine.FieldDateErased)
+		vs = append(vs, entMachine.FieldDateErased)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, machine.FieldDateCreated)
+		vs = append(vs, entMachine.FieldDateCreated)
 	}
 
 	return vs
@@ -507,7 +510,7 @@ func MachineGetKey(ctx context.Context, db *ent.Client, ref *apptest.MachineRef)
 var machineOrmEntity = ormpatch.MustEntityOf(apptest.File_app_machine_proto, "Machine")
 
 var machinePatchColumns = entpatch.Columns{
-	1: machine.FieldId, 2: machine.TenantColumn, 4: machine.FieldAlias, 8: machine.FieldModel, 9: machine.FieldHours, 10: machine.FieldLoad, 11: machine.FieldRunning, 12: machine.FieldFirmware, 16: machine.FieldCycles, 17: machine.FieldMakerId, 18: machine.RobotColumn, 19: machine.FieldMode, 20: machine.FieldDateServiced, 21: machine.FieldSpec, 22: machine.FieldTags, 23: machine.FieldSettings, 24: machine.FieldOperator, 13: machine.FieldDateUpdated, 14: machine.FieldDateErased, 15: machine.FieldDateCreated}
+	1: entMachine.FieldId, 2: entMachine.TenantColumn, 4: entMachine.FieldAlias, 8: entMachine.FieldModel, 9: entMachine.FieldHours, 10: entMachine.FieldLoad, 11: entMachine.FieldRunning, 12: entMachine.FieldFirmware, 16: entMachine.FieldCycles, 17: entMachine.FieldMakerId, 18: entMachine.RobotColumn, 19: entMachine.FieldMode, 20: entMachine.FieldDateServiced, 21: entMachine.FieldSpec, 22: entMachine.FieldTags, 23: entMachine.FieldSettings, 24: entMachine.FieldOperator, 13: entMachine.FieldDateUpdated, 14: entMachine.FieldDateErased, 15: entMachine.FieldDateCreated}
 
 func (s MachineServiceServer) apply(ctx context.Context, ref *apptest.MachineRef, doc *patchpb.Patch, by string) (*apptest.Machine, error) {
 	plan := &ormpatch.Plan{Entity: machineOrmEntity}
@@ -553,7 +556,7 @@ func (s MachineServiceServer) apply(ctx context.Context, ref *apptest.MachineRef
 	}
 	at := &apptest.MachineRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, machine.IdEQ(k))
+	p, err := s.narrow(ctx, entMachine.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -676,7 +679,7 @@ func (s MachineServiceServer) Erase(ctx context.Context, req *apptest.MachineRef
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Machine.Query().Where(p).Select(machine.FieldId).Only(ctx)
+			v, err = st.Db.Machine.Query().Where(p).Select(entMachine.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -689,7 +692,7 @@ func (s MachineServiceServer) Erase(ctx context.Context, req *apptest.MachineRef
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = machine.And(p, machine.IdEQ(v.Id))
+		p = entMachine.And(p, entMachine.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -734,7 +737,7 @@ func MachinePick(req *apptest.MachineRef) (predicate.Machine, error) {
 		return nil, err
 	}
 
-	return machine.And(machine.DateErasedIsNil(), p), nil
+	return entMachine.And(entMachine.DateErasedIsNil(), p), nil
 }
 
 func pickMachine(req *apptest.MachineRef) (predicate.Machine, error) {
@@ -743,7 +746,7 @@ func pickMachine(req *apptest.MachineRef) (predicate.Machine, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return machine.IdEQ(v), nil
+			return entMachine.IdEQ(v), nil
 		}
 	case apptest.MachineRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Machine")

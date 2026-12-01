@@ -7,8 +7,11 @@ import (
 	context "context"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	notificationreceiptrecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+)
+
+import (
+	entNotificationReceiptRecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
 )
 
 type NotificationReceiptRecordServiceServer struct {
@@ -60,7 +63,7 @@ func NotificationReceiptRecordNarrow(ctx context.Context, scope Scope, p predica
 	case 1:
 		return ps[0], nil
 	default:
-		return notificationreceiptrecord.And(ps...), nil
+		return entNotificationReceiptRecord.And(ps...), nil
 	}
 }
 

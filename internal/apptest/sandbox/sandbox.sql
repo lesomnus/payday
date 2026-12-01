@@ -48,7 +48,6 @@ CREATE INDEX `audit_by_tenant_domain` ON `audit` (`tenant_id`, `domain`, `date_c
 CREATE INDEX `audit_by_time` ON `audit` (`date_created`, `id`);
 CREATE INDEX `audit_object` ON `audit` (`object_id`);
 CREATE INDEX `audit_trail` ON `audit` (`tenant_id`, `date_created`);
-CREATE UNIQUE INDEX `cell_within_id_key` ON `cell` (`within_id`);
 CREATE UNIQUE INDEX `entitlement_grant` ON `entitlement` (`grant_id`);
 CREATE INDEX `entitlement_key` ON `entitlement` (`tenant_id`, `key`);
 CREATE INDEX `event_cause` ON `event` (`cause_id`);

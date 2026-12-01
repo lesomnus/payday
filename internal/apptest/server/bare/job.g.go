@@ -8,7 +8,6 @@ import (
 	errors "errors"
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
-	job "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
@@ -22,6 +21,10 @@ import (
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	uuid "uuid"
+)
+
+import (
+	entJob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 )
 
 type JobServiceServer struct {
@@ -73,7 +76,7 @@ func JobNarrow(ctx context.Context, scope Scope, p predicate.Job) (predicate.Job
 	case 1:
 		return ps[0], nil
 	default:
-		return job.And(ps...), nil
+		return entJob.And(ps...), nil
 	}
 }
 
@@ -279,32 +282,32 @@ func (s JobServiceServer) Get(ctx context.Context, req *apptest.JobGetRequest) (
 }
 
 func selectJobKey(q *ent.JobQuery) {
-	q.Select(job.FieldId)
+	q.Select(entJob.FieldId)
 }
 
 func JobSelectedFields(m *apptest.JobSelect) []string {
 	if m.GetAll() {
-		return job.Columns
+		return entJob.Columns
 	}
 
-	vs := make([]string, 0, len(job.Columns))
+	vs := make([]string, 0, len(entJob.Columns))
 	{
-		vs = append(vs, job.FieldId)
+		vs = append(vs, entJob.FieldId)
 	}
 	if m.GetRobotId() {
-		vs = append(vs, job.FieldRobotId)
+		vs = append(vs, entJob.FieldRobotId)
 	}
 	if m.GetIssuerId() {
-		vs = append(vs, job.FieldIssuerId)
+		vs = append(vs, entJob.FieldIssuerId)
 	}
 	if m.GetCompleted() {
-		vs = append(vs, job.FieldCompleted)
+		vs = append(vs, entJob.FieldCompleted)
 	}
 	if m.GetDateUpdated() {
-		vs = append(vs, job.FieldDateUpdated)
+		vs = append(vs, entJob.FieldDateUpdated)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, job.FieldDateCreated)
+		vs = append(vs, entJob.FieldDateCreated)
 	}
 
 	return vs
@@ -396,7 +399,7 @@ func JobGetKey(ctx context.Context, db *ent.Client, ref *apptest.JobRef) (uuid.U
 var jobOrmEntity = ormpatch.MustEntityOf(apptest.File_app_job_proto, "Job")
 
 var jobPatchColumns = entpatch.Columns{
-	1: job.FieldId, 2: job.TenantColumn, 8: job.FieldRobotId, 9: job.FieldIssuerId, 10: job.FieldCompleted, 13: job.FieldDateUpdated, 15: job.FieldDateCreated}
+	1: entJob.FieldId, 2: entJob.TenantColumn, 8: entJob.FieldRobotId, 9: entJob.FieldIssuerId, 10: entJob.FieldCompleted, 13: entJob.FieldDateUpdated, 15: entJob.FieldDateCreated}
 
 func (s JobServiceServer) apply(ctx context.Context, ref *apptest.JobRef, doc *patchpb.Patch, by string) (*apptest.Job, error) {
 	plan := &ormpatch.Plan{Entity: jobOrmEntity}
@@ -442,7 +445,7 @@ func (s JobServiceServer) apply(ctx context.Context, ref *apptest.JobRef, doc *p
 	}
 	at := &apptest.JobRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, job.IdEQ(k))
+	p, err := s.narrow(ctx, entJob.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -565,7 +568,7 @@ func (s JobServiceServer) Erase(ctx context.Context, req *apptest.JobRef) (*appt
 		if images.Previous {
 			v, err = st.snapshot(ctx, p, true)
 		} else {
-			v, err = st.Db.Job.Query().Where(p).Select(job.FieldId).Only(ctx)
+			v, err = st.Db.Job.Query().Where(p).Select(entJob.FieldId).Only(ctx)
 		}
 		if err != nil {
 			if ent.IsNotFound(err) {
@@ -578,7 +581,7 @@ func (s JobServiceServer) Erase(ctx context.Context, req *apptest.JobRef) (*appt
 		if images.Previous {
 			previous = s.image(v.Proto())
 		}
-		p = job.And(p, job.IdEQ(v.Id))
+		p = entJob.And(p, entJob.IdEQ(v.Id))
 	}
 
 	tx.Writing()
@@ -614,7 +617,7 @@ func JobPick(req *apptest.JobRef) (predicate.Job, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return job.IdEQ(v), nil
+			return entJob.IdEQ(v), nil
 		}
 	case apptest.JobRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Job")

@@ -9,7 +9,6 @@ import (
 	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/lesomnus/payday/internal/apptest/internal/ent"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	tenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	patchpb "github.com/lesomnus/protobuf-patch/patchpb"
 	dialect "github.com/protobuf-orm/ent/dialect"
 	sql "github.com/protobuf-orm/ent/dialect/sql"
@@ -21,6 +20,10 @@ import (
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	uuid "uuid"
+)
+
+import (
+	entTenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 )
 
 type TenantServiceServer struct {
@@ -72,7 +75,7 @@ func TenantNarrow(ctx context.Context, scope Scope, p predicate.Tenant) (predica
 	case 1:
 		return ps[0], nil
 	default:
-		return tenant.And(ps...), nil
+		return entTenant.And(ps...), nil
 	}
 }
 
@@ -251,38 +254,38 @@ func (s TenantServiceServer) Get(ctx context.Context, req *apptest.TenantGetRequ
 }
 
 func selectTenantKey(q *ent.TenantQuery) {
-	q.Select(tenant.FieldId)
+	q.Select(entTenant.FieldId)
 }
 
 func TenantSelectedFields(m *apptest.TenantSelect) []string {
 	if m.GetAll() {
-		return tenant.Columns
+		return entTenant.Columns
 	}
 
-	vs := make([]string, 0, len(tenant.Columns))
+	vs := make([]string, 0, len(entTenant.Columns))
 	{
-		vs = append(vs, tenant.FieldId)
+		vs = append(vs, entTenant.FieldId)
 	}
 	if m.GetAlias() {
-		vs = append(vs, tenant.FieldAlias)
+		vs = append(vs, entTenant.FieldAlias)
 	}
 	if m.GetName() {
-		vs = append(vs, tenant.FieldName)
+		vs = append(vs, entTenant.FieldName)
 	}
 	if m.GetDesc() {
-		vs = append(vs, tenant.FieldDesc)
+		vs = append(vs, entTenant.FieldDesc)
 	}
 	if m.GetLabels() {
-		vs = append(vs, tenant.FieldLabels)
+		vs = append(vs, entTenant.FieldLabels)
 	}
 	if m.GetDateUpdated() {
-		vs = append(vs, tenant.FieldDateUpdated)
+		vs = append(vs, entTenant.FieldDateUpdated)
 	}
 	if m.GetDateCreated() {
-		vs = append(vs, tenant.FieldDateCreated)
+		vs = append(vs, entTenant.FieldDateCreated)
 	}
 	if m.GetRegion() {
-		vs = append(vs, tenant.FieldRegion)
+		vs = append(vs, entTenant.FieldRegion)
 	}
 
 	return vs
@@ -359,7 +362,7 @@ func TenantGetKey(ctx context.Context, db *ent.Client, ref *apptest.TenantRef) (
 var tenantOrmEntity = ormpatch.MustEntityOf(apptest.File_app_payday_tenant_proto, "Tenant")
 
 var tenantPatchColumns = entpatch.Columns{
-	1: tenant.FieldId, 4: tenant.FieldAlias, 5: tenant.FieldName, 6: tenant.FieldDesc, 7: tenant.FieldLabels, 13: tenant.FieldDateUpdated, 15: tenant.FieldDateCreated, 8: tenant.FieldRegion}
+	1: entTenant.FieldId, 4: entTenant.FieldAlias, 5: entTenant.FieldName, 6: entTenant.FieldDesc, 7: entTenant.FieldLabels, 13: entTenant.FieldDateUpdated, 15: entTenant.FieldDateCreated, 8: entTenant.FieldRegion}
 
 func (s TenantServiceServer) apply(ctx context.Context, ref *apptest.TenantRef, doc *patchpb.Patch, by string) (*apptest.Tenant, error) {
 	plan := &ormpatch.Plan{Entity: tenantOrmEntity}
@@ -405,7 +408,7 @@ func (s TenantServiceServer) apply(ctx context.Context, ref *apptest.TenantRef, 
 	}
 	at := &apptest.TenantRef{}
 	at.SetId(k[:])
-	p, err := s.narrow(ctx, tenant.IdEQ(k))
+	p, err := s.narrow(ctx, entTenant.IdEQ(k))
 	if err != nil {
 		return nil, err
 	}
@@ -503,10 +506,10 @@ func TenantPick(req *apptest.TenantRef) (predicate.Tenant, error) {
 		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
 		} else {
-			return tenant.IdEQ(v), nil
+			return entTenant.IdEQ(v), nil
 		}
 	case apptest.TenantRef_Alias_case:
-		return tenant.AliasEQ(req.GetAlias()), nil
+		return entTenant.AliasEQ(req.GetAlias()), nil
 	case apptest.TenantRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Tenant")
 	default:

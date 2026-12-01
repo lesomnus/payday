@@ -15,17 +15,20 @@ import (
 
 // Mutation represents an operation that mutates the Cell nodes in the graph.
 type Mutation struct {
-	op            ent.Op
-	typ           string
-	alias         *string
-	date_erased   *time.Time
-	clearedFields map[string]struct{}
-	exprs         map[string]sql.Querier
-	tenant        *uuid.UUID
-	clearedtenant bool
-	within        *uuid.UUID
-	clearedwithin bool
-	predicates    []predicate.Cell
+	op                    ent.Op
+	typ                   string
+	alias                 *string
+	date_erased           *time.Time
+	clearedFields         map[string]struct{}
+	exprs                 map[string]sql.Querier
+	tenant                *uuid.UUID
+	clearedtenant         bool
+	within_inverse        map[uuid.UUID]struct{}
+	removedwithin_inverse map[uuid.UUID]struct{}
+	clearedwithin_inverse bool
+	within                *uuid.UUID
+	clearedwithin         bool
+	predicates            []predicate.Cell
 }
 
 // NewMutation creates a new Mutation for the Cell entity.
@@ -176,6 +179,60 @@ func (m *Mutation) TenantIds() (ids []uuid.UUID) {
 func (m *Mutation) ResetTenant() {
 	m.tenant = nil
 	m.clearedtenant = false
+}
+
+// AddWithinInverseIds adds the "within_inverse" edge to the Cell entity by ids.
+func (m *Mutation) AddWithinInverseIds(ids ...uuid.UUID) {
+	if m.within_inverse == nil {
+		m.within_inverse = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.within_inverse[ids[i]] = struct{}{}
+	}
+}
+
+// ClearWithinInverse clears the "within_inverse" edge to the Cell entity.
+func (m *Mutation) ClearWithinInverse() {
+	m.clearedwithin_inverse = true
+}
+
+// WithinInverseCleared reports if the "within_inverse" edge to the Cell entity was cleared.
+func (m *Mutation) WithinInverseCleared() bool {
+	return m.clearedwithin_inverse
+}
+
+// RemoveWithinInverseIds removes the "within_inverse" edge to the Cell entity by Ids.
+func (m *Mutation) RemoveWithinInverseIds(ids ...uuid.UUID) {
+	if m.removedwithin_inverse == nil {
+		m.removedwithin_inverse = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.within_inverse, ids[i])
+		m.removedwithin_inverse[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedWithinInverse returns the removed Ids of the "within_inverse" edge to the Cell entity.
+func (m *Mutation) RemovedWithinInverseIds() (ids []uuid.UUID) {
+	for id := range m.removedwithin_inverse {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// WithinInverseIds returns the "within_inverse" edge Ids in the mutation.
+func (m *Mutation) WithinInverseIds() (ids []uuid.UUID) {
+	for id := range m.within_inverse {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetWithinInverse resets all changes to the "within_inverse" edge.
+func (m *Mutation) ResetWithinInverse() {
+	m.within_inverse = nil
+	m.clearedwithin_inverse = false
+	m.removedwithin_inverse = nil
 }
 
 // ClearWithin clears the "within" edge to the Cell entity.
@@ -471,9 +528,12 @@ func (m *Mutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *Mutation) AddedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 3)
 	if m.tenant != nil {
 		edges = append(edges, EdgeTenant)
+	}
+	if m.within_inverse != nil {
+		edges = append(edges, EdgeWithinInverse)
 	}
 	if m.within != nil {
 		edges = append(edges, EdgeWithin)
@@ -489,6 +549,12 @@ func (m *Mutation) AddedIds(name string) []ent.Value {
 		if id := m.tenant; id != nil {
 			return []ent.Value{*id}
 		}
+	case EdgeWithinInverse:
+		ids := make([]ent.Value, 0, len(m.within_inverse))
+		for id := range m.within_inverse {
+			ids = append(ids, id)
+		}
+		return ids
 	case EdgeWithin:
 		if id := m.within; id != nil {
 			return []ent.Value{*id}
@@ -499,21 +565,35 @@ func (m *Mutation) AddedIds(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *Mutation) RemovedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 3)
+	if m.removedwithin_inverse != nil {
+		edges = append(edges, EdgeWithinInverse)
+	}
 	return edges
 }
 
 // RemovedIds returns all Ids (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *Mutation) RemovedIds(name string) []ent.Value {
+	switch name {
+	case EdgeWithinInverse:
+		ids := make([]ent.Value, 0, len(m.removedwithin_inverse))
+		for id := range m.removedwithin_inverse {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *Mutation) ClearedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 3)
 	if m.clearedtenant {
 		edges = append(edges, EdgeTenant)
+	}
+	if m.clearedwithin_inverse {
+		edges = append(edges, EdgeWithinInverse)
 	}
 	if m.clearedwithin {
 		edges = append(edges, EdgeWithin)
@@ -527,6 +607,8 @@ func (m *Mutation) EdgeCleared(name string) bool {
 	switch name {
 	case EdgeTenant:
 		return m.clearedtenant
+	case EdgeWithinInverse:
+		return m.clearedwithin_inverse
 	case EdgeWithin:
 		return m.clearedwithin
 	}
@@ -553,6 +635,9 @@ func (m *Mutation) ResetEdge(name string) error {
 	switch name {
 	case EdgeTenant:
 		m.ResetTenant()
+		return nil
+	case EdgeWithinInverse:
+		m.ResetWithinInverse()
 		return nil
 	case EdgeWithin:
 		m.ResetWithin()
