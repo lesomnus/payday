@@ -47,7 +47,7 @@ require (
 	github.com/nats-io/nats.go v1.56.0
 	github.com/ncruces/go-sqlite3 v0.35.3
 	github.com/protobuf-orm/ent v0.0.0-20261202153148-469ed19e3347
-	github.com/protobuf-orm/protobuf-orm v0.0.0-20261202065904-e7c4a7dee237
+	github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430
 	github.com/rivo/uniseg v0.4.7
 	github.com/stretchr/testify v1.12.1
 	github.com/transparency-dev/merkle v0.0.2
@@ -104,8 +104,8 @@ require (
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/petermattis/goid v0.0.0-20260113132338-7c7de50cc741 // indirect
 	github.com/protobuf-orm/protobuf-merge v0.0.0-20261125032619-9acf880182c7 // indirect
-	github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261202154611-6019d25ac9d7 // indirect
-	github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202155510-f7bd4939ea5c // indirect
+	github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261202193424-038ad32370c4 // indirect
+	github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828 // indirect
 	github.com/protobuf-orm/protoc-gen-orm-service v0.0.0-20261202065935-014b3896519f // indirect
 	github.com/tidwall/btree v1.8.1 // indirect
 	github.com/zclconf/go-cty v1.19.0 // indirect

@@ -149,12 +149,12 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/protobuf-orm/ent v0.0.0-20261202153148-469ed19e3347 h1:ODMHqGNBnIeuG6FVdjLDd6s+QemgdhLfR7+/Ylkfzrk=
 github.com/protobuf-orm/ent v0.0.0-20261202153148-469ed19e3347/go.mod h1:JKSVsmxOY0wMq7X+n6Kikb9T20FZHhXYwbY31ijmoM0=
-github.com/protobuf-orm/protobuf-orm v0.0.0-20261202065904-e7c4a7dee237 h1:KSsRO1wGnUNN/r0ByTDpJ9eMaXEpEv3cNrB0jstdrsg=
-github.com/protobuf-orm/protobuf-orm v0.0.0-20261202065904-e7c4a7dee237/go.mod h1:OYlbo4/9t+Hgj/XZwdgN8Z9MyViTLPHxBWLUR4+j52o=
+github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430 h1:YZpLCoLe15n9MMYEfdVAhQbgCG6u3y9Vq1ORQesC/mM=
+github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430/go.mod h1:OYlbo4/9t+Hgj/XZwdgN8Z9MyViTLPHxBWLUR4+j52o=
 github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261128022808-7cf4f3348db4 h1:Tco3Gv3pAPKVlDkGnGYxteUReRyN+A0ciRI6TVHwGoc=
 github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261128022808-7cf4f3348db4/go.mod h1:9qiBCu1UYB0l5NVyU70mOjwqR0+JiM1EvO97iie01Pc=
-github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202155510-f7bd4939ea5c h1:r6T53KSz5VpLKkj81OVFsy7cPjIGwcpKRL+AUxQOoho=
-github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202155510-f7bd4939ea5c/go.mod h1:dkteKuTW4jEsWi3GcItpwDVgN52XOKrYB7J/1DQb9IY=
+github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828 h1:bkHSEwScS3JT7JGWZ8/tbuh5Cbc701i44dkwUxpEFVY=
+github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828/go.mod h1:dkteKuTW4jEsWi3GcItpwDVgN52XOKrYB7J/1DQb9IY=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=
 github.com/rivo/uniseg v0.4.7/go.mod h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
