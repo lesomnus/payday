@@ -5,11 +5,12 @@ package ent
 import (
 	"context"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
+
+	entjoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
 )
 
 // JointDelete is the builder for deleting a Joint entity.
@@ -40,7 +41,7 @@ func (_d *JointDelete) ExecX(ctx context.Context) int {
 }
 
 func (_d *JointDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(joint.Table, sqlgraph.NewFieldSpec(joint.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewDeleteSpec(entjoint.Table, sqlgraph.NewFieldSpec(entjoint.FieldId, field.TypeUuid))
 	if ps := _d.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -74,7 +75,7 @@ func (_d *JointDeleteOne) Exec(ctx context.Context) error {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{joint.Label}
+		return &NotFoundError{entjoint.Label}
 	default:
 		return nil
 	}

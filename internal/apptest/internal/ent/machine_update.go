@@ -10,9 +10,9 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/dialect/sql/sqljson"
@@ -382,7 +382,7 @@ func (_u *MachineUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(machine.Table, machine.Columns, sqlgraph.NewFieldSpec(machine.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entmachine.Table, entmachine.Columns, sqlgraph.NewFieldSpec(entmachine.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -391,158 +391,158 @@ func (_u *MachineUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(machine.FieldAlias, field.TypeString, value)
+		_spec.SetField(entmachine.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldAlias); ok {
-		_spec.SetField(machine.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldAlias); ok {
+		_spec.SetField(entmachine.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.Model(); ok {
-		_spec.SetField(machine.FieldModel, field.TypeString, value)
+		_spec.SetField(entmachine.FieldModel, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldModel); ok {
-		_spec.SetField(machine.FieldModel, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldModel); ok {
+		_spec.SetField(entmachine.FieldModel, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.Hours(); ok {
-		_spec.SetField(machine.FieldHours, field.TypeInt64, value)
+		_spec.SetField(entmachine.FieldHours, field.TypeInt64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldHours); ok {
-		_spec.SetField(machine.FieldHours, field.TypeInt64, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldHours); ok {
+		_spec.SetField(entmachine.FieldHours, field.TypeInt64, e)
 	}
 	if value, ok := _u.mutation.AddedHours(); ok {
-		_spec.AddField(machine.FieldHours, field.TypeInt64, value)
+		_spec.AddField(entmachine.FieldHours, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.Load(); ok {
-		_spec.SetField(machine.FieldLoad, field.TypeFloat64, value)
+		_spec.SetField(entmachine.FieldLoad, field.TypeFloat64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldLoad); ok {
-		_spec.SetField(machine.FieldLoad, field.TypeFloat64, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldLoad); ok {
+		_spec.SetField(entmachine.FieldLoad, field.TypeFloat64, e)
 	}
 	if value, ok := _u.mutation.AddedLoad(); ok {
-		_spec.AddField(machine.FieldLoad, field.TypeFloat64, value)
+		_spec.AddField(entmachine.FieldLoad, field.TypeFloat64, value)
 	}
 	if value, ok := _u.mutation.Running(); ok {
-		_spec.SetField(machine.FieldRunning, field.TypeBool, value)
+		_spec.SetField(entmachine.FieldRunning, field.TypeBool, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldRunning); ok {
-		_spec.SetField(machine.FieldRunning, field.TypeBool, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldRunning); ok {
+		_spec.SetField(entmachine.FieldRunning, field.TypeBool, e)
 	}
 	if value, ok := _u.mutation.Firmware(); ok {
-		_spec.SetField(machine.FieldFirmware, field.TypeBytes, value)
+		_spec.SetField(entmachine.FieldFirmware, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldFirmware); ok {
-		_spec.SetField(machine.FieldFirmware, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldFirmware); ok {
+		_spec.SetField(entmachine.FieldFirmware, field.TypeBytes, e)
 	}
 	if _u.mutation.FirmwareCleared() {
-		_spec.ClearField(machine.FieldFirmware, field.TypeBytes)
+		_spec.ClearField(entmachine.FieldFirmware, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.Cycles(); ok {
-		_spec.SetField(machine.FieldCycles, field.TypeUint64, value)
+		_spec.SetField(entmachine.FieldCycles, field.TypeUint64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldCycles); ok {
-		_spec.SetField(machine.FieldCycles, field.TypeUint64, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldCycles); ok {
+		_spec.SetField(entmachine.FieldCycles, field.TypeUint64, e)
 	}
 	if value, ok := _u.mutation.AddedCycles(); ok {
-		_spec.AddField(machine.FieldCycles, field.TypeUint64, value)
+		_spec.AddField(entmachine.FieldCycles, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.MakerId(); ok {
-		_spec.SetField(machine.FieldMakerId, field.TypeUuid, value)
+		_spec.SetField(entmachine.FieldMakerId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldMakerId); ok {
-		_spec.SetField(machine.FieldMakerId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldMakerId); ok {
+		_spec.SetField(entmachine.FieldMakerId, field.TypeUuid, e)
 	}
 	if _u.mutation.MakerIdCleared() {
-		_spec.ClearField(machine.FieldMakerId, field.TypeUuid)
+		_spec.ClearField(entmachine.FieldMakerId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.Mode(); ok {
-		_spec.SetField(machine.FieldMode, field.TypeInt32, value)
+		_spec.SetField(entmachine.FieldMode, field.TypeInt32, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldMode); ok {
-		_spec.SetField(machine.FieldMode, field.TypeInt32, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldMode); ok {
+		_spec.SetField(entmachine.FieldMode, field.TypeInt32, e)
 	}
 	if value, ok := _u.mutation.AddedMode(); ok {
-		_spec.AddField(machine.FieldMode, field.TypeInt32, value)
+		_spec.AddField(entmachine.FieldMode, field.TypeInt32, value)
 	}
 	if value, ok := _u.mutation.DateServiced(); ok {
-		_spec.SetField(machine.FieldDateServiced, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateServiced, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldDateServiced); ok {
-		_spec.SetField(machine.FieldDateServiced, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldDateServiced); ok {
+		_spec.SetField(entmachine.FieldDateServiced, field.TypeTime, e)
 	}
 	if _u.mutation.DateServicedCleared() {
-		_spec.ClearField(machine.FieldDateServiced, field.TypeTime)
+		_spec.ClearField(entmachine.FieldDateServiced, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Spec(); ok {
-		vv, err := machine.ValueScanner.Spec.Value(value)
+		vv, err := entmachine.ValueScanner.Spec.Value(value)
 		if err != nil {
 			return 0, err
 		}
 		if vv, err = field.JsonValue(vv); err != nil {
 			return 0, err
 		}
-		_spec.SetField(machine.FieldSpec, field.TypeJson, vv)
+		_spec.SetField(entmachine.FieldSpec, field.TypeJson, vv)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldSpec); ok {
-		_spec.SetField(machine.FieldSpec, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldSpec); ok {
+		_spec.SetField(entmachine.FieldSpec, field.TypeJson, e)
 	}
 	if _u.mutation.SpecCleared() {
-		_spec.ClearField(machine.FieldSpec, field.TypeJson)
+		_spec.ClearField(entmachine.FieldSpec, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Tags(); ok {
-		_spec.SetField(machine.FieldTags, field.TypeJson, value)
+		_spec.SetField(entmachine.FieldTags, field.TypeJson, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldTags); ok {
-		_spec.SetField(machine.FieldTags, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldTags); ok {
+		_spec.SetField(entmachine.FieldTags, field.TypeJson, e)
 	}
 	if value, ok := _u.mutation.AppendedTags(); ok {
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, machine.FieldTags, value)
+			sqljson.Append(u, entmachine.FieldTags, value)
 		})
 	}
 	if _u.mutation.TagsCleared() {
-		_spec.ClearField(machine.FieldTags, field.TypeJson)
+		_spec.ClearField(entmachine.FieldTags, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Settings(); ok {
-		_spec.SetField(machine.FieldSettings, field.TypeJson, value)
+		_spec.SetField(entmachine.FieldSettings, field.TypeJson, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldSettings); ok {
-		_spec.SetField(machine.FieldSettings, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldSettings); ok {
+		_spec.SetField(entmachine.FieldSettings, field.TypeJson, e)
 	}
 	if _u.mutation.SettingsCleared() {
-		_spec.ClearField(machine.FieldSettings, field.TypeJson)
+		_spec.ClearField(entmachine.FieldSettings, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Operator(); ok {
-		_spec.SetField(machine.FieldOperator, field.TypeString, value)
+		_spec.SetField(entmachine.FieldOperator, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldOperator); ok {
-		_spec.SetField(machine.FieldOperator, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldOperator); ok {
+		_spec.SetField(entmachine.FieldOperator, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(machine.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldDateUpdated); ok {
-		_spec.SetField(machine.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldDateUpdated); ok {
+		_spec.SetField(entmachine.FieldDateUpdated, field.TypeTime, e)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(machine.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldDateErased); ok {
-		_spec.SetField(machine.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldDateErased); ok {
+		_spec.SetField(entmachine.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(machine.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entmachine.FieldDateErased, field.TypeTime)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(machine.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entmachine.FieldDateCreated, field.TypeTime)
 	}
 	if _u.mutation.RobotCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   machine.RobotTable,
-			Columns: []string{machine.RobotColumn},
+			Table:   entmachine.RobotTable,
+			Columns: []string{entmachine.RobotColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
@@ -551,11 +551,11 @@ func (_u *MachineUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   machine.RobotTable,
-			Columns: []string{machine.RobotColumn},
+			Table:   entmachine.RobotTable,
+			Columns: []string{entmachine.RobotColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -566,7 +566,7 @@ func (_u *MachineUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{machine.Label}
+			err = &NotFoundError{entmachine.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -947,7 +947,7 @@ func (_u *MachineUpdateOne) sqlSave(ctx context.Context) (_node *Machine, err er
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(machine.Table, machine.Columns, sqlgraph.NewFieldSpec(machine.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entmachine.Table, entmachine.Columns, sqlgraph.NewFieldSpec(entmachine.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Machine.id" for update`)}
@@ -955,12 +955,12 @@ func (_u *MachineUpdateOne) sqlSave(ctx context.Context) (_node *Machine, err er
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, machine.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entmachine.FieldId)
 		for _, f := range fields {
-			if !machine.ValidColumn(f) {
+			if !entmachine.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != machine.FieldId {
+			if f != entmachine.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -973,158 +973,158 @@ func (_u *MachineUpdateOne) sqlSave(ctx context.Context) (_node *Machine, err er
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(machine.FieldAlias, field.TypeString, value)
+		_spec.SetField(entmachine.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldAlias); ok {
-		_spec.SetField(machine.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldAlias); ok {
+		_spec.SetField(entmachine.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.Model(); ok {
-		_spec.SetField(machine.FieldModel, field.TypeString, value)
+		_spec.SetField(entmachine.FieldModel, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldModel); ok {
-		_spec.SetField(machine.FieldModel, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldModel); ok {
+		_spec.SetField(entmachine.FieldModel, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.Hours(); ok {
-		_spec.SetField(machine.FieldHours, field.TypeInt64, value)
+		_spec.SetField(entmachine.FieldHours, field.TypeInt64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldHours); ok {
-		_spec.SetField(machine.FieldHours, field.TypeInt64, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldHours); ok {
+		_spec.SetField(entmachine.FieldHours, field.TypeInt64, e)
 	}
 	if value, ok := _u.mutation.AddedHours(); ok {
-		_spec.AddField(machine.FieldHours, field.TypeInt64, value)
+		_spec.AddField(entmachine.FieldHours, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.Load(); ok {
-		_spec.SetField(machine.FieldLoad, field.TypeFloat64, value)
+		_spec.SetField(entmachine.FieldLoad, field.TypeFloat64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldLoad); ok {
-		_spec.SetField(machine.FieldLoad, field.TypeFloat64, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldLoad); ok {
+		_spec.SetField(entmachine.FieldLoad, field.TypeFloat64, e)
 	}
 	if value, ok := _u.mutation.AddedLoad(); ok {
-		_spec.AddField(machine.FieldLoad, field.TypeFloat64, value)
+		_spec.AddField(entmachine.FieldLoad, field.TypeFloat64, value)
 	}
 	if value, ok := _u.mutation.Running(); ok {
-		_spec.SetField(machine.FieldRunning, field.TypeBool, value)
+		_spec.SetField(entmachine.FieldRunning, field.TypeBool, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldRunning); ok {
-		_spec.SetField(machine.FieldRunning, field.TypeBool, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldRunning); ok {
+		_spec.SetField(entmachine.FieldRunning, field.TypeBool, e)
 	}
 	if value, ok := _u.mutation.Firmware(); ok {
-		_spec.SetField(machine.FieldFirmware, field.TypeBytes, value)
+		_spec.SetField(entmachine.FieldFirmware, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldFirmware); ok {
-		_spec.SetField(machine.FieldFirmware, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldFirmware); ok {
+		_spec.SetField(entmachine.FieldFirmware, field.TypeBytes, e)
 	}
 	if _u.mutation.FirmwareCleared() {
-		_spec.ClearField(machine.FieldFirmware, field.TypeBytes)
+		_spec.ClearField(entmachine.FieldFirmware, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.Cycles(); ok {
-		_spec.SetField(machine.FieldCycles, field.TypeUint64, value)
+		_spec.SetField(entmachine.FieldCycles, field.TypeUint64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldCycles); ok {
-		_spec.SetField(machine.FieldCycles, field.TypeUint64, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldCycles); ok {
+		_spec.SetField(entmachine.FieldCycles, field.TypeUint64, e)
 	}
 	if value, ok := _u.mutation.AddedCycles(); ok {
-		_spec.AddField(machine.FieldCycles, field.TypeUint64, value)
+		_spec.AddField(entmachine.FieldCycles, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.MakerId(); ok {
-		_spec.SetField(machine.FieldMakerId, field.TypeUuid, value)
+		_spec.SetField(entmachine.FieldMakerId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldMakerId); ok {
-		_spec.SetField(machine.FieldMakerId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldMakerId); ok {
+		_spec.SetField(entmachine.FieldMakerId, field.TypeUuid, e)
 	}
 	if _u.mutation.MakerIdCleared() {
-		_spec.ClearField(machine.FieldMakerId, field.TypeUuid)
+		_spec.ClearField(entmachine.FieldMakerId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.Mode(); ok {
-		_spec.SetField(machine.FieldMode, field.TypeInt32, value)
+		_spec.SetField(entmachine.FieldMode, field.TypeInt32, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldMode); ok {
-		_spec.SetField(machine.FieldMode, field.TypeInt32, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldMode); ok {
+		_spec.SetField(entmachine.FieldMode, field.TypeInt32, e)
 	}
 	if value, ok := _u.mutation.AddedMode(); ok {
-		_spec.AddField(machine.FieldMode, field.TypeInt32, value)
+		_spec.AddField(entmachine.FieldMode, field.TypeInt32, value)
 	}
 	if value, ok := _u.mutation.DateServiced(); ok {
-		_spec.SetField(machine.FieldDateServiced, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateServiced, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldDateServiced); ok {
-		_spec.SetField(machine.FieldDateServiced, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldDateServiced); ok {
+		_spec.SetField(entmachine.FieldDateServiced, field.TypeTime, e)
 	}
 	if _u.mutation.DateServicedCleared() {
-		_spec.ClearField(machine.FieldDateServiced, field.TypeTime)
+		_spec.ClearField(entmachine.FieldDateServiced, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Spec(); ok {
-		vv, err := machine.ValueScanner.Spec.Value(value)
+		vv, err := entmachine.ValueScanner.Spec.Value(value)
 		if err != nil {
 			return nil, err
 		}
 		if vv, err = field.JsonValue(vv); err != nil {
 			return nil, err
 		}
-		_spec.SetField(machine.FieldSpec, field.TypeJson, vv)
+		_spec.SetField(entmachine.FieldSpec, field.TypeJson, vv)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldSpec); ok {
-		_spec.SetField(machine.FieldSpec, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldSpec); ok {
+		_spec.SetField(entmachine.FieldSpec, field.TypeJson, e)
 	}
 	if _u.mutation.SpecCleared() {
-		_spec.ClearField(machine.FieldSpec, field.TypeJson)
+		_spec.ClearField(entmachine.FieldSpec, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Tags(); ok {
-		_spec.SetField(machine.FieldTags, field.TypeJson, value)
+		_spec.SetField(entmachine.FieldTags, field.TypeJson, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldTags); ok {
-		_spec.SetField(machine.FieldTags, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldTags); ok {
+		_spec.SetField(entmachine.FieldTags, field.TypeJson, e)
 	}
 	if value, ok := _u.mutation.AppendedTags(); ok {
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, machine.FieldTags, value)
+			sqljson.Append(u, entmachine.FieldTags, value)
 		})
 	}
 	if _u.mutation.TagsCleared() {
-		_spec.ClearField(machine.FieldTags, field.TypeJson)
+		_spec.ClearField(entmachine.FieldTags, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Settings(); ok {
-		_spec.SetField(machine.FieldSettings, field.TypeJson, value)
+		_spec.SetField(entmachine.FieldSettings, field.TypeJson, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldSettings); ok {
-		_spec.SetField(machine.FieldSettings, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldSettings); ok {
+		_spec.SetField(entmachine.FieldSettings, field.TypeJson, e)
 	}
 	if _u.mutation.SettingsCleared() {
-		_spec.ClearField(machine.FieldSettings, field.TypeJson)
+		_spec.ClearField(entmachine.FieldSettings, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Operator(); ok {
-		_spec.SetField(machine.FieldOperator, field.TypeString, value)
+		_spec.SetField(entmachine.FieldOperator, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldOperator); ok {
-		_spec.SetField(machine.FieldOperator, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldOperator); ok {
+		_spec.SetField(entmachine.FieldOperator, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(machine.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldDateUpdated); ok {
-		_spec.SetField(machine.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldDateUpdated); ok {
+		_spec.SetField(entmachine.FieldDateUpdated, field.TypeTime, e)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(machine.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(machine.FieldDateErased); ok {
-		_spec.SetField(machine.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entmachine.FieldDateErased); ok {
+		_spec.SetField(entmachine.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(machine.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entmachine.FieldDateErased, field.TypeTime)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(machine.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entmachine.FieldDateCreated, field.TypeTime)
 	}
 	if _u.mutation.RobotCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   machine.RobotTable,
-			Columns: []string{machine.RobotColumn},
+			Table:   entmachine.RobotTable,
+			Columns: []string{entmachine.RobotColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
@@ -1133,11 +1133,11 @@ func (_u *MachineUpdateOne) sqlSave(ctx context.Context) (_node *Machine, err er
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   machine.RobotTable,
-			Columns: []string{machine.RobotColumn},
+			Table:   entmachine.RobotTable,
+			Columns: []string{entmachine.RobotColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -1151,7 +1151,7 @@ func (_u *MachineUpdateOne) sqlSave(ctx context.Context) (_node *Machine, err er
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{machine.Label}
+			err = &NotFoundError{entmachine.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entjoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -142,11 +142,11 @@ func (_c *JointCreate) sqlSave(ctx context.Context) (*Joint, error) {
 func (_c *JointCreate) createSpec() (*Joint, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Joint{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(joint.Table, sqlgraph.NewFieldSpec(joint.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entjoint.Table, sqlgraph.NewFieldSpec(entjoint.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Joint{config: _c.config}
-		_spec.Returning = joint.Columns
+		_spec.Returning = entjoint.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -161,22 +161,22 @@ func (_c *JointCreate) createSpec() (*Joint, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Alias(); ok {
-		_spec.SetField(joint.FieldAlias, field.TypeString, value)
+		_spec.SetField(entjoint.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
 	if value, ok := _c.mutation.DateErased(); ok {
-		_spec.SetField(joint.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entjoint.FieldDateErased, field.TypeTime, value)
 		_node.DateErased = &value
 	}
 	if nodes := _c.mutation.RobotIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   joint.RobotTable,
-			Columns: []string{joint.RobotColumn},
+			Table:   entjoint.RobotTable,
+			Columns: []string{entjoint.RobotColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

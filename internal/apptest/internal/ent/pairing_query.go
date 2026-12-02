@@ -8,9 +8,9 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -21,7 +21,7 @@ import (
 type PairingQuery struct {
 	config
 	ctx        *QueryContext
-	order      []pairing.OrderOption
+	order      []entpairing.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Pairing
 	withLead   *RobotQuery
@@ -58,7 +58,7 @@ func (_q *PairingQuery) Unique(unique bool) *PairingQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *PairingQuery) Order(o ...pairing.OrderOption) *PairingQuery {
+func (_q *PairingQuery) Order(o ...entpairing.OrderOption) *PairingQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -75,9 +75,9 @@ func (_q *PairingQuery) QueryLead() *RobotQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(pairing.Table, pairing.FieldId, selector),
-			sqlgraph.To(robot.Table, robot.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, pairing.LeadTable, pairing.LeadColumn),
+			sqlgraph.From(entpairing.Table, entpairing.FieldId, selector),
+			sqlgraph.To(entrobot.Table, entrobot.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entpairing.LeadTable, entpairing.LeadColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -97,9 +97,9 @@ func (_q *PairingQuery) QueryFollow() *RobotQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(pairing.Table, pairing.FieldId, selector),
-			sqlgraph.To(robot.Table, robot.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, pairing.FollowTable, pairing.FollowColumn),
+			sqlgraph.From(entpairing.Table, entpairing.FieldId, selector),
+			sqlgraph.To(entrobot.Table, entrobot.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entpairing.FollowTable, entpairing.FollowColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -115,7 +115,7 @@ func (_q *PairingQuery) First(ctx context.Context) (*Pairing, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{pairing.Label}
+		return nil, &NotFoundError{entpairing.Label}
 	}
 	return nodes[0], nil
 }
@@ -137,7 +137,7 @@ func (_q *PairingQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{pairing.Label}
+		err = &NotFoundError{entpairing.Label}
 		return
 	}
 	return ids[0], nil
@@ -164,9 +164,9 @@ func (_q *PairingQuery) Only(ctx context.Context) (*Pairing, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{pairing.Label}
+		return nil, &NotFoundError{entpairing.Label}
 	default:
-		return nil, &NotSingularError{pairing.Label}
+		return nil, &NotSingularError{entpairing.Label}
 	}
 }
 
@@ -191,9 +191,9 @@ func (_q *PairingQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{pairing.Label}
+		err = &NotFoundError{entpairing.Label}
 	default:
-		err = &NotSingularError{pairing.Label}
+		err = &NotSingularError{entpairing.Label}
 	}
 	return
 }
@@ -232,7 +232,7 @@ func (_q *PairingQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(pairing.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entpairing.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -296,7 +296,7 @@ func (_q *PairingQuery) Clone() *PairingQuery {
 	return &PairingQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]pairing.OrderOption{}, _q.order...),
+		order:      append([]entpairing.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Pairing{}, _q.predicates...),
 		withLead:   _q.withLead.Clone(),
@@ -341,14 +341,14 @@ func (_q *PairingQuery) WithFollow(opts ...func(*RobotQuery)) *PairingQuery {
 //	}
 //
 //	client.Pairing.Query().
-//		GroupBy(pairing.FieldDateCreated).
+//		GroupBy(entpairing.FieldDateCreated).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *PairingQuery) GroupBy(field string, fields ...string) *PairingGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &PairingGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = pairing.Label
+	grbuild.label = entpairing.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -363,12 +363,12 @@ func (_q *PairingQuery) GroupBy(field string, fields ...string) *PairingGroupBy 
 //	}
 //
 //	client.Pairing.Query().
-//		Select(pairing.FieldDateCreated).
+//		Select(entpairing.FieldDateCreated).
 //		Scan(ctx, &v)
 func (_q *PairingQuery) Select(fields ...string) *PairingSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &PairingSelect{PairingQuery: _q}
-	sbuild.label = pairing.Label
+	sbuild.label = entpairing.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -390,7 +390,7 @@ func (_q *PairingQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !pairing.ValidColumn(f) {
+		if !entpairing.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -462,7 +462,7 @@ func (_q *PairingQuery) loadLead(ctx context.Context, query *RobotQuery, nodes [
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(robot.IdIn(ids...))
+	query.Where(entrobot.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -491,7 +491,7 @@ func (_q *PairingQuery) loadFollow(ctx context.Context, query *RobotQuery, nodes
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(robot.IdIn(ids...))
+	query.Where(entrobot.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -521,7 +521,7 @@ func (_q *PairingQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *PairingQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(pairing.Table, pairing.Columns, sqlgraph.NewFieldSpec(pairing.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entpairing.Table, entpairing.Columns, sqlgraph.NewFieldSpec(entpairing.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -530,17 +530,17 @@ func (_q *PairingQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, pairing.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entpairing.FieldId)
 		for i := range fields {
-			if fields[i] != pairing.FieldId {
+			if fields[i] != entpairing.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withLead != nil {
-			_spec.Node.AddColumnOnce(pairing.FieldLeadId)
+			_spec.Node.AddColumnOnce(entpairing.FieldLeadId)
 		}
 		if _q.withFollow != nil {
-			_spec.Node.AddColumnOnce(pairing.FieldFollowId)
+			_spec.Node.AddColumnOnce(entpairing.FieldFollowId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -568,10 +568,10 @@ func (_q *PairingQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *PairingQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(pairing.Table)
+	t1 := builder.Table(entpairing.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = pairing.Columns
+		columns = entpairing.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

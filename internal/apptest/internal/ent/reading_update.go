@@ -9,7 +9,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
+	entreading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -114,7 +114,7 @@ func (_u *ReadingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(reading.Table, reading.Columns, sqlgraph.NewFieldSpec(reading.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entreading.Table, entreading.Columns, sqlgraph.NewFieldSpec(entreading.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -123,27 +123,27 @@ func (_u *ReadingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if value, ok := _u.mutation.TenantId(); ok {
-		_spec.SetField(reading.FieldTenantId, field.TypeUuid, value)
+		_spec.SetField(entreading.FieldTenantId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(reading.FieldTenantId); ok {
-		_spec.SetField(reading.FieldTenantId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entreading.FieldTenantId); ok {
+		_spec.SetField(entreading.FieldTenantId, field.TypeUuid, e)
 	}
 	if value, ok := _u.mutation.Celsius(); ok {
-		_spec.SetField(reading.FieldCelsius, field.TypeFloat64, value)
+		_spec.SetField(entreading.FieldCelsius, field.TypeFloat64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(reading.FieldCelsius); ok {
-		_spec.SetField(reading.FieldCelsius, field.TypeFloat64, e)
+	if e, ok := _u.mutation.FieldExpr(entreading.FieldCelsius); ok {
+		_spec.SetField(entreading.FieldCelsius, field.TypeFloat64, e)
 	}
 	if value, ok := _u.mutation.AddedCelsius(); ok {
-		_spec.AddField(reading.FieldCelsius, field.TypeFloat64, value)
+		_spec.AddField(entreading.FieldCelsius, field.TypeFloat64, value)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(reading.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entreading.FieldDateCreated, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{reading.Label}
+			err = &NotFoundError{entreading.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -260,7 +260,7 @@ func (_u *ReadingUpdateOne) sqlSave(ctx context.Context) (_node *Reading, err er
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(reading.Table, reading.Columns, sqlgraph.NewFieldSpec(reading.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entreading.Table, entreading.Columns, sqlgraph.NewFieldSpec(entreading.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Reading.id" for update`)}
@@ -268,12 +268,12 @@ func (_u *ReadingUpdateOne) sqlSave(ctx context.Context) (_node *Reading, err er
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, reading.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entreading.FieldId)
 		for _, f := range fields {
-			if !reading.ValidColumn(f) {
+			if !entreading.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != reading.FieldId {
+			if f != entreading.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -286,22 +286,22 @@ func (_u *ReadingUpdateOne) sqlSave(ctx context.Context) (_node *Reading, err er
 		}
 	}
 	if value, ok := _u.mutation.TenantId(); ok {
-		_spec.SetField(reading.FieldTenantId, field.TypeUuid, value)
+		_spec.SetField(entreading.FieldTenantId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(reading.FieldTenantId); ok {
-		_spec.SetField(reading.FieldTenantId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entreading.FieldTenantId); ok {
+		_spec.SetField(entreading.FieldTenantId, field.TypeUuid, e)
 	}
 	if value, ok := _u.mutation.Celsius(); ok {
-		_spec.SetField(reading.FieldCelsius, field.TypeFloat64, value)
+		_spec.SetField(entreading.FieldCelsius, field.TypeFloat64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(reading.FieldCelsius); ok {
-		_spec.SetField(reading.FieldCelsius, field.TypeFloat64, e)
+	if e, ok := _u.mutation.FieldExpr(entreading.FieldCelsius); ok {
+		_spec.SetField(entreading.FieldCelsius, field.TypeFloat64, e)
 	}
 	if value, ok := _u.mutation.AddedCelsius(); ok {
-		_spec.AddField(reading.FieldCelsius, field.TypeFloat64, value)
+		_spec.AddField(entreading.FieldCelsius, field.TypeFloat64, value)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(reading.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entreading.FieldDateCreated, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Reading{config: _u.config}
@@ -309,7 +309,7 @@ func (_u *ReadingUpdateOne) sqlSave(ctx context.Context) (_node *Reading, err er
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{reading.Label}
+			err = &NotFoundError{entreading.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

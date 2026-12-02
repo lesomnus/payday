@@ -9,7 +9,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -113,8 +113,8 @@ func (_c *ThingCreate) ExecX(ctx context.Context) {
 // defaults sets the default values of the builder before save.
 func (_c *ThingCreate) defaults() {
 	if _, ok := _c.mutation.Description(); !ok {
-		if _, ok := _c.mutation.FieldExpr(thing.FieldDescription); !ok {
-			v := thing.DefaultDescription
+		if _, ok := _c.mutation.FieldExpr(entthing.FieldDescription); !ok {
+			v := entthing.DefaultDescription
 			_c.mutation.SetDescription(v)
 		}
 	}
@@ -161,11 +161,11 @@ func (_c *ThingCreate) sqlSave(ctx context.Context) (*Thing, error) {
 func (_c *ThingCreate) createSpec() (*Thing, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Thing{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(thing.Table, sqlgraph.NewFieldSpec(thing.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entthing.Table, sqlgraph.NewFieldSpec(entthing.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Thing{config: _c.config}
-		_spec.Returning = thing.Columns
+		_spec.Returning = entthing.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -180,19 +180,19 @@ func (_c *ThingCreate) createSpec() (*Thing, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Alias(); ok {
-		_spec.SetField(thing.FieldAlias, field.TypeString, value)
+		_spec.SetField(entthing.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
 	if value, ok := _c.mutation.Description(); ok {
-		_spec.SetField(thing.FieldDescription, field.TypeString, value)
+		_spec.SetField(entthing.FieldDescription, field.TypeString, value)
 		_node.Description = value
 	}
 	if value, ok := _c.mutation.DateErased(); ok {
-		_spec.SetField(thing.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entthing.FieldDateErased, field.TypeTime, value)
 		_node.DateErased = &value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(thing.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entthing.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	return _node, _spec

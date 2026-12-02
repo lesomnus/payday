@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entreading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -48,7 +48,7 @@ func (e ReadingEdges) RobotOrErr() (*Robot, error) {
 	if e.Robot != nil {
 		return e.Robot, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: robot.Label}
+		return nil, &NotFoundError{label: entrobot.Label}
 	}
 	return nil, &NotLoadedError{edge: "robot"}
 }
@@ -58,11 +58,11 @@ func (*Reading) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case reading.FieldCelsius:
+		case entreading.FieldCelsius:
 			values[i] = new(sql.NullFloat64)
-		case reading.FieldDateCreated:
+		case entreading.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case reading.FieldId, reading.FieldTenantId, reading.FieldRobotId:
+		case entreading.FieldId, entreading.FieldTenantId, entreading.FieldRobotId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -79,31 +79,31 @@ func (_m *Reading) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case reading.FieldId:
+		case entreading.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case reading.FieldTenantId:
+		case entreading.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {
 				_m.TenantId = *value
 			}
-		case reading.FieldCelsius:
+		case entreading.FieldCelsius:
 			if value, ok := values[i].(*sql.NullFloat64); !ok {
 				return fmt.Errorf("unexpected type %T for field celsius", values[i])
 			} else if value.Valid {
 				_m.Celsius = value.Float64
 			}
-		case reading.FieldDateCreated:
+		case entreading.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case reading.FieldRobotId:
+		case entreading.FieldRobotId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field robot_id", values[i])
 			} else if value != nil {

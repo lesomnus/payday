@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
+	entjoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -102,7 +102,7 @@ func (_u *JointUpdate) Modify(modifiers ...func(u *sql.UpdateBuilder)) *JointUpd
 }
 
 func (_u *JointUpdate) sqlSave(ctx context.Context) (_node int, err error) {
-	_spec := sqlgraph.NewUpdateSpec(joint.Table, joint.Columns, sqlgraph.NewFieldSpec(joint.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entjoint.Table, entjoint.Columns, sqlgraph.NewFieldSpec(entjoint.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -111,24 +111,24 @@ func (_u *JointUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(joint.FieldAlias, field.TypeString, value)
+		_spec.SetField(entjoint.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(joint.FieldAlias); ok {
-		_spec.SetField(joint.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entjoint.FieldAlias); ok {
+		_spec.SetField(entjoint.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(joint.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entjoint.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(joint.FieldDateErased); ok {
-		_spec.SetField(joint.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entjoint.FieldDateErased); ok {
+		_spec.SetField(entjoint.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(joint.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entjoint.FieldDateErased, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{joint.Label}
+			err = &NotFoundError{entjoint.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -233,7 +233,7 @@ func (_u *JointUpdateOne) Modify(modifiers ...func(u *sql.UpdateBuilder)) *Joint
 }
 
 func (_u *JointUpdateOne) sqlSave(ctx context.Context) (_node *Joint, err error) {
-	_spec := sqlgraph.NewUpdateSpec(joint.Table, joint.Columns, sqlgraph.NewFieldSpec(joint.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entjoint.Table, entjoint.Columns, sqlgraph.NewFieldSpec(entjoint.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Joint.id" for update`)}
@@ -241,12 +241,12 @@ func (_u *JointUpdateOne) sqlSave(ctx context.Context) (_node *Joint, err error)
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, joint.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entjoint.FieldId)
 		for _, f := range fields {
-			if !joint.ValidColumn(f) {
+			if !entjoint.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != joint.FieldId {
+			if f != entjoint.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -259,19 +259,19 @@ func (_u *JointUpdateOne) sqlSave(ctx context.Context) (_node *Joint, err error)
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(joint.FieldAlias, field.TypeString, value)
+		_spec.SetField(entjoint.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(joint.FieldAlias); ok {
-		_spec.SetField(joint.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entjoint.FieldAlias); ok {
+		_spec.SetField(entjoint.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(joint.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entjoint.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(joint.FieldDateErased); ok {
-		_spec.SetField(joint.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entjoint.FieldDateErased); ok {
+		_spec.SetField(entjoint.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(joint.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entjoint.FieldDateErased, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Joint{config: _u.config}
@@ -279,7 +279,7 @@ func (_u *JointUpdateOne) sqlSave(ctx context.Context) (_node *Joint, err error)
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{joint.Label}
+			err = &NotFoundError{entjoint.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

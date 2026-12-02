@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -50,7 +50,7 @@ func (e TallyEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -60,13 +60,13 @@ func (*Tally) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case tally.FieldToken:
+		case enttally.FieldToken:
 			values[i] = new([]byte)
-		case tally.FieldCount:
+		case enttally.FieldCount:
 			values[i] = new(sql.NullInt64)
-		case tally.FieldDateUpdated, tally.FieldDateCreated:
+		case enttally.FieldDateUpdated, enttally.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case tally.FieldId, tally.FieldTenantId:
+		case enttally.FieldId, enttally.FieldTenantId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -83,19 +83,19 @@ func (_m *Tally) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case tally.FieldId:
+		case enttally.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case tally.FieldCount:
+		case enttally.FieldCount:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field count", values[i])
 			} else if value.Valid {
 				_m.Count = uint64(value.Int64)
 			}
-		case tally.FieldToken:
+		case enttally.FieldToken:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field token", values[i])
 			} else if value != nil {
@@ -104,19 +104,19 @@ func (_m *Tally) assignValues(columns []string, values []any) error {
 					_m.Token = []byte{}
 				}
 			}
-		case tally.FieldDateUpdated:
+		case enttally.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case tally.FieldDateCreated:
+		case enttally.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case tally.FieldTenantId:
+		case enttally.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {

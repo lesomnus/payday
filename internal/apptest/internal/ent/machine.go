@@ -10,9 +10,9 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -83,7 +83,7 @@ func (e MachineEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -94,7 +94,7 @@ func (e MachineEdges) RobotOrErr() (*Robot, error) {
 	if e.Robot != nil {
 		return e.Robot, nil
 	} else if e.loadedTypes[1] {
-		return nil, &NotFoundError{label: robot.Label}
+		return nil, &NotFoundError{label: entrobot.Label}
 	}
 	return nil, &NotLoadedError{edge: "robot"}
 }
@@ -104,24 +104,24 @@ func (*Machine) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case machine.FieldFirmware, machine.FieldTags, machine.FieldSettings:
+		case entmachine.FieldFirmware, entmachine.FieldTags, entmachine.FieldSettings:
 			values[i] = new([]byte)
-		case machine.FieldRunning:
+		case entmachine.FieldRunning:
 			values[i] = new(sql.NullBool)
-		case machine.FieldLoad:
+		case entmachine.FieldLoad:
 			values[i] = new(sql.NullFloat64)
-		case machine.FieldHours, machine.FieldCycles, machine.FieldMode:
+		case entmachine.FieldHours, entmachine.FieldCycles, entmachine.FieldMode:
 			values[i] = new(sql.NullInt64)
-		case machine.FieldAlias, machine.FieldModel, machine.FieldOperator:
+		case entmachine.FieldAlias, entmachine.FieldModel, entmachine.FieldOperator:
 			values[i] = new(sql.NullString)
-		case machine.FieldDateServiced, machine.FieldDateUpdated, machine.FieldDateErased, machine.FieldDateCreated:
+		case entmachine.FieldDateServiced, entmachine.FieldDateUpdated, entmachine.FieldDateErased, entmachine.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case machine.FieldMakerId, machine.FieldRobotId:
+		case entmachine.FieldMakerId, entmachine.FieldRobotId:
 			values[i] = new(sql.Null[uuid.UUID])
-		case machine.FieldId, machine.FieldTenantId:
+		case entmachine.FieldId, entmachine.FieldTenantId:
 			values[i] = new(uuid.UUID)
-		case machine.FieldSpec:
-			values[i] = machine.ValueScanner.Spec.ScanValue()
+		case entmachine.FieldSpec:
+			values[i] = entmachine.ValueScanner.Spec.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -137,81 +137,81 @@ func (_m *Machine) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case machine.FieldId:
+		case entmachine.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case machine.FieldAlias:
+		case entmachine.FieldAlias:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field alias", values[i])
 			} else if value.Valid {
 				_m.Alias = value.String
 			}
-		case machine.FieldModel:
+		case entmachine.FieldModel:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field model", values[i])
 			} else if value.Valid {
 				_m.Model = value.String
 			}
-		case machine.FieldHours:
+		case entmachine.FieldHours:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field hours", values[i])
 			} else if value.Valid {
 				_m.Hours = value.Int64
 			}
-		case machine.FieldLoad:
+		case entmachine.FieldLoad:
 			if value, ok := values[i].(*sql.NullFloat64); !ok {
 				return fmt.Errorf("unexpected type %T for field load", values[i])
 			} else if value.Valid {
 				_m.Load = value.Float64
 			}
-		case machine.FieldRunning:
+		case entmachine.FieldRunning:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field running", values[i])
 			} else if value.Valid {
 				_m.Running = value.Bool
 			}
-		case machine.FieldFirmware:
+		case entmachine.FieldFirmware:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field firmware", values[i])
 			} else if value != nil {
 				_m.Firmware = *value
 			}
-		case machine.FieldCycles:
+		case entmachine.FieldCycles:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field cycles", values[i])
 			} else if value.Valid {
 				_m.Cycles = uint64(value.Int64)
 			}
-		case machine.FieldMakerId:
+		case entmachine.FieldMakerId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field maker_id", values[i])
 			} else if value.Valid {
 				_m.MakerId = new(uuid.UUID)
 				*_m.MakerId = value.V
 			}
-		case machine.FieldMode:
+		case entmachine.FieldMode:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field mode", values[i])
 			} else if value.Valid {
 				_m.Mode = int32(value.Int64)
 			}
-		case machine.FieldDateServiced:
+		case entmachine.FieldDateServiced:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_serviced", values[i])
 			} else if value.Valid {
 				_m.DateServiced = new(time.Time)
 				*_m.DateServiced = value.Time
 			}
-		case machine.FieldSpec:
-			if value, err := machine.ValueScanner.Spec.FromValue(values[i]); err != nil {
+		case entmachine.FieldSpec:
+			if value, err := entmachine.ValueScanner.Spec.FromValue(values[i]); err != nil {
 				return err
 			} else {
 				_m.Spec = value
 			}
-		case machine.FieldTags:
+		case entmachine.FieldTags:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field tags", values[i])
 			} else if value != nil && len(*value) > 0 {
@@ -219,7 +219,7 @@ func (_m *Machine) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field tags: %w", err)
 				}
 			}
-		case machine.FieldSettings:
+		case entmachine.FieldSettings:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field settings", values[i])
 			} else if value != nil && len(*value) > 0 {
@@ -227,38 +227,38 @@ func (_m *Machine) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field settings: %w", err)
 				}
 			}
-		case machine.FieldOperator:
+		case entmachine.FieldOperator:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field operator", values[i])
 			} else if value.Valid {
 				_m.Operator = value.String
 			}
-		case machine.FieldDateUpdated:
+		case entmachine.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case machine.FieldDateErased:
+		case entmachine.FieldDateErased:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_erased", values[i])
 			} else if value.Valid {
 				_m.DateErased = new(time.Time)
 				*_m.DateErased = value.Time
 			}
-		case machine.FieldDateCreated:
+		case entmachine.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case machine.FieldTenantId:
+		case entmachine.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {
 				_m.TenantId = *value
 			}
-		case machine.FieldRobotId:
+		case entmachine.FieldRobotId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field robot_id", values[i])
 			} else if value.Valid {

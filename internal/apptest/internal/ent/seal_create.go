@@ -9,7 +9,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entseal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -154,11 +154,11 @@ func (_c *SealCreate) sqlSave(ctx context.Context) (*Seal, error) {
 func (_c *SealCreate) createSpec() (*Seal, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Seal{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(seal.Table, sqlgraph.NewFieldSpec(seal.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entseal.Table, sqlgraph.NewFieldSpec(entseal.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Seal{config: _c.config}
-		_spec.Returning = seal.Columns
+		_spec.Returning = entseal.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -173,23 +173,23 @@ func (_c *SealCreate) createSpec() (*Seal, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Alias(); ok {
-		_spec.SetField(seal.FieldAlias, field.TypeString, value)
+		_spec.SetField(entseal.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
 	if value, ok := _c.mutation.Secret(); ok {
-		_spec.SetField(seal.FieldSecret, field.TypeBytes, value)
+		_spec.SetField(entseal.FieldSecret, field.TypeBytes, value)
 		_node.Secret = value
 	}
 	if value, ok := _c.mutation.Code(); ok {
-		_spec.SetField(seal.FieldCode, field.TypeString, value)
+		_spec.SetField(entseal.FieldCode, field.TypeString, value)
 		_node.Code = value
 	}
 	if value, ok := _c.mutation.DateErased(); ok {
-		_spec.SetField(seal.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entseal.FieldDateErased, field.TypeTime, value)
 		_node.DateErased = &value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(seal.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entseal.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	return _node, _spec

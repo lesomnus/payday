@@ -9,7 +9,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
+	entfleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -122,11 +122,11 @@ func (_c *FleetCreate) sqlSave(ctx context.Context) (*Fleet, error) {
 func (_c *FleetCreate) createSpec() (*Fleet, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Fleet{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(fleet.Table, sqlgraph.NewFieldSpec(fleet.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entfleet.Table, sqlgraph.NewFieldSpec(entfleet.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Fleet{config: _c.config}
-		_spec.Returning = fleet.Columns
+		_spec.Returning = entfleet.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -141,11 +141,11 @@ func (_c *FleetCreate) createSpec() (*Fleet, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Alias(); ok {
-		_spec.SetField(fleet.FieldAlias, field.TypeString, value)
+		_spec.SetField(entfleet.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
 	if value, ok := _c.mutation.DateErased(); ok {
-		_spec.SetField(fleet.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entfleet.FieldDateErased, field.TypeTime, value)
 		_node.DateErased = &value
 	}
 	return _node, _spec

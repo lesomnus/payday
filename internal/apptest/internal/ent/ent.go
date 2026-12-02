@@ -9,35 +9,61 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/access"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/archived"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/event"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/job"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/notificationrecord"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
+
+	entaccess "github.com/lesomnus/payday/internal/apptest/internal/ent/access"
+
+	entarchived "github.com/lesomnus/payday/internal/apptest/internal/ent/archived"
+
+	entaudit "github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
+
+	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+
+	ententitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
+
+	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
+
+	entfact "github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
+
+	entfleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
+
+	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
+
+	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
+
+	entjoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
+
+	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+
+	entnotificationreceiptrecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
+
+	entnotificationrecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationrecord"
+
+	entoutbox "github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
+
+	entowed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
+
+	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+
+	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
+
+	entreading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
+
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+
+	entrowseal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
+
+	entseal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+
+	entstint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
+
+	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
+
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+
+	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -98,32 +124,32 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			access.Table:                    access.ValidColumn,
-			archived.Table:                  archived.ValidColumn,
-			audit.Table:                     audit.ValidColumn,
-			cell.Table:                      cell.ValidColumn,
-			entitlement.Table:               entitlement.ValidColumn,
-			event.Table:                     event.ValidColumn,
-			fact.Table:                      fact.ValidColumn,
-			fleet.Table:                     fleet.ValidColumn,
-			holder.Table:                    holder.ValidColumn,
-			job.Table:                       job.ValidColumn,
-			joint.Table:                     joint.ValidColumn,
-			machine.Table:                   machine.ValidColumn,
-			notificationreceiptrecord.Table: notificationreceiptrecord.ValidColumn,
-			notificationrecord.Table:        notificationrecord.ValidColumn,
-			outbox.Table:                    outbox.ValidColumn,
-			owed.Table:                      owed.ValidColumn,
-			pairing.Table:                   pairing.ValidColumn,
-			pulse.Table:                     pulse.ValidColumn,
-			reading.Table:                   reading.ValidColumn,
-			robot.Table:                     robot.ValidColumn,
-			rowseal.Table:                   rowseal.ValidColumn,
-			seal.Table:                      seal.ValidColumn,
-			stint.Table:                     stint.ValidColumn,
-			tally.Table:                     tally.ValidColumn,
-			tenant.Table:                    tenant.ValidColumn,
-			thing.Table:                     thing.ValidColumn,
+			entaccess.Table:                    entaccess.ValidColumn,
+			entarchived.Table:                  entarchived.ValidColumn,
+			entaudit.Table:                     entaudit.ValidColumn,
+			entcell.Table:                      entcell.ValidColumn,
+			ententitlement.Table:               ententitlement.ValidColumn,
+			entevent.Table:                     entevent.ValidColumn,
+			entfact.Table:                      entfact.ValidColumn,
+			entfleet.Table:                     entfleet.ValidColumn,
+			entholder.Table:                    entholder.ValidColumn,
+			entjob.Table:                       entjob.ValidColumn,
+			entjoint.Table:                     entjoint.ValidColumn,
+			entmachine.Table:                   entmachine.ValidColumn,
+			entnotificationreceiptrecord.Table: entnotificationreceiptrecord.ValidColumn,
+			entnotificationrecord.Table:        entnotificationrecord.ValidColumn,
+			entoutbox.Table:                    entoutbox.ValidColumn,
+			entowed.Table:                      entowed.ValidColumn,
+			entpairing.Table:                   entpairing.ValidColumn,
+			entpulse.Table:                     entpulse.ValidColumn,
+			entreading.Table:                   entreading.ValidColumn,
+			entrobot.Table:                     entrobot.ValidColumn,
+			entrowseal.Table:                   entrowseal.ValidColumn,
+			entseal.Table:                      entseal.ValidColumn,
+			entstint.Table:                     entstint.ValidColumn,
+			enttally.Table:                     enttally.ValidColumn,
+			enttenant.Table:                    enttenant.ValidColumn,
+			entthing.Table:                     entthing.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

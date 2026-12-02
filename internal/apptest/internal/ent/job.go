@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/job"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -52,7 +52,7 @@ func (e JobEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -62,11 +62,11 @@ func (*Job) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case job.FieldCompleted:
+		case entjob.FieldCompleted:
 			values[i] = new(sql.NullBool)
-		case job.FieldDateUpdated, job.FieldDateCreated:
+		case entjob.FieldDateUpdated, entjob.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case job.FieldId, job.FieldRobotId, job.FieldIssuerId, job.FieldTenantId:
+		case entjob.FieldId, entjob.FieldRobotId, entjob.FieldIssuerId, entjob.FieldTenantId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -83,43 +83,43 @@ func (_m *Job) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case job.FieldId:
+		case entjob.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case job.FieldRobotId:
+		case entjob.FieldRobotId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field robot_id", values[i])
 			} else if value != nil {
 				_m.RobotId = *value
 			}
-		case job.FieldIssuerId:
+		case entjob.FieldIssuerId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field issuer_id", values[i])
 			} else if value != nil {
 				_m.IssuerId = *value
 			}
-		case job.FieldCompleted:
+		case entjob.FieldCompleted:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field completed", values[i])
 			} else if value.Valid {
 				_m.Completed = value.Bool
 			}
-		case job.FieldDateUpdated:
+		case entjob.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case job.FieldDateCreated:
+		case entjob.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case job.FieldTenantId:
+		case entjob.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {

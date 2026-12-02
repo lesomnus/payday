@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
+	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -120,7 +120,7 @@ func (_u *TallyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(tally.Table, tally.Columns, sqlgraph.NewFieldSpec(tally.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(enttally.Table, enttally.Columns, sqlgraph.NewFieldSpec(enttally.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -129,33 +129,33 @@ func (_u *TallyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if value, ok := _u.mutation.Count(); ok {
-		_spec.SetField(tally.FieldCount, field.TypeUint64, value)
+		_spec.SetField(enttally.FieldCount, field.TypeUint64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(tally.FieldCount); ok {
-		_spec.SetField(tally.FieldCount, field.TypeUint64, e)
+	if e, ok := _u.mutation.FieldExpr(enttally.FieldCount); ok {
+		_spec.SetField(enttally.FieldCount, field.TypeUint64, e)
 	}
 	if value, ok := _u.mutation.AddedCount(); ok {
-		_spec.AddField(tally.FieldCount, field.TypeUint64, value)
+		_spec.AddField(enttally.FieldCount, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.Token(); ok {
-		_spec.SetField(tally.FieldToken, field.TypeBytes, value)
+		_spec.SetField(enttally.FieldToken, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(tally.FieldToken); ok {
-		_spec.SetField(tally.FieldToken, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(enttally.FieldToken); ok {
+		_spec.SetField(enttally.FieldToken, field.TypeBytes, e)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(tally.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(enttally.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(tally.FieldDateUpdated); ok {
-		_spec.SetField(tally.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(enttally.FieldDateUpdated); ok {
+		_spec.SetField(enttally.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(tally.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(enttally.FieldDateCreated, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{tally.Label}
+			err = &NotFoundError{enttally.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -278,7 +278,7 @@ func (_u *TallyUpdateOne) sqlSave(ctx context.Context) (_node *Tally, err error)
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(tally.Table, tally.Columns, sqlgraph.NewFieldSpec(tally.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(enttally.Table, enttally.Columns, sqlgraph.NewFieldSpec(enttally.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Tally.id" for update`)}
@@ -286,12 +286,12 @@ func (_u *TallyUpdateOne) sqlSave(ctx context.Context) (_node *Tally, err error)
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, tally.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, enttally.FieldId)
 		for _, f := range fields {
-			if !tally.ValidColumn(f) {
+			if !enttally.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != tally.FieldId {
+			if f != enttally.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -304,28 +304,28 @@ func (_u *TallyUpdateOne) sqlSave(ctx context.Context) (_node *Tally, err error)
 		}
 	}
 	if value, ok := _u.mutation.Count(); ok {
-		_spec.SetField(tally.FieldCount, field.TypeUint64, value)
+		_spec.SetField(enttally.FieldCount, field.TypeUint64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(tally.FieldCount); ok {
-		_spec.SetField(tally.FieldCount, field.TypeUint64, e)
+	if e, ok := _u.mutation.FieldExpr(enttally.FieldCount); ok {
+		_spec.SetField(enttally.FieldCount, field.TypeUint64, e)
 	}
 	if value, ok := _u.mutation.AddedCount(); ok {
-		_spec.AddField(tally.FieldCount, field.TypeUint64, value)
+		_spec.AddField(enttally.FieldCount, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.Token(); ok {
-		_spec.SetField(tally.FieldToken, field.TypeBytes, value)
+		_spec.SetField(enttally.FieldToken, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(tally.FieldToken); ok {
-		_spec.SetField(tally.FieldToken, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(enttally.FieldToken); ok {
+		_spec.SetField(enttally.FieldToken, field.TypeBytes, e)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(tally.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(enttally.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(tally.FieldDateUpdated); ok {
-		_spec.SetField(tally.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(enttally.FieldDateUpdated); ok {
+		_spec.SetField(enttally.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(tally.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(enttally.FieldDateCreated, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Tally{config: _u.config}
@@ -333,7 +333,7 @@ func (_u *TallyUpdateOne) sqlSave(ctx context.Context) (_node *Tally, err error)
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{tally.Label}
+			err = &NotFoundError{enttally.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

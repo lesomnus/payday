@@ -8,9 +8,9 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/event"
+	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -21,7 +21,7 @@ import (
 type EventQuery struct {
 	config
 	ctx        *QueryContext
-	order      []event.OrderOption
+	order      []entevent.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Event
 	withTenant *TenantQuery
@@ -57,7 +57,7 @@ func (_q *EventQuery) Unique(unique bool) *EventQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *EventQuery) Order(o ...event.OrderOption) *EventQuery {
+func (_q *EventQuery) Order(o ...entevent.OrderOption) *EventQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -74,9 +74,9 @@ func (_q *EventQuery) QueryTenant() *TenantQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(event.Table, event.FieldId, selector),
-			sqlgraph.To(tenant.Table, tenant.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, event.TenantTable, event.TenantColumn),
+			sqlgraph.From(entevent.Table, entevent.FieldId, selector),
+			sqlgraph.To(enttenant.Table, enttenant.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entevent.TenantTable, entevent.TenantColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -92,7 +92,7 @@ func (_q *EventQuery) First(ctx context.Context) (*Event, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{event.Label}
+		return nil, &NotFoundError{entevent.Label}
 	}
 	return nodes[0], nil
 }
@@ -114,7 +114,7 @@ func (_q *EventQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{event.Label}
+		err = &NotFoundError{entevent.Label}
 		return
 	}
 	return ids[0], nil
@@ -141,9 +141,9 @@ func (_q *EventQuery) Only(ctx context.Context) (*Event, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{event.Label}
+		return nil, &NotFoundError{entevent.Label}
 	default:
-		return nil, &NotSingularError{event.Label}
+		return nil, &NotSingularError{entevent.Label}
 	}
 }
 
@@ -168,9 +168,9 @@ func (_q *EventQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{event.Label}
+		err = &NotFoundError{entevent.Label}
 	default:
-		err = &NotSingularError{event.Label}
+		err = &NotSingularError{entevent.Label}
 	}
 	return
 }
@@ -209,7 +209,7 @@ func (_q *EventQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(event.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entevent.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -273,7 +273,7 @@ func (_q *EventQuery) Clone() *EventQuery {
 	return &EventQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]event.OrderOption{}, _q.order...),
+		order:      append([]entevent.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Event{}, _q.predicates...),
 		withTenant: _q.withTenant.Clone(),
@@ -306,14 +306,14 @@ func (_q *EventQuery) WithTenant(opts ...func(*TenantQuery)) *EventQuery {
 //	}
 //
 //	client.Event.Query().
-//		GroupBy(event.FieldKind).
+//		GroupBy(entevent.FieldKind).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *EventQuery) GroupBy(field string, fields ...string) *EventGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &EventGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = event.Label
+	grbuild.label = entevent.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -328,12 +328,12 @@ func (_q *EventQuery) GroupBy(field string, fields ...string) *EventGroupBy {
 //	}
 //
 //	client.Event.Query().
-//		Select(event.FieldKind).
+//		Select(entevent.FieldKind).
 //		Scan(ctx, &v)
 func (_q *EventQuery) Select(fields ...string) *EventSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &EventSelect{EventQuery: _q}
-	sbuild.label = event.Label
+	sbuild.label = entevent.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -355,7 +355,7 @@ func (_q *EventQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !event.ValidColumn(f) {
+		if !entevent.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -420,7 +420,7 @@ func (_q *EventQuery) loadTenant(ctx context.Context, query *TenantQuery, nodes 
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(tenant.IdIn(ids...))
+	query.Where(enttenant.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -450,7 +450,7 @@ func (_q *EventQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *EventQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(event.Table, event.Columns, sqlgraph.NewFieldSpec(event.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entevent.Table, entevent.Columns, sqlgraph.NewFieldSpec(entevent.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -459,14 +459,14 @@ func (_q *EventQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, event.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entevent.FieldId)
 		for i := range fields {
-			if fields[i] != event.FieldId {
+			if fields[i] != entevent.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withTenant != nil {
-			_spec.Node.AddColumnOnce(event.FieldTenantId)
+			_spec.Node.AddColumnOnce(entevent.FieldTenantId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -494,10 +494,10 @@ func (_q *EventQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *EventQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(event.Table)
+	t1 := builder.Table(entevent.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = event.Columns
+		columns = entevent.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

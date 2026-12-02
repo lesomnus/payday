@@ -9,7 +9,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
+	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -136,11 +136,11 @@ func (_c *PulseCreate) sqlSave(ctx context.Context) (*Pulse, error) {
 func (_c *PulseCreate) createSpec() (*Pulse, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Pulse{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(pulse.Table, sqlgraph.NewFieldSpec(pulse.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entpulse.Table, sqlgraph.NewFieldSpec(entpulse.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Pulse{config: _c.config}
-		_spec.Returning = pulse.Columns
+		_spec.Returning = entpulse.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -155,15 +155,15 @@ func (_c *PulseCreate) createSpec() (*Pulse, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Process(); ok {
-		_spec.SetField(pulse.FieldProcess, field.TypeString, value)
+		_spec.SetField(entpulse.FieldProcess, field.TypeString, value)
 		_node.Process = value
 	}
 	if value, ok := _c.mutation.DateSeen(); ok {
-		_spec.SetField(pulse.FieldDateSeen, field.TypeTime, value)
+		_spec.SetField(entpulse.FieldDateSeen, field.TypeTime, value)
 		_node.DateSeen = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(pulse.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entpulse.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	return _node, _spec

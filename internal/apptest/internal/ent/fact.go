@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entfact "github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -64,7 +64,7 @@ func (e FactEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -74,15 +74,15 @@ func (*Fact) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case fact.FieldFieldNumber, fact.FieldDomain:
+		case entfact.FieldFieldNumber, entfact.FieldDomain:
 			values[i] = new(sql.NullInt64)
-		case fact.FieldKey, fact.FieldValue:
+		case entfact.FieldKey, entfact.FieldValue:
 			values[i] = new(sql.NullString)
-		case fact.FieldDateUpdated, fact.FieldDateCreated, fact.FieldDateStart, fact.FieldDateSuperseded:
+		case entfact.FieldDateUpdated, entfact.FieldDateCreated, entfact.FieldDateStart, entfact.FieldDateSuperseded:
 			values[i] = new(sql.NullTime)
-		case fact.FieldSupersededBy:
+		case entfact.FieldSupersededBy:
 			values[i] = new(sql.Null[uuid.UUID])
-		case fact.FieldId, fact.FieldSubjectId, fact.FieldEventId, fact.FieldTenantId:
+		case entfact.FieldId, entfact.FieldSubjectId, entfact.FieldEventId, entfact.FieldTenantId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -99,81 +99,81 @@ func (_m *Fact) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case fact.FieldId:
+		case entfact.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case fact.FieldSubjectId:
+		case entfact.FieldSubjectId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field subject_id", values[i])
 			} else if value != nil {
 				_m.SubjectId = *value
 			}
-		case fact.FieldKey:
+		case entfact.FieldKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field key", values[i])
 			} else if value.Valid {
 				_m.Key = value.String
 			}
-		case fact.FieldValue:
+		case entfact.FieldValue:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field value", values[i])
 			} else if value.Valid {
 				_m.Value = value.String
 			}
-		case fact.FieldFieldNumber:
+		case entfact.FieldFieldNumber:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field field_number", values[i])
 			} else if value.Valid {
 				_m.FieldNumber = uint32(value.Int64)
 			}
-		case fact.FieldDateUpdated:
+		case entfact.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case fact.FieldDateCreated:
+		case entfact.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case fact.FieldDomain:
+		case entfact.FieldDomain:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field domain", values[i])
 			} else if value.Valid {
 				_m.Domain = uint32(value.Int64)
 			}
-		case fact.FieldDateStart:
+		case entfact.FieldDateStart:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_start", values[i])
 			} else if value.Valid {
 				_m.DateStart = value.Time
 			}
-		case fact.FieldEventId:
+		case entfact.FieldEventId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field event_id", values[i])
 			} else if value != nil {
 				_m.EventId = *value
 			}
-		case fact.FieldDateSuperseded:
+		case entfact.FieldDateSuperseded:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_superseded", values[i])
 			} else if value.Valid {
 				_m.DateSuperseded = new(time.Time)
 				*_m.DateSuperseded = value.Time
 			}
-		case fact.FieldSupersededBy:
+		case entfact.FieldSupersededBy:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field superseded_by", values[i])
 			} else if value.Valid {
 				_m.SupersededBy = new(uuid.UUID)
 				*_m.SupersededBy = value.V
 			}
-		case fact.FieldTenantId:
+		case entfact.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {

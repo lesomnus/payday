@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -48,7 +48,7 @@ func (e PairingEdges) LeadOrErr() (*Robot, error) {
 	if e.Lead != nil {
 		return e.Lead, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: robot.Label}
+		return nil, &NotFoundError{label: entrobot.Label}
 	}
 	return nil, &NotLoadedError{edge: "lead"}
 }
@@ -59,7 +59,7 @@ func (e PairingEdges) FollowOrErr() (*Robot, error) {
 	if e.Follow != nil {
 		return e.Follow, nil
 	} else if e.loadedTypes[1] {
-		return nil, &NotFoundError{label: robot.Label}
+		return nil, &NotFoundError{label: entrobot.Label}
 	}
 	return nil, &NotLoadedError{edge: "follow"}
 }
@@ -69,9 +69,9 @@ func (*Pairing) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case pairing.FieldDateCreated:
+		case entpairing.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case pairing.FieldId, pairing.FieldLeadId, pairing.FieldFollowId:
+		case entpairing.FieldId, entpairing.FieldLeadId, entpairing.FieldFollowId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -88,25 +88,25 @@ func (_m *Pairing) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case pairing.FieldId:
+		case entpairing.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case pairing.FieldDateCreated:
+		case entpairing.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case pairing.FieldLeadId:
+		case entpairing.FieldLeadId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field lead_id", values[i])
 			} else if value != nil {
 				_m.LeadId = *value
 			}
-		case pairing.FieldFollowId:
+		case entpairing.FieldFollowId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field follow_id", values[i])
 			} else if value != nil {

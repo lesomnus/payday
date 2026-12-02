@@ -5,11 +5,12 @@ package ent
 import (
 	"context"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
+
+	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 )
 
 // JobDelete is the builder for deleting a Job entity.
@@ -40,7 +41,7 @@ func (_d *JobDelete) ExecX(ctx context.Context) int {
 }
 
 func (_d *JobDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(job.Table, sqlgraph.NewFieldSpec(job.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewDeleteSpec(entjob.Table, sqlgraph.NewFieldSpec(entjob.FieldId, field.TypeUuid))
 	if ps := _d.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -74,7 +75,7 @@ func (_d *JobDeleteOne) Exec(ctx context.Context) error {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{job.Label}
+		return &NotFoundError{entjob.Label}
 	default:
 		return nil
 	}

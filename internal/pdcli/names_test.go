@@ -103,7 +103,7 @@ func TestWhatTheEntGeneratorRefusesIsSaidByPdGen(t *testing.T) {
 			src: strings.Replace(
 				strings.Replace(namedEntities(110, "Shelf"), `import "app/payday/tenant.proto";`, "import \"app/payday/tenant.proto\";\nimport \"app/robot.proto\";", 1),
 				"  string name = 5", "  repeated Cell cells = 16 [(orm.edge) = {}];\n  string name = 5", 1),
-			want: "app.Shelf.cells is a list edge, and protoc-gen-orm-ent does not write one yet: declare the single side alone",
+			want: "app.Shelf.cells is a list edge, which protoc-gen-orm-ent does not write: declare the single side alone, and read the list by the other entity's List filtered by its edge",
 		},
 		{
 			name: "a file whose server would be the store's",

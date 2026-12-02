@@ -8,10 +8,10 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -22,7 +22,7 @@ import (
 type MachineQuery struct {
 	config
 	ctx        *QueryContext
-	order      []machine.OrderOption
+	order      []entmachine.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Machine
 	withTenant *TenantQuery
@@ -59,7 +59,7 @@ func (_q *MachineQuery) Unique(unique bool) *MachineQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *MachineQuery) Order(o ...machine.OrderOption) *MachineQuery {
+func (_q *MachineQuery) Order(o ...entmachine.OrderOption) *MachineQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -76,9 +76,9 @@ func (_q *MachineQuery) QueryTenant() *TenantQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(machine.Table, machine.FieldId, selector),
-			sqlgraph.To(tenant.Table, tenant.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, machine.TenantTable, machine.TenantColumn),
+			sqlgraph.From(entmachine.Table, entmachine.FieldId, selector),
+			sqlgraph.To(enttenant.Table, enttenant.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entmachine.TenantTable, entmachine.TenantColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -98,9 +98,9 @@ func (_q *MachineQuery) QueryRobot() *RobotQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(machine.Table, machine.FieldId, selector),
-			sqlgraph.To(robot.Table, robot.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, machine.RobotTable, machine.RobotColumn),
+			sqlgraph.From(entmachine.Table, entmachine.FieldId, selector),
+			sqlgraph.To(entrobot.Table, entrobot.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entmachine.RobotTable, entmachine.RobotColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -116,7 +116,7 @@ func (_q *MachineQuery) First(ctx context.Context) (*Machine, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{machine.Label}
+		return nil, &NotFoundError{entmachine.Label}
 	}
 	return nodes[0], nil
 }
@@ -138,7 +138,7 @@ func (_q *MachineQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{machine.Label}
+		err = &NotFoundError{entmachine.Label}
 		return
 	}
 	return ids[0], nil
@@ -165,9 +165,9 @@ func (_q *MachineQuery) Only(ctx context.Context) (*Machine, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{machine.Label}
+		return nil, &NotFoundError{entmachine.Label}
 	default:
-		return nil, &NotSingularError{machine.Label}
+		return nil, &NotSingularError{entmachine.Label}
 	}
 }
 
@@ -192,9 +192,9 @@ func (_q *MachineQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{machine.Label}
+		err = &NotFoundError{entmachine.Label}
 	default:
-		err = &NotSingularError{machine.Label}
+		err = &NotSingularError{entmachine.Label}
 	}
 	return
 }
@@ -233,7 +233,7 @@ func (_q *MachineQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(machine.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entmachine.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -297,7 +297,7 @@ func (_q *MachineQuery) Clone() *MachineQuery {
 	return &MachineQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]machine.OrderOption{}, _q.order...),
+		order:      append([]entmachine.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Machine{}, _q.predicates...),
 		withTenant: _q.withTenant.Clone(),
@@ -342,14 +342,14 @@ func (_q *MachineQuery) WithRobot(opts ...func(*RobotQuery)) *MachineQuery {
 //	}
 //
 //	client.Machine.Query().
-//		GroupBy(machine.FieldAlias).
+//		GroupBy(entmachine.FieldAlias).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *MachineQuery) GroupBy(field string, fields ...string) *MachineGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &MachineGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = machine.Label
+	grbuild.label = entmachine.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -364,12 +364,12 @@ func (_q *MachineQuery) GroupBy(field string, fields ...string) *MachineGroupBy 
 //	}
 //
 //	client.Machine.Query().
-//		Select(machine.FieldAlias).
+//		Select(entmachine.FieldAlias).
 //		Scan(ctx, &v)
 func (_q *MachineQuery) Select(fields ...string) *MachineSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &MachineSelect{MachineQuery: _q}
-	sbuild.label = machine.Label
+	sbuild.label = entmachine.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -391,7 +391,7 @@ func (_q *MachineQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !machine.ValidColumn(f) {
+		if !entmachine.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -463,7 +463,7 @@ func (_q *MachineQuery) loadTenant(ctx context.Context, query *TenantQuery, node
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(tenant.IdIn(ids...))
+	query.Where(enttenant.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -492,7 +492,7 @@ func (_q *MachineQuery) loadRobot(ctx context.Context, query *RobotQuery, nodes 
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(robot.IdIn(ids...))
+	query.Where(entrobot.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -522,7 +522,7 @@ func (_q *MachineQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *MachineQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(machine.Table, machine.Columns, sqlgraph.NewFieldSpec(machine.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entmachine.Table, entmachine.Columns, sqlgraph.NewFieldSpec(entmachine.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -531,17 +531,17 @@ func (_q *MachineQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, machine.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entmachine.FieldId)
 		for i := range fields {
-			if fields[i] != machine.FieldId {
+			if fields[i] != entmachine.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withTenant != nil {
-			_spec.Node.AddColumnOnce(machine.FieldTenantId)
+			_spec.Node.AddColumnOnce(entmachine.FieldTenantId)
 		}
 		if _q.withRobot != nil {
-			_spec.Node.AddColumnOnce(machine.FieldRobotId)
+			_spec.Node.AddColumnOnce(entmachine.FieldRobotId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -569,10 +569,10 @@ func (_q *MachineQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *MachineQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(machine.Table)
+	t1 := builder.Table(entmachine.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = machine.Columns
+		columns = entmachine.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

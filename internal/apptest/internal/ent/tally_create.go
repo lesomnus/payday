@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -158,11 +158,11 @@ func (_c *TallyCreate) sqlSave(ctx context.Context) (*Tally, error) {
 func (_c *TallyCreate) createSpec() (*Tally, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Tally{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(tally.Table, sqlgraph.NewFieldSpec(tally.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(enttally.Table, sqlgraph.NewFieldSpec(enttally.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Tally{config: _c.config}
-		_spec.Returning = tally.Columns
+		_spec.Returning = enttally.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -177,30 +177,30 @@ func (_c *TallyCreate) createSpec() (*Tally, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Count(); ok {
-		_spec.SetField(tally.FieldCount, field.TypeUint64, value)
+		_spec.SetField(enttally.FieldCount, field.TypeUint64, value)
 		_node.Count = value
 	}
 	if value, ok := _c.mutation.Token(); ok {
-		_spec.SetField(tally.FieldToken, field.TypeBytes, value)
+		_spec.SetField(enttally.FieldToken, field.TypeBytes, value)
 		_node.Token = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
-		_spec.SetField(tally.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(enttally.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(tally.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(enttally.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   tally.TenantTable,
-			Columns: []string{tally.TenantColumn},
+			Table:   enttally.TenantTable,
+			Columns: []string{enttally.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

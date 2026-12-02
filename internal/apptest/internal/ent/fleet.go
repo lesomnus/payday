@@ -8,7 +8,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
+	entfleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -30,11 +30,11 @@ func (*Fleet) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case fleet.FieldAlias:
+		case entfleet.FieldAlias:
 			values[i] = new(sql.NullString)
-		case fleet.FieldDateErased:
+		case entfleet.FieldDateErased:
 			values[i] = new(sql.NullTime)
-		case fleet.FieldId:
+		case entfleet.FieldId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -51,19 +51,19 @@ func (_m *Fleet) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case fleet.FieldId:
+		case entfleet.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case fleet.FieldAlias:
+		case entfleet.FieldAlias:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field alias", values[i])
 			} else if value.Valid {
 				_m.Alias = value.String
 			}
-		case fleet.FieldDateErased:
+		case entfleet.FieldDateErased:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_erased", values[i])
 			} else if value.Valid {

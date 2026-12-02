@@ -8,7 +8,7 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
+	entfleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
@@ -20,7 +20,7 @@ import (
 type FleetQuery struct {
 	config
 	ctx        *QueryContext
-	order      []fleet.OrderOption
+	order      []entfleet.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Fleet
 	modifiers  []func(*sql.Selector)
@@ -55,7 +55,7 @@ func (_q *FleetQuery) Unique(unique bool) *FleetQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *FleetQuery) Order(o ...fleet.OrderOption) *FleetQuery {
+func (_q *FleetQuery) Order(o ...entfleet.OrderOption) *FleetQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -68,7 +68,7 @@ func (_q *FleetQuery) First(ctx context.Context) (*Fleet, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{fleet.Label}
+		return nil, &NotFoundError{entfleet.Label}
 	}
 	return nodes[0], nil
 }
@@ -90,7 +90,7 @@ func (_q *FleetQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{fleet.Label}
+		err = &NotFoundError{entfleet.Label}
 		return
 	}
 	return ids[0], nil
@@ -117,9 +117,9 @@ func (_q *FleetQuery) Only(ctx context.Context) (*Fleet, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{fleet.Label}
+		return nil, &NotFoundError{entfleet.Label}
 	default:
-		return nil, &NotSingularError{fleet.Label}
+		return nil, &NotSingularError{entfleet.Label}
 	}
 }
 
@@ -144,9 +144,9 @@ func (_q *FleetQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{fleet.Label}
+		err = &NotFoundError{entfleet.Label}
 	default:
-		err = &NotSingularError{fleet.Label}
+		err = &NotSingularError{entfleet.Label}
 	}
 	return
 }
@@ -185,7 +185,7 @@ func (_q *FleetQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(fleet.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entfleet.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -249,7 +249,7 @@ func (_q *FleetQuery) Clone() *FleetQuery {
 	return &FleetQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]fleet.OrderOption{}, _q.order...),
+		order:      append([]entfleet.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Fleet{}, _q.predicates...),
 		// clone intermediate query.
@@ -270,14 +270,14 @@ func (_q *FleetQuery) Clone() *FleetQuery {
 //	}
 //
 //	client.Fleet.Query().
-//		GroupBy(fleet.FieldAlias).
+//		GroupBy(entfleet.FieldAlias).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *FleetQuery) GroupBy(field string, fields ...string) *FleetGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &FleetGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = fleet.Label
+	grbuild.label = entfleet.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -292,12 +292,12 @@ func (_q *FleetQuery) GroupBy(field string, fields ...string) *FleetGroupBy {
 //	}
 //
 //	client.Fleet.Query().
-//		Select(fleet.FieldAlias).
+//		Select(entfleet.FieldAlias).
 //		Scan(ctx, &v)
 func (_q *FleetQuery) Select(fields ...string) *FleetSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &FleetSelect{FleetQuery: _q}
-	sbuild.label = fleet.Label
+	sbuild.label = entfleet.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -319,7 +319,7 @@ func (_q *FleetQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !fleet.ValidColumn(f) {
+		if !entfleet.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -374,7 +374,7 @@ func (_q *FleetQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *FleetQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(fleet.Table, fleet.Columns, sqlgraph.NewFieldSpec(fleet.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entfleet.Table, entfleet.Columns, sqlgraph.NewFieldSpec(entfleet.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -383,9 +383,9 @@ func (_q *FleetQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, fleet.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entfleet.FieldId)
 		for i := range fields {
-			if fields[i] != fleet.FieldId {
+			if fields[i] != entfleet.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
@@ -415,10 +415,10 @@ func (_q *FleetQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *FleetQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(fleet.Table)
+	t1 := builder.Table(entfleet.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = fleet.Columns
+		columns = entfleet.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

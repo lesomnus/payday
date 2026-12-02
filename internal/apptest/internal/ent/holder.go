@@ -10,9 +10,9 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -71,7 +71,7 @@ func (e HolderEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -82,7 +82,7 @@ func (e HolderEdges) RobotOrErr() (*Robot, error) {
 	if e.Robot != nil {
 		return e.Robot, nil
 	} else if e.loadedTypes[1] {
-		return nil, &NotFoundError{label: robot.Label}
+		return nil, &NotFoundError{label: entrobot.Label}
 	}
 	return nil, &NotLoadedError{edge: "robot"}
 }
@@ -92,18 +92,18 @@ func (*Holder) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case holder.FieldLabels:
+		case entholder.FieldLabels:
 			values[i] = new([]byte)
-		case holder.FieldAlias, holder.FieldName, holder.FieldDesc, holder.FieldIdpSubject, holder.FieldDirectory:
+		case entholder.FieldAlias, entholder.FieldName, entholder.FieldDesc, entholder.FieldIdpSubject, entholder.FieldDirectory:
 			values[i] = new(sql.NullString)
-		case holder.FieldDateUpdated, holder.FieldDateErased, holder.FieldDateCreated:
+		case entholder.FieldDateUpdated, entholder.FieldDateErased, entholder.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case holder.FieldAccount, holder.FieldRobotId:
+		case entholder.FieldAccount, entholder.FieldRobotId:
 			values[i] = new(sql.Null[uuid.UUID])
-		case holder.FieldId, holder.FieldTenantId:
+		case entholder.FieldId, entholder.FieldTenantId:
 			values[i] = new(uuid.UUID)
-		case holder.FieldProfile:
-			values[i] = holder.ValueScanner.Profile.ScanValue()
+		case entholder.FieldProfile:
+			values[i] = entholder.ValueScanner.Profile.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -119,31 +119,31 @@ func (_m *Holder) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case holder.FieldId:
+		case entholder.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case holder.FieldAlias:
+		case entholder.FieldAlias:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field alias", values[i])
 			} else if value.Valid {
 				_m.Alias = value.String
 			}
-		case holder.FieldName:
+		case entholder.FieldName:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
 			} else if value.Valid {
 				_m.Name = value.String
 			}
-		case holder.FieldDesc:
+		case entholder.FieldDesc:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field desc", values[i])
 			} else if value.Valid {
 				_m.Desc = value.String
 			}
-		case holder.FieldLabels:
+		case entholder.FieldLabels:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field labels", values[i])
 			} else if value != nil && len(*value) > 0 {
@@ -151,57 +151,57 @@ func (_m *Holder) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field labels: %w", err)
 				}
 			}
-		case holder.FieldDateUpdated:
+		case entholder.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case holder.FieldDateErased:
+		case entholder.FieldDateErased:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_erased", values[i])
 			} else if value.Valid {
 				_m.DateErased = new(time.Time)
 				*_m.DateErased = value.Time
 			}
-		case holder.FieldDateCreated:
+		case entholder.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case holder.FieldIdpSubject:
+		case entholder.FieldIdpSubject:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field idp_subject", values[i])
 			} else if value.Valid {
 				_m.IdpSubject = value.String
 			}
-		case holder.FieldProfile:
-			if value, err := holder.ValueScanner.Profile.FromValue(values[i]); err != nil {
+		case entholder.FieldProfile:
+			if value, err := entholder.ValueScanner.Profile.FromValue(values[i]); err != nil {
 				return err
 			} else {
 				_m.Profile = value
 			}
-		case holder.FieldDirectory:
+		case entholder.FieldDirectory:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field directory", values[i])
 			} else if value.Valid {
 				_m.Directory = value.String
 			}
-		case holder.FieldAccount:
+		case entholder.FieldAccount:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field account", values[i])
 			} else if value.Valid {
 				_m.Account = new(uuid.UUID)
 				*_m.Account = value.V
 			}
-		case holder.FieldTenantId:
+		case entholder.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {
 				_m.TenantId = *value
 			}
-		case holder.FieldRobotId:
+		case entholder.FieldRobotId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field robot_id", values[i])
 			} else if value.Valid {

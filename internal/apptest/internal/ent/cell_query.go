@@ -9,9 +9,9 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -22,7 +22,7 @@ import (
 type CellQuery struct {
 	config
 	ctx               *QueryContext
-	order             []cell.OrderOption
+	order             []entcell.OrderOption
 	inters            []Interceptor
 	predicates        []predicate.Cell
 	withTenant        *TenantQuery
@@ -60,7 +60,7 @@ func (_q *CellQuery) Unique(unique bool) *CellQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *CellQuery) Order(o ...cell.OrderOption) *CellQuery {
+func (_q *CellQuery) Order(o ...entcell.OrderOption) *CellQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -77,9 +77,9 @@ func (_q *CellQuery) QueryTenant() *TenantQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(cell.Table, cell.FieldId, selector),
-			sqlgraph.To(tenant.Table, tenant.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, cell.TenantTable, cell.TenantColumn),
+			sqlgraph.From(entcell.Table, entcell.FieldId, selector),
+			sqlgraph.To(enttenant.Table, enttenant.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entcell.TenantTable, entcell.TenantColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -99,9 +99,9 @@ func (_q *CellQuery) QueryWithinInverse() *CellQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(cell.Table, cell.FieldId, selector),
-			sqlgraph.To(cell.Table, cell.FieldId),
-			sqlgraph.Edge(sqlgraph.O2M, false, cell.WithinInverseTable, cell.WithinInverseColumn),
+			sqlgraph.From(entcell.Table, entcell.FieldId, selector),
+			sqlgraph.To(entcell.Table, entcell.FieldId),
+			sqlgraph.Edge(sqlgraph.O2M, false, entcell.WithinInverseTable, entcell.WithinInverseColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -121,9 +121,9 @@ func (_q *CellQuery) QueryWithin() *CellQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(cell.Table, cell.FieldId, selector),
-			sqlgraph.To(cell.Table, cell.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, true, cell.WithinTable, cell.WithinColumn),
+			sqlgraph.From(entcell.Table, entcell.FieldId, selector),
+			sqlgraph.To(entcell.Table, entcell.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, true, entcell.WithinTable, entcell.WithinColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -139,7 +139,7 @@ func (_q *CellQuery) First(ctx context.Context) (*Cell, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{cell.Label}
+		return nil, &NotFoundError{entcell.Label}
 	}
 	return nodes[0], nil
 }
@@ -161,7 +161,7 @@ func (_q *CellQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{cell.Label}
+		err = &NotFoundError{entcell.Label}
 		return
 	}
 	return ids[0], nil
@@ -188,9 +188,9 @@ func (_q *CellQuery) Only(ctx context.Context) (*Cell, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{cell.Label}
+		return nil, &NotFoundError{entcell.Label}
 	default:
-		return nil, &NotSingularError{cell.Label}
+		return nil, &NotSingularError{entcell.Label}
 	}
 }
 
@@ -215,9 +215,9 @@ func (_q *CellQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{cell.Label}
+		err = &NotFoundError{entcell.Label}
 	default:
-		err = &NotSingularError{cell.Label}
+		err = &NotSingularError{entcell.Label}
 	}
 	return
 }
@@ -256,7 +256,7 @@ func (_q *CellQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(cell.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entcell.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -320,7 +320,7 @@ func (_q *CellQuery) Clone() *CellQuery {
 	return &CellQuery{
 		config:            _q.config,
 		ctx:               _q.ctx.Clone(),
-		order:             append([]cell.OrderOption{}, _q.order...),
+		order:             append([]entcell.OrderOption{}, _q.order...),
 		inters:            append([]Interceptor{}, _q.inters...),
 		predicates:        append([]predicate.Cell{}, _q.predicates...),
 		withTenant:        _q.withTenant.Clone(),
@@ -377,14 +377,14 @@ func (_q *CellQuery) WithWithin(opts ...func(*CellQuery)) *CellQuery {
 //	}
 //
 //	client.Cell.Query().
-//		GroupBy(cell.FieldAlias).
+//		GroupBy(entcell.FieldAlias).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *CellQuery) GroupBy(field string, fields ...string) *CellGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &CellGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = cell.Label
+	grbuild.label = entcell.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -399,12 +399,12 @@ func (_q *CellQuery) GroupBy(field string, fields ...string) *CellGroupBy {
 //	}
 //
 //	client.Cell.Query().
-//		Select(cell.FieldAlias).
+//		Select(entcell.FieldAlias).
 //		Scan(ctx, &v)
 func (_q *CellQuery) Select(fields ...string) *CellSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &CellSelect{CellQuery: _q}
-	sbuild.label = cell.Label
+	sbuild.label = entcell.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -426,7 +426,7 @@ func (_q *CellQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !cell.ValidColumn(f) {
+		if !entcell.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -506,7 +506,7 @@ func (_q *CellQuery) loadTenant(ctx context.Context, query *TenantQuery, nodes [
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(tenant.IdIn(ids...))
+	query.Where(enttenant.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -533,10 +533,10 @@ func (_q *CellQuery) loadWithinInverse(ctx context.Context, query *CellQuery, no
 		}
 	}
 	if len(query.ctx.Fields) > 0 {
-		query.ctx.AppendFieldOnce(cell.FieldWithinId)
+		query.ctx.AppendFieldOnce(entcell.FieldWithinId)
 	}
 	query.Where(predicate.Cell(func(s *sql.Selector) {
-		s.Where(sql.InValues(s.C(cell.WithinInverseColumn), fks...))
+		s.Where(sql.InValues(s.C(entcell.WithinInverseColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {
@@ -565,7 +565,7 @@ func (_q *CellQuery) loadWithin(ctx context.Context, query *CellQuery, nodes []*
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(cell.IdIn(ids...))
+	query.Where(entcell.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -595,7 +595,7 @@ func (_q *CellQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *CellQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(cell.Table, cell.Columns, sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entcell.Table, entcell.Columns, sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -604,17 +604,17 @@ func (_q *CellQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, cell.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entcell.FieldId)
 		for i := range fields {
-			if fields[i] != cell.FieldId {
+			if fields[i] != entcell.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withTenant != nil {
-			_spec.Node.AddColumnOnce(cell.FieldTenantId)
+			_spec.Node.AddColumnOnce(entcell.FieldTenantId)
 		}
 		if _q.withWithin != nil {
-			_spec.Node.AddColumnOnce(cell.FieldWithinId)
+			_spec.Node.AddColumnOnce(entcell.FieldWithinId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -642,10 +642,10 @@ func (_q *CellQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *CellQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(cell.Table)
+	t1 := builder.Table(entcell.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = cell.Columns
+		columns = entcell.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {
