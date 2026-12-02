@@ -381,6 +381,12 @@ A field that holds a moment is `date_` and its event in the past tense --
 `date_created`, `date_erased`, a grant's `date_expired` -- so that its name
 does not turn wrong once the moment has passed.
 
+A field or an edge may be named as Go names its own things -- `type`,
+`range`, `len`, `x` -- and a constructor whose parameter it is calls it
+`type_` ([migrating](../migrating.md#a-field-or-an-edge-may-be-named-as-go-names-its-own-things)).
+An enum a field holds may be declared inside the entity's message, where Go
+names it `<Entity>_<Enum>`.
+
 What `header.Of` reads a row by is the **name**, not the number — which is why a
 `name` that is not a string is refused as well. A reflective read of one finds
 nothing, a page falls back to the alias or to the identifier, and nothing
@@ -1365,6 +1371,7 @@ only test for whether it belongs on this list.
 | an entity named after what ent writes beside it -- `Tx`, `Dialect`, `Predicate`, `Migrate`, `Privacy`, `Runtime`, `Intercept`, `Internal`, `Enttest`, `Ent`, `Entql`, `Querier`, `Hooks`, `Interceptors`, `Ql`, `Sql`, `Main` -- or after what protoc-gen-orm-go's store has -- `Next`, `Client`, `Builder`, `Box` beside `BoxServer`; a field named `filter`, an edge named `added` or `removed`, or a field `name` beside `old_name`; each refused by its generator, in its words, whatever the features | ent code or a store that does not compile, or that stops compiling the day a feature is turned on |
 | a list edge -- declare the single side alone, and read the list by the other entity's List filtered by its edge; or a member named `<edge>_inverse` beside an edge to its own kind with no inverse | a server that does not compile, or one name for two things |
 | two unique indexes that begin with one field, or one that begins with a unique field; an index named `key` or as another member of the reference; a unique index that is not hidden and has no name; a unique edge | a reference with two members of one number, or one name for two members, or a member with no name |
+| an entity not named as protoc-gen-go names its message -- `message spool`, which is `Spool`; `O2m`, which is `O2M` -- or declared inside another message and named by an edge; refused by the graph, in its words | code written by a name Go does not define, in files the app cannot edit |
 | two `go_package`, or two proto packages | two Go packages is two ent schemas, and the wall is an edge |
 | generated code from a different payday | a wall written by one version, read by another |
 | the database not matching the schema | a server up on a table that is not there |

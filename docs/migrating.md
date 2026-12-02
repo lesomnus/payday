@@ -12,6 +12,74 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A field or an edge may be named as Go names its own things
+
+**It applies to you** if a field or an edge of yours was renamed, or not
+declared, because its name did not build -- a Go keyword (`type`, `range`,
+`func`), a function or a constant Go predeclares (`len`, `nil`, `iota`), or
+a name the generated code gives its own locals (`x`, `ctx`, `err`) -- or if
+your page reads a field named `constructor`, `toString`, `toJSON` or
+`valueOf`.
+
+Such a name works now, through everything `pd gen` writes, wherever a field's
+name reaches: a field, a unique field, a part of a unique or a plain index,
+an edge and an edge in a unique index, with a Guard installed or not, and
+named in `list:` (`by`, `with`, `order`, `orders`), `columns:` and
+`tenanted:`. A name that meets a member a generator gives the row or its
+requests itself, rather than a local or a parameter, is not among these.
+What there is to read of it:
+
+- **A constructor's parameters.** `<E>By<Index>` and `<E>GetBy<Index>` name
+  each parameter after its part of the index, and a part named as a Go
+  keyword is the keyword with `_` after it (protoc-gen-orm-go#12):
+  `SpoolByReel(x string, type_ string, range_ string, default_ *TenantRef)`.
+  Every other part keeps its name. Before, a keyword was not Go at all
+  (`expected ')', found 'type'`) and a part named `x` met the function's own
+  local. A constructor is called by position, so nothing you call moves.
+- **The page's names.** protobuf-es names a field `constructor` as
+  `constructor$`, and so does `entities.ts` now; it wrote `constructor`,
+  which no property of the message is. A secret so named was kept in the
+  clear by a write waiting on disk, and an edge so named was not taken apart
+  from its row. Regenerate with `pd gen --ts`.
+- **A named order** (`orders:`) whose name, after its entity's, is another
+  entity's name -- Spool's order `reel` beside an entity SpoolReel -- did not
+  build (`orderSpoolReel redeclared`, in `server/pd`). It does; the names that
+  give way are payday's own, and nothing calls them.
+
+## An enum may be declared inside its entity
+
+**It applies to you** if an enum of yours is declared at the top of its file
+only because one declared inside the entity's message did not build.
+
+protoc-gen-go names an enum declared inside a message `<Message>_<Enum>`. The
+graph wrote it by its bare name, which is no type, so an entity holding one
+did not build (`undefined: apptest.Kind`, in what protoc-gen-orm-ent writes
+under `internal/ent`). It is written as protoc-gen-go names it now
+(protobuf-orm#7): `Spindle_Kind`.
+
+An enum at the top of a file is as good as it was. Moving one into its
+message changes its Go name and its full name, and every line that names it.
+
+## An entity's name is its Go name
+
+**It applies to you** if `pd gen` refuses an entity's name. None of what is
+refused generated anything that built.
+
+Every generator writes an entity into Go by its name, so one Go knows by
+another name is refused when the graph is parsed (protobuf-orm#7):
+
+- **A name that is not its message's Go name**: `message spool`, which
+  protoc-gen-go calls `Spool` -- `app.spool: an entity is written into Go by
+  its name, and protoc-gen-go names this message "Spool": name the entity
+  so`. The one nobody expects is a letter after a digit, which begins a word
+  to protoc-gen-go: `O2m` is `O2M`, and refused the same way.
+- **An entity declared inside another message** that an edge names, which Go
+  knows as `Shelf_Box` and no entity is named: `app.Shelf.Box: … which a
+  message declared inside another is never named: declare the entity at the
+  top of its file`.
+
+Each generated before, and did not build, in files the app cannot edit.
+
 ## Every app's ent code moves in its imports
 
 **It applies to every app**, and asks nothing of one.

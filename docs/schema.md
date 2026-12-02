@@ -311,6 +311,11 @@ This is unconditional, not opt-in. Nobody wants a concept as central as *tenant*
 or *holder* bound to a vendor's namespace. Using payday's shape should not mean
 being unable to leave.
 
+An entity's name is also its Go name: every generator writes it into Go by
+that name, so the graph refuses one protoc-gen-go names otherwise -- `spool`,
+`O2m` (`O2M`), an entity declared inside another message -- and says the name
+to give ([migrating](migrating.md#an-entitys-name-is-its-go-name)).
+
 **`payday.` survives on the wire in exactly two places, and both are
 transports.** `/payday.ResourceService/Watch` streams what changed, of whatever
 entity; `/payday.TokenService/Introspect` says who an opaque token stands for. Neither describes your domain, and neither
