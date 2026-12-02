@@ -8,6 +8,7 @@ import (
 	"github.com/protobuf-orm/protobuf-orm/graph"
 	"github.com/protobuf-orm/protobuf-orm/ormpb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Proto writes the overlay that adds a `List` to the service contract, or the
@@ -470,7 +471,7 @@ import type { EntityDesc } from '@lesomnus/payday/store'
 		// a stale answer lose to a fresh one, and generation refuses a `watch:`
 		// without one -- so this is empty only for an entity nothing watches.
 		if v.HasVersionField() {
-			fmt.Fprintf(b, "\tversion: %q,\n", lowerCamel(string(v.GetVersionField().Name())))
+			fmt.Fprintf(b, "\tversion: %q,\n", tsProperty(v, string(v.GetVersionField().Name())))
 		}
 
 		// The edges, which are what makes this a normalized store rather than a
@@ -483,7 +484,7 @@ import type { EntityDesc } from '@lesomnus/payday/store'
 			}
 
 			refs = append(refs, fmt.Sprintf("{ field: %q, to: %q }",
-				lowerCamel(string(e.Name())), e.Target().FullName()))
+				tsProperty(v, string(e.Name())), e.Target().FullName()))
 		}
 		if len(refs) > 0 {
 			fmt.Fprintf(b, "\trefs: [%s],\n", strings.Join(refs, ", "))
@@ -506,7 +507,7 @@ import type { EntityDesc } from '@lesomnus/payday/store'
 		// work out either: a field called `id` is a convention, and reading a
 		// name is how a panel starts being wrong quietly.
 		if k := v.Key(); k != nil {
-			fmt.Fprintf(b, "\tkey: %q,\n", lowerCamel(string(k.Name())))
+			fmt.Fprintf(b, "\tkey: %q,\n", tsProperty(v, string(k.Name())))
 		}
 
 		ids := []string{}
@@ -520,7 +521,7 @@ import type { EntityDesc } from '@lesomnus/payday/store'
 				continue
 			}
 
-			ids = append(ids, fmt.Sprintf("%q", lowerCamel(string(f.Name()))))
+			ids = append(ids, fmt.Sprintf("%q", tsProperty(v, string(f.Name()))))
 		}
 		if len(ids) > 0 {
 			fmt.Fprintf(b, "\tids: [%s],\n", strings.Join(ids, ", "))
@@ -534,7 +535,7 @@ import type { EntityDesc } from '@lesomnus/payday/store'
 		if len(v.Secrets) > 0 {
 			ss := make([]string, len(v.Secrets))
 			for i, n := range v.Secrets {
-				ss[i] = fmt.Sprintf("%q", lowerCamel(n))
+				ss[i] = fmt.Sprintf("%q", tsProperty(v, n))
 			}
 			fmt.Fprintf(b, "\tsecrets: [%s],\n", strings.Join(ss, ", "))
 		}
@@ -561,7 +562,31 @@ import type { EntityDesc } from '@lesomnus/payday/store'
 	return b.String()
 }
 
-// lowerCamel is a proto field name as protobuf-es writes it in TypeScript.
+// tsProperty is the property protobuf-es names the field `name` of `v`'s
+// message by: [lowerCamel], and `$` after the four names a JavaScript object
+// has of its own -- `constructor`, `toString`, `toJSON`, `valueOf` -- as
+// protobuf-es's `safeObjectProperty` writes them. A member of a oneof is not
+// a property of the message but of the oneof's value, and keeps its name.
+//
+// Without the `$`, a field named `constructor` was declared here by a name
+// the message does not have: a string, so nothing failed to build, and the
+// store took no edge so named apart from its row and `Queries.send` found no
+// secret so named in a request it kept on disk.
+func tsProperty(v *Entity, name string) string {
+	out := lowerCamel(name)
+	if fd := v.Descriptor().Fields().ByName(protoreflect.Name(name)); fd != nil {
+		if o := fd.ContainingOneof(); o != nil && !o.IsSynthetic() {
+			return out
+		}
+	}
+	switch out {
+	case "constructor", "toString", "toJSON", "valueOf":
+		return out + "$"
+	}
+
+	return out
+}
+
 // goNameOf is the Go half of a message's full name.
 //
 // Two entities of one app with the same message name in different packages
@@ -577,6 +602,8 @@ func goNameOf(fullname string) string {
 	return fullname[i+1:]
 }
 
+// lowerCamel is a proto field name as protobuf-es writes it in TypeScript,
+// before the escape [tsProperty] adds.
 func lowerCamel(v string) string {
 	out := &strings.Builder{}
 	up := false

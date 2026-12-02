@@ -415,6 +415,7 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 		return nil, err
 	}
 
+	s.nameOrders()
 	s.rpcs = interceptRpcs(s, files, true)
 	s.hiding = readHiding(s, files)
 	if err := s.checkShadowed(); err != nil {
@@ -1253,6 +1254,56 @@ type List struct {
 type NamedOrder struct {
 	Name  string
 	Order []Order
+
+	// ident is what the order's names in payday's server are written after
+	// the entity's -- `order<E><ident>`, `after<E><ident>` -- which is the
+	// name in Go's case unless that meets another's; see [Schema.nameOrders].
+	ident string
+}
+
+// Ident is [NamedOrder.ident], or the name in Go's case for an order no
+// [Read] named.
+func (n NamedOrder) Ident() string {
+	if n.ident != "" {
+		return n.ident
+	}
+
+	return pascal(n.Name)
+}
+
+// nameOrders decides each named order's [NamedOrder.Ident].
+//
+// payday's server writes a list's own order as `order<E>`, `after<E>` and
+// `next<E>`, a named order as the same with its name after the entity's, and
+// what ent orders a query by as `orderBy<E>`. Each part is the schema's to
+// name, so the two can meet: Spool's order `reel` is `orderSpoolReel`, and so
+// is the entity SpoolReel's own order, and `server/pd` did not compile, in a
+// file the app cannot edit. The names are payday's own and nobody calls them,
+// so the named order's gives way, `_` after it until it meets none; every
+// other is written as it always was, and nothing an app generated before
+// moves.
+func (s *Schema) nameOrders() {
+	taken := map[string]bool{}
+	for _, v := range s.Sorted() {
+		if v.List != nil {
+			taken[v.GoName()] = true
+			taken["By"+v.GoName()] = true
+		}
+	}
+	for _, v := range s.Sorted() {
+		if v.List == nil {
+			continue
+		}
+		for i := range v.List.Orders {
+			n := &v.List.Orders[i]
+			x := v.GoName() + pascal(n.Name)
+			for taken[x] {
+				x += "_"
+			}
+			taken[x] = true
+			n.ident = x[len(v.GoName()):]
+		}
+	}
 }
 
 // Order is one column of a list's order.

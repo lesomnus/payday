@@ -27,7 +27,7 @@ require (
 	github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e // indirect
 	github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
-	github.com/protobuf-orm/protobuf-orm v0.0.0-20261202065904-e7c4a7dee237 // indirect
+	github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.68.0 // indirect
