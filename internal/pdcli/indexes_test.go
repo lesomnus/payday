@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,11 +169,17 @@ message Reel {
 `
 
 // TestAHiddenAndADisabledIndexAreNoMemberOfTheReference: [bobbin] generates,
-// with its TypeScript, builds, and is written, read and listed through the
-// stack an app serves. Nothing `pd gen` writes names a row by `serial` or by
-// `kinds`: no member of the reference, no message for one, in the Go, the
-// contracts or the page's TypeScript. And `serial` is still unique in the
-// database, and `kinds` is not there.
+// builds, and is written, read and listed through the stack an app serves.
+// Nothing `pd gen` writes names a row by `serial` or by `kinds`: no member of
+// the reference, no message for one, in the Go, the contracts or the page's
+// TypeScript. And `serial` is still unique in the database, and `kinds` is
+// not there.
+//
+// The page's half needs protoc-gen-es, which is installed only where
+// `npm ci --prefix internal/apptest/ts` has run: it is a subtest that runs
+// there and skips, saying so, anywhere else -- CI's `postgres` job among
+// them. It is not left unheld by that: CI's `go` job installs the plugin and
+// runs `pd gen --check --ts`, which fails loudly if the install is dropped.
 func TestAHiddenAndADisabledIndexAreNoMemberOfTheReference(t *testing.T) {
 	x := require.New(t)
 
@@ -180,22 +187,53 @@ func TestAHiddenAndADisabledIndexAreNoMemberOfTheReference(t *testing.T) {
 	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "bobbin.proto"), []byte(bobbin), 0o644))
 	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
 
-	// The page's half, with the plugin this checkout's test app installed.
-	payday, err := filepath.Abs(filepath.Join("..", ".."))
-	x.NoError(err)
-	x.NoError(os.MkdirAll(filepath.Join(l.Root, "ts"), 0o755))
-	x.NoError(os.Symlink(filepath.Join(payday, "internal", "apptest", "ts", "node_modules"), filepath.Join(l.Root, "ts", "node_modules")))
-	x.NoError(pdcli.Gen{Layout: l}.Ts(t.Context()))
+	x.Positive(namesNoHiddenIndex(t, l.Root, ".go", ".proto"), "no Go or proto file names BobbinRef: the walk reads the wrong tree")
+
+	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "bobbin_test.go"), []byte(bobbinTest), 0o644))
+	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestABobbinIsWrittenAndRead$", "-count=1", "-v")
+	run.Dir = l.Root
+	run.WaitDelay = 2 * time.Second
+	out, err := run.CombinedOutput()
+	x.NoError(err, "%s", out)
+	x.Contains(string(out), "--- PASS: TestABobbinIsWrittenAndRead", "%s", out)
+
+	t.Run("the page's TypeScript", func(t *testing.T) {
+		x := require.New(t)
+
+		payday, err := filepath.Abs(filepath.Join("..", ".."))
+		x.NoError(err)
+		modules := filepath.Join(payday, "internal", "apptest", "ts", "node_modules")
+		if _, err := os.Stat(filepath.Join(modules, ".bin", "protoc-gen-es")); err != nil {
+			t.Skip("the test app's page has no protoc-gen-es installed, so its TypeScript is not generated here: npm ci --prefix internal/apptest/ts")
+		}
+
+		x.NoError(os.MkdirAll(filepath.Join(l.Root, "ts"), 0o755))
+		x.NoError(os.Symlink(modules, filepath.Join(l.Root, "ts", "node_modules")))
+		x.NoError(pdcli.Gen{Layout: l}.Ts(t.Context()))
+
+		x.Positive(namesNoHiddenIndex(t, filepath.Join(l.Root, "ts"), ".ts"), "no TypeScript file names BobbinRef: the walk reads the wrong tree")
+	})
+}
+
+// namesNoHiddenIndex walks the files under `root` that end in one of `exts`,
+// holds each to naming no row by [bobbin]'s `serial` or `kinds` or by reel's
+// `serial`, and answers how many name BobbinRef at all.
+func namesNoHiddenIndex(t *testing.T, root string, exts ...string) int {
+	t.Helper()
+	x := require.New(t)
 
 	n := 0
-	x.NoError(filepath.WalkDir(l.Root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			if d != nil && d.IsDir() && d.Name() == "node_modules" {
-				return filepath.SkipDir
-			}
+	x.NoError(filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return err
 		}
-		if !strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, ".proto") && !strings.HasSuffix(p, ".ts") {
+		if d.IsDir() {
+			if d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !slices.ContainsFunc(exts, func(ext string) bool { return strings.HasSuffix(p, ext) }) {
 			return nil
 		}
 		b, err := os.ReadFile(p)
@@ -210,15 +248,7 @@ func TestAHiddenAndADisabledIndexAreNoMemberOfTheReference(t *testing.T) {
 		}
 		return nil
 	}))
-	x.Positive(n, "no file names BobbinRef: the walk reads the wrong tree")
-
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "bobbin_test.go"), []byte(bobbinTest), 0o644))
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestABobbinIsWrittenAndRead$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestABobbinIsWrittenAndRead", "%s", out)
+	return n
 }
 
 // bobbinTest is the test app's own test of [bobbin], in its `cmd` package.
