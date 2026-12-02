@@ -10,9 +10,9 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -302,11 +302,11 @@ func (_c *MachineCreate) sqlSave(ctx context.Context) (*Machine, error) {
 func (_c *MachineCreate) createSpec() (*Machine, *sqlgraph.CreateSpec, error) {
 	var (
 		_node = &Machine{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(machine.Table, sqlgraph.NewFieldSpec(machine.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entmachine.Table, sqlgraph.NewFieldSpec(entmachine.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Machine{config: _c.config}
-		_spec.Returning = machine.Columns
+		_spec.Returning = entmachine.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -321,89 +321,89 @@ func (_c *MachineCreate) createSpec() (*Machine, *sqlgraph.CreateSpec, error) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Alias(); ok {
-		_spec.SetField(machine.FieldAlias, field.TypeString, value)
+		_spec.SetField(entmachine.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
 	if value, ok := _c.mutation.Model(); ok {
-		_spec.SetField(machine.FieldModel, field.TypeString, value)
+		_spec.SetField(entmachine.FieldModel, field.TypeString, value)
 		_node.Model = value
 	}
 	if value, ok := _c.mutation.Hours(); ok {
-		_spec.SetField(machine.FieldHours, field.TypeInt64, value)
+		_spec.SetField(entmachine.FieldHours, field.TypeInt64, value)
 		_node.Hours = value
 	}
 	if value, ok := _c.mutation.Load(); ok {
-		_spec.SetField(machine.FieldLoad, field.TypeFloat64, value)
+		_spec.SetField(entmachine.FieldLoad, field.TypeFloat64, value)
 		_node.Load = value
 	}
 	if value, ok := _c.mutation.Running(); ok {
-		_spec.SetField(machine.FieldRunning, field.TypeBool, value)
+		_spec.SetField(entmachine.FieldRunning, field.TypeBool, value)
 		_node.Running = value
 	}
 	if value, ok := _c.mutation.Firmware(); ok {
-		_spec.SetField(machine.FieldFirmware, field.TypeBytes, value)
+		_spec.SetField(entmachine.FieldFirmware, field.TypeBytes, value)
 		_node.Firmware = value
 	}
 	if value, ok := _c.mutation.Cycles(); ok {
-		_spec.SetField(machine.FieldCycles, field.TypeUint64, value)
+		_spec.SetField(entmachine.FieldCycles, field.TypeUint64, value)
 		_node.Cycles = value
 	}
 	if value, ok := _c.mutation.MakerId(); ok {
-		_spec.SetField(machine.FieldMakerId, field.TypeUuid, value)
+		_spec.SetField(entmachine.FieldMakerId, field.TypeUuid, value)
 		_node.MakerId = &value
 	}
 	if value, ok := _c.mutation.Mode(); ok {
-		_spec.SetField(machine.FieldMode, field.TypeInt32, value)
+		_spec.SetField(entmachine.FieldMode, field.TypeInt32, value)
 		_node.Mode = value
 	}
 	if value, ok := _c.mutation.DateServiced(); ok {
-		_spec.SetField(machine.FieldDateServiced, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateServiced, field.TypeTime, value)
 		_node.DateServiced = &value
 	}
 	if value, ok := _c.mutation.Spec(); ok {
-		vv, err := machine.ValueScanner.Spec.Value(value)
+		vv, err := entmachine.ValueScanner.Spec.Value(value)
 		if err != nil {
 			return nil, nil, err
 		}
 		if vv, err = field.JsonValue(vv); err != nil {
 			return nil, nil, err
 		}
-		_spec.SetField(machine.FieldSpec, field.TypeJson, vv)
+		_spec.SetField(entmachine.FieldSpec, field.TypeJson, vv)
 		_node.Spec = value
 	}
 	if value, ok := _c.mutation.Tags(); ok {
-		_spec.SetField(machine.FieldTags, field.TypeJson, value)
+		_spec.SetField(entmachine.FieldTags, field.TypeJson, value)
 		_node.Tags = value
 	}
 	if value, ok := _c.mutation.Settings(); ok {
-		_spec.SetField(machine.FieldSettings, field.TypeJson, value)
+		_spec.SetField(entmachine.FieldSettings, field.TypeJson, value)
 		_node.Settings = value
 	}
 	if value, ok := _c.mutation.Operator(); ok {
-		_spec.SetField(machine.FieldOperator, field.TypeString, value)
+		_spec.SetField(entmachine.FieldOperator, field.TypeString, value)
 		_node.Operator = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
-		_spec.SetField(machine.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
 	}
 	if value, ok := _c.mutation.DateErased(); ok {
-		_spec.SetField(machine.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateErased, field.TypeTime, value)
 		_node.DateErased = &value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(machine.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entmachine.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   machine.TenantTable,
-			Columns: []string{machine.TenantColumn},
+			Table:   entmachine.TenantTable,
+			Columns: []string{entmachine.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -416,11 +416,11 @@ func (_c *MachineCreate) createSpec() (*Machine, *sqlgraph.CreateSpec, error) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   machine.RobotTable,
-			Columns: []string{machine.RobotColumn},
+			Table:   entmachine.RobotTable,
+			Columns: []string{entmachine.RobotColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

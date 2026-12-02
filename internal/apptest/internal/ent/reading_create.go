@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entreading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -149,11 +149,11 @@ func (_c *ReadingCreate) sqlSave(ctx context.Context) (*Reading, error) {
 func (_c *ReadingCreate) createSpec() (*Reading, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Reading{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(reading.Table, sqlgraph.NewFieldSpec(reading.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entreading.Table, sqlgraph.NewFieldSpec(entreading.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Reading{config: _c.config}
-		_spec.Returning = reading.Columns
+		_spec.Returning = entreading.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -168,26 +168,26 @@ func (_c *ReadingCreate) createSpec() (*Reading, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.TenantId(); ok {
-		_spec.SetField(reading.FieldTenantId, field.TypeUuid, value)
+		_spec.SetField(entreading.FieldTenantId, field.TypeUuid, value)
 		_node.TenantId = value
 	}
 	if value, ok := _c.mutation.Celsius(); ok {
-		_spec.SetField(reading.FieldCelsius, field.TypeFloat64, value)
+		_spec.SetField(entreading.FieldCelsius, field.TypeFloat64, value)
 		_node.Celsius = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(reading.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entreading.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if nodes := _c.mutation.RobotIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   reading.RobotTable,
-			Columns: []string{reading.RobotColumn},
+			Table:   entreading.RobotTable,
+			Columns: []string{entreading.RobotColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

@@ -6,10 +6,11 @@ import (
 	"context"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
+
+	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 )
 
 // TallyDelete is the builder for deleting a Tally entity.
@@ -40,7 +41,7 @@ func (_d *TallyDelete) ExecX(ctx context.Context) int {
 }
 
 func (_d *TallyDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(tally.Table, sqlgraph.NewFieldSpec(tally.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewDeleteSpec(enttally.Table, sqlgraph.NewFieldSpec(enttally.FieldId, field.TypeUuid))
 	if ps := _d.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -74,7 +75,7 @@ func (_d *TallyDeleteOne) Exec(ctx context.Context) error {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{tally.Label}
+		return &NotFoundError{enttally.Label}
 	default:
 		return nil
 	}

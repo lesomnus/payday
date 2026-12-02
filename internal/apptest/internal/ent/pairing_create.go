@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -145,11 +145,11 @@ func (_c *PairingCreate) sqlSave(ctx context.Context) (*Pairing, error) {
 func (_c *PairingCreate) createSpec() (*Pairing, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Pairing{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(pairing.Table, sqlgraph.NewFieldSpec(pairing.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entpairing.Table, sqlgraph.NewFieldSpec(entpairing.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Pairing{config: _c.config}
-		_spec.Returning = pairing.Columns
+		_spec.Returning = entpairing.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -164,18 +164,18 @@ func (_c *PairingCreate) createSpec() (*Pairing, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(pairing.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entpairing.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if nodes := _c.mutation.LeadIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   pairing.LeadTable,
-			Columns: []string{pairing.LeadColumn},
+			Table:   entpairing.LeadTable,
+			Columns: []string{entpairing.LeadColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -188,11 +188,11 @@ func (_c *PairingCreate) createSpec() (*Pairing, *sqlgraph.CreateSpec) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   pairing.FollowTable,
-			Columns: []string{pairing.FollowColumn},
+			Table:   entpairing.FollowTable,
+			Columns: []string{entpairing.FollowColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

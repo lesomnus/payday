@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
+	ententitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -196,7 +196,7 @@ func (_u *EntitlementUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(entitlement.Table, entitlement.Columns, sqlgraph.NewFieldSpec(entitlement.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(ententitlement.Table, ententitlement.Columns, sqlgraph.NewFieldSpec(ententitlement.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -205,63 +205,63 @@ func (_u *EntitlementUpdate) sqlSave(ctx context.Context) (_node int, err error)
 		}
 	}
 	if value, ok := _u.mutation.Value(); ok {
-		_spec.SetField(entitlement.FieldValue, field.TypeInt32, value)
+		_spec.SetField(ententitlement.FieldValue, field.TypeInt32, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldValue); ok {
-		_spec.SetField(entitlement.FieldValue, field.TypeInt32, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldValue); ok {
+		_spec.SetField(ententitlement.FieldValue, field.TypeInt32, e)
 	}
 	if value, ok := _u.mutation.AddedValue(); ok {
-		_spec.AddField(entitlement.FieldValue, field.TypeInt32, value)
+		_spec.AddField(ententitlement.FieldValue, field.TypeInt32, value)
 	}
 	if value, ok := _u.mutation.Amount(); ok {
-		_spec.SetField(entitlement.FieldAmount, field.TypeInt64, value)
+		_spec.SetField(ententitlement.FieldAmount, field.TypeInt64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldAmount); ok {
-		_spec.SetField(entitlement.FieldAmount, field.TypeInt64, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldAmount); ok {
+		_spec.SetField(ententitlement.FieldAmount, field.TypeInt64, e)
 	}
 	if value, ok := _u.mutation.AddedAmount(); ok {
-		_spec.AddField(entitlement.FieldAmount, field.TypeInt64, value)
+		_spec.AddField(ententitlement.FieldAmount, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.GrantVersion(); ok {
-		_spec.SetField(entitlement.FieldGrantVersion, field.TypeUint64, value)
+		_spec.SetField(ententitlement.FieldGrantVersion, field.TypeUint64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldGrantVersion); ok {
-		_spec.SetField(entitlement.FieldGrantVersion, field.TypeUint64, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldGrantVersion); ok {
+		_spec.SetField(ententitlement.FieldGrantVersion, field.TypeUint64, e)
 	}
 	if value, ok := _u.mutation.AddedGrantVersion(); ok {
-		_spec.AddField(entitlement.FieldGrantVersion, field.TypeUint64, value)
+		_spec.AddField(ententitlement.FieldGrantVersion, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(entitlement.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldDateUpdated); ok {
-		_spec.SetField(entitlement.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldDateUpdated); ok {
+		_spec.SetField(ententitlement.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(entitlement.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(ententitlement.FieldDateCreated, field.TypeTime)
 	}
 	if value, ok := _u.mutation.DateEffective(); ok {
-		_spec.SetField(entitlement.FieldDateEffective, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateEffective, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldDateEffective); ok {
-		_spec.SetField(entitlement.FieldDateEffective, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldDateEffective); ok {
+		_spec.SetField(ententitlement.FieldDateEffective, field.TypeTime, e)
 	}
 	if _u.mutation.DateEffectiveCleared() {
-		_spec.ClearField(entitlement.FieldDateEffective, field.TypeTime)
+		_spec.ClearField(ententitlement.FieldDateEffective, field.TypeTime)
 	}
 	if value, ok := _u.mutation.DateExpired(); ok {
-		_spec.SetField(entitlement.FieldDateExpired, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateExpired, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldDateExpired); ok {
-		_spec.SetField(entitlement.FieldDateExpired, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldDateExpired); ok {
+		_spec.SetField(ententitlement.FieldDateExpired, field.TypeTime, e)
 	}
 	if _u.mutation.DateExpiredCleared() {
-		_spec.ClearField(entitlement.FieldDateExpired, field.TypeTime)
+		_spec.ClearField(ententitlement.FieldDateExpired, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{entitlement.Label}
+			err = &NotFoundError{ententitlement.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -460,7 +460,7 @@ func (_u *EntitlementUpdateOne) sqlSave(ctx context.Context) (_node *Entitlement
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(entitlement.Table, entitlement.Columns, sqlgraph.NewFieldSpec(entitlement.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(ententitlement.Table, ententitlement.Columns, sqlgraph.NewFieldSpec(ententitlement.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Entitlement.id" for update`)}
@@ -468,12 +468,12 @@ func (_u *EntitlementUpdateOne) sqlSave(ctx context.Context) (_node *Entitlement
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, entitlement.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, ententitlement.FieldId)
 		for _, f := range fields {
-			if !entitlement.ValidColumn(f) {
+			if !ententitlement.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != entitlement.FieldId {
+			if f != ententitlement.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -486,58 +486,58 @@ func (_u *EntitlementUpdateOne) sqlSave(ctx context.Context) (_node *Entitlement
 		}
 	}
 	if value, ok := _u.mutation.Value(); ok {
-		_spec.SetField(entitlement.FieldValue, field.TypeInt32, value)
+		_spec.SetField(ententitlement.FieldValue, field.TypeInt32, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldValue); ok {
-		_spec.SetField(entitlement.FieldValue, field.TypeInt32, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldValue); ok {
+		_spec.SetField(ententitlement.FieldValue, field.TypeInt32, e)
 	}
 	if value, ok := _u.mutation.AddedValue(); ok {
-		_spec.AddField(entitlement.FieldValue, field.TypeInt32, value)
+		_spec.AddField(ententitlement.FieldValue, field.TypeInt32, value)
 	}
 	if value, ok := _u.mutation.Amount(); ok {
-		_spec.SetField(entitlement.FieldAmount, field.TypeInt64, value)
+		_spec.SetField(ententitlement.FieldAmount, field.TypeInt64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldAmount); ok {
-		_spec.SetField(entitlement.FieldAmount, field.TypeInt64, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldAmount); ok {
+		_spec.SetField(ententitlement.FieldAmount, field.TypeInt64, e)
 	}
 	if value, ok := _u.mutation.AddedAmount(); ok {
-		_spec.AddField(entitlement.FieldAmount, field.TypeInt64, value)
+		_spec.AddField(ententitlement.FieldAmount, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.GrantVersion(); ok {
-		_spec.SetField(entitlement.FieldGrantVersion, field.TypeUint64, value)
+		_spec.SetField(ententitlement.FieldGrantVersion, field.TypeUint64, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldGrantVersion); ok {
-		_spec.SetField(entitlement.FieldGrantVersion, field.TypeUint64, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldGrantVersion); ok {
+		_spec.SetField(ententitlement.FieldGrantVersion, field.TypeUint64, e)
 	}
 	if value, ok := _u.mutation.AddedGrantVersion(); ok {
-		_spec.AddField(entitlement.FieldGrantVersion, field.TypeUint64, value)
+		_spec.AddField(ententitlement.FieldGrantVersion, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(entitlement.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldDateUpdated); ok {
-		_spec.SetField(entitlement.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldDateUpdated); ok {
+		_spec.SetField(ententitlement.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(entitlement.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(ententitlement.FieldDateCreated, field.TypeTime)
 	}
 	if value, ok := _u.mutation.DateEffective(); ok {
-		_spec.SetField(entitlement.FieldDateEffective, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateEffective, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldDateEffective); ok {
-		_spec.SetField(entitlement.FieldDateEffective, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldDateEffective); ok {
+		_spec.SetField(ententitlement.FieldDateEffective, field.TypeTime, e)
 	}
 	if _u.mutation.DateEffectiveCleared() {
-		_spec.ClearField(entitlement.FieldDateEffective, field.TypeTime)
+		_spec.ClearField(ententitlement.FieldDateEffective, field.TypeTime)
 	}
 	if value, ok := _u.mutation.DateExpired(); ok {
-		_spec.SetField(entitlement.FieldDateExpired, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateExpired, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(entitlement.FieldDateExpired); ok {
-		_spec.SetField(entitlement.FieldDateExpired, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(ententitlement.FieldDateExpired); ok {
+		_spec.SetField(ententitlement.FieldDateExpired, field.TypeTime, e)
 	}
 	if _u.mutation.DateExpiredCleared() {
-		_spec.ClearField(entitlement.FieldDateExpired, field.TypeTime)
+		_spec.ClearField(ententitlement.FieldDateExpired, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Entitlement{config: _u.config}
@@ -545,7 +545,7 @@ func (_u *EntitlementUpdateOne) sqlSave(ctx context.Context) (_node *Entitlement
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{entitlement.Label}
+			err = &NotFoundError{ententitlement.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

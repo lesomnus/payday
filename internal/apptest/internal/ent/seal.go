@@ -8,7 +8,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entseal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -36,13 +36,13 @@ func (*Seal) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case seal.FieldSecret:
+		case entseal.FieldSecret:
 			values[i] = new([]byte)
-		case seal.FieldAlias, seal.FieldCode:
+		case entseal.FieldAlias, entseal.FieldCode:
 			values[i] = new(sql.NullString)
-		case seal.FieldDateErased, seal.FieldDateCreated:
+		case entseal.FieldDateErased, entseal.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case seal.FieldId:
+		case entseal.FieldId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -59,19 +59,19 @@ func (_m *Seal) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case seal.FieldId:
+		case entseal.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case seal.FieldAlias:
+		case entseal.FieldAlias:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field alias", values[i])
 			} else if value.Valid {
 				_m.Alias = value.String
 			}
-		case seal.FieldSecret:
+		case entseal.FieldSecret:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field secret", values[i])
 			} else if value != nil {
@@ -80,20 +80,20 @@ func (_m *Seal) assignValues(columns []string, values []any) error {
 					_m.Secret = []byte{}
 				}
 			}
-		case seal.FieldCode:
+		case entseal.FieldCode:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field code", values[i])
 			} else if value.Valid {
 				_m.Code = value.String
 			}
-		case seal.FieldDateErased:
+		case entseal.FieldDateErased:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_erased", values[i])
 			} else if value.Valid {
 				_m.DateErased = new(time.Time)
 				*_m.DateErased = value.Time
 			}
-		case seal.FieldDateCreated:
+		case entseal.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {

@@ -8,7 +8,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
+	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -32,11 +32,11 @@ func (*Pulse) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case pulse.FieldProcess:
+		case entpulse.FieldProcess:
 			values[i] = new(sql.NullString)
-		case pulse.FieldDateSeen, pulse.FieldDateCreated:
+		case entpulse.FieldDateSeen, entpulse.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case pulse.FieldId:
+		case entpulse.FieldId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -53,25 +53,25 @@ func (_m *Pulse) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case pulse.FieldId:
+		case entpulse.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case pulse.FieldProcess:
+		case entpulse.FieldProcess:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field process", values[i])
 			} else if value.Valid {
 				_m.Process = value.String
 			}
-		case pulse.FieldDateSeen:
+		case entpulse.FieldDateSeen:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_seen", values[i])
 			} else if value.Valid {
 				_m.DateSeen = value.Time
 			}
-		case pulse.FieldDateCreated:
+		case entpulse.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {

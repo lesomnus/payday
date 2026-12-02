@@ -9,10 +9,10 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -258,7 +258,7 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(robot.Table, robot.Columns, sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entrobot.Table, entrobot.Columns, sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -267,71 +267,71 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(robot.FieldAlias, field.TypeString, value)
+		_spec.SetField(entrobot.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldAlias); ok {
-		_spec.SetField(robot.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldAlias); ok {
+		_spec.SetField(entrobot.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.Secret(); ok {
-		_spec.SetField(robot.FieldSecret, field.TypeBytes, value)
+		_spec.SetField(entrobot.FieldSecret, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldSecret); ok {
-		_spec.SetField(robot.FieldSecret, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldSecret); ok {
+		_spec.SetField(entrobot.FieldSecret, field.TypeBytes, e)
 	}
 	if _u.mutation.SecretCleared() {
-		_spec.ClearField(robot.FieldSecret, field.TypeBytes)
+		_spec.ClearField(entrobot.FieldSecret, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.DateAttested(); ok {
-		_spec.SetField(robot.FieldDateAttested, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateAttested, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldDateAttested); ok {
-		_spec.SetField(robot.FieldDateAttested, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldDateAttested); ok {
+		_spec.SetField(entrobot.FieldDateAttested, field.TypeTime, e)
 	}
 	if _u.mutation.DateAttestedCleared() {
-		_spec.ClearField(robot.FieldDateAttested, field.TypeTime)
+		_spec.ClearField(entrobot.FieldDateAttested, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Keeper(); ok {
-		_spec.SetField(robot.FieldKeeper, field.TypeString, value)
+		_spec.SetField(entrobot.FieldKeeper, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldKeeper); ok {
-		_spec.SetField(robot.FieldKeeper, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldKeeper); ok {
+		_spec.SetField(entrobot.FieldKeeper, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.OwnerId(); ok {
-		_spec.SetField(robot.FieldOwnerId, field.TypeUuid, value)
+		_spec.SetField(entrobot.FieldOwnerId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldOwnerId); ok {
-		_spec.SetField(robot.FieldOwnerId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldOwnerId); ok {
+		_spec.SetField(entrobot.FieldOwnerId, field.TypeUuid, e)
 	}
 	if _u.mutation.OwnerIdCleared() {
-		_spec.ClearField(robot.FieldOwnerId, field.TypeUuid)
+		_spec.ClearField(entrobot.FieldOwnerId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(robot.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldDateUpdated); ok {
-		_spec.SetField(robot.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldDateUpdated); ok {
+		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(robot.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entrobot.FieldDateCreated, field.TypeTime)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(robot.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldDateErased); ok {
-		_spec.SetField(robot.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldDateErased); ok {
+		_spec.SetField(entrobot.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(robot.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entrobot.FieldDateErased, field.TypeTime)
 	}
 	if _u.mutation.ThingCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.ThingTable,
-			Columns: []string{robot.ThingColumn},
+			Table:   entrobot.ThingTable,
+			Columns: []string{entrobot.ThingColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(thing.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entthing.FieldId, field.TypeUuid),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
@@ -340,11 +340,11 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.ThingTable,
-			Columns: []string{robot.ThingColumn},
+			Table:   entrobot.ThingTable,
+			Columns: []string{entrobot.ThingColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(thing.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entthing.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -356,11 +356,11 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.CellTable,
-			Columns: []string{robot.CellColumn},
+			Table:   entrobot.CellTable,
+			Columns: []string{entrobot.CellColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
@@ -369,11 +369,11 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.CellTable,
-			Columns: []string{robot.CellColumn},
+			Table:   entrobot.CellTable,
+			Columns: []string{entrobot.CellColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -384,7 +384,7 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{robot.Label}
+			err = &NotFoundError{entrobot.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -642,7 +642,7 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(robot.Table, robot.Columns, sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entrobot.Table, entrobot.Columns, sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Robot.id" for update`)}
@@ -650,12 +650,12 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, robot.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entrobot.FieldId)
 		for _, f := range fields {
-			if !robot.ValidColumn(f) {
+			if !entrobot.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != robot.FieldId {
+			if f != entrobot.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -668,71 +668,71 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(robot.FieldAlias, field.TypeString, value)
+		_spec.SetField(entrobot.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldAlias); ok {
-		_spec.SetField(robot.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldAlias); ok {
+		_spec.SetField(entrobot.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.Secret(); ok {
-		_spec.SetField(robot.FieldSecret, field.TypeBytes, value)
+		_spec.SetField(entrobot.FieldSecret, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldSecret); ok {
-		_spec.SetField(robot.FieldSecret, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldSecret); ok {
+		_spec.SetField(entrobot.FieldSecret, field.TypeBytes, e)
 	}
 	if _u.mutation.SecretCleared() {
-		_spec.ClearField(robot.FieldSecret, field.TypeBytes)
+		_spec.ClearField(entrobot.FieldSecret, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.DateAttested(); ok {
-		_spec.SetField(robot.FieldDateAttested, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateAttested, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldDateAttested); ok {
-		_spec.SetField(robot.FieldDateAttested, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldDateAttested); ok {
+		_spec.SetField(entrobot.FieldDateAttested, field.TypeTime, e)
 	}
 	if _u.mutation.DateAttestedCleared() {
-		_spec.ClearField(robot.FieldDateAttested, field.TypeTime)
+		_spec.ClearField(entrobot.FieldDateAttested, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Keeper(); ok {
-		_spec.SetField(robot.FieldKeeper, field.TypeString, value)
+		_spec.SetField(entrobot.FieldKeeper, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldKeeper); ok {
-		_spec.SetField(robot.FieldKeeper, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldKeeper); ok {
+		_spec.SetField(entrobot.FieldKeeper, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.OwnerId(); ok {
-		_spec.SetField(robot.FieldOwnerId, field.TypeUuid, value)
+		_spec.SetField(entrobot.FieldOwnerId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldOwnerId); ok {
-		_spec.SetField(robot.FieldOwnerId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldOwnerId); ok {
+		_spec.SetField(entrobot.FieldOwnerId, field.TypeUuid, e)
 	}
 	if _u.mutation.OwnerIdCleared() {
-		_spec.ClearField(robot.FieldOwnerId, field.TypeUuid)
+		_spec.ClearField(entrobot.FieldOwnerId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(robot.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldDateUpdated); ok {
-		_spec.SetField(robot.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldDateUpdated); ok {
+		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(robot.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entrobot.FieldDateCreated, field.TypeTime)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(robot.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(robot.FieldDateErased); ok {
-		_spec.SetField(robot.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldDateErased); ok {
+		_spec.SetField(entrobot.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(robot.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entrobot.FieldDateErased, field.TypeTime)
 	}
 	if _u.mutation.ThingCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.ThingTable,
-			Columns: []string{robot.ThingColumn},
+			Table:   entrobot.ThingTable,
+			Columns: []string{entrobot.ThingColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(thing.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entthing.FieldId, field.TypeUuid),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
@@ -741,11 +741,11 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.ThingTable,
-			Columns: []string{robot.ThingColumn},
+			Table:   entrobot.ThingTable,
+			Columns: []string{entrobot.ThingColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(thing.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entthing.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -757,11 +757,11 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.CellTable,
-			Columns: []string{robot.CellColumn},
+			Table:   entrobot.CellTable,
+			Columns: []string{entrobot.CellColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
@@ -770,11 +770,11 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.CellTable,
-			Columns: []string{robot.CellColumn},
+			Table:   entrobot.CellTable,
+			Columns: []string{entrobot.CellColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -788,7 +788,7 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{robot.Label}
+			err = &NotFoundError{entrobot.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

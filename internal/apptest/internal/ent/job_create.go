@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/job"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -167,11 +167,11 @@ func (_c *JobCreate) sqlSave(ctx context.Context) (*Job, error) {
 func (_c *JobCreate) createSpec() (*Job, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Job{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(job.Table, sqlgraph.NewFieldSpec(job.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entjob.Table, sqlgraph.NewFieldSpec(entjob.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Job{config: _c.config}
-		_spec.Returning = job.Columns
+		_spec.Returning = entjob.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -186,34 +186,34 @@ func (_c *JobCreate) createSpec() (*Job, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.RobotId(); ok {
-		_spec.SetField(job.FieldRobotId, field.TypeUuid, value)
+		_spec.SetField(entjob.FieldRobotId, field.TypeUuid, value)
 		_node.RobotId = value
 	}
 	if value, ok := _c.mutation.IssuerId(); ok {
-		_spec.SetField(job.FieldIssuerId, field.TypeUuid, value)
+		_spec.SetField(entjob.FieldIssuerId, field.TypeUuid, value)
 		_node.IssuerId = value
 	}
 	if value, ok := _c.mutation.Completed(); ok {
-		_spec.SetField(job.FieldCompleted, field.TypeBool, value)
+		_spec.SetField(entjob.FieldCompleted, field.TypeBool, value)
 		_node.Completed = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
-		_spec.SetField(job.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entjob.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(job.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entjob.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   job.TenantTable,
-			Columns: []string{job.TenantColumn},
+			Table:   entjob.TenantTable,
+			Columns: []string{entjob.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

@@ -6,10 +6,11 @@ import (
 	"context"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
+
+	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 )
 
 // PulseDelete is the builder for deleting a Pulse entity.
@@ -40,7 +41,7 @@ func (_d *PulseDelete) ExecX(ctx context.Context) int {
 }
 
 func (_d *PulseDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(pulse.Table, sqlgraph.NewFieldSpec(pulse.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewDeleteSpec(entpulse.Table, sqlgraph.NewFieldSpec(entpulse.FieldId, field.TypeUuid))
 	if ps := _d.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -74,7 +75,7 @@ func (_d *PulseDeleteOne) Exec(ctx context.Context) error {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{pulse.Label}
+		return &NotFoundError{entpulse.Label}
 	default:
 		return nil
 	}

@@ -9,7 +9,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entseal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -20,7 +20,7 @@ import (
 type SealQuery struct {
 	config
 	ctx        *QueryContext
-	order      []seal.OrderOption
+	order      []entseal.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Seal
 	modifiers  []func(*sql.Selector)
@@ -55,7 +55,7 @@ func (_q *SealQuery) Unique(unique bool) *SealQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *SealQuery) Order(o ...seal.OrderOption) *SealQuery {
+func (_q *SealQuery) Order(o ...entseal.OrderOption) *SealQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -68,7 +68,7 @@ func (_q *SealQuery) First(ctx context.Context) (*Seal, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{seal.Label}
+		return nil, &NotFoundError{entseal.Label}
 	}
 	return nodes[0], nil
 }
@@ -90,7 +90,7 @@ func (_q *SealQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{seal.Label}
+		err = &NotFoundError{entseal.Label}
 		return
 	}
 	return ids[0], nil
@@ -117,9 +117,9 @@ func (_q *SealQuery) Only(ctx context.Context) (*Seal, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{seal.Label}
+		return nil, &NotFoundError{entseal.Label}
 	default:
-		return nil, &NotSingularError{seal.Label}
+		return nil, &NotSingularError{entseal.Label}
 	}
 }
 
@@ -144,9 +144,9 @@ func (_q *SealQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{seal.Label}
+		err = &NotFoundError{entseal.Label}
 	default:
-		err = &NotSingularError{seal.Label}
+		err = &NotSingularError{entseal.Label}
 	}
 	return
 }
@@ -185,7 +185,7 @@ func (_q *SealQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(seal.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entseal.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -249,7 +249,7 @@ func (_q *SealQuery) Clone() *SealQuery {
 	return &SealQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]seal.OrderOption{}, _q.order...),
+		order:      append([]entseal.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Seal{}, _q.predicates...),
 		// clone intermediate query.
@@ -270,14 +270,14 @@ func (_q *SealQuery) Clone() *SealQuery {
 //	}
 //
 //	client.Seal.Query().
-//		GroupBy(seal.FieldAlias).
+//		GroupBy(entseal.FieldAlias).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *SealQuery) GroupBy(field string, fields ...string) *SealGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &SealGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = seal.Label
+	grbuild.label = entseal.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -292,12 +292,12 @@ func (_q *SealQuery) GroupBy(field string, fields ...string) *SealGroupBy {
 //	}
 //
 //	client.Seal.Query().
-//		Select(seal.FieldAlias).
+//		Select(entseal.FieldAlias).
 //		Scan(ctx, &v)
 func (_q *SealQuery) Select(fields ...string) *SealSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &SealSelect{SealQuery: _q}
-	sbuild.label = seal.Label
+	sbuild.label = entseal.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -319,7 +319,7 @@ func (_q *SealQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !seal.ValidColumn(f) {
+		if !entseal.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -374,7 +374,7 @@ func (_q *SealQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *SealQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(seal.Table, seal.Columns, sqlgraph.NewFieldSpec(seal.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entseal.Table, entseal.Columns, sqlgraph.NewFieldSpec(entseal.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -383,9 +383,9 @@ func (_q *SealQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, seal.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entseal.FieldId)
 		for i := range fields {
-			if fields[i] != seal.FieldId {
+			if fields[i] != entseal.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
@@ -415,10 +415,10 @@ func (_q *SealQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *SealQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(seal.Table)
+	t1 := builder.Table(entseal.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = seal.Columns
+		columns = entseal.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
+	entfleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -102,7 +102,7 @@ func (_u *FleetUpdate) Modify(modifiers ...func(u *sql.UpdateBuilder)) *FleetUpd
 }
 
 func (_u *FleetUpdate) sqlSave(ctx context.Context) (_node int, err error) {
-	_spec := sqlgraph.NewUpdateSpec(fleet.Table, fleet.Columns, sqlgraph.NewFieldSpec(fleet.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entfleet.Table, entfleet.Columns, sqlgraph.NewFieldSpec(entfleet.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -111,24 +111,24 @@ func (_u *FleetUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(fleet.FieldAlias, field.TypeString, value)
+		_spec.SetField(entfleet.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(fleet.FieldAlias); ok {
-		_spec.SetField(fleet.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entfleet.FieldAlias); ok {
+		_spec.SetField(entfleet.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(fleet.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entfleet.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(fleet.FieldDateErased); ok {
-		_spec.SetField(fleet.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entfleet.FieldDateErased); ok {
+		_spec.SetField(entfleet.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(fleet.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entfleet.FieldDateErased, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{fleet.Label}
+			err = &NotFoundError{entfleet.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -233,7 +233,7 @@ func (_u *FleetUpdateOne) Modify(modifiers ...func(u *sql.UpdateBuilder)) *Fleet
 }
 
 func (_u *FleetUpdateOne) sqlSave(ctx context.Context) (_node *Fleet, err error) {
-	_spec := sqlgraph.NewUpdateSpec(fleet.Table, fleet.Columns, sqlgraph.NewFieldSpec(fleet.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entfleet.Table, entfleet.Columns, sqlgraph.NewFieldSpec(entfleet.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Fleet.id" for update`)}
@@ -241,12 +241,12 @@ func (_u *FleetUpdateOne) sqlSave(ctx context.Context) (_node *Fleet, err error)
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, fleet.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entfleet.FieldId)
 		for _, f := range fields {
-			if !fleet.ValidColumn(f) {
+			if !entfleet.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != fleet.FieldId {
+			if f != entfleet.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -259,19 +259,19 @@ func (_u *FleetUpdateOne) sqlSave(ctx context.Context) (_node *Fleet, err error)
 		}
 	}
 	if value, ok := _u.mutation.Alias(); ok {
-		_spec.SetField(fleet.FieldAlias, field.TypeString, value)
+		_spec.SetField(entfleet.FieldAlias, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(fleet.FieldAlias); ok {
-		_spec.SetField(fleet.FieldAlias, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entfleet.FieldAlias); ok {
+		_spec.SetField(entfleet.FieldAlias, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.DateErased(); ok {
-		_spec.SetField(fleet.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entfleet.FieldDateErased, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(fleet.FieldDateErased); ok {
-		_spec.SetField(fleet.FieldDateErased, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entfleet.FieldDateErased); ok {
+		_spec.SetField(entfleet.FieldDateErased, field.TypeTime, e)
 	}
 	if _u.mutation.DateErasedCleared() {
-		_spec.ClearField(fleet.FieldDateErased, field.TypeTime)
+		_spec.ClearField(entfleet.FieldDateErased, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Fleet{config: _u.config}
@@ -279,7 +279,7 @@ func (_u *FleetUpdateOne) sqlSave(ctx context.Context) (_node *Fleet, err error)
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{fleet.Label}
+			err = &NotFoundError{entfleet.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

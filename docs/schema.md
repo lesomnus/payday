@@ -412,6 +412,12 @@ list side as `<edge>_inverse`, so a member of that name beside it is refused,
 and a database made before it was so keeps a unique index on the column until
 it is dropped ([migrating](migrating.md#an-edge-to-its-own-kind-is-many-to-one)).
 
+### A list edge
+
+None is written, and none will be: `repeated Cell cells = 16 [(orm.edge) =
+{}]` is refused. Declare the single side alone, on the other entity, and read
+the list by that entity's List filtered by its edge.
+
 ## 5. Identifiers
 
 A UUIDv8 carrying one byte that says what kind of thing it names.
@@ -570,6 +576,16 @@ unique cannot name a row.
 Every other unique index gives the reference a case of its own,
 `<E>RefBy<Index>`, with a field for each of its columns that says whether it
 was set, so a bool in one is looked up by `false` as by `true`.
+
+The case is named after the index and numbered after its first field, so a
+unique index has to say a name other than `key` and the other members', and
+two may not begin with one field: each is refused by name, and the way out of
+the last is another field first in one of them -- or, once the Buf registry
+has protobuf-orm's schema with it, `number:` on the index. A `hidden` unique
+index is kept unique by the database and has no case, and a `disabled` one is
+no index at all. A message's `Ref()` takes a zero in an index for a value
+wherever another part of the index can say it is meant
+([migrating](migrating.md#a-zero-in-an-index-is-a-value-in-ref)).
 
 The domain can be left off when the surrounding context implies it:
 `RobotService.Get` expects a Robot, so `Slug.Expect` fills it in and

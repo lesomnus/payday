@@ -9,8 +9,8 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entstint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -21,7 +21,7 @@ import (
 type StintQuery struct {
 	config
 	ctx        *QueryContext
-	order      []stint.OrderOption
+	order      []entstint.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Stint
 	withTenant *TenantQuery
@@ -57,7 +57,7 @@ func (_q *StintQuery) Unique(unique bool) *StintQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *StintQuery) Order(o ...stint.OrderOption) *StintQuery {
+func (_q *StintQuery) Order(o ...entstint.OrderOption) *StintQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -74,9 +74,9 @@ func (_q *StintQuery) QueryTenant() *TenantQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(stint.Table, stint.FieldId, selector),
-			sqlgraph.To(tenant.Table, tenant.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, stint.TenantTable, stint.TenantColumn),
+			sqlgraph.From(entstint.Table, entstint.FieldId, selector),
+			sqlgraph.To(enttenant.Table, enttenant.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entstint.TenantTable, entstint.TenantColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -92,7 +92,7 @@ func (_q *StintQuery) First(ctx context.Context) (*Stint, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{stint.Label}
+		return nil, &NotFoundError{entstint.Label}
 	}
 	return nodes[0], nil
 }
@@ -114,7 +114,7 @@ func (_q *StintQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{stint.Label}
+		err = &NotFoundError{entstint.Label}
 		return
 	}
 	return ids[0], nil
@@ -141,9 +141,9 @@ func (_q *StintQuery) Only(ctx context.Context) (*Stint, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{stint.Label}
+		return nil, &NotFoundError{entstint.Label}
 	default:
-		return nil, &NotSingularError{stint.Label}
+		return nil, &NotSingularError{entstint.Label}
 	}
 }
 
@@ -168,9 +168,9 @@ func (_q *StintQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{stint.Label}
+		err = &NotFoundError{entstint.Label}
 	default:
-		err = &NotSingularError{stint.Label}
+		err = &NotSingularError{entstint.Label}
 	}
 	return
 }
@@ -209,7 +209,7 @@ func (_q *StintQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(stint.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entstint.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -273,7 +273,7 @@ func (_q *StintQuery) Clone() *StintQuery {
 	return &StintQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]stint.OrderOption{}, _q.order...),
+		order:      append([]entstint.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Stint{}, _q.predicates...),
 		withTenant: _q.withTenant.Clone(),
@@ -306,14 +306,14 @@ func (_q *StintQuery) WithTenant(opts ...func(*TenantQuery)) *StintQuery {
 //	}
 //
 //	client.Stint.Query().
-//		GroupBy(stint.FieldRobotId).
+//		GroupBy(entstint.FieldRobotId).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *StintQuery) GroupBy(field string, fields ...string) *StintGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &StintGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = stint.Label
+	grbuild.label = entstint.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -328,12 +328,12 @@ func (_q *StintQuery) GroupBy(field string, fields ...string) *StintGroupBy {
 //	}
 //
 //	client.Stint.Query().
-//		Select(stint.FieldRobotId).
+//		Select(entstint.FieldRobotId).
 //		Scan(ctx, &v)
 func (_q *StintQuery) Select(fields ...string) *StintSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &StintSelect{StintQuery: _q}
-	sbuild.label = stint.Label
+	sbuild.label = entstint.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -355,7 +355,7 @@ func (_q *StintQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !stint.ValidColumn(f) {
+		if !entstint.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -420,7 +420,7 @@ func (_q *StintQuery) loadTenant(ctx context.Context, query *TenantQuery, nodes 
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(tenant.IdIn(ids...))
+	query.Where(enttenant.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -450,7 +450,7 @@ func (_q *StintQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *StintQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(stint.Table, stint.Columns, sqlgraph.NewFieldSpec(stint.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entstint.Table, entstint.Columns, sqlgraph.NewFieldSpec(entstint.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -459,14 +459,14 @@ func (_q *StintQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, stint.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entstint.FieldId)
 		for i := range fields {
-			if fields[i] != stint.FieldId {
+			if fields[i] != entstint.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withTenant != nil {
-			_spec.Node.AddColumnOnce(stint.FieldTenantId)
+			_spec.Node.AddColumnOnce(entstint.FieldTenantId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -494,10 +494,10 @@ func (_q *StintQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *StintQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(stint.Table)
+	t1 := builder.Table(entstint.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = stint.Columns
+		columns = entstint.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

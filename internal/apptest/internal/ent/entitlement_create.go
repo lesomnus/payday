@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	ententitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -213,11 +213,11 @@ func (_c *EntitlementCreate) sqlSave(ctx context.Context) (*Entitlement, error) 
 func (_c *EntitlementCreate) createSpec() (*Entitlement, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Entitlement{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(entitlement.Table, sqlgraph.NewFieldSpec(entitlement.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(ententitlement.Table, sqlgraph.NewFieldSpec(ententitlement.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Entitlement{config: _c.config}
-		_spec.Returning = entitlement.Columns
+		_spec.Returning = ententitlement.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -232,50 +232,50 @@ func (_c *EntitlementCreate) createSpec() (*Entitlement, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Key(); ok {
-		_spec.SetField(entitlement.FieldKey, field.TypeString, value)
+		_spec.SetField(ententitlement.FieldKey, field.TypeString, value)
 		_node.Key = value
 	}
 	if value, ok := _c.mutation.Value(); ok {
-		_spec.SetField(entitlement.FieldValue, field.TypeInt32, value)
+		_spec.SetField(ententitlement.FieldValue, field.TypeInt32, value)
 		_node.Value = value
 	}
 	if value, ok := _c.mutation.Amount(); ok {
-		_spec.SetField(entitlement.FieldAmount, field.TypeInt64, value)
+		_spec.SetField(ententitlement.FieldAmount, field.TypeInt64, value)
 		_node.Amount = value
 	}
 	if value, ok := _c.mutation.GrantId(); ok {
-		_spec.SetField(entitlement.FieldGrantId, field.TypeBytes, value)
+		_spec.SetField(ententitlement.FieldGrantId, field.TypeBytes, value)
 		_node.GrantId = value
 	}
 	if value, ok := _c.mutation.GrantVersion(); ok {
-		_spec.SetField(entitlement.FieldGrantVersion, field.TypeUint64, value)
+		_spec.SetField(ententitlement.FieldGrantVersion, field.TypeUint64, value)
 		_node.GrantVersion = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
-		_spec.SetField(entitlement.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(entitlement.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if value, ok := _c.mutation.DateEffective(); ok {
-		_spec.SetField(entitlement.FieldDateEffective, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateEffective, field.TypeTime, value)
 		_node.DateEffective = &value
 	}
 	if value, ok := _c.mutation.DateExpired(); ok {
-		_spec.SetField(entitlement.FieldDateExpired, field.TypeTime, value)
+		_spec.SetField(ententitlement.FieldDateExpired, field.TypeTime, value)
 		_node.DateExpired = value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   entitlement.TenantTable,
-			Columns: []string{entitlement.TenantColumn},
+			Table:   ententitlement.TenantTable,
+			Columns: []string{ententitlement.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

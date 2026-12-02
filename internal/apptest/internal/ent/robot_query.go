@@ -8,11 +8,11 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -23,7 +23,7 @@ import (
 type RobotQuery struct {
 	config
 	ctx        *QueryContext
-	order      []robot.OrderOption
+	order      []entrobot.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Robot
 	withTenant *TenantQuery
@@ -61,7 +61,7 @@ func (_q *RobotQuery) Unique(unique bool) *RobotQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *RobotQuery) Order(o ...robot.OrderOption) *RobotQuery {
+func (_q *RobotQuery) Order(o ...entrobot.OrderOption) *RobotQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -78,9 +78,9 @@ func (_q *RobotQuery) QueryTenant() *TenantQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(robot.Table, robot.FieldId, selector),
-			sqlgraph.To(tenant.Table, tenant.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, robot.TenantTable, robot.TenantColumn),
+			sqlgraph.From(entrobot.Table, entrobot.FieldId, selector),
+			sqlgraph.To(enttenant.Table, enttenant.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entrobot.TenantTable, entrobot.TenantColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -100,9 +100,9 @@ func (_q *RobotQuery) QueryThing() *ThingQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(robot.Table, robot.FieldId, selector),
-			sqlgraph.To(thing.Table, thing.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, robot.ThingTable, robot.ThingColumn),
+			sqlgraph.From(entrobot.Table, entrobot.FieldId, selector),
+			sqlgraph.To(entthing.Table, entthing.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entrobot.ThingTable, entrobot.ThingColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -122,9 +122,9 @@ func (_q *RobotQuery) QueryCell() *CellQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(robot.Table, robot.FieldId, selector),
-			sqlgraph.To(cell.Table, cell.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, robot.CellTable, robot.CellColumn),
+			sqlgraph.From(entrobot.Table, entrobot.FieldId, selector),
+			sqlgraph.To(entcell.Table, entcell.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entrobot.CellTable, entrobot.CellColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -140,7 +140,7 @@ func (_q *RobotQuery) First(ctx context.Context) (*Robot, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{robot.Label}
+		return nil, &NotFoundError{entrobot.Label}
 	}
 	return nodes[0], nil
 }
@@ -162,7 +162,7 @@ func (_q *RobotQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{robot.Label}
+		err = &NotFoundError{entrobot.Label}
 		return
 	}
 	return ids[0], nil
@@ -189,9 +189,9 @@ func (_q *RobotQuery) Only(ctx context.Context) (*Robot, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{robot.Label}
+		return nil, &NotFoundError{entrobot.Label}
 	default:
-		return nil, &NotSingularError{robot.Label}
+		return nil, &NotSingularError{entrobot.Label}
 	}
 }
 
@@ -216,9 +216,9 @@ func (_q *RobotQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{robot.Label}
+		err = &NotFoundError{entrobot.Label}
 	default:
-		err = &NotSingularError{robot.Label}
+		err = &NotSingularError{entrobot.Label}
 	}
 	return
 }
@@ -257,7 +257,7 @@ func (_q *RobotQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(robot.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entrobot.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -321,7 +321,7 @@ func (_q *RobotQuery) Clone() *RobotQuery {
 	return &RobotQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]robot.OrderOption{}, _q.order...),
+		order:      append([]entrobot.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Robot{}, _q.predicates...),
 		withTenant: _q.withTenant.Clone(),
@@ -378,14 +378,14 @@ func (_q *RobotQuery) WithCell(opts ...func(*CellQuery)) *RobotQuery {
 //	}
 //
 //	client.Robot.Query().
-//		GroupBy(robot.FieldAlias).
+//		GroupBy(entrobot.FieldAlias).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *RobotQuery) GroupBy(field string, fields ...string) *RobotGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &RobotGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = robot.Label
+	grbuild.label = entrobot.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -400,12 +400,12 @@ func (_q *RobotQuery) GroupBy(field string, fields ...string) *RobotGroupBy {
 //	}
 //
 //	client.Robot.Query().
-//		Select(robot.FieldAlias).
+//		Select(entrobot.FieldAlias).
 //		Scan(ctx, &v)
 func (_q *RobotQuery) Select(fields ...string) *RobotSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &RobotSelect{RobotQuery: _q}
-	sbuild.label = robot.Label
+	sbuild.label = entrobot.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -427,7 +427,7 @@ func (_q *RobotQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !robot.ValidColumn(f) {
+		if !entrobot.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -506,7 +506,7 @@ func (_q *RobotQuery) loadTenant(ctx context.Context, query *TenantQuery, nodes 
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(tenant.IdIn(ids...))
+	query.Where(enttenant.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -535,7 +535,7 @@ func (_q *RobotQuery) loadThing(ctx context.Context, query *ThingQuery, nodes []
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(thing.IdIn(ids...))
+	query.Where(entthing.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -564,7 +564,7 @@ func (_q *RobotQuery) loadCell(ctx context.Context, query *CellQuery, nodes []*R
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(cell.IdIn(ids...))
+	query.Where(entcell.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -594,7 +594,7 @@ func (_q *RobotQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *RobotQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(robot.Table, robot.Columns, sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entrobot.Table, entrobot.Columns, sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -603,20 +603,20 @@ func (_q *RobotQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, robot.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entrobot.FieldId)
 		for i := range fields {
-			if fields[i] != robot.FieldId {
+			if fields[i] != entrobot.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withTenant != nil {
-			_spec.Node.AddColumnOnce(robot.FieldTenantId)
+			_spec.Node.AddColumnOnce(entrobot.FieldTenantId)
 		}
 		if _q.withThing != nil {
-			_spec.Node.AddColumnOnce(robot.FieldThingId)
+			_spec.Node.AddColumnOnce(entrobot.FieldThingId)
 		}
 		if _q.withCell != nil {
-			_spec.Node.AddColumnOnce(robot.FieldCellId)
+			_spec.Node.AddColumnOnce(entrobot.FieldCellId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -644,10 +644,10 @@ func (_q *RobotQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *RobotQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(robot.Table)
+	t1 := builder.Table(entrobot.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = robot.Columns
+		columns = entrobot.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

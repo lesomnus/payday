@@ -8,7 +8,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
+	entnotificationreceiptrecord "github.com/lesomnus/payday/internal/apptest/internal/ent/notificationreceiptrecord"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -38,9 +38,9 @@ func (*NotificationReceiptRecord) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case notificationreceiptrecord.FieldDateRead, notificationreceiptrecord.FieldDateUpdated, notificationreceiptrecord.FieldDateCreated:
+		case entnotificationreceiptrecord.FieldDateRead, entnotificationreceiptrecord.FieldDateUpdated, entnotificationreceiptrecord.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case notificationreceiptrecord.FieldId, notificationreceiptrecord.FieldTenantId, notificationreceiptrecord.FieldNotificationId, notificationreceiptrecord.FieldReaderId:
+		case entnotificationreceiptrecord.FieldId, entnotificationreceiptrecord.FieldTenantId, entnotificationreceiptrecord.FieldNotificationId, entnotificationreceiptrecord.FieldReaderId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -57,43 +57,43 @@ func (_m *NotificationReceiptRecord) assignValues(columns []string, values []any
 	}
 	for i := range columns {
 		switch columns[i] {
-		case notificationreceiptrecord.FieldId:
+		case entnotificationreceiptrecord.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case notificationreceiptrecord.FieldTenantId:
+		case entnotificationreceiptrecord.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {
 				_m.TenantId = *value
 			}
-		case notificationreceiptrecord.FieldNotificationId:
+		case entnotificationreceiptrecord.FieldNotificationId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field notification_id", values[i])
 			} else if value != nil {
 				_m.NotificationId = *value
 			}
-		case notificationreceiptrecord.FieldReaderId:
+		case entnotificationreceiptrecord.FieldReaderId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field reader_id", values[i])
 			} else if value != nil {
 				_m.ReaderId = *value
 			}
-		case notificationreceiptrecord.FieldDateRead:
+		case entnotificationreceiptrecord.FieldDateRead:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_read", values[i])
 			} else if value.Valid {
 				_m.DateRead = value.Time
 			}
-		case notificationreceiptrecord.FieldDateUpdated:
+		case entnotificationreceiptrecord.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case notificationreceiptrecord.FieldDateCreated:
+		case entnotificationreceiptrecord.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {

@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/event"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -65,7 +65,7 @@ func (e EventEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -75,18 +75,18 @@ func (*Event) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case event.FieldTraceId:
+		case entevent.FieldTraceId:
 			values[i] = new([]byte)
-		case event.FieldKind, event.FieldReason, event.FieldSaid:
+		case entevent.FieldKind, entevent.FieldReason, entevent.FieldSaid:
 			values[i] = new(sql.NullString)
-		case event.FieldDateOccurred, event.FieldDateUpdated, event.FieldDateCreated:
+		case entevent.FieldDateOccurred, entevent.FieldDateUpdated, entevent.FieldDateCreated:
 			values[i] = new(sql.NullTime)
-		case event.FieldActorId, event.FieldSubjectId, event.FieldCauseId:
+		case entevent.FieldActorId, entevent.FieldSubjectId, entevent.FieldCauseId:
 			values[i] = new(sql.Null[uuid.UUID])
-		case event.FieldId, event.FieldTenantId:
+		case entevent.FieldId, entevent.FieldTenantId:
 			values[i] = new(uuid.UUID)
-		case event.FieldValue:
-			values[i] = event.ValueScanner.Value.ScanValue()
+		case entevent.FieldValue:
+			values[i] = entevent.ValueScanner.Value.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -102,82 +102,82 @@ func (_m *Event) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case event.FieldId:
+		case entevent.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case event.FieldKind:
+		case entevent.FieldKind:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field kind", values[i])
 			} else if value.Valid {
 				_m.Kind = value.String
 			}
-		case event.FieldActorId:
+		case entevent.FieldActorId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field actor_id", values[i])
 			} else if value.Valid {
 				_m.ActorId = new(uuid.UUID)
 				*_m.ActorId = value.V
 			}
-		case event.FieldDateOccurred:
+		case entevent.FieldDateOccurred:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_occurred", values[i])
 			} else if value.Valid {
 				_m.DateOccurred = value.Time
 			}
-		case event.FieldReason:
+		case entevent.FieldReason:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field reason", values[i])
 			} else if value.Valid {
 				_m.Reason = value.String
 			}
-		case event.FieldSubjectId:
+		case entevent.FieldSubjectId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field subject_id", values[i])
 			} else if value.Valid {
 				_m.SubjectId = new(uuid.UUID)
 				*_m.SubjectId = value.V
 			}
-		case event.FieldDateUpdated:
+		case entevent.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case event.FieldDateCreated:
+		case entevent.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case event.FieldTraceId:
+		case entevent.FieldTraceId:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field trace_id", values[i])
 			} else if value != nil {
 				_m.TraceId = *value
 			}
-		case event.FieldCauseId:
+		case entevent.FieldCauseId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field cause_id", values[i])
 			} else if value.Valid {
 				_m.CauseId = new(uuid.UUID)
 				*_m.CauseId = value.V
 			}
-		case event.FieldValue:
-			if value, err := event.ValueScanner.Value.FromValue(values[i]); err != nil {
+		case entevent.FieldValue:
+			if value, err := entevent.ValueScanner.Value.FromValue(values[i]); err != nil {
 				return err
 			} else {
 				_m.Value = value
 			}
-		case event.FieldSaid:
+		case entevent.FieldSaid:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field said", values[i])
 			} else if value.Valid {
 				_m.Said = value.String
 			}
-		case event.FieldTenantId:
+		case entevent.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {

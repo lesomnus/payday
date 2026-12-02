@@ -9,7 +9,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
+	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -20,7 +20,7 @@ import (
 type PulseQuery struct {
 	config
 	ctx        *QueryContext
-	order      []pulse.OrderOption
+	order      []entpulse.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Pulse
 	modifiers  []func(*sql.Selector)
@@ -55,7 +55,7 @@ func (_q *PulseQuery) Unique(unique bool) *PulseQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *PulseQuery) Order(o ...pulse.OrderOption) *PulseQuery {
+func (_q *PulseQuery) Order(o ...entpulse.OrderOption) *PulseQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -68,7 +68,7 @@ func (_q *PulseQuery) First(ctx context.Context) (*Pulse, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{pulse.Label}
+		return nil, &NotFoundError{entpulse.Label}
 	}
 	return nodes[0], nil
 }
@@ -90,7 +90,7 @@ func (_q *PulseQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{pulse.Label}
+		err = &NotFoundError{entpulse.Label}
 		return
 	}
 	return ids[0], nil
@@ -117,9 +117,9 @@ func (_q *PulseQuery) Only(ctx context.Context) (*Pulse, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{pulse.Label}
+		return nil, &NotFoundError{entpulse.Label}
 	default:
-		return nil, &NotSingularError{pulse.Label}
+		return nil, &NotSingularError{entpulse.Label}
 	}
 }
 
@@ -144,9 +144,9 @@ func (_q *PulseQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{pulse.Label}
+		err = &NotFoundError{entpulse.Label}
 	default:
-		err = &NotSingularError{pulse.Label}
+		err = &NotSingularError{entpulse.Label}
 	}
 	return
 }
@@ -185,7 +185,7 @@ func (_q *PulseQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(pulse.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entpulse.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -249,7 +249,7 @@ func (_q *PulseQuery) Clone() *PulseQuery {
 	return &PulseQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]pulse.OrderOption{}, _q.order...),
+		order:      append([]entpulse.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Pulse{}, _q.predicates...),
 		// clone intermediate query.
@@ -270,14 +270,14 @@ func (_q *PulseQuery) Clone() *PulseQuery {
 //	}
 //
 //	client.Pulse.Query().
-//		GroupBy(pulse.FieldProcess).
+//		GroupBy(entpulse.FieldProcess).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *PulseQuery) GroupBy(field string, fields ...string) *PulseGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &PulseGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = pulse.Label
+	grbuild.label = entpulse.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -292,12 +292,12 @@ func (_q *PulseQuery) GroupBy(field string, fields ...string) *PulseGroupBy {
 //	}
 //
 //	client.Pulse.Query().
-//		Select(pulse.FieldProcess).
+//		Select(entpulse.FieldProcess).
 //		Scan(ctx, &v)
 func (_q *PulseQuery) Select(fields ...string) *PulseSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &PulseSelect{PulseQuery: _q}
-	sbuild.label = pulse.Label
+	sbuild.label = entpulse.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -319,7 +319,7 @@ func (_q *PulseQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !pulse.ValidColumn(f) {
+		if !entpulse.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -374,7 +374,7 @@ func (_q *PulseQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *PulseQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(pulse.Table, pulse.Columns, sqlgraph.NewFieldSpec(pulse.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entpulse.Table, entpulse.Columns, sqlgraph.NewFieldSpec(entpulse.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -383,9 +383,9 @@ func (_q *PulseQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, pulse.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entpulse.FieldId)
 		for i := range fields {
-			if fields[i] != pulse.FieldId {
+			if fields[i] != entpulse.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
@@ -415,10 +415,10 @@ func (_q *PulseQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *PulseQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(pulse.Table)
+	t1 := builder.Table(entpulse.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = pulse.Columns
+		columns = entpulse.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

@@ -8,9 +8,9 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
+	ententitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -21,7 +21,7 @@ import (
 type EntitlementQuery struct {
 	config
 	ctx        *QueryContext
-	order      []entitlement.OrderOption
+	order      []ententitlement.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Entitlement
 	withTenant *TenantQuery
@@ -57,7 +57,7 @@ func (_q *EntitlementQuery) Unique(unique bool) *EntitlementQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *EntitlementQuery) Order(o ...entitlement.OrderOption) *EntitlementQuery {
+func (_q *EntitlementQuery) Order(o ...ententitlement.OrderOption) *EntitlementQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -74,9 +74,9 @@ func (_q *EntitlementQuery) QueryTenant() *TenantQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(entitlement.Table, entitlement.FieldId, selector),
-			sqlgraph.To(tenant.Table, tenant.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, entitlement.TenantTable, entitlement.TenantColumn),
+			sqlgraph.From(ententitlement.Table, ententitlement.FieldId, selector),
+			sqlgraph.To(enttenant.Table, enttenant.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, ententitlement.TenantTable, ententitlement.TenantColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -92,7 +92,7 @@ func (_q *EntitlementQuery) First(ctx context.Context) (*Entitlement, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{entitlement.Label}
+		return nil, &NotFoundError{ententitlement.Label}
 	}
 	return nodes[0], nil
 }
@@ -114,7 +114,7 @@ func (_q *EntitlementQuery) FirstId(ctx context.Context) (id uuid.UUID, err erro
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{entitlement.Label}
+		err = &NotFoundError{ententitlement.Label}
 		return
 	}
 	return ids[0], nil
@@ -141,9 +141,9 @@ func (_q *EntitlementQuery) Only(ctx context.Context) (*Entitlement, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{entitlement.Label}
+		return nil, &NotFoundError{ententitlement.Label}
 	default:
-		return nil, &NotSingularError{entitlement.Label}
+		return nil, &NotSingularError{ententitlement.Label}
 	}
 }
 
@@ -168,9 +168,9 @@ func (_q *EntitlementQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{entitlement.Label}
+		err = &NotFoundError{ententitlement.Label}
 	default:
-		err = &NotSingularError{entitlement.Label}
+		err = &NotSingularError{ententitlement.Label}
 	}
 	return
 }
@@ -209,7 +209,7 @@ func (_q *EntitlementQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(entitlement.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(ententitlement.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -273,7 +273,7 @@ func (_q *EntitlementQuery) Clone() *EntitlementQuery {
 	return &EntitlementQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]entitlement.OrderOption{}, _q.order...),
+		order:      append([]ententitlement.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Entitlement{}, _q.predicates...),
 		withTenant: _q.withTenant.Clone(),
@@ -306,14 +306,14 @@ func (_q *EntitlementQuery) WithTenant(opts ...func(*TenantQuery)) *EntitlementQ
 //	}
 //
 //	client.Entitlement.Query().
-//		GroupBy(entitlement.FieldKey).
+//		GroupBy(ententitlement.FieldKey).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *EntitlementQuery) GroupBy(field string, fields ...string) *EntitlementGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &EntitlementGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = entitlement.Label
+	grbuild.label = ententitlement.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -328,12 +328,12 @@ func (_q *EntitlementQuery) GroupBy(field string, fields ...string) *Entitlement
 //	}
 //
 //	client.Entitlement.Query().
-//		Select(entitlement.FieldKey).
+//		Select(ententitlement.FieldKey).
 //		Scan(ctx, &v)
 func (_q *EntitlementQuery) Select(fields ...string) *EntitlementSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &EntitlementSelect{EntitlementQuery: _q}
-	sbuild.label = entitlement.Label
+	sbuild.label = ententitlement.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -355,7 +355,7 @@ func (_q *EntitlementQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !entitlement.ValidColumn(f) {
+		if !ententitlement.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -420,7 +420,7 @@ func (_q *EntitlementQuery) loadTenant(ctx context.Context, query *TenantQuery, 
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(tenant.IdIn(ids...))
+	query.Where(enttenant.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -450,7 +450,7 @@ func (_q *EntitlementQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *EntitlementQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(entitlement.Table, entitlement.Columns, sqlgraph.NewFieldSpec(entitlement.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(ententitlement.Table, ententitlement.Columns, sqlgraph.NewFieldSpec(ententitlement.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -459,14 +459,14 @@ func (_q *EntitlementQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, entitlement.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, ententitlement.FieldId)
 		for i := range fields {
-			if fields[i] != entitlement.FieldId {
+			if fields[i] != ententitlement.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withTenant != nil {
-			_spec.Node.AddColumnOnce(entitlement.FieldTenantId)
+			_spec.Node.AddColumnOnce(ententitlement.FieldTenantId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -494,10 +494,10 @@ func (_q *EntitlementQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *EntitlementQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(entitlement.Table)
+	t1 := builder.Table(ententitlement.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = entitlement.Columns
+		columns = ententitlement.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

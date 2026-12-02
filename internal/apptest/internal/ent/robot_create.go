@@ -9,10 +9,10 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -246,11 +246,11 @@ func (_c *RobotCreate) sqlSave(ctx context.Context) (*Robot, error) {
 func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Robot{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(robot.Table, sqlgraph.NewFieldSpec(robot.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entrobot.Table, sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Robot{config: _c.config}
-		_spec.Returning = robot.Columns
+		_spec.Returning = entrobot.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -265,46 +265,46 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Alias(); ok {
-		_spec.SetField(robot.FieldAlias, field.TypeString, value)
+		_spec.SetField(entrobot.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
 	if value, ok := _c.mutation.Secret(); ok {
-		_spec.SetField(robot.FieldSecret, field.TypeBytes, value)
+		_spec.SetField(entrobot.FieldSecret, field.TypeBytes, value)
 		_node.Secret = value
 	}
 	if value, ok := _c.mutation.DateAttested(); ok {
-		_spec.SetField(robot.FieldDateAttested, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateAttested, field.TypeTime, value)
 		_node.DateAttested = &value
 	}
 	if value, ok := _c.mutation.Keeper(); ok {
-		_spec.SetField(robot.FieldKeeper, field.TypeString, value)
+		_spec.SetField(entrobot.FieldKeeper, field.TypeString, value)
 		_node.Keeper = value
 	}
 	if value, ok := _c.mutation.OwnerId(); ok {
-		_spec.SetField(robot.FieldOwnerId, field.TypeUuid, value)
+		_spec.SetField(entrobot.FieldOwnerId, field.TypeUuid, value)
 		_node.OwnerId = &value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
-		_spec.SetField(robot.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(robot.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if value, ok := _c.mutation.DateErased(); ok {
-		_spec.SetField(robot.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entrobot.FieldDateErased, field.TypeTime, value)
 		_node.DateErased = &value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.TenantTable,
-			Columns: []string{robot.TenantColumn},
+			Table:   entrobot.TenantTable,
+			Columns: []string{entrobot.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -317,11 +317,11 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.ThingTable,
-			Columns: []string{robot.ThingColumn},
+			Table:   entrobot.ThingTable,
+			Columns: []string{entrobot.ThingColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(thing.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entthing.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -334,11 +334,11 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   robot.CellTable,
-			Columns: []string{robot.CellColumn},
+			Table:   entrobot.CellTable,
+			Columns: []string{entrobot.CellColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

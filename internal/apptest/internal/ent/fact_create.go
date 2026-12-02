@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entfact "github.com/lesomnus/payday/internal/apptest/internal/ent/fact"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -236,11 +236,11 @@ func (_c *FactCreate) sqlSave(ctx context.Context) (*Fact, error) {
 func (_c *FactCreate) createSpec() (*Fact, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Fact{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(fact.Table, sqlgraph.NewFieldSpec(fact.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entfact.Table, sqlgraph.NewFieldSpec(entfact.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Fact{config: _c.config}
-		_spec.Returning = fact.Columns
+		_spec.Returning = entfact.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -255,58 +255,58 @@ func (_c *FactCreate) createSpec() (*Fact, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.SubjectId(); ok {
-		_spec.SetField(fact.FieldSubjectId, field.TypeUuid, value)
+		_spec.SetField(entfact.FieldSubjectId, field.TypeUuid, value)
 		_node.SubjectId = value
 	}
 	if value, ok := _c.mutation.Key(); ok {
-		_spec.SetField(fact.FieldKey, field.TypeString, value)
+		_spec.SetField(entfact.FieldKey, field.TypeString, value)
 		_node.Key = value
 	}
 	if value, ok := _c.mutation.Value(); ok {
-		_spec.SetField(fact.FieldValue, field.TypeString, value)
+		_spec.SetField(entfact.FieldValue, field.TypeString, value)
 		_node.Value = value
 	}
 	if value, ok := _c.mutation.FieldNumber(); ok {
-		_spec.SetField(fact.FieldFieldNumber, field.TypeUint32, value)
+		_spec.SetField(entfact.FieldFieldNumber, field.TypeUint32, value)
 		_node.FieldNumber = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
-		_spec.SetField(fact.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entfact.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(fact.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entfact.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if value, ok := _c.mutation.Domain(); ok {
-		_spec.SetField(fact.FieldDomain, field.TypeUint32, value)
+		_spec.SetField(entfact.FieldDomain, field.TypeUint32, value)
 		_node.Domain = value
 	}
 	if value, ok := _c.mutation.DateStart(); ok {
-		_spec.SetField(fact.FieldDateStart, field.TypeTime, value)
+		_spec.SetField(entfact.FieldDateStart, field.TypeTime, value)
 		_node.DateStart = value
 	}
 	if value, ok := _c.mutation.EventId(); ok {
-		_spec.SetField(fact.FieldEventId, field.TypeUuid, value)
+		_spec.SetField(entfact.FieldEventId, field.TypeUuid, value)
 		_node.EventId = value
 	}
 	if value, ok := _c.mutation.DateSuperseded(); ok {
-		_spec.SetField(fact.FieldDateSuperseded, field.TypeTime, value)
+		_spec.SetField(entfact.FieldDateSuperseded, field.TypeTime, value)
 		_node.DateSuperseded = &value
 	}
 	if value, ok := _c.mutation.SupersededBy(); ok {
-		_spec.SetField(fact.FieldSupersededBy, field.TypeUuid, value)
+		_spec.SetField(entfact.FieldSupersededBy, field.TypeUuid, value)
 		_node.SupersededBy = &value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   fact.TenantTable,
-			Columns: []string{fact.TenantColumn},
+			Table:   entfact.TenantTable,
+			Columns: []string{entfact.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

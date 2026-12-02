@@ -9,7 +9,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/event"
+	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -241,7 +241,7 @@ func (_u *EventUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(event.Table, event.Columns, sqlgraph.NewFieldSpec(event.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entevent.Table, entevent.Columns, sqlgraph.NewFieldSpec(entevent.FieldId, field.TypeUuid))
 	if ps := _u.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -250,97 +250,97 @@ func (_u *EventUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if value, ok := _u.mutation.Kind(); ok {
-		_spec.SetField(event.FieldKind, field.TypeString, value)
+		_spec.SetField(entevent.FieldKind, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldKind); ok {
-		_spec.SetField(event.FieldKind, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldKind); ok {
+		_spec.SetField(entevent.FieldKind, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.ActorId(); ok {
-		_spec.SetField(event.FieldActorId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldActorId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldActorId); ok {
-		_spec.SetField(event.FieldActorId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldActorId); ok {
+		_spec.SetField(entevent.FieldActorId, field.TypeUuid, e)
 	}
 	if _u.mutation.ActorIdCleared() {
-		_spec.ClearField(event.FieldActorId, field.TypeUuid)
+		_spec.ClearField(entevent.FieldActorId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.DateOccurred(); ok {
-		_spec.SetField(event.FieldDateOccurred, field.TypeTime, value)
+		_spec.SetField(entevent.FieldDateOccurred, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldDateOccurred); ok {
-		_spec.SetField(event.FieldDateOccurred, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldDateOccurred); ok {
+		_spec.SetField(entevent.FieldDateOccurred, field.TypeTime, e)
 	}
 	if _u.mutation.DateOccurredCleared() {
-		_spec.ClearField(event.FieldDateOccurred, field.TypeTime)
+		_spec.ClearField(entevent.FieldDateOccurred, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Reason(); ok {
-		_spec.SetField(event.FieldReason, field.TypeString, value)
+		_spec.SetField(entevent.FieldReason, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldReason); ok {
-		_spec.SetField(event.FieldReason, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldReason); ok {
+		_spec.SetField(entevent.FieldReason, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.SubjectId(); ok {
-		_spec.SetField(event.FieldSubjectId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldSubjectId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldSubjectId); ok {
-		_spec.SetField(event.FieldSubjectId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldSubjectId); ok {
+		_spec.SetField(entevent.FieldSubjectId, field.TypeUuid, e)
 	}
 	if _u.mutation.SubjectIdCleared() {
-		_spec.ClearField(event.FieldSubjectId, field.TypeUuid)
+		_spec.ClearField(entevent.FieldSubjectId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(event.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entevent.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldDateUpdated); ok {
-		_spec.SetField(event.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldDateUpdated); ok {
+		_spec.SetField(entevent.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(event.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entevent.FieldDateCreated, field.TypeTime)
 	}
 	if value, ok := _u.mutation.TraceId(); ok {
-		_spec.SetField(event.FieldTraceId, field.TypeBytes, value)
+		_spec.SetField(entevent.FieldTraceId, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldTraceId); ok {
-		_spec.SetField(event.FieldTraceId, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldTraceId); ok {
+		_spec.SetField(entevent.FieldTraceId, field.TypeBytes, e)
 	}
 	if _u.mutation.TraceIdCleared() {
-		_spec.ClearField(event.FieldTraceId, field.TypeBytes)
+		_spec.ClearField(entevent.FieldTraceId, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.CauseId(); ok {
-		_spec.SetField(event.FieldCauseId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldCauseId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldCauseId); ok {
-		_spec.SetField(event.FieldCauseId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldCauseId); ok {
+		_spec.SetField(entevent.FieldCauseId, field.TypeUuid, e)
 	}
 	if _u.mutation.CauseIdCleared() {
-		_spec.ClearField(event.FieldCauseId, field.TypeUuid)
+		_spec.ClearField(entevent.FieldCauseId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.Value(); ok {
-		vv, err := event.ValueScanner.Value.Value(value)
+		vv, err := entevent.ValueScanner.Value.Value(value)
 		if err != nil {
 			return 0, err
 		}
 		if vv, err = field.JsonValue(vv); err != nil {
 			return 0, err
 		}
-		_spec.SetField(event.FieldValue, field.TypeJson, vv)
+		_spec.SetField(entevent.FieldValue, field.TypeJson, vv)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldValue); ok {
-		_spec.SetField(event.FieldValue, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldValue); ok {
+		_spec.SetField(entevent.FieldValue, field.TypeJson, e)
 	}
 	if _u.mutation.ValueCleared() {
-		_spec.ClearField(event.FieldValue, field.TypeJson)
+		_spec.ClearField(entevent.FieldValue, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Said(); ok {
-		_spec.SetField(event.FieldSaid, field.TypeString, value)
+		_spec.SetField(entevent.FieldSaid, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldSaid); ok {
-		_spec.SetField(event.FieldSaid, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldSaid); ok {
+		_spec.SetField(entevent.FieldSaid, field.TypeString, e)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{event.Label}
+			err = &NotFoundError{entevent.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -582,7 +582,7 @@ func (_u *EventUpdateOne) sqlSave(ctx context.Context) (_node *Event, err error)
 	if err := _u.check(); err != nil {
 		return _node, err
 	}
-	_spec := sqlgraph.NewUpdateSpec(event.Table, event.Columns, sqlgraph.NewFieldSpec(event.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewUpdateSpec(entevent.Table, entevent.Columns, sqlgraph.NewFieldSpec(entevent.FieldId, field.TypeUuid))
 	id, ok := _u.mutation.Id()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Event.id" for update`)}
@@ -590,12 +590,12 @@ func (_u *EventUpdateOne) sqlSave(ctx context.Context) (_node *Event, err error)
 	_spec.Node.Id.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, event.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entevent.FieldId)
 		for _, f := range fields {
-			if !event.ValidColumn(f) {
+			if !entevent.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != event.FieldId {
+			if f != entevent.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -608,92 +608,92 @@ func (_u *EventUpdateOne) sqlSave(ctx context.Context) (_node *Event, err error)
 		}
 	}
 	if value, ok := _u.mutation.Kind(); ok {
-		_spec.SetField(event.FieldKind, field.TypeString, value)
+		_spec.SetField(entevent.FieldKind, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldKind); ok {
-		_spec.SetField(event.FieldKind, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldKind); ok {
+		_spec.SetField(entevent.FieldKind, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.ActorId(); ok {
-		_spec.SetField(event.FieldActorId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldActorId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldActorId); ok {
-		_spec.SetField(event.FieldActorId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldActorId); ok {
+		_spec.SetField(entevent.FieldActorId, field.TypeUuid, e)
 	}
 	if _u.mutation.ActorIdCleared() {
-		_spec.ClearField(event.FieldActorId, field.TypeUuid)
+		_spec.ClearField(entevent.FieldActorId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.DateOccurred(); ok {
-		_spec.SetField(event.FieldDateOccurred, field.TypeTime, value)
+		_spec.SetField(entevent.FieldDateOccurred, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldDateOccurred); ok {
-		_spec.SetField(event.FieldDateOccurred, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldDateOccurred); ok {
+		_spec.SetField(entevent.FieldDateOccurred, field.TypeTime, e)
 	}
 	if _u.mutation.DateOccurredCleared() {
-		_spec.ClearField(event.FieldDateOccurred, field.TypeTime)
+		_spec.ClearField(entevent.FieldDateOccurred, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Reason(); ok {
-		_spec.SetField(event.FieldReason, field.TypeString, value)
+		_spec.SetField(entevent.FieldReason, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldReason); ok {
-		_spec.SetField(event.FieldReason, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldReason); ok {
+		_spec.SetField(entevent.FieldReason, field.TypeString, e)
 	}
 	if value, ok := _u.mutation.SubjectId(); ok {
-		_spec.SetField(event.FieldSubjectId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldSubjectId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldSubjectId); ok {
-		_spec.SetField(event.FieldSubjectId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldSubjectId); ok {
+		_spec.SetField(entevent.FieldSubjectId, field.TypeUuid, e)
 	}
 	if _u.mutation.SubjectIdCleared() {
-		_spec.ClearField(event.FieldSubjectId, field.TypeUuid)
+		_spec.ClearField(entevent.FieldSubjectId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
-		_spec.SetField(event.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entevent.FieldDateUpdated, field.TypeTime, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldDateUpdated); ok {
-		_spec.SetField(event.FieldDateUpdated, field.TypeTime, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldDateUpdated); ok {
+		_spec.SetField(entevent.FieldDateUpdated, field.TypeTime, e)
 	}
 	if _u.mutation.DateCreatedCleared() {
-		_spec.ClearField(event.FieldDateCreated, field.TypeTime)
+		_spec.ClearField(entevent.FieldDateCreated, field.TypeTime)
 	}
 	if value, ok := _u.mutation.TraceId(); ok {
-		_spec.SetField(event.FieldTraceId, field.TypeBytes, value)
+		_spec.SetField(entevent.FieldTraceId, field.TypeBytes, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldTraceId); ok {
-		_spec.SetField(event.FieldTraceId, field.TypeBytes, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldTraceId); ok {
+		_spec.SetField(entevent.FieldTraceId, field.TypeBytes, e)
 	}
 	if _u.mutation.TraceIdCleared() {
-		_spec.ClearField(event.FieldTraceId, field.TypeBytes)
+		_spec.ClearField(entevent.FieldTraceId, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.CauseId(); ok {
-		_spec.SetField(event.FieldCauseId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldCauseId, field.TypeUuid, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldCauseId); ok {
-		_spec.SetField(event.FieldCauseId, field.TypeUuid, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldCauseId); ok {
+		_spec.SetField(entevent.FieldCauseId, field.TypeUuid, e)
 	}
 	if _u.mutation.CauseIdCleared() {
-		_spec.ClearField(event.FieldCauseId, field.TypeUuid)
+		_spec.ClearField(entevent.FieldCauseId, field.TypeUuid)
 	}
 	if value, ok := _u.mutation.Value(); ok {
-		vv, err := event.ValueScanner.Value.Value(value)
+		vv, err := entevent.ValueScanner.Value.Value(value)
 		if err != nil {
 			return nil, err
 		}
 		if vv, err = field.JsonValue(vv); err != nil {
 			return nil, err
 		}
-		_spec.SetField(event.FieldValue, field.TypeJson, vv)
+		_spec.SetField(entevent.FieldValue, field.TypeJson, vv)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldValue); ok {
-		_spec.SetField(event.FieldValue, field.TypeJson, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldValue); ok {
+		_spec.SetField(entevent.FieldValue, field.TypeJson, e)
 	}
 	if _u.mutation.ValueCleared() {
-		_spec.ClearField(event.FieldValue, field.TypeJson)
+		_spec.ClearField(entevent.FieldValue, field.TypeJson)
 	}
 	if value, ok := _u.mutation.Said(); ok {
-		_spec.SetField(event.FieldSaid, field.TypeString, value)
+		_spec.SetField(entevent.FieldSaid, field.TypeString, value)
 	}
-	if e, ok := _u.mutation.FieldExpr(event.FieldSaid); ok {
-		_spec.SetField(event.FieldSaid, field.TypeString, e)
+	if e, ok := _u.mutation.FieldExpr(entevent.FieldSaid); ok {
+		_spec.SetField(entevent.FieldSaid, field.TypeString, e)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Event{config: _u.config}
@@ -701,7 +701,7 @@ func (_u *EventUpdateOne) sqlSave(ctx context.Context) (_node *Event, err error)
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{event.Label}
+			err = &NotFoundError{entevent.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

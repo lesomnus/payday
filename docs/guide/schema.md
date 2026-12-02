@@ -606,6 +606,11 @@ ordinary case. `unique: true` on the field itself makes it global, which is what
 `Tenant` does — and then the reference is a bare string with no tenant beside
 it.
 
+Any other unique index is a way to name a row too, `<E>RefBy<Index>`, unless
+it says `hidden: true`: then the database keeps it unique and nothing names a
+row by it. Give each a name, and do not start two with the same field -- see
+[what the reference makes of an index](../schema.md#6-slugs).
+
 ---
 
 ## 5. `list:` — the page
@@ -1357,7 +1362,9 @@ only test for whether it belongs on this list.
 | entitlements with no domain, one of payday's, or one the past, the notifications, `domains:` or an entity holds; or a name the copy takes -- `Entitlement`, `EntitlementValue`, `EntitlementService`, `entitlement.proto` -- in the app's own schema | an identifier that could be two kinds of row, or two of one name in one Go package -- see [entitlements](entitlements.md#1-opt-in) |
 | accounts naming a holder field by its name or its number alone, the two disagreeing, or a field that is no account's identifier -- not `bytes` of `TYPE_UUID`, an edge, the key, `personal` or `secret`; accounts said in two files; `(payday.method) = {account: {}}` in an app with no accounts, or a `(payday.method)` that says nothing | a call resolved to a membership by another column, or by none -- see [accounts](accounts.md#1-say-which-holder-field-names-the-account) |
 | an entity named after a member of the generated `Store` or `Server` -- `Db`, `Rec`, `Scope`, `Mint`, `Now`, `Store`, `WithDriver` -- or a `store.proto` with an entity in it; refused by protoc-gen-orm-ent, in its words | a `server/bare` that does not compile, or that buf wrote without its store or without those servers |
-| a list edge -- declare the single side alone; or a member named `<edge>_inverse` beside an edge to its own kind with no inverse | a server that does not compile, or one name for two things |
+| an entity named after what ent writes beside it -- `Tx`, `Dialect`, `Predicate`, `Migrate`, `Privacy`, `Runtime`, `Intercept`, `Internal`, `Enttest`, `Ent`, `Entql`, `Querier`, `Hooks`, `Interceptors`, `Ql`, `Sql`, `Main` -- or after what protoc-gen-orm-go's store has -- `Next`, `Client`, `Builder`, `Box` beside `BoxServer`; a field named `filter`, an edge named `added` or `removed`, or a field `name` beside `old_name`; each refused by its generator, in its words, whatever the features | ent code or a store that does not compile, or that stops compiling the day a feature is turned on |
+| a list edge -- declare the single side alone, and read the list by the other entity's List filtered by its edge; or a member named `<edge>_inverse` beside an edge to its own kind with no inverse | a server that does not compile, or one name for two things |
+| two unique indexes that begin with one field, or one that begins with a unique field; an index named `key` or as another member of the reference; a unique index that is not hidden and has no name; a unique edge | a reference with two members of one number, or one name for two members, or a member with no name |
 | two `go_package`, or two proto packages | two Go packages is two ent schemas, and the wall is an edge |
 | generated code from a different payday | a wall written by one version, read by another |
 | the database not matching the schema | a server up on a table that is not there |

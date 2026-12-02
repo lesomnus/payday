@@ -5,6 +5,6 @@ package runtime
 // The schema-stitching logic is generated in github.com/lesomnus/payday/internal/apptest/internal/ent/runtime.go
 
 const (
-	Version = "v0.0.0-20261201085214-e551484c9f32"              // Version of ent codegen.
-	Sum     = "h1:/xj9AvVgUFXw0KEu12fwCMlMvYkIfqGZy6DbBlW4M1M=" // Sum of ent codegen.
+	Version = "v0.0.0-20261202153148-469ed19e3347"              // Version of ent codegen.
+	Sum     = "h1:ODMHqGNBnIeuG6FVdjLDd6s+QemgdhLfR7+/Ylkfzrk=" // Sum of ent codegen.
 )

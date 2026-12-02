@@ -4,13 +4,13 @@ package ent
 
 import (
 	"github.com/lesomnus/payday/internal/apptest"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/access"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/event"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+	entaccess "github.com/lesomnus/payday/internal/apptest/internal/ent/access"
+	entaudit "github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
+	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
+	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
+	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/schema"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/protobuf-orm/ent/schema/field"
@@ -24,33 +24,33 @@ func init() {
 	_ = accessFields
 	// accessDescDomain is the schema descriptor for domain field.
 	accessDescDomain := accessFields[10].Descriptor()
-	// access.DefaultDomain holds the default value on creation for the domain field.
-	access.DefaultDomain = accessDescDomain.Default.(uint32)
+	// entaccess.DefaultDomain holds the default value on creation for the domain field.
+	entaccess.DefaultDomain = accessDescDomain.Default.(uint32)
 	auditFields := schema.Audit{}.Fields()
 	_ = auditFields
 	// auditDescDomain is the schema descriptor for domain field.
 	auditDescDomain := auditFields[14].Descriptor()
-	// audit.DefaultDomain holds the default value on creation for the domain field.
-	audit.DefaultDomain = auditDescDomain.Default.(uint32)
+	// entaudit.DefaultDomain holds the default value on creation for the domain field.
+	entaudit.DefaultDomain = auditDescDomain.Default.(uint32)
 	eventFields := schema.Event{}.Fields()
 	_ = eventFields
 	// eventDescValue is the schema descriptor for value field.
 	eventDescValue := eventFields[10].Descriptor()
-	event.ValueScanner.Value = eventDescValue.ValueScanner.(field.TypeValueScanner[*anypb.Any])
+	entevent.ValueScanner.Value = eventDescValue.ValueScanner.(field.TypeValueScanner[*anypb.Any])
 	holderFields := schema.Holder{}.Fields()
 	_ = holderFields
 	// holderDescProfile is the schema descriptor for profile field.
 	holderDescProfile := holderFields[9].Descriptor()
-	holder.ValueScanner.Profile = holderDescProfile.ValueScanner.(field.TypeValueScanner[*apptest.Profile])
+	entholder.ValueScanner.Profile = holderDescProfile.ValueScanner.(field.TypeValueScanner[*apptest.Profile])
 	machineFields := schema.Machine{}.Fields()
 	_ = machineFields
 	// machineDescSpec is the schema descriptor for spec field.
 	machineDescSpec := machineFields[11].Descriptor()
-	machine.ValueScanner.Spec = machineDescSpec.ValueScanner.(field.TypeValueScanner[*apptest.Machine_Spec])
+	entmachine.ValueScanner.Spec = machineDescSpec.ValueScanner.(field.TypeValueScanner[*apptest.Machine_Spec])
 	thingFields := schema.Thing{}.Fields()
 	_ = thingFields
 	// thingDescDescription is the schema descriptor for description field.
 	thingDescDescription := thingFields[2].Descriptor()
-	// thing.DefaultDescription holds the default value on creation for the description field.
-	thing.DefaultDescription = thingDescDescription.Default.(string)
+	// entthing.DefaultDescription holds the default value on creation for the description field.
+	entthing.DefaultDescription = thingDescDescription.Default.(string)
 }

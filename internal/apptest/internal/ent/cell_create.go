@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -174,11 +174,11 @@ func (_c *CellCreate) sqlSave(ctx context.Context) (*Cell, error) {
 func (_c *CellCreate) createSpec() (*Cell, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Cell{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(cell.Table, sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entcell.Table, sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Cell{config: _c.config}
-		_spec.Returning = cell.Columns
+		_spec.Returning = entcell.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -193,22 +193,22 @@ func (_c *CellCreate) createSpec() (*Cell, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Alias(); ok {
-		_spec.SetField(cell.FieldAlias, field.TypeString, value)
+		_spec.SetField(entcell.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
 	if value, ok := _c.mutation.DateErased(); ok {
-		_spec.SetField(cell.FieldDateErased, field.TypeTime, value)
+		_spec.SetField(entcell.FieldDateErased, field.TypeTime, value)
 		_node.DateErased = &value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   cell.TenantTable,
-			Columns: []string{cell.TenantColumn},
+			Table:   entcell.TenantTable,
+			Columns: []string{entcell.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -221,11 +221,11 @@ func (_c *CellCreate) createSpec() (*Cell, *sqlgraph.CreateSpec) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   cell.WithinInverseTable,
-			Columns: []string{cell.WithinInverseColumn},
+			Table:   entcell.WithinInverseTable,
+			Columns: []string{entcell.WithinInverseColumn},
 			Bidi:    true,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
@@ -237,11 +237,11 @@ func (_c *CellCreate) createSpec() (*Cell, *sqlgraph.CreateSpec) {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   cell.WithinTable,
-			Columns: []string{cell.WithinColumn},
+			Table:   entcell.WithinTable,
+			Columns: []string{entcell.WithinColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(cell.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(entcell.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

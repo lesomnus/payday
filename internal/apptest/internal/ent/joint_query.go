@@ -8,9 +8,9 @@ import (
 	"math"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
+	entjoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -21,7 +21,7 @@ import (
 type JointQuery struct {
 	config
 	ctx        *QueryContext
-	order      []joint.OrderOption
+	order      []entjoint.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Joint
 	withRobot  *RobotQuery
@@ -57,7 +57,7 @@ func (_q *JointQuery) Unique(unique bool) *JointQuery {
 }
 
 // Order specifies how the records should be ordered.
-func (_q *JointQuery) Order(o ...joint.OrderOption) *JointQuery {
+func (_q *JointQuery) Order(o ...entjoint.OrderOption) *JointQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
@@ -74,9 +74,9 @@ func (_q *JointQuery) QueryRobot() *RobotQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(joint.Table, joint.FieldId, selector),
-			sqlgraph.To(robot.Table, robot.FieldId),
-			sqlgraph.Edge(sqlgraph.M2O, false, joint.RobotTable, joint.RobotColumn),
+			sqlgraph.From(entjoint.Table, entjoint.FieldId, selector),
+			sqlgraph.To(entrobot.Table, entrobot.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entjoint.RobotTable, entjoint.RobotColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -92,7 +92,7 @@ func (_q *JointQuery) First(ctx context.Context) (*Joint, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{joint.Label}
+		return nil, &NotFoundError{entjoint.Label}
 	}
 	return nodes[0], nil
 }
@@ -114,7 +114,7 @@ func (_q *JointQuery) FirstId(ctx context.Context) (id uuid.UUID, err error) {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{joint.Label}
+		err = &NotFoundError{entjoint.Label}
 		return
 	}
 	return ids[0], nil
@@ -141,9 +141,9 @@ func (_q *JointQuery) Only(ctx context.Context) (*Joint, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{joint.Label}
+		return nil, &NotFoundError{entjoint.Label}
 	default:
-		return nil, &NotSingularError{joint.Label}
+		return nil, &NotSingularError{entjoint.Label}
 	}
 }
 
@@ -168,9 +168,9 @@ func (_q *JointQuery) OnlyId(ctx context.Context) (id uuid.UUID, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{joint.Label}
+		err = &NotFoundError{entjoint.Label}
 	default:
-		err = &NotSingularError{joint.Label}
+		err = &NotSingularError{entjoint.Label}
 	}
 	return
 }
@@ -209,7 +209,7 @@ func (_q *JointQuery) Ids(ctx context.Context) (ids []uuid.UUID, err error) {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIds)
-	if err = _q.Select(joint.FieldId).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(entjoint.FieldId).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -273,7 +273,7 @@ func (_q *JointQuery) Clone() *JointQuery {
 	return &JointQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]joint.OrderOption{}, _q.order...),
+		order:      append([]entjoint.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Joint{}, _q.predicates...),
 		withRobot:  _q.withRobot.Clone(),
@@ -306,14 +306,14 @@ func (_q *JointQuery) WithRobot(opts ...func(*RobotQuery)) *JointQuery {
 //	}
 //
 //	client.Joint.Query().
-//		GroupBy(joint.FieldAlias).
+//		GroupBy(entjoint.FieldAlias).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *JointQuery) GroupBy(field string, fields ...string) *JointGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
 	grbuild := &JointGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = joint.Label
+	grbuild.label = entjoint.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -328,12 +328,12 @@ func (_q *JointQuery) GroupBy(field string, fields ...string) *JointGroupBy {
 //	}
 //
 //	client.Joint.Query().
-//		Select(joint.FieldAlias).
+//		Select(entjoint.FieldAlias).
 //		Scan(ctx, &v)
 func (_q *JointQuery) Select(fields ...string) *JointSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
 	sbuild := &JointSelect{JointQuery: _q}
-	sbuild.label = joint.Label
+	sbuild.label = entjoint.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
@@ -355,7 +355,7 @@ func (_q *JointQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !joint.ValidColumn(f) {
+		if !entjoint.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -420,7 +420,7 @@ func (_q *JointQuery) loadRobot(ctx context.Context, query *RobotQuery, nodes []
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(robot.IdIn(ids...))
+	query.Where(entrobot.IdIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -450,7 +450,7 @@ func (_q *JointQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *JointQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(joint.Table, joint.Columns, sqlgraph.NewFieldSpec(joint.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewQuerySpec(entjoint.Table, entjoint.Columns, sqlgraph.NewFieldSpec(entjoint.FieldId, field.TypeUuid))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -459,14 +459,14 @@ func (_q *JointQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, joint.FieldId)
+		_spec.Node.Columns = append(_spec.Node.Columns, entjoint.FieldId)
 		for i := range fields {
-			if fields[i] != joint.FieldId {
+			if fields[i] != entjoint.FieldId {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
 		if _q.withRobot != nil {
-			_spec.Node.AddColumnOnce(joint.FieldRobotId)
+			_spec.Node.AddColumnOnce(entjoint.FieldRobotId)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -494,10 +494,10 @@ func (_q *JointQuery) querySpec() *sqlgraph.QuerySpec {
 
 func (_q *JointQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(joint.Table)
+	t1 := builder.Table(entjoint.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = joint.Columns
+		columns = entjoint.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {

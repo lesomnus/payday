@@ -5,11 +5,12 @@ package ent
 import (
 	"context"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
+
+	entfleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
 )
 
 // FleetDelete is the builder for deleting a Fleet entity.
@@ -40,7 +41,7 @@ func (_d *FleetDelete) ExecX(ctx context.Context) int {
 }
 
 func (_d *FleetDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(fleet.Table, sqlgraph.NewFieldSpec(fleet.FieldId, field.TypeUuid))
+	_spec := sqlgraph.NewDeleteSpec(entfleet.Table, sqlgraph.NewFieldSpec(entfleet.FieldId, field.TypeUuid))
 	if ps := _d.mutation.Predicates(); len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -74,7 +75,7 @@ func (_d *FleetDeleteOne) Exec(ctx context.Context) error {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{fleet.Label}
+		return &NotFoundError{entfleet.Label}
 	default:
 		return nil
 	}

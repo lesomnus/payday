@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	ententitlement "github.com/lesomnus/payday/internal/apptest/internal/ent/entitlement"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -60,7 +60,7 @@ func (e EntitlementEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -70,15 +70,15 @@ func (*Entitlement) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case entitlement.FieldGrantId:
+		case ententitlement.FieldGrantId:
 			values[i] = new([]byte)
-		case entitlement.FieldValue, entitlement.FieldAmount, entitlement.FieldGrantVersion:
+		case ententitlement.FieldValue, ententitlement.FieldAmount, ententitlement.FieldGrantVersion:
 			values[i] = new(sql.NullInt64)
-		case entitlement.FieldKey:
+		case ententitlement.FieldKey:
 			values[i] = new(sql.NullString)
-		case entitlement.FieldDateUpdated, entitlement.FieldDateCreated, entitlement.FieldDateEffective, entitlement.FieldDateExpired:
+		case ententitlement.FieldDateUpdated, ententitlement.FieldDateCreated, ententitlement.FieldDateEffective, ententitlement.FieldDateExpired:
 			values[i] = new(sql.NullTime)
-		case entitlement.FieldId, entitlement.FieldTenantId:
+		case ententitlement.FieldId, ententitlement.FieldTenantId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -95,31 +95,31 @@ func (_m *Entitlement) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case entitlement.FieldId:
+		case ententitlement.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case entitlement.FieldKey:
+		case ententitlement.FieldKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field key", values[i])
 			} else if value.Valid {
 				_m.Key = value.String
 			}
-		case entitlement.FieldValue:
+		case ententitlement.FieldValue:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field value", values[i])
 			} else if value.Valid {
 				_m.Value = int32(value.Int64)
 			}
-		case entitlement.FieldAmount:
+		case ententitlement.FieldAmount:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field amount", values[i])
 			} else if value.Valid {
 				_m.Amount = value.Int64
 			}
-		case entitlement.FieldGrantId:
+		case ententitlement.FieldGrantId:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field grant_id", values[i])
 			} else if value != nil {
@@ -128,38 +128,38 @@ func (_m *Entitlement) assignValues(columns []string, values []any) error {
 					_m.GrantId = []byte{}
 				}
 			}
-		case entitlement.FieldGrantVersion:
+		case ententitlement.FieldGrantVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field grant_version", values[i])
 			} else if value.Valid {
 				_m.GrantVersion = uint64(value.Int64)
 			}
-		case entitlement.FieldDateUpdated:
+		case ententitlement.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case entitlement.FieldDateCreated:
+		case ententitlement.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case entitlement.FieldDateEffective:
+		case ententitlement.FieldDateEffective:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_effective", values[i])
 			} else if value.Valid {
 				_m.DateEffective = new(time.Time)
 				*_m.DateEffective = value.Time
 			}
-		case entitlement.FieldDateExpired:
+		case ententitlement.FieldDateExpired:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_expired", values[i])
 			} else if value.Valid {
 				_m.DateExpired = value.Time
 			}
-		case entitlement.FieldTenantId:
+		case ententitlement.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {

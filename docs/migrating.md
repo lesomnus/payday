@@ -12,6 +12,206 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## Every app's ent code moves in its imports
+
+**It applies to every app**, and asks nothing of one.
+
+The fork of ent that `pd gen` runs imports every schema's package under an
+alias now, `ent<pkg>`, in every file it writes under `internal/ent`
+(protobuf-orm/ent#27): `entrobot "…/internal/ent/robot"`, and
+`entrobot.FieldAlias` where it wrote `robot.FieldAlias`. The aliased imports
+stand in a group of their own after the others, and `runtime/runtime.go`
+carries the fork's version. Nothing else in those files moves, and nothing
+outside `internal/ent`: your own code imports the packages as it did, under
+whatever names it gave them.
+
+To tell that this is all that moved, put the old names back over what `pd gen`
+wrote and read what is left:
+
+```sh
+cd internal/ent
+for p in $(ls -d */ | tr -d /); do
+  git diff --name-only --relative -- . | xargs sed -i \
+    -e "s/\bent$p\./$p./g" -e "s/^\(\s*\)ent$p \(\"\)/\1\2/"
+done
+git diff -- .
+git checkout -- .   # and back to what pd gen wrote
+```
+
+What is left is imports standing in other groups, and the version in
+`runtime/runtime.go`. In payday's test app, 107 of the 135 files that moved
+were then what they had been, and the other 28 differed only there.
+
+## A name is made to work if it can be, and refused from the first day if not
+
+**It applies to you** if an entity of yours was renamed, or not declared,
+because its name did not compile -- `Ctx`, `Err`, `Ok`, `M`, `I`, `T`,
+`Name`, `Context` -- or if `pd gen` now refuses a name your schema has.
+
+The rule the generators keep, in the owner's words: **a name is made to work
+if it can be; what cannot work is refused from the first day and by name,
+never later when a feature is turned on.**
+
+What works now: an entity whose package, its name folded down, is a local or
+a parameter of ent's own code, or a package it imports. ent imported the
+package under that name, and its own declaration hid it -- `ctx.Id undefined
+(type context.Context has no field or method Id)` in `client.go`. Each of
+those names builds now, through everything `pd gen` writes.
+
+What cannot work is refused, by the generator that writes what it would meet,
+in a sentence `pd gen` says. ent's comes from `ent generate`, after every
+plugin has written its files, so the tree is half generated until the name is
+changed and `pd gen` runs again:
+
+- **An entity named after what ent writes beside it**: `Tx`, `Dialect`,
+  `Predicate`, `Migrate`, `Privacy`, `Runtime`, `Intercept`, `Internal`,
+  `Enttest`, `Ent`, `Entql`, `Querier`, `Hooks`, `Interceptors`, `Ql`, `Sql`,
+  `Main`, whatever features are on (protobuf-orm/ent#27): `entc/gen: create
+  type Tx: schema lowercase name conflicts with the type Tx, and the method Tx
+  of the generated Client, …`. Some broke only with a feature on, which is
+  the day a schema holding data could least be renamed.
+- **An entity named after what protoc-gen-orm-go's store already has**: a
+  member, `Next`; a name of the app's package, `Client` or `Builder`; or
+  another entity's form, `Box` beside `BoxServer` (protoc-gen-orm-go#11):
+  `app.Client: the generated store declares Client in this package already;
+  name the entity otherwise`. It generated, and did not build.
+- **An edge named `added` or `removed`**, whose getter every mutation has,
+  and **a field `name` beside a field `old_name`**, whose getters meet. Neither
+  built.
+
+A field named `filter` is one of these, and has an entry of its own below.
+
+An entity renamed for this keeps its rows: say its old name in `formerly:`
+([the schema guide](guide/schema.md#formerly--when-you-rename-an-entity)),
+and `pd new`'s `Migrate` moves its table
+([below](#a-rename-is-moved-before-the-migration-looks-for-it)).
+
+## A field named `filter` is refused
+
+**It applies to you** if an entity of yours has a field named `filter`.
+
+entql gives every query and mutation a method `Filter`, which is also the
+getter of a field named `filter`: with entql on, the builders called the wrong
+one and did not compile; with it off, which is how `pd gen` runs ent, it
+built. The fork refuses the field now whatever the features
+(protobuf-orm/ent#27), so that turning entql on is never the day a field
+holding data has to be renamed: `entc/gen: check "Spool" method names: field
+"filter" of schema "Spool" conflicts with the method Filter that entql
+generates on the query and the mutation`.
+
+Rename the field. Its column moves with what it holds by `rename.Columns`,
+given an entry of your own beside payday's list, before the migration:
+
+```go
+cols := append(slices.Clone(pd.ColumnRenames), rename.Column{Table: "spool", From: "filter", To: "match"})
+if err := rename.Columns(ctx, s.Db, s.Dialect, cols); err != nil {
+	return err
+}
+```
+
+## A unique index is a member of the reference, at a number of its own
+
+**It applies to you** if `pd gen` refuses an index of yours. None of what is
+refused generated anything an app could have built on.
+
+Every unique index that is not hidden is a member of the entity's reference,
+`<E>RefBy<Index>`, named after the index and numbered after its first field.
+The graph and the service generator now refuse, by name, what that cannot be
+(protobuf-orm#6, protoc-gen-orm-service#10):
+
+- **Two unique indexes that begin with the same field**, or one that begins
+  with a field unique by itself: two members of one number. `app.Spool: the
+  reference would have 2 members of number 16, index "spot" and index "lit":
+  put another field first in one of the indexes, or say its number`. It was
+  `field number 16 used more than once`, in a contract you never wrote.
+- **An index named `key`**, the reference's oneof, or named as another
+  member: `app.Spool: index "key" is named as the oneof of SpoolRef already
+  is: name the index otherwise`.
+- **A unique index with no name**, which is a member with none: `… a unique
+  index is a member of the reference, which is named after the index: name
+  it, or hide it`. It was a syntax error in the merged contract.
+- **A unique edge**, which no generator writes as a way to name a row:
+  `app.Spool.cell: the edge is unique, and this generator does not write an
+  edge as a way to name a row in SpoolRef`. It was a panic.
+
+Of two indexes that begin alike, **put another field first in one of them**.
+That orders its columns to suit the reference, and an index serves a
+condition on its first column, so choose the one whose order you can give up.
+
+The other way out is an index that says its member's number, `{name: "lit",
+number: 20, refs: [...], unique: true}`, which the graph reads. **It waits on
+the Buf registry**: `number` is in protobuf-orm's schema and not yet in the
+copy of it `pd gen` compiles against, `buf.build/orm/orm`, so a schema that
+says it does not compile today. Once it is there, a member's number is on the
+wire and kept as a field's is.
+
+## A hidden index names no row, and a disabled one is no index
+
+**It applies to you** if an index of yours says `hidden: true` or `disabled:
+true`.
+
+A **hidden** unique index is kept unique by the database, and is no member of
+the reference: no `<E>RefBy<Index>`, no case of the oneof, no `<E>By<Index>`
+or `<E>GetBy<Index>`, in the Go, the contracts or the page's TypeScript
+(protoc-gen-orm-service#10, protoc-gen-orm-go#10, protoc-gen-orm-ent#35). The
+service generator wrote a member and a message for it all the same, though
+the schema said a hidden index is excluded from them; code of yours that
+names a row by one does not compile now. Name the row by its key, or make the
+index visible. payday's own generator read a hidden index as a name a request
+might carry and resolved one where a Guard is installed; it does not.
+
+A **disabled** index is not there (protobuf-orm#6): not in the database's
+schema, not in the reference, and not a member that meets another's number.
+It was written everywhere, as if it were not disabled. A database made while
+it was keeps the index, and a unique one goes on refusing what it refused:
+the migration drops no index the schema no longer declares. Drop it once,
+`DROP INDEX <table>_<name>;`, as the index an edge to its own kind left
+([below](#an-edge-to-its-own-kind-is-many-to-one)).
+
+## A zero in an index is a value in `Ref()`
+
+**It applies to you** if your code calls `Ref()` or `Pick()` on a message
+that has no key -- one you filled in part, to find the row it describes --
+and an index of its entity holds an integer, a float or a bool.
+
+`Ref()` names a row by the first of its keys the message holds, the key
+first. An integer in an index was taken as held only when it was not 0, so
+the row whose unique index holds a 0 -- a unit at ordinal 0 -- was not named
+by the index that finds it: `Ref()` went on to the next key, or answered
+nil. protoc-gen-orm-go asks now (protoc-gen-orm-go#9):
+
+- **In an index of more than one field**, an integer or a float is asked as
+  a bool is: by its `Has` where it has presence, and not at all where it has
+  none. A zero there is a value.
+- **The index is set when one of its parts says so**: a string that is not
+  empty, an edge, a field with presence. Where no part can say -- integers,
+  floats and bools without presence -- it is set when any part is not its
+  zero, so the row at zero in every part is not named by it.
+- **A field that is the whole key** -- a unique field, an index of that one
+  field -- keeps `!= 0`, and a bool alone without presence is a key only when
+  it is true: with no other part to say the key is meant, its zero has to go
+  on meaning "not said". It was a key in every message, an empty one too. An
+  enum keeps `!= 0` everywhere.
+
+So a half-filled message names more than it did. `{kind: "arm"}`, its `rank`
+left out, names the row `(arm, 0)` by an index over both where it named
+nothing, and a Get by it answers that row, or NotFound. A message meant to
+name nothing has to hold nothing that an index reads. payday itself decides
+nowhere from a message whether a key is set: what it writes, and what the
+page reads, name a row by its key.
+
+## A list edge is refused for good
+
+**It applies to you** if `pd gen` refused a list edge of yours, or you were
+waiting for one to be written.
+
+protoc-gen-orm-ent does not write a list edge and will not
+(protoc-gen-orm-ent#35), and its refusal says how the list is read instead:
+`app.Shelf.cells is a list edge, which protoc-gen-orm-ent does not write:
+declare the single side alone, and read the list by the other entity's List
+filtered by its edge`. A Shelf's cells are `CellService.List` with a filter
+on Cell's `shelf`.
+
 ## An edge to its own kind is many-to-one
 
 **It applies to you** if an entity of yours has a single edge to its own kind
@@ -76,7 +276,8 @@ anything is written:
   of has built: `app.Shelf.cells is a list edge, and protoc-gen-orm-ent does
   not write one yet: declare the single side alone`. The single side is the
   other entity's edge to this one; a `repeated` field of messages with no
-  `(orm.edge)` is a column, as it was.
+  `(orm.edge)` is a column, as it was. It is refused for good now, in other
+  words ([above](#a-list-edge-is-refused-for-good)).
 
 ## A field's accessors are the ones protoc-gen-go wrote
 

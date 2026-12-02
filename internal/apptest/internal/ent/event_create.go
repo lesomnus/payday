@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/event"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -239,11 +239,11 @@ func (_c *EventCreate) sqlSave(ctx context.Context) (*Event, error) {
 func (_c *EventCreate) createSpec() (*Event, *sqlgraph.CreateSpec, error) {
 	var (
 		_node = &Event{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(event.Table, sqlgraph.NewFieldSpec(event.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entevent.Table, sqlgraph.NewFieldSpec(entevent.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Event{config: _c.config}
-		_spec.Returning = event.Columns
+		_spec.Returning = entevent.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -258,65 +258,65 @@ func (_c *EventCreate) createSpec() (*Event, *sqlgraph.CreateSpec, error) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.Kind(); ok {
-		_spec.SetField(event.FieldKind, field.TypeString, value)
+		_spec.SetField(entevent.FieldKind, field.TypeString, value)
 		_node.Kind = value
 	}
 	if value, ok := _c.mutation.ActorId(); ok {
-		_spec.SetField(event.FieldActorId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldActorId, field.TypeUuid, value)
 		_node.ActorId = &value
 	}
 	if value, ok := _c.mutation.DateOccurred(); ok {
-		_spec.SetField(event.FieldDateOccurred, field.TypeTime, value)
+		_spec.SetField(entevent.FieldDateOccurred, field.TypeTime, value)
 		_node.DateOccurred = value
 	}
 	if value, ok := _c.mutation.Reason(); ok {
-		_spec.SetField(event.FieldReason, field.TypeString, value)
+		_spec.SetField(entevent.FieldReason, field.TypeString, value)
 		_node.Reason = value
 	}
 	if value, ok := _c.mutation.SubjectId(); ok {
-		_spec.SetField(event.FieldSubjectId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldSubjectId, field.TypeUuid, value)
 		_node.SubjectId = &value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
-		_spec.SetField(event.FieldDateUpdated, field.TypeTime, value)
+		_spec.SetField(entevent.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(event.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entevent.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if value, ok := _c.mutation.TraceId(); ok {
-		_spec.SetField(event.FieldTraceId, field.TypeBytes, value)
+		_spec.SetField(entevent.FieldTraceId, field.TypeBytes, value)
 		_node.TraceId = value
 	}
 	if value, ok := _c.mutation.CauseId(); ok {
-		_spec.SetField(event.FieldCauseId, field.TypeUuid, value)
+		_spec.SetField(entevent.FieldCauseId, field.TypeUuid, value)
 		_node.CauseId = &value
 	}
 	if value, ok := _c.mutation.Value(); ok {
-		vv, err := event.ValueScanner.Value.Value(value)
+		vv, err := entevent.ValueScanner.Value.Value(value)
 		if err != nil {
 			return nil, nil, err
 		}
 		if vv, err = field.JsonValue(vv); err != nil {
 			return nil, nil, err
 		}
-		_spec.SetField(event.FieldValue, field.TypeJson, vv)
+		_spec.SetField(entevent.FieldValue, field.TypeJson, vv)
 		_node.Value = value
 	}
 	if value, ok := _c.mutation.Said(); ok {
-		_spec.SetField(event.FieldSaid, field.TypeString, value)
+		_spec.SetField(entevent.FieldSaid, field.TypeString, value)
 		_node.Said = value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   event.TenantTable,
-			Columns: []string{event.TenantColumn},
+			Table:   entevent.TenantTable,
+			Columns: []string{entevent.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {

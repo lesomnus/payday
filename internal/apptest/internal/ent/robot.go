@@ -8,10 +8,10 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -68,7 +68,7 @@ func (e RobotEdges) TenantOrErr() (*Tenant, error) {
 	if e.Tenant != nil {
 		return e.Tenant, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: tenant.Label}
+		return nil, &NotFoundError{label: enttenant.Label}
 	}
 	return nil, &NotLoadedError{edge: "tenant"}
 }
@@ -79,7 +79,7 @@ func (e RobotEdges) ThingOrErr() (*Thing, error) {
 	if e.Thing != nil {
 		return e.Thing, nil
 	} else if e.loadedTypes[1] {
-		return nil, &NotFoundError{label: thing.Label}
+		return nil, &NotFoundError{label: entthing.Label}
 	}
 	return nil, &NotLoadedError{edge: "thing"}
 }
@@ -90,7 +90,7 @@ func (e RobotEdges) CellOrErr() (*Cell, error) {
 	if e.Cell != nil {
 		return e.Cell, nil
 	} else if e.loadedTypes[2] {
-		return nil, &NotFoundError{label: cell.Label}
+		return nil, &NotFoundError{label: entcell.Label}
 	}
 	return nil, &NotLoadedError{edge: "cell"}
 }
@@ -100,15 +100,15 @@ func (*Robot) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case robot.FieldSecret:
+		case entrobot.FieldSecret:
 			values[i] = new([]byte)
-		case robot.FieldAlias, robot.FieldKeeper:
+		case entrobot.FieldAlias, entrobot.FieldKeeper:
 			values[i] = new(sql.NullString)
-		case robot.FieldDateAttested, robot.FieldDateUpdated, robot.FieldDateCreated, robot.FieldDateErased:
+		case entrobot.FieldDateAttested, entrobot.FieldDateUpdated, entrobot.FieldDateCreated, entrobot.FieldDateErased:
 			values[i] = new(sql.NullTime)
-		case robot.FieldOwnerId, robot.FieldThingId, robot.FieldCellId:
+		case entrobot.FieldOwnerId, entrobot.FieldThingId, entrobot.FieldCellId:
 			values[i] = new(sql.Null[uuid.UUID])
-		case robot.FieldId, robot.FieldTenantId:
+		case entrobot.FieldId, entrobot.FieldTenantId:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -125,76 +125,76 @@ func (_m *Robot) assignValues(columns []string, values []any) error {
 	}
 	for i := range columns {
 		switch columns[i] {
-		case robot.FieldId:
+		case entrobot.FieldId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
 			}
-		case robot.FieldAlias:
+		case entrobot.FieldAlias:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field alias", values[i])
 			} else if value.Valid {
 				_m.Alias = value.String
 			}
-		case robot.FieldSecret:
+		case entrobot.FieldSecret:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field secret", values[i])
 			} else if value != nil {
 				_m.Secret = *value
 			}
-		case robot.FieldDateAttested:
+		case entrobot.FieldDateAttested:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_attested", values[i])
 			} else if value.Valid {
 				_m.DateAttested = new(time.Time)
 				*_m.DateAttested = value.Time
 			}
-		case robot.FieldKeeper:
+		case entrobot.FieldKeeper:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field keeper", values[i])
 			} else if value.Valid {
 				_m.Keeper = value.String
 			}
-		case robot.FieldOwnerId:
+		case entrobot.FieldOwnerId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field owner_id", values[i])
 			} else if value.Valid {
 				_m.OwnerId = new(uuid.UUID)
 				*_m.OwnerId = value.V
 			}
-		case robot.FieldDateUpdated:
+		case entrobot.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_updated", values[i])
 			} else if value.Valid {
 				_m.DateUpdated = value.Time
 			}
-		case robot.FieldDateCreated:
+		case entrobot.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
 			}
-		case robot.FieldDateErased:
+		case entrobot.FieldDateErased:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_erased", values[i])
 			} else if value.Valid {
 				_m.DateErased = new(time.Time)
 				*_m.DateErased = value.Time
 			}
-		case robot.FieldTenantId:
+		case entrobot.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {
 				_m.TenantId = *value
 			}
-		case robot.FieldThingId:
+		case entrobot.FieldThingId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field thing_id", values[i])
 			} else if value.Valid {
 				_m.ThingId = value.V
 			}
-		case robot.FieldCellId:
+		case entrobot.FieldCellId:
 			if value, ok := values[i].(*sql.Null[uuid.UUID]); !ok {
 				return fmt.Errorf("unexpected type %T for field cell_id", values[i])
 			} else if value.Valid {

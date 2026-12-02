@@ -9,8 +9,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
-	"github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	entstint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -177,11 +177,11 @@ func (_c *StintCreate) sqlSave(ctx context.Context) (*Stint, error) {
 func (_c *StintCreate) createSpec() (*Stint, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Stint{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(stint.Table, sqlgraph.NewFieldSpec(stint.FieldId, field.TypeUuid))
+		_spec = sqlgraph.NewCreateSpec(entstint.Table, sqlgraph.NewFieldSpec(entstint.FieldId, field.TypeUuid))
 	)
 	if _c.stored != nil {
 		_stored := &Stint{config: _c.config}
-		_spec.Returning = stint.Columns
+		_spec.Returning = entstint.Columns
 		_spec.ScanValues = _stored.scanValues
 		_spec.Assign = func(columns []string, values []any) error {
 			if err := _stored.assignValues(columns, values); err != nil {
@@ -196,34 +196,34 @@ func (_c *StintCreate) createSpec() (*Stint, *sqlgraph.CreateSpec) {
 		_spec.Id.Value = &id
 	}
 	if value, ok := _c.mutation.RobotId(); ok {
-		_spec.SetField(stint.FieldRobotId, field.TypeUuid, value)
+		_spec.SetField(entstint.FieldRobotId, field.TypeUuid, value)
 		_node.RobotId = value
 	}
 	if value, ok := _c.mutation.DateStart(); ok {
-		_spec.SetField(stint.FieldDateStart, field.TypeTime, value)
+		_spec.SetField(entstint.FieldDateStart, field.TypeTime, value)
 		_node.DateStart = value
 	}
 	if value, ok := _c.mutation.DateEnd(); ok {
-		_spec.SetField(stint.FieldDateEnd, field.TypeTime, value)
+		_spec.SetField(entstint.FieldDateEnd, field.TypeTime, value)
 		_node.DateEnd = &value
 	}
 	if value, ok := _c.mutation.EventId(); ok {
-		_spec.SetField(stint.FieldEventId, field.TypeUuid, value)
+		_spec.SetField(entstint.FieldEventId, field.TypeUuid, value)
 		_node.EventId = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
-		_spec.SetField(stint.FieldDateCreated, field.TypeTime, value)
+		_spec.SetField(entstint.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: false,
-			Table:   stint.TenantTable,
-			Columns: []string{stint.TenantColumn},
+			Table:   entstint.TenantTable,
+			Columns: []string{entstint.TenantColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IdSpec: sqlgraph.NewFieldSpec(tenant.FieldId, field.TypeUuid),
+				IdSpec: sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid),
 			},
 		}
 		for _, k := range nodes {
