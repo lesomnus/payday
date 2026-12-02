@@ -237,9 +237,17 @@ func listsByRef(v *Entity) bool {
 	return false
 }
 
+// naming is whether an index is a member of its entity's reference, a way a
+// request names a row: a unique index that is not hidden. A hidden one the
+// database keeps unique and the reference has no member for
+// (protoc-gen-orm-service#10), so a reference holds no name by it to resolve,
+// and no row of an entity it spans by an edge. A disabled one is not among
+// the entity's indexes at all.
+func naming(idx graph.Index) bool { return idx.IsUnique() && !idx.IsHidden() }
+
 // nameable is whether a reference to `t` can name it by anything but its
-// key: a unique field other than the key, or a unique index -- what a
-// reference's alias or slug is made of.
+// key: a unique field other than the key, or a unique index it has a member
+// for -- what a reference's alias or slug is made of.
 func nameable(t graph.Entity) bool {
 	key := ""
 	if k := t.Key(); k != nil {
@@ -251,7 +259,7 @@ func nameable(t graph.Entity) bool {
 		}
 	}
 	for idx := range t.Indexes() {
-		if idx.IsUnique() {
+		if naming(idx) {
 			return true
 		}
 	}
@@ -263,7 +271,7 @@ func nameable(t graph.Entity) bool {
 // tenant -- and theirs.
 func refTargets(t graph.Entity, into map[string]graph.Entity) {
 	for idx := range t.Indexes() {
-		if !idx.IsUnique() {
+		if !naming(idx) {
 			continue
 		}
 		for p := range idx.Props() {
@@ -1232,7 +1240,7 @@ func picked(s *Schema) map[string]bool {
 				continue
 			}
 			for idx := range e.Indexes() {
-				if !idx.IsUnique() {
+				if !naming(idx) {
 					continue
 				}
 				for p := range idx.Props() {

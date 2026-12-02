@@ -300,6 +300,69 @@ message Lone {
 	x.NotContains(out, "func (s sinkLone) Patch(", "a wrapper for a request that can carry no name")
 }
 
+// TestAHiddenIndexNamesNoRow: a hidden unique index is kept unique by the
+// database and is no member of the entity's reference
+// (protoc-gen-orm-service#10), so a reference to a Bin names a row by its key
+// alone, and a request that holds one carries no name to resolve -- nor one of
+// the tenant the index spans. Slip's Patch and List are then what they are of
+// an entity whose requests carry no name: no wrapper for the Patch, and no
+// resolution in the List. The same index visible is a name, and both resolve
+// it, which is what says the test reads the right text.
+func TestAHiddenIndexNamesNoRow(t *testing.T) {
+	for _, hidden := range []bool{true, false} {
+		t.Run(map[bool]string{true: "hidden", false: "visible"}[hidden], func(t *testing.T) {
+			x := require.New(t)
+			bin := strings.ReplaceAll(`
+message Bin {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string serial = 8;
+  option (orm.message) = {
+    rpc: {add: {}, get: {}}
+    indexes: [{name: "serial", refs: [{name: "tenant", number: 2}, {name: "serial", number: 8}], unique: true, hidden: HIDDEN}]
+  };
+  option (payday.entity) = {domain: 8, erase: {hard: {}}};
+}
+`, "HIDDEN", map[bool]string{true: "true", false: "false"}[hidden])
+			// Keyed by something other than `id`, so never selectable.
+			const slip = `
+message Slip {
+  bytes key = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Bin bin = 8 [(orm.edge) = {nullable: true}];
+  option (orm.message) = {rpc: {get: {}, patch: {}}};
+  option (payday.entity) = {domain: 9, erase: {hard: {}}, global: {}, list: {order: [{field: {name: "key"}}], by: [{name: "bin"}], size: 2, max: 3}};
+}
+`
+			s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", tenant+bin+slip)})
+			x.NoError(err)
+
+			g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+			g.P("package pd")
+			g.P()
+			pdgen.EmitSink(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, "example.com/app")
+			b, err := g.Content()
+			x.NoError(err)
+			out := strings.Join(strings.Fields(string(b)), " ")
+			method := func(name string) string {
+				at := strings.Index(out, "func (s sink"+name+"(")
+				if at < 0 {
+					return ""
+				}
+				v := out[at:]
+				return v[:strings.Index(v[1:], "func ")+1]
+			}
+
+			if hidden {
+				x.NotContains(out, "func (s sinkSlip) Patch(", "a wrapper for a request that can carry no name")
+				x.NotContains(method("Slip) List"), "pdNamed")
+				return
+			}
+			x.Contains(method("Slip) Patch"), `named, err := pdNamed(ctx, s.store, s.relations, app.SlipService_Patch_FullMethodName, "", req)`)
+			x.Contains(method("Slip) List"), `named, err := pdNamed(ctx, s.store, s.relations, app.SlipService_List_FullMethodName, "", f)`)
+		})
+	}
+}
+
 // TestTheStreamsProjectorIsTheSinksAndTheFunctionIsWhatItWas: the walled
 // sink makes the resource stream's projector from its own database, scope
 // and relations, and the function an app's `serve.go` already calls keeps its
