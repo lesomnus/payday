@@ -79,6 +79,81 @@ func TestAnEntityMayBeNamedWhatTheEntGeneratorNamesItsOwn(t *testing.T) {
 	x.NoError(err, "%s", out)
 }
 
+// TestAnEntityMayBeNamedWhatEntsOwnCodeNamesALocal.
+//
+// ent imports each schema's package by an alias now, `ent<pkg>`, always
+// (protobuf-orm/ent#27), so a schema's package meets none of the locals and
+// parameters ent's own code declares -- `ctx`, `err`, `ok`, `m`, `i`, `t`,
+// `name` -- nor a package it imports, `context`. Each of these entities folds
+// down to one of them; they build now, through everything `pd gen` writes.
+func TestAnEntityMayBeNamedWhatEntsOwnCodeNamesALocal(t *testing.T) {
+	x := require.New(t)
+
+	l := genApp(t)
+
+	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"),
+		[]byte(namedEntities(130, "Ctx", "Err", "Ok", "M", "I", "T", "Name", "Context")), 0o644))
+	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
+
+	build := exec.Command("go", "build", "./...")
+	build.Dir = l.Root
+	out, err := build.CombinedOutput()
+	x.NoError(err, "%s", out)
+}
+
+// TestANameTheGeneratedCodeTakesIsRefusedByPdGen: a name the generated code
+// already has, an entity or a field cannot take, and the generator that
+// writes the code refuses it by name from the first day -- not later, when a
+// feature that would have met it is turned on. `pd gen` says the generator's
+// sentence. ent's refusal comes after every plugin has run, from `ent
+// generate` rather than from buf, and is said the same.
+func TestANameTheGeneratedCodeTakesIsRefusedByPdGen(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			// One of the seventeen names ent's own output takes, refused
+			// whatever the features (protobuf-orm/ent#27).
+			name: "an entity named Tx",
+			src:  namedEntities(130, "Tx"),
+			want: `entc/gen: create type Tx: schema lowercase name conflicts with the type Tx, and the method Tx of the generated Client, which the Client's field for the schema meets: "tx"`,
+		},
+		{
+			// A member of what protoc-gen-orm-go writes beside the store
+			// (protoc-gen-orm-go#11).
+			name: "an entity named Next",
+			src:  namedEntities(130, "Next"),
+			want: "app.Next: the generated Overlay has a method named after each entity, and Next is already a method of the generated Overlay; name the entity otherwise",
+		},
+		{
+			// A name the store declares in the app's package.
+			name: "an entity named Client",
+			src:  namedEntities(130, "Client"),
+			want: "app.Client: the generated store declares Client in this package already; name the entity otherwise",
+		},
+		{
+			// entql's Filter, on the query and the mutation, whether or not
+			// the app turns entql on (protobuf-orm/ent#27).
+			name: "a field named filter",
+			src:  strings.Replace(namedEntities(130, "Spool"), "  string name = 5", "  string filter = 16;\n  string name = 5", 1),
+			want: `entc/gen: check "Spool" method names: field "filter" of schema "Spool" conflicts with the method Filter that entql generates on the query and the mutation`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := require.New(t)
+
+			l := genApp(t)
+
+			x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"), []byte(tc.src), 0o644))
+			err := pdcli.Gen{Layout: l}.Run(t.Context())
+			x.Error(err)
+			x.ErrorContains(err, tc.want)
+		})
+	}
+}
+
 // TestWhatTheEntGeneratorRefusesIsSaidByPdGen: what protoc-gen-orm-ent
 // refuses, it refuses with a sentence that names the entity, the edge or the
 // file and says why, and `pd gen` is where an app's author reads it -- not a
