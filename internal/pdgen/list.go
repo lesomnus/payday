@@ -953,8 +953,8 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	g.P("}")
 	g.P("")
 	for _, n := range l.Orders {
-		g.P("// order", e, pascal(n.Name), " is the order a request names as ", strings.ToUpper(n.Name), ".")
-		g.P("var order", e, pascal(n.Name), " = []", pkgEntpage.Ident("Order"), "{")
+		g.P("// order", e, n.Ident(), " is the order a request names as ", strings.ToUpper(n.Name), ".")
+		g.P("var order", e, n.Ident(), " = []", pkgEntpage.Ident("Order"), "{")
 		for _, o := range n.Order {
 			g.P("	{Column: ", entPkg.Ident("Field"+pascal(o.Field)), ", Desc: ", o.Desc, "},")
 		}
@@ -966,7 +966,7 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	// typed as the columns are, and the order it is of.
 	emitOrderCursor(g, v, "", l.Order, entPkg, p)
 	for _, n := range l.Orders {
-		emitOrderCursor(g, v, pascal(n.Name), n.Order, entPkg, p)
+		emitOrderCursor(g, v, n.Ident(), n.Order, entPkg, p)
 	}
 
 	g.P("// orderBy", e, " is an order as ent orders a query by it.")
@@ -1071,7 +1071,7 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 		g.P("	case ", root.Ident(e+"ListOrder_"+prefix+"UNSPECIFIED"), ":")
 		for _, n := range l.Orders {
 			g.P("	case ", root.Ident(e+"ListOrder_"+prefix+strings.ToUpper(n.Name)), ":")
-			g.P("		by, after, next, tag = order", e, pascal(n.Name), ", after", e, pascal(n.Name), ", next", e, pascal(n.Name), ", ", strconv.Quote(n.Name))
+			g.P("		by, after, next, tag = order", e, n.Ident(), ", after", e, n.Ident(), ", next", e, n.Ident(), ", ", strconv.Quote(n.Name))
 		}
 		g.P("	default:")
 		g.P("		return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", \"order: %v is not an order this list is read in\", req.GetOrder())")
