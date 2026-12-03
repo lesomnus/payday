@@ -135,10 +135,11 @@ func TestANameTheGeneratedCodeTakesIsRefusedByPdGen(t *testing.T) {
 		},
 		{
 			// entql's Filter, on the query and the mutation, whether or not
-			// the app turns entql on (protobuf-orm/ent#27).
+			// the app turns entql on (protobuf-orm/ent#27, and in #30's
+			// words since).
 			name: "a field named filter",
 			src:  strings.Replace(namedEntities(130, "Spool"), "  string name = 5", "  string filter = 16;\n  string name = 5", 1),
-			want: `entc/gen: check "Spool" method names: field "filter" of schema "Spool" conflicts with the method Filter that entql generates on the query and the mutation`,
+			want: `entc/gen: Spool.filter: its generated Filter on SpoolMutation meets ent's own Filter; name it otherwise`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
