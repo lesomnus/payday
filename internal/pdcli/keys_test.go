@@ -29,7 +29,8 @@ import (
 //     type string) as []byte value in argument to pdid.From`;
 //   - bytes that are not a UUID (Nub): `cannot use uuid.UUID(key) (value of
 //     array type uuid.UUID) as []byte value in argument to entNub.IdEQ`;
-//   - a UUID named otherwise (Tab): `server/bare` did not build.
+//   - a UUID named otherwise (Tab): `server/bare` did not build, and since
+//     protoc-gen-orm-ent#38 `server/pd` does not (`u.GetId undefined`).
 func TestAKeyIsPaydaysIdentifier(t *testing.T) {
 	x := require.New(t)
 
