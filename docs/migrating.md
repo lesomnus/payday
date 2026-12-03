@@ -12,6 +12,161 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## An entity is keyed by payday's identifier
+
+**It applies to you** if `pd gen` refuses an entity's key. Nothing it
+refuses built.
+
+A row of payday's is keyed by what its Minter mints: a UUID that carries the
+entity's domain ([the domain byte](schema.md#what-the-domain-byte-buys)),
+which is how a reference is checked before the database is, how the trail
+names a row that is gone, and how a page routes on one. What payday writes
+reads the key as that: by its name (`GetId()`), by its number (the access
+record reads field 1 of whatever a message names) and as sixteen bytes
+(`pdid.From`, and `uuid.UUID(key)` handed to ent). So every entity is keyed
+by
+
+```proto
+bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+```
+
+named `id`, at 1, of `bytes` and TYPE_UUID; `default: ""` is not asked, as
+a key without it built. `pd gen` refuses an entity keyed otherwise, by name
+and every one at once, before anything is written: ``app.Dial: its key is
+`app.Tier id = 1`, and a row of payday's is keyed by the identifier its
+Minter mints, a UUID that carries the entity's domain, in bytes id = 1
+[(orm.field) = {type: TYPE_UUID, key: true, default: ""}]: key it so``. Before, it generated, and did not build: an enum, a string or an
+integer key in `server/pd` (`cannot use u.GetId() (value of int32 type
+apptest.Tier) as []byte value in argument to pdid.From`), bytes that are not
+a UUID there too, and a UUID named otherwise in `server/bare`.
+
+**An enum key is the one this changes**: protoc-gen-orm-ent writes one now,
+and payday refuses it, since an enum cannot carry a domain. Keep the enum as
+a unique field, which [names the row](#an-enum-may-name-a-row) as well.
+
+## An entity named as what payday's contract declares for another is refused
+
+**It applies to you** if `pd gen` refuses an entity's name as one payday
+writes for another entity -- `UserFilter` beside `User`.
+
+payday writes a List and a Watch of an entity into its contract, under names
+made of the entity's: `<E>Filter`, `<E>ListOrder`, `<E>ListRequest`,
+`<E>ListResponse`, `<E>Service`, `<E>WatchItem`, `<E>WatchRequest`,
+`<E>WatchResponse`, read off what it writes rather than kept as a list -- and
+of a read resource, what it writes of that. An entity named as one of
+another's is refused, whether or not the other has a list or a watch, so that
+giving it one is never the day an entity holding data has to be renamed:
+`app.UserFilter: payday writes UserFilter for app.User already; name the
+entity otherwise`. Before, beside a listed User it was buf's words about the
+two declarations, ``named.proto:38:9: `UserFilter` declared multiple
+times``, and beside one with no list it generated without a word.
+
+Rename the entity; it keeps its rows by `formerly:`
+([the schema guide](guide/schema.md#formerly--when-you-rename-an-entity)).
+
+## What meets a name the generated code has is refused, by what it meets
+
+**It applies to you** if `pd gen` refuses a field, an edge or an entity of
+yours -- a field named `null` among them, which built.
+
+Each generator refuses a name that meets one it writes in the same place,
+naming the two and what they meet, whatever features are on, and all of a
+schema's at once:
+
+- **ent's**, from the fork (protobuf-orm/ent#30): any two names its code
+  would give one place, or one it declares there itself -- a field `edges`,
+  `string`, `update`, `unwrap` or `mutation`, which meet the row's own
+  members and the package's `Mutation`; `query_<edge>` beside the edge;
+  `field` beside `in`, which both give the package a `FieldIn`; `name`
+  beside `set_name`; `exec_context`; an entity `UserFilter` beside `User`,
+  which payday refuses first ([above](#an-entity-named-as-what-paydays-contract-declares-for-another-is-refused)):
+  `entc/gen: Spool.in: its generated FieldIn in package spool meets
+  Spool.field's FieldIn; name it otherwise`. It comes from `ent generate`,
+  after every plugin has written its files, so the tree is half generated
+  until the name is changed and `pd gen` runs again. An edge `added` or
+  `removed`, a field `filter` and `name` beside `old_name`
+  ([below](#a-name-is-made-to-work-if-it-can-be-and-refused-from-the-first-day-if-not))
+  are this rule now, and said in its words.
+- **protoc-gen-orm-ent's** (#37): a field `proto`, which meets the method
+  the generator writes on the entity's ent type; a field `<edge>_id` beside
+  the edge, whose key it keeps in a field of that name -- `app.Spool.tenant_id:
+  protoc-gen-orm-ent keeps the key of the edge tenant in a field tenant_id,
+  and this field is called that; name the field otherwise`. And what it
+  stopped on with a panic is said in sentences, all at once: two indexes
+  stored under one name, an index name too long for PostgreSQL, a default it
+  cannot write, a field typed as a message or group-encoded, an edge with a
+  default, an `on_delete` it does not know.
+- **protoc-gen-orm-service's** (#13): a field named as a member its contract
+  has already -- `ref`, `<prop>_null` and `<prop>_force` in the PatchRequest,
+  `all` in the Select: `app.Spool.ref: the generated SpoolPatchRequest has a
+  member named ref already; name the field otherwise`. It was buf's words
+  about a contract you never wrote, ``named_svc.g.proto:74:12: `ref` declared
+  multiple times``.
+
+Before, `tenant_id` was a panic with its stack, and the rest of the fork's
+and protoc-gen-orm-ent's generated without a word, in code that did not
+build -- `Edges redeclared`, `FieldIn redeclared`, `field and method with
+the same name Proto` -- all but `null`.
+
+**A field `null` built, and is refused all the same**, so that turning a
+feature on is never the day a field holding data has to be renamed. It built
+as long as nothing turned on `sql/upsert`, which `pd gen` does not. Its
+setter hides the `SetNull` of the `sql.UpdateSet` an upsert embeds, which
+every upsert's `ClearX` calls: with upsert on, a string field so named was
+set to its own column's name, and any other did not compile. `entc/gen:
+Spool.null: its generated SetNull on SpoolUpsert meets ent's own SetNull;
+name it otherwise`.
+
+Rename what is refused. An entity keeps its rows by `formerly:`
+([the schema guide](guide/schema.md#formerly--when-you-rename-an-entity)); a
+stored field's column moves with what it holds by `rename.Columns`, given an
+entry of your own before the migration, as for
+[`filter`](#a-field-named-filter-is-refused).
+
+## An enum may name a row
+
+**It applies to you** if a field of yours is not unique, or is left out of a
+unique index, only because it holds an enum.
+
+protoc-gen-orm-ent hands ent an enum as the `int32` its column is, wherever it
+hands one over (#37): a row picked by a unique field or index, Add's and
+AddMany's setters, `GetKey`. So an enum -- at the top of its file or declared
+inside its entity -- may be a unique field and a part of a unique index, and a
+row is named by it, through everything `pd gen` writes: `CogRef{Slot: …}`,
+`CogRefBySpot{Kind: …, Tier: …}`. It did not build, in `server/bare`:
+`cannot use req.GetSlot() (value of int32 type apptest.Cog_Kind) as int32
+value in argument to entCog.SlotEQ`.
+
+A List is still filtered by no enum: `list: by:` refuses one, as it did. And
+no entity is keyed by one: protoc-gen-orm-ent writes an enum key now, and
+payday refuses it, since a row of payday's is keyed by an identifier that
+carries its entity's domain, which an enum cannot
+([above](#an-entity-is-keyed-by-paydays-identifier)).
+
+## A contract takes its schema file's features
+
+**It applies to you** if a schema file of yours says a feature other than
+`field_presence`.
+
+A contract, `<file>_svc.g.proto`, said `edition = "2023"` and none of its
+schema file's features. It says every file-level feature its schema file says
+now, but `field_presence`, which a request needs as the contract has it
+(protoc-gen-orm-service#13); a feature of an extension, such as
+`features.(pb.go).api_level`, is carried with the import that declares it. So
+your contracts, and the code generated from them, move by what those lines
+say. A file that says no feature, or presence alone, has the contract it had:
+nothing in payday's test app moved.
+
+What a contract cannot say is refused, naming the file and the feature, with
+nothing written: a feature, or a value, edition 2023 does not have, and a
+feature of an extension the plugin is not built with.
+
+So a file that says `json_format = LEGACY_BEST_EFFORT` has contracts that
+say it too. It does not let an entity hold two fields of one JSON name, such
+as `x` and `x_`: ent gives them one Go name, and the fork refuses the two by
+it, `entc/gen: Latch.x_: its generated X on Latch meets Latch.x's X; name it
+otherwise`.
+
 ## A field or an edge may be named as Go names its own things
 
 **It applies to you** if a field or an edge of yours was renamed, or not
@@ -163,9 +318,10 @@ getter of a field named `filter`: with entql on, the builders called the wrong
 one and did not compile; with it off, which is how `pd gen` runs ent, it
 built. The fork refuses the field now whatever the features
 (protobuf-orm/ent#27), so that turning entql on is never the day a field
-holding data has to be renamed: `entc/gen: check "Spool" method names: field
-"filter" of schema "Spool" conflicts with the method Filter that entql
-generates on the query and the mutation`.
+holding data has to be renamed, in the words of what meets a name
+([above](#what-meets-a-name-the-generated-code-has-is-refused-by-what-it-meets)):
+`entc/gen: Spool.filter: its generated Filter on SpoolMutation meets ent's own
+Filter; name it otherwise`.
 
 Rename the field. Its column moves with what it holds by `rename.Columns`,
 given an entry of your own beside payday's list, before the migration:
