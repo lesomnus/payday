@@ -1932,8 +1932,9 @@ const keyLine = `bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, defaul
 //
 // Each generated before and did not build, in `server/pd` or `server/bare`,
 // which the app cannot edit; the number alone built, and was the quiet one. An
-// enum key builds in protoc-gen-orm-ent now (#37), which is the day it would
-// have been tried here.
+// enum key builds in protoc-gen-orm-ent now (#37), and a key named otherwise
+// than `id` (#38), which is the day each would have been tried here: what
+// payday writes reads the key as `GetId()`, so `server/pd` still would not.
 func checkKeys(g *graph.Graph, files []*protogen.File) error {
 	var errs []error
 	for _, f := range files {

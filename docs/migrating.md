@@ -12,6 +12,17 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A contract imports the file that declares an enum it names
+
+**It applies to you** if an entity of yours holds an enum declared in another
+file, as a field, a part of an index or a map's value.
+
+A contract, `<file>_svc.g.proto`, imports the file that declares every enum it
+names now (protoc-gen-orm-service#14). Before, it did not, and an enum from
+another file in a reference, an Add or a Patch did not compile: buf said
+``sieve_svc.g.proto:47:3:cannot find `Grade` in this scope``. Nothing in
+payday's test app moved.
+
 ## An entity is keyed by payday's identifier
 
 **It applies to you** if `pd gen` refuses an entity's key. Nothing it
@@ -43,6 +54,10 @@ a UUID there too, and a UUID named otherwise in `server/bare`.
 **An enum key is the one this changes**: protoc-gen-orm-ent writes one now,
 and payday refuses it, since an enum cannot carry a domain. Keep the enum as
 a unique field, which [names the row](#an-enum-may-name-a-row) as well.
+
+A key named otherwise than `id` is written by protoc-gen-orm-ent now too
+(#38), and payday refuses it all the same: what payday writes reads the key
+as `GetId()`, so `server/pd` would not build (`u.GetId undefined`).
 
 ## An entity named as what payday's contract declares for another is refused
 
