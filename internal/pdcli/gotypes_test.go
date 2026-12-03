@@ -16,14 +16,7 @@ import (
 // spindle is an entity of the test app with an enum declared inside its
 // message, `Kind`, and one at the top of the file, `Grade`, each as a field
 // and as a part of a plain index.
-//
-// Not as a unique field, nor as a part of a unique index, though the graph
-// names either as protoc-gen-go does now and protoc-gen-orm-go writes
-// `SpindleBySlot(v Spindle_Kind)`: protoc-gen-orm-ent's Pick hands ent's
-// predicate the enum without making it the int32 ent's column is
-// (`cannot use req.GetSlot() (value of int32 type apptest.Spindle_Kind) as
-// int32 value in argument to entSpindle.SlotEQ`), for an enum at the top of a
-// file as for one inside a message. That is the generator's to mend.
+// An enum as a unique field and as a part of a unique index is [cog]'s.
 const spindle = `edition = "2023";
 
 package app;
