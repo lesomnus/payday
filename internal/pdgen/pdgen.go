@@ -344,6 +344,9 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 	if err := checkKeys(g, files); err != nil {
 		return nil, err
 	}
+	if err := checkContractNames(g, files, s.Resources); err != nil {
+		return nil, err
+	}
 
 	// By file and then by declaration, so that the output does not move about
 	// between runs for reasons nobody asked for.
