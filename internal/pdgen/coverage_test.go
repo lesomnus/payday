@@ -19,7 +19,8 @@ import (
 // admission offers -- the app's own entities, its tenant and its holder -- of
 // those named by a payday identifier, a uuid `id`, which is what an item
 // carries. Not payday's recording entities, whose rows are consequences of
-// other writes, nor notify's records, nor an entity keyed otherwise.
+// other writes, nor notify's records. An entity keyed otherwise is refused
+// when the schema is read, so the key is asked here only to say the rule.
 //
 // Everything the generator writes about the relations is compared with this,
 // so that an entity cannot fall out of them without this changing too.
@@ -35,8 +36,9 @@ func decides(v *pdgen.Entity) bool {
 
 // covered is a schema of every shape the relations meet: payday's own, a
 // listed and watched entity with every write, one whose list names its rows
-// by an edge too, one with a write and no Get, one listed with no filter at
-// all, and two keyed by something other than an identifier.
+// by an edge too, one with a write and no Get, and one listed with no filter
+// at all. Note and Lone were keyed by something other than an identifier,
+// which is refused now; they stay, keyed as every entity is.
 const covered = `
 message Gauge {
   bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
@@ -69,14 +71,14 @@ message Cell {
   option (payday.entity) = {domain: 12, erase: {hard: {}}, trail: {recorded: {}}, list: {order: [{field: {name: "id"}}], size: 2, max: 3}};
 }
 message Note {
-  bytes key = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
   Tenant tenant = 2 [(orm.edge) = {immutable: true}];
   Part part = 8 [(orm.edge) = {nullable: true}];
   option (orm.message) = {rpc: {add: {}, get: {}, patch: {}}};
-  option (payday.entity) = {domain: 10, erase: {hard: {}}, list: {order: [{field: {name: "key"}}], by: [{name: "part"}], size: 2, max: 3}};
+  option (payday.entity) = {domain: 10, erase: {hard: {}}, list: {order: [{field: {name: "id"}}], by: [{name: "part"}], size: 2, max: 3}};
 }
 message Lone {
-  bytes key = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
   string word = 8;
   option (orm.message) = {rpc: {get: {}, patch: {}}};
   option (payday.entity) = {domain: 11, erase: {hard: {}}, global: {}};

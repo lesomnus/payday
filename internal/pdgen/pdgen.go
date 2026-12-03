@@ -19,6 +19,7 @@
 package pdgen
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -334,6 +335,16 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 	s.Payloads = payloads
 
 	if err := checkFieldOptions(g, files, carried); err != nil {
+		return nil, err
+	}
+
+	// Before any entity is read: reading one reads its key, in an order, an
+	// index or a reference, and would refuse an entity keyed otherwise for
+	// whatever of those it met first.
+	if err := checkKeys(g, files); err != nil {
+		return nil, err
+	}
+	if err := checkContractNames(g, files, s.Resources); err != nil {
 		return nil, err
 	}
 
@@ -1895,6 +1906,75 @@ func checkHeaderSlot(f protoreflect.FieldDescriptor) error {
 	}
 
 	return nil
+}
+
+// keyLine is the key every entity of payday's has, as it is declared.
+const keyLine = `bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}]`
+
+// checkKeys refuses every entity whose key is not payday's identifier, all of
+// them at once.
+//
+// A row of payday's is keyed by what its Minter mints: a UUID that carries the
+// entity's domain ([pdid]), which is how a reference is checked before the
+// database is, how the trail names a row that is gone, and how a page routes
+// on one. What payday writes reads the key as that, in three ways, and an
+// entity keyed otherwise breaks each:
+//
+//   - by its name: `GetId()`, written as is in the servers, the watch and the
+//     past -- so a key named otherwise is a method the message does not have;
+//   - by its number: the access record reads field 1 of whatever a message
+//     names, as an edge holds the row it points at, and the header holds 1 for
+//     the key (see [Schema.checkHeader]) -- so a key elsewhere is read as no
+//     row at all, and nothing says so;
+//   - as sixteen bytes: `pdid.From(v.GetId())`, `uuid.UUID(key)` handed to ent
+//     -- so an enum, a string, an integer or bytes ent stores as bytes do not
+//     compile.
+//
+// Each generated before and did not build, in `server/pd` or `server/bare`,
+// which the app cannot edit; the number alone built, and was the quiet one. An
+// enum key builds in protoc-gen-orm-ent now (#37), which is the day it would
+// have been tried here.
+func checkKeys(g *graph.Graph, files []*protogen.File) error {
+	var errs []error
+	for _, f := range files {
+		if !f.Generate {
+			continue
+		}
+		for _, m := range f.Messages {
+			e, ok := g.Entities[m.Desc.FullName()]
+			if !ok {
+				continue
+			}
+			k := e.Key()
+			if k == nil {
+				continue
+			}
+			d := k.Descriptor()
+			if d.Name() == "id" && d.Number() == 1 && d.Kind() == protoreflect.BytesKind &&
+				d.Cardinality() != protoreflect.Repeated && k.Type() == ormpb.Type_TYPE_UUID {
+				continue
+			}
+
+			kind := d.Kind().String()
+			switch d.Kind() {
+			case protoreflect.EnumKind:
+				kind = string(d.Enum().FullName())
+			case protoreflect.MessageKind, protoreflect.GroupKind:
+				kind = string(d.Message().FullName())
+			}
+			if d.Cardinality() == protoreflect.Repeated {
+				kind = "repeated " + kind
+			}
+			is := fmt.Sprintf("`%s %s = %d`", kind, d.Name(), d.Number())
+			if d.Kind() == protoreflect.BytesKind {
+				is += " of " + k.Type().String()
+			}
+			errs = append(errs, fmt.Errorf("%s: its key is %s, and a row of payday's is keyed by the identifier its Minter mints, "+
+				"a UUID that carries the entity's domain, in %s: key it so", m.Desc.FullName(), is, keyLine))
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // setAt is the field number the second axis lives at; see [Schema.Set].
