@@ -79,6 +79,7 @@ table is for finding the right one.
 | [`watch`](../watch) | publishes what a call changed, once its transaction committed |
 | [`resource`](../resource) | the shared Watch service, the guard each row it sends is held to, and the event both of a change's delivery paths carry |
 | [`resource/resourcecel`](../resource/resourcecel) | CEL, the language a Watch filter is written in. A process imports it; a sandbox does not, and is 10 MB lighter for it |
+| [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts |
 | [`pderr`](../pderr) | the shape of a refusal: which field, and why |
 | [`version`](../version) | what build is running, read from what the toolchain already stamps |
 | [`pdcmd`](../pdcmd) | the commands every app has, ready to mount on your binary |

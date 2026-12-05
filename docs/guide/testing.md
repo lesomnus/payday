@@ -19,6 +19,7 @@ a test travels as, because those are the things your app decides.
 - [7. Testing the wall](#7-testing-the-wall)
 - [8. The browser](#8-the-browser)
 - [9. Relationships](#9-relationships)
+- [10. A search engine for a test](#10-a-search-engine-for-a-test)
 
 ## 1. The harness
 
@@ -662,6 +663,64 @@ schema: your walk is what holds your generated code.
   edit* -- with an `Engine` scripted to them, or your adapter against a real
   engine.
 
+## 10. A search engine for a test
+
+`pdtest.SearchEngine` is a `search.Engine` -- not the relationship `Engine` of
+section 9 -- that keeps the documents it is written, answers from them, and
+keeps every op and query it was handed. Until it is told otherwise it is
+honest, to the contract in [the search guide](search.md#4-for-somebody-writing-an-engine):
+a write older than what it holds of a row is dropped, a removal's included, and
+a query is answered by `search.Line.Match`, held to each kind's tenants,
+readable rows, fields and keys, and to the limit, with `more` true exactly when
+it left a match out. Its order is the better degree first, then the kinds'
+order in the query, then the identifier.
+
+What it is for is a test that the code asking it shows nothing it should not,
+**whatever the engine answers**. So it can be told to lie:
+
+```go
+e := pdtest.NewSearchEngine(t).IgnoreTenants() // answers the rows of every tenant
+x.NoError(e.Write(ctx, []search.Op{search.Put(search.Doc{
+	Type: "robot", ID: arm, Tenant: theirs, Version: now,
+	Lines: []search.Line{{Field: 5, Text: search.Fold("Arm")}},
+})}))
+
+hits, _, err := e.Find(ctx, search.Query{Text: "arm", Limit: 10, Kinds: []search.Kind{{
+	Type: "robot", Tenants: search.Only(mine), Readable: search.Every(), Fields: []int32{5},
+}}})
+x.NoError(err)
+x.Equal([]search.Candidate{{Type: "robot", ID: arm}}, hits) // another tenant's row
+```
+
+`pdtest/search_example_test.go` runs it.
+
+**Lie.** `Invent(candidates...)` answers those first, rows that are nowhere;
+`IgnoreTenants()` and `IgnoreReadable()` answer as if the kind's set were
+`search.Every()`; `IgnoreText()` answers, after the matches, the rows the other
+conditions let through that do not match; `FlipMore()` says there were more
+when there were none and none when there were; `IgnoreLimit()` answers every
+candidate. `FindWith(f)` answers with `f` for anything those do not say.
+`Honest()` takes every lie back.
+
+**What it holds and was handed.** `Docs()` and `Doc(type, id)` are what it
+holds now; `Clear()` forgets it, as an index lost and made again empty.
+`Ops()` and `Queries()` are everything since `Reset()`, written or not,
+answered or not; `TakeOps()` and `TakeQueries()` are what one step handed, and
+forget it.
+
+**Failing.** `Fail(err)`, `Panic(v)`, `Delay(d)` -- which ends with the
+context -- and `Before(f)` fail every `Write` and every `Find`; `OnWrite()` and
+`OnFind()` say the same of one of the two, so an engine can take no writes
+while it answers from what it held, or the other way round. A failed write
+applies nothing. `Heal()` takes the failures away; lies are not failures.
+
+**Misuse fails the test.** A document with no type or identifier, a line not
+folded or at no field, an identifier's line that is not `search.ID` of the
+document's identifier, a query not folded or with a limit below zero: each is
+answered `pdtest.ErrSearchMisused`, and the test is failed saying which -- the
+caller would log the error and retry, or answer `Unavailable`, and the reason
+would reach nobody. That is why `NewSearchEngine` takes the test.
+
 ## Where to go next
 
 - [The server](server.md) — the stack a harness builds.
@@ -671,3 +730,4 @@ schema: your walk is what holds your generated code.
 - [The browser](../client.md) — the client the TypeScript suite is about.
 - [Ask a relationship engine](relationships.md) — what the engine of section 9
   stands in for.
+- [Search](search.md) — the contract the engine of section 10 keeps.

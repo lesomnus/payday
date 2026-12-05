@@ -12,6 +12,7 @@ comments, which are where the detail actually lives.
 | [Declaring an entity](guide/schema.md) | the options, the field numbers, `list:` and `watch:`, and everything generation refuses |
 | [Admission](guide/admission.md) | refuse a write using its request, previous row, person and device |
 | [Ask a relationship engine](guide/relationships.md) | SpiceDB, OpenFGA and the like: one adapter for who may read and write which rows, installed on the sink; and where else an answer goes -- the rows of a set, the resource stream, a list with no container -- and what it does not cover |
+| [Search: folding, matching, and the engine contract](guide/search.md) | what text is made one before it is compared and what is left apart, the match modes and the one-letter rule, an identifier found by a fragment typed with dashes, and what a search engine adapter is handed and held to: documents, versions, conditions whose zero value is nothing, no totals |
 | [The server](guide/server.md) | the stack, writing a layer, the interceptors, configuration, the commands |
 | [The page](guide/client.md) | reads that keep themselves current, writes that need no invalidation rule |
 | [Commands on your binary](guide/commands.md) | `get`/`list`/`watch`/`add`/`patch`/`erase` where the schema declared them, mounted wherever the app puts them, the output formats, aliases and hidden commands, and a command for an RPC of your own |
