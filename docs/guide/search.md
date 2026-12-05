@@ -15,8 +15,9 @@ the caller's own reads -- or, with no engine, reads each type's `List` itself;
 sections 7 to 9. Section 10 is what an app writes to serve it, the browser
 sandbox included, and section 11 the command. Section 12 is the queue an app
 keeps for an engine's index, section 13 the engine a deployment names and the
-loop that keeps its index, and section 14 what a call wrote found before it
-answers, and the index made again. The detail is the package comments of
+loop that keeps its index, section 14 what a call wrote found before it
+answers, and the index made again, and section 15 the engine payday ships, on
+OpenSearch. The detail is the package comments of
 [`search`](../../search) and [`resource`](../../resource); this page is the
 shape of it.
 
@@ -548,6 +549,7 @@ for a scope written against what a scope is.
 | | default | why |
 | --- | --- | --- |
 | `query` | at most 256 bytes, as sent | a name, a label or an identifier pasted from a log is well under it; it is refused before anything is folded or asked |
+| `query`, folded | at most 1024 bytes, once folded (section 1) | NFKC makes some letters many: U+FDFA, three bytes, folds to eighteen. An engine matches a line literally by its first part -- the adapter payday ships by 1,024 UTF-16 units (section 15) -- and this bound keeps a query within it. Refused before anything is asked, the same for every caller, and with no engine as with one: the search with no engine, which could match it, refuses it too, so the two answer alike |
 | `limit` | 20 when zero; 100 at most, more being clamped as a page is | enough to pick from |
 | `types`, `fields`, `label_keys` | 64 each | each is checked against the schema first |
 | rows a search reads by a type's `List` -- every type with no engine, a type an app's scope narrows with one | 1000 of a type, 5000 in all | section 8 |
@@ -1598,3 +1600,233 @@ the app mounts commands, as it does for `pd.Digests`. The test app's are
 (`internal/apptest/cli/search.go`): each builds the server from the
 deployment's configuration and calls the indexer's method, so the engine, the
 lease and the shape are the ones the serving processes have.
+
+## 15. OpenSearch: the adapter payday ships
+
+payday builds no engine; it ships an adapter for one.
+[`search/searchopensearch`](../../search/searchopensearch) keeps the index in
+OpenSearch with nori, the Korean analyzer -- what finds `회의실의자` by `의자`,
+`웹서버` by `서버`, `의자를` as `의자` and `김민수` by `민수` -- and implements
+`search.Engine` and every ability of section 14. A module of its own, which
+needs nothing but the standard library and payday.
+
+### Installing it
+
+One import, in the package the app's process links and its browser build does
+not -- where the database driver is imported (the test app's is
+`internal/apptest/cli/opensearch.go`, beside `driver.go`):
+
+```go
+import _ "github.com/lesomnus/payday/search/searchopensearch"
+```
+
+Imported from a package the sandbox links, it is in the page, which names no
+engine and could reach none; the test app's `TestTheSandboxCarriesNoEngine`
+lists it among what the page may not carry.
+
+### The configuration
+
+```yaml
+search:
+  engine: opensearch
+  options:
+    addrs: [https://search-0:9200, https://search-1:9200]
+    username: app
+    password: ${file:/run/secrets/search}
+    ca: ${file:/etc/app/search-ca.pem}
+    index: app
+    timeout: 1m
+```
+
+| option | |
+| --- | --- |
+| `addrs` | the nodes; a request one does not answer goes to the next. Required |
+| `username`, `password` | the security plugin's basic authentication. `password` is printed redacted; written as a reference, as the reference. Refused with a node at `http://` that is not on this host's loopback (`localhost`, `127.0.0.0/8`, `::1`): basic authentication sends it with every request, in the clear over plain HTTP |
+| `ca` | the PEM bundle the nodes' certificates chain to, written out or as `${file:...}`. Empty is the system's |
+| `index` | what this deployment's index names begin with: lower-case letters, digits, `-` and `.`, from a letter and not ending in `-` or `.`. Required, with no default: every index under it is this deployment's to write, swap and remove, and two deployments on one cluster under one default would remove each other's. See the account below for two deployments on one cluster |
+| `timeout` | how long a call to the cluster may take, every request of it, when its context sets no deadline -- payday's own calls all set one: the loop's a minute, a search three seconds, a call's own writes two. `1m` unless said, and no more than `1m`: a write lands within a minute of when it began or not at all (section 14), and a longer one is refused as the process starts |
+
+A key the adapter does not know is refused as the process starts. So is an
+address with a password in it -- the secret goes under `password`, which is
+the name `config.SearchConfig` hides when configuration is printed -- a
+password to a node over plain `http://` on another host, an `index` ending in
+a dash, a CA with no certificate, a `timeout` over a minute, and a cluster that
+refuses the account: the adapter asks for this deployment's indexes as it is
+built, so a wrong password stops the process rather than its first search.
+
+### The image
+
+[`deploy/opensearch`](../../deploy/opensearch/Dockerfile) is the image to run:
+the official one with the nori plugin of its own release (its SHA-256 pinned
+in the Dockerfile), every other plugin removed but the security plugin. A node
+of it with a 512 MB heap is what the tests and CI run.
+
+### The account
+
+The account the deployment signs in with needs bulk writes on the cluster, and
+everything on the indexes under its prefix -- nothing else:
+
+```sh
+curl -u admin --cacert root-ca.pem -X PUT https://search-0:9200/_plugins/_security/api/roles/app \
+  -H 'Content-Type: application/json' \
+  -d '{"cluster_permissions":["indices:data/write/bulk"],"index_permissions":[{"index_patterns":["app-*"],"allowed_actions":["indices_all"]}]}'
+```
+
+CI's job runs every test signed in with exactly this role. What the adapter
+reads of a document -- the tenant a removal keeps -- it reads with a `GET` of
+the document, which `indices_all` covers; `_mget`, one request for many, the
+security plugin counts as a permission on the cluster, and is not asked for.
+
+**Prefixes must not nest.** Two deployments on one cluster take two prefixes
+neither of which is the other's followed by a dash: not `app` and `app-eu`.
+The adapter of `app` never touches `app-eu`'s indexes, but a role on `app-*`
+reaches them -- the role would no longer keep one deployment's account out of
+the other's indexes, which is what it is for. The adapter cannot see another
+deployment's configuration to refuse this; it refuses an `index` that ends in
+a dash, and the rest is the operator's: `app-main` and `app-eu`, or `app` and
+`appeu`.
+
+### How indexes are named
+
+One index of each type, behind an alias, under the prefix:
+
+| name | |
+| --- | --- |
+| `app-robot` | the alias of the index of robots that answers |
+| `app-robot-20261205090000123456` | that index: its type, and when its generation was begun |
+| `app-_20261205090000123456` | the generation's marker, which records what it was made for |
+| `app-_answering` | the alias of every index that answers, which a search asks |
+| `app-_filling` | the alias of the marker of a generation being filled, which the swap that puts it in and a `Begin` that removes it each take off it, so that only one of the two does |
+
+A generation is an index of each type made again together. Fields are mapped
+by number -- `f5` for the string at field 5, `m7` for the entries of the map
+at 7, `id` for the identifier -- so an index needs nothing of the app's schema,
+and renaming a field leaves it right.
+
+### What makes the index again, and when
+
+The loop as it starts (section 14): when there is no index, when the shape of
+the app's searches changed (`search.ShapeOf` -- a type or a field declared or
+taken out), and when this adapter's own mapping did, which a generation records
+and a build with another one reads as another shape. A new generation is made
+beside the one that answers, filled from the rows, and its aliases moved in one
+request; searches answer from the old one until then. `search reindex` (the
+test app's command) does the same by hand.
+
+A generation put out by a swap is removed after it. If that fails -- a node
+that blinked -- the swap still stands, the adapter says in the log which
+indexes it left, and the next `search status`, reindex or swap removes them:
+they hold documents nothing reads.
+
+### Seeing how a text is split
+
+`Engine.Analyze(ctx, analyzer, text)` answers the words an analyzer makes of a
+text, from the generation that answers: `ko` is what a field's text is kept
+as, `ko_search` what a search for it asks, `gram`, `prefix` and `head` the
+others. Or, with the account above, the cluster's own API, on the marker of
+the generation that answers (`GET app-*/_alias` lists it, the index named
+`app-_<generation>` that carries `app-_answering`):
+
+```sh
+curl -u app --cacert root-ca.pem -H 'Content-Type: application/json' \
+  https://search-0:9200/app-_20261205090000123456/_analyze -d '{"analyzer":"ko","text":"회의실의자"}'
+```
+
+### How it finds
+
+Every condition of a query is a filter and never a score: each kind's type,
+tenants (`terms`), the rows the caller may read (`ids` -- five thousand of them
+are one filter, about 175 KB of request), the fields it names and, for a map,
+the keys. Identifiers alone come back (`_source: false`), and nothing is
+counted (`track_total_hits: false`).
+
+With no mode, a value is found by -- best first -- being the whole of what was
+typed, holding every word of it, beginning with it, having a word that begins
+with it, holding some of its words, every word with a letter wrong, and holding
+it anywhere. `alias` and `name` count most, a field of the app's own next, and
+`desc` and `labels` least; `desc` is found by its words alone. Each of these is
+a constant score, and rows of one score are in the order of their identifiers:
+a score made of OpenSearch's term statistics would be counted across every
+tenant's documents, and the order of a caller's own results would say something
+of the rest. What that costs is "a rarer word counts for more".
+
+A word with a letter wrong is matched against every term of the index near
+it, and not against the fifty OpenSearch keeps by default: those fifty are
+chosen from every tenant's terms, so another tenant writing words near yours
+would decide which of your rows a typo finds. Neither what a caller is
+answered nor its order depends on any document its query excludes -- another
+tenant's, a row it may not read, a row removed: the adapter's
+`TestTheAnswerIsTheSameWhateverTheConditionsExclude` compares, in every mode,
+an index holding only a caller's rows with one beside hundreds of near terms
+for each word asked. What the rest of the index still changes is how long a
+search takes. The clauses one by one, and why none depends on the rest, are
+on the adapter's `textQueries`.
+
+`EXACT`, `PREFIX` and `CONTAINS` answer every row `search.Match` matches, and a
+search reads each back and holds it to `Match` (section 7), so the answer is
+the answer of the search with no engine: the test app's
+`TestOpenSearchLiteralModesAreTheSearchWithNoEngine` compares the two. Nothing
+in a query is syntax. A literal query longer than 1,024 UTF-16 units -- what
+the adapter keeps of a line whole -- is refused. payday's own searches never
+meet it: 256 bytes as sent (`resource.MaxQuery`) can fold to far more -- NFKC
+makes U+FDFA, three bytes, eighteen letters -- so payday refuses a query that
+folds to more than 1,024 bytes (`resource.MaxFoldedQuery`) before any engine
+is asked, and a UTF-16 unit is at least a byte. Only a caller of the engine
+that is not payday meets the adapter's own refusal.
+
+### What a row cannot be
+
+OpenSearch refuses some documents, and the adapter refuses the row whole,
+with an error that names it and the limit, rather than index part of it and
+tell nobody. The loop puts it off as a row that fails by itself and writes
+the rows beside it; `search status` shows a line put off, and the loop's log
+the error. The document the row had, if any, stays until it is written again.
+
+| limit | what refuses it | what an operator does |
+| --- | --- | --- |
+| 10,000 map entries in one row, every searched map together (`index.mapping.nested_objects.limit`) | the adapter, before anything is sent | nothing in the index: the row is written, and found, once it has 10,000 or fewer |
+| 50 map fields in one type's index (`index.mapping.nested_fields.limit`): each searched map is one nested field, `m<n>`, so 51 maps are refused long before the next limit | the cluster, for the first row with the 51st and every row after with it | search fewer maps of that type |
+| 1,000 fields in one type's index (`index.mapping.total_fields.limit`): six of the adapter's own, five for each searched string, seven for each searched map, and five more for a map with an entry under the empty key, kept as a string (`f<n>`) beside its entries -- 198 strings, fewer with maps | the cluster, for the first row with a field past it and every row after with that field | search fewer fields of that type |
+| a map key longer than 32,766 bytes, kept whole to be filtered on | the cluster | nothing in the index: the row is written once its keys are shorter |
+
+### A tenant taken out and put back
+
+Taking a tenant out takes every document of it out of the index, and every
+removal of its rows the index remembers, so that its rows written back are
+taken at the versions they carry. A removal remembers the tenant of the row
+it replaced; one that reached an index holding nothing of its row -- the
+index a reindex was filling, before the fill wrote that row -- has none, and
+stays. If that row is put back at a version older than its removal, it is not
+found until it is written again. What stays is a type, an identifier and a
+version, and nothing of the row. **After restoring a tenant, reindex**
+(`search reindex`): the new index holds what the rows say, and nothing a
+removal left.
+
+### When the engine is down
+
+Section 13: saves succeed, searches are `Unavailable`, the queue waits, and the
+loop catches up once the cluster answers. A node that does not answer is
+passed over for the next one in `addrs`. The cluster's errors are answered as
+they are, and can hold the query's text, so the adapter logs none of them;
+the one thing it says in the log is indexes it meant to remove and could not.
+
+A call is bounded as a whole -- every request, every node tried -- by its
+context, or by `timeout` where it has none, and a bulk write tells the cluster
+to wait for a shard no longer than the context has left. What no client can
+bound is a bulk a node has already taken: OpenSearch applies it whether or
+not anybody still waits for the answer. So "a write lands within a minute of
+when it began, or not at all" (section 14) holds here as far as the cluster's
+own queue allows; a node so loaded that a bulk it took waits there for
+minutes is the one case where a put can land after the second write of a
+removal, which `search status` shows as more documents than rows.
+
+### Testing against one
+
+`./scripts/with-opensearch.sh` builds the image on the Docker engine it finds,
+starts one node with the security plugin on, makes the account above on the
+prefix `pdtest`, and runs the adapter's tests and the test app's
+`TestOpenSearch...` against it; with a command it runs that instead. Every
+such test skips without `PDTEST_OPENSEARCH`, and CI's `opensearch` job fails
+when one does. An app's own tests reach the same cluster through
+`searchopensearch/opensearchtest`, which gives each test a prefix of its own
+and removes its indexes after.

@@ -57,6 +57,18 @@
     },
     {
       "customType": "regex",
+      "description": "The OpenSearch `deploy/opensearch` builds on, which `scripts/with-opensearch.sh` and CI's `opensearch` job build and run, so this is the one place its release is written. The nori plugin's SHA-256 beside it is of that release's plugin and moves by hand: the image does not build until it does, which is what a pull request of this rule's is checked by. The adapter, `search/searchopensearch`, is a module of its own whose go.mod the gomod manager finds as it finds every other.",
+      "managerFilePatterns": [
+        "/^deploy/opensearch/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG OPENSEARCH_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)\\n"
+      ],
+      "depNameTemplate": "opensearchproject/opensearch",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "The npm that stages a release, which `.github/workflows/npm.yaml` names by its version rather than `latest`.",
       "managerFilePatterns": [
         "/^\\.github/workflows/npm\\.yaml$/"

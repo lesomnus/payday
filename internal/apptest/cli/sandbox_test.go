@@ -46,6 +46,10 @@ var heavy = regexp.MustCompile(`^(` + strings.Join([]string{
 	`github\.com/zclconf/go-cty`,
 	`github\.com/lesomnus/payday/internal/apptest/internal/ent/migrate$`,
 
+	// The search engine a process can name (`opensearch.go`). The page names
+	// none, and searches each type's List.
+	`github\.com/lesomnus/payday/search/searchopensearch`,
+
 	// gRPC's debug page, which is what the tag is for.
 	`golang\.org/x/net/trace`,
 }, "|") + `)`)

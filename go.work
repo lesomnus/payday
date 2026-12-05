@@ -4,5 +4,6 @@ use (
 	.
 	./internal/apptest
 	./relation/relationspicedb
+	./search/searchopensearch
 	./trail/trailawskms
 )

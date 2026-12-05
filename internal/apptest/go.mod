@@ -12,8 +12,9 @@ require (
 	github.com/lesomnus/grpc-dgram v0.0.0-20260912133542-a7366077bf6f
 	github.com/lesomnus/otx v0.0.0-20261013182912-d2af55df512e
 	github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e
-	github.com/lesomnus/payday v0.0.0-20261201064143-bfa178c95fb0
+	github.com/lesomnus/payday v0.0.0-20261205203612-ab9964b4c9db
 	github.com/lesomnus/payday/relation/relationspicedb v0.0.0-00010101000000-000000000000
+	github.com/lesomnus/payday/search/searchopensearch v0.0.0-00010101000000-000000000000
 	github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da
 	github.com/lesomnus/xli v0.0.0-20261009121920-4ce270c7448c
 	github.com/lesomnus/xli/cfg v0.1.4-0.20261123042429-3e6291b33598
@@ -128,3 +129,9 @@ replace github.com/lesomnus/payday => ../..
 // import it, so SpiceDB's client is in this go.mod and in no binary the app
 // builds -- not the server, not the sandbox's wasm.
 replace github.com/lesomnus/payday/relation/relationspicedb => ../../relation/relationspicedb
+
+// And the OpenSearch adapter, for the same reason, though not only for tests:
+// the app's process links it (cli/opensearch.go), so that a deployment can name
+// it, and the app is where it is tried under a whole served stack
+// (cmd/opensearch_test.go). The sandbox's wasm does not link it.
+replace github.com/lesomnus/payday/search/searchopensearch => ../../search/searchopensearch

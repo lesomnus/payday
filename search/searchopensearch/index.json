@@ -1,0 +1,94 @@
+{
+  "settings": {
+    "index": {
+      "number_of_shards": 1,
+      "auto_expand_replicas": "0-1",
+      "refresh_interval": "1s",
+      "gc_deletes": "-1ms"
+    },
+    "analysis": {
+      "tokenizer": {
+        "ko_mixed": { "type": "nori_tokenizer", "decompound_mode": "mixed" },
+        "ko_discard": { "type": "nori_tokenizer", "decompound_mode": "discard" },
+        "prefix": {
+          "type": "edge_ngram",
+          "min_gram": 1,
+          "max_gram": 32,
+          "token_chars": ["letter", "digit", "punctuation", "symbol"]
+        },
+        "gram": { "type": "ngram", "min_gram": 2, "max_gram": 2 }
+      },
+      "filter": {
+        "head": { "type": "truncate", "length": 1024 }
+      },
+      "analyzer": {
+        "ko": { "type": "custom", "tokenizer": "ko_mixed", "filter": ["nori_part_of_speech", "lowercase"] },
+        "ko_search": { "type": "custom", "tokenizer": "ko_discard", "filter": ["nori_part_of_speech", "lowercase"] },
+        "prefix": { "type": "custom", "tokenizer": "prefix", "filter": ["lowercase"] },
+        "prefix_search": { "type": "custom", "tokenizer": "keyword", "filter": ["lowercase"] },
+        "gram": { "type": "custom", "tokenizer": "gram" },
+        "head": { "type": "custom", "tokenizer": "keyword", "filter": ["head"] }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": true,
+    "properties": {
+      "type": { "type": "keyword" },
+      "tenant": { "type": "keyword" },
+      "k": { "type": "keyword" },
+      "removed": { "type": "boolean" },
+      "id": {
+        "type": "keyword",
+        "fields": {
+          "gram": { "type": "text", "analyzer": "gram", "norms": false }
+        }
+      }
+    },
+    "dynamic_templates": [
+      {
+        "maps": {
+          "match_pattern": "regex",
+          "match": "^m[0-9]+$",
+          "mapping": {
+            "type": "nested",
+            "dynamic": "strict",
+            "properties": {
+              "k": { "type": "keyword" },
+              "t": {
+                "type": "text",
+                "analyzer": "ko",
+                "search_analyzer": "ko_search",
+                "norms": false,
+                "fields": {
+                  "head": { "type": "text", "analyzer": "head", "index_options": "docs", "norms": false },
+                  "gram": { "type": "text", "analyzer": "gram", "norms": false },
+                  "prefix": { "type": "text", "analyzer": "prefix", "search_analyzer": "prefix_search", "index_options": "docs", "norms": false },
+                  "plain": { "type": "text", "analyzer": "standard", "norms": false }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "strings": {
+          "match_pattern": "regex",
+          "match": "^f[0-9]+$",
+          "mapping": {
+            "type": "text",
+            "analyzer": "ko",
+            "search_analyzer": "ko_search",
+            "norms": false,
+            "fields": {
+              "head": { "type": "text", "analyzer": "head", "index_options": "docs", "norms": false },
+              "gram": { "type": "text", "analyzer": "gram", "norms": false },
+              "prefix": { "type": "text", "analyzer": "prefix", "search_analyzer": "prefix_search", "index_options": "docs", "norms": false },
+              "plain": { "type": "text", "analyzer": "standard", "norms": false }
+            }
+          }
+        }
+      }
+    ]
+  }
+}
