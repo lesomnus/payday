@@ -99,12 +99,19 @@
 //   - more than 10,000 map entries in one row, every map field together
 //     (`index.mapping.nested_objects.limit`), which this adapter refuses before
 //     it sends anything (see [maxEntries]);
+//   - more map fields in one type's index than 50
+//     (`index.mapping.nested_fields.limit`): each searched map is one nested
+//     field, `m<n>`, so the first row with a 51st is refused by the cluster,
+//     and so is every row with it after -- long before the next limit. What
+//     an operator does is search fewer maps of the type;
 //   - more fields in one type's index than 1,000
 //     (`index.mapping.total_fields.limit`): six of every index's own, five for
-//     each string field searched, seven for each map -- 198 string fields, or
-//     fewer with maps. The first row with a field past it is refused by the
-//     cluster, and so is every row with that field after; what an operator
-//     does is search fewer fields of the type;
+//     each string field searched, seven for each map, and five more for a map
+//     with an entry under the empty key, which is kept as a string, `f<n>`,
+//     beside the entries -- 198 string fields, or fewer with maps. The first
+//     row with a field past it is refused by the cluster, and so is every row
+//     with that field after; what an operator does is search fewer fields of
+//     the type;
 //   - a map key longer than 32,766 bytes, which is kept whole to be filtered on
 //     and is longer than Lucene keeps a term.
 //

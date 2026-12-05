@@ -549,6 +549,7 @@ for a scope written against what a scope is.
 | | default | why |
 | --- | --- | --- |
 | `query` | at most 256 bytes, as sent | a name, a label or an identifier pasted from a log is well under it; it is refused before anything is folded or asked |
+| `query`, folded | at most 1024 bytes, once folded (section 1) | NFKC makes some letters many: U+FDFA, three bytes, folds to eighteen. An engine matches a line literally by its first part -- the adapter payday ships by 1,024 UTF-16 units (section 15) -- and this bound keeps a query within it. Refused before anything is asked, the same for every caller, and with no engine as with one: the search with no engine, which could match it, refuses it too, so the two answer alike |
 | `limit` | 20 when zero; 100 at most, more being clamped as a page is | enough to pick from |
 | `types`, `fields`, `label_keys` | 64 each | each is checked against the schema first |
 | rows a search reads by a type's `List` -- every type with no engine, a type an app's scope narrows with one | 1000 of a type, 5000 in all | section 8 |
@@ -1766,8 +1767,12 @@ search reads each back and holds it to `Match` (section 7), so the answer is
 the answer of the search with no engine: the test app's
 `TestOpenSearchLiteralModesAreTheSearchWithNoEngine` compares the two. Nothing
 in a query is syntax. A literal query longer than 1,024 UTF-16 units -- what
-the adapter keeps of a line whole -- is refused; payday's own searches are at
-most 256 bytes (`resource.MaxQuery`) and never meet it.
+the adapter keeps of a line whole -- is refused. payday's own searches never
+meet it: 256 bytes as sent (`resource.MaxQuery`) can fold to far more -- NFKC
+makes U+FDFA, three bytes, eighteen letters -- so payday refuses a query that
+folds to more than 1,024 bytes (`resource.MaxFoldedQuery`) before any engine
+is asked, and a UTF-16 unit is at least a byte. Only a caller of the engine
+that is not payday meets the adapter's own refusal.
 
 ### What a row cannot be
 
@@ -1780,7 +1785,8 @@ the error. The document the row had, if any, stays until it is written again.
 | limit | what refuses it | what an operator does |
 | --- | --- | --- |
 | 10,000 map entries in one row, every searched map together (`index.mapping.nested_objects.limit`) | the adapter, before anything is sent | nothing in the index: the row is written, and found, once it has 10,000 or fewer |
-| 1,000 fields in one type's index (`index.mapping.total_fields.limit`): six of the adapter's own, five for each searched string, seven for each searched map -- 198 strings, fewer with maps | the cluster, for the first row with a field past it and every row after with that field | search fewer fields of that type |
+| 50 map fields in one type's index (`index.mapping.nested_fields.limit`): each searched map is one nested field, `m<n>`, so 51 maps are refused long before the next limit | the cluster, for the first row with the 51st and every row after with it | search fewer maps of that type |
+| 1,000 fields in one type's index (`index.mapping.total_fields.limit`): six of the adapter's own, five for each searched string, seven for each searched map, and five more for a map with an entry under the empty key, kept as a string (`f<n>`) beside its entries -- 198 strings, fewer with maps | the cluster, for the first row with a field past it and every row after with that field | search fewer fields of that type |
 | a map key longer than 32,766 bytes, kept whole to be filtered on | the cluster | nothing in the index: the row is written once its keys are shorter |
 
 ### A tenant taken out and put back

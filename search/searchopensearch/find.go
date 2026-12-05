@@ -344,10 +344,12 @@ func textQueries(name string, f int32, q search.Query, w int) ([]any, error) {
 // The whole value is the first [headUnits] of it: a line that starts with a
 // query that long has it there, and one equal to it is no longer. A longer
 // query than that cannot be matched so, and is refused rather than answered
-// with what may leave a match out. payday never sends one: a search's query
-// is at most 256 bytes as it arrives (`resource.MaxQuery`), and 1024 UTF-16
-// units are more than that in any letters; only a program that calls the
-// engine itself meets the refusal. Answering such a query by its pairs of
+// with what may leave a match out. payday never sends one: it refuses a query
+// that folds to more than 1024 bytes (`resource.MaxFoldedQuery`) before an
+// engine is asked, and a UTF-16 unit is at least one byte of UTF-8. The bound
+// on what was sent (`resource.MaxQuery`, 256 bytes) is not enough alone: NFKC
+// makes some letters many, U+FDFA eighteen. So only a caller of the engine
+// that is not payday meets the refusal. Answering such a query by its pairs of
 // letters alone (`gram`, which holds the whole line) would find every line
 // that holds it and so every one that equals or begins with it, at the cost
 // of a phrase of a thousand terms for a query nobody makes -- left undone.

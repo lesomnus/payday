@@ -32,6 +32,20 @@ const (
 	// anything is known about the caller.
 	MaxQuery = 256
 
+	// MaxFoldedQuery is the longest query, in bytes, once folded
+	// ([search.Fold]). NFKC can make a text much longer than it was sent --
+	// U+FDFA is three bytes and folds to eighteen letters -- so [MaxQuery]
+	// alone bounds nothing an engine is asked. 1024 because an engine matches
+	// a line literally by its first part, and payday's own (`searchopensearch`)
+	// keeps 1024 UTF-16 units of it: a UTF-16 unit is at least one byte of
+	// UTF-8, so a query within this bound is within that. Without it, a query
+	// past what the engine matches literally would be refused by the engine, a
+	// search Unavailable and a warning that the engine failed -- one any
+	// caller could make at will, and an answer the search with no engine does
+	// not give. Refused instead before anything is asked, with an engine or
+	// without, so the two answer it alike.
+	MaxFoldedQuery = 1024
+
 	// DefaultLimit is how many rows a search that names no limit answers, and
 	// MaxLimit the most any does: enough to choose from, which is what a
 	// search is for. Reading every row that matches is a List's work.
@@ -370,6 +384,13 @@ func (x *Searching) parse(req *pdpb.SearchRequest) (asked, error) {
 		return q, status.Errorf(codes.InvalidArgument, "query: at most %d bytes", MaxQuery)
 	}
 	q.text = search.Fold(strings.TrimSpace(req.GetQuery()))
+	// The query against nothing but itself, as the bound above: a refusal
+	// here is the same for every caller and tells nothing of any row. Here,
+	// and not in an engine, so that a search with an engine and one with
+	// none refuse it alike; see [MaxFoldedQuery].
+	if len(q.text) > MaxFoldedQuery {
+		return q, status.Errorf(codes.InvalidArgument, "query: at most %d bytes once folded", MaxFoldedQuery)
+	}
 	if q.text == "" {
 		return q, status.Error(codes.InvalidArgument, "query: nothing to search for")
 	}

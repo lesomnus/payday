@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -432,6 +433,11 @@ func TestARequestIsCheckedAgainstTheSchemaTheSameForEveryCaller(t *testing.T) {
 	for i := range long {
 		long[i] = 'a'
 	}
+	// 85 of U+FDFA are 255 bytes sent and fold to some 1,530 UTF-16 units,
+	// past what the engine payday ships matches a line literally by.
+	folds := strings.Repeat("ﷺ", 85)
+	require.LessOrEqual(t, len(folds), resource.MaxQuery)
+	require.Greater(t, len(search.Fold(folds)), resource.MaxFoldedQuery)
 	many := make([]string, resource.MaxNames+1)
 	for i := range many {
 		many[i] = "t.Row"
@@ -445,6 +451,8 @@ func TestARequestIsCheckedAgainstTheSchemaTheSameForEveryCaller(t *testing.T) {
 		{"an empty query", req(""), codes.InvalidArgument, "query: nothing to search for"},
 		{"a query of white space", req(" \t　"), codes.InvalidArgument, "query: nothing to search for"},
 		{"a query too long", req(string(long)), codes.InvalidArgument, "query: at most 256 bytes"},
+		{"a query that folds too long", req(folds), codes.InvalidArgument, "query: at most 1024 bytes once folded"},
+		{"a query that folds too long, matched literally", req(folds, func(b *pdpb.SearchRequest_builder) { b.Match = pdpb.SearchMatch_SEARCH_MATCH_EXACT }), codes.InvalidArgument, "query: at most 1024 bytes once folded"},
 		{"a mode there is not", req("a", func(b *pdpb.SearchRequest_builder) { b.Match = 9 }), codes.InvalidArgument, "match: 9 is not a way a search matches"},
 		{"a type that declares no search", req("a", func(b *pdpb.SearchRequest_builder) { b.Types = []string{"t.Row", "t.Cell"} }), codes.InvalidArgument, `types[1]: "t.Cell" is no type a search finds; they are t.Item, t.Row`},
 		{"a field none of the types declares", req("a", func(b *pdpb.SearchRequest_builder) { b.Types = []string{"t.Item"}; b.Fields = []string{"name"} }), codes.InvalidArgument, `fields[0]: "name" is declared by none of the types searched`},
@@ -480,6 +488,32 @@ func TestARequestIsCheckedAgainstTheSchemaTheSameForEveryCaller(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAQueryThatFoldsToTheBoundIsAnswered: a query sent within MaxQuery that
+// folds to exactly MaxFoldedQuery bytes is searched, with an engine and
+// without, and finds the row it is the alias of in each literal mode; a byte
+// more once folded is refused.
+func TestAQueryThatFoldsToTheBoundIsAnswered(t *testing.T) {
+	s, acme, _ := fixture(t)
+	unit := len(search.Fold("ﷺ"))
+	n := resource.MaxFoldedQuery / unit
+	at := strings.Repeat("ﷺ", n) + strings.Repeat("a", resource.MaxFoldedQuery-n*unit)
+	require.LessOrEqual(t, len(at)+1, resource.MaxQuery)
+	require.Len(t, search.Fold(at), resource.MaxFoldedQuery)
+	s.addRow(acme, at, "", nil)
+
+	both(t, s, func(t *testing.T, e *pdtest.SearchEngine, l resource.SearchLimits) {
+		x := require.New(t)
+		ctx := as(t.Context(), acme)
+		for _, m := range []pdpb.SearchMatch{pdpb.SearchMatch_SEARCH_MATCH_EXACT, pdpb.SearchMatch_SEARCH_MATCH_PREFIX, pdpb.SearchMatch_SEARCH_MATCH_CONTAINS} {
+			res, err := serverOf(t, s, e, nil, l).Search(ctx, req(at, func(b *pdpb.SearchRequest_builder) { b.Match = m }))
+			x.NoError(err, m.String())
+			x.Equal([]string{at}, aliases(t, res), m.String())
+		}
+		_, err := serverOf(t, s, e, nil, l).Search(ctx, req(at+"a"))
+		x.Equal(codes.InvalidArgument, status.Code(err))
+	})
 }
 
 // TestATypeTheCallerMayNotListIsNotSearched: the policy is asked about the
