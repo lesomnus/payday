@@ -479,7 +479,7 @@ nothing in it outlives them for long; what keeps it is the loop
 - **A tenant put back** from its export says `pd.SearchTenantRestored` in the
   transaction that writes its rows, and the loop writes every row of it again.
 - **While the engine does not answer**, writes go on and wait in the queue,
-  and a search is `Unavailable`. The log says
+  and a search that asks it is `Unavailable`. The log says
   `search: the index is not kept current; what changed waits in the queue` as
   it begins, `... still not kept current ...` once a minute, and
   `search: the index is kept current again` when it is over.

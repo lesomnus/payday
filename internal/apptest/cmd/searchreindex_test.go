@@ -46,9 +46,11 @@ func TestASavedRowIsFoundAtOnce(t *testing.T) {
 	conn := pdtest.Serve(t, b.grpc(t))
 	_, err := app.NewRobotServiceClient(conn).Add(as, app.RobotAddRequest_builder{Tenant: tenant, Alias: "zz-saved"}.Build())
 	x.NoError(err)
+	e.TakeQueries()
 	res, err := pdpb.NewResourceServiceClient(conn).Search(as, searchFor("zz-saved"))
 	x.NoError(err)
 	x.Equal([]string{"zz-saved"}, foundNames(t, res), "found at once")
+	x.NotEmpty(e.TakeQueries(), "by the index, and not by the Lists")
 	x.Equal(1, inQueue(t, ctx, b), "and its line is the loop's still")
 
 	b.Fresh = nil
@@ -58,6 +60,7 @@ func TestASavedRowIsFoundAtOnce(t *testing.T) {
 	res, err = pdpb.NewResourceServiceClient(conn).Search(as, searchFor("zz-later"))
 	x.NoError(err)
 	x.Empty(foundNames(t, res), "without it, not before a pass")
+	x.NotEmpty(e.TakeQueries(), "the index was asked, and had it not")
 	drain(t, ctx, *b.Index)
 	res, err = pdpb.NewResourceServiceClient(conn).Search(as, searchFor("zz-later"))
 	x.NoError(err)
@@ -233,12 +236,13 @@ func TestAReindexWhileTheAppIsWrittenTo(t *testing.T) {
 	stale := pdid.New(pd.RobotDomain)
 	x.NoError(e.Write(ctx, []search.Op{search.Put(search.Doc{Type: "robot", ID: stale, Tenant: b.Tenant, Version: time.Now(),
 		Lines: []search.Line{{Field: search.IDField, Text: search.ID(stale)}, {Field: 4, Text: "zz-stale"}}})}))
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	found := func() []string {
 		t.Helper()
 		res, err := srv.Search(as, searchFor("zz"))
 		x.NoError(err)
+		x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 		names := foundNames(t, res)
 		slices.Sort(names)
 		return names
@@ -350,10 +354,20 @@ func TestTheLoopMakesTheIndexAsItStarts(t *testing.T) {
 		b, ctx, e := keptIndex(t)
 		b.robot(t, ctx, b.Tenant, "arm-01")
 		x.NoError(e.RemoveIndexes(ctx))
-		srv, err := b.Resources(cmd0)
+		srv, err := b.Resources(ctx, cmd0)
 		x.NoError(err)
+		e.TakeQueries()
 		_, err = srv.Search(b.as(ctx), searchFor("arm"))
 		x.Equal(codes.Unavailable, status.Code(err), "no index yet")
+		// Asked once, about every type -- none read by its List instead --
+		// and nothing read on its word, since it answered nothing.
+		qs := e.TakeQueries()
+		x.Len(qs, 1, "asked once, and not again in rounds")
+		asked := []string{}
+		for _, k := range qs[0].Kinds {
+			asked = append(asked, k.Type)
+		}
+		x.ElementsMatch(pd.SearchNames.Types(), asked)
 
 		in, release := holdFill(e)
 		stop := spinIndex(t, ctx, b)
@@ -367,9 +381,11 @@ func TestTheLoopMakesTheIndexAsItStarts(t *testing.T) {
 		close(release)
 		x.Eventually(func() bool { _, err := srv.Search(b.as(ctx), searchFor("arm")); return err == nil }, 10*time.Second, time.Millisecond)
 		stop()
+		e.TakeQueries()
 		res, err := srv.Search(b.as(ctx), searchFor("arm"))
 		x.NoError(err)
 		x.Equal([]string{"arm-01"}, foundNames(t, res))
+		x.NotEmpty(e.TakeQueries(), "found by the index it made")
 	})
 }
 
@@ -385,13 +401,14 @@ func TestAReindexAnswersAsBefore(t *testing.T) {
 	x.NoError(err)
 	drain(t, ctx, *b.Index)
 
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	ask := func() [][]string {
 		out := [][]string{}
 		for _, q := range []string{"arm", "lift", "acme", "a"} {
 			res, err := srv.Search(b.as(ctx), searchFor(q))
 			x.NoError(err)
+			x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 			out = append(out, foundNames(t, res))
 		}
 		return out
@@ -442,9 +459,11 @@ func TestAnIndexMadeAgainShowsNothingUnreadable(t *testing.T) {
 			x := require.New(t)
 			e.Honest()
 			lie.tell(e)
+			e.TakeQueries()
 			res, err := w.server(t, w.stack, e, nil, resource.SearchLimits{}).Search(w.as(w.ctx), searchFor("zk"))
 			x.NoError(err)
 			x.ElementsMatch([]string{"zk-mine", "zk-thing"}, foundNames(t, res))
+			x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 		})
 	}
 }
@@ -500,10 +519,12 @@ func TestTheStatusOfAnIndex(t *testing.T) {
 	x.NoError(<-done)
 
 	x.NoError(b.Index.RemoveIndexes(ctx))
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
+	e.TakeQueries()
 	_, err = srv.Search(b.as(ctx), searchFor("arm"))
 	x.Equal(codes.Unavailable, status.Code(err))
+	x.Len(e.TakeQueries(), 1, "the engine was asked, once")
 }
 
 // TestAnEngineWithoutTheAbilitiesInTheApp: a reindex and a removal are

@@ -30,8 +30,8 @@ s.Fresh = &search.Fresh{Indexer: *s.Index}
 
 With a shape, the loop makes the index again as it starts when the engine has
 none or one of another shape; without one it never does, and a deployment that
-has just named an engine answers every search `Unavailable` until an operator
-calls `Indexer.Reindex`. The trail's lease is the indexer's too
+has just named an engine answers every search that asks it `Unavailable` until
+an operator calls `Indexer.Reindex`. The trail's lease is the indexer's too
 (`Indexer.Lease`), so that two reindexes take turns. `pd doctor` says when an
 indexer has no `Shape`, or the app builds no `search.Fresh`.
 
@@ -100,14 +100,14 @@ that does not stops compiling. See
 your `cmd/serve.go` registers `ResourceService` inside `Server.Grpc`.
 
 `pd new` writes the service's assembly as a method of its own,
-`Server.Resources(c Config) (*resource.Server, error)`, which `Server.Grpc`
-registers, and `pd sandbox init` writes a `wasm/main.go` that registers it too.
-An app written before moves the lines from `walled, ok :=
-app.Find[pd.Sink](s.Walled)` to `pd.Resources(...)` out of `Grpc` into that
-method, and has `Grpc` call it:
+`Server.Resources(ctx context.Context, c Config) (*resource.Server, error)`,
+which `Server.Grpc` registers with its own `ctx`, and `pd sandbox init` writes
+a `wasm/main.go` that registers it too. An app written before moves the lines
+from `walled, ok := app.Find[pd.Sink](s.Walled)` to `pd.Resources(...)` out of
+`Grpc` into that method, and has `Grpc` call it:
 
 ```go
-resources, err := s.Resources(c)
+resources, err := s.Resources(ctx, c)
 if err != nil {
 	return nil, err
 }
@@ -119,7 +119,7 @@ Its sandbox builds from a `cmd.Config` it keeps (`c := cmd.Config{...}`, then
 `gate.Unary(s.Policy)`, and registers the service after the app's own:
 
 ```go
-resources, err := s.Resources(c)
+resources, err := s.Resources(ctx, c)
 if err != nil {
 	log.Fatal(err)
 }
@@ -129,7 +129,9 @@ pdpb.RegisterResourceServiceServer(srv, resources)
 The interceptor is what publishes a call's changes. Without it a write in the
 page published nothing, and an entity's `Watch` there sent what was there and
 then nothing, ever; it is sent each write now. A search in the sandbox is
-always the one with no engine. See
+always the one with no engine. `ctx` is there for a search's logger: an app
+that declares a search sets `searching.Log = log.From(ctx)` in `Resources`, so
+what a search says of its engine goes where the server's own lines go. See
 [the search guide](guide/search.md#10-serving-it-and-the-sandbox).
 
 ## `ResourceService` answers `Search`
@@ -158,7 +160,14 @@ then held to its own `List` (or `Get`) as well. The access record reads a
 hit's row as it reads a `WatchEvent`'s, and keeps a search's request without
 what was typed. A `relation.Options.Skip` that says yes to
 `/payday.ResourceService/Search` would open every type a search reads; leave
-it out. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
+it out. Making `Search` public, or covering it by a delegation, finds nothing:
+a search reads for no caller without a credential, no delegated call and no
+account calling as itself. `pd.Cost` charges a search one call for each type
+it searches, so a limit's burst below the number of searchable types refuses a
+search of every type. With an engine, a type the app's own scope narrows for a
+caller -- a `bare.Scope` beside the wall, a set -- is read by its `List` and
+not asked of the engine; an app that hides whole rows from some readers does
+it with relations or a scope, not in a layer. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
 
 ## An entity may say what a search finds it by
 

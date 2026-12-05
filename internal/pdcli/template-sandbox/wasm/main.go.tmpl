@@ -152,7 +152,7 @@ func main() {
 	// refused, since the page links no language for one. Until this app
 	// declares a search and hands `pd.Search` to `pd.Resources`
 	// (docs/guide/search.md), its Search answers Unimplemented.
-	resources, err := s.Resources(c)
+	resources, err := s.Resources(ctx, c)
 	if err != nil {
 		log.Fatal(err)
 	}

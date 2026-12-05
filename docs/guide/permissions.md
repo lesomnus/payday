@@ -395,9 +395,12 @@ The shape of its use:
    reads it nor compares it; it keeps it, bounds its length, and answers it.
 3. **Your scope or your handler narrows by it**: a `bare.Scope` beside
    `pd.Wall()` and `pd.Grouped` that reads the row and narrows each entity it
-   lists, or a handler that checks the one it was asked for. A path that does
-   not go through the walled reads — a raw query, a ticket signed for later —
-   has to check it too, because nothing payday generates will.
+   lists, or a handler that checks the one it was asked for. The scope reads
+   it off the frame, as above, and not off anything a layer of yours put into
+   the context: a search with an engine asks it whether it narrows a type
+   before any layer has run ([search](search.md#what-more-tells)). A path that
+   does not go through the walled reads — a raw query, a ticket signed for
+   later — has to check it too, because nothing payday generates will.
 
 It is the **token's, not the person's**: two tokens of one person carry two.
 Whatever you keep by `frame.Actor` — what a person may see, worked out once

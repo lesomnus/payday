@@ -69,6 +69,10 @@ On each call, `gate.Call.Actor` and its row identify the party being checked;
 operation. The resulting tenant scope intersects both answers and the credential
 grant. Set membership is intersected the same way through `frame.NarrowSet`.
 The verifier cannot widen the device credential by returning a broader grant.
+A presence that is not delegated is verified for `ResourceService.Search` once,
+as the call arrives, and the reads the search makes inside it -- each
+searchable type's `List` -- are decided by the gate asking both parties, as a
+call to that `List` would be.
 
 Use the ordinary policy for a station's permitted line or operation and a
 person's qualification. Do not implement a policy that unconditionally allows
@@ -125,7 +129,10 @@ verifier checked: issued to this agent, by this person, method by method, with a
 end and a revocation. **The verifier is then the only thing between the agent and
 everything the person may do**, so it holds the method against the delegation
 before it answers. A delegation that names no methods is a copy of the person's
-credential.
+credential. It is asked about the method dispatched and no other, which is why
+`ResourceService.Search` -- whose reads are every searchable type's `List` --
+answers a delegated call nothing, whether the delegation covers `Search` or not
+([the search guide](search.md#who-a-search-answers)).
 
 A station is not this. What a device may do and what the person at it is
 qualified for remain two questions, and the advice above stands for it: do not

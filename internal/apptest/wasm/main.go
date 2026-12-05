@@ -176,7 +176,7 @@ func main() {
 
 	// The app's services and payday's ResourceService, as the process
 	// assembles the second -- a search here is the one with no engine.
-	if err := sandbox.Register(srv, s, c); err != nil {
+	if err := sandbox.Register(ctx, srv, s, c); err != nil {
 		log.Fatal(err)
 	}
 

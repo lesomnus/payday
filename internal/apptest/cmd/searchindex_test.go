@@ -133,12 +133,13 @@ func TestIndexEveryWritePathEndsInTheRightDocument(t *testing.T) {
 		}
 		return texts(d)
 	}
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	found := func(q string) []string {
 		t.Helper()
 		res, err := srv.Search(as, searchFor(q))
 		x.NoError(err)
+		x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 		return foundNames(t, res)
 	}
 
@@ -368,7 +369,7 @@ func (h holdingEngine) Write(ctx context.Context, ops []search.Op) error {
 func TestIndexWhileTheEngineIsDown(t *testing.T) {
 	x := require.New(t)
 	b, ctx, e := keptIndex(t)
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	e.Fail(errors.New("connection refused"))
 
@@ -386,8 +387,10 @@ func TestIndexWhileTheEngineIsDown(t *testing.T) {
 	ended := make(chan error, 1)
 	go func() { ended <- spin.Run(ctx, slices.Values([]any{loop})) }()
 
+	e.TakeQueries()
 	_, err = srv.Search(b.as(ctx), searchFor("arm"))
 	x.Equal(codes.Unavailable, status.Code(err), "a search the engine cannot answer")
+	x.Len(e.TakeQueries(), 1, "asked once, and not again in rounds")
 	time.Sleep(50 * time.Millisecond)
 	x.Equal(2, inQueue(t, ctx, b), "the lines wait")
 	select {
@@ -398,9 +401,11 @@ func TestIndexWhileTheEngineIsDown(t *testing.T) {
 
 	e.Heal()
 	x.Eventually(func() bool { return inQueue(t, ctx, b) == 0 }, 10*time.Second, time.Millisecond)
+	e.TakeQueries()
 	res, err := srv.Search(b.as(ctx), searchFor("arm"))
 	x.NoError(err)
 	x.Equal([]string{"arm-01", "arm-02"}, foundNames(t, res))
+	x.NotEmpty(e.TakeQueries(), "found by the index")
 
 	cancel()
 	x.NoError(<-ended)
@@ -464,13 +469,14 @@ func TestIndexMadeAgainFromTheRowsAnswersAsBefore(t *testing.T) {
 	x.NoError(err)
 	drain(t, ctx, *b.Index)
 
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	ask := func() [][]string {
 		out := [][]string{}
 		for _, q := range []string{"arm", "lift", "acme", "a"} {
 			res, err := srv.Search(b.as(ctx), searchFor(q))
 			x.NoError(err)
+			x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 			out = append(out, foundNames(t, res))
 		}
 		return out
@@ -515,7 +521,7 @@ func TestIndexNoEngineNoLoop(t *testing.T) {
 
 	b.robot(t, ctx, b.Tenant, "arm-01")
 	x.Zero(inQueue(t, ctx, b))
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	res, err := srv.Search(b.as(ctx), searchFor("arm"))
 	x.NoError(err)
@@ -611,9 +617,11 @@ func TestIndexFilledByTheLoopShowsNothingUnreadable(t *testing.T) {
 			x := require.New(t)
 			e.Honest()
 			lie.tell(e)
+			e.TakeQueries()
 			res, err := w.server(t, w.stack, e, nil, resource.SearchLimits{}).Search(w.as(w.ctx), searchFor("zk"))
 			x.NoError(err)
 			x.ElementsMatch([]string{"zk-mine", "zk-thing"}, foundNames(t, res))
+			x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 		})
 	}
 

@@ -264,12 +264,14 @@ as the `Any` it is.
 $ app search -n 1 arm
 TYPE        NAME     ID
 app.Robot   arm-01   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d51
-search: more rows matched than are shown; narrow the query or raise --limit
-search: app.Machine was not searched to the end: it has no List, so a search with no engine cannot read it
+search: more rows may match than are shown; narrow the query or raise --limit
+search: app.Machine was not searched to the end: it has no List, and this search could read it only by its List
 ```
 
 **It says when the answer is not the whole of it**, on stderr and whatever
-`-o` is: `more`, a row matched past the last one shown, and each type the
+`-o` is: `more`, that a row past the last one shown may have matched -- with
+no engine one did, and with one the search may have stopped reading candidates
+short ([the search guide](search.md#what-more-tells)) -- and each type the
 search did not read to the end, with why. On stderr so that a `-o json` piped
 somewhere is the answer and nothing else, which holds both anyway. A server
 that serves no search -- the app declares none, or hands `pd.Search` to

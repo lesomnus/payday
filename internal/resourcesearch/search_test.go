@@ -1,4 +1,11 @@
-package resource_test
+// Package resourcesearch_test is the tests of `resource`'s Search against
+// fakes. They are here and not beside it because they use pdtest's engine,
+// and pdtest reaches a database driver, the configuration and the trail: a
+// test of `resource` is loaded by `go mod tidy` in every module that reaches
+// `resource` -- `relation` does, and so each adapter of it built as a module
+// of its own -- whose go.sum then had to name all of that for a test it never
+// runs. Nothing here needs `resource`'s insides.
+package resourcesearch_test
 
 import (
 	"context"
@@ -126,11 +133,18 @@ type store struct {
 	getsAsked  []pdid.Id
 	hideName   bool
 	unreadable error
+
+	// narrowed says which types an app's own scope narrows for every
+	// caller, by name, and narrowErr is what asking answers instead;
+	// narrowAsked counts the asking.
+	narrowed    map[string]bool
+	narrowErr   error
+	narrowAsked int
 }
 
 func newStore(t *testing.T) *store {
 	row, item := messages(t)
-	return &store{t: t, row: row, item: item, refused: map[pdid.Id]bool{}, page: 3}
+	return &store{t: t, row: row, item: item, refused: map[pdid.Id]bool{}, page: 3, narrowed: map[string]bool{}}
 }
 
 func (s *store) addRow(tenant pdid.Id, alias, name string, labels map[string]string) pdid.Id {
@@ -193,6 +207,17 @@ func (s *store) readable(ctx context.Context, by, entity string) ([]pdid.Id, boo
 	return ids, false, nil
 }
 
+// narrows is a type's SearchType.Narrowed: what `narrowed` says of it.
+func (s *store) narrows(typ string) func(context.Context) (bool, error) {
+	return func(context.Context) (bool, error) {
+		s.narrowAsked++
+		if s.narrowErr != nil {
+			return false, s.narrowErr
+		}
+		return s.narrowed[typ], nil
+	}
+}
+
 func (s *store) searching(engine search.Engine, policy gate.Policy) resource.Searching {
 	return resource.Searching{
 		Names:    names,
@@ -240,9 +265,11 @@ func (s *store) searching(engine search.Engine, policy gate.Policy) resource.Sea
 					s.t.Fatal("a row of a type read by reference is read by Get")
 					return nil, nil
 				},
+				Narrowed: s.narrows("row"),
 			},
 			"item": {
-				Global: true,
+				Global:   true,
+				Narrowed: s.narrows("item"),
 				Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 					s.getsAsked = append(s.getsAsked, id)
 					if s.refused[id] {
@@ -640,7 +667,9 @@ func TestAnEngineIsAskedOnlyAboutWhatTheCallerMayRead(t *testing.T) {
 	x.Equal([]string{"arm-3", "arm-1"}, aliases(t, res))
 	qs := e.TakeQueries()
 	x.Len(qs, 1, "the engine is asked once")
-	x.Equal(search.Query{Text: "arm", Mode: search.Prefix, Limit: 6, Kinds: []search.Kind{
+	// The limit, one, and the slack: what a few candidates dropped in the
+	// read back are made up from without asking again.
+	x.Equal(search.Query{Text: "arm", Mode: search.Prefix, Limit: 5 + 1 + resource.DefaultSlack, Kinds: []search.Kind{
 		{Type: "item", Tenants: search.Every(), Readable: search.Only(i), Fields: []int32{4}, Keys: []string{"cad/file"}},
 		{Type: "row", Tenants: search.Only(acme), Readable: search.Only(a), Fields: []int32{4, 7}, Keys: []string{"cad/file"}},
 	}}, qs[0])
@@ -778,9 +807,10 @@ func TestALiteralModeIsCheckedOnTheRowAsRead(t *testing.T) {
 // TestMoreIsOnlyAboutRowsTheCallerMayRead: with an engine, `more` is whether
 // more rows than the limit survived the read back, and nothing the engine said
 // of the rest: a candidate dropped is not counted. So a query that the
-// engine's honest `more` would answer true of because of a row an app's own
-// scope hides -- here a fake read that answers nothing of it -- is answered
-// false, and a page shorter than the limit is never `more`.
+// engine's honest `more` would answer true of because of a row the read back
+// drops -- an entry the index has not caught up with, or a row a layer hides;
+// here a fake read that answers nothing of it -- is answered false, and a page
+// shorter than the limit is never `more`.
 func TestMoreIsOnlyAboutRowsTheCallerMayRead(t *testing.T) {
 	x := require.New(t)
 	s, acme, _ := fixture(t)
@@ -799,7 +829,7 @@ func TestMoreIsOnlyAboutRowsTheCallerMayRead(t *testing.T) {
 	x.Len(res.GetHits(), 2)
 	x.True(res.GetMore())
 
-	// Hidden by "an app's scope": the engine still has it, the read does not.
+	// Gone from the read: the engine still has it, the read does not.
 	s.rows = slices.DeleteFunc(s.rows, func(v stored) bool { return v.id == scoped })
 	res, err = s.server(t, e, nil, resource.SearchLimits{}).Search(ctx, req("arm", limit(2)))
 	x.NoError(err)
@@ -888,4 +918,118 @@ func TestALabelIsMatchedUnderTheKeysNamed(t *testing.T) {
 		x.NoError(err)
 		x.Equal([]string{"a"}, aliases(t, res))
 	})
+}
+
+// TestATypeNarrowedBeyondTheQueryIsReadByItsListWithAnEngine: a type whose
+// reads are narrowed for the caller by more than an engine's query says is not
+// asked of the engine -- no kind of it in any query -- and is searched by its
+// List, as with no engine, under the same caps. The answer is the engine's
+// survivors first, in its order, then the rows the Lists matched, better
+// first; `limit` is of the whole, and `more` whether anything of either part
+// was left out by it.
+func TestATypeNarrowedBeyondTheQueryIsReadByItsListWithAnEngine(t *testing.T) {
+	s, acme, _ := fixture(t)
+	for _, v := range []string{"xarm", "arm-1", "arm"} {
+		s.addRow(acme, v, "", nil)
+	}
+	s.addItem("xarm-i")
+	s.addItem("arm")
+	s.narrowed["row"] = true
+	ctx := as(t.Context(), acme)
+	e := pdtest.NewSearchEngine(t)
+	index(t, e, s)
+
+	for _, v := range []struct {
+		limit uint32
+		hits  []string
+		more  bool
+	}{
+		{10, []string{"arm", "xarm-i", "arm", "arm-1", "xarm"}, false},
+		{5, []string{"arm", "xarm-i", "arm", "arm-1", "xarm"}, false},
+		{4, []string{"arm", "xarm-i", "arm", "arm-1"}, true},
+		{2, []string{"arm", "xarm-i"}, true},
+		{1, []string{"arm"}, true},
+	} {
+		x := require.New(t)
+		res, err := s.server(t, e, nil, resource.SearchLimits{}).Search(ctx, req("arm", func(b *pdpb.SearchRequest_builder) { b.Limit = v.limit }))
+		x.NoError(err)
+		x.Equal(v.hits, aliases(t, res), "the engine's, in its order, then the List's, better first: limit %d", v.limit)
+		x.Equal(v.more, res.GetMore(), "limit %d", v.limit)
+		x.Empty(res.GetIncomplete())
+		for _, q := range e.TakeQueries() {
+			for _, k := range q.Kinds {
+				x.NotEqual("row", k.Type, "a narrowed type was asked of the engine")
+			}
+		}
+	}
+
+	t.Run("its cap", func(t *testing.T) {
+		x := require.New(t)
+		res, err := s.server(t, e, nil, resource.SearchLimits{RowsPerType: 2}).Search(ctx, req("arm", func(b *pdpb.SearchRequest_builder) { b.Types = []string{"t.Row"} }))
+		x.NoError(err)
+		x.Equal([]string{"arm-1", "xarm"}, aliases(t, res), "only what was read is matched")
+		x.Equal(map[string]pdpb.SearchIncomplete_Reason{"t.Row": pdpb.SearchIncomplete_REASON_UNFINISHED}, reported(res))
+		x.Empty(e.TakeQueries(), "nothing to ask an engine")
+	})
+
+	t.Run("no List", func(t *testing.T) {
+		x := require.New(t)
+		s.narrowed["item"] = true
+		defer delete(s.narrowed, "item")
+		res, err := s.server(t, e, nil, resource.SearchLimits{}).Search(ctx, req("arm"))
+		x.NoError(err)
+		x.Equal([]string{"arm", "arm-1", "xarm"}, aliases(t, res))
+		x.Equal(map[string]pdpb.SearchIncomplete_Reason{"t.Item": pdpb.SearchIncomplete_REASON_NO_LIST}, reported(res))
+		x.Empty(e.TakeQueries(), "nothing to ask an engine")
+	})
+
+	t.Run("cannot be asked", func(t *testing.T) {
+		// What a List that failed so answers: said for a search of every
+		// type, the error for one that named it, and any other error fails
+		// the search.
+		x := require.New(t)
+		s.narrowErr = status.Error(codes.Unimplemented, "the scope said so")
+		defer func() { s.narrowErr = nil }()
+		res, err := s.server(t, e, nil, resource.SearchLimits{}).Search(ctx, req("arm"))
+		x.NoError(err)
+		x.Empty(res.GetHits())
+		x.Equal(map[string]pdpb.SearchIncomplete_Reason{"t.Row": pdpb.SearchIncomplete_REASON_UNLISTABLE, "t.Item": pdpb.SearchIncomplete_REASON_UNLISTABLE}, reported(res))
+		_, err = s.server(t, e, nil, resource.SearchLimits{}).Search(ctx, req("arm", func(b *pdpb.SearchRequest_builder) { b.Types = []string{"t.Row"} }))
+		x.Equal(codes.Unimplemented, status.Code(err))
+		s.narrowErr = status.Error(codes.Internal, "the scope broke")
+		_, err = s.server(t, e, nil, resource.SearchLimits{}).Search(ctx, req("arm"))
+		x.Equal(codes.Internal, status.Code(err))
+		x.Empty(e.TakeQueries())
+	})
+}
+
+// TestWhetherATypeIsNarrowedIsAskedOnlyWithAnEngine: with no engine, nothing
+// asks it and nothing changes -- every type is read by its List as before. A
+// search with an engine is refused where it is made when a type cannot say,
+// rather than reading "cannot tell" as either answer.
+func TestWhetherATypeIsNarrowedIsAskedOnlyWithAnEngine(t *testing.T) {
+	x := require.New(t)
+	s, acme, _ := fixture(t)
+	s.addRow(acme, "arm", "", nil)
+	s.narrowed["row"] = true
+	res, err := s.server(t, nil, nil, resource.SearchLimits{}).Search(as(t.Context(), acme), req("arm"))
+	x.NoError(err)
+	x.Equal([]string{"arm"}, aliases(t, res))
+	x.Zero(s.narrowAsked)
+
+	for _, engine := range []bool{false, true} {
+		v := s.searching(nil, nil)
+		if engine {
+			v = s.searching(pdtest.NewSearchEngine(t), nil)
+		}
+		ty := v.Types["item"]
+		ty.Narrowed = nil
+		v.Types["item"] = ty
+		_, err = resource.NewWith(watch.New(watch.Memory()), func(_ context.Context, v proto.Message) (proto.Message, error) { return v, nil }, nil, resource.WithSearch(v))
+		if engine {
+			x.ErrorContains(err, "t.Item: an engine is given and nothing says whether")
+		} else {
+			x.NoError(err)
+		}
+	}
 }
