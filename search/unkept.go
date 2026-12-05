@@ -17,8 +17,10 @@ const (
 
 	// unkeptStale is how long the line saying so may go unkept before a loop
 	// with an engine takes it that no server with no engine runs any more: a
-	// few of [unkeptEvery], so that a beat missed to a slow database, or
-	// clocks a little apart, is not read as the last server gone.
+	// few of [unkeptEvery], so that a beat or two missed to a slow database is
+	// not read as the last server gone. Both ends of it are the database's
+	// clock -- the time written, and the now it is read against -- so no
+	// process's clock moves it.
 	unkeptStale = 3 * unkeptEvery
 )
 
@@ -27,7 +29,12 @@ const (
 // it writes the line saying the deployment runs with no engine
 // ([StaleEverything], [Queue.Mark]) -- or, if it is there, moves its time to
 // now. The line's time is the last moment a server with no engine said it was
-// running.
+// running, on the database's clock: a server whose own clock is minutes
+// behind, or ahead, writes the same time as one whose clock is right, and the
+// loop that reads it judges it by the same clock. Rejected: the server's own
+// clock, which is how it was -- one running behind looked gone while it was
+// alive, and the index was made again every minute it ran; one that once
+// wrote from a clock ahead kept the line looking kept long after it was gone.
 //
 //	if engine == nil {
 //		s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
@@ -56,9 +63,6 @@ type Unkept struct {
 	// Queue is where the line is written: `pd.SearchQueue(client)`.
 	Queue Queue
 
-	// Now is the clock; nil is [time.Now].
-	Now func() time.Time
-
 	// Log is what it says a write that failed in; nil is [slog.Default].
 	Log *slog.Logger
 }
@@ -67,14 +71,6 @@ func (u Unkept) SpinName() string { return UnkeptName }
 
 // SpinEverywhere says each process runs its own: see [Unkept].
 func (u Unkept) SpinEverywhere() {}
-
-func (u Unkept) now() time.Time {
-	now := time.Now
-	if u.Now != nil {
-		now = u.Now
-	}
-	return now().UTC().Truncate(time.Microsecond)
-}
 
 // Spin keeps the line until ctx is done. A write that fails is said in the
 // log and tried again at the next beat; it answers an error only when it was
@@ -92,7 +88,7 @@ func (u Unkept) Spin(ctx context.Context) error {
 	t := time.NewTicker(unkeptEvery)
 	defer t.Stop()
 	for {
-		switch err := u.Queue.Mark(ctx, u.now()); {
+		switch err := u.Queue.Mark(ctx); {
 		case ctx.Err() != nil:
 			return nil
 		case err != nil && !failing:

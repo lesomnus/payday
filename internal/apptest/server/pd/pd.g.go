@@ -23233,14 +23233,48 @@ type searchQueue struct{ db *ent.Client }
 // row however many servers write it at once.
 var searchUnkept = pdid.None(SearchStaleDomain).Uuid()
 
-// Due is two reads of the index on `date_due` and the key, and the least
-// keys of what they answer: the lines never looked at, which have no
-// `date_due` and are read in the order of their keys; and the lines put off
-// whose time has come, read in the order it came, so that a read stops
-// after `n` of them however many are due -- after an erase of many rows,
-// each one's second write comes due within the same minutes. Of those, the
-// `n` least keys: a line put off and due again was written before most
-// lines never looked at, and comes before them.
+// Now is the database's clock, as microseconds since the epoch, which each
+// dialect answers as an integer whatever its time zone and however its
+// driver hands back a time: PostgreSQL its `clock_timestamp()` -- the
+// moment, not its transaction's start -- to the microsecond; SQLite what
+// `'now'` says, to the millisecond, which is the clock of the machine the
+// file is on and so of every process that opens it; MySQL `NOW(6)`.
+func (q searchQueue) Now(ctx context.Context) (time.Time, error) {
+	var query string
+	switch d := q.db.Dialect(); d {
+	case dialect.Postgres:
+		query = "SELECT CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000) AS BIGINT)"
+	case dialect.SQLite:
+		query = "SELECT CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER) * 1000"
+	case dialect.MySql:
+		query = "SELECT CAST(UNIX_TIMESTAMP(NOW(6)) * 1000000 AS SIGNED)"
+	default:
+		return time.Time{}, fmt.Errorf("search: the queue reads no clock of a %s database", d)
+	}
+
+	var rows sql.Rows
+	if err := q.db.Driver().Query(ctx, query, []any{}, &rows); err != nil {
+		return time.Time{}, fmt.Errorf("search: the database's clock: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return time.Time{}, fmt.Errorf("search: the database's clock: no row: %w", rows.Err())
+	}
+	var us int64
+	if err := rows.Scan(&us); err != nil {
+		return time.Time{}, fmt.Errorf("search: the database's clock: %w", err)
+	}
+
+	return time.UnixMicro(us).UTC(), rows.Err()
+}
+
+// Due is two reads of the index on `date_due` and the key: the lines never
+// looked at, which have no `date_due` and are read in the order of their
+// keys; and the lines put off whose time has come, read in the order it
+// came, so that a read stops after `n` of them however many are due --
+// after an erase of many rows, each one's second write comes due within the
+// same minutes. Of each, the share `search.DueSplit` gives it, answered by
+// key.
 func (q searchQueue) Due(ctx context.Context, now time.Time, n int) ([]search.Stale, error) {
 	if n <= 0 {
 		return nil, nil
@@ -23259,13 +23293,14 @@ func (q searchQueue) Due(ctx context.Context, now time.Time, n int) ([]search.St
 		return nil, err
 	}
 
-	out := make([]search.Stale, 0, len(fresh)+len(again))
-	for _, v := range slices.Concat(fresh, again) {
+	f, a := search.DueSplit(len(fresh), len(again), n)
+	out := make([]search.Stale, 0, f+a)
+	for _, v := range slices.Concat(fresh[:f], again[:a]) {
 		out = append(out, searchStaleOf(v))
 	}
 	slices.SortFunc(out, func(a, b search.Stale) int { return a.Id.Uuid().Compare(b.Id.Uuid()) })
 
-	return out[:min(n, len(out))], nil
+	return out, nil
 }
 
 // OfKind reads the table for one kind, which has no index of its own: it is
@@ -23298,7 +23333,10 @@ func (q searchQueue) OfKind(ctx context.Context, k search.StaleKind) ([]search.S
 	return out, nil
 }
 
-func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, failed bool) error {
+// PutOff is a statement for each 1000 lines, and two where a line
+// that failed may have counted waits for a fill below none, which it counts
+// up from none.
+func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, why search.PutOffFor) error {
 	for part := range slices.Chunk(ids, 1000) {
 		keys := make([]uuid.UUID, 0, len(part))
 		for _, v := range part {
@@ -23310,10 +23348,19 @@ func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time,
 			continue
 		}
 		u := q.db.SearchStale.Update().Where(entSearchStale.IdIn(keys...)).SetDateDue(moment(until))
-		if failed {
-			u.AddFailed(1)
-		} else {
+		switch why {
+		case search.PutOffSecond:
 			u.SetFailed(0)
+		case search.PutOffFailed:
+			if _, err := q.db.SearchStale.Update().Where(entSearchStale.IdIn(keys...), entSearchStale.FailedLT(0)).SetFailed(0).Save(ctx); err != nil {
+				return err
+			}
+			u.AddFailed(1)
+		case search.PutOffFill:
+			u.AddFailed(-1)
+		case search.PutOffHeld:
+		default:
+			return fmt.Errorf("search: put off for %d, which this build does not know", why)
 		}
 		if _, err := u.Save(ctx); err != nil {
 			return err
@@ -23388,6 +23435,9 @@ func (q searchQueue) Count(ctx context.Context, now time.Time) (search.QueueCoun
 	if out.Waiting, err = q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedEQ(0)).Count(ctx); err != nil {
 		return out, err
 	}
+	if out.WaitingOnFill, err = q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedLT(0)).Count(ctx); err != nil {
+		return out, err
+	}
 	if out.Unkept, _, err = q.Marked(ctx); err != nil {
 		return out, err
 	}
@@ -23395,12 +23445,16 @@ func (q searchQueue) Count(ctx context.Context, now time.Time) (search.QueueCoun
 	return out, nil
 }
 
-// Mark moves the line's time forward first, and writes it only when there
-// was none to move: one statement a minute for each server with no engine,
-// on a line that is nearly always there. Two that find none at once both
-// write it; the key keeps it to one, and the one that lost moves its time.
-func (q searchQueue) Mark(ctx context.Context, at time.Time) error {
-	at = moment(at)
+// Mark reads the database's clock, moves the line's time forward to it, and
+// writes the line only when there was none to move: two statements a minute
+// for each server with no engine, on a line that is nearly always there.
+// Two that find none at once both write it; the key keeps it to one, and
+// the one that lost moves its time.
+func (q searchQueue) Mark(ctx context.Context) error {
+	at, err := q.Now(ctx)
+	if err != nil {
+		return err
+	}
 	forward := func() (bool, error) {
 		n, err := q.db.SearchStale.Update().
 			Where(entSearchStale.IdEQ(searchUnkept), entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLT(at))).
@@ -23417,7 +23471,7 @@ func (q searchQueue) Mark(ctx context.Context, at time.Time) error {
 		return err
 	}
 
-	err := q.db.SearchStale.Create().
+	err = q.db.SearchStale.Create().
 		SetId(searchUnkept).
 		SetKind(int32(apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING)).
 		SetObjectType("").

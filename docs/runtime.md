@@ -1614,11 +1614,13 @@ lines of the app's search queue that are due -- written in each write's
 transaction, and due as they are written -- reads each row they name as it is
 now with no wall (`pd.SearchRows`), writes its document or its removal, and
 takes a put's line out. A removal's line is put off for five minutes
-(`Indexer.Grace`) on the loop's own clock and written once more then, after
+(`Indexer.Grace`) on the database's clock and written once more then, after
 any fill running then has ended, and taken out. A row the engine refuses by
-itself, a newer build's kind, and what the engine cannot do are put off in the
-queue -- what the loop remembers of a line is in the line, not in a process --
-counted, and said once a minute.
+itself, while it takes others, a newer build's kind, and what the engine cannot
+do are put off in the queue -- what the loop remembers of a line is in the
+line, not in a process, and every time in it is the database's -- counted, and
+said once a minute. Each pass reads half a batch of lines never looked at and
+half of lines put off, so neither waits on the other.
 
 - **State and versions.** A document is the row as it is, never what a write
   changed, and is versioned by the row's own `date_updated`; so is the removal
@@ -1629,9 +1631,10 @@ counted, and said once a minute.
   that does not cover -- an entity with no version, the writers' clocks, a row
   put back at an old version -- is said in the package comment of `search`.
 - **It waits, and does not give up.** A pass the engine does not take leaves
-  every line in the queue and is tried again, a second later and twice as long
-  each time up to a minute, said in the log as it begins, once a minute while
-  it lasts and when it ends. Writes to the database never wait on the engine.
+  every line in the queue, counts nothing against them, and is tried again, a
+  second later and twice as long each time up to a minute, said in the log as
+  it begins, once a minute while it lasts and when the engine takes a write
+  again. Writes to the database never wait on the engine.
   Built without its queue, rows or engine, it gives up as it starts.
 - **A tenant whole.** Taken out, every document of it goes in one call if
   the engine is a `search.TenantRemover`, and once more past the grace; if

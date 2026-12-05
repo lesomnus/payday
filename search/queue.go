@@ -27,14 +27,31 @@ import (
 // is kept in the line ([Stale.Due], [Stale.Failed]), so that every process
 // reads the same queue the same way and a lease changing hands loses nothing.
 //
+// Every time it holds or is compared with -- when a line is due, what it is
+// put off until, the line a server with no engine keeps -- is on the
+// database's clock ([Queue.Now]), and on no process's: what one process
+// writes, another reads, and two processes' clocks are as far apart as they
+// happen to be.
+//
 // It reads and writes the deployment's database with no wall: what takes it
 // has no caller, and a line is about a row of any tenant.
 type Queue interface {
-	// Due answers at most `n` lines due at `now` -- never put off, or put off
-	// until `now` or before -- the least keys first; the line saying the
-	// deployment runs with no engine ([StaleEverything]) is never among them.
-	// A line written is due at once, wherever its key sorts: a write that
-	// committed after a later-keyed one was read is read all the same.
+	// Now is the database's clock, to the microsecond or as near as the
+	// database keeps it: what every time below is on. A pass reads it once.
+	Now(ctx context.Context) (time.Time, error)
+
+	// Due answers at most `n` lines due at `now`, in the order of their keys,
+	// of two kinds, each given half of `n` whatever the other holds: lines never
+	// looked at, the least keys of them; and lines put off whose time has
+	// come, the earliest time first. What one kind has too few of to take
+	// its half, the other takes, and so does the one left over from an odd
+	// `n`, the kind with more due taking it ([DueSplit]). So a line never
+	// looked at is not held up by lines put off -- however many are due again
+	// at once -- and a line put off is not held up by lines written after it,
+	// however fast they come. The line saying the deployment runs with no
+	// engine ([StaleEverything]) is never among them. A line written is due
+	// at once, wherever its key sorts: a write that committed after a
+	// later-keyed one was read is read all the same.
 	Due(ctx context.Context, now time.Time, n int) ([]Stale, error)
 
 	// OfKind answers every line of kind `k`, due or not, by key: what a line
@@ -42,12 +59,10 @@ type Queue interface {
 	// it), and what a reindex covers. Lines about a whole tenant are few.
 	OfKind(ctx context.Context, k StaleKind) ([]Stale, error)
 
-	// PutOff makes the lines of `ids` due at `until` rather than now. With
-	// `failed`, each one's count of times put off for failing goes up by one;
-	// without, it is set back to none -- a line put off with none is one
-	// waiting for its second write ([Indexer]). A line already taken out is
+	// PutOff makes the lines of `ids` due at `until` rather than now, and
+	// does to each one's count what `why` says. A line already taken out is
 	// not an error.
-	PutOff(ctx context.Context, ids []pdid.Id, until time.Time, failed bool) error
+	PutOff(ctx context.Context, ids []pdid.Id, until time.Time, why PutOffFor) error
 
 	// Remove takes out the lines of `ids`, and answers how many there were. A
 	// line already taken out is not an error: two takers that read the same
@@ -60,11 +75,11 @@ type Queue interface {
 	Count(ctx context.Context, now time.Time) (QueueCount, error)
 
 	// Mark writes the line saying the deployment runs with no engine at its
-	// one key, the least of the queue's domain, with `at` as its time; or,
-	// if it is there, moves its time forward to `at` -- never back. One line
-	// however many processes write it at once: the database keeps the key to
-	// one row. See [Unkept].
-	Mark(ctx context.Context, at time.Time) error
+	// one key, the least of the queue's domain, with the database's now
+	// ([Queue.Now]) as its time; or, if it is there, moves its time forward
+	// to that -- never back. One line however many processes write it at
+	// once: the database keeps the key to one row. See [Unkept].
+	Mark(ctx context.Context) error
 
 	// Marked answers the time of the line saying the deployment runs with no
 	// engine, and whether there is one.
@@ -77,6 +92,57 @@ type Queue interface {
 	// stays.
 	Unmark(ctx context.Context, at time.Time) (bool, error)
 }
+
+// DueSplit is how many of `fresh` lines never looked at and of `again` lines
+// put off and due again a read of `n` takes ([Queue.Due]): half of `n` each,
+// what one has too few of to take its half to the other, and the one left
+// over from an odd `n` to whichever has more, lines never looked at on a tie.
+//
+// So, with a batch of two or more, a line never looked at with k such lines
+// before it is read within k/(n/2)+1 reads, whatever is put off; and a line
+// put off and due, with k due no later than it, within as many, whatever is
+// written. Rejected: lines never looked at first, which is what keeps new
+// writes quick and what leaves a line put off -- a removal's second write --
+// waiting for as long as writes come faster than a batch a pass; and the least
+// keys of both, the rule this replaced, under which lines due again and again
+// -- removals waiting for a fill -- made every batch and a write after them
+// was never read. A batch of one has no half to give, and is the kind with
+// more due.
+func DueSplit(fresh, again, n int) (int, int) {
+	n = max(n, 0)
+	f, a := min(fresh, n/2), min(again, n/2)
+	if fresh >= again {
+		f = min(fresh, n-a)
+		a = min(again, n-f)
+	} else {
+		a = min(again, n-f)
+		f = min(fresh, n-a)
+	}
+	return f, a
+}
+
+// PutOffFor is why a line is put off, which says what [Queue.PutOff] does to
+// its count ([Stale.Failed]).
+type PutOffFor int
+
+const (
+	// PutOffSecond is a removal written once, waiting for its second write
+	// ([Indexer.Grace]): its count is set back to none.
+	PutOffSecond PutOffFor = iota + 1
+
+	// PutOffFailed is a line that failed by itself: its count goes up by
+	// one, from none if it counted waits for a fill.
+	PutOffFailed
+
+	// PutOffFill is a removal due its second write while a new index is
+	// filled: its count goes down by one, so that it counts, below none, the
+	// times it waited.
+	PutOffFill
+
+	// PutOffHeld is a line tried in a pass the engine took nothing of, which
+	// says nothing of the line: its count is left as it is.
+	PutOffHeld
+)
 
 // QueueCount is what a [Queue] holds at a moment, by what the loop does with
 // it.
@@ -95,9 +161,16 @@ type QueueCount struct {
 	PutOffOldest Stale
 	PutOffMost   int
 
-	// Waiting is how many lines are put off with no failure: a removal's line
-	// waiting for its second write ([Indexer.Grace]), or for a fill to end.
+	// Waiting is how many lines are put off with no failure and not yet due
+	// again: a removal's line waiting for its second write ([Indexer.Grace]),
+	// and for a few seconds a line tried in a pass the engine took nothing of
+	// -- which the queue cannot tell apart.
 	Waiting int
+
+	// WaitingOnFill is how many lines are a removal's due its second write
+	// and put off, not yet due again, because a new index is being filled:
+	// what a fill that stopped part way holds up until it is removed.
+	WaitingOnFill int
 
 	// Unkept is the time of the line saying the deployment runs with no
 	// engine ([Queue.Mark]), and zero with none.
@@ -122,18 +195,24 @@ type Stale struct {
 	// At is when the line was written, on its writer's clock.
 	At time.Time
 
-	// Due is when the line was put off until, on the clock of the loop that
-	// put it off, and zero for a line never put off.
+	// Due is when the line was put off until, on the database's clock
+	// ([Queue.Now]), and zero for a line never put off.
 	Due time.Time
 
 	// Failed is how many times the line was put off for failing. A line put
-	// off with none (Due set) is waiting for its second write.
+	// off with none (Due set) is waiting for its second write; with fewer
+	// than none, its second write was due and has waited that many times for
+	// a new index to be filled ([PutOffFill]).
 	Failed int
 }
 
 // second says the line was put off with no failure: what it asks was done
-// once, and is to be done again now.
-func (v Stale) second() bool { return !v.Due.IsZero() && v.Failed == 0 }
+// once, or tried while the engine took nothing, and is to be done again now.
+func (v Stale) second() bool { return !v.Due.IsZero() && v.Failed <= 0 }
+
+// failures is how many times the line was put off for failing, waits for a
+// fill not counted.
+func (v Stale) failures() int { return max(v.Failed, 0) }
 
 // StaleKind is what a line of a [Queue] asks. The zero value is a kind this
 // build does not know, which a taker leaves for a build that does rather than

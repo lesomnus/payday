@@ -177,9 +177,7 @@ func TestReindexAFillDoesNotOutliveATenantErasedWhole(t *testing.T) {
 	x.True(ok, "swapped in with the page the fill read before the tenant went")
 	drain(t, ctx, *b.Index)
 	x.Equal(1, inQueue(t, ctx, b), "the tenant's line, put off for its grace")
-	later := *b.Index
-	later.Now = func() time.Time { return time.Now().Add(search.DefaultIndexGrace) }
-	drain(t, ctx, later)
+	drain(t, ctx, pastGrace(*b.Index))
 	x.Zero(inQueue(t, ctx, b), "and taken out after its second removal")
 	for _, id := range ids {
 		d, ok := e.Doc("robot", id)
@@ -264,11 +262,11 @@ func spinUnkept(t *testing.T, ctx context.Context, b *built) func() {
 	}
 }
 
-// minutesOn is `b`'s indexer with its clock four minutes ahead: the loop as
-// it is once the last server with no engine has been gone that long.
+// minutesOn is `b`'s indexer with its queue read four minutes from now: the
+// loop as it is once the last server with no engine has been gone that long.
 func minutesOn(b *built) *built {
 	x := *b.Index
-	x.Now = func() time.Time { return time.Now().Add(4 * time.Minute) }
+	x.Queue = ahead{x.Queue, 4 * time.Minute}
 	c := *b
 	c.Index = &x
 	return &c
@@ -396,10 +394,10 @@ func TestIndexARollingDeployToNoEngineKeepsTheMark(t *testing.T) {
 
 // TestIndexTheMarkIsOneLineAtOneKey: however many servers with no engine
 // write it at once, the line is one row, at the least key of the queue's
-// domain; its time moves forward and never back; it is due never, counted
-// apart, and put off by nothing; it is taken out only by a time no earlier
-// than its own. A server with no engine runs the loop that keeps it, and one
-// with an engine does not.
+// domain, its time the database's when it was written; its time moves forward
+// and never back; it is due never, counted apart, and put off by nothing; it
+// is taken out only by a time no earlier than its own. A server with no
+// engine runs the loop that keeps it, and one with an engine does not.
 func TestIndexTheMarkIsOneLineAtOneKey(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -407,12 +405,15 @@ func TestIndexTheMarkIsOneLineAtOneKey(t *testing.T) {
 	unkeptOf(t, b)
 	q := pd.SearchQueue(b.Ent)
 
-	base := time.Now().UTC().Truncate(time.Microsecond)
+	before, err := q.Now(ctx)
+	x.NoError(err)
 	var wg sync.WaitGroup
-	for i := range 8 {
-		wg.Go(func() { x.NoError(q.Mark(ctx, base.Add(time.Duration(i)*time.Second))) })
+	for range 8 {
+		wg.Go(func() { x.NoError(q.Mark(ctx)) })
 	}
 	wg.Wait()
+	after, err := q.Now(ctx)
+	x.NoError(err)
 	x.Equal(1, inQueue(t, ctx, b))
 	v, err := b.Ent.SearchStale.Get(ctx, pdid.None(pd.SearchStaleDomain).Uuid())
 	x.NoError(err, "at the least key, which comes before every line")
@@ -420,25 +421,31 @@ func TestIndexTheMarkIsOneLineAtOneKey(t *testing.T) {
 	at, ok, err := q.Marked(ctx)
 	x.NoError(err)
 	x.True(ok)
-	x.True(at.Equal(base.Add(7*time.Second)), "the latest of them: %s", at)
-	x.NoError(q.Mark(ctx, base))
+	x.False(at.Before(before) || at.After(after), "the database's now, as the latest wrote it: %s, between %s and %s", at, before, after)
+
+	// A time ahead of the database's -- which nothing writes now -- is not
+	// moved back.
+	ahead := at.Add(time.Hour)
+	x.NoError(b.Ent.SearchStale.UpdateOneId(pdid.None(pd.SearchStaleDomain).Uuid()).SetDateDue(ahead).Exec(ctx))
+	x.NoError(q.Mark(ctx))
 	at, _, err = q.Marked(ctx)
 	x.NoError(err)
-	x.True(at.Equal(base.Add(7*time.Second)), "never back")
+	x.True(at.Equal(ahead), "never back")
+	base := after
 
 	due, err := q.Due(ctx, base.Add(time.Hour), 10)
 	x.NoError(err)
 	x.Empty(due, "never due")
 	c, err := q.Count(ctx, base.Add(time.Hour))
 	x.NoError(err)
-	x.Zero(c.Due+c.PutOff+c.Waiting, "counted apart")
+	x.Zero(c.Due+c.PutOff+c.Waiting+c.WaitingOnFill, "counted apart")
 	x.True(c.Unkept.Equal(at))
-	x.NoError(q.PutOff(ctx, []pdid.Id{pdid.None(pd.SearchStaleDomain)}, base.Add(time.Hour), true))
+	x.NoError(q.PutOff(ctx, []pdid.Id{pdid.None(pd.SearchStaleDomain)}, base.Add(time.Hour), search.PutOffFailed))
 	again, _, err := q.Marked(ctx)
 	x.NoError(err)
 	x.True(again.Equal(at), "put off by nothing")
 
-	gone, err := q.Unmark(ctx, base.Add(6*time.Second))
+	gone, err := q.Unmark(ctx, at.Add(-time.Second))
 	x.NoError(err)
 	x.False(gone, "kept since the time read: stays")
 	gone, err = q.Unmark(ctx, at)

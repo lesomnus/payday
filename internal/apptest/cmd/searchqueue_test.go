@@ -435,9 +435,9 @@ func TestTheQueueIsTakenOldestFirst(t *testing.T) {
 	// keys among the rest; counted once for each time it failed, and set
 	// back to none when put off for a second write.
 	later := now.Add(time.Minute).UTC().Truncate(time.Microsecond)
-	x.NoError(q.PutOff(ctx, []pdid.Id{all[2].Id, all[3].Id}, later, true))
-	x.NoError(q.PutOff(ctx, []pdid.Id{all[3].Id}, later, true))
-	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, false))
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[2].Id, all[3].Id}, later, search.PutOffFailed))
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[3].Id}, later, search.PutOffFailed))
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, search.PutOffSecond))
 	due, err := q.Due(ctx, now, 100)
 	x.NoError(err)
 	x.Equal(slices.Concat(all[:2], all[5:]), due)
@@ -456,11 +456,34 @@ func TestTheQueueIsTakenOldestFirst(t *testing.T) {
 	x.Equal(2, counts.PutOffMost)
 	x.Equal(1, counts.Waiting, "put off with no failure: a second write")
 	x.True(counts.Unkept.IsZero())
-	x.NoError(q.PutOff(ctx, []pdid.Id{all[3].Id}, later, false))
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[3].Id}, later, search.PutOffSecond))
 	counts, err = q.Count(ctx, now)
 	x.NoError(err)
 	x.Equal(1, counts.PutOffMost, "set back to none")
 	x.Equal(2, counts.Waiting)
+
+	// Waiting for a fill: counted below none, and apart; failing after it,
+	// counted from none.
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, search.PutOffFill))
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, search.PutOffFill))
+	counts, err = q.Count(ctx, now)
+	x.NoError(err)
+	x.Equal(1, counts.Waiting)
+	x.Equal(1, counts.WaitingOnFill)
+	due, err = q.Due(ctx, later, 100)
+	x.NoError(err)
+	x.Equal(-2, due[slices.IndexFunc(due, func(v search.Stale) bool { return v.Id == all[4].Id })].Failed)
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, search.PutOffHeld))
+	due, err = q.Due(ctx, later, 100)
+	x.NoError(err)
+	x.Equal(-2, due[slices.IndexFunc(due, func(v search.Stale) bool { return v.Id == all[4].Id })].Failed, "held: left as it is")
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, search.PutOffFailed))
+	counts, err = q.Count(ctx, now)
+	x.NoError(err)
+	x.Equal(2, counts.PutOff, "the line before it, and it")
+	x.Equal(1, counts.PutOffMost, "counted from none")
+	x.Zero(counts.WaitingOnFill)
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, search.PutOffSecond))
 
 	n, err := q.Remove(ctx, []pdid.Id{all[1].Id, all[3].Id, all[7].Id})
 	x.NoError(err)
@@ -472,4 +495,90 @@ func TestTheQueueIsTakenOldestFirst(t *testing.T) {
 	n, err = q.Remove(ctx, []pdid.Id{all[1].Id, all[0].Id})
 	x.NoError(err)
 	x.Equal(1, n, "a line already taken out is not an error")
+}
+
+// TestTheQueuesClockIsTheDatabases: what the queue's times are on -- when a
+// line is due, what it is put off until, the line a server with no engine
+// keeps -- is the database's clock, read as an integer every dialect answers
+// the same way: in UTC, to the microsecond at the finest, moving, and here,
+// where the database runs on this machine or in a container on it, within
+// moments of this process's clock. A line put off until a time is due at that
+// time and not a microsecond before, as the database stores and compares it;
+// and the line a server with no engine writes holds the database's now.
+func TestTheQueuesClockIsTheDatabases(t *testing.T) {
+	x := require.New(t)
+	b, ctx := indexed(t)
+	q := pd.SearchQueue(b.Ent)
+
+	before := time.Now()
+	now, err := q.Now(ctx)
+	x.NoError(err)
+	after := time.Now()
+	x.Equal(time.UTC, now.Location())
+	x.Equal(now, now.Truncate(time.Microsecond))
+	x.WithinRange(now, before.Add(-5*time.Second), after.Add(5*time.Second))
+	time.Sleep(20 * time.Millisecond)
+	then, err := q.Now(ctx)
+	x.NoError(err)
+	x.True(then.After(now), "it moves: %s, then %s", now, then)
+
+	_, err = b.Ungated.Robot().AddMany(ctx, robots(b.Tenant, "arm-01"))
+	x.NoError(err)
+	lines, err := q.Due(ctx, then.Add(time.Second), 10)
+	x.NoError(err)
+	x.Len(lines, 1)
+	until := then.Add(time.Minute)
+	x.NoError(q.PutOff(ctx, []pdid.Id{lines[0].Id}, until, search.PutOffSecond))
+	due, err := q.Due(ctx, until.Add(-time.Microsecond), 10)
+	x.NoError(err)
+	x.Empty(due, "not a microsecond before")
+	due, err = q.Due(ctx, until, 10)
+	x.NoError(err)
+	x.Len(due, 1, "and at it")
+	x.True(due[0].Due.Equal(until), "held as it was written: %s", due[0].Due)
+
+	x.NoError(q.Mark(ctx))
+	last, err := q.Now(ctx)
+	x.NoError(err)
+	at, ok, err := q.Marked(ctx)
+	x.NoError(err)
+	x.True(ok)
+	x.False(at.Before(then) || at.After(last), "the mark is the database's now: %s, between %s and %s", at, then, last)
+}
+
+// TestTheQueueGivesHalfABatchToEach: with more lines put off and due again
+// than a batch, and more never looked at, a read of four is two of each --
+// the least keys of those never looked at, and the earliest due of the rest
+// -- by key; and with too few of one, the other takes what it leaves.
+func TestTheQueueGivesHalfABatchToEach(t *testing.T) {
+	x := require.New(t)
+	b, ctx := indexed(t)
+	q := pd.SearchQueue(b.Ent)
+
+	aliases := make([]string, 10)
+	for i := range aliases {
+		aliases[i] = fmt.Sprintf("arm-%02d", i)
+	}
+	_, err := b.Ungated.Robot().AddMany(ctx, robots(b.Tenant, aliases...))
+	x.NoError(err)
+	now, err := q.Now(ctx)
+	x.NoError(err)
+	all, err := q.Due(ctx, now, 100)
+	x.NoError(err)
+	x.Len(all, 10)
+
+	// The first six put off -- their keys the least -- the later of them due
+	// first.
+	for i, v := range all[:6] {
+		x.NoError(q.PutOff(ctx, []pdid.Id{v.Id}, now.Add(time.Duration(6-i)*time.Second), search.PutOffSecond))
+	}
+	later := now.Add(time.Minute)
+	four, err := q.Due(ctx, later, 4)
+	x.NoError(err)
+	x.Equal(rows([]search.Stale{all[4], all[5], all[6], all[7]}), rows(four), "two due again, earliest first, and two never looked at")
+
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[6].Id, all[7].Id, all[8].Id}, later, search.PutOffSecond))
+	four, err = q.Due(ctx, later, 4)
+	x.NoError(err)
+	x.Equal(rows([]search.Stale{all[3], all[4], all[5], all[9]}), rows(four), "one never looked at, and three due again")
 }

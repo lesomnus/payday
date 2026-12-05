@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -233,7 +234,14 @@ func TestOneRowDoesNotStopTheRest(t *testing.T) {
 		b, err := g.x.Behind(g.ctx)
 		x.NoError(err)
 		x.Equal(16, b.Due)
-		x.Equal(4, b.PutOff, "the four it tried, put off a few seconds")
+		x.Zero(b.PutOff, "nothing says the four it tried are what is wrong: not counted")
+		x.Equal(4, b.Waiting, "held a few seconds, so that the next pass tries others first")
+		for _, v := range g.q.left() {
+			if !v.Due.IsZero() {
+				x.Zero(v.Failed)
+				x.Equal(t0.Add(15*time.Second), v.Due)
+			}
+		}
 	})
 }
 
@@ -405,22 +413,28 @@ func TestRemovalsMoreThanABatchHoldUpNoPutsBehindThem(t *testing.T) {
 	}
 }
 
-// TestTheGraceIsOnTheLoopsClock: a removal's line written by a writer whose
-// clock is an hour behind, or an hour ahead, is put off by the grace from the
-// loop's own write, and written once more and taken out then.
-func TestTheGraceIsOnTheLoopsClock(t *testing.T) {
-	for _, skew := range []time.Duration{-time.Hour, time.Hour} {
-		t.Run(skew.String(), func(t *testing.T) {
-			x := require.New(t)
-			g := newRig(t)
-			g.q.put(search.StaleRow, "robot", pdid.New(7), t0.Add(skew))
-			x.Zero(g.pass(t))
-			x.Equal(t0.Add(search.DefaultIndexGrace), g.q.left()[0].Due)
-			g.c.move(search.DefaultIndexGrace - time.Second)
-			x.Zero(g.pass(t))
-			g.c.move(time.Second)
-			x.Equal(1, g.pass(t))
-		})
+// TestTheGraceIsOnTheDatabasesClock: a removal's line written by a writer
+// whose clock is an hour behind, or an hour ahead, and done by a loop whose
+// clock is an hour behind, or ahead, is put off by the grace from the pass
+// that wrote it on the database's clock, and written once more and taken out
+// then -- not sooner for a loop ahead, nor later for one behind.
+func TestTheGraceIsOnTheDatabasesClock(t *testing.T) {
+	for _, writer := range []time.Duration{-time.Hour, time.Hour} {
+		for _, loop := range []time.Duration{-time.Hour, time.Hour} {
+			t.Run(fmt.Sprintf("writer %s, loop %s", writer, loop), func(t *testing.T) {
+				x := require.New(t)
+				g := newRig(t)
+				g.q.clock = g.c.Now
+				g.x.Now = func() time.Time { return g.c.Now().Add(loop) }
+				g.q.put(search.StaleRow, "robot", pdid.New(7), t0.Add(writer))
+				x.Zero(g.pass(t))
+				x.Equal(t0.Add(search.DefaultIndexGrace), g.q.left()[0].Due)
+				g.c.move(search.DefaultIndexGrace - time.Second)
+				x.Zero(g.pass(t))
+				g.c.move(time.Second)
+				x.Equal(1, g.pass(t))
+			})
+		}
 	}
 }
 
@@ -717,7 +731,7 @@ func TestTheMarkOfAServerWithNoEngine(t *testing.T) {
 		g := newRig(t)
 		g.x.Shape = "s1"
 		g.e.Made("s1")
-		x.NoError(g.q.Mark(g.ctx, t0.Add(-time.Minute)))
+		g.q.markedAt(t0.Add(-time.Minute))
 		id := pdid.New(7)
 		g.r.set(search.Row{Doc: robot(id, tenant, "arm", t0)})
 		g.q.put(search.StaleRow, "robot", id, t0)
@@ -743,7 +757,7 @@ func TestTheMarkOfAServerWithNoEngine(t *testing.T) {
 		missed, stale := pdid.New(7), pdid.New(7)
 		x.NoError(g.e.Write(g.ctx, []search.Op{search.Put(robot(stale, tenant, "forgotten", t0))}))
 		g.r.set(search.Row{Doc: robot(missed, tenant, "missed", t0)})
-		x.NoError(g.q.Mark(g.ctx, t0.Add(-3*time.Minute)))
+		g.q.markedAt(t0.Add(-3 * time.Minute))
 
 		spun(t, g, func() bool { _, ok, _ := g.q.Marked(g.ctx); return !ok })
 		x.Equal(1, g.e.Begun())
@@ -758,11 +772,11 @@ func TestTheMarkOfAServerWithNoEngine(t *testing.T) {
 		g := newRig(t)
 		g.x.Shape = "s1"
 		g.e.Made("s1")
-		x.NoError(g.q.Mark(g.ctx, t0.Add(-time.Hour)))
+		g.q.markedAt(t0.Add(-time.Hour))
 		g.r.onPage = func(page int) error {
 			if page == 1 {
 				// A server with no engine starts.
-				x.NoError(g.q.Mark(g.ctx, t0))
+				x.NoError(g.q.Mark(g.ctx))
 			}
 			return nil
 		}
@@ -779,7 +793,7 @@ func TestTheMarkOfAServerWithNoEngine(t *testing.T) {
 		g := newRig(t)
 		g.x.Shape = "s1"
 		g.x.Engine = struct{ search.Engine }{g.e}
-		x.NoError(g.q.Mark(g.ctx, t0.Add(-time.Hour)))
+		g.q.markedAt(t0.Add(-time.Hour))
 		id := pdid.New(7)
 		g.r.set(search.Row{Doc: robot(id, tenant, "arm", t0)})
 		g.q.put(search.StaleRow, "robot", id, t0)
@@ -801,7 +815,7 @@ func TestTheMarkOfAServerWithNoEngine(t *testing.T) {
 func TestAServerWithNoEngineKeepsTheMark(t *testing.T) {
 	x := require.New(t)
 	g := newRig(t)
-	u := search.Unkept{Queue: g.q, Now: g.c.Now}
+	u := search.Unkept{Queue: g.q}
 	x.Equal(search.UnkeptName, u.SpinName())
 	var _ spin.Everywhere = u
 
@@ -983,4 +997,320 @@ func TestTwoFillsAtOnceAreWorkWasted(t *testing.T) {
 	x.Empty(filling, "not the index begun after it")
 	x.True(slices.Contains(aliases(e.Docs()), "late"))
 	x.NoError(c.Abandon(ctx))
+}
+
+// TestAPutIsNotHeldUpByRemovalsWaitingForAFill: sixty removals written once,
+// a new index begun beside the one that answers -- a fill under way, or one
+// that stopped part way -- and the grace past, so that every one of them is
+// due its second write and put off again for the fill, again and again; a row
+// written after them, with a batch of four, is indexed all the same, in the
+// first pass: lines never looked at have half of every batch.
+func TestAPutIsNotHeldUpByRemovalsWaitingForAFill(t *testing.T) {
+	x := require.New(t)
+	g := newRig(t)
+	g.x.Shape = "s1"
+	g.e.Made("s1")
+	g.x.Batch = 4
+	tenant := pdid.New(2)
+	for range 60 {
+		g.q.put(search.StaleRow, "robot", pdid.New(7), t0)
+	}
+	drained(t, g)
+	x.Len(g.q.left(), 60, "all waiting their second write")
+	_, err := g.e.Begin(g.ctx, "s1")
+	x.NoError(err)
+	g.c.move(search.DefaultIndexGrace)
+	put := pdid.New(7)
+	g.r.set(search.Row{Doc: robot(put, tenant, "arm", t0)})
+	g.q.put(search.StaleRow, "robot", put, g.c.Now())
+	for i := range 120 { // a pass a second, past the ten seconds a removal waits for a fill the first time
+		g.pass(t)
+		g.c.move(time.Second)
+		if _, ok := g.e.Doc("robot", put); ok {
+			x.Zero(i, "in the first pass")
+			return
+		}
+	}
+	t.Fatalf("a put written behind 60 removals waiting for a fill was not indexed in 120 passes; the queue holds %d lines", len(g.q.left()))
+}
+
+// TestRemovalsDueAreNotHeldUpByNewRows: ten removals due their second write,
+// with a batch of four and four new rows written before every pass -- more than
+// the passes can take of them: the removals are done all the same, two a pass,
+// and not after the new rows stop coming.
+func TestRemovalsDueAreNotHeldUpByNewRows(t *testing.T) {
+	x := require.New(t)
+	g := newRig(t)
+	g.x.Batch = 4
+	tenant := pdid.New(2)
+	gone := []pdid.Id{}
+	for range 10 {
+		id := pdid.New(7)
+		gone = append(gone, id)
+		g.q.put(search.StaleRow, "robot", id, t0)
+	}
+	drained(t, g)
+	g.c.move(search.DefaultIndexGrace)
+
+	waiting := func() int {
+		n := 0
+		for _, v := range g.q.left() {
+			if slices.Contains(gone, v.Object) {
+				n++
+			}
+		}
+		return n
+	}
+	for i := range 5 {
+		for range 4 {
+			id := pdid.New(7)
+			g.r.set(search.Row{Doc: robot(id, tenant, "new", g.c.Now())})
+			g.q.put(search.StaleRow, "robot", id, g.c.Now())
+		}
+		g.pass(t)
+		x.Equal(10-2*(i+1), waiting(), "two removals a pass, however many new rows are due")
+	}
+	x.Greater(len(g.q.left()), 0, "and new rows still waiting behind")
+}
+
+// TestASecondWriteWaitsLongerEachTimeForAFill: a removal due its second write
+// while a new index is beside the one that answers is put off ten seconds,
+// then twice as long each time up to a minute, and counted below none -- what
+// Behind says of lines waiting on a fill; once the fill is gone it is written
+// and taken out.
+func TestASecondWriteWaitsLongerEachTimeForAFill(t *testing.T) {
+	x := require.New(t)
+	g := newRig(t)
+	g.x.Shape = "s1"
+	g.e.Made("s1")
+	g.q.put(search.StaleRow, "robot", pdid.New(7), t0)
+	x.Zero(g.pass(t))
+	f, err := g.e.Begin(g.ctx, "s1")
+	x.NoError(err)
+	g.c.move(search.DefaultIndexGrace)
+
+	for i, wait := range []time.Duration{10 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, time.Minute} {
+		x.Zero(g.pass(t))
+		v := g.q.left()[0]
+		x.Equal(-(i + 1), v.Failed)
+		x.Equal(g.c.Now().Add(wait), v.Due, "the %d-th time", i+1)
+		b, err := g.x.Behind(g.ctx)
+		x.NoError(err)
+		x.Equal(search.Behind{WaitingOnFill: 1}, b, "waiting on the fill, and not put off for failing")
+		g.c.move(wait)
+	}
+
+	x.NoError(f.Abandon(g.ctx))
+	x.Equal(1, g.pass(t), "written, the fill gone, and taken out")
+	x.Empty(g.q.left())
+}
+
+// TestAFillThatStoppedIsAnError: another index beside the one that answers,
+// which this process is not filling -- a process died after Begin -- is said
+// once a minute as a warning, and at ERROR after ten minutes, naming what to
+// do; and the loop begins no index of its own for it.
+func TestAFillThatStoppedIsAnError(t *testing.T) {
+	x := require.New(t)
+	g := newRig(t)
+	g.x.Shape = "s1"
+	g.e.Made("s1")
+	_, err := g.e.Begin(g.ctx, "s1")
+	x.NoError(err)
+	g.x.Now = func() time.Time { return g.c.move(5 * time.Second) }
+
+	stopped := "ERROR search: another index has been beside the one that answers for minutes, and this process is not filling it"
+	spun(t, g, func() bool { return countSaid(g, stopped) >= 2 })
+	x.Equal(1, g.e.Begun(), "the one begun beside it, and none by the loop")
+	x.GreaterOrEqual(countSaid(g, "WARN search: another index is beside the one that answers"), 8, "a warning a minute before")
+	x.Contains(g.log.String(), "`search reindex` makes the index again, and its Begin removes what that one left")
+}
+
+// TestTheMarkIsJudgedOnTheDatabasesClock: a server with no engine keeps the
+// line once a minute; the loop's own clock is five minutes behind the
+// database's, or ahead of it. While the server runs the loop leaves the line
+// and makes nothing, saying so; once it has been gone longer than the few
+// minutes the line may go unkept, the loop makes the index again once, and
+// takes the line out. The server's clock is in none of it: the line's time is
+// the database's.
+func TestTheMarkIsJudgedOnTheDatabasesClock(t *testing.T) {
+	for _, skew := range []time.Duration{-5 * time.Minute, 5 * time.Minute} {
+		t.Run(skew.String(), func(t *testing.T) {
+			x := require.New(t)
+			g := newRig(t)
+			g.x.Shape = "s1"
+			g.e.Made("s1")
+			db := scaled(100) // a minute is 0.6 s
+			g.q.clock = db
+			g.x.Now = func() time.Time { return db().Add(skew) }
+			g.x.Retry = 10 * time.Millisecond
+
+			ctx, cancel := context.WithCancel(g.ctx)
+			defer cancel()
+			ended := make(chan error, 1)
+			go func() { ended <- g.x.Spin(ctx) }()
+
+			// The server with no engine, a minute at a time.
+			kept, stop := context.WithCancel(ctx)
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				for {
+					_ = g.q.Mark(kept)
+					select {
+					case <-kept.Done():
+						return
+					case <-time.After(600 * time.Millisecond):
+					}
+				}
+			})
+			time.Sleep(3 * time.Second) // five minutes of it
+			x.Zero(g.e.Begun(), "a server with no engine runs: nothing made for it")
+			x.Positive(countSaid(g, "ERROR search: a replica is running with no search engine named"))
+
+			stop()
+			wg.Wait()
+			x.Eventually(func() bool { _, ok, _ := g.q.Marked(g.ctx); return !ok }, 5*time.Second, time.Millisecond,
+				"gone longer than the line may go unkept: made again, and the line taken out")
+			time.Sleep(time.Second)
+			cancel()
+			x.NoError(<-ended)
+			x.Equal(1, g.e.Begun(), "once")
+		})
+	}
+}
+
+// TestAfterAnOutageTheQueueDrainsWithinAMinute: eight rows waiting through an
+// outage of five minutes to an hour, an operator's pass a minute: none of them
+// is counted as failing, though every pass tried four of them; and once the
+// engine is back, a pass a second drains the queue within about a minute,
+// whatever the outage's length.
+func TestAfterAnOutageTheQueueDrainsWithinAMinute(t *testing.T) {
+	worst := time.Duration(0)
+	for down := 5; down <= 60; down++ {
+		g := newRig(t)
+		e := &refusing{Engine: g.e, rows: map[pdid.Id]bool{}, all: true}
+		g.x.Engine = e
+		tenant := pdid.New(2)
+		for range 8 {
+			id := pdid.New(7)
+			g.r.set(search.Row{Doc: robot(id, tenant, "arm", t0)})
+			g.q.put(search.StaleRow, "robot", id, t0)
+		}
+		for range down {
+			_, _ = g.x.Pass(g.ctx)
+			g.c.move(time.Minute)
+		}
+		b, err := g.x.Behind(g.ctx)
+		require.NoError(t, err)
+		require.Zero(t, b.PutOff, "nothing counted for an outage")
+		e.mu.Lock()
+		e.all = false
+		e.mu.Unlock()
+		back := g.c.Now()
+		for range 900 {
+			g.pass(t)
+			if len(g.q.left()) == 0 {
+				break
+			}
+			g.c.move(time.Second)
+		}
+		require.Empty(t, g.q.left())
+		worst = max(worst, g.c.Now().Sub(back))
+	}
+	require.LessOrEqual(t, worst, 70*time.Second, "the queue drains within about a minute of the engine coming back")
+}
+
+// TestOneRowRefusedInAFullBatchCostsAFewWrites: a batch of 256 with one row
+// the engine refuses is the batch, the single write that says the engine is
+// up, and halves down to the row -- about twice log2 of the batch -- and not a
+// write for each row.
+func TestOneRowRefusedInAFullBatchCostsAFewWrites(t *testing.T) {
+	for _, at := range []int{0, 100, 255} {
+		t.Run(fmt.Sprint(at), func(t *testing.T) {
+			x := require.New(t)
+			g := newRig(t)
+			tenant := pdid.New(2)
+			e := &refusing{Engine: g.e, rows: map[pdid.Id]bool{}}
+			g.x.Engine = e
+			for i := range 256 {
+				id := pdid.New(7)
+				if i == at {
+					e.rows[id] = true
+				}
+				g.r.set(search.Row{Doc: robot(id, tenant, "arm", t0)})
+				g.q.put(search.StaleRow, "robot", id, t0)
+			}
+			x.Equal(255, g.pass(t))
+			x.LessOrEqual(e.asked(), 2+2*8+1, "the batch, a single write, and halves down to the row")
+			x.Len(g.q.left(), 1)
+			x.Equal(1, g.q.left()[0].Failed, "counted: the engine took the rest")
+			t.Logf("one refused row at %d in a batch of 256: %d engine writes", at, e.asked())
+		})
+	}
+}
+
+// TestALineTriedWhileTheEngineIsDownIsHeldUncounted: in a pass the engine
+// takes nothing of, a put tried by itself is held fifteen seconds, and a
+// removal two minutes -- the least grace -- neither counted; the engine back,
+// the put is written and taken out, and the removal's next write is its
+// second: written, and taken out.
+func TestALineTriedWhileTheEngineIsDownIsHeldUncounted(t *testing.T) {
+	x := require.New(t)
+	g := newRig(t)
+	e := &refusing{Engine: g.e, rows: map[pdid.Id]bool{}, all: true}
+	g.x.Engine = e
+	tenant, put, gone := pdid.New(2), pdid.New(7), pdid.New(7)
+	g.r.set(search.Row{Doc: robot(put, tenant, "arm", t0)})
+	g.q.put(search.StaleRow, "robot", put, t0)
+	g.q.put(search.StaleRow, "robot", gone, t0)
+
+	_, err := g.x.Pass(g.ctx)
+	x.ErrorContains(err, "connection refused")
+	for _, v := range g.q.left() {
+		x.Zero(v.Failed, "not counted")
+		switch v.Object {
+		case put:
+			x.Equal(t0.Add(15*time.Second), v.Due)
+		case gone:
+			x.Equal(t0.Add(2*time.Minute), v.Due)
+		}
+	}
+
+	e.mu.Lock()
+	e.all = false
+	e.mu.Unlock()
+	g.c.move(15 * time.Second)
+	x.Equal(1, g.pass(t), "the put")
+	g.c.move(2*time.Minute - 15*time.Second)
+	x.Equal(1, g.pass(t), "the removal, written a second time, and taken out")
+	x.Empty(g.q.left())
+	_, ok := g.e.Doc("robot", gone)
+	x.False(ok)
+}
+
+// TestKeptCurrentAgainIsTheEngineTakingAWrite: while the engine takes nothing,
+// the passes between those that fail find nothing due -- the line tried is
+// held fifteen seconds -- and say nothing: the index is said to be kept
+// current again once a write is taken, and once.
+func TestKeptCurrentAgainIsTheEngineTakingAWrite(t *testing.T) {
+	x := require.New(t)
+	g := newRig(t)
+	tenant, id := pdid.New(2), pdid.New(7)
+	g.r.set(search.Row{Doc: robot(id, tenant, "arm", t0)})
+	g.q.put(search.StaleRow, "robot", id, t0)
+	g.e.OnWrite().Fail(errors.New("connection refused"))
+	g.x.Now = func() time.Time { return g.c.move(time.Second) }
+
+	ctx, cancel := context.WithCancel(g.ctx)
+	ended := make(chan error, 1)
+	go func() { ended <- g.x.Spin(ctx) }()
+	x.Eventually(func() bool { return countSaid(g, "still not kept current") >= 2 }, 10*time.Second, time.Millisecond)
+	x.Zero(countSaid(g, "kept current again"), "a pass that found nothing due is not the engine back")
+	x.Equal(1, countSaid(g, "the index is not kept current"), "said once as it began")
+
+	g.e.OnWrite().Heal()
+	x.Eventually(func() bool { return len(g.q.left()) == 0 }, 10*time.Second, time.Millisecond)
+	x.Eventually(func() bool { return countSaid(g, "kept current again") == 1 }, 10*time.Second, time.Millisecond)
+	cancel()
+	x.NoError(<-ended)
+	x.Equal(1, countSaid(g, "kept current again"))
 }

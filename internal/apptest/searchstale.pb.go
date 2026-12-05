@@ -314,14 +314,18 @@ type SearchStale_builder struct {
 	// be made or was refused by itself, its kind is not one the loop knows, or
 	// its engine cannot do it. What it is put off by grows with it; and zero
 	// says a line put off is waiting for its second write (see `date_due`).
+	// Below zero, its second write was due and has waited that many times for
+	// a new index to be filled -- longer each time -- which is what says how
+	// many lines a fill that stopped part way holds up, to any process.
 	Failed      int32
 	DateCreated *timestamppb.Timestamp
-	// When the line is next to be looked at, on the clock of the loop that put
-	// it off; unset is now, which is what every line is written with, wherever
-	// its key sorts. The loop reads the lines that are due, the oldest key
-	// first, and so needs no position of its own. On the line saying the
-	// deployment runs with no engine, it is the last moment a server with no
-	// engine said it was running.
+	// When the line is next to be looked at, on the database's clock, which
+	// every process that reads it shares; unset is now, which is what every
+	// line is written with, wherever its key sorts. The loop reads the lines
+	// that are due -- half a batch of those never looked at, by key, and half
+	// of those put off, by this -- and so needs no position of its own. On the
+	// line saying the deployment runs with no engine, it is the last moment,
+	// on the database's clock, a server with no engine said it was running.
 	DateDue *timestamppb.Timestamp
 }
 

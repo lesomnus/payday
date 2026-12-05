@@ -19,14 +19,19 @@ What holds for every version is how a rename is carried, below.
 
 The queue's entity has two fields more, `failed` (11) and `date_due` (16),
 and an index on `date_due` and the key; `pd gen` writes them and the
-migration adds them. `search.Queue` reads the lines that are due,
-`Due(ctx, now, n)`, puts lines off, `PutOff(ctx, ids, until, failed)`, reads
-the lines of a kind, `OfKind(ctx, kind)`, counts by what the loop does with
-them, `Count(ctx, now)`, and keeps the line a server with no engine says so
-on: `Mark`, `Marked`, `Unmark`. The generated `pd.SearchQueue` has them all
-(payday#379). `search.Stale` has `Due` and `Failed`; `search.Behind` has
-`Due`, `PutOff`, `PutOffOldest`, `PutOffMost`, `Waiting` and `Unkept` in place
-of `Lines`, `Left` and `LeftOldest`.
+migration adds them. `search.Queue` reads the database's clock, `Now(ctx)`,
+which every time it holds is on; reads the lines that are due,
+`Due(ctx, now, n)`, half a batch of those never looked at and half of those
+put off (`search.DueSplit`); puts lines off, `PutOff(ctx, ids, until, why)`,
+with a `search.PutOffFor` saying what becomes of their count; reads the lines
+of a kind, `OfKind(ctx, kind)`; counts by what the loop does with them,
+`Count(ctx, now)`; and keeps the line a server with no engine says so on, at
+the database's now: `Mark(ctx)`, `Marked`, `Unmark`. The generated
+`pd.SearchQueue` has them all (payday#379). `search.Stale` has `Due` and
+`Failed`, below none for a removal whose second write waited on a fill;
+`search.Behind` has `Due`, `PutOff`, `PutOffOldest`, `PutOffMost`, `Waiting`,
+`WaitingOnFill` and `Unkept` in place of `Lines`, `Left` and `LeftOldest`.
+`search.Unkept` has no clock of its own.
 
 `pd.SearchUnkept` is gone. With no engine, run the loop that keeps the line,
 in place of the call in `serve`:
@@ -42,8 +47,9 @@ if engine != nil {
 `pd doctor` says when an app that keeps a queue runs none. A loop with an
 engine leaves a line kept within three minutes and says so at ERROR, and makes
 the index again once it is not. `search.Indexer.Grace` is the time between a
-removal's two writes, on the loop's clock; one shorter than two minutes is
-refused.
+removal's two writes, on the database's clock; one shorter than two minutes is
+refused. `search.Indexer.Now` is the version of a row with no version field,
+and nothing the queue holds.
 
 An adapter's contract says more, and the adapter checks it holds:
 `Engine.Write` and `TenantRemover.RemoveTenant` choose the indexes they reach

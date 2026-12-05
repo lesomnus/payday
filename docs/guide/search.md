@@ -878,7 +878,7 @@ line -- and no relation or search selects it.
 | `pd.Record`, `pd.RecordErased` | also a line for each row they put on the trail that is of an entity that declares a search, in the same transaction -- of a kind kept off the trail too |
 | `pd.SearchTenantErased(ctx, db, content, tenant) error` | one line: every document of `tenant` removed |
 | `pd.SearchTenantRestored(ctx, db, content, tenant) error` | one line: every document of `tenant` made again from its rows |
-| `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Due(ctx, now, n)`, at most `n` lines due at `now` -- never put off, or put off until then -- the least keys first; `PutOff(ctx, ids, until, failed)`, those lines due at `until`, counted as failed or set back to none; `Remove(ctx, ids)`, those lines taken out; `OfKind(ctx, kind)`, every line of a kind, for lines about a whole tenant; `Count(ctx, now)`, how many are due, put off for failing, and waiting a removal's second write. And the one line saying a server runs with no engine: `Mark(ctx, at)`, `Marked(ctx)`, `Unmark(ctx, at)`, at one key, the least of the queue's domain. No wall |
+| `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Now(ctx)`, the database's clock, which every time below is on; `Due(ctx, now, n)`, at most `n` lines due at `now` -- half of them never looked at, the least keys first, and half put off and due again, the earliest first, either taking what the other leaves (`search.DueSplit`); `PutOff(ctx, ids, until, why)`, those lines due at `until`, their count up for a failure, down below none for a wait on a fill, set back to none for a second write, or left as it is; `Remove(ctx, ids)`, those lines taken out; `OfKind(ctx, kind)`, every line of a kind, for lines about a whole tenant; `Count(ctx, now)`, how many are due, put off for failing, waiting a removal's second write, and waiting on a fill. And the one line saying a server runs with no engine: `Mark(ctx)`, at the database's now, `Marked(ctx)`, `Unmark(ctx, at)`, at one key, the least of the queue's domain. No wall |
 | `pd.SearchRows(db *ent.Client) search.Rows` | the rows each line names as they are now, for the loop of section 13: each made into its document, or said erased; every row of a tenant, and every row of a type, a page at a time; and how many of a type are not erased (section 14). No wall |
 
 Every one that writes a line writes it only when `content.Search` is true.
@@ -886,12 +886,23 @@ Every one that writes a line writes it only when `content.Search` is true.
 What the loop of section 13 remembers of a line it could not take out yet is
 kept in the line: `date_due`, when it is next to be looked at -- unset, as every
 line is written, is now -- and `failed`, how many times it was put off for
-failing. They are written by the loop alone. The loop reads the lines that are
+failing; below none, how many times its second write waited for a new index to
+be filled. They are written by the loop alone. The loop reads the lines that are
 due, by an index on the two of `date_due` and the key: the lines never looked
 at are one range of it, in the order of their keys, and the lines put off whose
-time has come another, in the order it came. The primary key alone would have
+time has come another, in the order it came -- and each has half of every
+batch, so neither waits on the other. The primary key alone would have
 every pass step over every line put off -- after an erase of many rows, each
 put off for its grace, the whole queue -- to find the line written after them.
+
+**Every time the queue holds is the database's.** `date_due`, and what it is
+compared with, are read from the database's clock (`Queue.Now`, one statement
+a pass): PostgreSQL's `clock_timestamp()`, to the microsecond; SQLite's
+`'now'`, to the millisecond, which is the clock of the machine the file is on
+and so of every process that opens it. Each process's own clock would be
+another: a lease handed to a process whose clock is ahead would write second
+removals early, and a loop whose clock is ahead would find the line a server
+with no engine keeps (below) stale while that server was alive.
 
 ### In `serve.go`
 
@@ -936,15 +947,18 @@ a row erased, a person forgotten, still is. **So each server built with the
 queue and no engine keeps one line saying so**, `search.Unkept`: as it starts,
 and once a minute for as long as it runs, it writes the line at one key -- the
 least of the queue's domain, which the database keeps to one row however many
-replicas write it -- or moves the line's time to now. Its time is the last
-moment a server with no engine said it was running. It is not leased: every
-replica with no engine is one whose writes are not queued.
+replicas write it -- or moves the line's time to the database's now. Its time
+is the last moment a server with no engine said it was running, on the
+database's clock, and the loop reads how old it is on the same clock: so no
+replica's clock running behind or ahead makes a live server look gone, or one
+gone look alive. It is not leased: every replica with no engine is one whose
+writes are not queued.
 
 A loop with an engine reads it as it starts and once a minute (section 13):
 
 | the line's time | the loop |
 | --- | --- |
-| within the last three minutes | a server with no engine runs now. The loop leaves the line, makes nothing for it, and says at ERROR once a minute `search: a replica is running with no search engine named; what it writes is not indexed`. An index made now would be behind again at once, and the line taken out would be the only word of it lost |
+| within the last three minutes, by the database's clock | a server with no engine runs now. The loop leaves the line, makes nothing for it, and says at ERROR once a minute `search: a replica is running with no search engine named; what it writes is not indexed`. An index made now would be behind again at once, and the line taken out would be the only word of it lost |
 | older than that | the last such server is gone. The loop makes its index again from the rows (section 14), then takes the line out -- **only if its time is still the one it read before**, so that a server with no engine that started during the fill keeps it |
 | either, on an engine that cannot make its index again | left, counted (`Behind.Unkept`), and said at ERROR once a minute |
 
@@ -1104,10 +1118,11 @@ the loop says at ERROR once a minute.
 `search.Indexer` is a spin loop called `payday.search.index`, which a lease
 runs in one process of the deployment. A pass:
 
-1. reads the lines of the queue that are **due**, `Batch` of them (256 unless
-   said), the least keys first -- every line as it is written is due, wherever
-   its key sorts, and a line put off is due again at the time it was put off
-   until;
+1. reads the database's clock, and the lines of the queue that are **due**
+   then, `Batch` of them (256 unless said): half of them never looked at, the
+   least keys first -- every line as it is written is due, wherever its key
+   sorts -- and half put off and due again, the earliest first, either half
+   taking what the other leaves;
 2. reads each row they name **as it is now**, with no wall -- many lines of one
    row are one read -- through `pd.SearchRows`;
 3. writes a put for each row that is there, and a removal for each that is
@@ -1139,18 +1154,38 @@ at once after a pass that read a whole batch. Nothing wakes it sooner. So **a
 line is written to the engine within about a second of its commit** -- sooner,
 by `search.Fresh` (section 14), for what a call wrote -- unless the engine is
 down (below), the queue is more than a batch behind, or the line is put off.
+Behind, the bound is one way and the other: a line never looked at, with k
+before it, is read within k/(`Batch`/2)+1 passes whatever is put off and due;
+and a line put off and due, with k due before it, within as many whatever is
+written meanwhile -- passes that read a whole batch following one another at
+once. Lines never looked at first would leave a removal's second write waiting
+for as long as writes come faster than half a batch a pass; the least keys of
+both, which was the rule, let removals put off again and again for a fill fill
+every batch, and a put written after them waited for the fill to end.
+
+**What the loop takes from its own process's clock** (`Indexer.Now`) is a
+version where the row gives none (*Versions*, below) -- a row whose entity has
+no version field, and the removal of a row that is gone -- and how often it
+looks at its index and says things: nothing it compares with what the queue
+holds. Skew between two processes costs only there: two reads of such a row by
+two processes whose clocks are `d` apart may keep the older of them for less
+than `d`. The age the log and `Behind` give the oldest line is from the time
+its writer wrote it, on the writer's clock, to the database's now: a writer's
+clock ahead makes a line look younger by as much, which no decision of the
+loop's rests on.
 
 ### What becomes of a line
 
 | line | step by step |
 | --- | --- |
-| a row that is there (a put) | written, and taken out. Always -- while a new index is filled too: a write reaches every live index, and the versions order it against the fill's own |
-| a row gone or erased (a removal) | written now, and put off by `Grace` (five minutes unless said) on the loop's own clock, from this write. Due again: written once more and taken out -- unless a new index is being filled (the engine's `IndexState().Filling`, asked only now, or this process filling), when it is put off ten seconds at a time until the fill ends. A row put back meanwhile is a put the second time, and its line taken out |
+| a row that is there (a put) | written, and taken out. Always -- while a new index is filled too: a write reaches every live index, and the versions order it against the fill's own -- and whatever else is due, since lines never looked at have half of every batch |
+| a row gone or erased (a removal) | written now, and put off by `Grace` (five minutes unless said) on the database's clock, from the pass that wrote it. Due again: written once more and taken out -- unless a new index is being filled (the engine's `IndexState().Filling`, asked only now, or this process filling), when it is put off ten seconds, then twice as long each time up to a minute, until the fill ends, and counted below none (`Behind.WaitingOnFill`). A row put back meanwhile is a put the second time, and its line taken out |
 | a tenant taken out, by `RemoveTenant` | as a row's removal: removed now, put off by `Grace`, removed once more and taken out |
 | a tenant put back | every row of it written again, and taken out -- unless an older line taking the same tenant out is still in the queue, waiting its second removal: then put off until that one is due, done again right after it, and once more a minute after it was taken out (below) |
 | a tenant taken out, by an engine that can only make its index again | put off by `Grace`; then the index made again (section 14), and every such line read more than a minute before it began taken out after the swap -- so tenants taken out together, or over a few minutes, are one reindex; one read later, or written during the fill, waits for the next |
 | a tenant taken out, by an engine that can do neither | put off a minute at a time, counted, and said at ERROR each time |
-| a row whose document cannot be made, or is refused by the engine while it takes others | put off by a wait of its own -- two seconds, twice as long each time after, up to five minutes -- and counted |
+| a row whose document cannot be made, or is refused by the engine in a pass in which it takes another write | put off by a wait of its own -- two seconds, twice as long each time after, up to five minutes -- and counted |
+| a line tried in a pass the engine took nothing of | not counted: nothing says the line is what is wrong. A put is held fifteen seconds, so that the next pass tries others first; a removal two minutes -- twice the minute a write may take, the least grace -- after which its next write is its second (section 14) |
 | a kind this build does not know | put off a minute at a time, and counted |
 | a type this build does not search | taken out at once, and said |
 
@@ -1162,7 +1197,14 @@ waits on one call to the engine; a shorter one is refused as the loop starts.
 So a burst of N rows erased costs N/`Batch` passes as it is read and as many a
 grace later, and nothing is read again and again while it waits: **the rows
 written behind the burst are done in the passes right after its first**, not
-after the grace.
+after the grace -- nor after a fill, while the second writes wait on one.
+
+A fill that stopped part way -- a process that died after `Begin` -- stays
+beside the index until a reindex removes it, and every second write waits on
+it meanwhile, a minute at a time. The loop says so (section 13, *How far
+behind*), and does not make the index again for it by itself: with no lease
+across processes, it cannot know that no fill is running in another, whose
+index its `Begin` would remove.
 
 A tenant put back after one taken out, whose second removal is still to come,
 would be taken out again by it. So the line putting it back is done again after
@@ -1174,14 +1216,23 @@ which lands within that minute.
 
 A line put off is not due, so **it holds up nothing behind it**; it is looked
 at again when it is due. After a batch the engine did not take, the loop tries
-its rows one at a time -- those put off the fewest times first -- and **each
-one the engine does not take is put off at once**, in the queue, before the
-next is tried: so no pass tries the same rows again. When one is taken, the
-engine is up and the pass goes on. When the first four are not, the engine is
-taken to be down (below): the pass fails, and the four come due again a few
-seconds later. So a dead engine costs a pass a batch and four single writes,
-and rows the engine refuses, however many, are put off a few at a time until
-the row behind them is reached.
+its rows one at a time -- those put off the fewest times for failing first,
+then those never looked at, then those due longest -- until the engine takes
+one: **its taking one is the only word that it is up**, and so a row is
+counted as failing by itself only in a pass in which the engine took another
+write. The rows tried before it are counted then, and the rest of the batch is
+written in halves, a half the engine does not take in halves again, each row
+that fails alone put off at once, in the queue: one row refused in a batch of
+256 costs about twenty writes, not 256. When the first four are not taken, the
+engine is taken to be down (below): the pass fails, and the four are held,
+uncounted -- a put fifteen seconds, a removal two minutes -- so that the next
+pass tries other rows first. So a dead engine costs a pass a batch and four
+single writes, an outage leaves no row put off for having been tried during
+it, and rows the engine refuses, however many, are passed over a few at a time
+until the row behind them is reached. One cost of the rule: a row the engine
+refuses, alone in a quiet queue, looks like the engine down -- the log says the
+index is not kept current -- until a pass writes something besides it, which
+counts it.
 
 While any line is put off for failing, the log says so once a minute, with how
 many, and the oldest's kind, type and count:
@@ -1272,8 +1323,12 @@ INFO search: the index is kept current again   after=...
 ```
 
 the first as it begins, the second once a minute while it lasts, the third when
-a pass succeeds again -- and then the queue drains. A panic in the adapter is a
-pass that failed, not a process that stops. The loop ends the process only
+the engine takes a write again -- not when a pass merely finds nothing due,
+which while it is down is most passes, the lines it was tried with being held
+-- and nothing in between. Then the queue drains: nothing was counted against
+a line for the outage, so **within about a minute of the engine coming back,
+at a pass a second, whatever the outage's length**. A panic in the adapter is
+a pass that failed, not a process that stops. The loop ends the process only
 when it was built without its queue, its rows or its engine.
 
 ### A whole tenant
@@ -1313,7 +1368,8 @@ process says the same:
 | --- | --- |
 | `Due`, `Oldest`, `Age(now)` | lines due now -- written and not yet done, or put off and due again -- and when the oldest was written |
 | `PutOff`, `PutOffOldest`, `PutOffAge(now)`, `PutOffMost` | lines put off for failing -- a row refused or unreadable by itself, a kind this build does not know, what the engine cannot do -- the oldest, and the most times any was put off |
-| `Waiting` | removals written once and waiting their second write, or a fill's end |
+| `Waiting` | removals written once and waiting their second write -- and, for fifteen seconds, puts tried in a pass the engine took nothing of, which the queue does not tell apart |
+| `WaitingOnFill` | removals due their second write and put off because a new index is beside the one that answers |
 | `Unkept` | when a server with no engine last said it runs (section 12); zero with no line |
 
 The loop says once a minute while the oldest line due was written more than a
@@ -1326,11 +1382,17 @@ INFO search: the index has caught up with the database
 
 and once a minute while a new index has been beside the one that answers for
 more than a minute -- a reindex running long, or one that stopped part way,
-which only the next reindex removes -- since second removals wait meanwhile:
+which only the next reindex removes -- since second removals wait meanwhile;
+after ten minutes, from a process that is filling none, at ERROR:
 
 ```
 WARN search: another index is beside the one that answers, and the second write of each removal waits until it is swapped in or removed; ...
+ERROR search: another index has been beside the one that answers for minutes, and this process is not filling it: the second write of each removal waits on it. If no reindex is running in any process, one stopped part way; `search reindex` makes the index again, and its Begin removes what that one left   for=...
 ```
+
+For the ERROR, see whether a reindex is running anywhere -- an operator's
+command, another replica starting -- and if none is, run `search reindex`.
+The loop does not: it cannot see another process's fill.
 
 ### Testing with an engine
 
@@ -1461,8 +1523,11 @@ remove. Either would be a document of something erased -- personal fields
 included -- in the index after the swap, and nothing would remove it.
 
 Neither stays, because **every removal is written twice** (section 13): once
-as its line is read, and once more a grace later -- and that second write waits
-while a new index is being filled. So it lands on the index that answers after
+as its line is read, and once more a grace later on the database's clock --
+and that second write waits while a new index is being filled. A removal tried
+in a pass the engine took nothing of is put off by two minutes, the least
+grace, and its next write is the second in both senses.
+So it lands on the index that answers after
 the swap, and after anything that was on its way when the first was written:
 the tenant's second removal takes out the page the fill wrote, and the row's,
 versioned past the put, lands over it. That rests on exactly three things:
@@ -1510,7 +1575,8 @@ database holds that are not erased and how many documents the index that
 answers holds, if the engine can say (`search.Counter`); the shape of that
 index and of this build; the queue (`Status.Behind`, section 13): the lines
 due and the age of the oldest, the lines put off for failing, the removals
-waiting their second write, and when a server with no engine last said it runs;
+waiting their second write, those waiting on a fill, and when a server with no
+engine last said it runs;
 and whether another index is beside it (`Status.Reindexing()`) -- one being
 filled, or one a fill that stopped left, which the next reindex removes. A
 type whose documents outnumber its rows holds a document of something gone.

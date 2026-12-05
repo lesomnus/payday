@@ -199,7 +199,7 @@ func TestTheQueueIsWrittenOnlyForAnAppThatKeepsOne(t *testing.T) {
 		"func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }",
 		"func (q searchQueue) Due(ctx context.Context, now time.Time, n int) ([]search.Stale, error) {",
 		"func (q searchQueue) OfKind(ctx context.Context, k search.StaleKind) ([]search.Stale, error) {",
-		"func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, failed bool) error {",
+		"func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, why search.PutOffFor) error {",
 		"func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {",
 		"func (q searchQueue) Count(ctx context.Context, now time.Time) (search.QueueCount, error) {",
 		// The lines never looked at by key, and those put off by when they
@@ -207,9 +207,15 @@ func TestTheQueueIsWrittenOnlyForAnAppThatKeepsOne(t *testing.T) {
 		"Where(entSearchStale.DateDueIsNil(), entSearchStale.IdNEQ(searchUnkept)).",
 		"Order(ent.Asc(entSearchStale.FieldId)).Limit(n)",
 		"Order(ent.Asc(entSearchStale.FieldDateDue), ent.Asc(entSearchStale.FieldId)).Limit(n)",
+		// Half a batch to each, whatever the other holds.
+		"f, a := search.DueSplit(len(fresh), len(again), n)",
+		// Every time it holds is the database's.
+		"func (q searchQueue) Now(ctx context.Context) (time.Time, error) {",
+		"SELECT CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000) AS BIGINT)",
 		// The one line a deployment with no engine keeps, at one key.
 		"var searchUnkept = pdid.None(SearchStaleDomain).Uuid()",
-		"func (q searchQueue) Mark(ctx context.Context, at time.Time) error {",
+		"func (q searchQueue) Mark(ctx context.Context) error {",
+		"at, err := q.Now(ctx)",
 		"func (q searchQueue) Unmark(ctx context.Context, at time.Time) (bool, error) {",
 		"app.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING",
 		// A write of Robot, and of nothing else, is a line.

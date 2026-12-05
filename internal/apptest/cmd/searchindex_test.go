@@ -51,20 +51,18 @@ func keptIndex(t *testing.T) (*built, context.Context, *pdtest.SearchEngine) {
 	return b, ctx, e
 }
 
-// drain runs passes of `x` until no line is due on its clock, and answers how
-// many lines they took out.
+// drain runs passes of `x` until no line is due on its queue's clock, and
+// answers how many lines they took out.
 func drain(t *testing.T, ctx context.Context, x search.Indexer) int {
 	t.Helper()
-	now := time.Now
-	if x.Now != nil {
-		now = x.Now
-	}
 	n := 0
 	for {
 		m, err := x.Pass(ctx)
 		require.NoError(t, err)
 		n += m
-		vs, err := x.Queue.Due(ctx, now(), 1)
+		now, err := x.Queue.Now(ctx)
+		require.NoError(t, err)
+		vs, err := x.Queue.Due(ctx, now, 1)
 		require.NoError(t, err)
 		if len(vs) == 0 {
 			return n
@@ -72,11 +70,25 @@ func drain(t *testing.T, ctx context.Context, x search.Indexer) int {
 	}
 }
 
-// pastGrace is `x` with its clock past the grace a removal's line is put off
-// by: what writes each removal once more and takes its line out, as the loop
-// does a few minutes later.
+// ahead is a queue read as it will be `by` from now: its clock, which is the
+// database's, `by` ahead -- the loop as it is that much later, which is how a
+// test is past a grace without waiting it. The loop's own clock is not what
+// would do it: nothing the queue holds is on that.
+type ahead struct {
+	search.Queue
+	by time.Duration
+}
+
+func (q ahead) Now(ctx context.Context) (time.Time, error) {
+	now, err := q.Queue.Now(ctx)
+	return now.Add(q.by), err
+}
+
+// pastGrace is `x` with its queue read past the grace a removal's line is put
+// off by: what writes each removal once more and takes its line out, as the
+// loop does a few minutes later.
 func pastGrace(x search.Indexer) search.Indexer {
-	x.Now = func() time.Time { return time.Now().Add(search.DefaultIndexGrace) }
+	x.Queue = ahead{x.Queue, search.DefaultIndexGrace}
 	return x
 }
 

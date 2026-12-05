@@ -279,12 +279,15 @@ type Lease interface {
 //
 // Neither stays, because every removal -- a row's that is gone or erased, a
 // whole tenant's -- is written twice: once when its line is read, and once
-// more when it is due again, [Indexer.Grace] later on the loop's clock, and
-// only then while no new index is being filled ([IndexState.Filling], or
-// this process filling); while one is, the second write is put off a few
-// seconds at a time until it is not. So the second write lands on the index
-// that answers after any swap that was under way, and after anything that
-// was on its way when the first was written. That rests on exactly this:
+// more when it is due again, [Indexer.Grace] later on the database's clock,
+// and only then while no new index is being filled ([IndexState.Filling], or
+// this process filling); while one is, the second write is put off, for
+// longer each time up to a minute, until it is not. So the second write lands
+// on the index that answers after any swap that was under way, and after
+// anything that was on its way when the line was read. A removal whose first
+// write the engine did not take, in a pass it took nothing of, is put off by
+// twice the minute below, the least grace there is, and its next write is the
+// second in both of those senses. That rests on exactly this:
 //
 //   - A write lands within a minute of when it began, or not at all: the
 //     loop's calls to the engine carry that deadline, [Fresh]'s two seconds,
@@ -294,7 +297,9 @@ type Lease interface {
 //   - A write begins as soon as what it writes was read. A put read before a
 //     row was removed began before the removal's line was read, which is
 //     after the removal committed; so it has landed by the time the second
-//     write is written, a grace later.
+//     write is written, a grace later. The grace is measured on one clock,
+//     the database's, from the moment the pass that wrote the first read its
+//     lines: so no two processes' clocks being apart shortens it.
 //   - A fill that outlasts the grace is still running when the second write
 //     is due, and the second write waits for it to end.
 //
@@ -441,7 +446,13 @@ func (x Indexer) ensure(ctx context.Context, s *spun) error {
 	if err != nil {
 		return fmt.Errorf("search: the queue: %w", err)
 	}
-	now := x.now()
+	// The line's time and the now it is read against are both the
+	// database's: a mark is as old as the database says, whatever this
+	// process's clock or the clock of the server that kept it.
+	now, err := x.Queue.Now(ctx)
+	if err != nil {
+		return fmt.Errorf("search: the queue's clock: %w", err)
+	}
 	running := marked && now.Sub(mark) < unkeptStale
 	if running {
 		// Left, and not made again for: an index made now would miss what
@@ -502,7 +513,13 @@ func (x Indexer) ensure(ctx context.Context, s *spun) error {
 // sayFilling says in the log, once a minute while it lasts, that another index
 // has been beside the one that answers for more than a minute, and removals
 // wait for it to end: a reindex that runs long, or one that stopped part way
-// and left its index, which only the next reindex removes.
+// and left its index, which only the next reindex removes. Past
+// [indexFillLong], with this process filling none, it says so at ERROR, with
+// what to do.
+//
+// It does not make the index again by itself: with no lease across processes
+// it cannot know that no fill is running in another, and its Begin would
+// remove that one's index under it. An operator can know.
 func (x Indexer) sayFilling(ctx context.Context, s *spun, now time.Time, filling bool) {
 	switch {
 	case !filling:
@@ -514,9 +531,16 @@ func (x Indexer) sayFilling(ctx context.Context, s *spun, now time.Time, filling
 	case now.Sub(s.fillAt) < indexCheck:
 		return
 	}
-	x.log().WarnContext(ctx, "search: another index is beside the one that answers, and the second write of each removal waits "+
+	l, beside := x.log(), slog.Duration("for", now.Sub(s.fillAt))
+	if now.Sub(s.fillAt) >= indexFillLong && len(reindexing) == 0 {
+		l.ErrorContext(ctx, "search: another index has been beside the one that answers for minutes, and this process is not filling it: "+
+			"the second write of each removal waits on it. If no reindex is running in any process, one stopped part way; "+
+			"`search reindex` makes the index again, and its Begin removes what that one left", beside)
+		return
+	}
+	l.WarnContext(ctx, "search: another index is beside the one that answers, and the second write of each removal waits "+
 		"until it is swapped in or removed; if no reindex is running, one stopped part way, and the next reindex removes what it left",
-		slog.Duration("for", now.Sub(s.fillAt)))
+		beside)
 }
 
 // Status is how an index stands: what [Indexer.Status] answers.

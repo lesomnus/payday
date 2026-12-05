@@ -2,6 +2,7 @@ package searchindex_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,14 +26,26 @@ import (
 // holds the same against its own database, written to by its own servers.
 
 // queue is a search.Queue in memory, in the order lines were put on it, with
-// the line a server with no engine keeps beside them.
+// the line a server with no engine keeps beside them. Its clock is the
+// database's: what every time it holds is on, whatever the clock of the loop
+// that reads it.
 type queue struct {
 	mu    sync.Mutex
 	lines []search.Stale
 	fail  error
+	clock func() time.Time
 
 	mark   time.Time
 	marked bool
+}
+
+func (q *queue) Now(context.Context) (time.Time, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.fail != nil {
+		return time.Time{}, q.fail
+	}
+	return q.clock().UTC().Truncate(time.Microsecond), nil
 }
 
 func (q *queue) put(kind search.StaleKind, typ string, obj pdid.Id, at time.Time) search.Stale {
@@ -47,17 +60,24 @@ func byKey(a, b search.Stale) int { return bytes.Compare(a.Id[:], b.Id[:]) }
 
 func (q *queue) due(v search.Stale, now time.Time) bool { return !v.Due.After(now) }
 
-// Due answers by key, which for lines put here is the order they were put
-// in: pdid.New mints them in order.
+// Due answers as the generated queue does: the lines never looked at by key,
+// which for lines put here is the order they were put in -- pdid.New mints
+// them in order -- and the lines put off whose time has come by that time, as
+// many of each as search.DueSplit says, by key.
 func (q *queue) Due(_ context.Context, now time.Time, n int) ([]search.Stale, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.fail != nil {
 		return nil, q.fail
 	}
-	vs := slices.DeleteFunc(slices.Clone(q.lines), func(v search.Stale) bool { return !q.due(v, now) })
+	fresh := slices.DeleteFunc(slices.Clone(q.lines), func(v search.Stale) bool { return !v.Due.IsZero() })
+	slices.SortStableFunc(fresh, byKey)
+	again := slices.DeleteFunc(slices.Clone(q.lines), func(v search.Stale) bool { return v.Due.IsZero() || v.Due.After(now) })
+	slices.SortStableFunc(again, func(a, b search.Stale) int { return cmp.Or(a.Due.Compare(b.Due), byKey(a, b)) })
+	f, a := search.DueSplit(len(fresh), len(again), n)
+	vs := slices.Concat(fresh[:f], again[:a])
 	slices.SortStableFunc(vs, byKey)
-	return vs[:min(n, len(vs))], nil
+	return vs, nil
 }
 
 func (q *queue) OfKind(_ context.Context, k search.StaleKind) ([]search.Stale, error) {
@@ -71,7 +91,7 @@ func (q *queue) OfKind(_ context.Context, k search.StaleKind) ([]search.Stale, e
 	return vs, nil
 }
 
-func (q *queue) PutOff(_ context.Context, ids []pdid.Id, until time.Time, failed bool) error {
+func (q *queue) PutOff(_ context.Context, ids []pdid.Id, until time.Time, why search.PutOffFor) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.fail != nil {
@@ -82,10 +102,16 @@ func (q *queue) PutOff(_ context.Context, ids []pdid.Id, until time.Time, failed
 			continue
 		}
 		q.lines[i].Due = until
-		if failed {
-			q.lines[i].Failed++
-		} else {
+		switch why {
+		case search.PutOffSecond:
 			q.lines[i].Failed = 0
+		case search.PutOffFailed:
+			q.lines[i].Failed = max(v.Failed, 0) + 1
+		case search.PutOffFill:
+			q.lines[i].Failed = min(v.Failed, 0) - 1
+		case search.PutOffHeld:
+		default:
+			return fmt.Errorf("put off for %d", why)
 		}
 	}
 	return nil
@@ -127,6 +153,8 @@ func (q *queue) Count(_ context.Context, now time.Time) (search.QueueCount, erro
 			}
 			out.PutOff++
 			out.PutOffMost = max(out.PutOffMost, v.Failed)
+		case v.Failed < 0:
+			out.WaitingOnFill++
 		default:
 			out.Waiting++
 		}
@@ -134,16 +162,27 @@ func (q *queue) Count(_ context.Context, now time.Time) (search.QueueCount, erro
 	return out, nil
 }
 
-func (q *queue) Mark(_ context.Context, at time.Time) error {
+func (q *queue) Mark(context.Context) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.fail != nil {
 		return q.fail
 	}
+	at := q.clock().UTC().Truncate(time.Microsecond)
 	if !q.marked || at.After(q.mark) {
 		q.mark, q.marked = at, true
 	}
 	return nil
+}
+
+// markedAt is the line a server with no engine keeps, written when the
+// database's clock said `at`.
+func (q *queue) markedAt(at time.Time) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.marked || at.After(q.mark) {
+		q.mark, q.marked = at, true
+	}
 }
 
 func (q *queue) Marked(context.Context) (time.Time, bool, error) {
@@ -334,8 +373,12 @@ type rig struct {
 	ctx context.Context
 }
 
+// newRig's queue reads the clock its loop does -- one machine, one clock --
+// whichever a test gives the loop; a test of clocks apart gives the queue one
+// of its own.
 func newRig(t *testing.T) *rig {
-	g := &rig{q: &queue{}, r: newRows("robot", "joint"), e: pdtest.NewSearchEngine(t), c: &clock{at: t0}, log: &lockedWriter{w: &bytes.Buffer{}}}
+	g := &rig{r: newRows("robot", "joint"), e: pdtest.NewSearchEngine(t), c: &clock{at: t0}, log: &lockedWriter{w: &bytes.Buffer{}}}
+	g.q = &queue{clock: func() time.Time { return g.x.Now() }}
 	g.x = search.Indexer{Queue: g.q, Rows: g.r, Engine: g.e, Now: g.c.Now, Every: time.Millisecond, Retry: time.Millisecond,
 		Log: slog.New(slog.NewJSONHandler(g.log, nil))}
 	g.ctx = t.Context()
