@@ -97,18 +97,21 @@ export const SearchRequestSchema: GenMessage<SearchRequest> = /*@__PURE__*/
  */
 export type SearchResponse = Message<"payday.SearchResponse"> & {
   /**
-   * The rows found, best first. Each is one row, as the read that read it
-   * back answered it to this caller.
+   * The rows found, best first. Each is one row, as that type's Get answers
+   * it to this caller -- every field selected, an edge as its reference --
+   * whichever read found it.
    *
    * @generated from field: repeated payday.SearchHit hits = 1;
    */
   hits: SearchHit[];
 
   /**
-   * There was at least one more row, past the last of hits, that this caller
-   * may read and that matched. False says only that none was found among what
-   * was read: see incomplete, and the guide on what a search with an engine
-   * reads back.
+   * There may be at least one more row, past the last of hits, that this
+   * caller may read and that matched. With no engine, a row that matched was
+   * left out by the limit. With one, another row survived the read back, or
+   * the search read as many candidates as it reads and did not find enough
+   * that survived -- there may be more. False says only that none was found
+   * among what was read: see incomplete.
    *
    * @generated from field: bool more = 2;
    */
@@ -138,8 +141,8 @@ export const SearchResponseSchema: GenMessage<SearchResponse> = /*@__PURE__*/
  */
 export type SearchHit = Message<"payday.SearchHit"> & {
   /**
-   * The row, which says by its type what it is: the message that type's List
-   * or Get answered this caller with, as a WatchEvent's value is.
+   * The row, which says by its type what it is: the message that type's Get
+   * answers this caller, as a WatchEvent's value is.
    *
    * @generated from field: google.protobuf.Any value = 1;
    */
@@ -292,9 +295,18 @@ export const ResourceService: GenService<{
    * each entity declares in `(payday.entity).search` -- across every type that
    * declares one. Each row is read back through that type's own List, or its
    * Get for a type with no List, as the caller would read it: a row the caller
-   * could not read there is not answered here, and one that is answered is as
-   * that read answers it. A type whose List (or Get) the caller may not call
-   * is not searched. A server that serves no search answers Unimplemented.
+   * could not read there is not answered here, and one that is answered is
+   * the row as that type's Get answers the caller, every field selected. A
+   * type whose List (or Get) the caller may not call is not searched.
+   *
+   * A search reads only as a caller whose reads of each type are decided
+   * in-process, as a call to that type's List would be: with no credential,
+   * with a delegation, or as an account calling as itself, every type is
+   * refused -- the refusal when the request names its types, and an empty
+   * answer when it does not. What a deployment serves to anybody, and what a
+   * delegation covers, is decided of the method called, and says nothing of
+   * the Lists a search reads; so making Search public, or delegating it,
+   * finds nothing. A server that serves no search answers Unimplemented.
    *
    * @generated from rpc payday.ResourceService.Search
    */

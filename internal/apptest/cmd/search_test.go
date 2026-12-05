@@ -472,8 +472,9 @@ func TestSearchHoldsALyingEngineToTheReadPath(t *testing.T) {
 
 			qs := e.Queries()
 			x.NotEmpty(qs)
+			x.Equal(5+1+resource.DefaultSlack, qs[0].Limit, "the limit, one, and the slack")
 			for _, q := range qs {
-				x.Equal(6, q.Limit, "one more than the limit")
+				x.LessOrEqual(q.Limit, resource.DefaultCandidates, "asked past the cap")
 				for _, k := range q.Kinds {
 					switch k.Type {
 					case "robot":
@@ -770,10 +771,13 @@ func TestSearchIsTheSameWithNoRelationsAndAnAllowingGuard(t *testing.T) {
 	})
 }
 
-// TestSearchWithNoFrameIsWhatListIs: a call nobody vouched for is answered by
-// Search as that type's List answers it -- refused where the List is, and the
-// same rows where the List answers it.
-func TestSearchWithNoFrameIsWhatListIs(t *testing.T) {
+// TestSearchWithNoFrameFindsNothing: a call nobody vouched for -- which gets
+// this far only where a deployment serves Search to anybody -- is refused
+// every type, Unauthenticated: the refusal when the request names its types,
+// whether or not that type's List would have answered the call (a global
+// type's wall needs no tenant), and an empty answer when it does not. The
+// engine is asked nothing. On both paths, with and without relations.
+func TestSearchWithNoFrameFindsNothing(t *testing.T) {
 	w := newSearched(t)
 	w.robot(t, w.Tenant, "nf-robot", "")
 	w.thing(t, "nf-thing")
@@ -786,31 +790,28 @@ func TestSearchWithNoFrameIsWhatListIs(t *testing.T) {
 			ctx := w.ctx
 			srv := w.server(t, stack, e, nil, resource.SearchLimits{})
 
-			_, listed := stack.Robot().List(ctx, app.RobotListRequest_builder{}.Build())
-			_, err := srv.Search(ctx, searchFor("nf", ofTypes("app.Robot")))
-			x.Equal(status.Code(listed), status.Code(err))
-			x.Equal(codes.Unauthenticated, status.Code(err))
-			_, err = srv.Search(ctx, searchFor("nf"))
-			x.Equal(codes.Unauthenticated, status.Code(err))
-
-			things, listed := stack.Thing().List(ctx, app.ThingListRequest_builder{}.Build())
-			res, err := srv.Search(ctx, searchFor("nf", ofTypes("shared.Thing")))
-			x.Equal(status.Code(listed), status.Code(err))
-			if listed == nil {
-				want := []string{}
-				for _, v := range things.GetItems() {
-					if strings.HasPrefix(v.GetAlias(), "nf") {
-						want = append(want, v.GetAlias())
-					}
-				}
-				x.Equal(want, foundNames(t, res))
+			for _, typ := range []string{"app.Robot", "shared.Thing"} {
+				_, err := srv.Search(ctx, searchFor("nf", ofTypes(typ)))
+				x.Equal(codes.Unauthenticated, status.Code(err), typ)
+			}
+			res, err := srv.Search(ctx, searchFor("nf"))
+			x.NoError(err)
+			x.Empty(res.GetHits())
+			x.False(res.GetMore())
+			x.Empty(res.GetIncomplete())
+			if e != nil {
+				x.Empty(e.Queries(), "the engine was asked for nobody")
 			}
 		})
 	}
 }
 
-// TestSearchAsARepresentedCaller: a call made by one holder on behalf of
-// another is searched as that call's List reads -- what both may see.
+// TestSearchAsARepresentedCaller: a call made by a device on behalf of a
+// person, and not by a delegation, is searched as that call's List reads --
+// what both may see, each asked by the policy and the wall. A delegated call
+// is refused every type, PermissionDenied, where its List answers what the
+// person sees: a delegation is verified for the method it was made for, and
+// what it covers of the Lists a search reads is asked of nobody.
 func TestSearchAsARepresentedCaller(t *testing.T) {
 	w := newSearched(t)
 	w.robot(t, w.Tenant, "rp-mine", "")
@@ -830,7 +831,6 @@ func TestSearchAsARepresentedCaller(t *testing.T) {
 		}{
 			{represented(w.Tenant, false), []string{"rp-mine"}},
 			{represented(w.other, false), []string{}},
-			{represented(w.other, true), []string{"rp-mine"}},
 		} {
 			// Each held to its method as the interceptor holds a call that
 			// arrives: a represented call sees what both of its parties see.
@@ -848,6 +848,29 @@ func TestSearchAsARepresentedCaller(t *testing.T) {
 			res, err := w.server(t, w.stack, e, nil, resource.SearchLimits{}).Search(sctx, searchFor("rp", ofTypes("app.Robot")))
 			x.NoError(err)
 			x.Equal(want, foundNames(t, res))
+		}
+
+		// Delegated: its List answers the person's robots, and Search none.
+		delegated := represented(w.other, true)
+		lctx, err := cmd0.Server.Guard(nil).Allow(delegated, app.RobotService_List_FullMethodName)
+		x.NoError(err)
+		listed, err := w.stack.Robot().List(lctx, app.RobotListRequest_builder{}.Build())
+		x.NoError(err)
+		x.Len(listed.GetItems(), 1)
+		sctx, err := cmd0.Server.Guard(nil).Allow(delegated, pdpb.ResourceService_Search_FullMethodName)
+		x.NoError(err)
+		srv := w.server(t, w.stack, e, nil, resource.SearchLimits{})
+		if e != nil {
+			e.TakeQueries()
+		}
+		_, err = srv.Search(sctx, searchFor("rp", ofTypes("app.Robot")))
+		x.Equal(codes.PermissionDenied, status.Code(err))
+		x.Contains(status.Convert(err).Message(), "delegation")
+		res, err := srv.Search(sctx, searchFor("rp"))
+		x.NoError(err)
+		x.Empty(res.GetHits())
+		if e != nil {
+			x.Empty(e.Queries(), "the engine was asked for a delegation")
 		}
 	})
 }

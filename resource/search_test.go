@@ -640,7 +640,9 @@ func TestAnEngineIsAskedOnlyAboutWhatTheCallerMayRead(t *testing.T) {
 	x.Equal([]string{"arm-3", "arm-1"}, aliases(t, res))
 	qs := e.TakeQueries()
 	x.Len(qs, 1, "the engine is asked once")
-	x.Equal(search.Query{Text: "arm", Mode: search.Prefix, Limit: 6, Kinds: []search.Kind{
+	// The limit, one, and the slack: what a few candidates dropped in the
+	// read back are made up from without asking again.
+	x.Equal(search.Query{Text: "arm", Mode: search.Prefix, Limit: 5 + 1 + resource.DefaultSlack, Kinds: []search.Kind{
 		{Type: "item", Tenants: search.Every(), Readable: search.Only(i), Fields: []int32{4}, Keys: []string{"cad/file"}},
 		{Type: "row", Tenants: search.Only(acme), Readable: search.Only(a), Fields: []int32{4, 7}, Keys: []string{"cad/file"}},
 	}}, qs[0])

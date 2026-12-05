@@ -21053,6 +21053,10 @@ func accessDoc(doc []byte) bool {
 
 // Cost is how many calls a request counts as: an AddMany is one for each of
 // its items -- the Add each stands for -- and every other call is one.
+// A search is one for each type it searches -- the read of each a caller
+// would otherwise have made -- and not for the rows it reads, which the
+// search's own limits bound: a cost is charged at once, and one past a
+// deployment's burst is refused for ever.
 //
 // It is what the limit charges a call; the interceptor is handed it:
 //
@@ -21077,6 +21081,14 @@ func Cost(method string, req any) int {
 	case apptest.RobotService_AddMany_FullMethodName:
 		if v, ok := req.(*apptest.RobotAddManyRequest); ok {
 			return max(len(v.GetItems()), 1)
+		}
+	case pdpb.ResourceService_Search_FullMethodName:
+		if v, ok := req.(*pdpb.SearchRequest); ok {
+			n := len(SearchNames.Types())
+			if len(v.GetTypes()) > 0 {
+				n = min(len(v.GetTypes()), n)
+			}
+			return max(n, 1)
 		}
 	}
 

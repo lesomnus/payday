@@ -36,9 +36,18 @@ type ResourceServiceClient interface {
 	// each entity declares in `(payday.entity).search` -- across every type that
 	// declares one. Each row is read back through that type's own List, or its
 	// Get for a type with no List, as the caller would read it: a row the caller
-	// could not read there is not answered here, and one that is answered is as
-	// that read answers it. A type whose List (or Get) the caller may not call
-	// is not searched. A server that serves no search answers Unimplemented.
+	// could not read there is not answered here, and one that is answered is
+	// the row as that type's Get answers the caller, every field selected. A
+	// type whose List (or Get) the caller may not call is not searched.
+	//
+	// A search reads only as a caller whose reads of each type are decided
+	// in-process, as a call to that type's List would be: with no credential,
+	// with a delegation, or as an account calling as itself, every type is
+	// refused -- the refusal when the request names its types, and an empty
+	// answer when it does not. What a deployment serves to anybody, and what a
+	// delegation covers, is decided of the method called, and says nothing of
+	// the Lists a search reads; so making Search public, or delegating it,
+	// finds nothing. A server that serves no search answers Unimplemented.
 	Search(ctx context.Context, in *SearchRequest, opts ...grpc.CallOption) (*SearchResponse, error)
 }
 
@@ -92,9 +101,18 @@ type ResourceServiceServer interface {
 	// each entity declares in `(payday.entity).search` -- across every type that
 	// declares one. Each row is read back through that type's own List, or its
 	// Get for a type with no List, as the caller would read it: a row the caller
-	// could not read there is not answered here, and one that is answered is as
-	// that read answers it. A type whose List (or Get) the caller may not call
-	// is not searched. A server that serves no search answers Unimplemented.
+	// could not read there is not answered here, and one that is answered is
+	// the row as that type's Get answers the caller, every field selected. A
+	// type whose List (or Get) the caller may not call is not searched.
+	//
+	// A search reads only as a caller whose reads of each type are decided
+	// in-process, as a call to that type's List would be: with no credential,
+	// with a delegation, or as an account calling as itself, every type is
+	// refused -- the refusal when the request names its types, and an empty
+	// answer when it does not. What a deployment serves to anybody, and what a
+	// delegation covers, is decided of the method called, and says nothing of
+	// the Lists a search reads; so making Search public, or delegating it,
+	// finds nothing. A server that serves no search answers Unimplemented.
 	Search(context.Context, *SearchRequest) (*SearchResponse, error)
 	mustEmbedUnimplementedResourceServiceServer()
 }

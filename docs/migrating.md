@@ -38,7 +38,11 @@ then held to its own `List` (or `Get`) as well. The access record reads a
 hit's row as it reads a `WatchEvent`'s, and keeps a search's request without
 what was typed. A `relation.Options.Skip` that says yes to
 `/payday.ResourceService/Search` would open every type a search reads; leave
-it out. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
+it out. Making `Search` public, or covering it by a delegation, finds nothing:
+a search reads for no caller without a credential, no delegated call and no
+account calling as itself. `pd.Cost` charges a search one call for each type
+it searches, so a limit's burst below the number of searchable types refuses a
+search of every type. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
 
 ## An entity may say what a search finds it by
 

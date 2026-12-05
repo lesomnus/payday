@@ -359,13 +359,16 @@ func (x *SearchResponse) SetIncomplete(v []*SearchIncomplete) {
 type SearchResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	// The rows found, best first. Each is one row, as the read that read it
-	// back answered it to this caller.
+	// The rows found, best first. Each is one row, as that type's Get answers
+	// it to this caller -- every field selected, an edge as its reference --
+	// whichever read found it.
 	Hits []*SearchHit
-	// There was at least one more row, past the last of hits, that this caller
-	// may read and that matched. False says only that none was found among what
-	// was read: see incomplete, and the guide on what a search with an engine
-	// reads back.
+	// There may be at least one more row, past the last of hits, that this
+	// caller may read and that matched. With no engine, a row that matched was
+	// left out by the limit. With one, another row survived the read back, or
+	// the search read as many candidates as it reads and did not find enough
+	// that survived -- there may be more. False says only that none was found
+	// among what was read: see incomplete.
 	More bool
 	// The types the search did not read to the end, or could not read at all,
 	// and why. A type the caller may not search is not here: it was not
@@ -441,8 +444,8 @@ func (x *SearchHit) ClearValue() {
 type SearchHit_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	// The row, which says by its type what it is: the message that type's List
-	// or Get answered this caller with, as a WatchEvent's value is.
+	// The row, which says by its type what it is: the message that type's Get
+	// answers this caller, as a WatchEvent's value is.
 	Value *anypb.Any
 }
 
