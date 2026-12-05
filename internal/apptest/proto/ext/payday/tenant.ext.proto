@@ -16,4 +16,11 @@ message Tenant {
   option (orm.message) = {
     rpc: {erase: {disabled: true}}
   };
+
+  // What a tenant is found by: the header's three strings and its labels.
+  // payday declares no search on its own entities, and an overlay of the
+  // tenant or the holder is where an app says one (payday#376).
+  option (payday.entity) = {
+    search: {fields: ["alias", "name", "desc", "labels"]}
+  };
 }

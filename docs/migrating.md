@@ -12,6 +12,22 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## An entity may say what a search finds it by
+
+**It applies to you** only if you declare it. An app that declares no search
+generates what it generated before, byte for byte, and has nothing to do.
+
+`(payday.entity) = {search: {fields: [...]}}` names the fields a search
+matches in a row of the entity: its strings, a `map<string, string>` such as
+`labels`, and `id`. For an app that declares one, `server/pd` holds
+`pd.SearchNames`, the table of the entities that do, and `pd.Search<E>Doc` and
+`pd.SearchDoc`, the document of a row of one; it imports payday's `search`
+package. Nothing calls them yet. payday's `Holder` and `Tenant` are declared in
+an overlay, which may now say `search:` beside their page, and no other entity
+of payday's may declare one. A declaration that names a field a search cannot
+match is refused, with what finds it instead; one that names a `personal` field
+is a warning. See [the search guide](guide/search.md#4-what-an-entity-is-found-by).
+
 ## A contract imports the file that declares an enum it names
 
 **It applies to you** if an entity of yours holds an enum declared in another

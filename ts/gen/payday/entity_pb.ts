@@ -13,7 +13,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file payday/entity.proto.
  */
 export const file_payday_entity: GenFile = /*@__PURE__*/
-  fileDesc("ChNwYXlkYXkvZW50aXR5LnByb3RvEgZwYXlkYXki1QgKBkVudGl0eRIOCgZkb21haW4YASABKA0SDAoEbmFtZRgCIAEoCRInCgZ0ZW5hbnQYAyABKAsyFS5wYXlkYXkuRW50aXR5LlRlbmFudEgAEisKCHRlbmFudGVkGAQgASgLMhcucGF5ZGF5LkVudGl0eS5UZW5hbnRlZEgAEicKBmdsb2JhbBgFIAEoCzIVLnBheWRheS5FbnRpdHkuR2xvYmFsSAASIQoEbGlzdBgGIAEoCzITLnBheWRheS5FbnRpdHkuTGlzdBIjCgV3YXRjaBgHIAEoCzIULnBheWRheS5FbnRpdHkuV2F0Y2gSIwoFZXJhc2UYCCABKAsyFC5wYXlkYXkuRW50aXR5LkVyYXNlEhgKA293bhgJIAEoDjILLnBheWRheS5Pd24SIwoFdHJhaWwYCiABKAsyFC5wYXlkYXkuRW50aXR5LlRyYWlsEicKCGZvcm1lcmx5GAsgAygLMhUucGF5ZGF5LkVudGl0eS5Gb3JtZXISJgoHY29sdW1ucxgMIAMoCzIVLnBheWRheS5FbnRpdHkuQ29sdW1uGggKBlRlbmFudBpFCghUZW5hbnRlZBILCgN2aWEYASABKAkSDQoFZmllbGQYAiADKAkSDQoFc3RhbXAYAyABKAkSDgoGYWdyZWVzGAQgAygJGooBCgVUcmFpbBIxCghyZWNvcmRlZBgBIAEoCzIdLnBheWRheS5FbnRpdHkuVHJhaWwuUmVjb3JkZWRIABInCgNvZmYYAiABKAsyGC5wYXlkYXkuRW50aXR5LlRyYWlsLk9mZkgAGgoKCFJlY29yZGVkGhIKA09mZhILCgN3aHkYASABKAlCBQoDaG93GjQKBkNvbHVtbhINCgVmaWVsZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgR3aWRlGAMgASgIGicKBkZvcm1lchIPCgdtZXNzYWdlGAEgASgJEgwKBG5hbWUYAiABKAkaCAoGR2xvYmFsGioKBUVyYXNlEiEKBGhhcmQYASABKAsyEy5wYXlkYXkuRW50aXR5LkhhcmQaBgoESGFyZBqwAQoETGlzdBIjCgVvcmRlchgBIAMoCzIULnBheWRheS5FbnRpdHkuT3JkZXISFgoEd2l0aBgCIAMoCzIILm9ybS5SZWYSFAoCYnkYAyADKAsyCC5vcm0uUmVmEgwKBHNpemUYBCABKA0SCwoDbWF4GAUgASgNEg8KB2ZpbHRlcnMYBiABKA0SKQoGb3JkZXJzGAcgAygLMhkucGF5ZGF5LkVudGl0eS5OYW1lZE9yZGVyGj8KCk5hbWVkT3JkZXISDAoEbmFtZRgBIAEoCRIjCgVvcmRlchgCIAMoCzIULnBheWRheS5FbnRpdHkuT3JkZXIaBwoFV2F0Y2gaLgoFT3JkZXISFwoFZmllbGQYASABKAsyCC5vcm0uUmVmEgwKBGRlc2MYAiABKAhCCQoHdGVuYW5jeSJiCgVGaWVsZBIOCgZzZWNyZXQYASABKAgSDwoHc3RhbXBlZBgCIAEoCBIXCghwZXJzb25hbBgDIAEoCEIFqgECCAESDQoFZXZlbnQYBSABKAhKBAgEEAVSCmltcGVyc29uYWwqgQIKA093bhITCg9PV05fVU5TUEVDSUZJRUQQABIOCgpPV05fVEVOQU5UEAESDgoKT1dOX0hPTERFUhACEg0KCU9XTl9BVURJVBADEg4KCk9XTl9PVVRCT1gQBBIQCgxPV05fQVJDSElWRUQQBRIOCgpPV05fQUNDRVNTEAYSEAoMT1dOX1JPV19TRUFMEAcSDAoIT1dOX09XRUQQCBINCglPV05fRVZFTlQQCRIMCghPV05fRkFDVBAKEhQKEE9XTl9OT1RJRklDQVRJT04QCxIcChhPV05fTk9USUZJQ0FUSU9OX1JFQ0VJUFQQDBITCg9PV05fRU5USVRMRU1FTlQQDUImWh9naXRodWIuY29tL2xlc29tbnVzL3BheWRheS9wZHBikgMCCAJiCGVkaXRpb25zcOgH", [file_orm_ref]);
+  fileDesc("ChNwYXlkYXkvZW50aXR5LnByb3RvEgZwYXlkYXkilgkKBkVudGl0eRIOCgZkb21haW4YASABKA0SDAoEbmFtZRgCIAEoCRInCgZ0ZW5hbnQYAyABKAsyFS5wYXlkYXkuRW50aXR5LlRlbmFudEgAEisKCHRlbmFudGVkGAQgASgLMhcucGF5ZGF5LkVudGl0eS5UZW5hbnRlZEgAEicKBmdsb2JhbBgFIAEoCzIVLnBheWRheS5FbnRpdHkuR2xvYmFsSAASIQoEbGlzdBgGIAEoCzITLnBheWRheS5FbnRpdHkuTGlzdBIjCgV3YXRjaBgHIAEoCzIULnBheWRheS5FbnRpdHkuV2F0Y2gSIwoFZXJhc2UYCCABKAsyFC5wYXlkYXkuRW50aXR5LkVyYXNlEhgKA293bhgJIAEoDjILLnBheWRheS5Pd24SIwoFdHJhaWwYCiABKAsyFC5wYXlkYXkuRW50aXR5LlRyYWlsEicKCGZvcm1lcmx5GAsgAygLMhUucGF5ZGF5LkVudGl0eS5Gb3JtZXISJgoHY29sdW1ucxgMIAMoCzIVLnBheWRheS5FbnRpdHkuQ29sdW1uEiUKBnNlYXJjaBgNIAEoCzIVLnBheWRheS5FbnRpdHkuU2VhcmNoGggKBlRlbmFudBpFCghUZW5hbnRlZBILCgN2aWEYASABKAkSDQoFZmllbGQYAiADKAkSDQoFc3RhbXAYAyABKAkSDgoGYWdyZWVzGAQgAygJGooBCgVUcmFpbBIxCghyZWNvcmRlZBgBIAEoCzIdLnBheWRheS5FbnRpdHkuVHJhaWwuUmVjb3JkZWRIABInCgNvZmYYAiABKAsyGC5wYXlkYXkuRW50aXR5LlRyYWlsLk9mZkgAGgoKCFJlY29yZGVkGhIKA09mZhILCgN3aHkYASABKAlCBQoDaG93GhgKBlNlYXJjaBIOCgZmaWVsZHMYASADKAkaNAoGQ29sdW1uEg0KBWZpZWxkGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBHdpZGUYAyABKAgaJwoGRm9ybWVyEg8KB21lc3NhZ2UYASABKAkSDAoEbmFtZRgCIAEoCRoICgZHbG9iYWwaKgoFRXJhc2USIQoEaGFyZBgBIAEoCzITLnBheWRheS5FbnRpdHkuSGFyZBoGCgRIYXJkGrABCgRMaXN0EiMKBW9yZGVyGAEgAygLMhQucGF5ZGF5LkVudGl0eS5PcmRlchIWCgR3aXRoGAIgAygLMggub3JtLlJlZhIUCgJieRgDIAMoCzIILm9ybS5SZWYSDAoEc2l6ZRgEIAEoDRILCgNtYXgYBSABKA0SDwoHZmlsdGVycxgGIAEoDRIpCgZvcmRlcnMYByADKAsyGS5wYXlkYXkuRW50aXR5Lk5hbWVkT3JkZXIaPwoKTmFtZWRPcmRlchIMCgRuYW1lGAEgASgJEiMKBW9yZGVyGAIgAygLMhQucGF5ZGF5LkVudGl0eS5PcmRlchoHCgVXYXRjaBouCgVPcmRlchIXCgVmaWVsZBgBIAEoCzIILm9ybS5SZWYSDAoEZGVzYxgCIAEoCEIJCgd0ZW5hbmN5ImIKBUZpZWxkEg4KBnNlY3JldBgBIAEoCBIPCgdzdGFtcGVkGAIgASgIEhcKCHBlcnNvbmFsGAMgASgIQgWqAQIIARINCgVldmVudBgFIAEoCEoECAQQBVIKaW1wZXJzb25hbCqBAgoDT3duEhMKD09XTl9VTlNQRUNJRklFRBAAEg4KCk9XTl9URU5BTlQQARIOCgpPV05fSE9MREVSEAISDQoJT1dOX0FVRElUEAMSDgoKT1dOX09VVEJPWBAEEhAKDE9XTl9BUkNISVZFRBAFEg4KCk9XTl9BQ0NFU1MQBhIQCgxPV05fUk9XX1NFQUwQBxIMCghPV05fT1dFRBAIEg0KCU9XTl9FVkVOVBAJEgwKCE9XTl9GQUNUEAoSFAoQT1dOX05PVElGSUNBVElPThALEhwKGE9XTl9OT1RJRklDQVRJT05fUkVDRUlQVBAMEhMKD09XTl9FTlRJVExFTUVOVBANQiZaH2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L3BkcGKSAwIIAmIIZWRpdGlvbnNw6Ac", [file_orm_ref]);
 
 /**
  * Entity is what payday has to be told about a message that `orm` already
@@ -251,6 +251,20 @@ export type Entity = Message<"payday.Entity"> & {
    * @generated from field: repeated payday.Entity.Column columns = 12;
    */
   columns: Entity_Column[];
+
+  /**
+   * Search says what a row of this entity is found by: the fields a search
+   * matches a fragment against -- part of a name, the first digits of an
+   * identifier, a label's value. Nothing said is not found by a search at
+   * all, and nothing is generated for one.
+   *
+   * 	search: {fields: ["id", "alias", "name", "labels", "serial"]}
+   *
+   * See [Entity.Search.fields] for what may be named and why.
+   *
+   * @generated from field: payday.Entity.Search search = 13;
+   */
+  search?: Entity_Search | undefined;
 };
 
 /**
@@ -480,6 +494,58 @@ export const Entity_Trail_OffSchema: GenMessage<Entity_Trail_Off> = /*@__PURE__*
   messageDesc(file_payday_entity, 0, 2, 1);
 
 /**
+ * Search is the fields a search matches. See [Entity.search].
+ *
+ * @generated from message payday.Entity.Search
+ */
+export type Entity_Search = Message<"payday.Entity.Search"> & {
+  /**
+   * Fields are the entity's own fields, by name: a string -- the header's
+   * `alias`, `name` and `desc`, or one of the app's own -- a
+   * `map<string, string>` such as `labels`, each entry's value matched
+   * under its key, and `id`, the row's key, matched as its 32 hex digits.
+   *
+   * # Why so few shapes
+   *
+   * Because a search is text, and what it is handed is a copy. A number, a
+   * time or an enum is found by a filter that compares it (`list.by`), and
+   * would be matched here as the digits it happened to print as. A message
+   * stored whole is what a row shows and not what it is found by: what is
+   * to be found is kept flat, beside it. An edge names another row, which
+   * is found by its own fields. And a `secret` field is refused outright:
+   * a value nobody may be answered with has no business in a copy an
+   * engine keeps, and a search that matched it would say what it was, one
+   * fragment at a time.
+   *
+   * A `personal` field may be named -- a person is most often looked for
+   * by what they are called -- and `pd gen` says once that it is: an
+   * engine's index then holds it, and is a store of personal data to be
+   * erased from as the row is.
+   *
+   * # Who finds it
+   *
+   * A field named here is matched for everybody who may read the row. An
+   * engine does not hide a field from one reader and show it to another;
+   * an app that would narrows the fields a search asks for before it asks.
+   *
+   * By name rather than by `{name, number}`: a name that is no field any
+   * more is refused, which is the failure that matters, and what an engine
+   * is handed is the number, so a field renamed and named again here leaves
+   * an index right.
+   *
+   * @generated from field: repeated string fields = 1;
+   */
+  fields: string[];
+};
+
+/**
+ * Describes the message payday.Entity.Search.
+ * Use `create(Entity_SearchSchema)` to create a new message.
+ */
+export const Entity_SearchSchema: GenMessage<Entity_Search> = /*@__PURE__*/
+  messageDesc(file_payday_entity, 0, 3);
+
+/**
  * @generated from message payday.Entity.Column
  */
 export type Entity_Column = Message<"payday.Entity.Column"> & {
@@ -506,7 +572,7 @@ export type Entity_Column = Message<"payday.Entity.Column"> & {
  * Use `create(Entity_ColumnSchema)` to create a new message.
  */
 export const Entity_ColumnSchema: GenMessage<Entity_Column> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 3);
+  messageDesc(file_payday_entity, 0, 4);
 
 /**
  * Former is a name an entity had. See [Entity.formerly].
@@ -538,7 +604,7 @@ export type Entity_Former = Message<"payday.Entity.Former"> & {
  * Use `create(Entity_FormerSchema)` to create a new message.
  */
 export const Entity_FormerSchema: GenMessage<Entity_Former> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 4);
+  messageDesc(file_payday_entity, 0, 5);
 
 /**
  * Global is an entity that is not behind the wall -- a table the whole
@@ -558,7 +624,7 @@ export type Entity_Global = Message<"payday.Entity.Global"> & {
  * Use `create(Entity_GlobalSchema)` to create a new message.
  */
 export const Entity_GlobalSchema: GenMessage<Entity_Global> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 5);
+  messageDesc(file_payday_entity, 0, 6);
 
 /**
  * Erase says the row goes. See [Entity.erase].
@@ -601,7 +667,7 @@ export type Entity_Erase = Message<"payday.Entity.Erase"> & {
  * Use `create(Entity_EraseSchema)` to create a new message.
  */
 export const Entity_EraseSchema: GenMessage<Entity_Erase> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 6);
+  messageDesc(file_payday_entity, 0, 7);
 
 /**
  * @generated from message payday.Entity.Hard
@@ -614,7 +680,7 @@ export type Entity_Hard = Message<"payday.Entity.Hard"> & {
  * Use `create(Entity_HardSchema)` to create a new message.
  */
 export const Entity_HardSchema: GenMessage<Entity_Hard> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 7);
+  messageDesc(file_payday_entity, 0, 8);
 
 /**
  * List is how this entity is read a page at a time.
@@ -728,7 +794,7 @@ export type Entity_List = Message<"payday.Entity.List"> & {
  * Use `create(Entity_ListSchema)` to create a new message.
  */
 export const Entity_ListSchema: GenMessage<Entity_List> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 8);
+  messageDesc(file_payday_entity, 0, 9);
 
 /**
  * NamedOrder is an order of a list a request names.
@@ -754,7 +820,7 @@ export type Entity_NamedOrder = Message<"payday.Entity.NamedOrder"> & {
  * Use `create(Entity_NamedOrderSchema)` to create a new message.
  */
 export const Entity_NamedOrderSchema: GenMessage<Entity_NamedOrder> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 9);
+  messageDesc(file_payday_entity, 0, 10);
 
 /**
  * Watch is how this entity is read as it changes.
@@ -778,7 +844,7 @@ export type Entity_Watch = Message<"payday.Entity.Watch"> & {
  * Use `create(Entity_WatchSchema)` to create a new message.
  */
 export const Entity_WatchSchema: GenMessage<Entity_Watch> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 10);
+  messageDesc(file_payday_entity, 0, 11);
 
 /**
  * Order is one column of a list's order.
@@ -816,7 +882,7 @@ export type Entity_Order = Message<"payday.Entity.Order"> & {
  * Use `create(Entity_OrderSchema)` to create a new message.
  */
 export const Entity_OrderSchema: GenMessage<Entity_Order> = /*@__PURE__*/
-  messageDesc(file_payday_entity, 0, 11);
+  messageDesc(file_payday_entity, 0, 12);
 
 /**
  * Field is what payday adds to one field of an entity.

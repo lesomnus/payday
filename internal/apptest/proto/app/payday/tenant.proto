@@ -98,11 +98,8 @@ message Tenant {
     // payday's own, so that generation finds it whatever an app called the
     // proto package. An app never writes this; see `Own` in entity.proto.
     own: OWN_TENANT
-
     domain: 1
-
     tenant: {}
-
     // A tenant is not erased softly, for the reason above -- and in practice
     // it is barely erased at all: every tenanted row holds a foreign key to
     // one, so a tenant with anything in it cannot go, and the gate does not
@@ -110,7 +107,6 @@ message Tenant {
     erase: {
       hard: {}
     }
-
     // A tenant can be listed, and the wall is what makes that safe rather than
     // alarming.
     //
@@ -139,6 +135,14 @@ message Tenant {
       ]
       size: 20
       max: 100
+    }
+    search: {
+      fields: [
+        "alias",
+        "name",
+        "desc",
+        "labels"
+      ]
     }
   };
   // Where the deployment keeps this tenant's rows. The deployment's to say,

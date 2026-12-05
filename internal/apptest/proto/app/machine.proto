@@ -105,6 +105,11 @@ message Machine {
   };
   option (payday.entity) = {
     domain: 19
+    // Found by its identifier, its alias, its model -- a string of the app's
+    // own -- and its settings, a map<string, string> that is not `labels`,
+    // each value under its key. It has no List: what a search finds of it is
+    // read back by Get (payday#376).
+    search: {fields: ["id", "alias", "model", "settings"]}
     columns: [
       {field: "model"},
       {field: "hours"},

@@ -668,7 +668,7 @@ schema: your walk is what holds your generated code.
 `pdtest.SearchEngine` is a `search.Engine` -- not the relationship `Engine` of
 section 9 -- that keeps the documents it is written, answers from them, and
 keeps every op and query it was handed. Until it is told otherwise it is
-honest, to the contract in [the search guide](search.md#4-for-somebody-writing-an-engine):
+honest, to the contract in [the search guide](search.md#5-for-somebody-writing-an-engine):
 a write older than what it holds of a row is dropped, a removal's included, and
 a query is answered by `search.Line.Match`, held to each kind's tenants,
 readable rows, fields and keys, and to the limit, with `more` true exactly when

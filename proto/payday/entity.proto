@@ -320,6 +320,53 @@ message Entity {
   // `-o wide`; at least one column must appear in the ordinary table.
   repeated Column columns = 12;
 
+  // Search says what a row of this entity is found by: the fields a search
+  // matches a fragment against -- part of a name, the first digits of an
+  // identifier, a label's value. Nothing said is not found by a search at
+  // all, and nothing is generated for one.
+  //
+  //	search: {fields: ["id", "alias", "name", "labels", "serial"]}
+  //
+  // See [Entity.Search.fields] for what may be named and why.
+  Search search = 13;
+
+  // Search is the fields a search matches. See [Entity.search].
+  message Search {
+    // Fields are the entity's own fields, by name: a string -- the header's
+    // `alias`, `name` and `desc`, or one of the app's own -- a
+    // `map<string, string>` such as `labels`, each entry's value matched
+    // under its key, and `id`, the row's key, matched as its 32 hex digits.
+    //
+    // # Why so few shapes
+    //
+    // Because a search is text, and what it is handed is a copy. A number, a
+    // time or an enum is found by a filter that compares it (`list.by`), and
+    // would be matched here as the digits it happened to print as. A message
+    // stored whole is what a row shows and not what it is found by: what is
+    // to be found is kept flat, beside it. An edge names another row, which
+    // is found by its own fields. And a `secret` field is refused outright:
+    // a value nobody may be answered with has no business in a copy an
+    // engine keeps, and a search that matched it would say what it was, one
+    // fragment at a time.
+    //
+    // A `personal` field may be named -- a person is most often looked for
+    // by what they are called -- and `pd gen` says once that it is: an
+    // engine's index then holds it, and is a store of personal data to be
+    // erased from as the row is.
+    //
+    // # Who finds it
+    //
+    // A field named here is matched for everybody who may read the row. An
+    // engine does not hide a field from one reader and show it to another;
+    // an app that would narrows the fields a search asks for before it asks.
+    //
+    // By name rather than by `{name, number}`: a name that is no field any
+    // more is refused, which is the failure that matters, and what an engine
+    // is handed is the number, so a field renamed and named again here leaves
+    // an index right.
+    repeated string fields = 1;
+  }
+
   message Column {
     string field = 1;
     // Title defaults to the upper-case field path.
