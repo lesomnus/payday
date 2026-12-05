@@ -4,7 +4,7 @@
       "number_of_shards": 1,
       "auto_expand_replicas": "0-1",
       "refresh_interval": "1s",
-      "gc_deletes": "0s"
+      "gc_deletes": "-1ms"
     },
     "analysis": {
       "tokenizer": {

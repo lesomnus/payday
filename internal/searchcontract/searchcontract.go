@@ -93,6 +93,9 @@ func Run(t *testing.T, s Subject) {
 		{"RemoveIndexesRemovesThisDeploymentsAndNoOthers", removeIndexesRemovesThisDeploymentsAndNoOthers},
 		{"RemoveTenantTakesOutEveryDocumentAndRemovalOfIt", removeTenantTakesOutEveryDocumentAndRemovalOfIt},
 		{"RemoveTenantReachesEveryLiveIndexChosenAsItBegins", removeTenantReachesEveryLiveIndexChosenAsItBegins},
+		{"ATenantPutBackAtOnceIsFound", aTenantPutBackAtOnceIsFound},
+		{"ARemovalOfARowPutInTheSameWriteGoesWithItsTenant", aRemovalOfARowPutInTheSameWriteGoesWithItsTenant},
+		{"ARemovalOfAFillsPutGoesWithItsTenant", aRemovalOfAFillsPutGoesWithItsTenant},
 		{"AWriteHeldAcrossASwapLandsInTheIndexThatAnswersAfter", aWriteHeldAcrossASwapLandsInTheIndexThatAnswersAfter},
 		{"TwoFillsAtOnceAreWorkWastedAndNeitherRemovesTheOthers", twoFillsAtOnceAreWorkWastedAndNeitherRemovesTheOthers},
 		{"ABeginHeldAcrossASwapLeavesTheIndexSwappedInAnswering", aBeginHeldAcrossASwapLeavesTheIndexSwappedInAnswering},
@@ -842,6 +845,61 @@ func removeTenantTakesOutEveryDocumentAndRemovalOfIt(t *testing.T, s Subject) {
 
 	x.NoError(f.Swap(ctx))
 	x.Equal(sorted(b), named(t, e, "t", every("robot")), "and from the index being filled")
+}
+
+// TenantRemover: "a tenant put back is written again at the versions its rows
+// carry" -- from the moment RemoveTenant answers, with no other call between.
+// Several rows, one after another, each removed and its tenant taken out and
+// put back at once: an engine that remembers what it took out for a moment
+// after (OpenSearch's version of a delete, for as long as its clock has not
+// moved) refuses the put of some of them.
+func aTenantPutBackAtOnceIsFound(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	for i := range 8 {
+		id, tn := pdid.New(robotDomain), newTenant()
+		write(t, e, search.Put(row("robot", id, tn, at(1), "a")))
+		write(t, e, search.Remove("robot", id, at(2)))
+		x.NoError(e.RemoveTenant(ctx, tn))
+		write(t, e, search.Put(row("robot", id, tn, at(1), fmt.Sprintf("back%d", i))))
+		x.Equal(sorted(id), named(t, e, fmt.Sprintf("back%d", i), every("robot")), "row %d", i)
+	}
+}
+
+// TenantRemover: "the removals it held of the tenant's rows included" -- a
+// removal written in the same Write as a put of its row, before the engine
+// could have found the put by searching, is the tenant's as well.
+func aRemovalOfARowPutInTheSameWriteGoesWithItsTenant(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	id, tn := pdid.New(robotDomain), newTenant()
+	write(t, e, search.Put(row("robot", id, tn, at(1), "a")), search.Remove("robot", id, at(2)))
+	x.Empty(named(t, e, "a", every("robot")))
+	x.NoError(e.RemoveTenant(ctx, tn))
+	write(t, e, search.Put(row("robot", id, tn, at(1), "back")))
+	x.Equal(sorted(id), named(t, e, "back", every("robot")))
+}
+
+// TenantRemover, and Reindexer's "A removal written to it is remembered by it,
+// as by the one that answers": a fill's put, which nothing waits to be
+// searchable, removed by a Write right after -- the removal is the tenant's in
+// the new index as well, and goes with it once the new index answers.
+func aRemovalOfAFillsPutGoesWithItsTenant(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	id, tn := pdid.New(robotDomain), newTenant()
+	f, err := e.Begin(ctx, "s2")
+	x.NoError(err)
+	write(t, f, search.Put(row("robot", id, tn, at(1), "a")))
+	write(t, e, search.Remove("robot", id, at(2)))
+	x.NoError(f.Swap(ctx))
+	x.Empty(named(t, e, "a", every("robot")))
+	x.NoError(e.RemoveTenant(ctx, tn))
+	write(t, e, search.Put(row("robot", id, tn, at(1), "back")))
+	x.Equal(sorted(id), named(t, e, "back", every("robot")))
 }
 
 // during calls `call`, which calls `e`, held where [Subject.Hold] holds it;

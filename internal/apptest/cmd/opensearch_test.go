@@ -133,6 +133,14 @@ func TestOpenSearchFindsWhatACallSavedAtOnce(t *testing.T) {
 	x.NoError(err)
 	x.Equal(search.IndexState{Exists: true, Shape: b.Index.Shape}, st)
 
+	// What is tried is that the call's own write is in the index before the
+	// call answers, not how long a deployment is willing to wait for that:
+	// two seconds is a server's bound, and a write here waits for the engine's
+	// refresh, which on a runner busy with the rest of this suite has taken
+	// longer once. Left at two seconds, a slow engine is a failed test that
+	// says nothing of the interceptor.
+	b.Fresh.Wait = 30 * time.Second
+
 	conn := pdtest.Serve(t, b.grpc(t))
 	as := b.travels(ctx)
 	_, err = app.NewRobotServiceClient(conn).Add(as, app.RobotAddRequest_builder{
@@ -487,4 +495,52 @@ func TestOpenSearchLiteralModesAreTheSearchWithNoEngine(t *testing.T) {
 		}
 	}
 	x.Greater(compared, 100)
+}
+
+// TestOpenSearchPutsOffARowItCannotHold: a machine of more settings than one
+// OpenSearch document holds (the adapter's `index.mapping.nested_objects.limit`,
+// ten thousand), saved between two others. The loop writes the three in one
+// batch, which the adapter refuses whole; tried again a row at a time, the two
+// are indexed and found, the one is put off and counted -- `search status`
+// says a line is put off -- and the loop goes on.
+//
+// The pass after, if the row is due again by then, has nothing else to write,
+// and a row refused by itself is then what an engine that is down looks like
+// (search.Indexer: "counted only once a pass writes something besides it"):
+// the pass fails with the adapter's sentence and the row is held. Either
+// way it is put off and nothing else is due.
+func TestOpenSearchPutsOffARowItCannotHold(t *testing.T) {
+	x := require.New(t)
+	b, ctx := osApp(t, opensearchtest.Engine(t))
+	tenant := app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build()
+	many := map[string]string{}
+	for i := range 10_001 {
+		many[fmt.Sprintf("k%05d", i)] = "v"
+	}
+	for _, v := range []struct {
+		alias    string
+		settings map[string]string
+	}{{"zz-held-1", map[string]string{"speed": "fast"}}, {"zz-too-many", many}, {"zz-held-2", nil}} {
+		_, err := b.Ungated.Machine().Add(ctx, app.MachineAddRequest_builder{Tenant: tenant, Alias: v.alias, Model: "m", Settings: v.settings}.Build())
+		x.NoError(err)
+	}
+	n, err := b.Index.Pass(ctx)
+	x.NoError(err)
+	x.Equal(2, n, "the two it can hold")
+	if _, err := b.Index.Pass(ctx); err != nil {
+		x.ErrorContains(err, "has 10001 map entries to search")
+	}
+
+	st, err := b.Index.Status(ctx)
+	x.NoError(err)
+	x.Equal(1, st.Behind.PutOff, "the row the engine cannot hold, put off and counted")
+	x.Zero(st.Behind.Due)
+	x.Equal(1, inQueue(t, ctx, b))
+
+	conn := pdtest.Serve(t, b.grpc(t))
+	res, err := pdpb.NewResourceServiceClient(conn).Search(b.travels(ctx), searchFor("zz-", ofTypes("app.Machine"), limited(10), matching(pdpb.SearchMatch_SEARCH_MATCH_PREFIX)))
+	x.NoError(err)
+	got := foundNames(t, res)
+	slices.Sort(got)
+	x.Equal([]string{"zz-held-1", "zz-held-2"}, got)
 }

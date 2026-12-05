@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
+
+	"github.com/lesomnus/otx/log"
 
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/search"
@@ -24,6 +28,9 @@ func init() {
 		if err := c.Decode(&v); err != nil {
 			return nil, err
 		}
+		// The log the server is built under, which `config` hands an
+		// adapter to say things in later (see config.RegisterSearch).
+		v.Log = log.From(ctx)
 		return Open(ctx, v)
 	})
 }
@@ -64,6 +71,10 @@ type Config struct {
 
 	// Username and Password sign in with the security plugin's basic
 	// authentication. Neither is a cluster without the plugin: a laptop.
+	//
+	// A password is refused with a node at `http://` that is not on this
+	// host's loopback (`localhost`, 127.0.0.0/8, ::1): basic authentication
+	// sends it with every request, which over plain HTTP is in the clear.
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
 
@@ -75,7 +86,15 @@ type Config struct {
 	// them this deployment's: every index under it is one this deployment may
 	// write, swap and remove, and none other is. Required, with no default --
 	// two deployments sharing a cluster under one default would remove each
-	// other's. Lower-case letters, digits, `-` and `.`, from a letter.
+	// other's. Lower-case letters, digits, `-` and `.`, from a letter, and
+	// not ending in either: the adapter names `<index>-...`, and a prefix
+	// `app-` would name `app--robot`.
+	//
+	// Two deployments on one cluster take prefixes neither of which is the
+	// other's followed by a dash: the adapter of `app` never touches
+	// `app-eu`'s indexes, but an account whose role is narrowed to `app-*`
+	// may, which is what the role is there to stop. This adapter cannot see
+	// another deployment's configuration to refuse it; see the guide.
 	Index string `yaml:"index"`
 
 	// Timeout is how long a call may take, every request it makes, when its
@@ -86,6 +105,12 @@ type Config struct {
 	// Wrap, when set, wraps the HTTP transport every request goes through:
 	// a test's way to see what the cluster was asked. Not configuration.
 	Wrap func(http.RoundTripper) http.RoundTripper `yaml:"-"`
+
+	// Log is what the adapter says the little it says in: that it left
+	// something behind it meant to remove. Never a query, nor anything the
+	// cluster answered of one. Nil is slog's default; the engine a
+	// deployment names is handed the server's. Not configuration.
+	Log *slog.Logger `yaml:"-"`
 }
 
 // prefixName is what an index name may begin with: lower case, from a letter,
@@ -103,6 +128,7 @@ var prefixName = regexp.MustCompile(`^[a-z][a-z0-9.-]*$`)
 type Engine struct {
 	c      *client
 	prefix string
+	log    *slog.Logger
 
 	// settings is laid over what each index is made with: a test's way to
 	// make a window shorter than OpenSearch's default. Nil in a deployment.
@@ -118,14 +144,18 @@ func New(c Config) (*Engine, error) {
 	if c.Timeout > DefaultTimeout {
 		return nil, fmt.Errorf("timeout: %s is longer than the minute a write must land within (search.Reindexer); say %s or less", c.Timeout, DefaultTimeout)
 	}
-	if !prefixName.MatchString(c.Index) || len(c.Index) > 100 {
-		return nil, fmt.Errorf("index: %q is not the start of an index name: lower-case letters, digits, `-` and `.`, from a letter", c.Index)
+	if !prefixName.MatchString(c.Index) || len(c.Index) > 100 || strings.HasSuffix(c.Index, "-") || strings.HasSuffix(c.Index, ".") {
+		return nil, fmt.Errorf("index: %q is not the start of an index name: lower-case letters, digits, `-` and `.`, from a letter and not ending in `-` or `.`", c.Index)
 	}
 	cl, err := newClient(c)
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{c: cl, prefix: c.Index}, nil
+	l := c.Log
+	if l == nil {
+		l = slog.Default()
+	}
+	return &Engine{c: cl, prefix: c.Index, log: l}, nil
 }
 
 // Open is [New], and the first contact: the cluster is asked who this account
@@ -164,7 +194,7 @@ func (e *Engine) Close() { e.c.close() }
 // answers a shape that is not payday's for it, and the loop makes the index
 // again as it would for a schema that changed. Move it with any change to
 // `index.json` or to what [doc] writes.
-const mappingVersion = 1
+const mappingVersion = 2
 
 //go:embed index.json
 var indexJSON []byte

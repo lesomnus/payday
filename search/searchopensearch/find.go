@@ -246,6 +246,62 @@ func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 }
 
 // textQueries is the tiers of a text field `name`, field `f` of an entity.
+//
+// # What documents a query excludes can change
+//
+// Nothing of what is answered, clause by clause. A clause is held to it when
+// what it matches, or the score it gives, could depend on a document its
+// kind's filters leave out -- another tenant's, a row the caller may not read,
+// a tombstone, another type's -- which is what OpenSearch does wherever it
+// expands one word into the terms the index holds and keeps some of them:
+//
+//	clause                         query                               depends on excluded documents?
+//	type, tenants, rows, keys      term, terms, ids (filters)          no: exact terms, unscored
+//	tombstones out                 must_not term removed               no
+//	whole value (Equal)            term on .head                       no: one term
+//	every word, some words         match on f<n> (and / or)            no: a term per word, nothing expanded
+//	begun (Begun, Prefix)          prefix on .head                     no: every term with the prefix, as one
+//	                                                                   constant-score filter (the default
+//	                                                                   rewrite; a prefix query has no
+//	                                                                   max_expansions)
+//	a word begun                   match on .prefix, keyword search    no: one term of the edge n-grams
+//	a letter wrong                 match on .plain, fuzziness AUTO     no, with fuzzy_rewrite constant_score;
+//	                                                                   YES by default, which kept 50 of
+//	                                                                   the terms nearest the word, of the
+//	                                                                   whole index's (max_expansions)
+//	a fragment (Contains)          match_phrase of pairs on .gram      no: terms and their positions
+//	the identifier                 term, prefix on id; phrase on       no, as the above
+//	                               id.gram
+//	a map's entries                nested, score_mode max,             no: a document's own entries; no
+//	                               ignore_unmapped                     inner hits asked
+//	a kind's tiers                 dis_max, tie_breaker 0, of          no: the best tier's boost; constant
+//	                               constant_score                      scores, so no similarity and no term
+//	                                                                   statistics in _score
+//	kinds                          bool should, minimum 1              no: the sum of the caller's own
+//	                                                                   kinds that hold a document
+//	one hit per row, the order     collapse on k; sort _score, k       no: a document's own score and key
+//
+// Expanded to every term rather than fifty, a letter wrong costs more: the
+// field's terms are walked with an automaton of the word -- an excluded
+// document's terms among them, which costs time and changes no answer -- and
+// the documents of every term matched are a filter. Not a clause each:
+// `indices.query.bool.max_clause_count` counts the query as it was built --
+// kinds, fields, tiers, words -- and ten thousand terms two letters from a
+// word are an answer in some tens of milliseconds, not an error another
+// tenant's words could cause (TestATypoOfTenThousandNearTermsIsAnAnswer). AUTO
+// allows no letter wrong in a word of one or two letters, one in three to
+// five, two beyond; and a query is at most `resource.MaxQuery`, 256 bytes,
+// as payday sends it, which is what bounds the words of one query. What the
+// whole index still changes is how long a search takes, which says nothing a
+// caller can tell from its own answer.
+//
+// `terms` takes at most `index.max_terms_count` values (65,536): a kind of
+// more tenants than that is refused, which is the caller's own query and not
+// anybody's documents. Not used, because each would expand over the whole
+// index and keep some: `match_phrase_prefix` and `match_bool_prefix`
+// (`max_expansions`), `fuzzy` and `wildcard` with a top-terms rewrite, and
+// anything scored by similarity. Held, every mode at once, by
+// TestTheAnswerIsTheSameWhateverTheConditionsExclude.
 func textQueries(name string, f int32, q search.Query, w int) ([]any, error) {
 	if q.Mode != search.Unspecified {
 		return literal(name, name+".head", name+".gram", q.Text, q.Mode, w)
@@ -270,7 +326,10 @@ func textQueries(name string, f int32, q search.Query, w int) ([]any, error) {
 	}
 	out = append(out,
 		scored(tierWordBegun, w, match(name+".prefix", q.Text, nil)),
-		scored(tierTypo, w, match(name+".plain", q.Text, map[string]any{"operator": "and", "fuzziness": "AUTO"})),
+		// Every term a letter or two from each word, and not the fifty
+		// OpenSearch would keep by default -- chosen from the terms of the
+		// whole index, every tenant's: see above.
+		scored(tierTypo, w, match(name+".plain", q.Text, map[string]any{"operator": "and", "fuzziness": "AUTO", "fuzzy_rewrite": "constant_score"})),
 	)
 	if utf8.RuneCountInString(q.Text) >= 2 {
 		out = append(out, scored(tierFragment, w, phrase(name+".gram", q.Text)))
@@ -285,7 +344,13 @@ func textQueries(name string, f int32, q search.Query, w int) ([]any, error) {
 // The whole value is the first [headUnits] of it: a line that starts with a
 // query that long has it there, and one equal to it is no longer. A longer
 // query than that cannot be matched so, and is refused rather than answered
-// with what may leave a match out.
+// with what may leave a match out. payday never sends one: a search's query
+// is at most 256 bytes as it arrives (`resource.MaxQuery`), and 1024 UTF-16
+// units are more than that in any letters; only a program that calls the
+// engine itself meets the refusal. Answering such a query by its pairs of
+// letters alone (`gram`, which holds the whole line) would find every line
+// that holds it and so every one that equals or begins with it, at the cost
+// of a phrase of a thousand terms for a query nobody makes -- left undone.
 func literal(field, whole, gram, text string, mode search.Mode, w int) ([]any, error) {
 	if text == "" {
 		return nil, nil

@@ -56,6 +56,17 @@ func newClient(c Config) (*client, error) {
 	if c.Password != "" && c.Username == "" {
 		return nil, errors.New("password: is set and username is not; a password signs in as somebody")
 	}
+	if c.Password != "" {
+		// Basic authentication sends the password with every request, as it
+		// is: over `http://` it crosses the network in the clear. A node on
+		// this host's loopback is the one place that is not a network -- a
+		// laptop, a sidecar -- and is let through.
+		for _, u := range nodes {
+			if u.Scheme == "http" && !loopback(u.Hostname()) {
+				return nil, fmt.Errorf("addrs: %s is plain http, and the password would cross the network in the clear; use https:// (a node on this host's loopback may be http)", u.Redacted())
+			}
+		}
+	}
 
 	tc := &tls.Config{MinVersion: tls.VersionTLS12}
 	if c.CA != "" {
@@ -94,6 +105,17 @@ func newClient(c Config) (*client, error) {
 		http:    &http.Client{Transport: rt},
 		timeout: timeout,
 	}, nil
+}
+
+// loopback says `host` is this host itself: `localhost`, or an address of the
+// loopback network. A name is not looked up -- what it resolves to is the
+// resolver's to say, and can change.
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Error is a request the cluster answered and refused. Its text is the

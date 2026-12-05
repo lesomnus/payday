@@ -1640,16 +1640,17 @@ search:
 | option | |
 | --- | --- |
 | `addrs` | the nodes; a request one does not answer goes to the next. Required |
-| `username`, `password` | the security plugin's basic authentication. `password` is printed redacted; written as a reference, as the reference |
+| `username`, `password` | the security plugin's basic authentication. `password` is printed redacted; written as a reference, as the reference. Refused with a node at `http://` that is not on this host's loopback (`localhost`, `127.0.0.0/8`, `::1`): basic authentication sends it with every request, in the clear over plain HTTP |
 | `ca` | the PEM bundle the nodes' certificates chain to, written out or as `${file:...}`. Empty is the system's |
-| `index` | what this deployment's index names begin with. Required, with no default: every index under it is this deployment's to write, swap and remove, and two deployments on one cluster under one default would remove each other's |
+| `index` | what this deployment's index names begin with: lower-case letters, digits, `-` and `.`, from a letter and not ending in `-` or `.`. Required, with no default: every index under it is this deployment's to write, swap and remove, and two deployments on one cluster under one default would remove each other's. See the account below for two deployments on one cluster |
 | `timeout` | how long a call to the cluster may take, every request of it, when its context sets no deadline -- payday's own calls all set one: the loop's a minute, a search three seconds, a call's own writes two. `1m` unless said, and no more than `1m`: a write lands within a minute of when it began or not at all (section 14), and a longer one is refused as the process starts |
 
 A key the adapter does not know is refused as the process starts. So is an
 address with a password in it -- the secret goes under `password`, which is
-the name `config.SearchConfig` hides when configuration is printed -- a CA
-with no certificate, a `timeout` over a minute, and a cluster that refuses
-the account: the adapter asks for this deployment's indexes as it is
+the name `config.SearchConfig` hides when configuration is printed -- a
+password to a node over plain `http://` on another host, an `index` ending in
+a dash, a CA with no certificate, a `timeout` over a minute, and a cluster that
+refuses the account: the adapter asks for this deployment's indexes as it is
 built, so a wrong password stops the process rather than its first search.
 
 ### The image
@@ -1670,10 +1671,19 @@ curl -u admin --cacert root-ca.pem -X PUT https://search-0:9200/_plugins/_securi
   -d '{"cluster_permissions":["indices:data/write/bulk"],"index_permissions":[{"index_patterns":["app-*"],"allowed_actions":["indices_all"]}]}'
 ```
 
-CI's job runs every test signed in with exactly this role. Two deployments on
-one cluster take two prefixes, neither of which is the other's followed by a
-dash: the adapter of `app` never touches `app-eu`'s indexes, but a role on
-`app-*` would allow it to.
+CI's job runs every test signed in with exactly this role. What the adapter
+reads of a document -- the tenant a removal keeps -- it reads with a `GET` of
+the document, which `indices_all` covers; `_mget`, one request for many, the
+security plugin counts as a permission on the cluster, and is not asked for.
+
+**Prefixes must not nest.** Two deployments on one cluster take two prefixes
+neither of which is the other's followed by a dash: not `app` and `app-eu`.
+The adapter of `app` never touches `app-eu`'s indexes, but a role on `app-*`
+reaches them -- the role would no longer keep one deployment's account out of
+the other's indexes, which is what it is for. The adapter cannot see another
+deployment's configuration to refuse this; it refuses an `index` that ends in
+a dash, and the rest is the operator's: `app-main` and `app-eu`, or `app` and
+`appeu`.
 
 ### How indexes are named
 
@@ -1701,6 +1711,11 @@ and a build with another one reads as another shape. A new generation is made
 beside the one that answers, filled from the rows, and its aliases moved in one
 request; searches answer from the old one until then. `search reindex` (the
 test app's command) does the same by hand.
+
+A generation put out by a swap is removed after it. If that fails -- a node
+that blinked -- the swap still stands, the adapter says in the log which
+indexes it left, and the next `search status`, reindex or swap removes them:
+they hold documents nothing reads.
 
 ### Seeing how a text is split
 
@@ -1734,18 +1749,60 @@ a score made of OpenSearch's term statistics would be counted across every
 tenant's documents, and the order of a caller's own results would say something
 of the rest. What that costs is "a rarer word counts for more".
 
+A word with a letter wrong is matched against every term of the index near
+it, and not against the fifty OpenSearch keeps by default: those fifty are
+chosen from every tenant's terms, so another tenant writing words near yours
+would decide which of your rows a typo finds. Neither what a caller is
+answered nor its order depends on any document its query excludes -- another
+tenant's, a row it may not read, a row removed: the adapter's
+`TestTheAnswerIsTheSameWhateverTheConditionsExclude` compares, in every mode,
+an index holding only a caller's rows with one beside hundreds of near terms
+for each word asked. What the rest of the index still changes is how long a
+search takes. The clauses one by one, and why none depends on the rest, are
+on the adapter's `textQueries`.
+
 `EXACT`, `PREFIX` and `CONTAINS` answer every row `search.Match` matches, and a
 search reads each back and holds it to `Match` (section 7), so the answer is
 the answer of the search with no engine: the test app's
 `TestOpenSearchLiteralModesAreTheSearchWithNoEngine` compares the two. Nothing
-in a query is syntax.
+in a query is syntax. A literal query longer than 1,024 UTF-16 units -- what
+the adapter keeps of a line whole -- is refused; payday's own searches are at
+most 256 bytes (`resource.MaxQuery`) and never meet it.
+
+### What a row cannot be
+
+OpenSearch refuses some documents, and the adapter refuses the row whole,
+with an error that names it and the limit, rather than index part of it and
+tell nobody. The loop puts it off as a row that fails by itself and writes
+the rows beside it; `search status` shows a line put off, and the loop's log
+the error. The document the row had, if any, stays until it is written again.
+
+| limit | what refuses it | what an operator does |
+| --- | --- | --- |
+| 10,000 map entries in one row, every searched map together (`index.mapping.nested_objects.limit`) | the adapter, before anything is sent | nothing in the index: the row is written, and found, once it has 10,000 or fewer |
+| 1,000 fields in one type's index (`index.mapping.total_fields.limit`): six of the adapter's own, five for each searched string, seven for each searched map -- 198 strings, fewer with maps | the cluster, for the first row with a field past it and every row after with that field | search fewer fields of that type |
+| a map key longer than 32,766 bytes, kept whole to be filtered on | the cluster | nothing in the index: the row is written once its keys are shorter |
+
+### A tenant taken out and put back
+
+Taking a tenant out takes every document of it out of the index, and every
+removal of its rows the index remembers, so that its rows written back are
+taken at the versions they carry. A removal remembers the tenant of the row
+it replaced; one that reached an index holding nothing of its row -- the
+index a reindex was filling, before the fill wrote that row -- has none, and
+stays. If that row is put back at a version older than its removal, it is not
+found until it is written again. What stays is a type, an identifier and a
+version, and nothing of the row. **After restoring a tenant, reindex**
+(`search reindex`): the new index holds what the rows say, and nothing a
+removal left.
 
 ### When the engine is down
 
 Section 13: saves succeed, searches are `Unavailable`, the queue waits, and the
 loop catches up once the cluster answers. A node that does not answer is
 passed over for the next one in `addrs`. The cluster's errors are answered as
-they are, and can hold the query's text, so the adapter logs nothing.
+they are, and can hold the query's text, so the adapter logs none of them;
+the one thing it says in the log is indexes it meant to remove and could not.
 
 A call is bounded as a whole -- every request, every node tried -- by its
 context, or by `timeout` where it has none, and a bulk write tells the cluster

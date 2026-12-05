@@ -17,9 +17,10 @@ import (
 
 // TestADeploymentNamesIt: the adapter registers `opensearch` as it is linked,
 // and reads its options strictly -- a key it has no field for, an address with
-// a password in it, no prefix, a CA with no certificate, and a timeout longer
-// than the minute payday holds a write to are each refused as the process
-// starts.
+// a password in it, a password to a node over plain http on another host, no
+// prefix, a prefix ending in a dash or a dot or holding a pattern, a CA with
+// no certificate, and a timeout longer than the minute payday holds a write to
+// are each refused as the process starts.
 func TestADeploymentNamesIt(t *testing.T) {
 	x := require.New(t)
 	x.True(slices.Contains(config.Searches(), searchopensearch.Name))
@@ -38,11 +39,24 @@ func TestADeploymentNamesIt(t *testing.T) {
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "ca": "not a certificate"}, "ca: holds no PEM certificate"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "password": "x"}, "username is not"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "timeout": "2m"}, "longer than the minute a write must land within"},
+		{map[string]any{"addrs": []any{"https://search-0:9200", "http://search-1:9200"}, "index": "app", "username": "app", "password": "hunter2"}, "http://search-1:9200 is plain http, and the password would cross the network in the clear"},
+		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app-"}, "not ending in `-` or `.`"},
+		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app."}, "not ending in `-` or `.`"},
+		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app*"}, "is not the start of an index name"},
 	} {
 		_, err := config.SearchConfig{Engine: searchopensearch.Name, Options: c.options}.Build(t.Context())
 		x.ErrorContains(err, c.says, "%v", c.options)
 		x.NotContains(err.Error(), "hunter2", "a password is not repeated")
 	}
+
+	// A password to a node on this host's loopback over plain http is not
+	// sent across any network, and is taken.
+	for _, addr := range []string{"http://127.0.0.1:9200", "http://localhost:9200", "http://[::1]:9200", "https://search-0:9200"} {
+		_, err := searchopensearch.New(searchopensearch.Config{Addrs: []string{addr}, Index: "app", Username: "app", Password: "hunter2"})
+		x.NoError(err, addr)
+	}
+	_, err := searchopensearch.New(searchopensearch.Config{Addrs: []string{"http://search-0:9200"}, Index: "app", Username: "app"})
+	x.NoError(err, "a name with no password says nothing worth keeping from the network")
 
 	var v searchopensearch.Config
 	x.NoError(config.SearchConfig{Engine: searchopensearch.Name, Options: map[string]any{

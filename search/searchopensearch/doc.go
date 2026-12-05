@@ -7,8 +7,9 @@
 //
 // It is a module of its own, beside the package whose contract it keeps, so
 // that what it needs is in no other `go.mod` and in no binary that names no
-// engine; it needs nothing but the standard library and payday, since what it
-// asks of a cluster is a handful of calls and no client library is imported.
+// engine; it needs nothing but the standard library and payday -- and otx,
+// payday's own, for the log it is handed -- since what it asks of a cluster is
+// a handful of calls and no client library is imported.
 // An app installs it with one import, in the package its process links and its
 // browser build does not:
 //
@@ -25,9 +26,11 @@
 //	    ca: ${file:/etc/app/search-ca.pem}
 //	    index: app
 //
-// See [Config] for each. It was moved from loft's own search, which ran it
-// first; what was loft's -- its documents, its fields and their weights -- was
-// left there.
+// See [Config] for each: among what is refused as the process starts, a
+// password to a node over plain `http://` that is not on this host's loopback,
+// which would cross the network in the clear, and an `index` ending in `-` or
+// `.`. It was moved from loft's own search, which ran it first; what was
+// loft's -- its documents, its fields and their weights -- was left there.
 //
 // # Indexes
 //
@@ -85,11 +88,46 @@
 // or not anybody still waits for it, which no client can prevent: see
 // [Engine.Write].
 //
+// # Writes a document cannot hold
+//
+// A row is refused, whole, with an error that names it and the limit, rather
+// than indexed in part, which nobody would be told of: the loop puts it off
+// and counts it as a row that fails by itself, `search status` shows a line
+// put off, and the rows beside it are written. The document it had, if any,
+// stays until it is written again. The limits are OpenSearch's:
+//
+//   - more than 10,000 map entries in one row, every map field together
+//     (`index.mapping.nested_objects.limit`), which this adapter refuses before
+//     it sends anything (see [maxEntries]);
+//   - more fields in one type's index than 1,000
+//     (`index.mapping.total_fields.limit`): six of every index's own, five for
+//     each string field searched, seven for each map -- 198 string fields, or
+//     fewer with maps. The first row with a field past it is refused by the
+//     cluster, and so is every row with that field after; what an operator
+//     does is search fewer fields of the type;
+//   - a map key longer than 32,766 bytes, which is kept whole to be filtered on
+//     and is longer than Lucene keeps a term.
+//
 // # Searching
 //
-// See [Engine.Find]: every condition a filter and never a score, and the
-// unspecified mode's order made of constant scores, so that it says nothing of
-// documents the caller cannot read.
+// See [Engine.Find]: every condition a filter and never a score, the
+// unspecified mode's order made of constant scores, and no word expanded into
+// some of the terms near it, chosen across the index -- so that neither what
+// is answered nor its order says anything of documents the caller cannot
+// read. The clauses one by one are on [textQueries].
+//
+// # A tenant taken out and put back
+//
+// [Engine.RemoveTenant] takes out every document of a tenant and every
+// removal of its rows the index remembers, so that its rows put back are
+// taken at the versions they carry. A removal remembers the tenant of what it
+// replaced -- of a put earlier in the same write, or of what the index holds,
+// read in real time -- and one written to an index that held nothing of its
+// row has none, and stays: a removal that reached a fill's index before the
+// fill wrote the row. If that row is put back at a version older than the
+// removal, it is not found until it is written again or the index is made
+// again. What stays is a type, an identifier and a version. After restoring a
+// tenant, reindex.
 //
 // # The account
 //
@@ -101,12 +139,15 @@
 //	 "index_permissions": [{"index_patterns": ["app-*"], "allowed_actions": ["indices_all"]}]}
 //
 // Nothing is asked of the cluster's state: indexes are listed by asking for
-// `app-*` itself, a removal's tenant by a search rather than `_mget`, and a
-// tenant's documents taken out by a search and a bulk delete rather than
-// `_delete_by_query` -- each of which the security plugin would count as a
-// permission on the cluster. Two deployments sharing a cluster have two
-// prefixes, neither of which is the other's and a dash: `app-*` covers
-// `app-eu-*`, which this adapter never touches but such a role would allow.
+// `app-*` itself, a removal's tenant by a GET of the document rather than
+// `_mget`, and a tenant's documents taken out by a search and a bulk delete
+// rather than `_delete_by_query` -- `_mget` and the scroll each of which the
+// security plugin would count as a permission on the cluster; a GET is one on
+// the index, which `indices_all` covers. Two deployments sharing a cluster
+// have two prefixes, neither of which is the other's and a dash: `app-*`
+// covers `app-eu-*`, which this adapter never touches but such a role would
+// allow. The adapter cannot see another deployment's prefix; it refuses one
+// of its own that ends in a dash, and the rest is the operator's.
 //
 // # When the cluster does not answer
 //
@@ -114,5 +155,8 @@
 // changed waits in the queue (see `search.Indexer`). A node that does not
 // answer is passed over for the next one in `addrs`. The cluster's error is
 // answered as it is, and can hold what was asked -- a query's text -- which is
-// why nothing here logs.
+// why nothing here logs what a search or a write was answered. The one thing
+// it says in the log ([Config.Log]) is indexes it meant to remove and could
+// not -- their names, and why -- which the next `search status`, Begin or
+// Swap removes.
 package searchopensearch

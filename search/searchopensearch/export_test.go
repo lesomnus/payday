@@ -50,3 +50,22 @@ func (e *Engine) Indexes(ctx context.Context) (map[string][]string, error) {
 	}
 	return out, nil
 }
+
+// Unaliased takes the aliases of the generation that answers off its index of
+// `typ`, as a Write that made the index while the generation was being swapped
+// in leaves it, until a Write or a Swap heals it.
+func (e *Engine) Unaliased(ctx context.Context, typ string) error {
+	s, err := e.list(ctx)
+	if err != nil {
+		return err
+	}
+	a := s.answer()
+	if a == nil {
+		return errors.New("no generation answers")
+	}
+	ix := e.index(typ, a.gen)
+	return e.c.call(ctx, "POST", "/_aliases", map[string]any{"actions": []any{
+		map[string]any{"remove": map[string]any{"index": ix, "alias": e.answering()}},
+		map[string]any{"remove": map[string]any{"index": ix, "alias": e.typeAlias(typ)}},
+	}}, nil)
+}

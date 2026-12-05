@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -391,7 +392,7 @@ func TestFiveThousandIdentifiersAreOneFilter(t *testing.T) {
 
 // TestARemovalOutlivesOpenSearchsDeleteWindow: a put older than a removal,
 // landing after OpenSearch would have forgotten a delete -- `gc_deletes`,
-// which these indexes set to nothing -- is still dropped: a removal is a
+// which these indexes set to the least there is -- is still dropped: a removal is a
 // document, not a delete.
 func TestARemovalOutlivesOpenSearchsDeleteWindow(t *testing.T) {
 	x := require.New(t)
@@ -402,6 +403,72 @@ func TestARemovalOutlivesOpenSearchsDeleteWindow(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	x.NoError(e.Write(t.Context(), []search.Op{search.Put(doc(id, tn, at(2), name("ghost")))}))
 	x.Empty(find(t, e, "ghost"))
+}
+
+// afterDeletes calls `then`, once, as the cluster answers the search that
+// follows the next bulk of deletes an engine sends -- RemoveTenant's, the only
+// bulk sent with `refresh=true`, and the search that finds nothing more of
+// the tenant, after which RemoveTenant asks nothing -- and before the engine
+// reads the answer.
+type afterDeletes struct {
+	rt      http.RoundTripper
+	mu      sync.Mutex
+	deleted bool
+	then    func()
+}
+
+func (a *afterDeletes) RoundTrip(req *http.Request) (*http.Response, error) {
+	res, err := a.rt.RoundTrip(req)
+	if err != nil {
+		return res, err
+	}
+	a.mu.Lock()
+	var f func()
+	switch {
+	case strings.HasSuffix(req.URL.Path, "/_bulk") && req.URL.Query().Get("refresh") == "true":
+		a.deleted = true
+	case a.deleted && strings.HasSuffix(req.URL.Path, "/_search"):
+		f, a.then, a.deleted = a.then, nil, false
+	}
+	a.mu.Unlock()
+	if f != nil {
+		f()
+	}
+	return res, err
+}
+
+// TestATenantPutBackTheMomentItWasTakenOutIsFound: the contract's
+// ATenantPutBackAtOnceIsFound with the put as soon as a caller could send it
+// -- by another process, as the cluster answers RemoveTenant's last request,
+// a moment after its deletes. A delete's version is remembered while the
+// node's clock has not moved on by `gc_deletes`, and the clock moves every 200
+// milliseconds: a put in that tick older than the delete was refused, so a
+// client close to the node lost the rows it put back, and one far from it did
+// not.
+func TestATenantPutBackTheMomentItWasTakenOutIsFound(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	c := opensearchtest.Config(t)
+	a := &afterDeletes{}
+	wrapped := c
+	wrapped.Wrap = func(rt http.RoundTripper) http.RoundTripper { a.rt = rt; return a }
+	e := made(t, opensearchtest.New(t, wrapped), "s")
+	two := opensearchtest.New(t, c)
+	for i := range 10 {
+		id, tn := pdid.New(robotDomain), pdid.New(tenantDomain)
+		x.NoError(e.Write(ctx, []search.Op{search.Put(doc(id, tn, at(1), name("gone")))}))
+		x.NoError(e.Write(ctx, []search.Op{search.Remove("robot", id, at(2))}))
+		back := fmt.Sprintf("back%d", i)
+		a.mu.Lock()
+		a.then = func() {
+			x.NoError(two.Write(ctx, []search.Op{search.Put(doc(id, tn, at(1), name(back)))}))
+		}
+		a.mu.Unlock()
+		x.NoError(e.RemoveTenant(ctx, tn))
+		cs, _, err := e.Find(ctx, search.Query{Text: back, Mode: search.Exact, Kinds: []search.Kind{robots(5)}, Limit: 10})
+		x.NoError(err)
+		x.Equal([]search.Candidate{{Type: "robot", ID: id}}, cs, "row %d", i)
+	}
 }
 
 // TestVersionsKeepTheirOrder: a version is microseconds since the start of

@@ -2,6 +2,7 @@
 // this one and in no binary that names no engine -- as `relation/relationspicedb`
 // keeps SpiceDB's client. It needs nothing but the standard library and payday:
 // OpenSearch is spoken to over its HTTP API, and no client library is imported.
+// (otx is the log payday hands an engine it builds, a module payday requires.)
 // An app that `go get`s it resolves the payday required below, or its own if
 // newer; here, the replace and go.work build it against this checkout.
 module github.com/lesomnus/payday/search/searchopensearch
@@ -9,6 +10,7 @@ module github.com/lesomnus/payday/search/searchopensearch
 go 1.27.0
 
 require (
+	github.com/lesomnus/otx v0.0.0-20261013182912-d2af55df512e
 	github.com/lesomnus/payday v0.0.0-20261205203612-ab9964b4c9db
 	github.com/stretchr/testify v1.12.1
 )
@@ -27,7 +29,6 @@ require (
 	github.com/lesomnus/mkot v0.0.0-20261013182918-46d8b05a79b3 // indirect
 	github.com/lesomnus/mkot/mkotx v0.0.0-20261013182918-46d8b05a79b3 // indirect
 	github.com/lesomnus/mkot/pretty v0.0.0-20261013182918-46d8b05a79b3 // indirect
-	github.com/lesomnus/otx v0.0.0-20261013182912-d2af55df512e // indirect
 	github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e // indirect
 	github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da // indirect
 	github.com/lesomnus/xli/cfg v0.1.4-0.20261123042429-3e6291b33598 // indirect
