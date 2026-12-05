@@ -57,7 +57,7 @@ func served(t *testing.T, p gate.Policy) *page {
 	s.Policy = p
 
 	g := grpc.NewServer(sandbox.Chain(s).ServerOptions()...)
-	x.NoError(sandbox.Register(g, s, c))
+	x.NoError(sandbox.Register(ctx, g, s, c))
 
 	w := &page{Server: s, conn: pdtest.Serve(t, g)}
 	tenant, err := s.Ungated.Tenant().Get(ctx, app.TenantGetRequest_builder{
@@ -209,7 +209,7 @@ func TestThePageIsGivenNoEngine(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	s.SearchEngine = pdtest.NewSearchEngine(t)
 
-	x.Error(sandbox.Register(grpc.NewServer(), s, c))
+	x.Error(sandbox.Register(ctx, grpc.NewServer(), s, c))
 }
 
 // refusing is a policy that refuses the methods in it, and gives every caller

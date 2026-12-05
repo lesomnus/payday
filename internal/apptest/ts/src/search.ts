@@ -32,7 +32,11 @@ export interface Found {
 /** What a search answered, ready to be drawn. */
 export interface Searched {
 	readonly found: readonly Found[]
-	/** A row matched past the last one shown. */
+	/**
+	 * There may be a row past the last one shown that matched: `more`. With no
+	 * engine, as in the sandbox, there is one; with one, the search may also
+	 * have stopped reading candidates before it found another.
+	 */
 	readonly more: boolean
 	/** Each type not searched to the end, and why: `app.Machine: NO_LIST`. */
 	readonly incomplete: readonly string[]

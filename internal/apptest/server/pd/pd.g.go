@@ -21053,6 +21053,10 @@ func accessDoc(doc []byte) bool {
 
 // Cost is how many calls a request counts as: an AddMany is one for each of
 // its items -- the Add each stands for -- and every other call is one.
+// A search is one for each type it searches -- the read of each a caller
+// would otherwise have made -- and not for the rows it reads, which the
+// search's own limits bound: a cost is charged at once, and one past a
+// deployment's burst is refused for ever.
 //
 // It is what the limit charges a call; the interceptor is handed it:
 //
@@ -21077,6 +21081,14 @@ func Cost(method string, req any) int {
 	case apptest.RobotService_AddMany_FullMethodName:
 		if v, ok := req.(*apptest.RobotAddManyRequest); ok {
 			return max(len(v.GetItems()), 1)
+		}
+	case pdpb.ResourceService_Search_FullMethodName:
+		if v, ok := req.(*pdpb.SearchRequest); ok {
+			n := len(SearchNames.Types())
+			if len(v.GetTypes()) > 0 {
+				n = min(len(v.GetTypes()), n)
+			}
+			return max(n, 1)
 		}
 	}
 
@@ -22789,8 +22801,15 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 	if !ok {
 		return resource.Searching{}, errors.New("search: the stack stands on no pd.Sink that can be found, and the relations installed on it are what a search is narrowed by: every layer must have a Next (embed app.Overlay), and the stack must stand on a pd.Sink value")
 	}
+	scope := walled.Server.Store.Scope
 	x := resource.Searching{Names: SearchNames, Guard: guard, Engine: engine, Types: map[string]resource.SearchType{
 		searchJointName.Type: {
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.JointScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Joint().Get(ctx, apptest.JointGetRequest_builder{Ref: apptest.JointRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22800,6 +22819,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 			},
 		},
 		searchMachineName.Type: {
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.MachineScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Machine().Get(ctx, apptest.MachineGetRequest_builder{Ref: apptest.MachineRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22809,6 +22834,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 			},
 		},
 		searchReadingName.Type: {
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.ReadingScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Reading().Get(ctx, apptest.ReadingGetRequest_builder{Ref: apptest.ReadingRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22843,6 +22874,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 				}
 				return rows, nil
 			},
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.RobotScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Robot().Get(ctx, apptest.RobotGetRequest_builder{Ref: apptest.RobotRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22876,6 +22913,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 					rows = append(rows, v)
 				}
 				return rows, nil
+			},
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.TenantScope(ctx)
+					return p != nil, err
+				})
 			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Tenant().Get(ctx, apptest.TenantGetRequest_builder{Ref: apptest.TenantRef_builder{Id: id.Bytes()}.Build()}.Build())
@@ -22912,6 +22955,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 				}
 				return rows, nil
 			},
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.ThingScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Thing().Get(ctx, apptest.ThingGetRequest_builder{Ref: apptest.ThingRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22925,4 +22974,30 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 		x.Readable = walled.relations.Readable
 	}
 	return x, nil
+}
+
+// searchNarrows answers whether `s`, the scope installed on the sink, narrows
+// a read of one type by more than an engine's query says: `ask` asks a scope
+// for that type, in the context the policy gave the read, before any layer
+// of the app's -- so a scope decides from the caller's frame, and one that
+// narrows only on a layer's word answers nothing here. The wall says the
+// tenants and the relations' scope the readable rows, both in the query; a
+// bare.Scopes is each of its own; any other scope is asked, and narrows
+// where it answers a predicate. A set's scope narrows a caller held to some
+// sets: a document does not carry its set, and a query has no set
+// condition, yet.
+func searchNarrows(s bare.Scope, ask func(bare.Scope) (bool, error)) (bool, error) {
+	switch v := s.(type) {
+	case nil, wall, relationsScope:
+		return false, nil
+	case bare.Scopes:
+		for _, s := range v {
+			narrows, err := searchNarrows(s, ask)
+			if err != nil || narrows {
+				return narrows, err
+			}
+		}
+		return false, nil
+	}
+	return ask(s)
 }

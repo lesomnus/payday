@@ -108,12 +108,12 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 	// one its process serves, which `pd new` writes into cmd/serve.go -- and
 	// what publishes a call's changes, without which every Watch the page
 	// serves opens and then says nothing. Compiled by CI's fresh-app job.
-	x.Contains(got, "s.Resources(c)")
+	x.Contains(got, "s.Resources(ctx, c)")
 	x.Contains(got, "pdpb.RegisterResourceServiceServer(srv, resources)")
 	x.Contains(got, "s.Watch.Unary()")
 	serve, err := os.ReadFile(filepath.Join(dir, "cmd", "serve.go"))
 	x.NoError(err)
-	x.Contains(string(serve), "func (s *Server) Resources(c Config) (*resource.Server, error)")
+	x.Contains(string(serve), "func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, error)")
 
 	// And the two lines that must be in one file, in one file.
 	w, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox-worker.ts"))

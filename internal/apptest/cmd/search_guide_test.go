@@ -175,7 +175,11 @@ func TestASearchIsRecordedAndItsQueryIsNot(t *testing.T) {
 			}
 			logged := &lines{}
 			l := slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			conn := pdtest.Serve(t, w.grpc(t, grpcx.Seed(func(ctx context.Context) context.Context { return log.Into(ctx, l) })))
+			// Both the logger each request carries and the server's, which a
+			// search says its engine's failure to.
+			g, err := w.Grpc(log.Into(t.Context(), l), cmd0, grpcx.Seed(func(ctx context.Context) context.Context { return log.Into(ctx, l) }))
+			x.NoError(err)
+			conn := pdtest.Serve(t, g)
 			client := pdpb.NewResourceServiceClient(conn)
 
 			res, err := client.Search(w.travels(w.ctx), searchFor(strings.ToUpper(typed), inFields("keeper"), limited(3)))

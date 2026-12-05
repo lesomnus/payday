@@ -688,7 +688,10 @@ Authorization has places that are asked once and see only what they should.
 Which methods a caller may call, and which tenants it sees, is `gate.Policy`
 at `gate.Interceptor`, once per call
 ([permissions §5](permissions.md#5-what-a-caller-may-see)). Which rows it
-reads is a `bare.Scope` on the sink, beside the wall. A rule about the row a
+reads is a `bare.Scope` on the sink, beside the wall, which decides from the
+caller's frame and not from anything a layer put into the context: a search
+with an engine asks it whether it narrows a type before any layer has run
+([search](search.md#what-more-tells)). A rule about the row a
 write changes is [admission](admission.md). Asking an external engine about
 objects is [Ask a relationship engine](relationships.md).
 

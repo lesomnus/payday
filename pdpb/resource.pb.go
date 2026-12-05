@@ -79,10 +79,12 @@ type SearchIncomplete_Reason int32
 
 const (
 	SearchIncomplete_REASON_UNSPECIFIED SearchIncomplete_Reason = 0
-	// As many rows as a search with no engine reads were read, and there
-	// were more: matches among those are not answered.
+	// As many rows as a search reads of a type by its List were read, and
+	// there were more: matches among those are not answered.
 	SearchIncomplete_REASON_UNFINISHED SearchIncomplete_Reason = 1
-	// The type has no List, so a search with no engine cannot read it.
+	// The type has no List, so a search that reads it by its List cannot:
+	// every type with no engine, and with one a type an app's own scope
+	// narrows for this caller.
 	SearchIncomplete_REASON_NO_LIST SearchIncomplete_Reason = 2
 	// The deployment's relationship engine cannot list which rows of the type
 	// this caller may read, which reading it takes: its List answers
@@ -359,13 +361,23 @@ func (x *SearchResponse) SetIncomplete(v []*SearchIncomplete) {
 type SearchResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	// The rows found, best first. Each is one row, as the read that read it
-	// back answered it to this caller.
+	// The rows found. Each is one row, as that type's Get answers it to this
+	// caller -- every field selected, an edge as its reference -- whichever
+	// read found it.
+	//
+	// With no engine, best first. With one, the engine's in its order first,
+	// then the rows of the types read by their Lists -- a type an app's own
+	// scope narrows for this caller is never asked of an engine -- best first.
+	// The same rows answer in the same order every time; a type read by its
+	// List can be pushed past the limit by the engine's, and a search naming
+	// that type alone finds it.
 	Hits []*SearchHit
-	// There was at least one more row, past the last of hits, that this caller
-	// may read and that matched. False says only that none was found among what
-	// was read: see incomplete, and the guide on what a search with an engine
-	// reads back.
+	// There may be at least one more row, past the last of hits, that this
+	// caller may read and that matched. A row that matched was left out by the
+	// limit -- of the engine's that survived the read back, or of what a List
+	// matched -- or the search read as many candidates as it reads and did not
+	// find enough that survived: there may be more. False says only that none
+	// was found among what was read: see incomplete.
 	More bool
 	// The types the search did not read to the end, or could not read at all,
 	// and why. A type the caller may not search is not here: it was not
@@ -441,8 +453,8 @@ func (x *SearchHit) ClearValue() {
 type SearchHit_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	// The row, which says by its type what it is: the message that type's List
-	// or Get answered this caller with, as a WatchEvent's value is.
+	// The row, which says by its type what it is: the message that type's Get
+	// answers this caller, as a WatchEvent's value is.
 	Value *anypb.Any
 }
 

@@ -357,8 +357,8 @@ for _, hit := range res.GetHits() {
 
 | `SearchResponse` | |
 | --- | --- |
-| `hits` | the rows, best first, each a `SearchHit{value}` -- the row as an `Any`, as a `WatchEvent` carries one |
-| `more` | there was at least one more row, past the hits, that the caller may read and that matched |
+| `hits` | the rows -- with no engine best first; with one, the engine's in its order, then those of the types read by their `List`s best first (below) -- each a `SearchHit{value}` -- the row as an `Any`, as a `WatchEvent` carries one: what that type's `Get` answers the caller, every field selected, whichever read found it |
+| `more` | there may be at least one more row, past the hits, that the caller may read and that matched (below) |
 | `incomplete` | the types not read to the end, or not at all, and why (section 8) |
 
 There is no count and no cursor. A count of what matched would include rows
@@ -378,16 +378,20 @@ with a credential narrowed to it.
 A search is a read of each type on the caller's behalf, and the rule is that
 of the reads it stands for: **a row leaves only if the caller's own read of
 its type would answer it -- that type's `List`, or its `Get` where it has no
-`List` -- and as that read answers it.** Every rule of that read holds,
-because every row is read through it.
+`List` -- and as that type's `Get` answers it**, every field selected: a
+`List` with no select answers an edge's row whole where a `Get` answers its
+reference, so a search asks its `List`s for every field, and a hit is the same
+row whichever read found it. Every rule of that read holds, because every row
+is read through it.
 
 | | what | why |
 | --- | --- | --- |
 | 1 | each type is held to the method it is read by, as an interceptor holds a call to it: the credential's grant, what the deployment closed, that it is no download, and the `gate.Policy` | a policy judges the RPC gRPC dispatched, which is `Search`; asked nothing, `Search` would read every type a caller may call it for |
 | 2 | with an engine, the tenants the wall would narrow that read to (`frame.Narrow`) are put in the engine's query; every tenant for a `global` type | the wall is a condition, and goes in the query |
 | 3 | with an engine, the rows the relations let the caller read (`relation.Guard.Readable`) are put in the query, for a type they decide | narrowing first: rows dropped after the engine answered would show in a page's length and in `more` (payday#338) |
-| 4 | the engine answers candidates, a type and an identifier each | |
-| 5 | each candidate is read back through the served stack -- its `List` filtered by reference to each, or its `Get` -- as the caller | the index is a copy and may be late; what is shown is what the read path shows: the wall, an app's own scope, the relations, `secret` fields and every layer |
+| 4 | with an engine, a type an app's own scope narrows for the caller is not asked of it, and is read by its `List` as with no engine | a scope is no condition a query can say, and a row it hid would be a candidate whose drop a caller can count (below) |
+| 5 | the engine answers candidates, a type and an identifier each | |
+| 6 | each candidate is read back through the served stack -- its `List` filtered by reference to each, or its `Get` -- as the caller | the index is a copy and may be late; what is shown is what the read path shows: the wall, an app's own scope, the relations, `secret` fields and every layer |
 
 The stack is the one the app serves -- the value it registers for its
 entities, every layer on it -- and not the sink beneath, nor a second stack
@@ -399,11 +403,46 @@ whose every type is refused is an empty answer, not an error. A type the
 request *named* is answered with the refusal itself, which is what its `List`
 answers the caller.
 
+### Who a search answers
+
+Step 1 asks again, for each type's `List`, everything decided of a call from
+its frame. Two things are decided before there is one, by `auth`, for the
+method gRPC dispatched alone, and cannot be asked again for another: whether
+the method is served to a caller with no credential (`auth.Public`), and
+whether a delegation covers it -- the app's verifier, which for a call it marks
+`Delegated` is all that stands between an agent and what its person may do
+([representing](representing.md)), and whose proof may be good once. Asked of
+`Search`, neither says anything of a `List`. So a search reads only for a
+caller whose reads the stack decides in-process, in full:
+
+| caller | a search of every type | a search naming its types |
+| --- | --- | --- |
+| a holder, calling directly | what each type's `List` answers it | the same |
+| a device representing a person, not delegated | what the `List` answers -- the person and the device each asked by the policy and the wall | the same |
+| a delegated call (`frame.Frame.Delegated`) | nothing | `PermissionDenied` |
+| an account calling as itself (`frame.OfAccount`) | nothing | `PermissionDenied` |
+| no credential at all | nothing | `Unauthenticated` |
+
+An account served as one of its memberships is a holder, the first row. So
+**a deployment that serves `Search` to anybody, or a delegation that covers
+it, finds nothing**: the one would otherwise read every `global` type, whose
+wall needs no tenant, for a caller nobody vouched for; the other would read
+every type its person may read, for an agent the delegation may have held to
+one method. An account calling as itself is in no tenant and reads only what
+the layer serving its own method declares; a search declares nothing, and its
+reads would be refused further in, as errors. The engine is asked nothing for
+any of them.
+
+### What is read on an engine's word
+
 What an engine answers is never shown as it is. A candidate of a type not
 asked about, of an identifier no row of that type can have, of a row the
-relations do not let the caller read, or one answered twice, is dropped before
-anything is read: an engine that lies cannot make payday read on its behalf.
-The rest are read back, and a candidate not read back is dropped. For the
+relations do not let the caller read, one answered twice, or one past as many
+as were asked for, is dropped before anything is read. A candidate of another
+tenant is not: which tenant a row is in is not known until it is read, so a
+lying engine can have one read -- through the wall, which answers nothing of
+it -- and it is dropped there. The rest are read back, and a candidate not
+read back is dropped. For the
 three literal modes each row read back is matched again, **as it was read**,
 and dropped when it does not match -- which is what makes `EXACT`, `PREFIX`
 and `CONTAINS` mean section 2's modes whatever engine is behind. The
@@ -416,23 +455,85 @@ answered, and nothing else is searched in its place.
 **With no engine**, `more` is whether a row that matched was left out by the
 limit. Every row matched is one the `List` answered the caller.
 
-**With an engine**, it is asked for one candidate more than the limit, and
-`more` is whether more rows than the limit were read back. The engine's own
-`more` is not used: it is about candidates, and a candidate dropped may be a
-row the caller cannot read.
+**With an engine**, a type is asked of it only when everything that narrows
+the caller's reads of it is in the query: the tenants of the wall, and the
+rows the relations let it read. A type whose reads are narrowed for this
+caller by anything else -- an app's own `bare.Scope` beside the wall, or a set
+(`pd.Grouped`) for a caller its credential holds to some sets -- is searched as
+with no engine, by its `List`, to the same caps and with the same reasons in
+`incomplete`, and nothing of it is asked of the engine. Which types those are
+is decided for each type and each call, from the scope installed on the sink
+the stack stands on: the wall and the relations say what the query says;
+every other scope is asked for the type in the context the policy gave that
+type's read -- before any layer of the app's -- and one that answers a
+predicate narrows. A scope `pd.Search` cannot take apart -- one
+of the app's that wraps the wall, say -- answers the wall's predicate, and its
+types are never asked of an engine: closed rather than open, and visible as a
+search that reads them by their `List`s. A set narrows only the callers held
+to some; for a caller of every set the type goes to the engine.
 
-So `more` is never true because of a row the caller cannot read. A row behind
-the wall or one the relations refuse is never a candidate an honest engine
-answers, so it changes neither the hits nor `more`. What the query cannot say
-is what an app narrows by itself -- its own `bare.Scope`, a set's members, what
-an account's call declares it reads -- and a row one of those hides, or one
-the index has not caught up with, can be a candidate that the read back drops.
-It takes one of the places asked for, and the answer is then shorter than the
-limit with `more` false while there may be rows past it. A caller can learn
-that much -- that among the rows of its tenants the relations let it read, a
-candidate it was not shown matched -- from a short answer; it learns nothing
-of what the row holds, and nothing of a row of another tenant or one the
-relations refuse.
+The answer of a search of both kinds of type is the engine's first and then
+the `List`s': the first candidates that survive the read back (and, in a
+literal mode, matching again), in the engine's order; then the rows the
+`List`s matched, better first, as with no engine. `limit` is of the whole,
+and `more` is whether anything was left out by it, from either part. It is
+the same for the same rows every time. What it costs: a type read by its
+`List` is pushed past the limit by the engine's hits however well it matched,
+and a search naming that type alone finds it.
+
+So **a row the wall or the relations hide is never a candidate**: the query
+excludes it. **A row an app's scope hides is never a candidate either**: its
+type is not asked of the engine. What the read back can still drop is two
+kinds of candidate:
+
+- an entry the index has not caught up with -- a row the caller can read, or
+  could a moment ago;
+- a row an app's **layer** hides whole, which nothing can know of before it
+  is read.
+
+Dropped, a candidate does not take a place: the answer is the first `limit`
+candidates that survive, and `more` is whether another survived. The engine
+is asked for the limit, one, and 64 more; when fewer than the limit and one
+survive and it answered as many as it was asked for, it is asked again, from
+the top, for four times as many, up to 1000 candidates read in all, and only
+what was not read already is read. With no more than 64 dropped, the hits,
+`more` and `incomplete` are what they would be without them, and so is how
+many times the engine was asked. A second round happens when more than 64
+candidates were dropped, and that is observable as time. Whether the engine
+may have more is read from how many it answered, not from its own `more`; a
+lie about either can make an answer wrong but not tell of a row the caller
+cannot read, and not make a search ask or read past 1000.
+
+**At that cap**, with the engine still answering as many as it was asked for
+and too few surviving, the search did not see everything, and `more` is true
+-- there may be more -- never false; `incomplete`, which is about a type, says
+nothing of it.
+
+**An app that hides whole rows from some readers does it with relations or a
+scope, not in a layer.** A row a layer hides is a candidate, and a caller who
+can make droppable candidates of its own -- rows of its own that it erases
+while the index is a moment behind -- can learn whether that row matches a
+guess: with more than 64 of its own matching the guess and dropped, whether
+the engine is asked a second time, which it can time, says whether the hidden
+row was one more; with nearly 1000, the answer says it, short with `more`
+true. Of entries that are only stale the same arrangement tells the caller how
+many rows were dropped, and those are rows it could read.
+
+**A scope that hides rows decides from the caller's frame** -- who is
+calling, their tenant, their sets, their roles, the scope their token carries
+-- which is what it is asked with when a search decides whether an engine may
+be asked about a type. A scope that narrows only when a layer has put
+something into the context is, to a search with an engine, a layer hiding
+rows: asked before the layer, it answers that it narrows nothing, and under
+the layer, at the sink, it hides; its rows are candidates, and the limit above
+applies to them word for word. An app with such a scope makes it answer from
+the frame, or hides those rows with relations. payday can ask a scope only
+with what payday knows, the frame as the gate hands it on; what an app's layer
+adds to a context on the way down is the app's own, and nothing above the
+layer sees it. Asking each scope through the whole stack instead -- a probing
+read of every type of every search through every layer, which a relationship
+engine's `Lister` would answer twice -- was rejected: every search would pay
+for a scope written against what a scope is.
 
 ### Limits
 
@@ -441,9 +542,25 @@ relations refuse.
 | `query` | at most 256 bytes, as sent | a name, a label or an identifier pasted from a log is well under it; it is refused before anything is folded or asked |
 | `limit` | 20 when zero; 100 at most, more being clamped as a page is | enough to pick from |
 | `types`, `fields`, `label_keys` | 64 each | each is checked against the schema first |
-| rows a search with no engine reads | 1000 of a type, 5000 in all | section 8 |
-| candidates asked of an engine | the limit and one | the one is what says `more` |
-| how long an engine is waited for | 3 seconds, under the call's own deadline | a search that waits longer has failed the person typing already |
+| rows a search reads by a type's `List` -- every type with no engine, a type an app's scope narrows with one | 1000 of a type, 5000 in all | section 8 |
+| candidates asked of an engine | first the limit, one and 64; then four times as many, up to 1000 read back in all | the one is what says `more`, the 64 make up for candidates dropped without asking again -- a second round, which shows as time, comes when more than 64 were dropped -- and 1000 bounds what a search reads on an engine's word |
+| how long an engine is waited for | 3 seconds in all, under the call's own deadline | a search that waits longer has failed the person typing already |
+| calls to an engine one server waits on at once | 64; past it a search is `Unavailable` at once | an engine that ignores its deadline is not waited on, and leaves no more than that many calls running |
+| what the rate limit charges (`pd.Cost`) | one call for each type searched | below |
+
+`pd.Cost` charges a search one call for each type it searches -- every type
+that declares one when the request names none -- the read of each a caller
+would otherwise have made. Not the rows it reads, up to 5000 with no engine:
+a cost is charged at once, and one past a deployment's burst is refused for
+ever, told to ask for less. A deployment whose burst is below the number of
+searchable types has a search of every type refused so, and a search naming
+fewer answered. What bounds the rows is the limits above.
+
+With an engine, each scope of the app's on the sink is asked once more for
+each type a search asks about -- whether it narrows the caller's reads, before
+the engine is asked -- besides the reads themselves; a scope that queries the
+database, such as the sets behind `pd.Grouped`, does so twice. With no engine
+it is not asked.
 
 ### What is recorded
 
@@ -478,11 +595,20 @@ search -- an app that declares none -- answers `Search` `Unimplemented`. An
 engine reaches it only as the value passed here; choosing one by
 configuration is not there yet.
 
+`searching.Log` is where a search says that its engine failed or that every
+call to it the server allows is still waiting, and never what was typed; nil
+is `slog.Default()`. Section 10 hands it the server's logger, as the test app
+does.
+
 A policy that allows `Search` still has each type's `List` asked of it; a
-policy that does not allow `Search` refuses it whole. An app that tells its
-relations to skip a method (`relation.Options.Skip`) should not skip
-`/payday.ResourceService/Search`: a search reads every type's `List` under
-that name, and a skip of it opens all of them.
+policy that does not allow `Search` refuses it whole. Over the wire the
+relations are asked about a search's reads with `/payday.ResourceService/Search`
+as `relation.Query.Method` and `relation.Listing.Method`, the RPC dispatched,
+and the type's `List` as `By`. `relation.Options.Skip` is asked with that outer
+method, so an app that skips `/payday.ResourceService/Search` has its relations
+asked nothing for any read a search makes, and finds rows they refuse: that is
+what a skip of an RPC is -- of every read inside it -- and the app has said so.
+Skip a type's `List` and that RPC alone is skipped; a search still asks.
 
 ## 8. With no engine
 
@@ -492,6 +618,9 @@ page by page, each row matched with section 2's `Match` in the fields asked
 about. What is matched is **the row as the `List` answered it**: a field the
 app's own layer clears for this caller matches nothing, even when the request
 names it.
+
+With an engine, a type an app's own scope narrows for the caller is read the
+same way, and said in `incomplete` the same way (section 7).
 
 It is for the browser sandbox, a development server and a test: a few hundred
 rows. It splits no words, forgives no typo, and ranks by section 2's degrees
@@ -505,7 +634,7 @@ silently:
 | reason | |
 | --- | --- |
 | `REASON_UNFINISHED` | it read 1000 rows of the type, or the 5000 of the whole search ran out, and there were more. Only the rows read were matched. The count is of rows the `List` answered, which are rows the caller may read -- under relations a `List` is narrowed to what the engine lists before its query is built -- so the report says nothing of a row the caller cannot read |
-| `REASON_NO_LIST` | the type has no `List`, so there is nothing to read it by; an engine finds it, and it is read back by its `Get` |
+| `REASON_NO_LIST` | the type has no `List`, so there is nothing to read it by; an engine finds it, and it is read back by its `Get` -- unless an app's scope narrows the type for the caller, when the engine is not asked about it either (section 7) |
 | `REASON_UNLISTABLE` | its `List` answered `Unimplemented`: relations are installed and their engine cannot list what the caller may read (no `relation.Lister`) |
 | `REASON_TOO_MANY` | its `List` answered `ResourceExhausted`: the caller may read more rows than relations narrow a `List` by (`relation.Options.Most`) |
 
@@ -617,12 +746,16 @@ searching, err := pd.Search(s.Walled, guard, nil)
 if err != nil {
 	return nil, err
 }
+searching.Log = log.From(ctx)
 
 return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithSearch(searching))
 ```
 
-`nil` is no engine. The test app's `cmd/serve.go` is this, with the engine a
-test may hand it in place of `nil`.
+`nil` is no engine. `ctx` is the server's, which `Server.Grpc` and the sandbox
+hand `Resources`, and `searching.Log` is where a search says its engine failed
+(section 7): left nil it is `slog.Default()`, and an app that configured a
+logger wants those lines with the rest of its own. The test app's
+`cmd/serve.go` is this, with the engine a test may hand it in place of `nil`.
 
 ### The sandbox
 
@@ -637,20 +770,27 @@ s.Watch.Unary(),
 ```
 
 ```go
-resources, err := s.Resources(c)
+resources, err := s.Resources(ctx, c)
 if err != nil {
 	log.Fatal(err)
 }
 pdpb.RegisterResourceServiceServer(srv, resources)
 ```
 
-`c` is the `cmd.Config` the sandbox built its server from.
+`ctx` is the page's, and `c` the `cmd.Config` the sandbox built its server
+from.
 
 **A search in the sandbox is always the one with no engine** (section 8).
 Nothing in the page can name one: an engine is a service somewhere else, and a
 sandbox's answers depending on what that holds would be a sandbox that is not
 a reload away from fresh. A few hundred rows are what it is for. Each type is
 held to the page's own policy, the one its gate asks, as it is in the process.
+Who a search answers is section 7's there too: a caller in the page names
+itself (`auth.Plain`), and so has a frame and is answered as a holder is; one
+that names nobody is refused `Search` itself, which the page's chain serves to
+nobody unnamed, as the process's does.
+With no engine, nothing section 7 says of one applies in the page: `more` is
+only whether the limit left a match out.
 
 **`Watch` is served there, with no filter.** The page links no filter
 language (`resource/resourcecel` is the process's, and 10 MB of the page's
@@ -671,7 +811,7 @@ $ app search arm
 TYPE        NAME     ID
 app.Robot   arm-01   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d51
 app.Robot   arm-02   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d52
-search: app.Machine was not searched to the end: it has no List, so a search with no engine cannot read it
+search: app.Machine was not searched to the end: it has no List, and this search could read it only by its List
 ```
 
 The last line is on stderr: `more`, and each type in `incomplete`, are said

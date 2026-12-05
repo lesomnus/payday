@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 
 	"google.golang.org/grpc"
@@ -68,14 +69,18 @@ func Chain(s *cmd.Server) grpcx.Chain {
 // a sandbox whose answers depend on what that holds. Its Watch serves no
 // filter: the page links no language for one (`cli/filter.go`), and a filter
 // is refused `Unimplemented` rather than ignored.
-func Register(r grpc.ServiceRegistrar, s *cmd.Server, c cmd.Config) error {
+//
+// `ctx` is the page's own, the one its telemetry was built into: what a search
+// has to say goes to the logger it carries, which in a page is the browser's
+// console.
+func Register(ctx context.Context, r grpc.ServiceRegistrar, s *cmd.Server, c cmd.Config) error {
 	if s.SearchEngine != nil {
 		return errors.New("the sandbox searches with no engine, and this server was given one")
 	}
 
 	app.RegisterServer(r, s.Walled)
 
-	resources, err := s.Resources(c)
+	resources, err := s.Resources(ctx, c)
 	if err != nil {
 		return err
 	}

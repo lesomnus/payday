@@ -108,9 +108,9 @@ func TestSearchSaysWhatItDidNotRead(t *testing.T) {
 	x.NoError(got.Err)
 	x.Equal("(none)\n", got.Stdout)
 	x.Equal(""+
-		"search: more rows matched than are shown; narrow the query or raise --limit\n"+
-		"search: app.Robot was not searched to the end: it has more rows than a search with no engine reads, and only those read were matched\n"+
-		"search: app.Machine was not searched to the end: it has no List, so a search with no engine cannot read it\n"+
+		"search: more rows may match than are shown; narrow the query or raise --limit\n"+
+		"search: app.Robot was not searched to the end: it has more rows than a search reads of a type by its List, and only those read were matched\n"+
+		"search: app.Machine was not searched to the end: it has no List, and this search could read it only by its List\n"+
 		"search: app.Joint was not searched to the end: the relationship engine cannot list which of its rows you may read\n"+
 		"search: app.Cell was not searched to the end: you may read more of its rows than the relations narrow a read by\n",
 		got.Stderr)
@@ -118,7 +118,7 @@ func TestSearchSaysWhatItDidNotRead(t *testing.T) {
 	got = searchRun(t, &searchConn{res: c.res}, "-o", "json", "arm")
 	x.NoError(got.Err)
 	x.Contains(got.Stdout, `"more": true`)
-	x.Contains(got.Stderr, "more rows matched")
+	x.Contains(got.Stderr, "more rows may match")
 }
 
 // TestSearchSaysADeploymentThatServesNone: Unimplemented is said in words,
