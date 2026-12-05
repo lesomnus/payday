@@ -24,6 +24,7 @@ import (
 	"github.com/lesomnus/payday/meter"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/resource"
+	"github.com/lesomnus/payday/search"
 	"github.com/lesomnus/payday/trail"
 	"github.com/lesomnus/payday/watch"
 	"github.com/lesomnus/payday/web"
@@ -138,6 +139,12 @@ type Server struct {
 	// `access.Config.Downloads`. Which they are is the app's to know: this
 	// one has none of its own, and a test names one.
 	Downloads []string
+
+	// SearchEngine is what `ResourceService.Search` asks for candidates, and
+	// nil -- what every deployment has until an engine can be configured --
+	// is a search that reads each type's List and matches what it answers.
+	// A test hands one over here.
+	SearchEngine search.Engine
 
 	// Spin is whatever this deployment has to run besides answering requests.
 	// It is a slice rather than a method because a server with nothing to run
@@ -438,9 +445,29 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	g := grpc.NewServer(os...)
 	app.RegisterServer(g, s.Walled)
 
+	resources, err := s.Resources(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	pdpb.RegisterResourceServiceServer(g, resources)
+
+	return g, nil
+}
+
+// Resources is payday's ResourceService as this app serves it: what changed,
+// as a stream, and the rows a search finds, each held to what a call to read
+// it would be.
+//
+// A method of its own, apart from [Server.Grpc], because the sandbox serves the
+// same service with none of the chain around it, and assembling it twice would
+// be two answers to which rows a caller is shown.
+//
+// `ctx` is the server's, as [Server.Grpc] is handed it, and what a search has
+// to say of its engine is said to the logger it carries.
+func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, error) {
 	// What changed, as a stream, and each row of it held to what a call to
-	// read it would be: the guard is read off the configuration the chain
-	// above is built from rather than written out again, which is the only way
+	// read it would be: the guard is read off the configuration the chain of
+	// [Server.Grpc] is built from rather than written out again, which is the only way
 	// the two stay in step. The scope, and the relations when the walled sink
 	// has a Guard, are the sink's own, for the same reason: the projector is
 	// made from the sink Walled is stacked on, found through the stack itself
@@ -466,13 +493,25 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		// and passes -- its own reads are as unwalled as its stream.
 		return nil, errors.New("the resource stream needs the walled sink, and Walled stands on a sink with no scope at all: build it with bare.WithScope(pd.Wall())")
 	}
-	resources, err := pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
+	// The guard each type a search reads is held to is the stream's: the
+	// method it is read by, as the chain would hold a call to it.
+	guard := c.Server.Guard(s.Policy)
+
+	// And a search, read through the very stack a caller reaches -- not the
+	// sink, and not a second stack made for it -- so that what a List hides,
+	// a search does not find. With no engine it reads each type's List itself;
+	// one reaches here only as [Server.SearchEngine], which nothing a
+	// deployment configures sets yet.
+	searching, err := pd.Search(s.Walled, guard, s.SearchEngine)
 	if err != nil {
 		return nil, err
 	}
-	pdpb.RegisterResourceServiceServer(g, resources)
+	// The server's logger, and not each request's: what a search says is of
+	// the engine, which every search shares, and `resource` is handed a
+	// logger rather than reading one off a request.
+	searching.Log = log.From(ctx)
 
-	return g, nil
+	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithSearch(searching))
 }
 
 // accessed is what the access record's interceptor is told of this app: whose

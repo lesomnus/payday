@@ -53,9 +53,12 @@ message Thing {
   option (payday.entity) = {
     domain: 13
     global: {}
-    // Found by its alias and its description. Global, so its documents are
-    // in no tenant (payday#376).
-    search: {fields: ["alias", "description"]}
+    // Found by its alias, its description and its identifier. Global, so
+    // its documents are in no tenant (payday#376). The identifier is here
+    // because this is a type with a List that a search with no engine reads,
+    // and a fragment of an identifier is one of the things it finds
+    // (payday#378).
+    search: {fields: ["alias", "description", "id"]}
 
     list: {
       order: [{field: {name: "date_created"}}, {field: {name: "id"}}]

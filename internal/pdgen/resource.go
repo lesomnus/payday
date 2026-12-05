@@ -18,7 +18,7 @@ const pkgResourceSQL = protogen.GoImportPath("github.com/lesomnus/payday/resourc
 // predicates and secret declarations. Historical reads use the same Scope as
 // ordinary reads, evaluated against the recorded root row.
 func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImportPath) {
-	g.P("// Resources serves the common Watch API. project is required so custom read")
+	g.P("// Resources serves the common Watch and Search API. project is required so custom read")
 	g.P("// layers cannot silently disappear from historical reads. The walled sink's")
 	g.P("// Sink.ResourceProjector handles its bare.Scope, its relations and declared")
 	g.P("// secrets; compose any additional read rules.")
@@ -26,12 +26,16 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 	g.P("// Watch evaluates a filter in the language the binary links, which is CEL when")
 	g.P("// something imports github.com/lesomnus/payday/resource/resourcecel: a process,")
 	g.P("// never what its sandbox imports too. A binary that links none refuses a filter.")
-	g.P("func Resources(w *", pkgWatch.Ident("Watch"), ", project ", pkgResource.Ident("Project"), ") (*", pkgResource.Ident("Server"), ",error){")
-	g.P("return ", pkgResource.Ident("New"), "(w,project,")
+	g.P("//")
+	g.P("// Search is answered when `opts` gives it something to answer with --")
+	g.P("// `resource.WithSearch` of what `Search` makes, in an app that declares a")
+	g.P("// search -- and is Unimplemented otherwise.")
+	g.P("func Resources(w *", pkgWatch.Ident("Watch"), ", project ", pkgResource.Ident("Project"), ", opts ...", pkgResource.Ident("Option"), ") (*", pkgResource.Ident("Server"), ",error){")
+	g.P("return ", pkgResource.Ident("NewWith"), "(w,project,[]", pkgProto.Ident("Message"), "{")
 	for _, e := range s.Sorted() {
 		g.P("&", root.Ident(e.GoName()), "{},")
 	}
-	g.P(")\n}")
+	g.P("},opts...)\n}")
 	g.P("var resourceSecrets = map[", pkgReflect.Ident("FullName"), "][]", pkgReflect.Ident("FieldNumber"), "{")
 	for _, e := range s.Sorted() {
 		if len(e.SecretNumbers) == 0 {

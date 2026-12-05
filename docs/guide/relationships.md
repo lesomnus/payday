@@ -18,6 +18,7 @@ nothing an engine says reopens what the wall or the gate closed.
 | whether a write is allowed by the state of its row -- a released revision, an author approving their own | an [admission](admission.md) policy |
 | which rows of a container a caller reads | the set at field 3: a `frame.Sets` given to `pd.Grouped` |
 | which changes `ResourceService.Watch` sends | the same `relation.Guard`, through the projector the walled sink makes (`walled.ResourceProjector`) |
+| which rows `ResourceService.Search` finds | the same `relation.Guard`: with a search engine, its `relation.Lister` narrows what the engine is asked before it is; either way each row is read back through the stack -- [the search](#search) |
 | a list with no container, "everything shared with me" | a [computed read resource](schema.md#11-a-computed-read-resource) |
 | which methods a role may call | not an engine: `rbac`, read by your `gate.Policy` ([method policies](file-policy.md)) |
 
@@ -801,6 +802,25 @@ events already buffered for it, up to the backlog. A stream keeps no answer betw
 one nobody can take away), so an adapter whose engine is slow may keep a
 short-lived cache of its own -- as long as the deployment accepts a revoked
 grant being seen for that long.
+
+### Search
+
+`ResourceService.Search` reads every row it answers through the served stack
+-- each type's `List`, or its `Get` -- as the caller, so the relations on the
+walled sink decide what it shows as they decide what those show; `pd.Search`
+finds them through the stack, as the projector is found. With no search
+engine there is nothing more to it: each `List` is narrowed as an open
+`List` is, by the `relation.Lister`, and a type whose `List` cannot be
+narrowed -- no `Lister`, or more than `relation.Options.Most` rows -- is said
+in the answer, or answered with the error when the request named the type.
+**With a search engine the `Lister` is needed**: the rows the caller may read
+are put in the engine's query, so that a row the relations refuse is never a
+candidate, rather than one found and then dropped -- which a page's length and
+`more` would tell of (payday#338). Each candidate is read back by one `List`
+filtered by reference to it, one `Check` a type. `Skip` is asked with
+`/payday.ResourceService/Search`, the method gRPC dispatched: do not skip it,
+since a search reads every type under it. See
+[the search guide](search.md#the-path-a-search-takes).
 
 ### Or ask the engine yourself
 

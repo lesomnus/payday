@@ -9,6 +9,7 @@ package pdpb
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	anypb "google.golang.org/protobuf/types/known/anypb"
 	reflect "reflect"
 	unsafe "unsafe"
 )
@@ -20,26 +21,591 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// How a search's text is compared with what a row holds. Both are folded
+// first: Unicode NFKC, then lower case.
+type SearchMatch int32
+
+const (
+	// What the deployment's search engine thinks best: words, parts of words,
+	// a letter mistyped. With no engine, as CONTAINS.
+	SearchMatch_SEARCH_MATCH_UNSPECIFIED SearchMatch = 0
+	// The whole of a value, and nothing else.
+	SearchMatch_SEARCH_MATCH_EXACT SearchMatch = 1
+	// A value's start.
+	SearchMatch_SEARCH_MATCH_PREFIX SearchMatch = 2
+	// Anywhere in a value. A query of one letter matches only at the start.
+	SearchMatch_SEARCH_MATCH_CONTAINS SearchMatch = 3
+)
+
+// Enum value maps for SearchMatch.
+var (
+	SearchMatch_name = map[int32]string{
+		0: "SEARCH_MATCH_UNSPECIFIED",
+		1: "SEARCH_MATCH_EXACT",
+		2: "SEARCH_MATCH_PREFIX",
+		3: "SEARCH_MATCH_CONTAINS",
+	}
+	SearchMatch_value = map[string]int32{
+		"SEARCH_MATCH_UNSPECIFIED": 0,
+		"SEARCH_MATCH_EXACT":       1,
+		"SEARCH_MATCH_PREFIX":      2,
+		"SEARCH_MATCH_CONTAINS":    3,
+	}
+)
+
+func (x SearchMatch) Enum() *SearchMatch {
+	p := new(SearchMatch)
+	*p = x
+	return p
+}
+
+func (x SearchMatch) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SearchMatch) Descriptor() protoreflect.EnumDescriptor {
+	return file_payday_resource_proto_enumTypes[0].Descriptor()
+}
+
+func (SearchMatch) Type() protoreflect.EnumType {
+	return &file_payday_resource_proto_enumTypes[0]
+}
+
+func (x SearchMatch) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+type SearchIncomplete_Reason int32
+
+const (
+	SearchIncomplete_REASON_UNSPECIFIED SearchIncomplete_Reason = 0
+	// As many rows as a search reads of a type by its List were read, and
+	// there were more: matches among those are not answered.
+	SearchIncomplete_REASON_UNFINISHED SearchIncomplete_Reason = 1
+	// The type has no List, so a search that reads it by its List cannot:
+	// every type with no engine, and with one a type an app's own scope
+	// narrows for this caller.
+	SearchIncomplete_REASON_NO_LIST SearchIncomplete_Reason = 2
+	// The deployment's relationship engine cannot list which rows of the type
+	// this caller may read, which reading it takes: its List answers
+	// Unimplemented.
+	SearchIncomplete_REASON_UNLISTABLE SearchIncomplete_Reason = 3
+	// This caller may read more rows of the type than a search, or a List,
+	// narrows by one at a time: its List answers ResourceExhausted.
+	SearchIncomplete_REASON_TOO_MANY SearchIncomplete_Reason = 4
+)
+
+// Enum value maps for SearchIncomplete_Reason.
+var (
+	SearchIncomplete_Reason_name = map[int32]string{
+		0: "REASON_UNSPECIFIED",
+		1: "REASON_UNFINISHED",
+		2: "REASON_NO_LIST",
+		3: "REASON_UNLISTABLE",
+		4: "REASON_TOO_MANY",
+	}
+	SearchIncomplete_Reason_value = map[string]int32{
+		"REASON_UNSPECIFIED": 0,
+		"REASON_UNFINISHED":  1,
+		"REASON_NO_LIST":     2,
+		"REASON_UNLISTABLE":  3,
+		"REASON_TOO_MANY":    4,
+	}
+)
+
+func (x SearchIncomplete_Reason) Enum() *SearchIncomplete_Reason {
+	p := new(SearchIncomplete_Reason)
+	*p = x
+	return p
+}
+
+func (x SearchIncomplete_Reason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SearchIncomplete_Reason) Descriptor() protoreflect.EnumDescriptor {
+	return file_payday_resource_proto_enumTypes[1].Descriptor()
+}
+
+func (SearchIncomplete_Reason) Type() protoreflect.EnumType {
+	return &file_payday_resource_proto_enumTypes[1]
+}
+
+func (x SearchIncomplete_Reason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// What to find. There is no tenant here: which tenants a search reads is what
+// a List by the same caller reads -- the credential's, as the deployment's
+// policy narrows it -- and is narrowed the way a List is.
+type SearchRequest struct {
+	state                protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Query     string                 `protobuf:"bytes,1,opt,name=query"`
+	xxx_hidden_Match     SearchMatch            `protobuf:"varint,2,opt,name=match,enum=payday.SearchMatch"`
+	xxx_hidden_Types     []string               `protobuf:"bytes,3,rep,name=types"`
+	xxx_hidden_Fields    []string               `protobuf:"bytes,4,rep,name=fields"`
+	xxx_hidden_LabelKeys []string               `protobuf:"bytes,5,rep,name=label_keys,json=labelKeys"`
+	xxx_hidden_Limit     uint32                 `protobuf:"varint,8,opt,name=limit"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *SearchRequest) Reset() {
+	*x = SearchRequest{}
+	mi := &file_payday_resource_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchRequest) ProtoMessage() {}
+
+func (x *SearchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_resource_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SearchRequest) GetQuery() string {
+	if x != nil {
+		return x.xxx_hidden_Query
+	}
+	return ""
+}
+
+func (x *SearchRequest) GetMatch() SearchMatch {
+	if x != nil {
+		return x.xxx_hidden_Match
+	}
+	return SearchMatch_SEARCH_MATCH_UNSPECIFIED
+}
+
+func (x *SearchRequest) GetTypes() []string {
+	if x != nil {
+		return x.xxx_hidden_Types
+	}
+	return nil
+}
+
+func (x *SearchRequest) GetFields() []string {
+	if x != nil {
+		return x.xxx_hidden_Fields
+	}
+	return nil
+}
+
+func (x *SearchRequest) GetLabelKeys() []string {
+	if x != nil {
+		return x.xxx_hidden_LabelKeys
+	}
+	return nil
+}
+
+func (x *SearchRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Limit
+	}
+	return 0
+}
+
+func (x *SearchRequest) SetQuery(v string) {
+	x.xxx_hidden_Query = v
+}
+
+func (x *SearchRequest) SetMatch(v SearchMatch) {
+	x.xxx_hidden_Match = v
+}
+
+func (x *SearchRequest) SetTypes(v []string) {
+	x.xxx_hidden_Types = v
+}
+
+func (x *SearchRequest) SetFields(v []string) {
+	x.xxx_hidden_Fields = v
+}
+
+func (x *SearchRequest) SetLabelKeys(v []string) {
+	x.xxx_hidden_LabelKeys = v
+}
+
+func (x *SearchRequest) SetLimit(v uint32) {
+	x.xxx_hidden_Limit = v
+}
+
+type SearchRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// What was typed. White space around it is not searched for, and a query
+	// that is nothing else is refused. Compared with an identifier, its dashes
+	// and white space are taken out, so a fragment pasted from a log finds it.
+	Query string
+	// How it is matched. The three literal modes mean the same with an engine
+	// and without one: each row answered is checked against them.
+	Match SearchMatch
+	// The types searched, by the full name of the entity's message --
+	// `app.Robot` -- and every type that declares a search when empty. A name
+	// that is no such type is refused, the same for every caller. Rows of
+	// different types are answered in the order the types are named here, or,
+	// when empty, the order of their names to an engine (the table's).
+	Types []string
+	// The fields matched, by name, and every field each type declares when
+	// empty. A field one of the types searched declares is matched in each type
+	// that declares it; a type that declares none of them is not searched. A
+	// name none of them declares is refused. A declared field is matched for
+	// every caller who may read the row; an app that would hide one from some
+	// callers narrows this in front of Search.
+	Fields []string
+	// Of a field that is a map<string, string> -- labels -- the keys whose
+	// values are matched, as written; every key when empty.
+	LabelKeys []string
+	// The most rows answered. Zero is the server's default, and more than its
+	// most is its most.
+	Limit uint32
+}
+
+func (b0 SearchRequest_builder) Build() *SearchRequest {
+	m0 := &SearchRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Query = b.Query
+	x.xxx_hidden_Match = b.Match
+	x.xxx_hidden_Types = b.Types
+	x.xxx_hidden_Fields = b.Fields
+	x.xxx_hidden_LabelKeys = b.LabelKeys
+	x.xxx_hidden_Limit = b.Limit
+	return m0
+}
+
+// What was found. There is no count of matches: one would include rows the
+// caller may not read.
+type SearchResponse struct {
+	state                 protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Hits       *[]*SearchHit          `protobuf:"bytes,1,rep,name=hits"`
+	xxx_hidden_More       bool                   `protobuf:"varint,2,opt,name=more"`
+	xxx_hidden_Incomplete *[]*SearchIncomplete   `protobuf:"bytes,3,rep,name=incomplete"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *SearchResponse) Reset() {
+	*x = SearchResponse{}
+	mi := &file_payday_resource_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchResponse) ProtoMessage() {}
+
+func (x *SearchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_resource_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SearchResponse) GetHits() []*SearchHit {
+	if x != nil {
+		if x.xxx_hidden_Hits != nil {
+			return *x.xxx_hidden_Hits
+		}
+	}
+	return nil
+}
+
+func (x *SearchResponse) GetMore() bool {
+	if x != nil {
+		return x.xxx_hidden_More
+	}
+	return false
+}
+
+func (x *SearchResponse) GetIncomplete() []*SearchIncomplete {
+	if x != nil {
+		if x.xxx_hidden_Incomplete != nil {
+			return *x.xxx_hidden_Incomplete
+		}
+	}
+	return nil
+}
+
+func (x *SearchResponse) SetHits(v []*SearchHit) {
+	x.xxx_hidden_Hits = &v
+}
+
+func (x *SearchResponse) SetMore(v bool) {
+	x.xxx_hidden_More = v
+}
+
+func (x *SearchResponse) SetIncomplete(v []*SearchIncomplete) {
+	x.xxx_hidden_Incomplete = &v
+}
+
+type SearchResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The rows found. Each is one row, as that type's Get answers it to this
+	// caller -- every field selected, an edge as its reference -- whichever
+	// read found it.
+	//
+	// With no engine, best first. With one, the engine's in its order first,
+	// then the rows of the types read by their Lists -- a type an app's own
+	// scope narrows for this caller is never asked of an engine -- best first.
+	// The same rows answer in the same order every time; a type read by its
+	// List can be pushed past the limit by the engine's, and a search naming
+	// that type alone finds it.
+	Hits []*SearchHit
+	// There may be at least one more row, past the last of hits, that this
+	// caller may read and that matched. A row that matched was left out by the
+	// limit -- of the engine's that survived the read back, or of what a List
+	// matched -- or the search read as many candidates as it reads and did not
+	// find enough that survived: there may be more. False says only that none
+	// was found among what was read: see incomplete.
+	More bool
+	// The types the search did not read to the end, or could not read at all,
+	// and why. A type the caller may not search is not here: it was not
+	// searched, as a type the request did not name is not.
+	Incomplete []*SearchIncomplete
+}
+
+func (b0 SearchResponse_builder) Build() *SearchResponse {
+	m0 := &SearchResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Hits = &b.Hits
+	x.xxx_hidden_More = b.More
+	x.xxx_hidden_Incomplete = &b.Incomplete
+	return m0
+}
+
+// One row found.
+type SearchHit struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Value *anypb.Any             `protobuf:"bytes,1,opt,name=value"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SearchHit) Reset() {
+	*x = SearchHit{}
+	mi := &file_payday_resource_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchHit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchHit) ProtoMessage() {}
+
+func (x *SearchHit) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_resource_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SearchHit) GetValue() *anypb.Any {
+	if x != nil {
+		return x.xxx_hidden_Value
+	}
+	return nil
+}
+
+func (x *SearchHit) SetValue(v *anypb.Any) {
+	x.xxx_hidden_Value = v
+}
+
+func (x *SearchHit) HasValue() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Value != nil
+}
+
+func (x *SearchHit) ClearValue() {
+	x.xxx_hidden_Value = nil
+}
+
+type SearchHit_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The row, which says by its type what it is: the message that type's Get
+	// answers this caller, as a WatchEvent's value is.
+	Value *anypb.Any
+}
+
+func (b0 SearchHit_builder) Build() *SearchHit {
+	m0 := &SearchHit{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Value = b.Value
+	return m0
+}
+
+// A type a search did not read all of, and why.
+type SearchIncomplete struct {
+	state             protoimpl.MessageState  `protogen:"opaque.v1"`
+	xxx_hidden_Type   string                  `protobuf:"bytes,1,opt,name=type"`
+	xxx_hidden_Reason SearchIncomplete_Reason `protobuf:"varint,2,opt,name=reason,enum=payday.SearchIncomplete_Reason"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SearchIncomplete) Reset() {
+	*x = SearchIncomplete{}
+	mi := &file_payday_resource_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchIncomplete) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchIncomplete) ProtoMessage() {}
+
+func (x *SearchIncomplete) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_resource_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SearchIncomplete) GetType() string {
+	if x != nil {
+		return x.xxx_hidden_Type
+	}
+	return ""
+}
+
+func (x *SearchIncomplete) GetReason() SearchIncomplete_Reason {
+	if x != nil {
+		return x.xxx_hidden_Reason
+	}
+	return SearchIncomplete_REASON_UNSPECIFIED
+}
+
+func (x *SearchIncomplete) SetType(v string) {
+	x.xxx_hidden_Type = v
+}
+
+func (x *SearchIncomplete) SetReason(v SearchIncomplete_Reason) {
+	x.xxx_hidden_Reason = v
+}
+
+type SearchIncomplete_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// The full name of the entity's message, as SearchRequest.types names it.
+	Type   string
+	Reason SearchIncomplete_Reason
+}
+
+func (b0 SearchIncomplete_builder) Build() *SearchIncomplete {
+	m0 := &SearchIncomplete{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Type = b.Type
+	x.xxx_hidden_Reason = b.Reason
+	return m0
+}
+
 var File_payday_resource_proto protoreflect.FileDescriptor
 
 const file_payday_resource_proto_rawDesc = "" +
 	"\n" +
-	"\x15payday/resource.proto\x12\x06payday\x1a\x12payday/watch.proto2F\n" +
+	"\x15payday/resource.proto\x12\x06payday\x1a\x19google/protobuf/any.proto\x1a\x12payday/watch.proto\"\xb3\x01\n" +
+	"\rSearchRequest\x12\x14\n" +
+	"\x05query\x18\x01 \x01(\tR\x05query\x12)\n" +
+	"\x05match\x18\x02 \x01(\x0e2\x13.payday.SearchMatchR\x05match\x12\x14\n" +
+	"\x05types\x18\x03 \x03(\tR\x05types\x12\x16\n" +
+	"\x06fields\x18\x04 \x03(\tR\x06fields\x12\x1d\n" +
+	"\n" +
+	"label_keys\x18\x05 \x03(\tR\tlabelKeys\x12\x14\n" +
+	"\x05limit\x18\b \x01(\rR\x05limit\"\x85\x01\n" +
+	"\x0eSearchResponse\x12%\n" +
+	"\x04hits\x18\x01 \x03(\v2\x11.payday.SearchHitR\x04hits\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\x128\n" +
+	"\n" +
+	"incomplete\x18\x03 \x03(\v2\x18.payday.SearchIncompleteR\n" +
+	"incomplete\"7\n" +
+	"\tSearchHit\x12*\n" +
+	"\x05value\x18\x01 \x01(\v2\x14.google.protobuf.AnyR\x05value\"\xd8\x01\n" +
+	"\x10SearchIncomplete\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x127\n" +
+	"\x06reason\x18\x02 \x01(\x0e2\x1f.payday.SearchIncomplete.ReasonR\x06reason\"w\n" +
+	"\x06Reason\x12\x16\n" +
+	"\x12REASON_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11REASON_UNFINISHED\x10\x01\x12\x12\n" +
+	"\x0eREASON_NO_LIST\x10\x02\x12\x15\n" +
+	"\x11REASON_UNLISTABLE\x10\x03\x12\x13\n" +
+	"\x0fREASON_TOO_MANY\x10\x04*w\n" +
+	"\vSearchMatch\x12\x1c\n" +
+	"\x18SEARCH_MATCH_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12SEARCH_MATCH_EXACT\x10\x01\x12\x17\n" +
+	"\x13SEARCH_MATCH_PREFIX\x10\x02\x12\x19\n" +
+	"\x15SEARCH_MATCH_CONTAINS\x10\x032\x7f\n" +
 	"\x0fResourceService\x123\n" +
-	"\x05Watch\x12\x14.payday.WatchRequest\x1a\x12.payday.WatchEvent0\x01B!Z\x1fgithub.com/lesomnus/payday/pdpbb\beditionsp\xe8\a"
+	"\x05Watch\x12\x14.payday.WatchRequest\x1a\x12.payday.WatchEvent0\x01\x127\n" +
+	"\x06Search\x12\x15.payday.SearchRequest\x1a\x16.payday.SearchResponseB&Z\x1fgithub.com/lesomnus/payday/pdpb\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
+var file_payday_resource_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_payday_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_payday_resource_proto_goTypes = []any{
-	(*WatchRequest)(nil), // 0: payday.WatchRequest
-	(*WatchEvent)(nil),   // 1: payday.WatchEvent
+	(SearchMatch)(0),             // 0: payday.SearchMatch
+	(SearchIncomplete_Reason)(0), // 1: payday.SearchIncomplete.Reason
+	(*SearchRequest)(nil),        // 2: payday.SearchRequest
+	(*SearchResponse)(nil),       // 3: payday.SearchResponse
+	(*SearchHit)(nil),            // 4: payday.SearchHit
+	(*SearchIncomplete)(nil),     // 5: payday.SearchIncomplete
+	(*anypb.Any)(nil),            // 6: google.protobuf.Any
+	(*WatchRequest)(nil),         // 7: payday.WatchRequest
+	(*WatchEvent)(nil),           // 8: payday.WatchEvent
 }
 var file_payday_resource_proto_depIdxs = []int32{
-	0, // 0: payday.ResourceService.Watch:input_type -> payday.WatchRequest
-	1, // 1: payday.ResourceService.Watch:output_type -> payday.WatchEvent
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0, // 0: payday.SearchRequest.match:type_name -> payday.SearchMatch
+	4, // 1: payday.SearchResponse.hits:type_name -> payday.SearchHit
+	5, // 2: payday.SearchResponse.incomplete:type_name -> payday.SearchIncomplete
+	6, // 3: payday.SearchHit.value:type_name -> google.protobuf.Any
+	1, // 4: payday.SearchIncomplete.reason:type_name -> payday.SearchIncomplete.Reason
+	7, // 5: payday.ResourceService.Watch:input_type -> payday.WatchRequest
+	2, // 6: payday.ResourceService.Search:input_type -> payday.SearchRequest
+	8, // 7: payday.ResourceService.Watch:output_type -> payday.WatchEvent
+	3, // 8: payday.ResourceService.Search:output_type -> payday.SearchResponse
+	7, // [7:9] is the sub-list for method output_type
+	5, // [5:7] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_payday_resource_proto_init() }
@@ -53,13 +619,15 @@ func file_payday_resource_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_payday_resource_proto_rawDesc), len(file_payday_resource_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   0,
+			NumEnums:      2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_payday_resource_proto_goTypes,
 		DependencyIndexes: file_payday_resource_proto_depIdxs,
+		EnumInfos:         file_payday_resource_proto_enumTypes,
+		MessageInfos:      file_payday_resource_proto_msgTypes,
 	}.Build()
 	File_payday_resource_proto = out.File
 	file_payday_resource_proto_goTypes = nil
