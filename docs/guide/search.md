@@ -12,7 +12,9 @@ implements `search.Engine`, and sections 5 and 6 are what it is handed and
 held to. A caller searches with `ResourceService.Search`, which narrows what
 it asks an engine to what the caller may read and reads every row back through
 the caller's own reads -- or, with no engine, reads each type's `List` itself;
-sections 7 to 9. The detail is the package comments of
+sections 7 to 9. Section 10 is what an app writes to serve it, the browser
+sandbox included, and section 11 the command. The detail is the package
+comments of
 [`search`](../../search) and [`resource`](../../resource); this page is the
 shape of it.
 
@@ -595,7 +597,8 @@ configuration is not there yet.
 
 `searching.Log` is where a search says that its engine failed or that every
 call to it the server allows is still waiting, and never what was typed; nil
-is `slog.Default()`. The test app hands it the server's logger.
+is `slog.Default()`. Section 10 hands it the server's logger, as the test app
+does.
 
 A policy that allows `Search` still has each type's `List` asked of it; a
 policy that does not allow `Search` refuses it whole. Over the wire the
@@ -721,3 +724,96 @@ with it, a robot that matches only by its keeper is not found, and asking by
 longer and longer fragments of the keeper's name is answered as it is when
 the keeper is somebody else; without it, the keeper is matched for whoever
 may read the robot.
+
+## 10. Serving it, and the sandbox
+
+An app `pd new` wrote assembles `ResourceService` in one place,
+`Server.Resources` in `cmd/serve.go`, which both the process (`Server.Grpc`)
+and the sandbox register. It declares no search, so it serves `Search`
+`Unimplemented`; that method ends:
+
+```go
+return pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
+```
+
+Once an entity declares a search and `pd gen` has written `pd.Search`, those
+lines become these, and nothing else changes -- the sandbox serves what this
+method makes:
+
+```go
+guard := c.Server.Guard(s.Policy)
+searching, err := pd.Search(s.Walled, guard, nil)
+if err != nil {
+	return nil, err
+}
+searching.Log = log.From(ctx)
+
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithSearch(searching))
+```
+
+`nil` is no engine. `ctx` is the server's, which `Server.Grpc` and the sandbox
+hand `Resources`, and `searching.Log` is where a search says its engine failed
+(section 7): left nil it is `slog.Default()`, and an app that configured a
+logger wants those lines with the rest of its own. The test app's
+`cmd/serve.go` is this, with the engine a test may hand it in place of `nil`.
+
+### The sandbox
+
+The sandbox serves `ResourceService` too, so a page searches as it would
+against the process: the same `Server.Resources`, behind the page's own chain.
+`pd sandbox init` writes it into `wasm/main.go`; a sandbox written before
+adds, in the unary chain after the gate, what publishes a call's changes, and
+after the app's services, the service itself:
+
+```go
+s.Watch.Unary(),
+```
+
+```go
+resources, err := s.Resources(ctx, c)
+if err != nil {
+	log.Fatal(err)
+}
+pdpb.RegisterResourceServiceServer(srv, resources)
+```
+
+`ctx` is the page's, and `c` the `cmd.Config` the sandbox built its server
+from.
+
+**A search in the sandbox is always the one with no engine** (section 8).
+Nothing in the page can name one: an engine is a service somewhere else, and a
+sandbox's answers depending on what that holds would be a sandbox that is not
+a reload away from fresh. A few hundred rows are what it is for. Each type is
+held to the page's own policy, the one its gate asks, as it is in the process.
+Who a search answers is section 7's there too: a caller in the page names
+itself (`auth.Plain`), and so has a frame and is answered as a holder is; one
+that names nobody is refused `Search` itself, which the page's chain serves to
+nobody unnamed, as the process's does.
+With no engine, nothing section 7 says of one applies in the page: `more` is
+only whether the limit left a match out.
+
+**`Watch` is served there, with no filter.** The page links no filter
+language (`resource/resourcecel` is the process's, and 10 MB of the page's
+download), so a `Watch` with a filter answers `Unimplemented`, as it does in
+any binary that links none. One without a filter is sent what is written in
+the page: that is the unary interceptor above, which is what hands a call's
+changes to the broker once it has answered. Without it a write publishes
+nothing, and every `Watch` the page serves -- an entity's and this one --
+would open, say it is ready, and send nothing, ever.
+
+## 11. From the command line
+
+`pdcmd` builds `search` beside an app's entities when one of them declares a
+search ([the commands guide](commands.md#search)):
+
+```sh
+$ app search arm
+TYPE        NAME     ID
+app.Robot   arm-01   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d51
+app.Robot   arm-02   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d52
+search: app.Machine was not searched to the end: it has no List, and this search could read it only by its List
+```
+
+The last line is on stderr: `more`, and each type in `incomplete`, are said
+there whatever `-o` is. A deployment that serves no search is said in words
+rather than as `Unimplemented`.

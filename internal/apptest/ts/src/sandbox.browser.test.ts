@@ -174,6 +174,17 @@ describe.runIf(enabled)("the sandbox", () => {
     // caller may not see is a row the query did not match.
     expect(say).toContain("wall: not_found");
 
+    // A search, typed into the box as a person types one, through
+    // `ResourceService/Search` in the page -- the search with no engine,
+    // reading each type's List as this caller. `arm-01` is the robot the
+    // script wrote.
+    expect(say, said.join("\n")).toContain("search: ready");
+    await page.locator("#query").pressSequentially("arm-01");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => page.locator("#found").textContent(), { timeout: 30_000 })
+      .toMatch(/^app\.Robot\tarm-01\t[0-9a-f]{8}-[0-9a-f-]{27}$/m);
+
     // The server's own log, in the console, one line per call.
     //
     // `said` and not `__out`: these are not the page's, they are the Go

@@ -1,4 +1,7 @@
-// Package sandbox is the database the page starts with, already made.
+// Package sandbox is the database the page starts with, already made, and
+// what the page serves on it: the chain a call passes through ([Chain]) and
+// the services behind it ([Register]), here so that a test can serve them
+// natively -- `wasm/main.go` compiles only for a page.
 //
 // It is one SQL script: the schema every table of this app needs, and the rows
 // `sandbox_test.go` produced by running the real server against a real SQLite

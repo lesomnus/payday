@@ -44,16 +44,13 @@ import (
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
 
 	"github.com/lesomnus/otx/otxgrpc"
-	pdauth "github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
-	"github.com/lesomnus/payday/gate"
 
 	// SQLite in a worker of its own. The other driver runs the engine on
 	// wazero, which is a wasm runtime written in Go, so here it would be wasm
 	// inside wasm.
 	_ "github.com/lesomnus/payday/config/dbsqlite3wasm"
 
-	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
 	"github.com/lesomnus/payday/internal/apptest/sandbox"
 )
@@ -87,7 +84,7 @@ func main() {
 	// Held in memory rather than in OPFS, which is the decision that makes a
 	// reload a fresh server. A sandbox that remembered would be a sandbox
 	// somebody has to clear.
-	s, err := cmd.Build(ctx, cmd.Config{
+	c := cmd.Config{
 		Db: config.DbConfig{
 			Driver: "sqlite3-wasm",
 
@@ -123,7 +120,8 @@ func main() {
 		// nothing in CI reached -- `GOOS=js GOARCH=wasm go build` compiles a
 		// main that is never run.
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
-	})
+	}
+	s, err := cmd.Build(ctx, c)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -152,17 +150,19 @@ func main() {
 	// takes a grpc.ServiceRegistrar rather than a *grpc.Server.
 	gw := jsport.NewGateway()
 
-	// The same two interceptors the process serves with, because the stack
-	// behind them is the same stack: `s.Walled` reads a frame and refuses a
-	// request that has none, so a server registered without these answers
-	// "who is asking?" to everything.
+	// The interceptors the process serves with that a page has use for, because
+	// the stack behind them is the same stack: `s.Walled` reads a frame and
+	// refuses a request that has none, so a server registered without them
+	// answers "who is asking?" to everything. `sandbox.Chain` says which and
+	// why.
 	//
 	// This was missing until the page was first loaded in a browser, and it is
 	// the sharpest of the three things that were: the sandbox compiled, linked,
-	// started, and refused every call it was given.
-	//
-	// `Plain` believes what the caller writes, which is what a sandbox is --
-	// there is nobody else in the page to lie to.
+	// started, and refused every call it was given. The chain is in `sandbox`
+	// rather than here so that a test serves it natively, which nothing can do
+	// with this file; `pd sandbox init` writes the same lines into an app's
+	// own main.
+	chain := sandbox.Chain(s)
 	srv := drpc.NewServer(gw,
 		// The request log, which is the line per call in the console. It is
 		// the same handler `grpcx` puts on the process's server; what differs
@@ -170,16 +170,15 @@ func main() {
 		// here rather than through `grpcx.ServerOptions`.
 		drpc.WithStatsHandler(otxgrpc.NewServerLogger(o)),
 
-		drpc.ChainUnaryInterceptor(
-			pdauth.InterceptorUnary(pdauth.Plain(), cmd.Resolver(s.Ungated), pdauth.PublicDefault),
-			gate.Unary(s.Policy),
-		),
-		drpc.ChainStreamInterceptor(
-			pdauth.InterceptorStream(pdauth.Plain(), cmd.Resolver(s.Ungated), pdauth.PublicDefault),
-			gate.Stream(s.Policy),
-		),
+		drpc.ChainUnaryInterceptor(chain.Unary...),
+		drpc.ChainStreamInterceptor(chain.Stream...),
 	)
-	app.RegisterServer(srv, s.Walled)
+
+	// The app's services and payday's ResourceService, as the process
+	// assembles the second -- a search here is the one with no engine.
+	if err := sandbox.Register(ctx, srv, s, c); err != nil {
+		log.Fatal(err)
+	}
 
 	// Publishing the entry point is the readiness signal, so nothing may be
 	// published before the registration above is done -- and it blocks, because

@@ -42,6 +42,10 @@
 // anybody deciding that twice. `watch` is the same rule read off `watch:`,
 // which is why `Tenant` has a list and no watch and nobody wrote that down.
 //
+// `search` is beside them, at the top: payday's `ResourceService.Search`,
+// built where an entity of the app declares what a search finds it by, by the
+// same rule. See [cmdSearch].
+//
 // # What is not here
 //
 // `serve`. It is the one command whose body is the app's stack -- which layers,

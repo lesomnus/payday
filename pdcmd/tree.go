@@ -11,6 +11,8 @@ import (
 	"github.com/lesomnus/xli/flg"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/lesomnus/payday/pdpb"
 )
 
 // Options is what an app changes about a whole [Tree].
@@ -240,6 +242,17 @@ func NewIn(to Connector, pkg protoreflect.FullName, opts ...Options) *Tree {
 		}
 		t.record(g, &made{group: true})
 		t.top = append(t.top, g)
+	}
+
+	// And `search`, beside the entities, where one of them declares what a
+	// search finds it by. Not where an entity is itself called `search`: its
+	// group is the schema's word, and a second command answering to it would
+	// be refused at Mount. Such an app reaches the service with [Tree.Unary],
+	// `payday.ResourceService.Search`, under a word of its own.
+	if searches(Entities(pkg)) && t.top.Get(searchWord) == nil {
+		md := pdpb.File_payday_resource_proto.Services().ByName("ResourceService").Methods().ByName("Search")
+		a := &after{}
+		t.top = append(t.top, t.unary(zoned(cmdSearch(t, md, a)), a))
 	}
 
 	return t
