@@ -9,7 +9,7 @@ module github.com/lesomnus/payday/search/searchopensearch
 go 1.27.0
 
 require (
-	github.com/lesomnus/payday v0.0.0-20261201064143-bfa178c95fb0
+	github.com/lesomnus/payday v0.0.0-20261205203612-ab9964b4c9db
 	github.com/stretchr/testify v1.12.1
 )
 

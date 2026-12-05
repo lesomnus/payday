@@ -51,19 +51,52 @@ func keptIndex(t *testing.T) (*built, context.Context, *pdtest.SearchEngine) {
 	return b, ctx, e
 }
 
-// drain runs passes of `x` until one takes nothing, and answers how many lines
-// they took.
+// drain runs passes of `x` until no line is due on its queue's clock, and
+// answers how many lines they took out.
 func drain(t *testing.T, ctx context.Context, x search.Indexer) int {
 	t.Helper()
 	n := 0
 	for {
 		m, err := x.Pass(ctx)
 		require.NoError(t, err)
-		if m == 0 {
+		n += m
+		now, err := x.Queue.Now(ctx)
+		require.NoError(t, err)
+		vs, err := x.Queue.Due(ctx, now, 1)
+		require.NoError(t, err)
+		if len(vs) == 0 {
 			return n
 		}
-		n += m
 	}
+}
+
+// ahead is a queue read as it will be `by` from now: its clock, which is the
+// database's, `by` ahead -- the loop as it is that much later, which is how a
+// test is past a grace without waiting it. The loop's own clock is not what
+// would do it: nothing the queue holds is on that.
+type ahead struct {
+	search.Queue
+	by time.Duration
+}
+
+func (q ahead) Now(ctx context.Context) (time.Time, error) {
+	now, err := q.Queue.Now(ctx)
+	return now.Add(q.by), err
+}
+
+// pastGrace is `x` with its queue read past the grace a removal's line is put
+// off by: what writes each removal once more and takes its line out, as the
+// loop does a few minutes later.
+func pastGrace(x search.Indexer) search.Indexer {
+	x.Queue = ahead{x.Queue, search.DefaultIndexGrace}
+	return x
+}
+
+// drained is `x` drained now and once more past the grace: the queue whole,
+// each removal written twice.
+func drained(t *testing.T, ctx context.Context, x search.Indexer) int {
+	t.Helper()
+	return drain(t, ctx, x) + drain(t, ctx, pastGrace(x))
 }
 
 func inQueue(t *testing.T, ctx context.Context, b *built) int {
@@ -133,12 +166,13 @@ func TestIndexEveryWritePathEndsInTheRightDocument(t *testing.T) {
 		}
 		return texts(d)
 	}
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	found := func(q string) []string {
 		t.Helper()
 		res, err := srv.Search(as, searchFor(q))
 		x.NoError(err)
+		x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 		return foundNames(t, res)
 	}
 
@@ -250,6 +284,8 @@ func TestIndexEveryWritePathEndsInTheRightDocument(t *testing.T) {
 	pass()
 	x.Nil(has("joint", idOf(t, j.GetId())), "erased softly, with no version")
 	x.Nil(has("thing", idOf(t, th.GetId())), "erased softly, in no tenant")
+	x.NotZero(inQueue(t, ctx, b), "the removals' lines, put off for their grace")
+	drain(t, ctx, pastGrace(*b.Index))
 	x.Zero(inQueue(t, ctx, b))
 }
 
@@ -328,17 +364,27 @@ func TestIndexAnOlderReadNeverReplacesANewerOne(t *testing.T) {
 		other := *b.Index
 		other.Batch = 7
 		var wg sync.WaitGroup
+		errs := make(chan error, 2)
 		for _, l := range []search.Indexer{*b.Index, other} {
 			wg.Go(func() {
 				for {
-					if n, err := l.Pass(ctx); err != nil || n == 0 {
+					n, err := l.Pass(ctx)
+					if err != nil {
+						errs <- err
+						return
+					}
+					if n == 0 {
 						return
 					}
 				}
 			})
 		}
 		wg.Wait()
-		x.Zero(inQueue(t, ctx, b))
+		close(errs)
+		for err := range errs {
+			x.NoError(err)
+		}
+		x.Equal(20, inQueue(t, ctx, b), "the ten erased robots' lines, an Add and an Erase each, within their grace")
 		want := e.Docs()
 
 		_, err := pd.Record(b.as(ctx), b.Ent, b.Contents, "/test/Again", ids)
@@ -368,7 +414,7 @@ func (h holdingEngine) Write(ctx context.Context, ops []search.Op) error {
 func TestIndexWhileTheEngineIsDown(t *testing.T) {
 	x := require.New(t)
 	b, ctx, e := keptIndex(t)
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	e.Fail(errors.New("connection refused"))
 
@@ -386,8 +432,10 @@ func TestIndexWhileTheEngineIsDown(t *testing.T) {
 	ended := make(chan error, 1)
 	go func() { ended <- spin.Run(ctx, slices.Values([]any{loop})) }()
 
+	e.TakeQueries()
 	_, err = srv.Search(b.as(ctx), searchFor("arm"))
 	x.Equal(codes.Unavailable, status.Code(err), "a search the engine cannot answer")
+	x.Len(e.TakeQueries(), 1, "asked once, and not again in rounds")
 	time.Sleep(50 * time.Millisecond)
 	x.Equal(2, inQueue(t, ctx, b), "the lines wait")
 	select {
@@ -398,9 +446,11 @@ func TestIndexWhileTheEngineIsDown(t *testing.T) {
 
 	e.Heal()
 	x.Eventually(func() bool { return inQueue(t, ctx, b) == 0 }, 10*time.Second, time.Millisecond)
+	e.TakeQueries()
 	res, err := srv.Search(b.as(ctx), searchFor("arm"))
 	x.NoError(err)
 	x.Equal([]string{"arm-01", "arm-02"}, foundNames(t, res))
+	x.NotEmpty(e.TakeQueries(), "found by the index")
 
 	cancel()
 	x.NoError(<-ended)
@@ -439,8 +489,8 @@ func TestIndexAWholeTenant(t *testing.T) {
 	cannot.Engine = struct{ search.Engine }{e}
 	x.NoError(pd.SearchTenantErased(ctx, b.Ent, b.Contents, theirs))
 	drain(t, ctx, cannot)
-	x.Equal(3, in(theirs), "an engine that cannot: its documents stay")
-	x.Zero(inQueue(t, ctx, b), "and the line holds up nothing")
+	x.Equal(3, in(theirs), "an engine that can neither remove a tenant nor reindex: its documents stay")
+	x.Equal(1, inQueue(t, ctx, b), "and the line is put off in the queue")
 
 	x.NoError(pd.SearchTenantErased(ctx, b.Ent, b.Contents, theirs))
 	drain(t, ctx, *b.Index)
@@ -464,13 +514,14 @@ func TestIndexMadeAgainFromTheRowsAnswersAsBefore(t *testing.T) {
 	x.NoError(err)
 	drain(t, ctx, *b.Index)
 
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	ask := func() [][]string {
 		out := [][]string{}
 		for _, q := range []string{"arm", "lift", "acme", "a"} {
 			res, err := srv.Search(b.as(ctx), searchFor(q))
 			x.NoError(err)
+			x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 			out = append(out, foundNames(t, res))
 		}
 		return out
@@ -515,7 +566,7 @@ func TestIndexNoEngineNoLoop(t *testing.T) {
 
 	b.robot(t, ctx, b.Tenant, "arm-01")
 	x.Zero(inQueue(t, ctx, b))
-	srv, err := b.Resources(cmd0)
+	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	res, err := srv.Search(b.as(ctx), searchFor("arm"))
 	x.NoError(err)
@@ -611,9 +662,11 @@ func TestIndexFilledByTheLoopShowsNothingUnreadable(t *testing.T) {
 			x := require.New(t)
 			e.Honest()
 			lie.tell(e)
+			e.TakeQueries()
 			res, err := w.server(t, w.stack, e, nil, resource.SearchLimits{}).Search(w.as(w.ctx), searchFor("zk"))
 			x.NoError(err)
 			x.ElementsMatch([]string{"zk-mine", "zk-thing"}, foundNames(t, res))
+			x.NotEmpty(e.TakeQueries(), "answered by the index, and not by the Lists")
 		})
 	}
 

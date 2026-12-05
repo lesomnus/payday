@@ -20,6 +20,9 @@ import (
 //	P-<type>-<gen>.w        an alias of exactly that index, which a write names
 //	P-_answering            an alias of every index of the generation that
 //	                        answers, its marker included: what Find asks
+//	P-_filling              an alias of the marker of each generation being
+//	                        filled, which Swap and Begin each take off it
+//	                        in the request that acts on the generation
 //	P-<type>                an alias of the index of `type` that answers
 //
 // A generation is one index of each type made at once, and swapped in at once:
@@ -46,6 +49,19 @@ import (
 
 // answering is the alias Find asks, of the generation that answers.
 func (e *Engine) answering() string { return e.prefix + "-_answering" }
+
+// filling is the alias on the marker of a generation being filled: made with
+// the marker, in the request that makes it, and taken off it -- the alias
+// required to be there (`must_exist`) -- by exactly one of the two requests
+// that end a fill: the Swap that puts it in, and the Begin that removes it.
+// The cluster applies one request of aliases at a time, whole or not at all,
+// so the second of the two finds the alias gone and fails, and changes
+// nothing. Without it a Begin that listed a generation as being filled could
+// remove it just after its Swap had put it in, and nothing would answer; and a
+// Swap that removed every generation but its own could remove a fill begun
+// meanwhile (payday#379's "never one fill swapping in, or removing, the
+// other's index").
+func (e *Engine) filling() string { return e.prefix + "-_filling" }
 
 // typeAlias is the alias of the index of `typ` that answers.
 func (e *Engine) typeAlias(typ string) string { return e.prefix + "-" + typ }
@@ -88,6 +104,10 @@ type generation struct {
 	// answers says its marker carries the alias Find asks.
 	answers bool
 
+	// filling says its marker carries [Engine.filling]: a fill's, not swapped
+	// in, and not being removed.
+	filling bool
+
 	// types are its indexes, by type, and whether each carries the aliases
 	// of the generation that answers.
 	types map[string]bool
@@ -111,11 +131,14 @@ type state struct {
 	gens []*generation
 }
 
-// live is every generation with a marker: those a write reaches.
+// live is every generation a write reaches: the one that answers, and one
+// being filled. A marker that carries neither alias is a generation a Begin
+// is removing, or one whose removal stopped after its indexes went; writing
+// to it would make its indexes again for nobody.
 func (s state) live() []*generation {
 	out := []*generation{}
 	for _, g := range s.gens {
-		if g.marked {
+		if g.marked && (g.answers || g.filling) {
 			out = append(out, g)
 		}
 	}
@@ -175,6 +198,7 @@ func (e *Engine) list(ctx context.Context) (state, error) {
 			continue
 		}
 		_, answers := x.Aliases[e.answering()]
+		_, filling := x.Aliases[e.filling()]
 		if gen, ok := strings.CutPrefix(rest, "_"); ok {
 			if !genName.MatchString(gen) {
 				continue
@@ -182,6 +206,7 @@ func (e *Engine) list(ctx context.Context) (state, error) {
 			g := get(gen)
 			g.marked = true
 			g.answers = answers
+			g.filling = filling
 			continue
 		}
 		typ, gen, ok := cutLast(rest, "-")

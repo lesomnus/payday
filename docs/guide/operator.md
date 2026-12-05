@@ -472,32 +472,96 @@ nothing in it outlives them for long; what keeps it is the loop
 
 - **A tenant taken out whole**, beneath the servers, says so in the same
   transaction: `pd.SearchTenantErased(ctx, tx.Client(), s.Contents, tenant)`.
-  The loop then removes every document of it in one call, if the engine can;
-  if it cannot, the log says so as an error, naming the tenant, and its
-  documents stay until the index is made again. A search shows none of them
-  either way: each candidate is read back from the rows, which are gone.
+  The loop then removes every document of it in one call, if the engine can,
+  from every index it has -- one being filled too -- and once more five
+  minutes later on the database's clock (`Indexer.Grace`), after any reindex
+  running then has ended,
+  so that nothing a reindex read before the tenant went brings it back. An
+  engine that cannot, but can make its index again, makes it again once those
+  five minutes have passed: one reindex for every tenant taken out up to a
+  minute before it began. One that can do neither puts the line off a minute
+  at a time, and the log says so as an error each time, until you remove the
+  tenant's documents with the engine's own tools and delete the line from the
+  queue's table (`searchstale`, `kind` 2, `object_id` the tenant): its
+  documents, personal fields included, stay in the engine until then. A search
+  shows none of them either way: each candidate is read back from the rows,
+  which are gone.
 - **A tenant put back** from its export says `pd.SearchTenantRestored` in the
-  transaction that writes its rows, and the loop writes every row of it again.
+  transaction that writes its rows, and the loop writes every row of it again
+  -- and again after a removal of the same tenant still to come, so the tenant
+  ends put back.
 - **While the engine does not answer**, writes go on and wait in the queue,
-  and a search is `Unavailable`. The log says
+  and a search that asks it is `Unavailable`. The log says
   `search: the index is not kept current; what changed waits in the queue` as
   it begins, `... still not kept current ...` once a minute, and
-  `search: the index is kept current again` when it is over.
-- **How far behind** the index is, is the queue's length and the age of its
-  oldest line: `Indexer.Behind(ctx)`, for a status page or a command of the
-  app's, and `search: the index is behind the database` in the log once a
-  minute while the oldest line is more than a minute old.
-- **Making the index again.** The loop makes it by itself as it starts when
-  the engine has none, or one of another shape -- a build that searches a
-  field more -- and a search answers from the old index until the new one is
-  swapped in, or `Unavailable` with none. An operator asks for one with
-  `Indexer.Reindex(ctx)`, which returns once the new index is swapped in, with
-  the documents of each type it wrote; it takes turns with the loop's own on
-  the deployment's lease. An engine that cannot make its index again refuses
-  it (`search.ErrUnsupported`), and the loop keeps the index it has.
+  `search: the index is kept current again` when the engine takes a write
+  again, and nothing in between. Nothing is counted against a row for the
+  outage, so the queue drains within about a minute of the engine coming back,
+  however long it was down. A row the engine refuses by itself, alone in a
+  quiet queue, reads the same way until something else is written beside it.
+- **How soon.** A write is in the index within about a second of its commit
+  -- before its call answers, for what a call wrote -- unless the engine is
+  down, the queue is more than a batch behind, or its line is put off (below).
+- **How far behind** the index is, is what the queue holds:
+  `Indexer.Behind(ctx)`, for a status page or a command of the app's -- the
+  lines due and the age of the oldest; the lines put off for failing, the
+  oldest and the most times one was; the removals waiting their second write
+  (and, for seconds, puts held after a pass the engine took nothing of); those
+  waiting on a fill; and when a server with no engine last said it runs. Every
+  process reads the same, on the database's clock. `search: the index is behind the database` is in the log once a minute
+  while the oldest line due is more than a minute old. Each removal's line
+  stays five minutes, for its second write, so a queue is rarely empty after
+  an erase.
+- **Lines put off.** A row whose document cannot be made or that the engine
+  refuses by itself -- while it takes another write in the same pass -- is
+  put off by a wait of its own, from two seconds to five minutes, and does not
+  hold up the rest; so is a newer build's line during a
+  deploy, a minute at a time, and one the engine cannot do. The log says so
+  once a minute while any is -- `search: lines are put off in the queue` --
+  with how many and the oldest's kind, type and count: a warning, and an
+  error once the oldest was written more than ten minutes ago. A newer build's
+  line is done when that build runs; a row refused for good is fixed by
+  fixing the row; the rest are yours to act on.
+- **A deployment that runs without its engine** -- `search.engine` taken out
+  of the configuration, or some replicas during a rolling deploy -- writes no
+  lines, so the index misses what changes, a person forgotten included. Each
+  server that runs with no engine keeps one line saying so, once a minute, at
+  the database's time -- so no server's clock running behind or ahead changes
+  how old the loop finds it. A loop with the engine that finds it kept within
+  three minutes leaves it, says
+  at ERROR once a minute `search: a replica is running with no search engine
+  named; what it writes is not indexed`, and searches answer from the index as
+  it is; once no such server has kept it for three minutes, it makes the index
+  again and takes the line out. Writes made by a command of the app's with no
+  server running are covered only by a line a server left; if a deployment was
+  only ever written to by commands and has an index, run `search reindex` when
+  you name the engine.
+- **Making the index again.** The loop makes it by itself as it starts, and
+  looks again every minute, when the engine has none -- one removed under it
+  too -- or one of another shape -- a build that searches a field more, or
+  finds a type's tenant another way -- or the deployment ran without its
+  engine (above); a search answers from the old index until the new one is
+  swapped in, or `Unavailable` with none. While a new index is beside the one
+  that answers, each removal's second write waits, a minute at a time at most,
+  and new writes are indexed all the same. One left by a reindex that stopped
+  part way -- a process that died while filling -- is said in the log once a
+  minute, and after ten minutes at ERROR: `search: another index has been
+  beside the one that answers for minutes, and this process is not filling
+  it`. Check that no reindex is running in any process -- a command of yours,
+  a replica starting -- and run `search reindex`, whose start removes what the
+  stopped one left; `search status` shows how many removals wait on it. The
+  loop does not do it for you: it cannot see whether another process is
+  filling. An operator asks for one with `Indexer.Reindex(ctx)`, which
+  returns once the new index is swapped in, with the documents of each type it
+  wrote; it takes turns with the loop's own on the deployment's lease. An
+  engine that cannot make its index again refuses it
+  (`search.ErrUnsupported`), and the loop keeps the index it has.
 - **How it stands**: `Indexer.Status(ctx)` -- each type's rows in the
   database and documents in the index, the shape of the index and of this
-  build, the queue, and whether a reindex is running.
+  build, the queue as above, and whether a reindex is running. A type with
+  more documents than rows holds a document of something gone -- a write that
+  was on its way for longer than five minutes -- which a search shows nothing
+  of and a reindex clears.
 - **Taking search out**: `Indexer.RemoveIndexes(ctx)` removes every index the
   deployment made in its engine, after which the deployment names none.
 

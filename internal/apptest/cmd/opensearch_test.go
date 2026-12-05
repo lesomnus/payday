@@ -256,7 +256,12 @@ func TestOpenSearchDownIsUnavailableAndWritesGoOn(t *testing.T) {
 	x.Equal(1, inQueue(t, ctx, b), "the line waits")
 
 	p.up()
-	drain(t, ctx, *b.Index)
+	// The pass that failed put the line off, as a pass the engine took
+	// nothing of puts each of its lines off for a while: drained as the loop
+	// is a minute later (`ahead`), not waited for.
+	later := *b.Index
+	later.Queue = ahead{later.Queue, time.Minute}
+	drain(t, ctx, later)
 	res, err := rs.Search(as, searchFor("zz-down"))
 	x.NoError(err)
 	x.Equal([]string{"zz-down"}, foundNames(t, res))

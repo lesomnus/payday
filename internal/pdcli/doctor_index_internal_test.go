@@ -64,6 +64,8 @@ func Build(engine search.Engine) *Server {
 		}
 		s.Spin = append(s.Spin, s.Index)
 		s.Fresh = &search.Fresh{Indexer: *s.Index}
+	} else {
+		s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(nil)})
 	}
 
 	return s
@@ -124,4 +126,26 @@ func TestAnIndexerWithNoShapeOrNoFreshIsSaid(t *testing.T) {
 	said := indexed(t, true, map[string]string{"cmd/serve.go": src})
 	x.Contains(said, "cmd/serve.go:18 builds a search.Indexer and the app builds no search.Fresh")
 	x.Contains(said, "WithUnary(s.Fresh.Unary())")
+}
+
+// TestAQueueNothingSaysRunsWithNoEngineIsSaid: an app that runs no
+// search.Unkept, one with no Queue, and one never handed to spin.Run; and one
+// bound to a name and handed over by it is well.
+func TestAQueueNothingSaysRunsWithNoEngineIsSaid(t *testing.T) {
+	x := require.New(t)
+	unkept := "\t\ts.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(nil)})\n"
+	x.Contains(indexing, unkept)
+
+	said := indexed(t, true, map[string]string{"cmd/serve.go": strings.Replace(indexing, unkept, "", 1)})
+	x.Contains(said, "proto/app/app.proto declares a search queue, and no search.Unkept is run for a deployment that names no engine")
+	x.Contains(said, "s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})")
+
+	said = indexed(t, true, map[string]string{"cmd/serve.go": strings.Replace(indexing, unkept, "\t\ts.Spin = append(s.Spin, search.Unkept{})\n", 1)})
+	x.Contains(said, "cmd/serve.go:27 builds a search.Unkept with no Queue")
+
+	said = indexed(t, true, map[string]string{"cmd/serve.go": strings.Replace(indexing, unkept, "\t\t_ = search.Unkept{Queue: pd.SearchQueue(nil)}\n", 1)})
+	x.Contains(said, "cmd/serve.go:27 builds a search.Unkept that is never handed to spin.Run")
+
+	named := strings.Replace(indexing, unkept, "\t\tu := search.Unkept{Queue: pd.SearchQueue(nil)}\n\t\ts.Spin = append(s.Spin, u)\n", 1)
+	x.Empty(indexed(t, true, map[string]string{"cmd/serve.go": named}))
 }

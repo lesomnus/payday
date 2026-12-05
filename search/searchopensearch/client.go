@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -165,11 +166,8 @@ func errorOf(status int, body []byte) *Error {
 // too -- a shard not yet allocated, a cluster with no manager -- which the
 // next node would say as well.
 func (c *client) do(ctx context.Context, method, path string, body []byte, ctype string, out any) error {
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.timeout)
-		defer cancel()
-	}
+	ctx, cancel := c.bound(ctx)
+	defer cancel()
 
 	first := int(c.next.Load())
 	var last error
@@ -219,6 +217,36 @@ func (c *client) do(ctx context.Context, method, path string, body []byte, ctype
 		return nil
 	}
 	return last
+}
+
+// bound is `ctx`, or, when it sets no deadline, `ctx` ending after the
+// configured timeout: what every method of the engine's begins with, so that
+// the timeout is of the whole call -- every request it makes, every node each
+// is tried on -- and not of each request. Bounded per request, a Write of a
+// type new to the generations (list, make the index, wait for its shard,
+// write) could take several timeouts, and payday's argument that a removal's
+// second write comes after every put on its way stands on a write landing
+// within a minute of when it began ([search.Reindexer]).
+func (c *client) bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, c.timeout)
+}
+
+// bulkTimeout is the `timeout` of a bulk request: how long the cluster may
+// wait, for a shard to be there, before it gives up a write -- by default a
+// minute, whatever the client's context says. Set to what is left of the
+// context, so that a write the client stopped waiting for is not applied by
+// the cluster a minute later. It bounds that wait and not the rest: a bulk the
+// cluster has begun to apply is applied, whether or not anybody still waits
+// for its answer, which OpenSearch does not let a client take back.
+func bulkTimeout(ctx context.Context) string {
+	dl, ok := ctx.Deadline()
+	if !ok {
+		return "1m"
+	}
+	return strconv.FormatInt(max(time.Until(dl).Milliseconds(), 1), 10) + "ms"
 }
 
 // call is a request with a JSON body, or none when in is nil.

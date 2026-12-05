@@ -116,7 +116,7 @@ func TestSearchSaysWhenTheAnswerIsNotTheWholeOfIt(t *testing.T) {
 			x := require.New(t)
 			got := run(t, "search", "--limit", "1", "-o", o, "arm")
 			x.NoError(got.Err)
-			x.Contains(got.Stderr, "more rows matched than are shown")
+			x.Contains(got.Stderr, "more rows may match than are shown")
 			x.Contains(got.Stderr, "app.Machine was not searched to the end: it has no List")
 			x.NotContains(got.Stdout, "not searched to the end")
 		})

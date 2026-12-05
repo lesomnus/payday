@@ -312,7 +312,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	g := grpc.NewServer(os...)
 	app.RegisterServer(g, s.Walled)
 
-	resources, err := s.Resources(c)
+	resources, err := s.Resources(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +328,13 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 // A method of its own, apart from [Server.Grpc], because the sandbox serves the
 // same service behind a chain of its own, and assembling it twice would be two
 // answers to which rows a caller is shown.
-func (s *Server) Resources(c Config) (*resource.Server, error) {
+//
+// `ctx` is the server's, as [Server.Grpc] is handed it. Nothing here reads it
+// yet: a search, once there is one, says what it has to of its engine to the
+// logger it carries, and the guide's lines for that hand it over. Taken now so
+// that adding a search is those lines and not a signature every caller of
+// this -- the process and the sandbox -- has to follow.
+func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, error) {
 	// What changed, as a stream, and each row of it held to what a call to
 	// read it would be: the guard is read off the configuration the chain of
 	// [Server.Grpc] is built from rather than written out again, which is the

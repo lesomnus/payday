@@ -197,10 +197,27 @@ func TestTheQueueIsWrittenOnlyForAnAppThatKeepsOne(t *testing.T) {
 		"func SearchTenantErased(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {",
 		"func SearchTenantRestored(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {",
 		"func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }",
-		"func (q searchQueue) Oldest(ctx context.Context, n int) ([]search.Stale, error) {",
+		"func (q searchQueue) Due(ctx context.Context, now time.Time, n int) ([]search.Stale, error) {",
+		"func (q searchQueue) OfKind(ctx context.Context, k search.StaleKind) ([]search.Stale, error) {",
+		"func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, why search.PutOffFor) error {",
 		"func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {",
-		// Oldest first, by the key.
+		"func (q searchQueue) Count(ctx context.Context, now time.Time) (search.QueueCount, error) {",
+		// The lines never looked at by key, and those put off by when they
+		// came due: each a range of the index on both.
+		"Where(entSearchStale.DateDueIsNil(), entSearchStale.IdNEQ(searchUnkept)).",
 		"Order(ent.Asc(entSearchStale.FieldId)).Limit(n)",
+		"Order(ent.Asc(entSearchStale.FieldDateDue), ent.Asc(entSearchStale.FieldId)).Limit(n)",
+		// Half a batch to each, whatever the other holds.
+		"f, a := search.DueSplit(len(fresh), len(again), n)",
+		// Every time it holds is the database's.
+		"func (q searchQueue) Now(ctx context.Context) (time.Time, error) {",
+		"SELECT CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000) AS BIGINT)",
+		// The one line a deployment with no engine keeps, at one key.
+		"var searchUnkept = pdid.None(SearchStaleDomain).Uuid()",
+		"func (q searchQueue) Mark(ctx context.Context) error {",
+		"at, err := q.Now(ctx)",
+		"func (q searchQueue) Unmark(ctx context.Context, at time.Time) (bool, error) {",
+		"app.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING",
 		// A write of Robot, and of nothing else, is a line.
 		"case \"fleet.Robot\":",
 		// Record and RecordErased add the lines of what they record.

@@ -28,10 +28,16 @@ func init() {
 	})
 }
 
-// DefaultTimeout is how long a request may take when its context says nothing
-// sooner: a pass of the loop's, whose context lasts as long as the process.
-// A search is bounded sooner by payday (three seconds), and a call's own
-// writes by [search.Fresh].
+// DefaultTimeout is how long a call to the cluster may take, every request of
+// it, when its context sets no deadline. payday hands each of its calls one --
+// the loop's a minute, a search three seconds, [search.Fresh] two -- so this
+// bounds what an app calls itself, or a caller that hands none.
+//
+// It is also the most a deployment may set: payday's contract has every write
+// land within a minute of when it began, or not at all, which is what lets the
+// second write of a removal, a grace later, come after every put that was on
+// its way ([search.Reindexer]). A longer timeout is refused as the process
+// starts.
 const DefaultTimeout = time.Minute
 
 // Config is what a deployment tells the adapter, as `search.options`:
@@ -47,8 +53,10 @@ const DefaultTimeout = time.Minute
 //
 // The password and the CA are read through payday's references, `${env:NAME}`
 // and `${file:/path}`, which the configuration resolves before this is told
-// them; a value under `password` is printed redacted, and one read through a
-// reference as the reference.
+// them. The secret is under `password`, the name `config.SearchConfig` says an
+// adapter keeps a secret under, so that it is printed redacted -- and one read
+// through a reference as the reference; an address is printed as it is, and
+// one with an account in it is refused.
 type Config struct {
 	// Addrs are the cluster's nodes, each as `https://host:9200`. A request
 	// that one does not answer goes to the next.
@@ -70,8 +78,9 @@ type Config struct {
 	// other's. Lower-case letters, digits, `-` and `.`, from a letter.
 	Index string `yaml:"index"`
 
-	// Timeout is how long a request may take when its context sets no
-	// deadline; zero is [DefaultTimeout].
+	// Timeout is how long a call may take, every request it makes, when its
+	// context sets no deadline; zero is [DefaultTimeout], which is also the
+	// most it may be.
 	Timeout time.Duration `yaml:"timeout"`
 
 	// Wrap, when set, wraps the HTTP transport every request goes through:
@@ -106,6 +115,9 @@ func New(c Config) (*Engine, error) {
 	if c.Index == "" {
 		return nil, errors.New("index: names no prefix; say what this deployment's index names begin with, such as `app`")
 	}
+	if c.Timeout > DefaultTimeout {
+		return nil, fmt.Errorf("timeout: %s is longer than the minute a write must land within (search.Reindexer); say %s or less", c.Timeout, DefaultTimeout)
+	}
 	if !prefixName.MatchString(c.Index) || len(c.Index) > 100 {
 		return nil, fmt.Errorf("index: %q is not the start of an index name: lower-case letters, digits, `-` and `.`, from a letter", c.Index)
 	}
@@ -136,6 +148,8 @@ func Open(ctx context.Context, c Config) (*Engine, error) {
 // write begins with: an answer says the cluster is there and lets this
 // account read its own, whether it has made any or not.
 func (e *Engine) Ping(ctx context.Context) error {
+	ctx, cancel := e.c.bound(ctx)
+	defer cancel()
 	_, err := e.list(ctx)
 	return err
 }

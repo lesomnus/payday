@@ -12,8 +12,8 @@ import (
 // TestTheQueueGuideIsWhatIsWritten: the recorder lines docs/guide/search.md
 // § 12 gives for `serve.go` are the test app's, which every queue test runs,
 // so what a reader copies is what is tried; and so are the lines § 13 gives
-// for its configuration and its index loop, which every index test runs, and
-// the interceptor § 14 gives.
+// for its configuration, its index loop and the loop a server with no engine
+// runs, which every index test runs, and the interceptor § 14 gives.
 func TestTheQueueGuideIsWhatIsWritten(t *testing.T) {
 	x := require.New(t)
 
@@ -51,7 +51,7 @@ func TestTheQueueGuideIsWhatIsWritten(t *testing.T) {
 	c, err := os.ReadFile(filepath.Join("..", "apptest", "cmd", "config.go"))
 	x.NoError(err)
 	x.Contains(statements(string(c)), blocks[1], "the configuration's block")
-	x.Contains(statements(string(b)), blocks[2], "the index loop")
+	x.Contains(statements(string(b)), blocks[2], "the index loop, and with no engine the loop that says so")
 
 	// And § 14's interceptor, as the chain is given it.
 	_, section, ok = strings.Cut(string(guide), "\n## 14. Saved, then searched; and the index made again\n")

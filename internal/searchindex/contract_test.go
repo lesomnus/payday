@@ -1,6 +1,8 @@
 package searchindex_test
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lesomnus/payday/internal/searchcontract"
@@ -26,6 +28,23 @@ func TestTheFakeKeepsTheContract(t *testing.T) {
 				engines[t][name] = e
 			}
 			return e
+		},
+		// Before is called by Write and RemoveTenant once they have chosen
+		// their indexes, and by Begin and a Fill's calls before they read
+		// any; the context's error after it is what an engine that heeds
+		// its context answers, as the fake with no delay does not.
+		Hold: func(t *testing.T, e searchcontract.Engine, held func()) {
+			var fired atomic.Bool
+			hook := func(ctx context.Context) error {
+				if !fired.CompareAndSwap(false, true) {
+					return nil
+				}
+				held()
+				return ctx.Err()
+			}
+			f := e.(*pdtest.SearchEngine)
+			f.OnWrite().Before(hook)
+			f.OnFill().Before(hook)
 		},
 	})
 }

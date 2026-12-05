@@ -61,7 +61,9 @@ func searches(es []Entity) bool {
 // # When the answer is not the whole of it
 //
 // A search that left a row out is said on stderr, whatever the format: `more`
-// (a row matched past the limit) and each type in `incomplete`, with why. A
+// (there may be a row past the limit that matched: with no engine there is
+// one, and with an engine the search may have stopped reading candidates
+// before it found it) and each type in `incomplete`, with why. A
 // table has no line to say it on that is not a row, and a person who reads
 // three rows and not that the third type was never read has been misled; on
 // stderr it is beside the answer and not in it, so a `-o json` piped somewhere
@@ -189,12 +191,15 @@ func unsearched(err error) error {
 	return err
 }
 
-// partial says on `w` what an answer did not hold: that a row matched past
-// the last one, and each type the search did not read to the end, and why.
+// partial says on `w` what an answer did not hold: that a row may have
+// matched past the last one, and each type the search did not read to the
+// end, and why. "May", because the command cannot tell whether the deployment
+// has an engine, and with one `more` is also said when the search stopped
+// reading candidates short of the limit.
 // Nothing for an answer that is the whole of what was asked.
 func partial(w io.Writer, res *pdpb.SearchResponse) error {
 	if res.GetMore() {
-		if _, err := fmt.Fprintln(w, "search: more rows matched than are shown; narrow the query or raise --limit"); err != nil {
+		if _, err := fmt.Fprintln(w, "search: more rows may match than are shown; narrow the query or raise --limit"); err != nil {
 			return err
 		}
 	}
@@ -211,9 +216,9 @@ func partial(w io.Writer, res *pdpb.SearchResponse) error {
 func why(r pdpb.SearchIncomplete_Reason) string {
 	switch r {
 	case pdpb.SearchIncomplete_REASON_UNFINISHED:
-		return "it has more rows than a search with no engine reads, and only those read were matched"
+		return "it has more rows than a search reads of a type by its List, and only those read were matched"
 	case pdpb.SearchIncomplete_REASON_NO_LIST:
-		return "it has no List, so a search with no engine cannot read it"
+		return "it has no List, and this search could read it only by its List"
 	case pdpb.SearchIncomplete_REASON_UNLISTABLE:
 		return "the relationship engine cannot list which of its rows you may read"
 	case pdpb.SearchIncomplete_REASON_TOO_MANY:

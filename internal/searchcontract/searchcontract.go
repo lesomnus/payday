@@ -48,6 +48,16 @@ type Subject struct {
 	// dash -- `one` and `one-two` -- which is a deployment the first must
 	// never reach.
 	New func(t *testing.T, name string) Engine
+
+	// Hold makes the next call of `e` that writes or begins -- Write,
+	// RemoveTenant, Begin, a Fill's -- call `held` before it changes
+	// anything, and once it has read which indexes it acts on where it reads
+	// them first, and go on when `held` returns, heeding its context as it
+	// does: a context that ended meanwhile is that call's error. Only the
+	// first such call is held. It is how a test puts another call -- a Swap,
+	// a Begin, a RemoveIndexes -- between a call's beginning and its acting,
+	// which is where "chosen as it begins" is a promise and not a race.
+	Hold func(t *testing.T, e Engine, held func())
 }
 
 // Run puts `s` through every test.
@@ -82,6 +92,14 @@ func Run(t *testing.T, s Subject) {
 		{"CountCountsTheIndexThatAnswers", countCountsTheIndexThatAnswers},
 		{"RemoveIndexesRemovesThisDeploymentsAndNoOthers", removeIndexesRemovesThisDeploymentsAndNoOthers},
 		{"RemoveTenantTakesOutEveryDocumentAndRemovalOfIt", removeTenantTakesOutEveryDocumentAndRemovalOfIt},
+		{"RemoveTenantReachesEveryLiveIndexChosenAsItBegins", removeTenantReachesEveryLiveIndexChosenAsItBegins},
+		{"AWriteHeldAcrossASwapLandsInTheIndexThatAnswersAfter", aWriteHeldAcrossASwapLandsInTheIndexThatAnswersAfter},
+		{"TwoFillsAtOnceAreWorkWastedAndNeitherRemovesTheOthers", twoFillsAtOnceAreWorkWastedAndNeitherRemovesTheOthers},
+		{"ABeginHeldAcrossASwapLeavesTheIndexSwappedInAnswering", aBeginHeldAcrossASwapLeavesTheIndexSwappedInAnswering},
+		{"ASwapRemovesNoFillBegunMeanwhile", aSwapRemovesNoFillBegunMeanwhile},
+		{"AWriteHeldPastItsDeadlineLandsNotAtAll", aWriteHeldPastItsDeadlineLandsNotAtAll},
+		{"ARemovalWrittenTwiceIsHarmless", aRemovalWrittenTwiceIsHarmless},
+		{"AWriteAfterTheIndexesWereRemovedMakesNone", aWriteAfterTheIndexesWereRemovedMakesNone},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.test(t, s) })
 	}
@@ -824,4 +842,253 @@ func removeTenantTakesOutEveryDocumentAndRemovalOfIt(t *testing.T, s Subject) {
 
 	x.NoError(f.Swap(ctx))
 	x.Equal(sorted(b), named(t, e, "t", every("robot")), "and from the index being filled")
+}
+
+// during calls `call`, which calls `e`, held where [Subject.Hold] holds it;
+// does `meanwhile`; lets it go on, and answers what it answered.
+func during(t *testing.T, s Subject, e Engine, call func() error, meanwhile func()) error {
+	t.Helper()
+	held, release := make(chan struct{}), make(chan struct{})
+	s.Hold(t, e, func() { close(held); <-release })
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	select {
+	case <-held:
+	case err := <-done:
+		t.Fatalf("the call was never held; it answered %v", err)
+	case <-time.After(time.Minute):
+		t.Fatal("the call was neither held nor answered in a minute")
+	}
+	func() {
+		defer close(release)
+		meanwhile()
+	}()
+	return <-done
+}
+
+// TenantRemover: "It reaches every index the deployment has live -- the one
+// that answers and one being filled beside it -- and chooses them as it
+// begins, as Engine.Write does." A RemoveTenant from a third process, held
+// once it has chosen, across the Swap of a fill begun in a second: what it
+// chose -- the old index, gone by the time it acts, and the new, which answers
+// by then -- it acts on, a type only the new one holds included, and the old
+// one gone is no error.
+func removeTenantReachesEveryLiveIndexChosenAsItBegins(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	two, three := s.New(t, "one"), s.New(t, "one")
+	gone, kept := newTenant(), newTenant()
+	a, b, m := pdid.New(robotDomain), pdid.New(robotDomain), pdid.New(machineDomain)
+	write(t, e, search.Put(row("robot", a, gone, at(1), "t")), search.Put(row("robot", b, kept, at(1), "t")))
+
+	f, err := two.Begin(ctx, "s2")
+	x.NoError(err)
+	write(t, f,
+		search.Put(row("robot", a, gone, at(1), "t")),
+		search.Put(row("robot", b, kept, at(1), "t")),
+		search.Put(row("machine", m, gone, at(1), "t")),
+	)
+	err = during(t, s, three, func() error { return three.RemoveTenant(ctx, gone) }, func() {
+		x.NoError(f.Swap(ctx))
+	})
+	x.NoError(err)
+	x.Equal(sorted(b), named(t, e, "t", every("robot")))
+	x.Empty(named(t, e, "t", every("machine")), "a type only the index being filled held")
+}
+
+// Engine.Write: the indexes it writes to are "read as it begins". A Write held
+// once it has chosen, across the Swap of the fill it chose beside the index
+// that answered, lands in the one that answers after -- whether its type was
+// one the indexes held or one new to them -- and the old one gone is no error.
+func aWriteHeldAcrossASwapLandsInTheIndexThatAnswersAfter(t *testing.T, s Subject) {
+	for _, typ := range []string{"robot", "machine"} {
+		t.Run(typ, func(t *testing.T) {
+			x := require.New(t)
+			ctx := t.Context()
+			e := fresh(t, s, "one", "s1")
+			two := s.New(t, "one")
+			write(t, e, search.Put(row("robot", pdid.New(robotDomain), newTenant(), at(1), "warm")))
+			f, err := e.Begin(ctx, "s2")
+			x.NoError(err)
+			id := pdid.New(robotDomain)
+			err = during(t, s, two, func() error {
+				return two.Write(ctx, []search.Op{search.Put(row(typ, id, newTenant(), at(1), "held"))})
+			}, func() {
+				x.NoError(f.Swap(ctx))
+			})
+			x.NoError(err)
+			x.Equal(sorted(id), named(t, e, "held", every(typ)))
+		})
+	}
+}
+
+// Fill.Swap and Fill.Abandon: "Swap and Abandon act on the Fill's own index
+// and on no other. A Fill whose index another Begin removed answers an error
+// to Write and to Swap, and its Abandon removes nothing: two fills at once ...
+// are work wasted, the first failing when the second begins."
+func twoFillsAtOnceAreWorkWastedAndNeitherRemovesTheOthers(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	one, two := s.New(t, "one"), s.New(t, "one")
+	old, first, second := pdid.New(robotDomain), pdid.New(robotDomain), pdid.New(robotDomain)
+	write(t, e, search.Put(row("robot", old, newTenant(), at(1), "f")))
+
+	f1, err := one.Begin(ctx, "s2")
+	x.NoError(err)
+	write(t, f1, search.Put(row("robot", first, newTenant(), at(1), "f")))
+	f2, err := two.Begin(ctx, "s3")
+	x.NoError(err)
+
+	x.Error(f1.Write(ctx, []search.Op{search.Put(row("robot", pdid.New(robotDomain), newTenant(), at(1), "f"))}))
+	x.Error(f1.Swap(ctx))
+	_ = f1.Abandon(ctx)
+	st, err := e.IndexState(ctx)
+	x.NoError(err)
+	x.Equal(search.IndexState{Exists: true, Shape: "s1", Filling: true}, st, "the second fill's index is there still, and the old one answers")
+	x.Equal(sorted(old), named(t, e, "f", every("robot")))
+
+	write(t, f2, search.Put(row("robot", second, newTenant(), at(1), "f")))
+	x.NoError(f2.Swap(ctx))
+	st, err = e.IndexState(ctx)
+	x.NoError(err)
+	x.Equal(search.IndexState{Exists: true, Shape: "s3"}, st)
+	x.Equal(sorted(second), named(t, e, "f", every("robot")))
+}
+
+// Reindexer: Begin removes "any other that is beside" the one that answers --
+// and never the one that answers. A Begin held once it has read which indexes
+// there are, across the Swap of a fill it read as one being filled: the index
+// swapped in answers after it, with what it was filled with, beside the new
+// one.
+func aBeginHeldAcrossASwapLeavesTheIndexSwappedInAnswering(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	one, two := s.New(t, "one"), s.New(t, "one")
+	id := pdid.New(robotDomain)
+	f1, err := one.Begin(ctx, "s2")
+	x.NoError(err)
+	write(t, f1, search.Put(row("robot", id, newTenant(), at(1), "a")))
+
+	var f2 search.Fill
+	err = during(t, s, two, func() (err error) { f2, err = two.Begin(ctx, "s3"); return err }, func() {
+		x.NoError(f1.Swap(ctx))
+	})
+	x.NoError(err)
+	x.Equal(sorted(id), named(t, e, "a", every("robot")), "the index swapped in answers")
+	st, err := e.IndexState(ctx)
+	x.NoError(err)
+	x.Equal(search.IndexState{Exists: true, Shape: "s2", Filling: true}, st)
+
+	x.NoError(f2.Swap(ctx))
+	st, err = e.IndexState(ctx)
+	x.NoError(err)
+	x.Equal(search.IndexState{Exists: true, Shape: "s3"}, st)
+}
+
+// Fill.Swap: "never one fill swapping in, or removing, the other's index". A
+// Begin held before it makes anything, while another process begins a fill of
+// its own and fills it: whatever becomes of the first fill's Swap, the second
+// fill is not removed by it, and is written to and swapped in.
+func aSwapRemovesNoFillBegunMeanwhile(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	one, two := s.New(t, "one"), s.New(t, "one")
+	var f1, f2 search.Fill
+	err := during(t, s, two, func() (err error) { f2, err = two.Begin(ctx, "s3"); return err }, func() {
+		var err error
+		f1, err = one.Begin(ctx, "s2")
+		x.NoError(err)
+		write(t, f1, search.Put(row("robot", pdid.New(robotDomain), newTenant(), at(1), "first")))
+	})
+	x.NoError(err)
+	// The fake's second Begin replaced the first's index, and this fails;
+	// an engine whose second Begin read the indexes before the first made
+	// its own swaps it in. Either is two fills at once.
+	_ = f1.Swap(ctx)
+
+	second := pdid.New(robotDomain)
+	write(t, f2, search.Put(row("robot", second, newTenant(), at(1), "second")))
+	x.NoError(f2.Swap(ctx))
+	st, err := e.IndexState(ctx)
+	x.NoError(err)
+	x.Equal(search.IndexState{Exists: true, Shape: "s3"}, st)
+	x.Equal(sorted(second), named(t, e, "second", every("robot")))
+}
+
+// Reindexer: "A write ... lands within a minute of when it began, or not at
+// all: payday hands each a context with that deadline". A Write held past its
+// context's deadline answers an error, and is not applied after.
+func aWriteHeldPastItsDeadlineLandsNotAtAll(t *testing.T, s Subject) {
+	x := require.New(t)
+	e := fresh(t, s, "one", "s1")
+	two := s.New(t, "one")
+	write(t, e, search.Put(row("robot", pdid.New(robotDomain), newTenant(), at(1), "warm")))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	id := pdid.New(robotDomain)
+	err := during(t, s, two, func() error {
+		return two.Write(ctx, []search.Op{search.Put(row("robot", id, newTenant(), at(1), "late"))})
+	}, func() {
+		<-ctx.Done()
+	})
+	x.Error(err)
+	time.Sleep(2 * time.Second)
+	x.Empty(named(t, e, "late", every("robot")))
+}
+
+// Indexer.Reindex: "every removal ... is written twice", the second a grace
+// after the first, on an index that holds the first already. The second is no
+// error and changes nothing: an older put is still dropped, a removal is still
+// no document, and the removal still goes with its tenant.
+func aRemovalWrittenTwiceIsHarmless(t *testing.T, s Subject) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := fresh(t, s, "one", "s1")
+	id, tn := pdid.New(robotDomain), newTenant()
+	write(t, e, search.Put(row("robot", id, tn, at(1), "twice")))
+	write(t, e, search.Remove("robot", id, at(3)))
+	write(t, e, search.Remove("robot", id, at(3)))
+	write(t, e, search.Put(row("robot", id, tn, at(2), "twice")))
+	x.Empty(named(t, e, "twice", every("robot")))
+	n, err := e.Count(ctx)
+	x.NoError(err)
+	x.Zero(n["robot"])
+
+	x.NoError(e.RemoveTenant(ctx, tn))
+	write(t, e, search.Put(row("robot", id, tn, at(2), "back")))
+	x.Equal(sorted(id), named(t, e, "back", every("robot")), "the removal written twice was the tenant's, and went with it")
+}
+
+// Engine.Write: "With none at all it writes nothing, and that is not an
+// error" -- and makes none. A Write held once it has chosen, across a
+// RemoveIndexes from another process, of a type the index held and of one it
+// did not; then one begun with no index: none is an error, and no index is
+// there after.
+func aWriteAfterTheIndexesWereRemovedMakesNone(t *testing.T, s Subject) {
+	for _, typ := range []string{"robot", "machine"} {
+		t.Run(typ, func(t *testing.T) {
+			x := require.New(t)
+			ctx := t.Context()
+			e := fresh(t, s, "one", "s1")
+			two := s.New(t, "one")
+			write(t, e, search.Put(row("robot", pdid.New(robotDomain), newTenant(), at(1), "warm")))
+			err := during(t, s, two, func() error {
+				return two.Write(ctx, []search.Op{search.Put(row(typ, pdid.New(robotDomain), newTenant(), at(2), "x"))})
+			}, func() {
+				x.NoError(e.RemoveIndexes(ctx))
+			})
+			x.NoError(err)
+			write(t, two, search.Put(row(typ, pdid.New(robotDomain), newTenant(), at(3), "x")))
+
+			st, err := e.IndexState(ctx)
+			x.NoError(err)
+			x.Equal(search.IndexState{}, st, "no index was made by a write")
+			_, _, err = e.Find(ctx, search.Query{Text: "x", Mode: search.Exact, Kinds: []search.Kind{every(typ)}, Limit: 1})
+			x.ErrorIs(err, search.ErrNoIndex)
+		})
+	}
 }

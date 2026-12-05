@@ -69,7 +69,7 @@ func TestTheSearchCommands(t *testing.T) {
 	x.NoError(err)
 	x.Contains(out, "index: shape ; this build's is "+shape)
 	x.Regexp(`robot\s+1\s+0\n`, out)
-	x.Contains(out, "queue: 2 lines")
+	x.Contains(out, "queue: 2 lines due")
 
 	out, err = run(t, c, "reindex")
 	x.NoError(err)

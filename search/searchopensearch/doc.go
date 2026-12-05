@@ -39,12 +39,20 @@
 //	app-robot-20261205090000123456  that index: the type, and when its generation was begun
 //	app-_20261205090000123456       its generation's marker: what it was made for
 //	app-_answering                  the alias every index that answers carries, which a search asks
+//	app-_filling                    the alias on the marker of a generation being filled
 //
 // A generation is one index of each type, made again together and swapped in
 // together: Begin makes a marker, an index of a type is made by the first
 // write that has a document of it, and Swap moves every alias in one request.
 // Begin is told a shape and no types -- a type is known from its documents --
 // which is what the marker is for.
+//
+// Two fills at once, in processes no lease keeps apart, are work wasted and
+// nothing worse: a Begin removes every generation beside the one that answers,
+// and a Swap removes the one it replaced and no other. The alias on a fill's
+// marker is what keeps a Begin and a Swap that act on one generation at once
+// from both acting: each takes it off, required to be there, in the request
+// that acts, so the cluster lets the first and refuses the second whole.
 //
 // What an index holds needs nothing of an app's schema. A document's fields
 // are named by number, as a [search.Line] carries them: `f5` for the string at
@@ -70,6 +78,12 @@
 // as it begins, carries its version as an external one, and a removal is a
 // document of its own, a tombstone, rather than a delete OpenSearch would
 // forget a minute later.
+//
+// A call is bounded as a whole by its context, or by [Config.Timeout], no more
+// than a minute, where its context sets none; a bulk write tells the cluster
+// how long it may wait for a shard. A bulk a node has taken is applied whether
+// or not anybody still waits for it, which no client can prevent: see
+// [Engine.Write].
 //
 // # Searching
 //

@@ -17,8 +17,9 @@ import (
 
 // TestADeploymentNamesIt: the adapter registers `opensearch` as it is linked,
 // and reads its options strictly -- a key it has no field for, an address with
-// a password in it, no prefix, and a CA with no certificate are each refused
-// as the process starts.
+// a password in it, no prefix, a CA with no certificate, and a timeout longer
+// than the minute payday holds a write to are each refused as the process
+// starts.
 func TestADeploymentNamesIt(t *testing.T) {
 	x := require.New(t)
 	x.True(slices.Contains(config.Searches(), searchopensearch.Name))
@@ -36,6 +37,7 @@ func TestADeploymentNamesIt(t *testing.T) {
 		{map[string]any{"addrs": []any{"search-0:9200"}, "index": "app"}, "is not a node's address"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "ca": "not a certificate"}, "ca: holds no PEM certificate"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "password": "x"}, "username is not"},
+		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "timeout": "2m"}, "longer than the minute a write must land within"},
 	} {
 		_, err := config.SearchConfig{Engine: searchopensearch.Name, Options: c.options}.Build(t.Context())
 		x.ErrorContains(err, c.says, "%v", c.options)

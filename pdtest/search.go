@@ -40,8 +40,10 @@ import (
 // It keeps an index that answers, as a deployment's engine does once one has
 // been made, and implements every ability `search` asks for beside Engine:
 // [search.TenantRemover], [search.Reindexer] -- a second index begun beside
-// the first ([SearchEngine.Begin]), written to by every Write alongside it and
-// by its [search.Fill] alone, and swapped in for it at once or abandoned --
+// the first ([SearchEngine.Begin]), written to by every Write and RemoveTenant
+// that begins after it alongside the first, and by its [search.Fill] alone,
+// and swapped in for it at once or abandoned, each Fill acting on its own
+// index only --
 // [search.Counter] and [search.IndexRemover]. It starts with an index made for
 // no shape at all, "", so a loop told a shape makes it again as it starts; a
 // test says what it was made for ([SearchEngine.Made]), or that there is none
@@ -323,7 +325,11 @@ func (e *SearchEngine) Heal() *SearchEngine {
 
 // Write records `ops` and, unless it was told to fail, applies them in order,
 // each that is not older than what it holds of its row, to the index that
-// answers and to one being filled; with neither, to nothing. A misused op
+// answered and to the one being filled as the Write began; with neither, to
+// nothing. Chosen as it begins, as [search.Reindexer] says an adapter does,
+// and not as it applies: a Write held -- by [SearchFaults.Before] or a delay
+// -- across a Begin does not reach the index Begin made, and one held across
+// a swap reaches the index it began with, swapped in or gone. A misused op
 // fails the test, and none of `ops` is applied.
 func (e *SearchEngine) Write(ctx context.Context, ops []search.Op) error {
 	e.mu.Lock()
@@ -331,6 +337,7 @@ func (e *SearchEngine) Write(ctx context.Context, ops []search.Op) error {
 		op.Doc = cloneDoc(op.Doc)
 		e.ops = append(e.ops, op)
 	}
+	to := []*searchIndex{e.answering, e.filling}
 	e.mu.Unlock()
 	for i, op := range ops {
 		if why := misusedOp(op); why != "" {
@@ -343,7 +350,7 @@ func (e *SearchEngine) Write(ctx context.Context, ops []search.Op) error {
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, ix := range []*searchIndex{e.answering, e.filling} {
+	for _, ix := range to {
 		ix.apply(ops)
 	}
 	return nil
@@ -535,9 +542,10 @@ func (e *SearchEngine) failing(ctx context.Context, which *faults) error {
 }
 
 // RemoveTenant takes out every document of `tenant`, and forgets every
-// removal of a row it held a document of in it, in every index it has: what
-// it held of the tenant is gone, as [search.TenantRemover] says. It is
-// recorded, and fails as Write does ([SearchEngine.OnWrite]).
+// removal of a row it held a document of in it, in every index it has -- the
+// one that answers and one being filled, chosen as it begins, as Write
+// chooses them: what it held of the tenant is gone, as [search.TenantRemover]
+// says. It is recorded, and fails as Write does ([SearchEngine.OnWrite]).
 //
 // A test of an engine that cannot do it hides it:
 //
@@ -545,6 +553,7 @@ func (e *SearchEngine) failing(ctx context.Context, which *faults) error {
 func (e *SearchEngine) RemoveTenant(ctx context.Context, tenant pdid.Id) error {
 	e.mu.Lock()
 	e.tenants = append(e.tenants, tenant)
+	to := []*searchIndex{e.answering, e.filling}
 	e.mu.Unlock()
 	if err := e.failing(ctx, &e.write); err != nil {
 		return err
@@ -552,7 +561,7 @@ func (e *SearchEngine) RemoveTenant(ctx context.Context, tenant pdid.Id) error {
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, ix := range []*searchIndex{e.answering, e.filling} {
+	for _, ix := range to {
 		if ix == nil {
 			continue
 		}
@@ -665,9 +674,12 @@ func (e *SearchEngine) IndexState(ctx context.Context) (search.IndexState, error
 }
 
 // Begin starts an empty index made for `shape` beside the one that answers,
-// which every Write reaches from now on as well, and removes one an earlier
-// Begin left; it fails as [SearchEngine.OnFill] says. A Fill of an index that
-// was since swapped in, abandoned or replaced answers an error to everything.
+// which every Write that begins from now on reaches as well, and removes one
+// an earlier Begin left -- or is still filling; it fails as
+// [SearchEngine.OnFill] says. A Fill of an index that was since swapped in,
+// abandoned or replaced answers an error to Write and Swap, and its Abandon
+// removes nothing but its own: two fills at once are one wasted, never one
+// index removed by the other's fill.
 func (e *SearchEngine) Begin(ctx context.Context, shape string) (search.Fill, error) {
 	if err := e.failing(ctx, &e.fill); err != nil {
 		return nil, err

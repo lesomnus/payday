@@ -24,8 +24,12 @@ type SearchStale struct {
 	ObjectType string `json:"object_type,omitempty"`
 	// ObjectId holds the value of the "object_id" field.
 	ObjectId uuid.UUID `json:"object_id,omitempty"`
+	// Failed holds the value of the "failed" field.
+	Failed int32 `json:"failed,omitempty"`
 	// DateCreated holds the value of the "date_created" field.
-	DateCreated  time.Time `json:"date_created,omitempty"`
+	DateCreated time.Time `json:"date_created,omitempty"`
+	// DateDue holds the value of the "date_due" field.
+	DateDue      *time.Time `json:"date_due,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -34,11 +38,11 @@ func (*SearchStale) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case entsearchstale.FieldKind:
+		case entsearchstale.FieldKind, entsearchstale.FieldFailed:
 			values[i] = new(sql.NullInt64)
 		case entsearchstale.FieldObjectType:
 			values[i] = new(sql.NullString)
-		case entsearchstale.FieldDateCreated:
+		case entsearchstale.FieldDateCreated, entsearchstale.FieldDateDue:
 			values[i] = new(sql.NullTime)
 		case entsearchstale.FieldId, entsearchstale.FieldObjectId:
 			values[i] = new(uuid.UUID)
@@ -81,11 +85,24 @@ func (_m *SearchStale) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.ObjectId = *value
 			}
+		case entsearchstale.FieldFailed:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field failed", values[i])
+			} else if value.Valid {
+				_m.Failed = int32(value.Int64)
+			}
 		case entsearchstale.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field date_created", values[i])
 			} else if value.Valid {
 				_m.DateCreated = value.Time
+			}
+		case entsearchstale.FieldDateDue:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field date_due", values[i])
+			} else if value.Valid {
+				_m.DateDue = new(time.Time)
+				*_m.DateDue = value.Time
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -132,8 +149,16 @@ func (_m *SearchStale) String() string {
 	builder.WriteString("object_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ObjectId))
 	builder.WriteString(", ")
+	builder.WriteString("failed=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Failed))
+	builder.WriteString(", ")
 	builder.WriteString("date_created=")
 	builder.WriteString(_m.DateCreated.Format(time.ANSIC))
+	builder.WriteString(", ")
+	if v := _m.DateDue; v != nil {
+		builder.WriteString("date_due=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

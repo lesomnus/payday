@@ -21093,6 +21093,10 @@ func accessDoc(doc []byte) bool {
 
 // Cost is how many calls a request counts as: an AddMany is one for each of
 // its items -- the Add each stands for -- and every other call is one.
+// A search is one for each type it searches -- the read of each a caller
+// would otherwise have made -- and not for the rows it reads, which the
+// search's own limits bound: a cost is charged at once, and one past a
+// deployment's burst is refused for ever.
 //
 // It is what the limit charges a call; the interceptor is handed it:
 //
@@ -21117,6 +21121,14 @@ func Cost(method string, req any) int {
 	case apptest.RobotService_AddMany_FullMethodName:
 		if v, ok := req.(*apptest.RobotAddManyRequest); ok {
 			return max(len(v.GetItems()), 1)
+		}
+	case pdpb.ResourceService_Search_FullMethodName:
+		if v, ok := req.(*pdpb.SearchRequest); ok {
+			n := len(SearchNames.Types())
+			if len(v.GetTypes()) > 0 {
+				n = min(len(v.GetTypes()), n)
+			}
+			return max(n, 1)
 		}
 	}
 
@@ -22515,6 +22527,7 @@ var searchJointName = search.Name{
 	Type:   entJoint.Table,
 	Entity: "app.Joint",
 	Domain: JointDomain,
+	Tenant: "via 2>7.2>1",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 	},
@@ -22526,6 +22539,7 @@ var searchMachineName = search.Name{
 	Type:   entMachine.Table,
 	Entity: "app.Machine",
 	Domain: MachineDomain,
+	Tenant: "via 2>1",
 	Fields: []search.Field{
 		{Number: 1, Name: "id", ID: true},
 		{Number: 4, Name: "alias"},
@@ -22540,6 +22554,7 @@ var searchReadingName = search.Name{
 	Type:   entReading.Table,
 	Entity: "app.Reading",
 	Domain: ReadingDomain,
+	Tenant: "stamp 9 via 2>7.2>1",
 	Fields: []search.Field{
 		{Number: 1, Name: "id", ID: true},
 	},
@@ -22551,6 +22566,7 @@ var searchRobotName = search.Name{
 	Type:   entRobot.Table,
 	Entity: "app.Robot",
 	Domain: RobotDomain,
+	Tenant: "via 2>1",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 32, Name: "keeper"},
@@ -22566,6 +22582,7 @@ var searchTenantName = search.Name{
 	Type:   entTenant.Table,
 	Entity: "app.Tenant",
 	Domain: TenantDomain,
+	Tenant: "self",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 5, Name: "name"},
@@ -22583,6 +22600,7 @@ var searchThingName = search.Name{
 	Type:   entThing.Table,
 	Entity: "shared.Thing",
 	Domain: ThingDomain,
+	Tenant: "none",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 8, Name: "description"},
@@ -22836,8 +22854,15 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 	if !ok {
 		return resource.Searching{}, errors.New("search: the stack stands on no pd.Sink that can be found, and the relations installed on it are what a search is narrowed by: every layer must have a Next (embed app.Overlay), and the stack must stand on a pd.Sink value")
 	}
+	scope := walled.Server.Store.Scope
 	x := resource.Searching{Names: SearchNames, Guard: guard, Engine: engine, Types: map[string]resource.SearchType{
 		searchJointName.Type: {
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.JointScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Joint().Get(ctx, apptest.JointGetRequest_builder{Ref: apptest.JointRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22847,6 +22872,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 			},
 		},
 		searchMachineName.Type: {
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.MachineScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Machine().Get(ctx, apptest.MachineGetRequest_builder{Ref: apptest.MachineRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22856,6 +22887,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 			},
 		},
 		searchReadingName.Type: {
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.ReadingScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Reading().Get(ctx, apptest.ReadingGetRequest_builder{Ref: apptest.ReadingRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22890,6 +22927,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 				}
 				return rows, nil
 			},
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.RobotScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Robot().Get(ctx, apptest.RobotGetRequest_builder{Ref: apptest.RobotRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22923,6 +22966,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 					rows = append(rows, v)
 				}
 				return rows, nil
+			},
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.TenantScope(ctx)
+					return p != nil, err
+				})
 			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Tenant().Get(ctx, apptest.TenantGetRequest_builder{Ref: apptest.TenantRef_builder{Id: id.Bytes()}.Build()}.Build())
@@ -22959,6 +23008,12 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 				}
 				return rows, nil
 			},
+			Narrowed: func(ctx context.Context) (bool, error) {
+				return searchNarrows(scope, func(s bare.Scope) (bool, error) {
+					p, err := s.ThingScope(ctx)
+					return p != nil, err
+				})
+			},
 			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
 				v, err := stack.Thing().Get(ctx, apptest.ThingGetRequest_builder{Ref: apptest.ThingRef_builder{Id: id.Bytes()}.Build()}.Build())
 				if err != nil {
@@ -22972,6 +23027,32 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 		x.Readable = walled.relations.Readable
 	}
 	return x, nil
+}
+
+// searchNarrows answers whether `s`, the scope installed on the sink, narrows
+// a read of one type by more than an engine's query says: `ask` asks a scope
+// for that type, in the context the policy gave the read, before any layer
+// of the app's -- so a scope decides from the caller's frame, and one that
+// narrows only on a layer's word answers nothing here. The wall says the
+// tenants and the relations' scope the readable rows, both in the query; a
+// bare.Scopes is each of its own; any other scope is asked, and narrows
+// where it answers a predicate. A set's scope narrows a caller held to some
+// sets: a document does not carry its set, and a query has no set
+// condition, yet.
+func searchNarrows(s bare.Scope, ask func(bare.Scope) (bool, error)) (bool, error) {
+	switch v := s.(type) {
+	case nil, wall, relationsScope:
+		return false, nil
+	case bare.Scopes:
+		for _, s := range v {
+			narrows, err := searchNarrows(s, ask)
+			if err != nil || narrows {
+				return narrows, err
+			}
+		}
+		return false, nil
+	}
+	return ask(s)
 }
 
 // SearchRecorder puts a line on the search queue for each write and erase of
@@ -23147,30 +23228,146 @@ func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }
 
 type searchQueue struct{ db *ent.Client }
 
-// Oldest is in the order of the lines' keys, which is the order they were
-// made in: the primary key is the index it reads by.
-func (q searchQueue) Oldest(ctx context.Context, n int) ([]search.Stale, error) {
+// searchUnkept is the key of the line saying the deployment runs with no
+// engine: the least of the queue's domain, so the database keeps it to one
+// row however many servers write it at once.
+var searchUnkept = pdid.None(SearchStaleDomain).Uuid()
+
+// Now is the database's clock, as microseconds since the epoch, which each
+// dialect answers as an integer whatever its time zone and however its
+// driver hands back a time: PostgreSQL its `clock_timestamp()` -- the
+// moment, not its transaction's start -- to the microsecond; SQLite what
+// `'now'` says, to the millisecond, which is the clock of the machine the
+// file is on and so of every process that opens it; MySQL `NOW(6)`.
+func (q searchQueue) Now(ctx context.Context) (time.Time, error) {
+	var query string
+	switch d := q.db.Dialect(); d {
+	case dialect.Postgres:
+		query = "SELECT CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000) AS BIGINT)"
+	case dialect.SQLite:
+		query = "SELECT CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER) * 1000"
+	case dialect.MySql:
+		query = "SELECT CAST(UNIX_TIMESTAMP(NOW(6)) * 1000000 AS SIGNED)"
+	default:
+		return time.Time{}, fmt.Errorf("search: the queue reads no clock of a %s database", d)
+	}
+
+	var rows sql.Rows
+	if err := q.db.Driver().Query(ctx, query, []any{}, &rows); err != nil {
+		return time.Time{}, fmt.Errorf("search: the database's clock: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return time.Time{}, fmt.Errorf("search: the database's clock: no row: %w", rows.Err())
+	}
+	var us int64
+	if err := rows.Scan(&us); err != nil {
+		return time.Time{}, fmt.Errorf("search: the database's clock: %w", err)
+	}
+
+	return time.UnixMicro(us).UTC(), rows.Err()
+}
+
+// Due is two reads of the index on `date_due` and the key: the lines never
+// looked at, which have no `date_due` and are read in the order of their
+// keys; and the lines put off whose time has come, read in the order it
+// came, so that a read stops after `n` of them however many are due --
+// after an erase of many rows, each one's second write comes due within the
+// same minutes. Of each, the share `search.DueSplit` gives it, answered by
+// key.
+func (q searchQueue) Due(ctx context.Context, now time.Time, n int) ([]search.Stale, error) {
 	if n <= 0 {
 		return nil, nil
 	}
 
-	vs, err := q.db.SearchStale.Query().Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	fresh, err := q.db.SearchStale.Query().
+		Where(entSearchStale.DateDueIsNil(), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	again, err := q.db.SearchStale.Query().
+		Where(entSearchStale.DateDueLTE(moment(now)), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldDateDue), ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	f, a := search.DueSplit(len(fresh), len(again), n)
+	out := make([]search.Stale, 0, f+a)
+	for _, v := range slices.Concat(fresh[:f], again[:a]) {
+		out = append(out, searchStaleOf(v))
+	}
+	slices.SortFunc(out, func(a, b search.Stale) int { return a.Id.Uuid().Compare(b.Id.Uuid()) })
+
+	return out, nil
+}
+
+// OfKind reads the table for one kind, which has no index of its own: it is
+// asked only of lines about a whole tenant, when one is done.
+func (q searchQueue) OfKind(ctx context.Context, k search.StaleKind) ([]search.Stale, error) {
+	var kind apptest.SearchStaleKind
+	switch k {
+	case search.StaleRow:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW
+	case search.StaleTenantErased:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_ERASED
+	case search.StaleTenantRestored:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED
+	default:
+		return nil, nil
+	}
+
+	vs, err := q.db.SearchStale.Query().
+		Where(entSearchStale.KindEQ(int32(kind)), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldId)).All(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	out := make([]search.Stale, len(vs))
 	for i, v := range vs {
-		out[i] = search.Stale{
-			Id:     pdid.Id(v.Id),
-			Kind:   searchStaleKind(apptest.SearchStaleKind(v.Kind)),
-			Type:   v.ObjectType,
-			Object: pdid.Id(v.ObjectId),
-			At:     v.DateCreated,
-		}
+		out[i] = searchStaleOf(v)
 	}
 
 	return out, nil
+}
+
+// PutOff is a statement for each 1000 lines, and two where a line
+// that failed may have counted waits for a fill below none, which it counts
+// up from none.
+func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, why search.PutOffFor) error {
+	for part := range slices.Chunk(ids, 1000) {
+		keys := make([]uuid.UUID, 0, len(part))
+		for _, v := range part {
+			if k := v.Uuid(); k != searchUnkept {
+				keys = append(keys, k)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		u := q.db.SearchStale.Update().Where(entSearchStale.IdIn(keys...)).SetDateDue(moment(until))
+		switch why {
+		case search.PutOffSecond:
+			u.SetFailed(0)
+		case search.PutOffFailed:
+			if _, err := q.db.SearchStale.Update().Where(entSearchStale.IdIn(keys...), entSearchStale.FailedLT(0)).SetFailed(0).Save(ctx); err != nil {
+				return err
+			}
+			u.AddFailed(1)
+		case search.PutOffFill:
+			u.AddFailed(-1)
+		case search.PutOffHeld:
+		default:
+			return fmt.Errorf("search: put off for %d, which this build does not know", why)
+		}
+		if _, err := u.Save(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
@@ -23190,8 +23387,151 @@ func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
 	return n, nil
 }
 
-func (q searchQueue) Len(ctx context.Context) (int, error) {
-	return q.db.SearchStale.Query().Count(ctx)
+// Count is a statement for each of what it counts, each on the index on
+// `date_due` and the key but for the lines put off for failing, which are
+// read among the lines put off and not yet due.
+func (q searchQueue) Count(ctx context.Context, now time.Time) (search.QueueCount, error) {
+	now = moment(now)
+	var out search.QueueCount
+	due := q.db.SearchStale.Query().Where(
+		entSearchStale.IdNEQ(searchUnkept),
+		entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLTE(now)),
+	)
+	n, err := due.Clone().Count(ctx)
+	if err != nil {
+		return out, err
+	}
+	if out.Due = n; n > 0 {
+		v, err := due.Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if v != nil {
+			out.Oldest = searchStaleOf(v)
+		}
+	}
+
+	failed := q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedGT(0))
+	if out.PutOff, err = failed.Clone().Count(ctx); err != nil {
+		return out, err
+	}
+	if out.PutOff > 0 {
+		v, err := failed.Clone().Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if v != nil {
+			out.PutOffOldest = searchStaleOf(v)
+		}
+		most, err := failed.Order(ent.Desc(entSearchStale.FieldFailed)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if most != nil {
+			out.PutOffMost = int(most.Failed)
+		}
+	}
+
+	if out.Waiting, err = q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedEQ(0)).Count(ctx); err != nil {
+		return out, err
+	}
+	if out.WaitingOnFill, err = q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedLT(0)).Count(ctx); err != nil {
+		return out, err
+	}
+	if out.Unkept, _, err = q.Marked(ctx); err != nil {
+		return out, err
+	}
+
+	return out, nil
+}
+
+// Mark reads the database's clock, moves the line's time forward to it, and
+// writes the line only when there was none to move: two statements a minute
+// for each server with no engine, on a line that is nearly always there.
+// Two that find none at once both write it; the key keeps it to one, and
+// the one that lost moves its time.
+func (q searchQueue) Mark(ctx context.Context) error {
+	at, err := q.Now(ctx)
+	if err != nil {
+		return err
+	}
+	forward := func() (bool, error) {
+		n, err := q.db.SearchStale.Update().
+			Where(entSearchStale.IdEQ(searchUnkept), entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLT(at))).
+			SetDateDue(at).Save(ctx)
+		if err != nil {
+			return false, err
+		}
+		if n > 0 {
+			return true, nil
+		}
+		return q.db.SearchStale.Query().Where(entSearchStale.IdEQ(searchUnkept)).Exist(ctx)
+	}
+	if there, err := forward(); err != nil || there {
+		return err
+	}
+
+	err = q.db.SearchStale.Create().
+		SetId(searchUnkept).
+		SetKind(int32(apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING)).
+		SetObjectType("").
+		SetObjectId(pdid.Nil.Uuid()).
+		SetDateCreated(at).
+		SetDateDue(at).
+		Exec(ctx)
+	if err == nil {
+		return nil
+	}
+	if !ent.IsConstraintError(err) {
+		return err
+	}
+
+	// Another process wrote it first.
+	_, err = forward()
+	return err
+}
+
+func (q searchQueue) Marked(ctx context.Context) (time.Time, bool, error) {
+	v, err := q.db.SearchStale.Get(ctx, searchUnkept)
+	switch {
+	case ent.IsNotFound(err):
+		return time.Time{}, false, nil
+	case err != nil:
+		return time.Time{}, false, err
+	case v.DateDue == nil:
+		// Written by nothing this build has: as old as it is.
+		return v.DateCreated, true, nil
+	}
+
+	return *v.DateDue, true, nil
+}
+
+// Unmark is one statement, so that the line kept between the read and the
+// delete stays: a time no later than the one read, and not equal to it,
+// since what a database hands back is not always what it was handed.
+func (q searchQueue) Unmark(ctx context.Context, at time.Time) (bool, error) {
+	n, err := q.db.SearchStale.Delete().
+		Where(entSearchStale.IdEQ(searchUnkept), entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLTE(moment(at)))).
+		Exec(ctx)
+
+	return n > 0, err
+}
+
+// searchStaleOf is a line as the `search` package says it.
+func searchStaleOf(v *ent.SearchStale) search.Stale {
+	out := search.Stale{
+		Id:     pdid.Id(v.Id),
+		Kind:   searchStaleKind(apptest.SearchStaleKind(v.Kind)),
+		Type:   v.ObjectType,
+		Object: pdid.Id(v.ObjectId),
+		At:     v.DateCreated,
+		Failed: int(v.Failed),
+	}
+	if v.DateDue != nil {
+		out.Due = *v.DateDue
+	}
+
+	return out
 }
 
 // searchStaleKind is a line's kind as the `search` package says it: none,
@@ -23204,6 +23544,8 @@ func searchStaleKind(v apptest.SearchStaleKind) search.StaleKind {
 		return search.StaleTenantErased
 	case apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED:
 		return search.StaleTenantRestored
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING:
+		return search.StaleEverything
 	}
 
 	return 0

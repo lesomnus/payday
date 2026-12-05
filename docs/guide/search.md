@@ -14,10 +14,10 @@ it asks an engine to what the caller may read and reads every row back through
 the caller's own reads -- or, with no engine, reads each type's `List` itself;
 sections 7 to 9. Section 10 is what an app writes to serve it, the browser
 sandbox included, and section 11 the command. Section 12 is the queue an app
-keeps for an engine's index, and section 13 the engine a deployment names and
-the loop that keeps its index; section 14 what a call's writes and a reindex
-ask of it, and section 15 the engine payday ships, on OpenSearch. The detail is the package
-comments of
+keeps for an engine's index, section 13 the engine a deployment names and the
+loop that keeps its index, section 14 what a call wrote found before it
+answers, and the index made again, and section 15 the engine payday ships, on
+OpenSearch. The detail is the package comments of
 [`search`](../../search) and [`resource`](../../resource); this page is the
 shape of it.
 
@@ -275,8 +275,11 @@ later read saw.
 - An error from `Write` means some ops may not have been applied; they are
   written again, which the versions make safe.
 
-What each version is -- the row's `date_updated` for a put, and a removal past
-everything it might follow -- is [section 13](#versions-1).
+What each version is -- the row's `date_updated` for a put, and for the
+removal of a row erased softly, a microsecond past its `date_updated` or its
+erasure; past its line and the read for a row that is gone -- is
+[section 13](#versions-1). How long an engine must remember a removal is at
+least the grace a removal's line is kept for, `search.DefaultIndexGrace`.
 
 ### What a query asks
 
@@ -363,8 +366,8 @@ for _, hit := range res.GetHits() {
 
 | `SearchResponse` | |
 | --- | --- |
-| `hits` | the rows, best first, each a `SearchHit{value}` -- the row as an `Any`, as a `WatchEvent` carries one |
-| `more` | there was at least one more row, past the hits, that the caller may read and that matched |
+| `hits` | the rows -- with no engine best first; with one, the engine's in its order, then those of the types read by their `List`s best first (below) -- each a `SearchHit{value}` -- the row as an `Any`, as a `WatchEvent` carries one: what that type's `Get` answers the caller, every field selected, whichever read found it |
+| `more` | there may be at least one more row, past the hits, that the caller may read and that matched (below) |
 | `incomplete` | the types not read to the end, or not at all, and why (section 8) |
 
 There is no count and no cursor. A count of what matched would include rows
@@ -384,16 +387,20 @@ with a credential narrowed to it.
 A search is a read of each type on the caller's behalf, and the rule is that
 of the reads it stands for: **a row leaves only if the caller's own read of
 its type would answer it -- that type's `List`, or its `Get` where it has no
-`List` -- and as that read answers it.** Every rule of that read holds,
-because every row is read through it.
+`List` -- and as that type's `Get` answers it**, every field selected: a
+`List` with no select answers an edge's row whole where a `Get` answers its
+reference, so a search asks its `List`s for every field, and a hit is the same
+row whichever read found it. Every rule of that read holds, because every row
+is read through it.
 
 | | what | why |
 | --- | --- | --- |
 | 1 | each type is held to the method it is read by, as an interceptor holds a call to it: the credential's grant, what the deployment closed, that it is no download, and the `gate.Policy` | a policy judges the RPC gRPC dispatched, which is `Search`; asked nothing, `Search` would read every type a caller may call it for |
 | 2 | with an engine, the tenants the wall would narrow that read to (`frame.Narrow`) are put in the engine's query; every tenant for a `global` type | the wall is a condition, and goes in the query |
 | 3 | with an engine, the rows the relations let the caller read (`relation.Guard.Readable`) are put in the query, for a type they decide | narrowing first: rows dropped after the engine answered would show in a page's length and in `more` (payday#338) |
-| 4 | the engine answers candidates, a type and an identifier each | |
-| 5 | each candidate is read back through the served stack -- its `List` filtered by reference to each, or its `Get` -- as the caller | the index is a copy and may be late; what is shown is what the read path shows: the wall, an app's own scope, the relations, `secret` fields and every layer |
+| 4 | with an engine, a type an app's own scope narrows for the caller is not asked of it, and is read by its `List` as with no engine | a scope is no condition a query can say, and a row it hid would be a candidate whose drop a caller can count (below) |
+| 5 | the engine answers candidates, a type and an identifier each | |
+| 6 | each candidate is read back through the served stack -- its `List` filtered by reference to each, or its `Get` -- as the caller | the index is a copy and may be late; what is shown is what the read path shows: the wall, an app's own scope, the relations, `secret` fields and every layer |
 
 The stack is the one the app serves -- the value it registers for its
 entities, every layer on it -- and not the sink beneath, nor a second stack
@@ -405,11 +412,46 @@ whose every type is refused is an empty answer, not an error. A type the
 request *named* is answered with the refusal itself, which is what its `List`
 answers the caller.
 
+### Who a search answers
+
+Step 1 asks again, for each type's `List`, everything decided of a call from
+its frame. Two things are decided before there is one, by `auth`, for the
+method gRPC dispatched alone, and cannot be asked again for another: whether
+the method is served to a caller with no credential (`auth.Public`), and
+whether a delegation covers it -- the app's verifier, which for a call it marks
+`Delegated` is all that stands between an agent and what its person may do
+([representing](representing.md)), and whose proof may be good once. Asked of
+`Search`, neither says anything of a `List`. So a search reads only for a
+caller whose reads the stack decides in-process, in full:
+
+| caller | a search of every type | a search naming its types |
+| --- | --- | --- |
+| a holder, calling directly | what each type's `List` answers it | the same |
+| a device representing a person, not delegated | what the `List` answers -- the person and the device each asked by the policy and the wall | the same |
+| a delegated call (`frame.Frame.Delegated`) | nothing | `PermissionDenied` |
+| an account calling as itself (`frame.OfAccount`) | nothing | `PermissionDenied` |
+| no credential at all | nothing | `Unauthenticated` |
+
+An account served as one of its memberships is a holder, the first row. So
+**a deployment that serves `Search` to anybody, or a delegation that covers
+it, finds nothing**: the one would otherwise read every `global` type, whose
+wall needs no tenant, for a caller nobody vouched for; the other would read
+every type its person may read, for an agent the delegation may have held to
+one method. An account calling as itself is in no tenant and reads only what
+the layer serving its own method declares; a search declares nothing, and its
+reads would be refused further in, as errors. The engine is asked nothing for
+any of them.
+
+### What is read on an engine's word
+
 What an engine answers is never shown as it is. A candidate of a type not
 asked about, of an identifier no row of that type can have, of a row the
-relations do not let the caller read, or one answered twice, is dropped before
-anything is read: an engine that lies cannot make payday read on its behalf.
-The rest are read back, and a candidate not read back is dropped. For the
+relations do not let the caller read, one answered twice, or one past as many
+as were asked for, is dropped before anything is read. A candidate of another
+tenant is not: which tenant a row is in is not known until it is read, so a
+lying engine can have one read -- through the wall, which answers nothing of
+it -- and it is dropped there. The rest are read back, and a candidate not
+read back is dropped. For the
 three literal modes each row read back is matched again, **as it was read**,
 and dropped when it does not match -- which is what makes `EXACT`, `PREFIX`
 and `CONTAINS` mean section 2's modes whatever engine is behind. The
@@ -422,23 +464,85 @@ answered, and nothing else is searched in its place.
 **With no engine**, `more` is whether a row that matched was left out by the
 limit. Every row matched is one the `List` answered the caller.
 
-**With an engine**, it is asked for one candidate more than the limit, and
-`more` is whether more rows than the limit were read back. The engine's own
-`more` is not used: it is about candidates, and a candidate dropped may be a
-row the caller cannot read.
+**With an engine**, a type is asked of it only when everything that narrows
+the caller's reads of it is in the query: the tenants of the wall, and the
+rows the relations let it read. A type whose reads are narrowed for this
+caller by anything else -- an app's own `bare.Scope` beside the wall, or a set
+(`pd.Grouped`) for a caller its credential holds to some sets -- is searched as
+with no engine, by its `List`, to the same caps and with the same reasons in
+`incomplete`, and nothing of it is asked of the engine. Which types those are
+is decided for each type and each call, from the scope installed on the sink
+the stack stands on: the wall and the relations say what the query says;
+every other scope is asked for the type in the context the policy gave that
+type's read -- before any layer of the app's -- and one that answers a
+predicate narrows. A scope `pd.Search` cannot take apart -- one
+of the app's that wraps the wall, say -- answers the wall's predicate, and its
+types are never asked of an engine: closed rather than open, and visible as a
+search that reads them by their `List`s. A set narrows only the callers held
+to some; for a caller of every set the type goes to the engine.
 
-So `more` is never true because of a row the caller cannot read. A row behind
-the wall or one the relations refuse is never a candidate an honest engine
-answers, so it changes neither the hits nor `more`. What the query cannot say
-is what an app narrows by itself -- its own `bare.Scope`, a set's members, what
-an account's call declares it reads -- and a row one of those hides, or one
-the index has not caught up with, can be a candidate that the read back drops.
-It takes one of the places asked for, and the answer is then shorter than the
-limit with `more` false while there may be rows past it. A caller can learn
-that much -- that among the rows of its tenants the relations let it read, a
-candidate it was not shown matched -- from a short answer; it learns nothing
-of what the row holds, and nothing of a row of another tenant or one the
-relations refuse.
+The answer of a search of both kinds of type is the engine's first and then
+the `List`s': the first candidates that survive the read back (and, in a
+literal mode, matching again), in the engine's order; then the rows the
+`List`s matched, better first, as with no engine. `limit` is of the whole,
+and `more` is whether anything was left out by it, from either part. It is
+the same for the same rows every time. What it costs: a type read by its
+`List` is pushed past the limit by the engine's hits however well it matched,
+and a search naming that type alone finds it.
+
+So **a row the wall or the relations hide is never a candidate**: the query
+excludes it. **A row an app's scope hides is never a candidate either**: its
+type is not asked of the engine. What the read back can still drop is two
+kinds of candidate:
+
+- an entry the index has not caught up with -- a row the caller can read, or
+  could a moment ago;
+- a row an app's **layer** hides whole, which nothing can know of before it
+  is read.
+
+Dropped, a candidate does not take a place: the answer is the first `limit`
+candidates that survive, and `more` is whether another survived. The engine
+is asked for the limit, one, and 64 more; when fewer than the limit and one
+survive and it answered as many as it was asked for, it is asked again, from
+the top, for four times as many, up to 1000 candidates read in all, and only
+what was not read already is read. With no more than 64 dropped, the hits,
+`more` and `incomplete` are what they would be without them, and so is how
+many times the engine was asked. A second round happens when more than 64
+candidates were dropped, and that is observable as time. Whether the engine
+may have more is read from how many it answered, not from its own `more`; a
+lie about either can make an answer wrong but not tell of a row the caller
+cannot read, and not make a search ask or read past 1000.
+
+**At that cap**, with the engine still answering as many as it was asked for
+and too few surviving, the search did not see everything, and `more` is true
+-- there may be more -- never false; `incomplete`, which is about a type, says
+nothing of it.
+
+**An app that hides whole rows from some readers does it with relations or a
+scope, not in a layer.** A row a layer hides is a candidate, and a caller who
+can make droppable candidates of its own -- rows of its own that it erases
+while the index is a moment behind -- can learn whether that row matches a
+guess: with more than 64 of its own matching the guess and dropped, whether
+the engine is asked a second time, which it can time, says whether the hidden
+row was one more; with nearly 1000, the answer says it, short with `more`
+true. Of entries that are only stale the same arrangement tells the caller how
+many rows were dropped, and those are rows it could read.
+
+**A scope that hides rows decides from the caller's frame** -- who is
+calling, their tenant, their sets, their roles, the scope their token carries
+-- which is what it is asked with when a search decides whether an engine may
+be asked about a type. A scope that narrows only when a layer has put
+something into the context is, to a search with an engine, a layer hiding
+rows: asked before the layer, it answers that it narrows nothing, and under
+the layer, at the sink, it hides; its rows are candidates, and the limit above
+applies to them word for word. An app with such a scope makes it answer from
+the frame, or hides those rows with relations. payday can ask a scope only
+with what payday knows, the frame as the gate hands it on; what an app's layer
+adds to a context on the way down is the app's own, and nothing above the
+layer sees it. Asking each scope through the whole stack instead -- a probing
+read of every type of every search through every layer, which a relationship
+engine's `Lister` would answer twice -- was rejected: every search would pay
+for a scope written against what a scope is.
 
 ### Limits
 
@@ -447,9 +551,25 @@ relations refuse.
 | `query` | at most 256 bytes, as sent | a name, a label or an identifier pasted from a log is well under it; it is refused before anything is folded or asked |
 | `limit` | 20 when zero; 100 at most, more being clamped as a page is | enough to pick from |
 | `types`, `fields`, `label_keys` | 64 each | each is checked against the schema first |
-| rows a search with no engine reads | 1000 of a type, 5000 in all | section 8 |
-| candidates asked of an engine | the limit and one | the one is what says `more` |
-| how long an engine is waited for | 3 seconds, under the call's own deadline | a search that waits longer has failed the person typing already |
+| rows a search reads by a type's `List` -- every type with no engine, a type an app's scope narrows with one | 1000 of a type, 5000 in all | section 8 |
+| candidates asked of an engine | first the limit, one and 64; then four times as many, up to 1000 read back in all | the one is what says `more`, the 64 make up for candidates dropped without asking again -- a second round, which shows as time, comes when more than 64 were dropped -- and 1000 bounds what a search reads on an engine's word |
+| how long an engine is waited for | 3 seconds in all, under the call's own deadline | a search that waits longer has failed the person typing already |
+| calls to an engine one server waits on at once | 64; past it a search is `Unavailable` at once | an engine that ignores its deadline is not waited on, and leaves no more than that many calls running |
+| what the rate limit charges (`pd.Cost`) | one call for each type searched | below |
+
+`pd.Cost` charges a search one call for each type it searches -- every type
+that declares one when the request names none -- the read of each a caller
+would otherwise have made. Not the rows it reads, up to 5000 with no engine:
+a cost is charged at once, and one past a deployment's burst is refused for
+ever, told to ask for less. A deployment whose burst is below the number of
+searchable types has a search of every type refused so, and a search naming
+fewer answered. What bounds the rows is the limits above.
+
+With an engine, each scope of the app's on the sink is asked once more for
+each type a search asks about -- whether it narrows the caller's reads, before
+the engine is asked -- besides the reads themselves; a scope that queries the
+database, such as the sets behind `pd.Grouped`, does so twice. With no engine
+it is not asked.
 
 ### What is recorded
 
@@ -481,14 +601,24 @@ resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.With
 `stack` is the served stack, standing on the walled sink: the relations
 installed on it are what an engine's query is narrowed by. A server given no
 search -- an app that declares none -- answers `Search` `Unimplemented`. An
-engine reaches it only as the value passed here; choosing one by
-configuration is not there yet.
+engine reaches it only as the value passed here: a deployment names one in its
+configuration, and the value built from that is passed here and to what keeps
+its index (section 13).
+
+`searching.Log` is where a search says that its engine failed or that every
+call to it the server allows is still waiting, and never what was typed; nil
+is `slog.Default()`. Section 10 hands it the server's logger, as the test app
+does.
 
 A policy that allows `Search` still has each type's `List` asked of it; a
-policy that does not allow `Search` refuses it whole. An app that tells its
-relations to skip a method (`relation.Options.Skip`) should not skip
-`/payday.ResourceService/Search`: a search reads every type's `List` under
-that name, and a skip of it opens all of them.
+policy that does not allow `Search` refuses it whole. Over the wire the
+relations are asked about a search's reads with `/payday.ResourceService/Search`
+as `relation.Query.Method` and `relation.Listing.Method`, the RPC dispatched,
+and the type's `List` as `By`. `relation.Options.Skip` is asked with that outer
+method, so an app that skips `/payday.ResourceService/Search` has its relations
+asked nothing for any read a search makes, and finds rows they refuse: that is
+what a skip of an RPC is -- of every read inside it -- and the app has said so.
+Skip a type's `List` and that RPC alone is skipped; a search still asks.
 
 ## 8. With no engine
 
@@ -498,6 +628,9 @@ page by page, each row matched with section 2's `Match` in the fields asked
 about. What is matched is **the row as the `List` answered it**: a field the
 app's own layer clears for this caller matches nothing, even when the request
 names it.
+
+With an engine, a type an app's own scope narrows for the caller is read the
+same way, and said in `incomplete` the same way (section 7).
 
 It is for the browser sandbox, a development server and a test: a few hundred
 rows. It splits no words, forgives no typo, and ranks by section 2's degrees
@@ -511,7 +644,7 @@ silently:
 | reason | |
 | --- | --- |
 | `REASON_UNFINISHED` | it read 1000 rows of the type, or the 5000 of the whole search ran out, and there were more. Only the rows read were matched. The count is of rows the `List` answered, which are rows the caller may read -- under relations a `List` is narrowed to what the engine lists before its query is built -- so the report says nothing of a row the caller cannot read |
-| `REASON_NO_LIST` | the type has no `List`, so there is nothing to read it by; an engine finds it, and it is read back by its `Get` |
+| `REASON_NO_LIST` | the type has no `List`, so there is nothing to read it by; an engine finds it, and it is read back by its `Get` -- unless an app's scope narrows the type for the caller, when the engine is not asked about it either (section 7) |
 | `REASON_UNLISTABLE` | its `List` answered `Unimplemented`: relations are installed and their engine cannot list what the caller may read (no `relation.Lister`) |
 | `REASON_TOO_MANY` | its `List` answered `ResourceExhausted`: the caller may read more rows than relations narrow a `List` by (`relation.Options.Most`) |
 
@@ -623,12 +756,17 @@ searching, err := pd.Search(s.Walled, guard, nil)
 if err != nil {
 	return nil, err
 }
+searching.Log = log.From(ctx)
 
 return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithSearch(searching))
 ```
 
-`nil` is no engine. The test app's `cmd/serve.go` is this, with the engine its
-configuration names in place of `nil` (section 13).
+`nil` is no engine. `ctx` is the server's, which `Server.Grpc` and the sandbox
+hand `Resources`, and `searching.Log` is where a search says its engine failed
+(section 7): left nil it is `slog.Default()`, and an app that configured a
+logger wants those lines with the rest of its own. The test app's
+`cmd/serve.go` is this, with the engine its configuration names in place of
+`nil` (section 13).
 
 ### The sandbox
 
@@ -643,20 +781,27 @@ s.Watch.Unary(),
 ```
 
 ```go
-resources, err := s.Resources(c)
+resources, err := s.Resources(ctx, c)
 if err != nil {
 	log.Fatal(err)
 }
 pdpb.RegisterResourceServiceServer(srv, resources)
 ```
 
-`c` is the `cmd.Config` the sandbox built its server from.
+`ctx` is the page's, and `c` the `cmd.Config` the sandbox built its server
+from.
 
 **A search in the sandbox is always the one with no engine** (section 8).
 Nothing in the page can name one: an engine is a service somewhere else, and a
 sandbox's answers depending on what that holds would be a sandbox that is not
 a reload away from fresh. A few hundred rows are what it is for. Each type is
 held to the page's own policy, the one its gate asks, as it is in the process.
+Who a search answers is section 7's there too: a caller in the page names
+itself (`auth.Plain`), and so has a frame and is answered as a holder is; one
+that names nobody is refused `Search` itself, which the page's chain serves to
+nobody unnamed, as the process's does.
+With no engine, nothing section 7 says of one applies in the page: `more` is
+only whether the limit left a match out.
 
 **`Watch` is served there, with no filter.** The page links no filter
 language (`resource/resourcecel` is the process's, and 10 MB of the page's
@@ -677,7 +822,7 @@ $ app search arm
 TYPE        NAME     ID
 app.Robot   arm-01   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d51
 app.Robot   arm-02   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d52
-search: app.Machine was not searched to the end: it has no List, so a search with no engine cannot read it
+search: app.Machine was not searched to the end: it has no List, and this search could read it only by its List
 ```
 
 The last line is on stderr: `more`, and each type in `incomplete`, are said
@@ -734,10 +879,31 @@ line -- and no relation or search selects it.
 | `pd.Record`, `pd.RecordErased` | also a line for each row they put on the trail that is of an entity that declares a search, in the same transaction -- of a kind kept off the trail too |
 | `pd.SearchTenantErased(ctx, db, content, tenant) error` | one line: every document of `tenant` removed |
 | `pd.SearchTenantRestored(ctx, db, content, tenant) error` | one line: every document of `tenant` made again from its rows |
-| `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Oldest(ctx, n)`, at most `n` lines oldest first, in the order of their keys; `Remove(ctx, ids)`, those lines taken out; `Len(ctx)`, how many there are. No wall |
+| `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Now(ctx)`, the database's clock, which every time below is on; `Due(ctx, now, n)`, at most `n` lines due at `now` -- half of them never looked at, the least keys first, and half put off and due again, the earliest first, either taking what the other leaves (`search.DueSplit`); `PutOff(ctx, ids, until, why)`, those lines due at `until`, their count up for a failure, down below none for a wait on a fill, set back to none for a second write, or left as it is; `Remove(ctx, ids)`, those lines taken out; `OfKind(ctx, kind)`, every line of a kind, for lines about a whole tenant; `Count(ctx, now)`, how many are due, put off for failing, waiting a removal's second write, and waiting on a fill. And the one line saying a server runs with no engine: `Mark(ctx)`, at the database's now, `Marked(ctx)`, `Unmark(ctx, at)`, at one key, the least of the queue's domain. No wall |
 | `pd.SearchRows(db *ent.Client) search.Rows` | the rows each line names as they are now, for the loop of section 13: each made into its document, or said erased; every row of a tenant, and every row of a type, a page at a time; and how many of a type are not erased (section 14). No wall |
 
 Every one that writes a line writes it only when `content.Search` is true.
+
+What the loop of section 13 remembers of a line it could not take out yet is
+kept in the line: `date_due`, when it is next to be looked at -- unset, as every
+line is written, is now -- and `failed`, how many times it was put off for
+failing; below none, how many times its second write waited for a new index to
+be filled. They are written by the loop alone. The loop reads the lines that are
+due, by an index on the two of `date_due` and the key: the lines never looked
+at are one range of it, in the order of their keys, and the lines put off whose
+time has come another, in the order it came -- and each has half of every
+batch, so neither waits on the other. The primary key alone would have
+every pass step over every line put off -- after an erase of many rows, each
+put off for its grace, the whole queue -- to find the line written after them.
+
+**Every time the queue holds is the database's.** `date_due`, and what it is
+compared with, are read from the database's clock (`Queue.Now`, one statement
+a pass): PostgreSQL's `clock_timestamp()`, to the microsecond; SQLite's
+`'now'`, to the millisecond, which is the clock of the machine the file is on
+and so of every process that opens it. Each process's own clock would be
+another: a lease handed to a process whose clock is ahead would write second
+removals early, and a loop whose clock is ahead would find the line a server
+with no engine keeps (below) stale while that server was alive.
 
 ### In `serve.go`
 
@@ -759,25 +925,66 @@ rec := bare.Recorders{
 }
 ```
 
-That is the test app's. A new app keeps no queue, so `pd new` writes none of
+and, with no engine, a loop of each process's own that says so on the queue
+(below, and section 13's wiring). That is the test app's. A new app keeps no queue, so `pd new` writes none of
 these lines; an app that turns the queue on adds them, and `pd doctor` says when an
 app that declares one calls `pd.SearchRecorder` nowhere in its own Go. It reads
 syntax, so it cannot say whether the recorder is in the stack the servers are
 built with, or whether `content.Search` is ever true.
 
-### With no engine, no line
+### With no engine, one line kept
 
-**A deployment with no engine writes nothing on the queue**, by any path. Every
-sandbox and development server is one, and a queue nothing takes would grow by
-a line a write for as long as it ran. One value says it for every path --
-`audit.Contents.Search`, on the content the trail's recorder and `pd.Record`
-are already handed -- because two would be two answers to whether there is an
-engine, and a queue fed by the servers' writes and not by a restore's is an
-index that misses what was restored.
+**A deployment with no engine writes no line for what it writes**, by any
+path. Every sandbox and development server is one, and a queue nothing takes
+would grow by a line a write for as long as it ran. One value says it for every
+path -- `audit.Contents.Search`, on the content the trail's recorder and
+`pd.Record` are already handed -- because two would be two answers to whether
+there is an engine, and a queue fed by the servers' writes and not by a
+restore's is an index that misses what was restored.
 
-So the queue is never the history of the rows. A deployment that turns an
-engine on later starts from an empty queue, and its index is made from the
-rows themselves; nothing may read the queue as everything that was written.
+So the queue is never the history of the rows. And an index an engine made
+before is missing what was written meanwhile -- a row added is not in it, and
+a row erased, a person forgotten, still is. **So each server built with the
+queue and no engine keeps one line saying so**, `search.Unkept`: as it starts,
+and once a minute for as long as it runs, it writes the line at one key -- the
+least of the queue's domain, which the database keeps to one row however many
+replicas write it -- or moves the line's time to the database's now. Its time
+is the last moment a server with no engine said it was running, on the
+database's clock, and the loop reads how old it is on the same clock: so no
+replica's clock running behind or ahead makes a live server look gone, or one
+gone look alive. It is not leased: every replica with no engine is one whose
+writes are not queued.
+
+A loop with an engine reads it as it starts and once a minute (section 13):
+
+| the line's time | the loop |
+| --- | --- |
+| within the last three minutes, by the database's clock | a server with no engine runs now. The loop leaves the line, makes nothing for it, and says at ERROR once a minute `search: a replica is running with no search engine named; what it writes is not indexed`. An index made now would be behind again at once, and the line taken out would be the only word of it lost |
+| older than that | the last such server is gone. The loop makes its index again from the rows (section 14), then takes the line out -- **only if its time is still the one it read before**, so that a server with no engine that started during the fill keeps it |
+| either, on an engine that cannot make its index again | left, counted (`Behind.Unkept`), and said at ERROR once a minute |
+
+So:
+
+- **Never an engine**: the one line, its time moved each minute. The first
+  engine the deployment names finds no index and makes one anyway.
+- **A rolling deploy to no engine**: the new replicas write the line; the old
+  replicas' loop, still running, finds it kept and leaves it. The deployment
+  then runs with no engine, and the line stands.
+- **A rolling deploy back to an engine**: while a replica with no engine is
+  still up, the new loop leaves the line; once the last has been gone three
+  minutes, it makes the index again, once, and takes the line out.
+- **Replicas that disagree** -- some naming the engine and some not, as a steady
+  state: said at ERROR, once a minute, for as long as they do.
+
+Meanwhile a search answers from the index there is, which misses what the
+replicas with no engine wrote, and still holds what they erased.
+
+**Writes made by a command** -- one of the app's own run against the database,
+with no server running -- in a deployment with no engine rely on a line a server
+left standing when it last ran: a command runs no loops. A deployment that has
+only ever been written to by commands, and then names an engine, needs no line
+when it has no index -- the first start with an engine makes one anyway -- and
+when it has one, an operator runs `search reindex` (section 14).
 
 ### A whole tenant
 
@@ -801,8 +1008,8 @@ document of that tenant to be removed, or made again from its rows. A tenant put
 
 A deployment names its engine in its configuration, and a loop takes the queue
 of section 12: for each line, it reads the row as it is now, makes its document
-again, writes it -- or its removal -- to the engine, and only then takes the
-line out.
+again, writes it -- or its removal -- to the engine, and takes the line out
+once nothing on its way can undo that.
 
 ### Naming one
 
@@ -841,11 +1048,23 @@ adapter for is refused as the process starts, with the names it has; so are
 options with no engine. The first contact is tried again for up to ten seconds
 while nothing answers, as the database's is.
 
-When configuration is printed, a value under a name that says it is secret --
-`password`, `token`, `key`, `secret`, `credentials`, and names ending in one
--- is redacted at any depth of the options, and one written as `${env:NAME}`
-or `${file:/path}` prints as the reference. An adapter names its secrets so.
-A value read through a reference is read once, as the process starts.
+When configuration is printed, what is hidden is decided by name, as for every
+block: under a key that is `token`, `password`, `secret`, `secrets`, `seal`,
+`key`, `keys`, `credential` or `credentials`, or that ends in `_token`,
+`_password`, `_secret`, `_key` or `_keys`, in any case, a value is redacted,
+and everything beneath it at any depth; under `dsn` or a key ending in `_dsn`,
+the password in a URL or a `password=` is. One written as `${env:NAME}` or
+`${file:/path}` prints as the reference. A value read through a reference is
+read once, as the process starts.
+
+The options are the adapter's, so the rule sees only the names the adapter
+chose, and two shapes it does not see are printed as written: a secret under a
+name in camel case (`apiKey`, `accessToken`), and a password inside an address
+(`addrs: [https://app:hunter2@search-0:9200]`). **Whoever writes an adapter**
+names each secret it reads so the rule sees it (`password`, `token`,
+`api_key`, a `credentials:` block), tells a deployment to write them as
+references, and refuses an address that carries credentials, naming the
+option they go in. `config/search_test.go` pins both sides of the rule.
 
 The browser sandbox names none and can name none: it links no adapter, and
 `sandbox.Register` refuses a server that has an engine.
@@ -855,7 +1074,11 @@ The browser sandbox names none and can name none: it links no adapter, and
 The engine is one value, built where the server is (section 12's lines), and
 it reaches three things that must agree: whether a write is queued
 (`content.Search`), the loop that takes the queue, and what a search asks. The
-loop is in the spin list, and only with an engine:
+loop indexes every searched type; a search asks the engine only about the
+types not narrowed for its caller by more than the query says, and reads the
+others by their `List`s (section 7). The loop is in the spin list, and only
+with an engine; with none, the loop that keeps the line of section 12 is, which
+each process runs for itself:
 
 ```go
 if engine != nil {
@@ -868,6 +1091,8 @@ if engine != nil {
 	}
 	s.Spin = append(s.Spin, s.Index)
 	s.Fresh = &search.Fresh{Indexer: *s.Index}
+} else {
+	s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
 }
 ```
 
@@ -882,21 +1107,35 @@ asking an index nothing keeps.
 
 `pd doctor` says when an app that keeps a queue builds no `search.Indexer`,
 builds one without its `Queue`, `Rows`, `Engine` or `Shape`, never hands it to
-the spin list, or builds no `search.Fresh`. It reads syntax, so it cannot say whether the engine the loop is
-given is the one the other two were.
+the spin list, or builds no `search.Fresh`; and when it runs no `search.Unkept`
+with its `Queue`. It reads syntax, so it cannot say whether the engine the loop
+is given is the one the other two were, nor whether the `search.Unkept` runs
+exactly when no engine is named -- one run beside an engine keeps saying a
+server with no engine runs, and the index is never made again for it, which
+the loop says at ERROR once a minute.
 
 ### How the index follows the rows
 
 `search.Indexer` is a spin loop called `payday.search.index`, which a lease
 runs in one process of the deployment. A pass:
 
-1. takes the oldest lines of the queue, `Batch` of them (256 unless said);
+1. reads the database's clock, and the lines of the queue that are **due**
+   then, `Batch` of them (256 unless said): half of them never looked at, the
+   least keys first -- every line as it is written is due, wherever its key
+   sorts -- and half put off and due again, the earliest first, either half
+   taking what the other leaves;
 2. reads each row they name **as it is now**, with no wall -- many lines of one
    row are one read -- through `pd.SearchRows`;
 3. writes a put for each row that is there, and a removal for each that is
    gone or erased;
-4. and only then takes the lines out. A pass that fails takes none out, and
-   the next one does the same again.
+4. and then takes each line out, or puts it off (below).
+
+The loop keeps no position in the queue and no list of what it tried: what it
+must remember of a line is in the line (section 12). So a write that committed
+after a later-keyed one was read -- the key is minted when a write inserts its
+line, not when it commits -- is read by the next pass all the same; a lease
+changing hands loses nothing; and an operator's `Indexer.Pass` beside a running
+loop does what a pass does.
 
 A document is the row as stored, not what a write changed, so lines taken late,
 twice, or by two loops at once -- for a moment around a lease changing hands
@@ -911,13 +1150,105 @@ softly is answered by no `List` or `Get`, so its document is removed; one
 erased hard, or removed beneath the servers and put on the trail with
 `pd.RecordErased`, is gone.
 
-It looks again every `Every` (a second unless said) when the queue was empty,
-and at once after a pass that took a whole batch. Nothing wakes it sooner.
+It looks again every `Every` (a second unless said) when nothing was due, and
+at once after a pass that read a whole batch. Nothing wakes it sooner. So **a
+line is written to the engine within about a second of its commit** -- sooner,
+by `search.Fresh` (section 14), for what a call wrote -- unless the engine is
+down (below), the queue is more than a batch behind, or the line is put off.
+Behind, the bound is one way and the other: a line never looked at, with k
+before it, is read within k/(`Batch`/2)+1 passes whatever is put off and due;
+and a line put off and due, with k due before it, within as many whatever is
+written meanwhile -- passes that read a whole batch following one another at
+once. Lines never looked at first would leave a removal's second write waiting
+for as long as writes come faster than half a batch a pass; the least keys of
+both, which was the rule, let removals put off again and again for a fill fill
+every batch, and a put written after them waited for the fill to end.
 
-A line of a kind this build does not know is left in the queue, for a build
-that does, and said in the log. A line of a type this build does not search
--- one whose declaration was taken out, or one a newer build added -- is taken
-out, and said.
+**What the loop takes from its own process's clock** (`Indexer.Now`) is a
+version where the row gives none (*Versions*, below) -- a row whose entity has
+no version field, and the removal of a row that is gone -- and how often it
+looks at its index and says things: nothing it compares with what the queue
+holds. Skew between two processes costs only there: two reads of such a row by
+two processes whose clocks are `d` apart may keep the older of them for less
+than `d`. The age the log and `Behind` give the oldest line is from the time
+its writer wrote it, on the writer's clock, to the database's now: a writer's
+clock ahead makes a line look younger by as much, which no decision of the
+loop's rests on.
+
+### What becomes of a line
+
+| line | step by step |
+| --- | --- |
+| a row that is there (a put) | written, and taken out. Always -- while a new index is filled too: a write reaches every live index, and the versions order it against the fill's own -- and whatever else is due, since lines never looked at have half of every batch |
+| a row gone or erased (a removal) | written now, and put off by `Grace` (five minutes unless said) on the database's clock, from the pass that wrote it. Due again: written once more and taken out -- unless a new index is being filled (the engine's `IndexState().Filling`, asked only now, or this process filling), when it is put off ten seconds, then twice as long each time up to a minute, until the fill ends, and counted below none (`Behind.WaitingOnFill`). A row put back meanwhile is a put the second time, and its line taken out |
+| a tenant taken out, by `RemoveTenant` | as a row's removal: removed now, put off by `Grace`, removed once more and taken out |
+| a tenant put back | every row of it written again, and taken out -- unless an older line taking the same tenant out is still in the queue, waiting its second removal: then put off until that one is due, done again right after it, and once more a minute after it was taken out (below) |
+| a tenant taken out, by an engine that can only make its index again | put off by `Grace`; then the index made again (section 14), and every such line read more than a minute before it began taken out after the swap -- so tenants taken out together, or over a few minutes, are one reindex; one read later, or written during the fill, waits for the next |
+| a tenant taken out, by an engine that can do neither | put off a minute at a time, counted, and said at ERROR each time |
+| a row whose document cannot be made, or is refused by the engine in a pass in which it takes another write | put off by a wait of its own -- two seconds, twice as long each time after, up to five minutes -- and counted |
+| a line tried in a pass the engine took nothing of | not counted: nothing says the line is what is wrong. A put is held fifteen seconds, so that the next pass tries others first; a removal two minutes -- twice the minute a write may take, the least grace -- after which its next write is its second (section 14) |
+| a kind this build does not know | put off a minute at a time, and counted |
+| a type this build does not search | taken out at once, and said |
+
+Each removal is **written twice**, not once a minute for its grace: as its line
+is read, and once more a grace later, which lands on whatever index answers
+then, after anything on its way when the first was written (section 14 says
+why that is enough). `Grace` is never shorter than twice the minute the loop
+waits on one call to the engine; a shorter one is refused as the loop starts.
+So a burst of N rows erased costs N/`Batch` passes as it is read and as many a
+grace later, and nothing is read again and again while it waits: **the rows
+written behind the burst are done in the passes right after its first**, not
+after the grace -- nor after a fill, while the second writes wait on one.
+
+A fill that stopped part way -- a process that died after `Begin` -- stays
+beside the index until a reindex removes it, and every second write waits on
+it meanwhile, a minute at a time. The loop says so (section 13, *How far
+behind*), and does not make the index again for it by itself: with no lease
+across processes, it cannot know that no fill is running in another, whose
+index its `Begin` would remove.
+
+A tenant put back after one taken out, whose second removal is still to come,
+would be taken out again by it. So the line putting it back is done again after
+that one, and once more a minute after that one was taken out: an operator's
+pass beside the loop may have a second removal of the same line on its way,
+which lands within that minute.
+
+### Lines put off
+
+A line put off is not due, so **it holds up nothing behind it**; it is looked
+at again when it is due. After a batch the engine did not take, the loop tries
+its rows one at a time -- those put off the fewest times for failing first,
+then those never looked at, then those due longest -- until the engine takes
+one: **its taking one is the only word that it is up**, and so a row is
+counted as failing by itself only in a pass in which the engine took another
+write. The rows tried before it are counted then, and the rest of the batch is
+written in halves, a half the engine does not take in halves again, each row
+that fails alone put off at once, in the queue: one row refused in a batch of
+256 costs about twenty writes, not 256. When the first four are not taken, the
+engine is taken to be down (below): the pass fails, and the four are held,
+uncounted -- a put fifteen seconds, a removal two minutes -- so that the next
+pass tries other rows first. So a dead engine costs a pass a batch and four
+single writes, an outage leaves no row put off for having been tried during
+it, and rows the engine refuses, however many, are passed over a few at a time
+until the row behind them is reached. One cost of the rule: a row the engine
+refuses, alone in a quiet queue, looks like the engine down -- the log says the
+index is not kept current -- until a pass writes something besides it, which
+counts it.
+
+While any line is put off for failing, the log says so once a minute, with how
+many, and the oldest's kind, type and count:
+
+```
+WARN search: lines are put off in the queue: rows whose documents could not be made or were refused by themselves, kinds this build does not know, or what the engine cannot do   lines=... kind=... type=... failed=... most=... oldest=...
+ERROR search: a tenant was taken out of the deployment whole, and the engine can neither take out its documents nor make its index again: ...
+```
+
+the first as an error once the oldest was written more than ten minutes ago,
+the second at once. A line the engine cannot do waits for an operator: the
+documents taken out, or the index made, with the engine's own tools, and the
+line deleted from the queue's table. A row refused for good costs a write every
+five minutes; its document is fixed by fixing the row, whose write is a line
+of its own.
 
 ### Versions
 
@@ -930,20 +1261,36 @@ lands last:
 | --- | --- |
 | a put | the row's own `date_updated`, which every write of it stamps: `Add`, `Patch`, `Apply`, a soft `Erase`, an RPC of the app's own through the sink. One state is one version wherever it is read, and a later state a later one |
 | a put of an entity with no version field | when the row was read, on the clock of the process that read it |
-| a removal | a microsecond past the latest of: the row's last version, when it was erased, when the latest line about it was written, and when it was read |
+| the removal of a row erased softly | a microsecond past its `date_updated` or when it was erased, whichever is later -- the row's own state, and nothing else |
+| the removal of a row erased softly, of an entity with no version field | a microsecond past the latest of: when it was erased, when the latest line about it was written, and when it was read |
+| the removal of a row that is gone | a microsecond past the latest of: when the latest line about it was written, and when it was read |
 
 So the same batch written twice, two loops writing one row, and a put and a
 removal of one row in either order all end with what the later read saw. A
 clock read for every put would not: two processes' clocks disagree, and of two
 reads, the one of an older state can take its time after the other.
 
+The same is why a soft-erased row's removal is versioned by the row alone. A
+row put back stamps a new `date_updated` when its write runs; a removal
+versioned by the loop's clock -- read while the row was being put back, or by a
+loop whose clock runs ahead -- would be newer than the put of the row put back,
+and the row would be readable and never found. Versioned by the row, a put of
+any state before the erase loses to it, and a row put back after it wins,
+whatever the loop's clock says. The microsecond is so that a put at the
+version the erase left -- an erase that stamps no `date_updated` -- is older
+than the removal rather than tied with it. A row that is gone has no state left,
+so its removal is versioned by the clock; its identifier is never written
+again, so nothing that follows it is a write it could hide.
+
 What that leaves, each in the package comment of `search` too:
 
 - **An entity with no version field** (the test app's `Joint`, `Reading` and
-  `Thing`): two reads in one process are in order, but two in two processes
+  `Thing`): its puts, and the removals of its rows erased softly, are versioned
+  by clocks. Two reads in one process are in order, but two in two processes
   whose clocks are `d` apart -- a lease changing hands -- may leave the older
-  if they were less than `d` apart. The row's next write, read more than `d`
-  later, puts it right. A search reads every candidate back, so a stale
+  if they were less than `d` apart; and such a row put back within `d` of its
+  removal may stay removed. The row's next write, read more than `d` later,
+  puts it right. A search reads every candidate back, so a stale
   document finds a row by what it used to hold and shows it as it is. Give an
   entity searched often a `date_updated` if that matters.
 - **Clocks of the writers.** `date_updated` is stamped by the process that
@@ -952,9 +1299,11 @@ What that leaves, each in the package comment of `search` too:
   write. It is the edge a row's compare-and-swap and a `Watch` have too.
 - **A row put back** after its document was removed -- written again beneath
   the servers and recorded with `pd.Record` -- is put at the version it
-  carries. If that is older than its removal, an engine that still remembers
-  the removal drops it: a row put back is stamped with a new `date_updated`, as
-  any write is, or it is found again only after its next write.
+  carries. If that is not past its removal -- put back with the `date_updated`
+  it had, or stamped by a writer whose clock is behind the one that erased it
+  -- an engine that still remembers the removal drops it: a row put back is
+  stamped with a new `date_updated`, as any write is, or it is found again only
+  after its next write.
 - **A write beneath the servers that changes a searched field and not the
   version** -- a migration rewriting a column -- is a document of the version
   the one before had; of two writes of one version the later is kept, which is
@@ -963,8 +1312,8 @@ What that leaves, each in the package comment of `search` too:
 ### While the engine does not answer
 
 Writes to the database go on succeeding, and their lines wait in the queue. A
-search answers `Unavailable` (section 7), and does not fall back to the search
-with no engine. The loop does not stop: a pass that fails is followed by a wait
+search that asks the engine about any type answers `Unavailable` (section 7),
+and does not fall back to the search with no engine. The loop does not stop: a pass that fails is followed by a wait
 that doubles from `Retry` (a second unless said) up to a minute, and the log
 says
 
@@ -975,46 +1324,76 @@ INFO search: the index is kept current again   after=...
 ```
 
 the first as it begins, the second once a minute while it lasts, the third when
-a pass succeeds again -- and then the queue drains. A panic in the adapter is a
-pass that failed, not a process that stops. The loop ends the process only
+the engine takes a write again -- not when a pass merely finds nothing due,
+which while it is down is most passes, the lines it was tried with being held
+-- and nothing in between. Then the queue drains: nothing was counted against
+a line for the outage, so **within about a minute of the engine coming back,
+at a pass a second, whatever the outage's length**. A panic in the adapter is
+a pass that failed, not a process that stops. The loop ends the process only
 when it was built without its queue, its rows or its engine.
 
 ### A whole tenant
 
 A line that says a tenant was taken out of the deployment (`pd.SearchTenantErased`,
 section 12) is every document of it removed in one call, which the engine
-makes only if it implements the optional `search.TenantRemover` --
-`RemoveTenant(ctx, tenant)`, beside `Engine`. The rows are gone, so nothing is
-left to name the documents by one at a time. With an engine that does not
-implement it, the line is said in the log as an error and taken out, so that it
-holds up nothing:
+makes if it implements the optional `search.TenantRemover` --
+`RemoveTenant(ctx, tenant)`, beside `Engine` -- in every index it has, one
+being filled included. The rows are gone, so nothing is left to name the
+documents by one at a time. It is removed twice, like a row's removal: as the
+line is read, and once more a grace later.
 
-```
-ERROR search: a tenant was taken out of the deployment, and the engine cannot take out its documents at once; ...   tenant=...
-```
-
-and the tenant's documents stay -- answering nothing, since a search reads each
-candidate back -- until the index is made again. The loop says once, as it
-starts, that its engine cannot.
+An engine that does not implement it, and can make its index again
+(`search.Reindexer`), makes it again instead, once the line's grace is past --
+the new index is made from the rows, and the tenant has none -- and the line is
+taken out after the swap, with every other such line read more than a minute
+before the reindex began: twelve tenants taken out at once are one reindex, not
+twelve. One that can do neither puts the line off a minute at a time and says so
+as an error each time (above): the tenant's documents, personal fields
+included, stay in the engine -- answering nothing, since a search reads each
+candidate back -- until an operator removes them. The loop says as it starts
+when its engine cannot remove a tenant, and which of the two it does instead.
 
 `RemoveTenant` forgets what the engine held of the tenant, removals included,
 so a tenant put back from its export (`pd.SearchTenantRestored`) is written
 again at the versions its rows carry: every row of every type in it, a page at
-a time in the order of their keys, its erased rows as removals. Lines are done
-in the order they were written, so a tenant taken out and put back in one batch
-ends put back.
+a time in the order of their keys, its erased rows as removals. A tenant taken
+out and put back ends put back: the line putting it back is done after the
+line taking it out each time that one is done (above).
 
 ### How far behind
 
-`Indexer.Behind(ctx)` is how many lines the queue holds and when the oldest
-was written (`Behind.Age(now)`): how far the index is behind the database. The
-loop asks it while its passes take whole batches, and says once a minute while
-the oldest line is more than a minute old, and once when it is not:
+`Indexer.Behind(ctx)` is what the queue holds, read from the queue, so every
+process says the same:
+
+| | |
+| --- | --- |
+| `Due`, `Oldest`, `Age(now)` | lines due now -- written and not yet done, or put off and due again -- and when the oldest was written |
+| `PutOff`, `PutOffOldest`, `PutOffAge(now)`, `PutOffMost` | lines put off for failing -- a row refused or unreadable by itself, a kind this build does not know, what the engine cannot do -- the oldest, and the most times any was put off |
+| `Waiting` | removals written once and waiting their second write -- and, for fifteen seconds, puts tried in a pass the engine took nothing of, which the queue does not tell apart |
+| `WaitingOnFill` | removals due their second write and put off because a new index is beside the one that answers |
+| `Unkept` | when a server with no engine last said it runs (section 12); zero with no line |
+
+The loop says once a minute while the oldest line due was written more than a
+minute ago, and once when it is not:
 
 ```
 WARN search: the index is behind the database   lines=... oldest=...
-INFO search: the index has caught up with the database   lines=...
+INFO search: the index has caught up with the database
 ```
+
+and once a minute while a new index has been beside the one that answers for
+more than a minute -- a reindex running long, or one that stopped part way,
+which only the next reindex removes -- since second removals wait meanwhile;
+after ten minutes, from a process that is filling none, at ERROR:
+
+```
+WARN search: another index is beside the one that answers, and the second write of each removal waits until it is swapped in or removed; ...
+ERROR search: another index has been beside the one that answers for minutes, and this process is not filling it: the second write of each removal waits on it. If no reindex is running in any process, one stopped part way; `search reindex` makes the index again, and its Begin removes what that one left   for=...
+```
+
+For the ERROR, see whether a reindex is running anywhere -- an operator's
+command, another replica starting -- and if none is, run `search reindex`.
+The loop does not: it cannot see another process's fill.
 
 ### Testing with an engine
 
@@ -1031,8 +1410,14 @@ n, err := b.Index.Pass(ctx) // one pass, by hand
 pdtest's engine implements `search.TenantRemover` and the abilities of section
 14 -- two indexes, the one that answers and one being filled, and the swap; it
 starts with an index made for no shape, `""`, which `e.Made(shape)` says
-otherwise of and `e.RemoveIndexes(ctx)` takes away. A test of an engine that
-does not have them hides them, `struct{ search.Engine }{e}`.
+otherwise of and `e.RemoveIndexes(ctx)` takes away. As the contract says an
+adapter does, a `Write` or a `RemoveTenant` reaches the indexes there were as
+it began, not as it lands -- one held across a `Begin` does not reach the new
+index -- and a `Fill`'s `Swap` and `Abandon` act on its own index only: a
+second `Begin` removes the first fill's index, whose writes and swap then fail.
+A test of an engine that does not have them hides them,
+`struct{ search.Engine }{e}`; one with some of them,
+`struct{ search.Engine; search.Reindexer }{e, e}`.
 
 ## 14. Saved, then searched; and the index made again
 
@@ -1092,17 +1477,23 @@ them, with no wall, a page at a time in the order of their keys, at the
 versions the loop writes -- and swapped in at once. **A search answers from
 the old index until the swap**, and never from neither.
 
-**It happens by itself** as the loop starts, before its first pass, when the
-engine has no index -- a deployment that has just named one -- or one made for
-another shape. The shape is `search.ShapeOf(pd.SearchNames)`: payday's
-document format and each searched type with the number and kind of each field
-it is found by, as one short value the engine records with the index. A build
-that searches one field more is another shape, and makes its index again as it
-starts; renaming a field is not. While it does, the passes wait and the lines
-written meanwhile are done after, into the new index; what calls write goes on
+**It happens by itself** as the loop starts, before its first pass, and when
+it looks again every minute, when the engine has no index -- a deployment that
+has just named one, or one whose indexes were removed under it -- or one made
+for another shape, or the line a server with no engine keeps (section 12) has
+not been kept for three minutes. The shape is `search.ShapeOf(pd.SearchNames)`:
+payday's document format and each searched type with how its tenant is found
+(the row itself, none, a column, or a path of edges, by numbers and domains)
+and the number and kind of each field it is found by, as one short value the
+engine records with the index. A build that searches one field more, or whose
+type moved into a tenant or onto another path to it, is another shape, and
+makes its index again as it starts; renaming a field is not. While it does, the passes wait and the lines
+written meanwhile are done after, into the new index -- their rows read by the
+fill as well; what calls write goes on
 reaching both indexes through `search.Fresh`. **With no index at all, a search
-is `Unavailable`** until the first is swapped in -- not empty, and not the
-search with no engine. A reindex that fails is tried again after the loop's
+that asks the engine is `Unavailable`** until the first is swapped in -- not
+empty, and not the search with no engine; one whose every type is read by its
+`List` (section 7) is answered as it always is. A reindex that fails is tried again after the loop's
 back-off, and the old index goes on answering; nothing half-made is left.
 
 **An operator asks for one** with `Indexer.Reindex(ctx)`, which answers once
@@ -1124,6 +1515,40 @@ write that failed leaves its line, which is taken again after. The versions
 make the order they land in not matter. This is why a pass reads the queue
 first and leaves the indexes to the engine's `Write`, which reads them last.
 
+**Nothing removed comes back with the swap.** A fill writes what it read, which
+may be gone by the time it writes it: a page of a tenant's rows read, then the
+tenant taken out whole, then the page written. And a put read before its row
+was erased hard, whose `Write` begins after the new index was begun, lands in
+it after the removal went to the old one only, and the fill has no row to
+remove. Either would be a document of something erased -- personal fields
+included -- in the index after the swap, and nothing would remove it.
+
+Neither stays, because **every removal is written twice** (section 13): once
+as its line is read, and once more a grace later on the database's clock --
+and that second write waits while a new index is being filled. A removal tried
+in a pass the engine took nothing of is put off by two minutes, the least
+grace, and its next write is the second in both senses.
+So it lands on the index that answers after
+the swap, and after anything that was on its way when the first was written:
+the tenant's second removal takes out the page the fill wrote, and the row's,
+versioned past the put, lands over it. That rests on exactly three things:
+
+- **a write lands within a minute of when it began, or not at all** -- the
+  loop's calls to the engine carry that deadline, `search.Fresh`'s two
+  seconds, and an adapter that heeds none bounds its requests by a timeout of
+  its own -- and the grace is at least twice that;
+- **a write begins as soon as what it writes was read**: a put read before its
+  row was removed began before the removal's line was read, which is after the
+  removal committed, so it has landed by the time of the second write;
+- **a fill longer than the grace** is still running when the second write is
+  due, which then waits for it to end.
+
+What could still go wrong: a put whose write began long after its read -- a
+process paused between the two for longer than the grace -- or an adapter that
+heeds no deadline and has no timeout of its own, lands after the second write.
+A search shows nothing of it; `search status` shows a type with more documents
+than rows, and `search reindex` is what clears it.
+
 ### What the engine has to be able to do
 
 An engine is two methods (section 5). Each ability more is an interface of its
@@ -1132,29 +1557,39 @@ package comment of each says what the adapter guarantees.
 
 | interface | | without it |
 | --- | --- | --- |
-| `search.Reindexer` | `IndexState(ctx)`: whether an index answers, the shape it was made for, and whether another is beside it; `Begin(ctx, shape)`: a new, empty index beside it, which every `Write` begun after reaches too, answering a `search.Fill` -- `Write` to it alone, `Swap` it in at once, or `Abandon` it | a reindex is refused with `search.ErrUnsupported`; the loop says once, as it starts, that it cannot make the index again, and keeps the index it has current from the queue. An index of another shape, or none, is made with the engine's own tools |
+| `search.Reindexer` | `IndexState(ctx)`: whether an index answers, the shape it was made for, and whether another is beside it -- asked as the loop starts, once a minute to see an index of its shape is there, and in a pass with a removal due its second write, so about as cheap as a write; `Begin(ctx, shape)`: a new, empty index beside it, removing any other beside it, which every `Write` and `RemoveTenant` begun after reaches too, answering a `search.Fill` -- `Write` to it alone, `Swap` it in at once, or `Abandon` it, each acting on that fill's own index and no other | a reindex is refused with `search.ErrUnsupported`; the loop says once, as it starts, that it cannot make the index again, and keeps the index it has current from the queue. An index of another shape, or none, is made with the engine's own tools; the line a server with no engine kept is left, and said |
 | `search.Counter` | `Count(ctx)`: documents of each type in the index that answers | the status says it cannot say |
 | `search.IndexRemover` | `RemoveIndexes(ctx)`: every index this deployment made, and no other deployment's | removing is refused with `search.ErrUnsupported` |
-| `search.TenantRemover` | section 13 | section 13 |
+| `search.TenantRemover` | section 13; in every index there is, one being filled included | section 13: the index made again, or the line put off and said |
 
 An engine with no index answers `Find` with `search.ErrNoIndex`, which a search
-answers `Unavailable`, and takes a `Write` as nothing written.
+answers `Unavailable`, and takes a `Write` as nothing written. Every write --
+`Write`, `RemoveTenant` -- lands within a minute of when it began or not at
+all: payday hands each a context with a deadline (a minute in the loop, two
+seconds in `search.Fresh`), and an adapter that does not heed one bounds its
+requests with a timeout of its own that is no longer.
 
 ### How the index stands
 
 `Indexer.Status(ctx)` writes nothing and says, for each type, how many rows the
 database holds that are not erased and how many documents the index that
 answers holds, if the engine can say (`search.Counter`); the shape of that
-index and of this build; the queue's length and the age of its oldest line;
+index and of this build; the queue (`Status.Behind`, section 13): the lines
+due and the age of the oldest, the lines put off for failing, the removals
+waiting their second write, those waiting on a fill, and when a server with no
+engine last said it runs;
 and whether another index is beside it (`Status.Reindexing()`) -- one being
-filled, or one a fill that stopped left, which the next reindex removes.
+filled, or one a fill that stopped left, which the next reindex removes. A
+type whose documents outnumber its rows holds a document of something gone.
 
 ### Taking search out
 
 `Indexer.RemoveIndexes(ctx)` removes every index the deployment made in its
 engine (`search.IndexRemover`), and then the deployment names no engine. A
-server still running with the engine named makes an index again as its loop
-next starts, and searches are `Unavailable` until then.
+server still running with the engine named finds the index gone within a
+minute, and makes an index again from the rows -- which the lines it took out
+meanwhile, written to no index, are among; searches that ask the engine are
+`Unavailable` until then.
 
 ### Commands
 
@@ -1208,11 +1643,13 @@ search:
 | `username`, `password` | the security plugin's basic authentication. `password` is printed redacted; written as a reference, as the reference |
 | `ca` | the PEM bundle the nodes' certificates chain to, written out or as `${file:...}`. Empty is the system's |
 | `index` | what this deployment's index names begin with. Required, with no default: every index under it is this deployment's to write, swap and remove, and two deployments on one cluster under one default would remove each other's |
-| `timeout` | how long a request may take when nothing sooner bounds it -- the loop's; a search is bounded by payday at three seconds, a call's own writes at two. `1m` unless said |
+| `timeout` | how long a call to the cluster may take, every request of it, when its context sets no deadline -- payday's own calls all set one: the loop's a minute, a search three seconds, a call's own writes two. `1m` unless said, and no more than `1m`: a write lands within a minute of when it began or not at all (section 14), and a longer one is refused as the process starts |
 
 A key the adapter does not know is refused as the process starts. So is an
-address with a password in it, a CA with no certificate, and a cluster that
-refuses the account: the adapter asks for this deployment's indexes as it is
+address with a password in it -- the secret goes under `password`, which is
+the name `config.SearchConfig` hides when configuration is printed -- a CA
+with no certificate, a `timeout` over a minute, and a cluster that refuses
+the account: the adapter asks for this deployment's indexes as it is
 built, so a wrong password stops the process rather than its first search.
 
 ### The image
@@ -1248,6 +1685,7 @@ One index of each type, behind an alias, under the prefix:
 | `app-robot-20261205090000123456` | that index: its type, and when its generation was begun |
 | `app-_20261205090000123456` | the generation's marker, which records what it was made for |
 | `app-_answering` | the alias of every index that answers, which a search asks |
+| `app-_filling` | the alias of the marker of a generation being filled, which the swap that puts it in and a `Begin` that removes it each take off it, so that only one of the two does |
 
 A generation is an index of each type made again together. Fields are mapped
 by number -- `f5` for the string at field 5, `m7` for the entries of the map
@@ -1308,6 +1746,16 @@ Section 13: saves succeed, searches are `Unavailable`, the queue waits, and the
 loop catches up once the cluster answers. A node that does not answer is
 passed over for the next one in `addrs`. The cluster's errors are answered as
 they are, and can hold the query's text, so the adapter logs nothing.
+
+A call is bounded as a whole -- every request, every node tried -- by its
+context, or by `timeout` where it has none, and a bulk write tells the cluster
+to wait for a shard no longer than the context has left. What no client can
+bound is a bulk a node has already taken: OpenSearch applies it whether or
+not anybody still waits for the answer. So "a write lands within a minute of
+when it began, or not at all" (section 14) holds here as far as the cluster's
+own queue allows; a node so loaded that a bulk it took waits there for
+minutes is the one case where a put can land after the second write of a
+removal, which `search status` shows as more documents than rows.
 
 ### Testing against one
 

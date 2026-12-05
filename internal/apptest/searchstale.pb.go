@@ -39,6 +39,15 @@ const (
 	// Every document of the tenant `object_id`, made again from its rows: the
 	// tenant was put back into the deployment beneath the servers.
 	SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED SearchStaleKind = 3
+	// Every document, made again from every row: the deployment runs, or ran,
+	// with this queue and no engine named, which writes no line for what
+	// changes, so an index made before then missed what changed since -- a row
+	// erased included. One line, at the least key of the domain, which each
+	// server built with no engine writes as it starts and moves `date_due`
+	// forward on once a minute for as long as it runs; `object_type` and
+	// `object_id` are empty. It is not read as the other lines are: a loop with
+	// an engine makes the index again once nobody has kept it for some minutes.
+	SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING SearchStaleKind = 4
 )
 
 // Enum value maps for SearchStaleKind.
@@ -48,12 +57,14 @@ var (
 		1: "SEARCH_STALE_KIND_ROW",
 		2: "SEARCH_STALE_KIND_TENANT_ERASED",
 		3: "SEARCH_STALE_KIND_TENANT_RESTORED",
+		4: "SEARCH_STALE_KIND_EVERYTHING",
 	}
 	SearchStaleKind_value = map[string]int32{
 		"SEARCH_STALE_KIND_UNSPECIFIED":     0,
 		"SEARCH_STALE_KIND_ROW":             1,
 		"SEARCH_STALE_KIND_TENANT_ERASED":   2,
 		"SEARCH_STALE_KIND_TENANT_RESTORED": 3,
+		"SEARCH_STALE_KIND_EVERYTHING":      4,
 	}
 )
 
@@ -118,20 +129,33 @@ func (x SearchStaleKind) Number() protoreflect.EnumNumber {
 // # Not the history
 //
 // It holds what has not been taken yet, from the moment a deployment had
-// something to take it: a deployment with no engine writes nothing here, and
-// one that turns an engine on later starts from an empty queue, and an index
-// made from the rows. Nothing may read this as everything that was written.
+// something to take it: a deployment with no engine writes nothing here but
+// one line, at one key, which each of its servers keeps saying is current for
+// as long as it runs ([SearchStaleKind] EVERYTHING) -- an index an engine made
+// before then misses whatever was written meanwhile -- and one that names an
+// engine again makes its index again from the rows once that line has stopped
+// being kept. Nothing may read this as everything that was written.
 //
-// **The numbers declared here are payday's**, its 8..10 among them. An overlay
-// in `proto/ext/payday/searchstale.ext.proto` adds fields at the numbers left
-// empty.
+// # When a line is due
+//
+// What the loop that takes it has to remember of a line it could not take out
+// yet is kept in the line and not in a process: when it is next to be looked
+// at, and how many times it was put off for failing. A process that keeps a
+// position in the queue, or a list of lines it tried, loses both with the
+// lease, and reads past a line committed behind where it was.
+//
+// **The numbers declared here are payday's**, its 8..11 and 15..16 among
+// them. An overlay in `proto/ext/payday/searchstale.ext.proto` adds fields at
+// the numbers left empty.
 type SearchStale struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Id          []byte                 `protobuf:"bytes,1,opt,name=id"`
 	xxx_hidden_Kind        SearchStaleKind        `protobuf:"varint,8,opt,name=kind,enum=app.SearchStaleKind"`
 	xxx_hidden_ObjectType  string                 `protobuf:"bytes,9,opt,name=object_type,json=objectType"`
 	xxx_hidden_ObjectId    []byte                 `protobuf:"bytes,10,opt,name=object_id,json=objectId"`
+	xxx_hidden_Failed      int32                  `protobuf:"varint,11,opt,name=failed"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
+	xxx_hidden_DateDue     *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=date_due,json=dateDue"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -189,9 +213,23 @@ func (x *SearchStale) GetObjectId() []byte {
 	return nil
 }
 
+func (x *SearchStale) GetFailed() int32 {
+	if x != nil {
+		return x.xxx_hidden_Failed
+	}
+	return 0
+}
+
 func (x *SearchStale) GetDateCreated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateCreated
+	}
+	return nil
+}
+
+func (x *SearchStale) GetDateDue() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_DateDue
 	}
 	return nil
 }
@@ -218,8 +256,16 @@ func (x *SearchStale) SetObjectId(v []byte) {
 	x.xxx_hidden_ObjectId = v
 }
 
+func (x *SearchStale) SetFailed(v int32) {
+	x.xxx_hidden_Failed = v
+}
+
 func (x *SearchStale) SetDateCreated(v *timestamppb.Timestamp) {
 	x.xxx_hidden_DateCreated = v
+}
+
+func (x *SearchStale) SetDateDue(v *timestamppb.Timestamp) {
+	x.xxx_hidden_DateDue = v
 }
 
 func (x *SearchStale) HasDateCreated() bool {
@@ -229,8 +275,19 @@ func (x *SearchStale) HasDateCreated() bool {
 	return x.xxx_hidden_DateCreated != nil
 }
 
+func (x *SearchStale) HasDateDue() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_DateDue != nil
+}
+
 func (x *SearchStale) ClearDateCreated() {
 	x.xxx_hidden_DateCreated = nil
+}
+
+func (x *SearchStale) ClearDateDue() {
+	x.xxx_hidden_DateDue = nil
 }
 
 type SearchStale_builder struct {
@@ -252,8 +309,24 @@ type SearchStale_builder struct {
 	// The row the line is about, or the tenant, for a line about a whole one.
 	// A column and not an edge, for the reason `Audit` gives: the line has to
 	// outlive the row, since a row erased is exactly a line whose row is gone.
-	ObjectId    []byte
+	ObjectId []byte
+	// How many times the line was put off for failing: its document could not
+	// be made or was refused by itself, its kind is not one the loop knows, or
+	// its engine cannot do it. What it is put off by grows with it; and zero
+	// says a line put off is waiting for its second write (see `date_due`).
+	// Below zero, its second write was due and has waited that many times for
+	// a new index to be filled -- longer each time -- which is what says how
+	// many lines a fill that stopped part way holds up, to any process.
+	Failed      int32
 	DateCreated *timestamppb.Timestamp
+	// When the line is next to be looked at, on the database's clock, which
+	// every process that reads it shares; unset is now, which is what every
+	// line is written with, wherever its key sorts. The loop reads the lines
+	// that are due -- half a batch of those never looked at, by key, and half
+	// of those put off, by this -- and so needs no position of its own. On the
+	// line saying the deployment runs with no engine, it is the last moment,
+	// on the database's clock, a server with no engine said it was running.
+	DateDue *timestamppb.Timestamp
 }
 
 func (b0 SearchStale_builder) Build() *SearchStale {
@@ -264,7 +337,9 @@ func (b0 SearchStale_builder) Build() *SearchStale {
 	x.xxx_hidden_Kind = b.Kind
 	x.xxx_hidden_ObjectType = b.ObjectType
 	x.xxx_hidden_ObjectId = b.ObjectId
+	x.xxx_hidden_Failed = b.Failed
 	x.xxx_hidden_DateCreated = b.DateCreated
+	x.xxx_hidden_DateDue = b.DateDue
 	return m0
 }
 
@@ -272,22 +347,27 @@ var File_app_payday_searchstale_proto protoreflect.FileDescriptor
 
 const file_app_payday_searchstale_proto_rawDesc = "" +
 	"\n" +
-	"\x1capp/payday/searchstale.proto\x12\x03app\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\xf8\x01\n" +
+	"\x1capp/payday/searchstale.proto\x12\x03app\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\xf5\x02\n" +
 	"\vSearchStale\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12(\n" +
 	"\x04kind\x18\b \x01(\x0e2\x14.app.SearchStaleKindR\x04kind\x12\x1f\n" +
 	"\vobject_type\x18\t \x01(\tR\n" +
 	"objectType\x12#\n" +
 	"\tobject_id\x18\n" +
-	" \x01(\fB\x06\xea\x82\x16\x02\x10@R\bobjectId\x12H\n" +
-	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated:\x12\xca\xfc\x15\x00\x8a\xbb\x16\n" +
+	" \x01(\fB\x06\xea\x82\x16\x02\x10@R\bobjectId\x12\x1f\n" +
+	"\x06failed\x18\v \x01(\x05B\a\xea\x82\x16\x03\x82\x01\x00R\x06failed\x12H\n" +
+	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated\x12=\n" +
+	"\bdate_due\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xea\x82\x16\x028\x01R\adateDue:/\xca\xfc\x15\x1d\x1a\x1b\x12\x03due\x1a\f\n" +
+	"\bdate_due\x10\x10\x1a\x06\n" +
+	"\x02id\x10\x01\x8a\xbb\x16\n" +
 	"\b,B\x02\n" +
-	"\x00H\x0e*\x00*\x9b\x01\n" +
+	"\x00H\x0e*\x00*\xbd\x01\n" +
 	"\x0fSearchStaleKind\x12!\n" +
 	"\x1dSEARCH_STALE_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SEARCH_STALE_KIND_ROW\x10\x01\x12#\n" +
 	"\x1fSEARCH_STALE_KIND_TENANT_ERASED\x10\x02\x12%\n" +
-	"!SEARCH_STALE_KIND_TENANT_RESTORED\x10\x03B2Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
+	"!SEARCH_STALE_KIND_TENANT_RESTORED\x10\x03\x12 \n" +
+	"\x1cSEARCH_STALE_KIND_EVERYTHING\x10\x04B2Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
 var file_app_payday_searchstale_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_app_payday_searchstale_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
@@ -299,11 +379,12 @@ var file_app_payday_searchstale_proto_goTypes = []any{
 var file_app_payday_searchstale_proto_depIdxs = []int32{
 	0, // 0: app.SearchStale.kind:type_name -> app.SearchStaleKind
 	2, // 1: app.SearchStale.date_created:type_name -> google.protobuf.Timestamp
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	2, // 2: app.SearchStale.date_due:type_name -> google.protobuf.Timestamp
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_app_payday_searchstale_proto_init() }

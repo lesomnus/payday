@@ -14,6 +14,10 @@ func (e *SearchStale) Proto() *apptest.SearchStale {
 	x.SetKind(apptest.SearchStaleKind(e.Kind))
 	x.SetObjectType(e.ObjectType)
 	x.SetObjectId(e.ObjectId[:])
+	x.SetFailed(e.Failed)
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
+	if e.DateDue != nil {
+		x.SetDateDue(timestamppb.New(*e.DateDue))
+	}
 	return x
 }

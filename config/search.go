@@ -40,12 +40,26 @@ import (
 // two engines name them alike. [SearchConfig.Options] is the place they are
 // carried in, and the adapter reads its own out of it ([SearchConfig.Decode]).
 // What hides a secret when configuration is printed is the rule every block
-// has: a value under a name that says it is secret -- `password`, `token`,
-// `key`, `secret`, `credentials`, and a name ending in one -- is printed
-// redacted at any depth, and one read through `${env:NAME}` or
-// `${file:/path}` is printed as the reference, which says where it is and not
-// what it is. An adapter names its secrets so, and a deployment writes them as
-// references.
+// has, and it goes by name: under a key that is `token`, `password`,
+// `secret`, `secrets`, `seal`, `key`, `keys`, `credential` or `credentials`,
+// or that ends in `_token`, `_password`, `_secret`, `_key` or `_keys` -- in
+// any case -- a value is printed redacted, and so is everything beneath it, at
+// any depth; and under `dsn`, or a key ending in `_dsn`, the password in a URL
+// or a `password=` is. A value read through `${env:NAME}` or `${file:/path}`
+// is printed as the reference, which says where it is and not what it is.
+//
+// The options are the adapter's own, so the rule sees only the names it
+// gives them, and two shapes it does not see are printed in the clear: a
+// secret under a name in camel case -- `apiKey`, `accessToken` -- and a
+// password inside an address under a name that is not a DSN's -- `addrs:
+// [https://app:hunter2@search-0:9200]`. So whoever writes an adapter:
+//
+//   - names each secret it reads so that the rule sees it: `password`,
+//     `token`, `api_key`, `credentials: {...}`;
+//   - says in its documentation that a deployment writes them as
+//     references, `${env:SEARCH_PASSWORD}` or `${file:/run/secrets/search}`;
+//   - and refuses an address that carries credentials, naming the option
+//     they go in instead.
 //
 // A value read through a reference is read once, when the process starts: an
 // engine's password rotated in its file is read by the next process.

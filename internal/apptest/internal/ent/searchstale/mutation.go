@@ -21,7 +21,10 @@ type Mutation struct {
 	addkind       *int32
 	object_type   *string
 	object_id     *uuid.UUID
+	failed        *int32
+	addfailed     *int32
 	date_created  *time.Time
+	date_due      *time.Time
 	clearedFields map[string]struct{}
 	exprs         map[string]sql.Querier
 	predicates    []predicate.SearchStale
@@ -124,6 +127,63 @@ func (m *Mutation) ResetObjectId() {
 	delete(m.exprs, FieldObjectId)
 }
 
+// SetFailed sets the "failed" field.
+func (m *Mutation) SetFailed(i int32) {
+	m.failed = &i
+	m.addfailed = nil
+	delete(m.clearedFields, FieldFailed)
+	delete(m.exprs, FieldFailed)
+}
+
+// Failed returns the value of the "failed" field in the mutation.
+func (m *Mutation) Failed() (r int32, exists bool) {
+	v := m.failed
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// AddFailed adds i to the "failed" field.
+func (m *Mutation) AddFailed(i int32) {
+	if m.addfailed != nil {
+		*m.addfailed += i
+	} else {
+		m.addfailed = &i
+	}
+}
+
+// AddedFailed returns the value that was added to the "failed" field in this mutation.
+func (m *Mutation) AddedFailed() (r int32, exists bool) {
+	v := m.addfailed
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearFailed clears the value of the "failed" field.
+func (m *Mutation) ClearFailed() {
+	m.failed = nil
+	m.addfailed = nil
+	delete(m.exprs, FieldFailed)
+	m.clearedFields[FieldFailed] = struct{}{}
+}
+
+// FailedCleared returns if the "failed" field was cleared in this mutation.
+func (m *Mutation) FailedCleared() bool {
+	_, ok := m.clearedFields[FieldFailed]
+	return ok
+}
+
+// ResetFailed resets all changes to the "failed" field.
+func (m *Mutation) ResetFailed() {
+	m.failed = nil
+	m.addfailed = nil
+	delete(m.clearedFields, FieldFailed)
+	delete(m.exprs, FieldFailed)
+}
+
 // SetDateCreated sets the "date_created" field.
 func (m *Mutation) SetDateCreated(t time.Time) {
 	m.date_created = &t
@@ -155,6 +215,42 @@ func (m *Mutation) DateCreatedCleared() bool {
 func (m *Mutation) ResetDateCreated() {
 	m.date_created = nil
 	delete(m.clearedFields, FieldDateCreated)
+}
+
+// SetDateDue sets the "date_due" field.
+func (m *Mutation) SetDateDue(t time.Time) {
+	m.date_due = &t
+	delete(m.clearedFields, FieldDateDue)
+	delete(m.exprs, FieldDateDue)
+}
+
+// DateDue returns the value of the "date_due" field in the mutation.
+func (m *Mutation) DateDue() (r time.Time, exists bool) {
+	v := m.date_due
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearDateDue clears the value of the "date_due" field.
+func (m *Mutation) ClearDateDue() {
+	m.date_due = nil
+	delete(m.exprs, FieldDateDue)
+	m.clearedFields[FieldDateDue] = struct{}{}
+}
+
+// DateDueCleared returns if the "date_due" field was cleared in this mutation.
+func (m *Mutation) DateDueCleared() bool {
+	_, ok := m.clearedFields[FieldDateDue]
+	return ok
+}
+
+// ResetDateDue resets all changes to the "date_due" field.
+func (m *Mutation) ResetDateDue() {
+	m.date_due = nil
+	delete(m.clearedFields, FieldDateDue)
+	delete(m.exprs, FieldDateDue)
 }
 
 // Where appends a list predicates to the Mutation builder.
@@ -191,7 +287,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 6)
 	if m.kind != nil || m.exprs[FieldKind] != nil {
 		fields = append(fields, FieldKind)
 	}
@@ -201,8 +297,14 @@ func (m *Mutation) Fields() []string {
 	if m.object_id != nil || m.exprs[FieldObjectId] != nil {
 		fields = append(fields, FieldObjectId)
 	}
+	if m.failed != nil || m.exprs[FieldFailed] != nil {
+		fields = append(fields, FieldFailed)
+	}
 	if m.date_created != nil {
 		fields = append(fields, FieldDateCreated)
+	}
+	if m.date_due != nil || m.exprs[FieldDateDue] != nil {
+		fields = append(fields, FieldDateDue)
 	}
 	return fields
 }
@@ -224,8 +326,12 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.ObjectType()
 	case FieldObjectId:
 		return m.ObjectId()
+	case FieldFailed:
+		return m.Failed()
 	case FieldDateCreated:
 		return m.DateCreated()
+	case FieldDateDue:
+		return m.DateDue()
 	}
 	return nil, false
 }
@@ -275,6 +381,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetObjectId(v)
 		return nil
+	case FieldFailed:
+		v, ok := value.(int32)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailed(v)
+		return nil
 	case FieldDateCreated:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -284,6 +400,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDateCreated(v)
+		return nil
+	case FieldDateDue:
+		v, ok := value.(time.Time)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDateDue(v)
 		return nil
 	}
 	return fmt.Errorf("unknown SearchStale field %s", name)
@@ -313,8 +439,12 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		m.ResetObjectType()
 	case FieldObjectId:
 		m.ResetObjectId()
+	case FieldFailed:
+		m.ResetFailed()
 	case FieldDateCreated:
 		return fmt.Errorf("field %s cannot be assigned an expression: it is immutable, and an expression is written only by an update", name)
+	case FieldDateDue:
+		m.ResetDateDue()
 	default:
 		return fmt.Errorf("unknown SearchStale field %s", name)
 	}
@@ -345,6 +475,12 @@ func (m *Mutation) ExprFields() []string {
 	if _, ok := m.exprs[FieldObjectId]; ok {
 		fields = append(fields, FieldObjectId)
 	}
+	if _, ok := m.exprs[FieldFailed]; ok {
+		fields = append(fields, FieldFailed)
+	}
+	if _, ok := m.exprs[FieldDateDue]; ok {
+		fields = append(fields, FieldDateDue)
+	}
 	return fields
 }
 
@@ -354,6 +490,9 @@ func (m *Mutation) AddedFields() []string {
 	var fields []string
 	if m.addkind != nil {
 		fields = append(fields, FieldKind)
+	}
+	if m.addfailed != nil {
+		fields = append(fields, FieldFailed)
 	}
 	return fields
 }
@@ -365,6 +504,8 @@ func (m *Mutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case FieldKind:
 		return m.AddedKind()
+	case FieldFailed:
+		return m.AddedFailed()
 	}
 	return nil, false
 }
@@ -381,6 +522,13 @@ func (m *Mutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddKind(v)
 		return nil
+	case FieldFailed:
+		v, ok := value.(int32)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddFailed(v)
+		return nil
 	}
 	return fmt.Errorf("unknown SearchStale numeric field %s", name)
 }
@@ -389,8 +537,14 @@ func (m *Mutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *Mutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(FieldFailed) {
+		fields = append(fields, FieldFailed)
+	}
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
+	}
+	if m.FieldCleared(FieldDateDue) {
+		fields = append(fields, FieldDateDue)
 	}
 	return fields
 }
@@ -406,8 +560,14 @@ func (m *Mutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *Mutation) ClearField(name string) error {
 	switch name {
+	case FieldFailed:
+		m.ClearFailed()
+		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
+		return nil
+	case FieldDateDue:
+		m.ClearDateDue()
 		return nil
 	}
 	return fmt.Errorf("unknown SearchStale nullable field %s", name)
@@ -426,8 +586,14 @@ func (m *Mutation) ResetField(name string) error {
 	case FieldObjectId:
 		m.ResetObjectId()
 		return nil
+	case FieldFailed:
+		m.ResetFailed()
+		return nil
 	case FieldDateCreated:
 		m.ResetDateCreated()
+		return nil
+	case FieldDateDue:
+		m.ResetDateDue()
 		return nil
 	}
 	return fmt.Errorf("unknown SearchStale field %s", name)

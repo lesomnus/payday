@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,10 +34,55 @@ import (
 // engines of one name are two processes of one deployment.
 func TestContract(t *testing.T) {
 	opensearchtest.Config(t) // skips without a cluster, before any subtest is named
-	searchcontract.Run(t, searchcontract.Subject{New: func(t *testing.T, name string) searchcontract.Engine {
-		return deployment(t, name)
-	}})
+	searchcontract.Run(t, searchcontract.Subject{
+		New: func(t *testing.T, name string) searchcontract.Engine {
+			return deployment(t, name)
+		},
+		Hold: func(t *testing.T, e searchcontract.Engine, held func()) {
+			holdersMu.Lock()
+			h := holders[e.(*searchopensearch.Engine)]
+			holdersMu.Unlock()
+			require.NotNil(t, h, "an engine deployment made")
+			h.hold(held)
+		},
+	})
 }
+
+// holder holds the first request an engine sends after it is told to, but a
+// list of its indexes -- which every call that writes or begins starts with,
+// so that the call is held once it has read which indexes it acts on and
+// before it acts on any ([searchcontract.Subject.Hold]). The request goes on
+// with its own context, as it was made: one that ended meanwhile is the
+// transport's error.
+type holder struct {
+	rt   http.RoundTripper
+	mu   sync.Mutex
+	held func()
+}
+
+func (h *holder) hold(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.held = f
+}
+
+func (h *holder) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !(req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/_alias")) {
+		h.mu.Lock()
+		f := h.held
+		h.held = nil
+		h.mu.Unlock()
+		if f != nil {
+			f()
+		}
+	}
+	return h.rt.RoundTrip(req)
+}
+
+var (
+	holdersMu sync.Mutex
+	holders   = map[*searchopensearch.Engine]*holder{}
+)
 
 // deployments is each running test's base configuration.
 var (
@@ -65,7 +111,17 @@ func deployment(t *testing.T, name string) *searchopensearch.Engine {
 	}
 	c := base
 	c.Index = base.Index + "-" + name
+	h := &holder{}
+	c.Wrap = func(rt http.RoundTripper) http.RoundTripper { h.rt = rt; return h }
 	e := opensearchtest.New(t, c)
+	holdersMu.Lock()
+	holders[e] = h
+	holdersMu.Unlock()
+	t.Cleanup(func() {
+		holdersMu.Lock()
+		defer holdersMu.Unlock()
+		delete(holders, e)
+	})
 
 	deploymentsMu.Lock()
 	first := !named[t][name]

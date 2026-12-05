@@ -132,7 +132,20 @@ func printStatus(cmd *xli.Command, s search.Status, now time.Time) {
 	if s.Reindexing() {
 		cmd.Printf("reindex: another index is beside it, being filled or left by one that stopped\n")
 	}
-	cmd.Printf("queue: %d lines, the oldest %s old\n", s.Behind.Lines, s.Behind.Age(now).Round(time.Second))
+	cmd.Printf("queue: %d lines due, the oldest %s old; %d removals waiting for their second write, or held seconds after a pass the engine took nothing of\n",
+		s.Behind.Due, s.Behind.Age(now).Round(time.Second), s.Behind.Waiting)
+	if s.Behind.WaitingOnFill > 0 {
+		cmd.Printf("waiting on a fill: %d removals whose second write waits for the index beside this one to be swapped in or removed -- "+
+			"if no reindex is running, one stopped part way, and `search reindex` removes what it left\n", s.Behind.WaitingOnFill)
+	}
+	if s.Behind.PutOff > 0 {
+		cmd.Printf("put off: %d lines that failed, or this build does not do, the oldest %s old, put off %d times at the most -- the loop's log says which\n",
+			s.Behind.PutOff, s.Behind.PutOffAge(now).Round(time.Second), s.Behind.PutOffMost)
+	}
+	if !s.Behind.Unkept.IsZero() {
+		cmd.Printf("no engine: a server with no search engine named last said it runs %s ago; the index is made again once none has for a few minutes\n",
+			age(s.Behind.Unkept, now).Round(time.Second))
+	}
 
 	w := tabwriter.NewWriter(cmd, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "TYPE\tROWS\tDOCUMENTS")
@@ -148,3 +161,5 @@ func printStatus(cmd *xli.Command, s search.Status, now time.Time) {
 		cmd.Println("documents: the engine cannot say, or has no index")
 	}
 }
+
+func age(t, now time.Time) time.Duration { return max(now.Sub(t), 0) }

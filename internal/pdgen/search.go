@@ -319,7 +319,7 @@ func EmitSearch(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	}
 
 	for _, v := range vs {
-		emitSearchName(g, v, p, root)
+		emitSearchName(g, s, v, p, root)
 	}
 
 	g.P("// SearchNames is what a search finds: each entity that declares")
@@ -362,7 +362,7 @@ func EmitSearch(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("}")
 	g.P("")
 
-	emitSearchServe(g, vs, root)
+	emitSearchServe(g, vs, p, root)
 }
 
 // emitSearchServe writes `Search`: what `ResourceService.Search` answers
@@ -396,10 +396,42 @@ func EmitSearch(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 // The search itself is payday's (`resource`), which cannot name an app's
 // types; what is particular to each type is how it is read, and that is
 // written here, where the type is known: a page of its List, its List
-// filtered by reference to some of its rows, its Get. A type with no List
-// has none of the first two, and one whose List takes no `ref` filter has no
-// second.
-func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, root protogen.GoImportPath) {
+// filtered by reference to some of its rows, its Get, and whether a caller's
+// reads of it are narrowed by more than an engine's query can say. A type
+// with no List has none of the first two, and one whose List takes no `ref`
+// filter has no second.
+//
+// # Narrowed, by the scope on the sink
+//
+// An engine is asked about a type only when everything that narrows the
+// caller's reads of it is in the query -- the tenants and the readable rows --
+// and a type narrowed by anything else is read by its List
+// (`resource.SearchType.Narrowed`). What else narrows a read is the scope
+// installed on the walled sink, the one its reads and `ResourceProjector`
+// are narrowed by, and it is taken apart here, per type and per call, in the
+// context the policy gave the type's read, before any layer of the app's:
+// payday's wall says the tenants, which are in the query (the tenant a
+// document carries is the one the wall's predicate reaches, through the same
+// rows for a type that reaches it through others);
+// the relations' scope says the readable rows, which are too; a `bare.Scopes`
+// is each of its own; and every other scope -- a set's (`pd.Grouped`), an
+// app's own -- is asked for the type, and a predicate that is not nil is a
+// narrowed read. A scope that wraps the wall where it cannot be seen is asked
+// as any other and answers the wall's predicate, so it narrows: closed, and
+// visible to its author as a type never asked of the engine. A set narrows only
+// a caller `frame.NarrowSet` does not answer "every set", and the type goes to
+// the engine for the rest; a document could carry its set and a query a set
+// condition, by fields on `search.Doc` and `search.Kind`, and does not yet.
+//
+// What a layer adds to a context on the way down is the app's, and nothing up
+// here sees it: a scope that narrows only on a layer's word answers "nothing"
+// here and hides at the sink, under the layer, and its rows are candidates as
+// a layer's are -- the guide's documented limit, and why a scope decides from
+// the caller's frame. Carrying a witness of what the sink was asked back up
+// through the context, with a probing read of each type through the whole
+// stack, was rejected: a read per type per search, and a relationship
+// engine's Lister asked twice, for a scope written against what a scope is.
+func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, p Paths, root protogen.GoImportPath) {
 	g.P("// Search is what ResourceService.Search answers with: the types SearchNames")
 	g.P("// lists, each read through `stack` -- the stack this app serves, every layer")
 	g.P("// on it -- as the caller, by its List, or its Get where it has none. Each")
@@ -421,6 +453,7 @@ func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, root protogen.GoIm
 	g.P("	if !ok {")
 	g.P("		return ", pkgResource.Ident("Searching"), "{}, ", pkgErrors.Ident("New"), "(\"search: the stack stands on no pd.Sink that can be found, and the relations installed on it are what a search is narrowed by: every layer must have a Next (embed app.Overlay), and the stack must stand on a pd.Sink value\")")
 	g.P("	}")
+	g.P("	scope := walled.Server.Store.Scope")
 	g.P("	x := ", pkgResource.Ident("Searching"), "{Names: SearchNames, Guard: guard, Engine: engine, Types: map[string]", pkgResource.Ident("SearchType"), "{")
 	for _, v := range vs {
 		e := v.GoName()
@@ -457,6 +490,12 @@ func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, root protogen.GoIm
 				g.P("			},")
 			}
 		}
+		g.P("			Narrowed: func(ctx ", pkgCtx.Ident("Context"), ") (bool, error) {")
+		g.P("				return searchNarrows(scope, func(s ", p.Bare.Ident("Scope"), ") (bool, error) {")
+		g.P("					p, err := s.", e, "Scope(ctx)")
+		g.P("					return p != nil, err")
+		g.P("				})")
+		g.P("			},")
 		if v.Rpcs().HasGet() {
 			g.P("			Get: func(ctx ", pkgCtx.Ident("Context"), ", id ", pkgPdid.Ident("Id"), ") (", pkgProto.Ident("Message"), ", error) {")
 			g.P("				v, err := stack.", e, "().Get(ctx, ", root.Ident(e+"GetRequest_builder"), "{Ref: ", root.Ident(e+"Ref_builder"), "{Id: id.Bytes()}.Build()}.Build())")
@@ -475,6 +514,33 @@ func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, root protogen.GoIm
 	g.P("	return x, nil")
 	g.P("}")
 	g.P("")
+
+	g.P("// searchNarrows answers whether `s`, the scope installed on the sink, narrows")
+	g.P("// a read of one type by more than an engine's query says: `ask` asks a scope")
+	g.P("// for that type, in the context the policy gave the read, before any layer")
+	g.P("// of the app's -- so a scope decides from the caller's frame, and one that")
+	g.P("// narrows only on a layer's word answers nothing here. The wall says the")
+	g.P("// tenants and the relations' scope the readable rows, both in the query; a")
+	g.P("// bare.Scopes is each of its own; any other scope is asked, and narrows")
+	g.P("// where it answers a predicate. A set's scope narrows a caller held to some")
+	g.P("// sets: a document does not carry its set, and a query has no set")
+	g.P("// condition, yet.")
+	g.P("func searchNarrows(s ", p.Bare.Ident("Scope"), ", ask func(", p.Bare.Ident("Scope"), ") (bool, error)) (bool, error) {")
+	g.P("	switch v := s.(type) {")
+	g.P("	case nil, wall, relationsScope:")
+	g.P("		return false, nil")
+	g.P("	case ", p.Bare.Ident("Scopes"), ":")
+	g.P("		for _, s := range v {")
+	g.P("			narrows, err := searchNarrows(s, ask)")
+	g.P("			if err != nil || narrows {")
+	g.P("				return narrows, err")
+	g.P("			}")
+	g.P("		}")
+	g.P("		return false, nil")
+	g.P("	}")
+	g.P("	return ask(s)")
+	g.P("}")
+	g.P("")
 }
 
 const pkgPage = protogen.GoImportPath("github.com/lesomnus/payday/page")
@@ -484,12 +550,13 @@ func searchVar(v *Entity) string { return "search" + v.GoName() + "Name" }
 
 // emitSearchName writes `v`'s entry of `SearchNames`, as a variable of its own
 // so that `Search<E>Doc` reads the entry without looking it up.
-func emitSearchName(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoImportPath) {
+func emitSearchName(g *protogen.GeneratedFile, s *Schema, v *Entity, p Paths, root protogen.GoImportPath) {
 	g.P("// ", searchVar(v), " is ", v.GoName(), "'s entry of SearchNames.")
 	g.P("var ", searchVar(v), " = ", pkgSearch.Ident("Name"), "{")
 	g.P("	Type:   ", p.EntPkg(v).Ident("Table"), ",")
 	g.P("	Entity: ", strconv.Quote(string(v.FullName())), ",")
 	g.P("	Domain: ", v.GoName(), "Domain,")
+	g.P("	Tenant: ", strconv.Quote(searchTenant(s, v)), ",")
 	g.P("	Fields: []", pkgSearch.Ident("Field"), "{")
 	for _, f := range v.Search.Fields {
 		var more string
@@ -514,6 +581,59 @@ func emitSearchName(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen
 	}
 	g.P("}")
 	g.P("")
+}
+
+// searchTenant is how the tenant of a document of `v` is found, as
+// `search.Name.Tenant` says it -- the way [emitSearchDoc] reads it -- by
+// numbers and domains, so that a field or an entity renamed leaves it as it is
+// and a path that reaches the tenant another way does not:
+//
+//   - `self`: the row is a tenant.
+//   - `none`: `global`, in no tenant.
+//   - `stamp N via P`: the column at N holds what the path P reaches.
+//   - `column N`: the column at N holds the tenant.
+//   - `via P`: the path P of edges reaches it, each step `N>D`, the edge's
+//     number and the domain of the entity it reaches.
+func searchTenant(s *Schema, v *Entity) string {
+	number := func(e graph.Entity, name string) int {
+		for f := range e.Props() {
+			if f.Name() == name {
+				return int(f.Number())
+			}
+		}
+		return 0
+	}
+	path := func() string {
+		steps := []string{}
+		var at graph.Entity = v.Entity
+		for _, name := range v.Via {
+			e, ok := edge(at, name)
+			if !ok {
+				return "?"
+			}
+			d := 0
+			for _, w := range s.Entities {
+				if w.FullName() == e.Target().FullName() {
+					d = int(w.Domain)
+				}
+			}
+			steps = append(steps, fmt.Sprintf("%d>%d", e.Number(), d))
+			at = e.Target()
+		}
+		return strings.Join(steps, ".")
+	}
+
+	switch {
+	case v.IsTenant:
+		return "self"
+	case v.IsGlobal:
+		return "none"
+	case v.Stamp != "":
+		return fmt.Sprintf("stamp %d via %s", number(v.Entity, v.Stamp), path())
+	case len(v.Columns) == 1:
+		return fmt.Sprintf("column %d", number(v.Entity, v.Columns[0]))
+	}
+	return "via " + path()
 }
 
 // emitSearchDoc writes `Search<E>Doc`; see [EmitSearch] for what it reads and

@@ -16,9 +16,9 @@ import (
 	"github.com/lesomnus/payday/search"
 )
 
-// Write applies `ops` to every generation that has a marker -- the one that
-// answers, and one being filled beside it -- as the cluster lists them when it
-// begins, in one bulk request, and answers once what it wrote can be found
+// Write applies `ops` to every live generation -- the one that answers, and
+// one being filled beside it ([state.live]) -- as the cluster lists them when
+// it begins, in one bulk request, and answers once what it wrote can be found
 // (`refresh=wait_for`, a second at most): a call's own writes are put in the
 // index before the call answers ([search.Fresh]), and a search right after
 // must find them. With no generation it writes nothing, and that is not an
@@ -55,8 +55,23 @@ import (
 // an alias of exactly that index, with `require_alias`: one removed since it
 // was listed -- swapped out, abandoned -- is refused for this write rather
 // than made again empty, and a write to a generation that is gone is a write
-// to nothing that needs it.
+// to nothing that needs it. So with every index removed under a running
+// server, a Write makes none: the loop finds no index within a minute and
+// makes one from the rows.
+//
+// # Within a minute, or not at all
+//
+// The whole call is bounded by its context, or by the configured timeout
+// where the context sets no deadline ([client.bound]), every node it tries
+// included; and the bulk request tells the cluster how long it may wait for a
+// shard ([bulkTimeout]). What it cannot bound is a bulk the cluster has begun
+// to apply when the context ends: OpenSearch does not cancel a write a client
+// stopped waiting for. A bulk a node has taken -- in its write queue, or
+// being applied -- lands when the node gets to it, which is the cluster's
+// load and not anything a client can bound.
 func (e *Engine) Write(ctx context.Context, ops []search.Op) error {
+	ctx, cancel := e.c.bound(ctx)
+	defer cancel()
 	if len(ops) == 0 {
 		return nil
 	}
@@ -142,7 +157,7 @@ func (e *Engine) write(ctx context.Context, s state, to []*generation, ops []sea
 		kept := []*generation{}
 		for _, g := range to {
 			now := s.of(g.gen)
-			if now == nil || !now.marked {
+			if now == nil || !(now.answers || now.filling) {
 				if now != nil {
 					_ = e.drop(ctx, now.names(e))
 				}
@@ -366,7 +381,7 @@ func (e *Engine) bulk(ctx context.Context, body []byte, n int, refresh string, g
 			} `json:"error"`
 		} `json:"items"`
 	}
-	if err := e.c.do(ctx, "POST", "/_bulk?require_alias=true&refresh="+refresh, body, "application/x-ndjson", &v); err != nil {
+	if err := e.c.do(ctx, "POST", "/_bulk?require_alias=true&refresh="+refresh+"&timeout="+bulkTimeout(ctx), body, "application/x-ndjson", &v); err != nil {
 		return err
 	}
 	if !v.Errors {

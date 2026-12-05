@@ -8,6 +8,7 @@ import (
 	entsql "github.com/protobuf-orm/ent/dialect/entsql"
 	schema "github.com/protobuf-orm/ent/schema"
 	field "github.com/protobuf-orm/ent/schema/field"
+	index "github.com/protobuf-orm/ent/schema/index"
 )
 
 type SearchStale struct {
@@ -22,9 +23,22 @@ func (SearchStale) Fields() []ent.Field {
 		field.Int32("kind"),
 		field.String("object_type"),
 		field.Uuid("object_id"),
+		field.Int32("failed").
+			Optional().
+			Default(0),
 		field.Time("date_created").
 			Immutable().
 			Optional(),
+		field.Time("date_due").
+			Nillable().
+			Optional(),
+	}
+}
+
+func (SearchStale) Indexes() []ent.Index {
+	return []ent.Index{
+		index.Fields("date_due", "id").
+			StorageKey("searchstale_due"),
 	}
 }
 

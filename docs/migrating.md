@@ -37,6 +37,54 @@ image with nori and the rest are in
 [the guide](guide/search.md#15-opensearch-the-adapter-payday-ships). An
 adapter of an app's own keeps working as it did; nothing in `search` changed.
 
+## The search queue's lines say when they are due, and a server with no engine keeps saying so
+
+**It applies to you** if your app keeps a search queue, implements
+`search.Queue` itself, or writes a search engine's adapter.
+
+The queue's entity has two fields more, `failed` (11) and `date_due` (16),
+and an index on `date_due` and the key; `pd gen` writes them and the
+migration adds them. `search.Queue` reads the database's clock, `Now(ctx)`,
+which every time it holds is on; reads the lines that are due,
+`Due(ctx, now, n)`, half a batch of those never looked at and half of those
+put off (`search.DueSplit`); puts lines off, `PutOff(ctx, ids, until, why)`,
+with a `search.PutOffFor` saying what becomes of their count; reads the lines
+of a kind, `OfKind(ctx, kind)`; counts by what the loop does with them,
+`Count(ctx, now)`; and keeps the line a server with no engine says so on, at
+the database's now: `Mark(ctx)`, `Marked`, `Unmark`. The generated
+`pd.SearchQueue` has them all (payday#379). `search.Stale` has `Due` and
+`Failed`, below none for a removal whose second write waited on a fill;
+`search.Behind` has `Due`, `PutOff`, `PutOffOldest`, `PutOffMost`, `Waiting`,
+`WaitingOnFill` and `Unkept` in place of `Lines`, `Left` and `LeftOldest`.
+`search.Unkept` has no clock of its own.
+
+`pd.SearchUnkept` is gone. With no engine, run the loop that keeps the line,
+in place of the call in `serve`:
+
+```go
+if engine != nil {
+	// ... the search.Indexer ...
+} else {
+	s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
+}
+```
+
+`pd doctor` says when an app that keeps a queue runs none. A loop with an
+engine leaves a line kept within three minutes and says so at ERROR, and makes
+the index again once it is not. `search.Indexer.Grace` is the time between a
+removal's two writes, on the database's clock; one shorter than two minutes is
+refused. `search.Indexer.Now` is the version of a row with no version field,
+and nothing the queue holds.
+
+An adapter's contract says more, and the adapter checks it holds:
+`Engine.Write` and `TenantRemover.RemoveTenant` choose the indexes they reach
+as they begin, and `RemoveTenant` reaches one being filled; `IndexState` is
+asked as the loop starts, once a minute, and in a pass with a removal due its
+second write; `Begin` removes any index beside the one that answers, a live
+fill's included, and a `Fill`'s `Swap` and `Abandon` act on its own index only;
+and every write lands within a minute of when it began, or not at all. See
+[the search guide](guide/search.md#what-becomes-of-a-line).
+
 ## A call's writes are indexed before it answers, and an index is made again
 
 **It applies to you** if your app builds a `search.Indexer`, implements
@@ -55,8 +103,8 @@ s.Fresh = &search.Fresh{Indexer: *s.Index}
 
 With a shape, the loop makes the index again as it starts when the engine has
 none or one of another shape; without one it never does, and a deployment that
-has just named an engine answers every search `Unavailable` until an operator
-calls `Indexer.Reindex`. The trail's lease is the indexer's too
+has just named an engine answers every search that asks it `Unavailable` until
+an operator calls `Indexer.Reindex`. The trail's lease is the indexer's too
 (`Indexer.Lease`), so that two reindexes take turns. `pd doctor` says when an
 indexer has no `Shape`, or the app builds no `search.Fresh`.
 
@@ -90,7 +138,7 @@ searching, err := pd.Search(s.Walled, guard, engine)
 
 `pd gen` writes `pd.SearchRows` beside `pd.SearchQueue` for an app that keeps a
 queue; an app that keeps none generates what it did. `search.Queue` has a third
-method, `Len`, which the generated queue has. `pd doctor` says when an app that
+method, `Count`, which the generated queue has. `pd doctor` says when an app that
 keeps a queue builds no `search.Indexer`, or never spins it. See
 [the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
 
@@ -125,14 +173,14 @@ that does not stops compiling. See
 your `cmd/serve.go` registers `ResourceService` inside `Server.Grpc`.
 
 `pd new` writes the service's assembly as a method of its own,
-`Server.Resources(c Config) (*resource.Server, error)`, which `Server.Grpc`
-registers, and `pd sandbox init` writes a `wasm/main.go` that registers it too.
-An app written before moves the lines from `walled, ok :=
-app.Find[pd.Sink](s.Walled)` to `pd.Resources(...)` out of `Grpc` into that
-method, and has `Grpc` call it:
+`Server.Resources(ctx context.Context, c Config) (*resource.Server, error)`,
+which `Server.Grpc` registers with its own `ctx`, and `pd sandbox init` writes
+a `wasm/main.go` that registers it too. An app written before moves the lines
+from `walled, ok := app.Find[pd.Sink](s.Walled)` to `pd.Resources(...)` out of
+`Grpc` into that method, and has `Grpc` call it:
 
 ```go
-resources, err := s.Resources(c)
+resources, err := s.Resources(ctx, c)
 if err != nil {
 	return nil, err
 }
@@ -144,7 +192,7 @@ Its sandbox builds from a `cmd.Config` it keeps (`c := cmd.Config{...}`, then
 `gate.Unary(s.Policy)`, and registers the service after the app's own:
 
 ```go
-resources, err := s.Resources(c)
+resources, err := s.Resources(ctx, c)
 if err != nil {
 	log.Fatal(err)
 }
@@ -154,7 +202,9 @@ pdpb.RegisterResourceServiceServer(srv, resources)
 The interceptor is what publishes a call's changes. Without it a write in the
 page published nothing, and an entity's `Watch` there sent what was there and
 then nothing, ever; it is sent each write now. A search in the sandbox is
-always the one with no engine. See
+always the one with no engine. `ctx` is there for a search's logger: an app
+that declares a search sets `searching.Log = log.From(ctx)` in `Resources`, so
+what a search says of its engine goes where the server's own lines go. See
 [the search guide](guide/search.md#10-serving-it-and-the-sandbox).
 
 ## `ResourceService` answers `Search`
@@ -183,7 +233,14 @@ then held to its own `List` (or `Get`) as well. The access record reads a
 hit's row as it reads a `WatchEvent`'s, and keeps a search's request without
 what was typed. A `relation.Options.Skip` that says yes to
 `/payday.ResourceService/Search` would open every type a search reads; leave
-it out. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
+it out. Making `Search` public, or covering it by a delegation, finds nothing:
+a search reads for no caller without a credential, no delegated call and no
+account calling as itself. `pd.Cost` charges a search one call for each type
+it searches, so a limit's burst below the number of searchable types refuses a
+search of every type. With an engine, a type the app's own scope narrows for a
+caller -- a `bare.Scope` beside the wall, a set -- is read by its `List` and
+not asked of the engine; an app that hides whole rows from some readers does
+it with relations or a scope, not in a layer. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
 
 ## An entity may say what a search finds it by
 

@@ -280,7 +280,7 @@ func TestAnEngineWithoutTheAbilities(t *testing.T) {
 	x.False(s.Known)
 	x.False(s.Reindexing())
 	x.Equal([]search.TypeStatus{{Type: "robot", Rows: 1}, {Type: "joint"}}, s.Types)
-	x.Equal(1, s.Behind.Lines)
+	x.Equal(1, s.Behind.Due)
 
 	spun(t, g, func() bool { return len(g.q.left()) == 0 })
 	x.Equal(1, countSaid(g, "the engine cannot make its index again"))
@@ -357,7 +357,7 @@ func TestStatus(t *testing.T) {
 	x.True(s.Known)
 	x.Equal(search.IndexState{Exists: true, Shape: "s1"}, s.Index)
 	x.Equal([]search.TypeStatus{{Type: "robot", Rows: 3, Docs: 2, Counted: true}, {Type: "joint", Counted: true}}, s.Types)
-	x.Equal(search.Behind{Lines: 1, Oldest: t0}, s.Behind)
+	x.Equal(search.Behind{Due: 1, Oldest: t0}, s.Behind)
 	x.False(s.Reindexing())
 
 	g.r.onPage = func(int) error {
@@ -377,15 +377,17 @@ func TestStatus(t *testing.T) {
 	x.False(s.Types[0].Counted)
 }
 
-// TestShapeOf: one more field, another kind of field, or one type more is
-// another shape; names and the order fields are declared in are not.
+// TestShapeOf: one more field, another kind of field, one type more, or a type
+// whose tenant is found another way -- moved into a tenant, or onto another
+// path to it -- is another shape; names and the order fields are declared in
+// are not.
 func TestShapeOf(t *testing.T) {
 	x := require.New(t)
 	of := func(vs ...search.Name) string { return search.ShapeOf(search.NewNames(vs...)) }
 	id := search.Field{Number: 1, Name: "id", ID: true}
 	alias := search.Field{Number: 4, Name: "alias"}
 	labels := search.Field{Number: 5, Name: "labels", Map: true}
-	robot := search.Name{Type: "robot", Entity: "app.Robot", Fields: []search.Field{id, alias}}
+	robot := search.Name{Type: "robot", Entity: "app.Robot", Tenant: "column 2", Fields: []search.Field{id, alias}}
 
 	base := of(robot)
 	x.Regexp(`^1-[0-9a-f]{16}$`, base)
@@ -400,7 +402,12 @@ func TestShapeOf(t *testing.T) {
 	more.Fields = []search.Field{id, alias, labels}
 	asMap := robot
 	asMap.Fields = []search.Field{id, {Number: 4, Name: "alias", Map: true}}
-	shapes := []string{base, of(more), of(asMap), of(robot, search.Name{Type: "joint", Entity: "app.Joint", Fields: []search.Field{alias}})}
+	global := robot
+	global.Tenant = "none"
+	through := robot
+	through.Tenant = "via 3>5"
+	shapes := []string{base, of(more), of(asMap), of(robot, search.Name{Type: "joint", Entity: "app.Joint", Fields: []search.Field{alias}}),
+		of(global), of(through)}
 	slices.Sort(shapes)
-	x.Len(slices.Compact(shapes), 4, "each is a shape of its own")
+	x.Len(slices.Compact(shapes), 6, "each is a shape of its own")
 }

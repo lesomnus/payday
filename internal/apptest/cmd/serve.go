@@ -314,7 +314,8 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 
 	// What the queue says is stale, made again from the rows and written to
 	// the engine (payday#379), by a loop a lease runs in one process. With no
-	// engine there is no queue to take and no loop.
+	// engine there is no queue to take, and a loop of each process's own says
+	// so.
 	//
 	// The loop is told the shape of the index this build makes, and makes the
 	// index again by itself as it starts when the engine's is of another, or
@@ -330,6 +331,16 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		}
 		s.Spin = append(s.Spin, s.Index)
 		s.Fresh = &search.Fresh{Indexer: *s.Index}
+	} else {
+		// With none, each process says on the queue, once a minute for as
+		// long as it runs, that it writes no line for what changes: so a
+		// loop with an engine -- an old build's, in a rolling deploy to none,
+		// or this deployment's once it names one again -- leaves its index
+		// alone while any such process runs, and makes it again once the last
+		// is gone. A loop, and not a line written once as `serve` starts,
+		// because a line written once is taken out by the first loop with an
+		// engine that reads it, whoever is still running.
+		s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
 	}
 
 	// The access record's reads are written a second at a time, by a loop of
@@ -522,7 +533,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	g := grpc.NewServer(os...)
 	app.RegisterServer(g, s.Walled)
 
-	resources, err := s.Resources(c)
+	resources, err := s.Resources(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +549,10 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 // A method of its own, apart from [Server.Grpc], because the sandbox serves the
 // same service with none of the chain around it, and assembling it twice would
 // be two answers to which rows a caller is shown.
-func (s *Server) Resources(c Config) (*resource.Server, error) {
+//
+// `ctx` is the server's, as [Server.Grpc] is handed it, and what a search has
+// to say of its engine is said to the logger it carries.
+func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, error) {
 	// What changed, as a stream, and each row of it held to what a call to
 	// read it would be: the guard is read off the configuration the chain of
 	// [Server.Grpc] is built from rather than written out again, which is the only way
@@ -579,6 +593,10 @@ func (s *Server) Resources(c Config) (*resource.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The server's logger, and not each request's: what a search says is of
+	// the engine, which every search shares, and `resource` is handed a
+	// logger rather than reading one off a request.
+	searching.Log = log.From(ctx)
 
 	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithSearch(searching))
 }

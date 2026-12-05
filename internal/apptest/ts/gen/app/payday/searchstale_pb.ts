@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file app/payday/searchstale.proto.
  */
 export const file_app_payday_searchstale: GenFile = /*@__PURE__*/
-  fileDesc("ChxhcHAvcGF5ZGF5L3NlYXJjaHN0YWxlLnByb3RvEgNhcHAiywEKC1NlYXJjaFN0YWxlEhcKAmlkGAEgASgMQgvqghYHEEAoAYIBABIiCgRraW5kGAggASgOMhQuYXBwLlNlYXJjaFN0YWxlS2luZBITCgtvYmplY3RfdHlwZRgJIAEoCRIZCglvYmplY3RfaWQYCiABKAxCBuqCFgIQQBI7CgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgnqghYFQAGCAQA6Esr8FQCKuxYKCCxCAgoASA4qACqbAQoPU2VhcmNoU3RhbGVLaW5kEiEKHVNFQVJDSF9TVEFMRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVU0VBUkNIX1NUQUxFX0tJTkRfUk9XEAESIwofU0VBUkNIX1NUQUxFX0tJTkRfVEVOQU5UX0VSQVNFRBACEiUKIVNFQVJDSF9TVEFMRV9LSU5EX1RFTkFOVF9SRVNUT1JFRBADQjJaK2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L2ludGVybmFsL2FwcHRlc3SSAwIIAmIIZWRpdGlvbnNw6Ac", [file_google_protobuf_timestamp, file_orm, file_payday]);
+  fileDesc("ChxhcHAvcGF5ZGF5L3NlYXJjaHN0YWxlLnByb3RvEgNhcHAitwIKC1NlYXJjaFN0YWxlEhcKAmlkGAEgASgMQgvqghYHEEAoAYIBABIiCgRraW5kGAggASgOMhQuYXBwLlNlYXJjaFN0YWxlS2luZBITCgtvYmplY3RfdHlwZRgJIAEoCRIZCglvYmplY3RfaWQYCiABKAxCBuqCFgIQQBIXCgZmYWlsZWQYCyABKAVCB+qCFgOCAQASOwoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIJ6oIWBUABggEAEjQKCGRhdGVfZHVlGBAgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIG6oIWAjgBOi/K/BUdGhsSA2R1ZRoMCghkYXRlX2R1ZRAQGgYKAmlkEAGKuxYKCCxCAgoASA4qACq9AQoPU2VhcmNoU3RhbGVLaW5kEiEKHVNFQVJDSF9TVEFMRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVU0VBUkNIX1NUQUxFX0tJTkRfUk9XEAESIwofU0VBUkNIX1NUQUxFX0tJTkRfVEVOQU5UX0VSQVNFRBACEiUKIVNFQVJDSF9TVEFMRV9LSU5EX1RFTkFOVF9SRVNUT1JFRBADEiAKHFNFQVJDSF9TVEFMRV9LSU5EX0VWRVJZVEhJTkcQBEIyWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0kgMCCAJiCGVkaXRpb25zcOgH", [file_google_protobuf_timestamp, file_orm, file_payday]);
 
 /**
  * SearchStale is a row whose search document is stale: written in the
@@ -57,13 +57,24 @@ export const file_app_payday_searchstale: GenFile = /*@__PURE__*/
  * # Not the history
  *
  * It holds what has not been taken yet, from the moment a deployment had
- * something to take it: a deployment with no engine writes nothing here, and
- * one that turns an engine on later starts from an empty queue, and an index
- * made from the rows. Nothing may read this as everything that was written.
+ * something to take it: a deployment with no engine writes nothing here but
+ * one line, at one key, which each of its servers keeps saying is current for
+ * as long as it runs ([SearchStaleKind] EVERYTHING) -- an index an engine made
+ * before then misses whatever was written meanwhile -- and one that names an
+ * engine again makes its index again from the rows once that line has stopped
+ * being kept. Nothing may read this as everything that was written.
  *
- * **The numbers declared here are payday's**, its 8..10 among them. An overlay
- * in `proto/ext/payday/searchstale.ext.proto` adds fields at the numbers left
- * empty.
+ * # When a line is due
+ *
+ * What the loop that takes it has to remember of a line it could not take out
+ * yet is kept in the line and not in a process: when it is next to be looked
+ * at, and how many times it was put off for failing. A process that keeps a
+ * position in the queue, or a list of lines it tried, loses both with the
+ * lease, and reads past a line committed behind where it was.
+ *
+ * **The numbers declared here are payday's**, its 8..11 and 15..16 among
+ * them. An overlay in `proto/ext/payday/searchstale.ext.proto` adds fields at
+ * the numbers left empty.
  *
  * @generated from message app.SearchStale
  */
@@ -106,9 +117,35 @@ export type SearchStale = Message<"app.SearchStale"> & {
   objectId: Uint8Array;
 
   /**
+   * How many times the line was put off for failing: its document could not
+   * be made or was refused by itself, its kind is not one the loop knows, or
+   * its engine cannot do it. What it is put off by grows with it; and zero
+   * says a line put off is waiting for its second write (see `date_due`).
+   * Below zero, its second write was due and has waited that many times for
+   * a new index to be filled -- longer each time -- which is what says how
+   * many lines a fill that stopped part way holds up, to any process.
+   *
+   * @generated from field: int32 failed = 11;
+   */
+  failed: number;
+
+  /**
    * @generated from field: google.protobuf.Timestamp date_created = 15;
    */
   dateCreated?: Timestamp | undefined;
+
+  /**
+   * When the line is next to be looked at, on the database's clock, which
+   * every process that reads it shares; unset is now, which is what every
+   * line is written with, wherever its key sorts. The loop reads the lines
+   * that are due -- half a batch of those never looked at, by key, and half
+   * of those put off, by this -- and so needs no position of its own. On the
+   * line saying the deployment runs with no engine, it is the last moment,
+   * on the database's clock, a server with no engine said it was running.
+   *
+   * @generated from field: google.protobuf.Timestamp date_due = 16;
+   */
+  dateDue?: Timestamp | undefined;
 };
 
 /**
@@ -154,6 +191,20 @@ export enum SearchStaleKind {
    * @generated from enum value: SEARCH_STALE_KIND_TENANT_RESTORED = 3;
    */
   TENANT_RESTORED = 3,
+
+  /**
+   * Every document, made again from every row: the deployment runs, or ran,
+   * with this queue and no engine named, which writes no line for what
+   * changes, so an index made before then missed what changed since -- a row
+   * erased included. One line, at the least key of the domain, which each
+   * server built with no engine writes as it starts and moves `date_due`
+   * forward on once a minute for as long as it runs; `object_type` and
+   * `object_id` are empty. It is not read as the other lines are: a loop with
+   * an engine makes the index again once nobody has kept it for some minutes.
+   *
+   * @generated from enum value: SEARCH_STALE_KIND_EVERYTHING = 4;
+   */
+  EVERYTHING = 4,
 }
 
 /**

@@ -1611,27 +1611,45 @@ released -- it is not; see the [guide](guide/entitlements.md).
 `search.Indexer` keeps the index of the engine a deployment names
 (`config.SearchConfig`) in step with the database, under the lease as
 `payday.search.index`, and only in a deployment that names one. It takes the
-oldest lines of the app's search queue -- written in each write's transaction
--- reads each row they name as it is now with no wall (`pd.SearchRows`),
-writes its document or its removal, and then takes the lines out.
+lines of the app's search queue that are due -- written in each write's
+transaction, and due as they are written -- reads each row they name as it is
+now with no wall (`pd.SearchRows`), writes its document or its removal, and
+takes a put's line out. A removal's line is put off for five minutes
+(`Indexer.Grace`) on the database's clock and written once more then, after
+any fill running then has ended, and taken out. A row the engine refuses by
+itself, while it takes others, a newer build's kind, and what the engine cannot
+do are put off in the queue -- what the loop remembers of a line is in the
+line, not in a process, and every time in it is the database's -- counted, and
+said once a minute. Each pass reads half a batch of lines never looked at and
+half of lines put off, so neither waits on the other.
 
 - **State and versions.** A document is the row as it is, never what a write
-  changed, and is versioned by the row's own `date_updated`; a removal is
-  versioned past everything it might follow. So lines taken late, twice, or by
-  two processes around a failover leave what the later read saw; what that does
-  not cover -- an entity with no version, the writers' clocks, a row put back
-  at an old version -- is said in the package comment of `search`.
+  changed, and is versioned by the row's own `date_updated`; so is the removal
+  of a row erased softly, a microsecond past its version or its erasure, and
+  only the removal of a row that is gone is versioned by the clock, past its
+  line and the read. So lines taken late, twice, or by two processes around a
+  failover leave what the later read saw, and a row put back is found; what
+  that does not cover -- an entity with no version, the writers' clocks, a row
+  put back at an old version -- is said in the package comment of `search`.
 - **It waits, and does not give up.** A pass the engine does not take leaves
-  every line in the queue and is tried again, a second later and twice as long
-  each time up to a minute, said in the log as it begins, once a minute while
-  it lasts and when it ends. Writes to the database never wait on the engine.
+  every line in the queue, counts nothing against them, and is tried again, a
+  second later and twice as long each time up to a minute, said in the log as
+  it begins, once a minute while it lasts and when the engine takes a write
+  again. Writes to the database never wait on the engine.
   Built without its queue, rows or engine, it gives up as it starts.
-- **A tenant whole.** Taken out, every document of it goes in one call an
-  engine makes only if it is a `search.TenantRemover`; with one that is not,
-  the line is said as an error and taken out, and the documents stay until the
-  index is made again. Put back, every row of it is written again.
-- **How far behind** is the queue's length and its oldest line's age,
-  `Indexer.Behind`, said in the log while it is more than a minute.
+- **A tenant whole.** Taken out, every document of it goes in one call if
+  the engine is a `search.TenantRemover`, and once more past the grace; if
+  not, the index is made again past the grace, if it can be, one reindex for
+  every such line; if neither, the line is put off and said as an error every
+  minute. Put back, every row of it is written again.
+- **What it missed.** Each server with the queue and no engine keeps one line
+  saying so (`search.Unkept`, a loop of each process's own); a loop with an
+  engine leaves it while it is kept, saying so at ERROR, and makes the index
+  again once nobody has kept it for three minutes.
+- **How far behind** is the queue's lines due and the oldest's age, the lines
+  put off for failing, and the removals waiting their second write,
+  `Indexer.Behind`; said in the log while the oldest line due is more than a
+  minute old.
 
 See [the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
 

@@ -33,6 +33,8 @@ const beginWait = 2 * time.Minute
 // it would for a schema that changed, since such an index holds documents this
 // build would not find the same way.
 func (e *Engine) IndexState(ctx context.Context) (search.IndexState, error) {
+	ctx, cancel := e.c.bound(ctx)
+	defer cancel()
 	s, err := e.list(ctx)
 	if err != nil {
 		return search.IndexState{}, err
@@ -77,33 +79,29 @@ func (e *Engine) IndexState(ctx context.Context) (search.IndexState, error) {
 
 // Begin makes a new generation beside the one that answers: first it removes
 // every other generation there is -- what a fill that stopped part way left,
-// in this process or another -- then makes the new one's marker, with `shape`
-// in it, and an empty index of each type the one that answers has, and answers
-// once their shards can take a write (bounded by [beginWait]). Every
-// [Engine.Write] that begins after it answers lists the marker and writes to
-// the new generation as well; see there.
+// in this process or another, or one another fill is still filling -- then
+// makes the new one's marker, with `shape` in it and the alias
+// [Engine.filling] on it, and an empty index of each type the one that answers
+// has, and answers once their shards can take a write (bounded by
+// [beginWait]). Every [Engine.Write] that begins after it answers lists the
+// marker and writes to the new generation as well; see there.
 //
-// One fill at a time, which payday keeps ([search.Indexer.Reindex] holds a
-// lease): a second Begin removes the first's generation.
+// One fill at a time, which payday keeps where it has a lease
+// ([search.Indexer.Reindex]); where it has none, a second Begin removes the
+// first's generation, whose Write and Swap then fail, and a generation the
+// first swapped in after this listed it is left to answer ([Engine.besides]).
 func (e *Engine) Begin(ctx context.Context, shape string) (search.Fill, error) {
 	ctx, cancel := context.WithTimeout(ctx, beginWait)
 	defer cancel()
 
-	s, err := e.list(ctx)
+	s, err := e.besides(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("searchopensearch: remove the indexes beside the one that answers: %w", err)
 	}
 	a := s.answer()
-	left := []string{}
 	last := ""
 	for _, g := range s.gens {
 		last = max(last, g.gen)
-		if g != a {
-			left = append(left, g.names(e)...)
-		}
-	}
-	if err := e.drop(ctx, left); err != nil {
-		return nil, fmt.Errorf("searchopensearch: remove what an earlier fill left: %w", err)
 	}
 
 	// Later than every generation there is, whatever this host's clock says:
@@ -115,7 +113,7 @@ func (e *Engine) Begin(ctx context.Context, shape string) (search.Fill, error) {
 		gen = fmt.Sprintf("%020d", n+1)
 	}
 
-	body, err := e.body(shape, true, nil)
+	body, err := e.body(shape, true, []string{e.filling()})
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +136,67 @@ func (e *Engine) Begin(ctx context.Context, shape string) (search.Fill, error) {
 	return f, nil
 }
 
+// besides removes every generation but the one that answers, and answers the
+// state it acted on.
+//
+// What it removes, it removes in one request of aliases: the alias
+// [Engine.filling] taken off the marker of each fill's generation, required to
+// be there, and every index of those generations but their markers
+// (`remove_index`); a marker goes after, in a request of its own, as the
+// cluster refuses an alias taken off an index the same request removes. A Swap
+// of one of them that came first has taken the alias off already, and the
+// request fails whole and removes nothing: listed again, that generation
+// answers and is left. One whose marker carries neither alias -- one whose
+// removal stopped before its marker went -- cannot be swapped in, since Swap
+// requires the alias too, and is removed outright.
+//
+// A generation removed by something else between the list and the request
+// fails it as well; either way it is listed again and tried, a few times.
+func (e *Engine) besides(ctx context.Context) (state, error) {
+	for try := 1; ; try++ {
+		s, err := e.list(ctx)
+		if err != nil {
+			return s, err
+		}
+		actions := []any{}
+		markers := []string{}
+		for _, g := range s.gens {
+			if g.answers {
+				continue
+			}
+			names := g.names(e)
+			if g.filling {
+				actions = append(actions, map[string]any{"remove": map[string]any{
+					"index": e.marker(g.gen), "alias": e.filling(), "must_exist": true,
+				}})
+				markers = append(markers, names[0])
+				names = names[1:]
+			}
+			for _, n := range names {
+				actions = append(actions, map[string]any{"remove_index": map[string]any{"index": n}})
+			}
+		}
+		if len(actions) == 0 {
+			return s, nil
+		}
+		err = e.c.call(ctx, "POST", "/_aliases", map[string]any{"actions": actions}, nil)
+		switch {
+		case err == nil:
+			// Swapped in by nobody from here: a marker without the alias
+			// is no fill's ([fill.Swap]), and no Write's ([state.live]).
+			return s, e.drop(ctx, markers)
+		case try < 5 && (isStatus(err, 404) || isStatus(err, 400)):
+			// The alias gone, or an index: another Swap, Begin or
+			// RemoveIndexes acted since the list. (A required alias that is
+			// missing when the cluster applies the request is a 400, one
+			// missing when it reads it a 404.)
+			continue
+		default:
+			return s, err
+		}
+	}
+}
+
 // fill is a generation being filled: [Engine.Begin]'s.
 type fill struct {
 	e   *Engine
@@ -149,6 +208,8 @@ type fill struct {
 // a generation before it is swapped in, and Swap makes what it holds found
 // first. A generation that is not there any more is an error.
 func (f *fill) Write(ctx context.Context, ops []search.Op) error {
+	ctx, cancel := f.e.c.bound(ctx)
+	defer cancel()
 	if len(ops) == 0 {
 		return nil
 	}
@@ -160,7 +221,7 @@ func (f *fill) Write(ctx context.Context, ops []search.Op) error {
 		return err
 	}
 	g := s.of(f.gen)
-	if g == nil || !g.marked {
+	if g == nil || !g.filling {
 		return errGone
 	}
 	return f.e.write(ctx, s, []*generation{g}, ops, "false", false)
@@ -169,8 +230,12 @@ func (f *fill) Write(ctx context.Context, ops []search.Op) error {
 // Swap makes the new generation the one that answers, in one request that
 // moves every alias Find and an operator read -- `P-_answering` and each
 // type's -- off the old generation's indexes and onto the new one's, so that a
-// search answers from the old or from the new and never from neither. Then it
-// removes every other generation.
+// search answers from the old or from the new and never from neither, and
+// takes [Engine.filling] off its marker. Each alias it takes off is required
+// to be there: a generation another Begin removed, or is removing, is not
+// swapped in, and neither is one in place of an old one another Swap already
+// replaced. Then it removes the old generation, and any index left with no
+// marker, and no other: a generation begun meanwhile is another fill's.
 //
 // An error is answered only while the old generation still answers. Once the
 // aliases are moved what is left is to remove the old one, and a failure there
@@ -179,12 +244,15 @@ func (f *fill) Write(ctx context.Context, ops []search.Op) error {
 // one still answers" and the new one abandoned -- which answers.
 func (f *fill) Swap(ctx context.Context) error {
 	e := f.e
+	bounded, cancel := e.c.bound(ctx)
+	defer cancel()
+	ctx = bounded
 	s, err := e.list(ctx)
 	if err != nil {
 		return err
 	}
 	g := s.of(f.gen)
-	if g == nil || !g.marked {
+	if g == nil || !g.filling {
 		return errGone
 	}
 	names := g.names(e)
@@ -192,9 +260,10 @@ func (f *fill) Swap(ctx context.Context) error {
 		return fmt.Errorf("searchopensearch: make what the new index holds found: %w", err)
 	}
 
-	actions := []any{}
-	if old := s.answer(); old != nil && old != g {
-		actions = append(actions, map[string]any{"remove": map[string]any{"index": e.marker(old.gen), "alias": e.answering()}})
+	actions := []any{map[string]any{"remove": map[string]any{"index": e.marker(g.gen), "alias": e.filling(), "must_exist": true}}}
+	old := s.answer()
+	if old != nil && old != g {
+		actions = append(actions, map[string]any{"remove": map[string]any{"index": e.marker(old.gen), "alias": e.answering(), "must_exist": true}})
 		for _, typ := range slices.Sorted(maps.Keys(old.types)) {
 			if !old.types[typ] {
 				continue
@@ -226,7 +295,8 @@ func (f *fill) Swap(ctx context.Context) error {
 	// From here the new generation answers, and nothing is an error. An index
 	// of a type a write made while the aliases were moved is given them, if
 	// the write did not; see [Engine.heal].
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel = e.c.bound(context.WithoutCancel(ctx))
+	defer cancel()
 	s, err = e.list(ctx)
 	if err != nil {
 		return nil
@@ -234,7 +304,10 @@ func (f *fill) Swap(ctx context.Context) error {
 	_ = e.heal(ctx, s)
 	left := []string{}
 	for _, x := range s.gens {
-		if x.gen != g.gen {
+		if x.gen == g.gen {
+			continue
+		}
+		if (old != nil && x.gen == old.gen) || !x.marked {
 			left = append(left, x.names(e)...)
 		}
 	}
@@ -246,6 +319,8 @@ func (f *fill) Swap(ctx context.Context) error {
 // was an error may have moved the aliases all the same, and a generation that
 // answers is not a fill's to remove.
 func (f *fill) Abandon(ctx context.Context) error {
+	ctx, cancel := f.e.c.bound(ctx)
+	defer cancel()
 	s, err := f.e.list(ctx)
 	if err != nil {
 		return err
@@ -261,6 +336,8 @@ func (f *fill) Abandon(ctx context.Context) error {
 // tombstones left out: one search, aggregated by type, which counts nothing a
 // caller is answered.
 func (e *Engine) Count(ctx context.Context) (map[string]int, error) {
+	ctx, cancel := e.c.bound(ctx)
+	defer cancel()
 	var v struct {
 		Aggs struct {
 			Types struct {
@@ -295,6 +372,8 @@ func (e *Engine) Count(ctx context.Context) (map[string]int, error) {
 // parses as this deployment's ([Engine.list]), never another's that shares
 // the prefix's start.
 func (e *Engine) RemoveIndexes(ctx context.Context) error {
+	ctx, cancel := e.c.bound(ctx)
+	defer cancel()
 	s, err := e.list(ctx)
 	if err != nil {
 		return err
@@ -317,6 +396,8 @@ func (e *Engine) RemoveIndexes(ctx context.Context) error {
 // nothing reads a delete's version -- so a put of the tenant's back at an older
 // version is taken at once.
 func (e *Engine) RemoveTenant(ctx context.Context, tenant pdid.Id) error {
+	ctx, cancel := e.c.bound(ctx)
+	defer cancel()
 	s, err := e.list(ctx)
 	if err != nil {
 		return err
@@ -372,7 +453,7 @@ func (e *Engine) RemoveTenant(ctx context.Context, tenant pdid.Id) error {
 		var r struct {
 			Errors bool `json:"errors"`
 		}
-		if err := e.c.do(ctx, "POST", "/_bulk?refresh=true", b.Bytes(), "application/x-ndjson", &r); err != nil {
+		if err := e.c.do(ctx, "POST", "/_bulk?refresh=true&timeout="+bulkTimeout(ctx), b.Bytes(), "application/x-ndjson", &r); err != nil {
 			return err
 		}
 		if r.Errors {
