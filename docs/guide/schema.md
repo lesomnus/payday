@@ -346,6 +346,22 @@ and no gate is refused the same row.
 Paths here are immutable too, for the same reason, so the comparison happens
 once and stays true.
 
+### `search:` — what a row is found by
+
+```proto
+search: {fields: ["id", "alias", "name", "labels", "serial"]}
+```
+
+Leave it out and no search finds the entity, and nothing is generated for it.
+Say it and a person can find a row by a fragment of any field named here: a
+string -- the header's `alias`, `name` and `desc`, or one of yours -- a
+`map<string, string>` such as `labels`, each entry's value under its key, and
+`id`, as its hex digits. A secret, a number, a time, an enum, bytes other than
+the key, a message, a list and an edge are refused, each with what finds it
+instead. A field named here is matched for **everybody who may read the row**.
+[The search guide](search.md#4-what-an-entity-is-found-by) has the whole of it,
+and what is generated from it.
+
 ---
 
 ## 3. The field numbers
@@ -1010,6 +1026,24 @@ it said in once it is sealed (`trail.SealedMember`), and no field of payday's,
 so protobuf's own refusal of two fields with one JSON name does not see it: a
 row with such a field would read as sealed already, and be sealed by nothing.
 
+### What payday's `Holder` and `Tenant` are found by
+
+payday declares no `search:` on its own entities. An overlay of either says
+one, held to what an entity of yours is:
+
+```proto
+message Tenant {
+  option (payday.entity) = {
+    search: {fields: ["alias", "name", "desc", "labels"]}
+  };
+}
+```
+
+A holder's name, description and labels are `personal`, so naming one of them
+is the warning of [§8](#8-what-generation-refuses). No other entity of payday's
+may declare one: the trail, the outbox and the rest are records of other
+writes, and what a person looks for is the row one is about.
+
 One thing an overlay may not say is what the file **is**. A file-level
 `features.` option — `features.field_presence = IMPLICIT` copied down from the
 entity file — is refused, because the merge would put it on every field of every
@@ -1346,7 +1380,8 @@ only test for whether it belongs on this list.
 | `watch:` with no `ref` in `by:` | no way to name the rows it is about |
 | `watch:` with no version field | a late answer overwriting a fresh one |
 | an overlay changing payday's field | a column that is no longer what its readers expect |
-| an overlay adding to payday's options, beyond an index | an entity declared differently from the one payday's layers were written for |
+| an overlay adding to payday's options, beyond an index, and the page and the search of `Holder` and `Tenant` | an entity declared differently from the one payday's layers were written for |
+| a `search:` that names no field, a field twice, a field the entity does not have or the ORM maps to no column, a `secret` field, an edge, a list, a message, a time, a number, a bool, an enum, bytes other than the key, or a map that is not `map<string, string>`; one on an entity of payday's but `Holder` and `Tenant`, on one in several tenants' walls, or on one with neither a `List` nor a `Get` | a copy of what is never answered with, text made of what is compared, or a row found and never read back -- see [search](search.md#4-what-an-entity-is-found-by) |
 | an overlay setting a file-level `features.` option | the whole contract silently changed by one line |
 | a service overlay saying again a field of a generated message, by its number or its name | a request whose field is no longer what the generator, its layers and its clients were written for |
 | a field of `Audit` or `Access` named or JSON-named `sealed` | a row of the archive that reads as sealed and is sealed by nothing |
@@ -1384,6 +1419,10 @@ them without a word.
 
 And another: a meter of an entity no index serves by tenant, since a pass reads
 one tenant's rows at a time and each is then a scan of the whole table.
+
+And a third: a `search:` that names a `personal` field. It is allowed -- a
+person is most often looked for by what they are called -- and said once,
+because with a search engine its index holds the value too.
 
 ---
 

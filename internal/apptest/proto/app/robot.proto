@@ -350,6 +350,10 @@ message Robot {
     // three foreign keys of its own, and six of the five tables that point at
     // it -- which is what a move has to carry.
     formerly: [{message: "Droid"}]
+    // Found by its handle and by its keeper, who is a person: a search may
+    // name a field declared personal, and `pd gen` says once that it does
+    // (payday#376). Read back by its List, which names rows by `ref`.
+    search: {fields: ["alias", "keeper"]}
     list: {
       order: [
         {field: {name: "date_created"}},
@@ -465,6 +469,10 @@ message Joint {
   option (payday.entity) = {
     domain: 8
     tenanted: {via: "robot.tenant"}
+    // Found by its alias alone. A joint has no List and no version, and its
+    // tenant is two steps away, so the document of one reads its robot to
+    // say which tenant it is in, as the trail does (payday#376).
+    search: {fields: ["alias"]}
   };
 }
 
@@ -559,5 +567,8 @@ message Reading {
     erase: {hard: {}}
     domain: 11
     tenanted: {via: "robot.tenant", stamp: "tenant_id"}
+    // Found by its identifier, pasted from a log: a reading has nothing else
+    // a person types. Its document's tenant is its stamp, read off the row.
+    search: {fields: ["id"]}
   };
 }

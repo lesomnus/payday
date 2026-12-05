@@ -184,6 +184,15 @@ func CheckOwn(s *Schema) error {
 // Holder is refused here by its path, as `global: {}` is, rather than merged
 // away.
 //
+// # And what Holder and Tenant are found by
+//
+// An overlay of either may say `search: {fields: [...]}` too, which payday's
+// declaration never does: whether an app's customers and its people are found
+// by a search, and by what, is the app's to say as their page is, and their
+// schema is payday's copy, which an overlay is how an app adds to. Nothing of
+// payday's reads it but the search it declares, and what may be named is held
+// to what an app's own entity's is, by [readSearch].
+//
 // # The past's two
 //
 // payday's Event and Fact are held to their templates the same way, with one
@@ -266,11 +275,16 @@ func CheckOverlay(s *Schema) error {
 			shipped.GetList().SetSize(e.GetList().GetSize())
 			shipped.GetList().SetMax(e.GetList().GetMax())
 		}
+		if switchable(v.Own) && e.HasSearch() && !shipped.HasSearch() {
+			shipped = proto.Clone(shipped).(*pdpb.Entity)
+			shipped.SetSearch(e.GetSearch())
+		}
 		for _, p := range added(e.ProtoReflect(), shipped.ProtoReflect(), "") {
 			if switchable(v.Own) {
 				errs = append(errs, fmt.Sprintf(
 					"%s: (payday.entity) %s is not payday's; an overlay may say the page of payday's Holder and Tenant "+
-						"(`list: {size: <n>, max: <n>}`) and may not add anything else to payday's declaration",
+						"(`list: {size: <n>, max: <n>}`) and what they are found by (`search: {fields: [...]}`), "+
+						"and may not add anything else to payday's declaration",
 					v.FullName(), p))
 				continue
 			}
@@ -307,7 +321,8 @@ func CheckOverlay(s *Schema) error {
 			"Of its optional records, payday keeps every number they declare, and an app's own go at any other.\n"+
 			"Of its options, an overlay may add an index to (orm.message), and of Holder and Tenant switch a verb\n"+
 			"off that payday does not call, `rpc: {<verb>: {disabled: true}}`, or an Apply on, `rpc: {apply: {}}`,\n"+
-			"and say their page, `(payday.entity) = {list: {size: <n>, max: <n>}}`; nothing else.\n\n  %s",
+			"and say their page, `(payday.entity) = {list: {size: <n>, max: <n>}}`, and what they are found by,\n"+
+			"`search: {fields: [...]}`; nothing else.\n\n  %s",
 		strings.Join(errs, "\n  "))
 }
 

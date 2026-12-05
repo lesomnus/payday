@@ -245,7 +245,7 @@ var File_app_payday_tenant_proto protoreflect.FileDescriptor
 
 const file_app_payday_tenant_proto_rawDesc = "" +
 	"\n" +
-	"\x17app/payday/tenant.proto\x12\x03app\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\x94\x04\n" +
+	"\x17app/payday/tenant.proto\x12\x03app\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\xb2\x04\n" +
 	"\x06Tenant\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12\"\n" +
 	"\x05alias\x18\x04 \x01(\tB\f\xea\x82\x16\x020\x01\xaa\xc1\x16\x02\x18\x00R\x05alias\x12\x1a\n" +
@@ -257,9 +257,9 @@ const file_app_payday_tenant_proto_rawDesc = "" +
 	"\x06region\x18\b \x01(\tB\x06\xaa\xc1\x16\x02\x10\x01R\x06region\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:k\xca\xfc\x152\x12\x0e\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x02\b\x01\x1a \x12\x04page\x1a\x10\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x88\x01\xca\xfc\x152\x12\x0e\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x02\b\x01\x1a \x12\x04page\x1a\x10\n" +
 	"\fdate_created\x10\x0f\x1a\x06\n" +
-	"\x02id\x10\x01\x8a\xbb\x161\b\x012%\n" +
+	"\x02id\x10\x01\x8a\xbb\x16N\b\x012%\n" +
 	"\x10\n" +
 	"\x0e\n" +
 	"\fdate_created\n" +
@@ -267,7 +267,11 @@ const file_app_payday_tenant_proto_rawDesc = "" +
 	"\x04\n" +
 	"\x02id\x1a\x05\n" +
 	"\x03ref \x14(dB\x02\n" +
-	"\x00H\x01\x1a\x00B2Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
+	"\x00H\x01j\x1b\n" +
+	"\x05alias\n" +
+	"\x04name\n" +
+	"\x04desc\n" +
+	"\x06labels\x1a\x00B2Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
 var file_app_payday_tenant_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_app_payday_tenant_proto_goTypes = []any{

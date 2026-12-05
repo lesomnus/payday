@@ -67,6 +67,7 @@ import (
 	rename "github.com/lesomnus/payday/rename"
 	resource "github.com/lesomnus/payday/resource"
 	resourcesql "github.com/lesomnus/payday/resource/resourcesql"
+	search "github.com/lesomnus/payday/search"
 	seen "github.com/lesomnus/payday/seen"
 	slug "github.com/lesomnus/payday/slug"
 	spin "github.com/lesomnus/payday/spin"
@@ -22454,4 +22455,308 @@ func NewRelations(checker relation.Checker, o relation.Options) (*relation.Guard
 		"app.Tenant",
 		"shared.Thing",
 	}, resourceSecrets)
+}
+
+// searchJointName is Joint's entry of SearchNames.
+var searchJointName = search.Name{
+	Type:   entJoint.Table,
+	Entity: "app.Joint",
+	Domain: JointDomain,
+	Fields: []search.Field{
+		{Number: 4, Name: "alias"},
+	},
+	Get: apptest.JointService_Get_FullMethodName,
+}
+
+// searchMachineName is Machine's entry of SearchNames.
+var searchMachineName = search.Name{
+	Type:   entMachine.Table,
+	Entity: "app.Machine",
+	Domain: MachineDomain,
+	Fields: []search.Field{
+		{Number: 1, Name: "id", ID: true},
+		{Number: 4, Name: "alias"},
+		{Number: 8, Name: "model"},
+		{Number: 23, Name: "settings", Map: true},
+	},
+	Get: apptest.MachineService_Get_FullMethodName,
+}
+
+// searchReadingName is Reading's entry of SearchNames.
+var searchReadingName = search.Name{
+	Type:   entReading.Table,
+	Entity: "app.Reading",
+	Domain: ReadingDomain,
+	Fields: []search.Field{
+		{Number: 1, Name: "id", ID: true},
+	},
+	Get: apptest.ReadingService_Get_FullMethodName,
+}
+
+// searchRobotName is Robot's entry of SearchNames.
+var searchRobotName = search.Name{
+	Type:   entRobot.Table,
+	Entity: "app.Robot",
+	Domain: RobotDomain,
+	Fields: []search.Field{
+		{Number: 4, Name: "alias"},
+		{Number: 32, Name: "keeper"},
+	},
+	List:        apptest.RobotService_List_FullMethodName,
+	ListByRef:   true,
+	ListFilters: RobotFilterLimit,
+	Get:         apptest.RobotService_Get_FullMethodName,
+}
+
+// searchTenantName is Tenant's entry of SearchNames.
+var searchTenantName = search.Name{
+	Type:   entTenant.Table,
+	Entity: "app.Tenant",
+	Domain: TenantDomain,
+	Fields: []search.Field{
+		{Number: 4, Name: "alias"},
+		{Number: 5, Name: "name"},
+		{Number: 6, Name: "desc"},
+		{Number: 7, Name: "labels", Map: true},
+	},
+	List:        apptest.TenantService_List_FullMethodName,
+	ListByRef:   true,
+	ListFilters: TenantFilterLimit,
+	Get:         apptest.TenantService_Get_FullMethodName,
+}
+
+// searchThingName is Thing's entry of SearchNames.
+var searchThingName = search.Name{
+	Type:   entThing.Table,
+	Entity: "shared.Thing",
+	Domain: ThingDomain,
+	Fields: []search.Field{
+		{Number: 4, Name: "alias"},
+		{Number: 8, Name: "description"},
+	},
+	List:        apptest.ThingService_List_FullMethodName,
+	ListByRef:   true,
+	ListFilters: ThingFilterLimit,
+	Get:         apptest.ThingService_Get_FullMethodName,
+}
+
+// SearchNames is what a search finds: each entity that declares
+// `(payday.entity).search`, by the type an engine knows it as -- the one
+// RelationNames gives it -- with the fields it is found by and the methods
+// a row of it is read back with. An entity that declares none is not in it.
+var SearchNames = search.NewNames(
+	searchJointName,
+	searchMachineName,
+	searchReadingName,
+	searchRobotName,
+	searchTenantName,
+	searchThingName,
+)
+
+// SearchJointDoc is the document of `v`, a row of Joint: a line for each
+// value of a field it declares it is found by, in the tenant it is in.
+// Its tenant is the one its `robot` is in, which is read through `s`, a
+// statement for each step of `robot.tenant` past the first; none when
+// it names no `robot`.
+//
+// The document is made from whatever message it is given; see SearchDoc.
+func SearchJointDoc(ctx context.Context, s bare.Server, v *apptest.Joint) (search.Doc, error) {
+	id, err := pdid.From(v.GetId())
+	if err != nil {
+		return search.Doc{}, fmt.Errorf("search: the key of a Joint: %w", err)
+	}
+	lines, err := searchJointName.Lines(v)
+	if err != nil {
+		return search.Doc{}, err
+	}
+
+	tenant := pdid.Nil
+	if v.HasRobot() {
+		up, err := pdid.From(v.GetRobot().GetId())
+		if err != nil {
+			return search.Doc{}, fmt.Errorf("search: the robot of a Joint: %w", err)
+		}
+		parent, err := left(ctx, s, up, nil)
+		if err != nil {
+			return search.Doc{}, fmt.Errorf("search: the robot of a Joint: %w", err)
+		}
+		k, _, err := subject(ctx, s, up, parent, false)
+		if err != nil {
+			return search.Doc{}, fmt.Errorf("search: the tenant of a Joint: %w", err)
+		}
+		tenant = pdid.Id(k)
+	}
+
+	d := search.Doc{Type: searchJointName.Type, ID: id, Tenant: tenant, Lines: lines}
+	// No version field: the zero time, and no order invented for two writes
+	// of this row. Whatever writes documents to an engine decides one.
+	return d, nil
+}
+
+// SearchMachineDoc is the document of `v`, a row of Machine: a line for each
+// value of a field it declares it is found by, in the tenant it is in.
+// Its tenant is its `tenant`'s, and none when it names none.
+//
+// The document is made from whatever message it is given; see SearchDoc.
+func SearchMachineDoc(ctx context.Context, s bare.Server, v *apptest.Machine) (search.Doc, error) {
+	id, err := pdid.From(v.GetId())
+	if err != nil {
+		return search.Doc{}, fmt.Errorf("search: the key of a Machine: %w", err)
+	}
+	lines, err := searchMachineName.Lines(v)
+	if err != nil {
+		return search.Doc{}, err
+	}
+
+	tenant := pdid.Nil
+	if v.HasTenant() {
+		tenant, err = pdid.From(v.GetTenant().GetId())
+		if err != nil {
+			return search.Doc{}, fmt.Errorf("search: the tenant of a Machine: %w", err)
+		}
+	}
+
+	d := search.Doc{Type: searchMachineName.Type, ID: id, Tenant: tenant, Lines: lines}
+	if v.HasDateUpdated() {
+		d.Version = v.GetDateUpdated().AsTime()
+	}
+	return d, nil
+}
+
+// SearchReadingDoc is the document of `v`, a row of Reading: a line for each
+// value of a field it declares it is found by, in the tenant it is in.
+// Its tenant is read off its `tenant_id`, which is what `robot.tenant` reaches.
+//
+// The document is made from whatever message it is given; see SearchDoc.
+func SearchReadingDoc(ctx context.Context, s bare.Server, v *apptest.Reading) (search.Doc, error) {
+	id, err := pdid.From(v.GetId())
+	if err != nil {
+		return search.Doc{}, fmt.Errorf("search: the key of a Reading: %w", err)
+	}
+	lines, err := searchReadingName.Lines(v)
+	if err != nil {
+		return search.Doc{}, err
+	}
+
+	tenant := pdid.Nil
+	if b := v.GetTenantId(); len(b) > 0 {
+		tenant, err = pdid.From(b)
+		if err != nil {
+			return search.Doc{}, fmt.Errorf("search: the tenant of a Reading: %w", err)
+		}
+	}
+
+	d := search.Doc{Type: searchReadingName.Type, ID: id, Tenant: tenant, Lines: lines}
+	// No version field: the zero time, and no order invented for two writes
+	// of this row. Whatever writes documents to an engine decides one.
+	return d, nil
+}
+
+// SearchRobotDoc is the document of `v`, a row of Robot: a line for each
+// value of a field it declares it is found by, in the tenant it is in.
+// Its tenant is its `tenant`'s, and none when it names none.
+//
+// The document is made from whatever message it is given; see SearchDoc.
+func SearchRobotDoc(ctx context.Context, s bare.Server, v *apptest.Robot) (search.Doc, error) {
+	id, err := pdid.From(v.GetId())
+	if err != nil {
+		return search.Doc{}, fmt.Errorf("search: the key of a Robot: %w", err)
+	}
+	lines, err := searchRobotName.Lines(v)
+	if err != nil {
+		return search.Doc{}, err
+	}
+
+	tenant := pdid.Nil
+	if v.HasTenant() {
+		tenant, err = pdid.From(v.GetTenant().GetId())
+		if err != nil {
+			return search.Doc{}, fmt.Errorf("search: the tenant of a Robot: %w", err)
+		}
+	}
+
+	d := search.Doc{Type: searchRobotName.Type, ID: id, Tenant: tenant, Lines: lines}
+	if v.HasDateUpdated() {
+		d.Version = v.GetDateUpdated().AsTime()
+	}
+	return d, nil
+}
+
+// SearchTenantDoc is the document of `v`, a row of Tenant: a line for each
+// value of a field it declares it is found by, in the tenant it is in.
+// A tenant is in itself.
+//
+// The document is made from whatever message it is given; see SearchDoc.
+func SearchTenantDoc(ctx context.Context, s bare.Server, v *apptest.Tenant) (search.Doc, error) {
+	id, err := pdid.From(v.GetId())
+	if err != nil {
+		return search.Doc{}, fmt.Errorf("search: the key of a Tenant: %w", err)
+	}
+	lines, err := searchTenantName.Lines(v)
+	if err != nil {
+		return search.Doc{}, err
+	}
+
+	tenant := id
+
+	d := search.Doc{Type: searchTenantName.Type, ID: id, Tenant: tenant, Lines: lines}
+	if v.HasDateUpdated() {
+		d.Version = v.GetDateUpdated().AsTime()
+	}
+	return d, nil
+}
+
+// SearchThingDoc is the document of `v`, a row of Thing: a line for each
+// value of a field it declares it is found by, in the tenant it is in.
+// It is in no tenant, `pdid.Nil`, being `global`.
+//
+// The document is made from whatever message it is given; see SearchDoc.
+func SearchThingDoc(ctx context.Context, s bare.Server, v *apptest.Thing) (search.Doc, error) {
+	id, err := pdid.From(v.GetId())
+	if err != nil {
+		return search.Doc{}, fmt.Errorf("search: the key of a Thing: %w", err)
+	}
+	lines, err := searchThingName.Lines(v)
+	if err != nil {
+		return search.Doc{}, err
+	}
+
+	tenant := pdid.Nil
+
+	d := search.Doc{Type: searchThingName.Type, ID: id, Tenant: tenant, Lines: lines}
+	// No version field: the zero time, and no order invented for two writes
+	// of this row. Whatever writes documents to an engine decides one.
+	return d, nil
+}
+
+// SearchDoc is the document of `m`, a row of an entity that declares
+// `(payday.entity).search`, held untyped: Search<E>Doc of whichever it is.
+// A message of an entity that declares none, or no message, is an error and
+// no document: a row of a type SearchNames does not list is a program put
+// together wrong, said rather than skipped.
+//
+// The document is made from whatever message it is given. A `personal`
+// field it holds is in the document, and a field a read did not select or
+// an app's own layer cleared is not: which message that is -- the row as
+// stored, or as some caller is answered with it -- is its caller's to
+// decide, not this function's.
+func SearchDoc(ctx context.Context, s bare.Server, m proto.Message) (search.Doc, error) {
+	switch v := m.(type) {
+	case *apptest.Joint:
+		return SearchJointDoc(ctx, s, v)
+	case *apptest.Machine:
+		return SearchMachineDoc(ctx, s, v)
+	case *apptest.Reading:
+		return SearchReadingDoc(ctx, s, v)
+	case *apptest.Robot:
+		return SearchRobotDoc(ctx, s, v)
+	case *apptest.Tenant:
+		return SearchTenantDoc(ctx, s, v)
+	case *apptest.Thing:
+		return SearchThingDoc(ctx, s, v)
+	case nil:
+		return search.Doc{}, fmt.Errorf("search: no message to make a document of")
+	}
+
+	return search.Doc{}, fmt.Errorf("search: %s declares no search, and has no document", m.ProtoReflect().Descriptor().FullName())
 }

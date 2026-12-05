@@ -3,7 +3,9 @@
 Somebody types a fragment -- part of a name, the first eight digits of an
 identifier copied from a log, a label's value -- and expects the row. The
 `search` package is the two things every answer to that has to agree on: how
-text is compared, and what a search engine is asked and must answer.
+text is compared, and what a search engine is asked and must answer. And a
+schema says what each entity is found by, which is what a row's document is
+made of.
 
 payday builds no index and no engine. An engine is an adapter's: it
 implements `search.Engine`, and the rest of this page is what it is handed and
@@ -113,7 +115,116 @@ by `e2e-abc` and not by `e2eabc`.
 
 These three are `search/example_test.go`, run with the package's tests.
 
-## 4. For somebody writing an engine
+## 4. What an entity is found by
+
+An entity says what a search matches in a row of it, in its `(payday.entity)`:
+
+```proto
+option (payday.entity) = {
+  domain: 7
+  search: {fields: ["id", "alias", "keeper", "labels"]}
+};
+```
+
+An entity that says nothing is found by no search, and **nothing is generated
+for it**: an app that declares no search generates what it did before, byte for
+byte, and an entity that declares none is in no table and has no document.
+
+### What may be named
+
+| a field that is | is matched as |
+| --- | --- |
+| a string -- the header's `alias`, `name`, `desc`, or one of the app's own, with presence or in a `oneof` | its text, folded |
+| a `map<string, string>` -- `labels`, or another | each entry's value, folded, under the entry's key as written |
+| `id`, the key | its 32 hex digits (`search.ID`) |
+
+Everything else is refused when `pd gen` reads the schema, and the refusal says
+what finds it instead:
+
+| refused | because |
+| --- | --- |
+| a field marked `secret` | it is never answered with, so it has no place in a copy an engine keeps, and a search that matched it would say what it holds a fragment at a time |
+| a number, a bool, an enum, a time | it is compared, not read as text: a `List` filters by it |
+| bytes other than the key | no text a person types |
+| a message (one JSON column), a list, a map of anything but strings | what a row shows, not what it is found by: keep what it is found by flat, in a string field beside it |
+| an edge | it names another row, which is found by its own fields: declare `search` there |
+| a name that is no field, or no column; a name twice; no name at all | a declaration that would do nothing, or not what it says |
+
+A field marked `personal` may be named: a person is most often looked for by
+what they are called. `pd gen` says so once, as a warning, because a search
+engine's index then holds the value too, and is a store of personal data that
+has to be erased from as the row is.
+
+Fields are named by name, and what a document carries is their **number**: a
+field renamed, and named again here, makes the same document, so an index stays
+right across the rename.
+
+### Which entities may declare it
+
+The app's own, its tenant and its holder -- what a relation may select. payday's
+tenant and holder are payday's copies, so the app says theirs in an overlay
+(see [the schema guide](schema.md#what-paydays-holder-and-tenant-are-found-by));
+payday declares none of its own. payday's records -- the trail, the outbox, the
+past and the rest -- are refused: each is a consequence of another write, and
+what a person looks for is the row it is about. So are an entity in several
+tenants' walls at once, since a document is in one tenant, and an entity with
+neither a `List` nor a `Get`, whose rows a search could find and never read
+back.
+
+### Who finds what is declared
+
+**A field named here is matched for everybody who may read the row.** Which
+rows a caller may read is the read path's to say, as it always is; within a row
+they may read, every declared field is one a search matches, whoever they are.
+An engine does not hide one field from one reader and show it to another. An
+app that would hide a field from some callers says so before a search is asked,
+by narrowing which fields it asks about; payday has no per-reader declaration
+here.
+
+### What is generated
+
+For an app that declares at least one search, `server/pd` holds:
+
+`pd.SearchNames`, a `search.Names`: an entry (`search.Name`) for each entity
+that declares one, in order of its type.
+
+| `search.Name` field | |
+| --- | --- |
+| `Type` | what an engine calls it: the type `pd.RelationNames` gives it, its table's name |
+| `Entity` | the full name of its message |
+| `Domain` | what its identifiers carry |
+| `Fields` | the declared fields, as `search.Field{Number, Name, Map, ID}` |
+| `List` | the full name of its `List`, `/app.RobotService/List`; empty with none |
+| `ListByRef` | whether that `List` can be filtered by references to its own rows (`list: {by: [{name: "ref"}]}`) |
+| `ListFilters` | how many filters, and so references, one `List` request carries |
+| `Get` | the full name of its `Get`; empty with none |
+
+The table's types are in `search` rather than generated, as `relation.Names` is
+in `relation`: what reads them is payday's own code, which cannot name an app's
+types.
+
+`pd.Search<E>Doc(ctx, s bare.Server, v *app.<E>) (search.Doc, error)` for each
+such entity, and `pd.SearchDoc(ctx, s, m proto.Message)`, which is the one for
+whichever entity `m` is a row of and an error for a row of any other, are the
+document of a row:
+
+| `search.Doc` | is |
+| --- | --- |
+| `Type` | the entry's |
+| `ID` | the row's key |
+| `Tenant` | the tenant the trail files the row's writes under: the row itself for the tenant; `pdid.Nil` for a `global` entity, and for a row whose way to its tenant names nothing; the edge's for one that holds its tenant directly; its stamp for one that stamps it; and for one that reaches its tenant through another row, that row's, read through `s` -- a statement for each step past the first |
+| `Version` | the row's version field, `date_updated`; the zero time for an entity with none |
+| `Lines` | a line for each declared field that holds a value, in the order declared: the field's number, the key for a map's entry -- entries in the order of their keys -- and the text folded. The key's line holds `search.ID` of it. An empty value makes no line |
+
+The lines are `search.Name.Lines`, which reads the message by field number and
+refuses one of another entity.
+
+**The document is made from whatever message it is given.** A `personal` field
+it holds is in the document, and a field a read did not select, or an app's own
+layer cleared, is not. Which message a document is made from is its caller's to
+decide.
+
+## 5. For somebody writing an engine
 
 `search.Engine` is two methods -- `Write(ctx, ops []Op) error` and
 `Find(ctx, q Query) (hits []Candidate, more bool, err error)` -- and gets no
@@ -199,7 +310,7 @@ error -- a timeout included -- and whoever asked fails the search with it
 (`Unavailable`, to a gRPC caller), rather than answer from what came back or
 fall back to another answer, empty or slower.
 
-## 5. Testing against it
+## 6. Testing against it
 
 `pdtest.NewSearchEngine(t)` is an engine for a test, honest until it is told to
 lie or to fail; [testing §10](testing.md#10-a-search-engine-for-a-test) describes

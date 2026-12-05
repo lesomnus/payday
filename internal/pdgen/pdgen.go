@@ -171,6 +171,10 @@ type Entity struct {
 	// declared over and over.
 	Watch bool
 
+	// Search is what this entity declared it is found by, and nil for one
+	// that declared nothing; see [readSearch].
+	Search *Search
+
 	// assumed says nothing in the schema declared tenancy, so it was taken to
 	// be behind the wall by the edge called `tenant`. It is carried only so
 	// that a refusal can say the path was assumed rather than written.
@@ -736,6 +740,12 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		}
 
 		v.Watch = true
+	}
+
+	// Last, since which entities may declare one and how a row of it is read
+	// back are what is read above.
+	if err := readSearch(v); err != nil {
+		return nil, err
 	}
 
 	return v, nil
@@ -1746,6 +1756,7 @@ func Warnings(s *Schema) []string {
 	vs := []string{}
 	for _, v := range s.Sorted() {
 		vs = append(vs, checkListIndex(v)...)
+		vs = append(vs, checkSearchPersonal(v)...)
 	}
 	vs = append(vs, checkMeterIndex(s)...)
 	vs = append(vs, checkAccountIndex(s)...)
