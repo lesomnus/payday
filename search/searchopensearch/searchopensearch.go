@@ -1,0 +1,247 @@
+package searchopensearch
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"time"
+
+	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/search"
+)
+
+// Name is what a deployment names this engine by, in `search.engine`.
+const Name = "opensearch"
+
+func init() {
+	config.RegisterSearch(Name, func(ctx context.Context, c config.SearchConfig) (search.Engine, error) {
+		var v Config
+		if err := c.Decode(&v); err != nil {
+			return nil, err
+		}
+		return Open(ctx, v)
+	})
+}
+
+// DefaultTimeout is how long a request may take when its context says nothing
+// sooner: a pass of the loop's, whose context lasts as long as the process.
+// A search is bounded sooner by payday (three seconds), and a call's own
+// writes by [search.Fresh].
+const DefaultTimeout = time.Minute
+
+// Config is what a deployment tells the adapter, as `search.options`:
+//
+//	search:
+//	  engine: opensearch
+//	  options:
+//	    addrs: [https://search-0:9200, https://search-1:9200]
+//	    username: app
+//	    password: ${file:/run/secrets/search}
+//	    ca: ${file:/etc/app/search-ca.pem}
+//	    index: app
+//
+// The password and the CA are read through payday's references, `${env:NAME}`
+// and `${file:/path}`, which the configuration resolves before this is told
+// them; a value under `password` is printed redacted, and one read through a
+// reference as the reference.
+type Config struct {
+	// Addrs are the cluster's nodes, each as `https://host:9200`. A request
+	// that one does not answer goes to the next.
+	Addrs []string `yaml:"addrs"`
+
+	// Username and Password sign in with the security plugin's basic
+	// authentication. Neither is a cluster without the plugin: a laptop.
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+
+	// CA is the PEM bundle the nodes' certificates chain to: the bundle
+	// itself, or `${file:/path}`. Empty is the system's.
+	CA string `yaml:"ca"`
+
+	// Index is what this deployment's index names begin with, and what makes
+	// them this deployment's: every index under it is one this deployment may
+	// write, swap and remove, and none other is. Required, with no default --
+	// two deployments sharing a cluster under one default would remove each
+	// other's. Lower-case letters, digits, `-` and `.`, from a letter.
+	Index string `yaml:"index"`
+
+	// Timeout is how long a request may take when its context sets no
+	// deadline; zero is [DefaultTimeout].
+	Timeout time.Duration `yaml:"timeout"`
+
+	// Wrap, when set, wraps the HTTP transport every request goes through:
+	// a test's way to see what the cluster was asked. Not configuration.
+	Wrap func(http.RoundTripper) http.RoundTripper `yaml:"-"`
+}
+
+// prefixName is what an index name may begin with: lower case, from a letter,
+// and nothing OpenSearch would read as a pattern, a date math expression or a
+// name of its own (`_`, `+`, `-` first).
+var prefixName = regexp.MustCompile(`^[a-z][a-z0-9.-]*$`)
+
+// Engine is a deployment's search engine on an OpenSearch cluster: a
+// [search.Engine] and every ability `search` asks for beside it --
+// [search.Reindexer], [search.Counter], [search.IndexRemover] and
+// [search.TenantRemover]. See the package comment for what it keeps and how.
+//
+// It is safe for use from many goroutines, and in many processes at once
+// against one cluster: it keeps nothing of the cluster's between calls.
+type Engine struct {
+	c      *client
+	prefix string
+
+	// settings is laid over what each index is made with: a test's way to
+	// make a window shorter than OpenSearch's default. Nil in a deployment.
+	settings map[string]any
+}
+
+// New is the engine `c` describes. It asks the cluster nothing; [Open] is New
+// and one request that the cluster answers and signs this account in.
+func New(c Config) (*Engine, error) {
+	if c.Index == "" {
+		return nil, errors.New("index: names no prefix; say what this deployment's index names begin with, such as `app`")
+	}
+	if !prefixName.MatchString(c.Index) || len(c.Index) > 100 {
+		return nil, fmt.Errorf("index: %q is not the start of an index name: lower-case letters, digits, `-` and `.`, from a letter", c.Index)
+	}
+	cl, err := newClient(c)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{c: cl, prefix: c.Index}, nil
+}
+
+// Open is [New], and the first contact: the cluster is asked who this account
+// is, so that an address, a password or a CA that is wrong stops the process
+// as it starts rather than at its first search. What could not be reached is
+// tried again by `config` for a while; what was refused is not.
+func Open(ctx context.Context, c Config) (*Engine, error) {
+	e, err := New(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.Ping(ctx); err != nil {
+		e.Close()
+		return nil, err
+	}
+	return e, nil
+}
+
+// Ping asks the cluster for this deployment's indexes, which is what every
+// write begins with: an answer says the cluster is there and lets this
+// account read its own, whether it has made any or not.
+func (e *Engine) Ping(ctx context.Context) error {
+	_, err := e.list(ctx)
+	return err
+}
+
+// Close lets go of the connections the engine keeps.
+func (e *Engine) Close() { e.c.close() }
+
+// mappingVersion is the version of what this adapter makes an index with --
+// the analyzers, the fields, how a document is written into them -- recorded
+// on each generation's marker. An index made by a build with another one holds
+// documents this build would not find the same way, so [Engine.IndexState]
+// answers a shape that is not payday's for it, and the loop makes the index
+// again as it would for a schema that changed. Move it with any change to
+// `index.json` or to what [doc] writes.
+const mappingVersion = 1
+
+//go:embed index.json
+var indexJSON []byte
+
+// body is what an index is made with: `index.json`, and on a marker, what the
+// generation was made for.
+func (e *Engine) body(shape string, marker bool, aliases []string) (map[string]any, error) {
+	var v map[string]any
+	if err := json.Unmarshal(indexJSON, &v); err != nil {
+		return nil, err
+	}
+	if marker {
+		v["mappings"].(map[string]any)["_meta"] = map[string]any{
+			"payday": map[string]any{"shape": shape, "mapping": mappingVersion},
+		}
+	}
+	if len(e.settings) > 0 {
+		ix := v["settings"].(map[string]any)["index"].(map[string]any)
+		for k, x := range e.settings {
+			ix[k] = x
+		}
+	}
+	if len(aliases) > 0 {
+		as := map[string]any{}
+		for _, a := range aliases {
+			as[a] = map[string]any{}
+		}
+		v["aliases"] = as
+	}
+	return v, nil
+}
+
+// create makes an index, and answers once its shard can take a write.
+// Whether it was made here or already was is `made`.
+//
+// A new index answers a write or a search with 503 until its primary shard is
+// allocated; the cluster is asked to wait for that before it answers, and when
+// its answer says it stopped waiting first, the index is asked until it
+// answers -- for as long as `ctx` allows.
+func (e *Engine) create(ctx context.Context, name string, body map[string]any) (made bool, err error) {
+	var v struct {
+		Shards bool `json:"shards_acknowledged"`
+	}
+	err = e.c.call(ctx, "PUT", "/"+url.PathEscape(name)+"?wait_for_active_shards=1", body, &v)
+	switch {
+	case isType(err, "resource_already_exists_exception"):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("make %s: %w", name, err)
+	case v.Shards:
+		return true, nil
+	}
+	for {
+		err := e.c.call(ctx, "GET", "/"+url.PathEscape(name)+"/_count", nil, nil)
+		if err == nil {
+			return true, nil
+		}
+		if !isStatus(err, 503) {
+			return true, fmt.Errorf("wait for %s: %w", name, err)
+		}
+		t := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return true, fmt.Errorf("wait for %s: %w", name, ctx.Err())
+		case <-t.C:
+		}
+	}
+}
+
+// version is a [search.Doc]'s version as OpenSearch keeps one: a non-negative
+// long, compared as a number. Microseconds since the start of year one, so
+// that order is kept for every time a version can be -- the zero time, which
+// payday never writes but a caller may, is 0, and a long holds microseconds
+// for some 292,000 years past it. A time is cut to the microsecond, as every
+// time payday stamps already is; two that differ by less are one version, of
+// which the later write is kept.
+func version(t time.Time) (int64, error) {
+	if t.Before(time.Time{}) {
+		return 0, fmt.Errorf("a version before the year one, %s, which no row is stamped with", t)
+	}
+	return t.UnixMicro() - year1, nil
+}
+
+// year1 is the start of year one in microseconds since 1970.
+var year1 = time.Time{}.UnixMicro()
+
+var (
+	_ search.Engine        = (*Engine)(nil)
+	_ search.Reindexer     = (*Engine)(nil)
+	_ search.Counter       = (*Engine)(nil)
+	_ search.IndexRemover  = (*Engine)(nil)
+	_ search.TenantRemover = (*Engine)(nil)
+)

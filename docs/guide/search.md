@@ -15,7 +15,8 @@ the caller's own reads -- or, with no engine, reads each type's `List` itself;
 sections 7 to 9. Section 10 is what an app writes to serve it, the browser
 sandbox included, and section 11 the command. Section 12 is the queue an app
 keeps for an engine's index, and section 13 the engine a deployment names and
-the loop that keeps its index. The detail is the package
+the loop that keeps its index; section 14 what a call's writes and a reindex
+ask of it, and section 15 the engine payday ships, on OpenSearch. The detail is the package
 comments of
 [`search`](../../search) and [`resource`](../../resource); this page is the
 shape of it.
@@ -1163,3 +1164,158 @@ the app mounts commands, as it does for `pd.Digests`. The test app's are
 (`internal/apptest/cli/search.go`): each builds the server from the
 deployment's configuration and calls the indexer's method, so the engine, the
 lease and the shape are the ones the serving processes have.
+
+## 15. OpenSearch: the adapter payday ships
+
+payday builds no engine; it ships an adapter for one.
+[`search/searchopensearch`](../../search/searchopensearch) keeps the index in
+OpenSearch with nori, the Korean analyzer -- what finds `회의실의자` by `의자`,
+`웹서버` by `서버`, `의자를` as `의자` and `김민수` by `민수` -- and implements
+`search.Engine` and every ability of section 14. A module of its own, which
+needs nothing but the standard library and payday.
+
+### Installing it
+
+One import, in the package the app's process links and its browser build does
+not -- where the database driver is imported (the test app's is
+`internal/apptest/cli/opensearch.go`, beside `driver.go`):
+
+```go
+import _ "github.com/lesomnus/payday/search/searchopensearch"
+```
+
+Imported from a package the sandbox links, it is in the page, which names no
+engine and could reach none; the test app's `TestTheSandboxCarriesNoEngine`
+lists it among what the page may not carry.
+
+### The configuration
+
+```yaml
+search:
+  engine: opensearch
+  options:
+    addrs: [https://search-0:9200, https://search-1:9200]
+    username: app
+    password: ${file:/run/secrets/search}
+    ca: ${file:/etc/app/search-ca.pem}
+    index: app
+    timeout: 1m
+```
+
+| option | |
+| --- | --- |
+| `addrs` | the nodes; a request one does not answer goes to the next. Required |
+| `username`, `password` | the security plugin's basic authentication. `password` is printed redacted; written as a reference, as the reference |
+| `ca` | the PEM bundle the nodes' certificates chain to, written out or as `${file:...}`. Empty is the system's |
+| `index` | what this deployment's index names begin with. Required, with no default: every index under it is this deployment's to write, swap and remove, and two deployments on one cluster under one default would remove each other's |
+| `timeout` | how long a request may take when nothing sooner bounds it -- the loop's; a search is bounded by payday at three seconds, a call's own writes at two. `1m` unless said |
+
+A key the adapter does not know is refused as the process starts. So is an
+address with a password in it, a CA with no certificate, and a cluster that
+refuses the account: the adapter asks for this deployment's indexes as it is
+built, so a wrong password stops the process rather than its first search.
+
+### The image
+
+[`deploy/opensearch`](../../deploy/opensearch/Dockerfile) is the image to run:
+the official one with the nori plugin of its own release (its SHA-256 pinned
+in the Dockerfile), every other plugin removed but the security plugin. A node
+of it with a 512 MB heap is what the tests and CI run.
+
+### The account
+
+The account the deployment signs in with needs bulk writes on the cluster, and
+everything on the indexes under its prefix -- nothing else:
+
+```sh
+curl -u admin --cacert root-ca.pem -X PUT https://search-0:9200/_plugins/_security/api/roles/app \
+  -H 'Content-Type: application/json' \
+  -d '{"cluster_permissions":["indices:data/write/bulk"],"index_permissions":[{"index_patterns":["app-*"],"allowed_actions":["indices_all"]}]}'
+```
+
+CI's job runs every test signed in with exactly this role. Two deployments on
+one cluster take two prefixes, neither of which is the other's followed by a
+dash: the adapter of `app` never touches `app-eu`'s indexes, but a role on
+`app-*` would allow it to.
+
+### How indexes are named
+
+One index of each type, behind an alias, under the prefix:
+
+| name | |
+| --- | --- |
+| `app-robot` | the alias of the index of robots that answers |
+| `app-robot-20261205090000123456` | that index: its type, and when its generation was begun |
+| `app-_20261205090000123456` | the generation's marker, which records what it was made for |
+| `app-_answering` | the alias of every index that answers, which a search asks |
+
+A generation is an index of each type made again together. Fields are mapped
+by number -- `f5` for the string at field 5, `m7` for the entries of the map
+at 7, `id` for the identifier -- so an index needs nothing of the app's schema,
+and renaming a field leaves it right.
+
+### What makes the index again, and when
+
+The loop as it starts (section 14): when there is no index, when the shape of
+the app's searches changed (`search.ShapeOf` -- a type or a field declared or
+taken out), and when this adapter's own mapping did, which a generation records
+and a build with another one reads as another shape. A new generation is made
+beside the one that answers, filled from the rows, and its aliases moved in one
+request; searches answer from the old one until then. `search reindex` (the
+test app's command) does the same by hand.
+
+### Seeing how a text is split
+
+`Engine.Analyze(ctx, analyzer, text)` answers the words an analyzer makes of a
+text, from the generation that answers: `ko` is what a field's text is kept
+as, `ko_search` what a search for it asks, `gram`, `prefix` and `head` the
+others. Or, with the account above, the cluster's own API, on the marker of
+the generation that answers (`GET app-*/_alias` lists it, the index named
+`app-_<generation>` that carries `app-_answering`):
+
+```sh
+curl -u app --cacert root-ca.pem -H 'Content-Type: application/json' \
+  https://search-0:9200/app-_20261205090000123456/_analyze -d '{"analyzer":"ko","text":"회의실의자"}'
+```
+
+### How it finds
+
+Every condition of a query is a filter and never a score: each kind's type,
+tenants (`terms`), the rows the caller may read (`ids` -- five thousand of them
+are one filter, about 175 KB of request), the fields it names and, for a map,
+the keys. Identifiers alone come back (`_source: false`), and nothing is
+counted (`track_total_hits: false`).
+
+With no mode, a value is found by -- best first -- being the whole of what was
+typed, holding every word of it, beginning with it, having a word that begins
+with it, holding some of its words, every word with a letter wrong, and holding
+it anywhere. `alias` and `name` count most, a field of the app's own next, and
+`desc` and `labels` least; `desc` is found by its words alone. Each of these is
+a constant score, and rows of one score are in the order of their identifiers:
+a score made of OpenSearch's term statistics would be counted across every
+tenant's documents, and the order of a caller's own results would say something
+of the rest. What that costs is "a rarer word counts for more".
+
+`EXACT`, `PREFIX` and `CONTAINS` answer every row `search.Match` matches, and a
+search reads each back and holds it to `Match` (section 7), so the answer is
+the answer of the search with no engine: the test app's
+`TestOpenSearchLiteralModesAreTheSearchWithNoEngine` compares the two. Nothing
+in a query is syntax.
+
+### When the engine is down
+
+Section 13: saves succeed, searches are `Unavailable`, the queue waits, and the
+loop catches up once the cluster answers. A node that does not answer is
+passed over for the next one in `addrs`. The cluster's errors are answered as
+they are, and can hold the query's text, so the adapter logs nothing.
+
+### Testing against one
+
+`./scripts/with-opensearch.sh` builds the image on the Docker engine it finds,
+starts one node with the security plugin on, makes the account above on the
+prefix `pdtest`, and runs the adapter's tests and the test app's
+`TestOpenSearch...` against it; with a command it runs that instead. Every
+such test skips without `PDTEST_OPENSEARCH`, and CI's `opensearch` job fails
+when one does. An app's own tests reach the same cluster through
+`searchopensearch/opensearchtest`, which gives each test a prefix of its own
+and removes its indexes after.

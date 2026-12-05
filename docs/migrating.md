@@ -12,6 +12,31 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## An engine to name: OpenSearch
+
+**It applies to you** if your app keeps a search queue and wants an engine
+other than its own adapter, or has written one for OpenSearch.
+
+payday ships one (payday#380): `search/searchopensearch`, a module of its own.
+Import it for effect where the app's process links its database driver, and
+not where the browser build links (`cmd`), and name it:
+
+```go
+import _ "github.com/lesomnus/payday/search/searchopensearch"
+```
+
+```yaml
+search:
+  engine: opensearch
+  options: {addrs: [https://search-0:9200], username: app, password: ${file:/run/secrets/search}, index: app}
+```
+
+`index` is required. The first process to start makes the index from the rows,
+and searches are `Unavailable` until it is swapped in. The account's role, the
+image with nori and the rest are in
+[the guide](guide/search.md#15-opensearch-the-adapter-payday-ships). An
+adapter of an app's own keeps working as it did; nothing in `search` changed.
+
 ## A call's writes are indexed before it answers, and an index is made again
 
 **It applies to you** if your app builds a `search.Indexer`, implements

@@ -260,6 +260,50 @@ jobs:
             grep -q -- "^--- PASS: ${name} (" "$RUNNER_TEMP/spicedb.out" || { echo "${name} did not pass" >&2; exit 1; }
           done < "$RUNNER_TEMP/spicedb.list"
 
+  # The OpenSearch adapter (`search/searchopensearch`), against OpenSearch.
+  #
+  # Its contract is kept by the engine's behaviour -- versions it refuses, an
+  # alias moved in one step, what nori makes of a word -- and a test without
+  # an engine says only what its author believed. Its tests are the contract
+  # every engine is held to (`internal/searchcontract`, which `go` runs
+  # against pdtest's engine) and what is OpenSearch's alone; and the test
+  # app's, `TestOpenSearch...` in `internal/apptest/cmd`, serve the app with
+  # the adapter installed and search this engine through the whole stack.
+  # Both skip without an engine, so the rest of the app's suite is not run
+  # here.
+  #
+  # `scripts/with-opensearch.sh` builds the image a deployment runs
+  # (`deploy/opensearch`) on the runner's Docker engine and starts one node of
+  # it, its security plugin on and the tests signed in as an account whose
+  # role is narrowed to its own indexes -- the same script, and so the same
+  # image and the same role, a desk runs.
+  #
+  # A skip is a pass, so the step asks that the tests ran, as `spicedb`'s
+  # does: none skipped, and every test the module has and every
+  # `TestOpenSearch` the app has -- listed by `go test -list` -- passed.
+  opensearch:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: ./.github/actions/modules
+
+      - name: the adapter, and the app with it, against the engine
+        shell: bash
+        run: |
+          go test -C search/searchopensearch -list '^Test' ./... | grep '^Test' > "$RUNNER_TEMP/opensearch.list"
+          grep -q '^TestContract' "$RUNNER_TEMP/opensearch.list"
+          go test -C internal/apptest -list '^TestOpenSearch' ./cmd/ | grep '^Test' >> "$RUNNER_TEMP/opensearch.list"
+          grep -q '^TestOpenSearchFindsWhatACallSavedAtOnce' "$RUNNER_TEMP/opensearch.list"
+          ./scripts/with-opensearch.sh bash -c "go test -C search/searchopensearch -count=1 -v ./... && go test -C internal/apptest -count=1 -v -run '^TestOpenSearch' ./cmd/" | tee "$RUNNER_TEMP/opensearch.out"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/opensearch.out"; then echo 'a test skipped with an OpenSearch to run against' >&2; exit 1; fi
+          while read -r name; do
+            grep -q -- "^--- PASS: ${name} (" "$RUNNER_TEMP/opensearch.out" || { echo "${name} did not pass" >&2; exit 1; }
+          done < "$RUNNER_TEMP/opensearch.list"
+
   # The keys in devices (#52), each against an emulator of its device.
   #
   # An adapter for a device is the code in payday most likely to compile, pass
