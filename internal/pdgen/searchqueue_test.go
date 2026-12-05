@@ -197,10 +197,16 @@ func TestTheQueueIsWrittenOnlyForAnAppThatKeepsOne(t *testing.T) {
 		"func SearchTenantErased(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {",
 		"func SearchTenantRestored(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {",
 		"func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }",
-		"func (q searchQueue) Oldest(ctx context.Context, n int) ([]search.Stale, error) {",
+		"func (q searchQueue) Oldest(ctx context.Context, after pdid.Id, n int) ([]search.Stale, error) {",
 		"func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {",
-		// Oldest first, by the key.
+		"func (q searchQueue) Count(ctx context.Context) (map[search.StaleKind]search.StaleCount, error) {",
+		// Oldest first, by the key, after the one it is handed.
 		"Order(ent.Asc(entSearchStale.FieldId)).Limit(n)",
+		"query.Where(entSearchStale.IdGT(after.Uuid()))",
+		// The one line a deployment with no engine leaves, at one key.
+		"func SearchUnkept(ctx context.Context, db *ent.Client, content audit.Contents) error {",
+		"key := pdid.None(SearchStaleDomain).Uuid()",
+		"app.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING",
 		// A write of Robot, and of nothing else, is a line.
 		"case \"fleet.Robot\":",
 		// Record and RecordErased add the lines of what they record.

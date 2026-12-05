@@ -53,9 +53,11 @@ option go_package = "github.com/lesomnus/payday/internal/apptest";
 // # Not the history
 //
 // It holds what has not been taken yet, from the moment a deployment had
-// something to take it: a deployment with no engine writes nothing here, and
-// one that turns an engine on later starts from an empty queue, and an index
-// made from the rows. Nothing may read this as everything that was written.
+// something to take it: a deployment with no engine writes nothing here but
+// one line, once, saying so ([SearchStaleKind] EVERYTHING) -- an index an
+// engine made before then misses whatever was written meanwhile -- and one
+// that names an engine again makes its index again from the rows before
+// anything else. Nothing may read this as everything that was written.
 //
 // **The numbers declared here are payday's**, its 8..10 among them. An overlay
 // in `proto/ext/payday/searchstale.ext.proto` adds fields at the numbers left
@@ -131,4 +133,11 @@ enum SearchStaleKind {
   // Every document of the tenant `object_id`, made again from its rows: the
   // tenant was put back into the deployment beneath the servers.
   SEARCH_STALE_KIND_TENANT_RESTORED = 3;
+
+  // Every document, made again from every row: the deployment ran with this
+  // queue and no engine named, which writes no line for what changes, so an
+  // index made before then missed what changed since -- a row erased
+  // included. Written once, at the least key of the domain, by a server built
+  // with no engine; `object_type` and `object_id` are empty.
+  SEARCH_STALE_KIND_EVERYTHING = 4;
 }

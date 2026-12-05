@@ -1612,25 +1612,36 @@ released -- it is not; see the [guide](guide/entitlements.md).
 `payday.search.index`, and only in a deployment that names one. It takes the
 oldest lines of the app's search queue -- written in each write's transaction
 -- reads each row they name as it is now with no wall (`pd.SearchRows`),
-writes its document or its removal, and then takes the lines out.
+writes its document or its removal, and takes a line out once nothing on its
+way can undo that: not while a new index is filled or there is none, and a
+removal's not for five minutes after it was written (`Indexer.Grace`), done
+again each time it is read meanwhile and after a swap. It reads on past lines
+it leaves -- a newer build's kind, what its engine cannot do, a row the engine
+refuses by itself -- and says them once a minute.
 
 - **State and versions.** A document is the row as it is, never what a write
-  changed, and is versioned by the row's own `date_updated`; a removal is
-  versioned past everything it might follow. So lines taken late, twice, or by
-  two processes around a failover leave what the later read saw; what that does
-  not cover -- an entity with no version, the writers' clocks, a row put back
-  at an old version -- is said in the package comment of `search`.
+  changed, and is versioned by the row's own `date_updated`; so is the removal
+  of a row erased softly, a microsecond past its version or its erasure, and
+  only the removal of a row that is gone is versioned by the clock, past its
+  line and the read. So lines taken late, twice, or by two processes around a
+  failover leave what the later read saw, and a row put back is found; what
+  that does not cover -- an entity with no version, the writers' clocks, a row
+  put back at an old version -- is said in the package comment of `search`.
 - **It waits, and does not give up.** A pass the engine does not take leaves
   every line in the queue and is tried again, a second later and twice as long
   each time up to a minute, said in the log as it begins, once a minute while
   it lasts and when it ends. Writes to the database never wait on the engine.
   Built without its queue, rows or engine, it gives up as it starts.
-- **A tenant whole.** Taken out, every document of it goes in one call an
-  engine makes only if it is a `search.TenantRemover`; with one that is not,
-  the line is said as an error and taken out, and the documents stay until the
-  index is made again. Put back, every row of it is written again.
-- **How far behind** is the queue's length and its oldest line's age,
-  `Indexer.Behind`, said in the log while it is more than a minute.
+- **A tenant whole.** Taken out, every document of it goes in one call if
+  the engine is a `search.TenantRemover`; if not, the index is made again past
+  the grace, if it can be; if neither, the line is left and said as an error
+  every minute. Put back, every row of it is written again.
+- **What it missed.** A deployment with the queue and no engine leaves one
+  line saying so (`pd.SearchUnkept`); the loop that next has an engine makes
+  the index again before anything else.
+- **How far behind** is the queue's lines this build does and the oldest's
+  age, and apart, the lines it leaves, `Indexer.Behind`; said in the log while
+  the oldest line not yet read is more than a minute old.
 
 See [the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
 

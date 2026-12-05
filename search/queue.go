@@ -19,23 +19,36 @@ import (
 // the same documents. And it holds only what was written while a deployment
 // had something to take it -- one with no engine writes no line -- so it is
 // never the history of the rows, and an index is made from the rows
-// themselves, not from this.
+// themselves, not from this. What a deployment that ran with no engine
+// missed is said by one line of its own ([StaleEverything]).
 //
 // It reads and writes the deployment's database with no wall: what takes it
 // has no caller, and a line is about a row of any tenant.
 type Queue interface {
-	// Oldest answers at most `n` lines, the oldest first. Lines made in one
-	// moment come in one order, the same each time: the order of their keys.
-	Oldest(ctx context.Context, n int) ([]Stale, error)
+	// Oldest answers at most `n` lines whose keys come after `after`, the
+	// oldest first -- [pdid.Nil] for the head of the queue. The keys order
+	// the queue: lines made in one moment come in one order, the same each
+	// time, and a taker that keeps the last key it read reads on past lines
+	// it left ([Indexer]).
+	Oldest(ctx context.Context, after pdid.Id, n int) ([]Stale, error)
 
 	// Remove takes out the lines of `ids`, and answers how many there were. A
 	// line already taken out is not an error: two takers that read the same
 	// line remove it once between them.
 	Remove(ctx context.Context, ids []pdid.Id) (int, error)
 
-	// Len is how many lines there are: with the oldest's age, how far behind
-	// an index is ([Indexer.Behind]).
-	Len(ctx context.Context) (int, error)
+	// Count is how many lines there are of each kind, and when the oldest of
+	// each was written: what [Indexer.Behind] says of the queue. A line of a
+	// kind this build does not know is counted under the zero kind.
+	Count(ctx context.Context) (map[StaleKind]StaleCount, error)
+}
+
+// StaleCount is how many lines of one kind a [Queue] holds.
+type StaleCount struct {
+	Lines int
+
+	// Oldest is when the oldest of them was written.
+	Oldest time.Time
 }
 
 // Stale is one line of a [Queue].
@@ -74,6 +87,15 @@ const (
 	// StaleTenantRestored is every document of a tenant made again from its
 	// rows: the tenant was put back into the deployment beneath the servers.
 	StaleTenantRestored
+
+	// StaleEverything is every document made again, from every row: the
+	// deployment ran, with this queue, and with no engine named, so no line
+	// was written for what changed meanwhile, and an index made before then
+	// holds rows written since as they were, rows erased since included. A
+	// server built with no engine writes it once (`pd.SearchUnkept`); one
+	// built with one makes the index again before anything else, and takes
+	// it out after.
+	StaleEverything
 )
 
 func (k StaleKind) String() string {
@@ -84,6 +106,8 @@ func (k StaleKind) String() string {
 		return "tenant erased"
 	case StaleTenantRestored:
 		return "tenant restored"
+	case StaleEverything:
+		return "everything"
 	}
 
 	return "unknown"

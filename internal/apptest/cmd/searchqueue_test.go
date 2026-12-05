@@ -57,7 +57,7 @@ func took(t *testing.T, ctx context.Context, b *built) []search.Stale {
 	x := require.New(t)
 
 	q := pd.SearchQueue(b.Ent)
-	vs, err := q.Oldest(ctx, 10_000)
+	vs, err := q.Oldest(ctx, pdid.Nil, 10_000)
 	x.NoError(err)
 	ids := make([]pdid.Id, len(vs))
 	for i, v := range vs {
@@ -372,8 +372,9 @@ func TestNoEngineNoLine(t *testing.T) {
 
 // TestTheQueueIsTakenOldestFirst: in the order the lines were written, the
 // batch it is asked for and no more, the same order each time -- the lines one
-// Record writes share their moment, and are in the order of their keys -- and
-// what is taken out is exactly what Remove is handed.
+// Record writes share their moment, and are in the order of their keys -- from
+// the head or after a line; counted by kind; and what is taken out is exactly
+// what Remove is handed.
 func TestTheQueueIsTakenOldestFirst(t *testing.T) {
 	x := require.New(t)
 	b, ctx := indexed(t)
@@ -405,27 +406,39 @@ func TestTheQueueIsTakenOldestFirst(t *testing.T) {
 		written = append(written, "robot "+v.String())
 	}
 
-	all, err := q.Oldest(ctx, 100)
+	all, err := q.Oldest(ctx, pdid.Nil, 100)
 	x.NoError(err)
 	x.Equal(written, rows(all))
 	x.True(all[0].At.Equal(all[10].At), "one Record is one moment")
 	x.True(slices.IsSortedFunc(all, func(a, b search.Stale) int { return a.Id.Uuid().Compare(b.Id.Uuid()) }))
 
-	batch, err := q.Oldest(ctx, 5)
+	batch, err := q.Oldest(ctx, pdid.Nil, 5)
 	x.NoError(err)
 	x.Equal(all[:5], batch, "the oldest five")
-	again, err := q.Oldest(ctx, 5)
+	again, err := q.Oldest(ctx, pdid.Nil, 5)
 	x.NoError(err)
 	x.Equal(batch, again, "and the same five, asked again")
 
-	none, err := q.Oldest(ctx, 0)
+	none, err := q.Oldest(ctx, pdid.Nil, 0)
 	x.NoError(err)
 	x.Empty(none)
+
+	// Read on from a line, as the loop does past what it left.
+	on, err := q.Oldest(ctx, all[4].Id, 3)
+	x.NoError(err)
+	x.Equal(all[5:8], on, "the three after the fifth")
+	on, err = q.Oldest(ctx, all[11].Id, 3)
+	x.NoError(err)
+	x.Empty(on, "none after the last")
+
+	counts, err := q.Count(ctx)
+	x.NoError(err)
+	x.Equal(map[search.StaleKind]search.StaleCount{search.StaleRow: {Lines: 12, Oldest: all[0].At}}, counts)
 
 	n, err := q.Remove(ctx, []pdid.Id{all[1].Id, all[3].Id, all[7].Id})
 	x.NoError(err)
 	x.Equal(3, n)
-	left, err := q.Oldest(ctx, 100)
+	left, err := q.Oldest(ctx, pdid.Nil, 100)
 	x.NoError(err)
 	x.Equal(slices.Concat(all[:1], all[2:3], all[4:7], all[8:]), left)
 

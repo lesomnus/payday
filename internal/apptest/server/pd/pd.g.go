@@ -22527,6 +22527,7 @@ var searchJointName = search.Name{
 	Type:   entJoint.Table,
 	Entity: "app.Joint",
 	Domain: JointDomain,
+	Tenant: "via 2>7.2>1",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 	},
@@ -22538,6 +22539,7 @@ var searchMachineName = search.Name{
 	Type:   entMachine.Table,
 	Entity: "app.Machine",
 	Domain: MachineDomain,
+	Tenant: "via 2>1",
 	Fields: []search.Field{
 		{Number: 1, Name: "id", ID: true},
 		{Number: 4, Name: "alias"},
@@ -22552,6 +22554,7 @@ var searchReadingName = search.Name{
 	Type:   entReading.Table,
 	Entity: "app.Reading",
 	Domain: ReadingDomain,
+	Tenant: "stamp 9 via 2>7.2>1",
 	Fields: []search.Field{
 		{Number: 1, Name: "id", ID: true},
 	},
@@ -22563,6 +22566,7 @@ var searchRobotName = search.Name{
 	Type:   entRobot.Table,
 	Entity: "app.Robot",
 	Domain: RobotDomain,
+	Tenant: "via 2>1",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 32, Name: "keeper"},
@@ -22578,6 +22582,7 @@ var searchTenantName = search.Name{
 	Type:   entTenant.Table,
 	Entity: "app.Tenant",
 	Domain: TenantDomain,
+	Tenant: "self",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 5, Name: "name"},
@@ -22595,6 +22600,7 @@ var searchThingName = search.Name{
 	Type:   entThing.Table,
 	Entity: "shared.Thing",
 	Domain: ThingDomain,
+	Tenant: "none",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 8, Name: "description"},
@@ -23215,6 +23221,41 @@ func SearchTenantRestored(ctx context.Context, db *ent.Client, content audit.Con
 	return searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED, "", []pdid.Id{tenant})
 }
 
+// SearchUnkept puts on the search queue, on `db`, the line that says this
+// deployment runs with no engine -- when `content.Search` says it has none,
+// and nothing otherwise: no line is written for what changes while it runs
+// so, and an index an engine made before holds rows written since as they
+// were, rows erased since included. A loop with an engine that finds it
+// makes the index again before anything else, and takes it out.
+//
+// Called once as a server is built, outside any transaction. One line
+// however often it is called, and by however many processes at once: it is
+// written at one key, the least of the domain, which the database keeps
+// to one row, and which comes before every other line.
+func SearchUnkept(ctx context.Context, db *ent.Client, content audit.Contents) error {
+	if content.Search {
+		return nil
+	}
+
+	key := pdid.None(SearchStaleDomain).Uuid()
+	if ok, err := db.SearchStale.Query().Where(entSearchStale.IdEQ(key)).Exist(ctx); err != nil || ok {
+		return err
+	}
+	err := db.SearchStale.Create().
+		SetId(key).
+		SetKind(int32(apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING)).
+		SetObjectType("").
+		SetObjectId(pdid.Nil.Uuid()).
+		SetDateCreated(moment(time.Now())).
+		Exec(ctx)
+	if err != nil && !ent.IsConstraintError(err) {
+		return fmt.Errorf("search: say the deployment runs with no engine: %w", err)
+	}
+
+	// Another process wrote it first.
+	return nil
+}
+
 // SearchQueue is the search queue as what keeps an engine's index takes it,
 // on `db`, with no wall: what takes it has no caller, and a line is about a
 // row of any tenant. See `search.Queue`.
@@ -23223,13 +23264,18 @@ func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }
 type searchQueue struct{ db *ent.Client }
 
 // Oldest is in the order of the lines' keys, which is the order they were
-// made in: the primary key is the index it reads by.
-func (q searchQueue) Oldest(ctx context.Context, n int) ([]search.Stale, error) {
+// made in, from the first key after `after`: the primary key is the index
+// it reads by, and where it starts.
+func (q searchQueue) Oldest(ctx context.Context, after pdid.Id, n int) ([]search.Stale, error) {
 	if n <= 0 {
 		return nil, nil
 	}
 
-	vs, err := q.db.SearchStale.Query().Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	query := q.db.SearchStale.Query()
+	if !after.IsZero() {
+		query.Where(entSearchStale.IdGT(after.Uuid()))
+	}
+	vs, err := query.Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -23265,8 +23311,39 @@ func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
 	return n, nil
 }
 
-func (q searchQueue) Len(ctx context.Context) (int, error) {
-	return q.db.SearchStale.Query().Count(ctx)
+// Count is a statement for how many lines of each kind, and one for the
+// oldest of each kind there are lines of: by key, which is the order they
+// were made in.
+func (q searchQueue) Count(ctx context.Context) (map[search.StaleKind]search.StaleCount, error) {
+	var vs []struct {
+		Kind  int32 `json:"kind"`
+		Count int   `json:"count"`
+	}
+	if err := q.db.SearchStale.Query().GroupBy(entSearchStale.FieldKind).Aggregate(ent.Count()).Scan(ctx, &vs); err != nil {
+		return nil, err
+	}
+
+	out := map[search.StaleKind]search.StaleCount{}
+	for _, v := range vs {
+		first, err := q.db.SearchStale.Query().Where(entSearchStale.KindEQ(v.Kind)).Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				// Taken out between the two.
+				continue
+			}
+			return nil, err
+		}
+
+		k := searchStaleKind(apptest.SearchStaleKind(v.Kind))
+		c := out[k]
+		c.Lines += v.Count
+		if c.Oldest.IsZero() || first.DateCreated.Before(c.Oldest) {
+			c.Oldest = first.DateCreated
+		}
+		out[k] = c
+	}
+
+	return out, nil
 }
 
 // searchStaleKind is a line's kind as the `search` package says it: none,
@@ -23279,6 +23356,8 @@ func searchStaleKind(v apptest.SearchStaleKind) search.StaleKind {
 		return search.StaleTenantErased
 	case apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED:
 		return search.StaleTenantRestored
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING:
+		return search.StaleEverything
 	}
 
 	return 0

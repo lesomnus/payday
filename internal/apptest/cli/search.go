@@ -133,6 +133,10 @@ func printStatus(cmd *xli.Command, s search.Status, now time.Time) {
 		cmd.Printf("reindex: another index is beside it, being filled or left by one that stopped\n")
 	}
 	cmd.Printf("queue: %d lines, the oldest %s old\n", s.Behind.Lines, s.Behind.Age(now).Round(time.Second))
+	if s.Behind.Left > 0 {
+		cmd.Printf("left: %d lines this build does not do, the oldest %s old -- the loop's log says why\n",
+			s.Behind.Left, s.Behind.LeftAge(now).Round(time.Second))
+	}
 
 	w := tabwriter.NewWriter(cmd, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "TYPE\tROWS\tDOCUMENTS")

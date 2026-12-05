@@ -150,3 +150,63 @@ search:
 	x.NoError(err)
 	x.Equal("app", c.Search.Options["index"])
 }
+
+// TestWhatPrintingTheSearchBlockHides: the rule a printed configuration is
+// redacted by, as it reaches an engine's options -- by name, at any depth --
+// pinned on both sides. The names it sees are redacted, and everything under
+// them; and the two shapes it does not see are printed as written, which is
+// the limit `config.SearchConfig` documents and an adapter is told to keep
+// within: a secret under a name in camel case, and a password inside an
+// address under a name that is not a DSN's.
+func TestWhatPrintingTheSearchBlockHides(t *testing.T) {
+	type App struct {
+		Search config.SearchConfig `yaml:"search"`
+	}
+	printed := func(t *testing.T, options string) string {
+		t.Helper()
+		p := write(t, t.TempDir(), "acme.yaml", "search:\n  engine: opensearch\n  options:\n"+options)
+		var c App
+		s, err := cfg.New("acme", &c).Load(p, nil)
+		require.NoError(t, err)
+		b := &strings.Builder{}
+		require.NoError(t, s.Print(b))
+		return b.String()
+	}
+
+	for _, v := range []struct {
+		what, options string
+	}{
+		{"password", "    password: hunter2\n"},
+		{"token", "    token: hunter2\n"},
+		{"secret", "    secret: hunter2\n"},
+		{"key", "    key: hunter2\n"},
+		{"a name ending in _key", "    api_key: hunter2\n"},
+		{"a name ending in _token", "    access_token: hunter2\n"},
+		{"in another case", "    PASSWORD: hunter2\n"},
+		{"beneath credentials", "    credentials:\n      user: app\n      pass: hunter2\n"},
+		{"deeper", "    tls:\n      client:\n        key: hunter2\n"},
+		{"in a list beneath a secret name", "    keys: [hunter2]\n"},
+		{"the password of a URL under dsn", "    dsn: https://app:hunter2@search-0:9200\n"},
+	} {
+		t.Run(v.what+" is redacted", func(t *testing.T) {
+			out := printed(t, v.options)
+			require.NotContains(t, out, "hunter2", out)
+			require.Contains(t, out, "<redacted>")
+		})
+	}
+
+	// The documented limit: what the rule does not see is printed as
+	// written. An adapter names its secrets so the rule sees them, and
+	// refuses credentials inside an address.
+	for _, v := range []struct {
+		what, options string
+	}{
+		{"a secret under a name in camel case", "    apiKey: hunter2\n"},
+		{"a password inside an address", "    addrs: [https://app:hunter2@search-0:9200]\n"},
+	} {
+		t.Run(v.what+" is not", func(t *testing.T) {
+			out := printed(t, v.options)
+			require.Contains(t, out, "hunter2", "the rule changed: say so in config.SearchConfig and docs/guide/search.md")
+		})
+	}
+}

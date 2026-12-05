@@ -267,6 +267,7 @@ func TestNothingIsWrittenForAnAppThatDeclaresNoSearch(t *testing.T) {
 	out := emit(declared, true)
 	x.Contains(out, `"github.com/lesomnus/payday/search"`)
 	x.Contains(out, "var searchPartName = search.Name{")
+	x.Regexp(`Tenant: "via \d+>\d+\.\d+>\d+",`, out, "two steps to its tenant, by number and domain, for ShapeOf")
 	x.Contains(out, "{Number: 1, Name: \"id\", ID: true},")
 	x.Contains(out, "Get: app.PartService_Get_FullMethodName,")
 	x.NotContains(out, "List:", "Part has no List")

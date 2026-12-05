@@ -39,6 +39,12 @@ const (
 	// Every document of the tenant `object_id`, made again from its rows: the
 	// tenant was put back into the deployment beneath the servers.
 	SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED SearchStaleKind = 3
+	// Every document, made again from every row: the deployment ran with this
+	// queue and no engine named, which writes no line for what changes, so an
+	// index made before then missed what changed since -- a row erased
+	// included. Written once, at the least key of the domain, by a server built
+	// with no engine; `object_type` and `object_id` are empty.
+	SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING SearchStaleKind = 4
 )
 
 // Enum value maps for SearchStaleKind.
@@ -48,12 +54,14 @@ var (
 		1: "SEARCH_STALE_KIND_ROW",
 		2: "SEARCH_STALE_KIND_TENANT_ERASED",
 		3: "SEARCH_STALE_KIND_TENANT_RESTORED",
+		4: "SEARCH_STALE_KIND_EVERYTHING",
 	}
 	SearchStaleKind_value = map[string]int32{
 		"SEARCH_STALE_KIND_UNSPECIFIED":     0,
 		"SEARCH_STALE_KIND_ROW":             1,
 		"SEARCH_STALE_KIND_TENANT_ERASED":   2,
 		"SEARCH_STALE_KIND_TENANT_RESTORED": 3,
+		"SEARCH_STALE_KIND_EVERYTHING":      4,
 	}
 )
 
@@ -118,9 +126,11 @@ func (x SearchStaleKind) Number() protoreflect.EnumNumber {
 // # Not the history
 //
 // It holds what has not been taken yet, from the moment a deployment had
-// something to take it: a deployment with no engine writes nothing here, and
-// one that turns an engine on later starts from an empty queue, and an index
-// made from the rows. Nothing may read this as everything that was written.
+// something to take it: a deployment with no engine writes nothing here but
+// one line, once, saying so ([SearchStaleKind] EVERYTHING) -- an index an
+// engine made before then misses whatever was written meanwhile -- and one
+// that names an engine again makes its index again from the rows before
+// anything else. Nothing may read this as everything that was written.
 //
 // **The numbers declared here are payday's**, its 8..10 among them. An overlay
 // in `proto/ext/payday/searchstale.ext.proto` adds fields at the numbers left
@@ -282,12 +292,13 @@ const file_app_payday_searchstale_proto_rawDesc = "" +
 	" \x01(\fB\x06\xea\x82\x16\x02\x10@R\bobjectId\x12H\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated:\x12\xca\xfc\x15\x00\x8a\xbb\x16\n" +
 	"\b,B\x02\n" +
-	"\x00H\x0e*\x00*\x9b\x01\n" +
+	"\x00H\x0e*\x00*\xbd\x01\n" +
 	"\x0fSearchStaleKind\x12!\n" +
 	"\x1dSEARCH_STALE_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SEARCH_STALE_KIND_ROW\x10\x01\x12#\n" +
 	"\x1fSEARCH_STALE_KIND_TENANT_ERASED\x10\x02\x12%\n" +
-	"!SEARCH_STALE_KIND_TENANT_RESTORED\x10\x03B2Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
+	"!SEARCH_STALE_KIND_TENANT_RESTORED\x10\x03\x12 \n" +
+	"\x1cSEARCH_STALE_KIND_EVERYTHING\x10\x04B2Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
 var file_app_payday_searchstale_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_app_payday_searchstale_proto_msgTypes = make([]protoimpl.MessageInfo, 1)

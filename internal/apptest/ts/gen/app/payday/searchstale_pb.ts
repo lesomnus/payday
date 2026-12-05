@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file app/payday/searchstale.proto.
  */
 export const file_app_payday_searchstale: GenFile = /*@__PURE__*/
-  fileDesc("ChxhcHAvcGF5ZGF5L3NlYXJjaHN0YWxlLnByb3RvEgNhcHAiywEKC1NlYXJjaFN0YWxlEhcKAmlkGAEgASgMQgvqghYHEEAoAYIBABIiCgRraW5kGAggASgOMhQuYXBwLlNlYXJjaFN0YWxlS2luZBITCgtvYmplY3RfdHlwZRgJIAEoCRIZCglvYmplY3RfaWQYCiABKAxCBuqCFgIQQBI7CgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgnqghYFQAGCAQA6Esr8FQCKuxYKCCxCAgoASA4qACqbAQoPU2VhcmNoU3RhbGVLaW5kEiEKHVNFQVJDSF9TVEFMRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVU0VBUkNIX1NUQUxFX0tJTkRfUk9XEAESIwofU0VBUkNIX1NUQUxFX0tJTkRfVEVOQU5UX0VSQVNFRBACEiUKIVNFQVJDSF9TVEFMRV9LSU5EX1RFTkFOVF9SRVNUT1JFRBADQjJaK2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L2ludGVybmFsL2FwcHRlc3SSAwIIAmIIZWRpdGlvbnNw6Ac", [file_google_protobuf_timestamp, file_orm, file_payday]);
+  fileDesc("ChxhcHAvcGF5ZGF5L3NlYXJjaHN0YWxlLnByb3RvEgNhcHAiywEKC1NlYXJjaFN0YWxlEhcKAmlkGAEgASgMQgvqghYHEEAoAYIBABIiCgRraW5kGAggASgOMhQuYXBwLlNlYXJjaFN0YWxlS2luZBITCgtvYmplY3RfdHlwZRgJIAEoCRIZCglvYmplY3RfaWQYCiABKAxCBuqCFgIQQBI7CgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgnqghYFQAGCAQA6Esr8FQCKuxYKCCxCAgoASA4qACq9AQoPU2VhcmNoU3RhbGVLaW5kEiEKHVNFQVJDSF9TVEFMRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVU0VBUkNIX1NUQUxFX0tJTkRfUk9XEAESIwofU0VBUkNIX1NUQUxFX0tJTkRfVEVOQU5UX0VSQVNFRBACEiUKIVNFQVJDSF9TVEFMRV9LSU5EX1RFTkFOVF9SRVNUT1JFRBADEiAKHFNFQVJDSF9TVEFMRV9LSU5EX0VWRVJZVEhJTkcQBEIyWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0kgMCCAJiCGVkaXRpb25zcOgH", [file_google_protobuf_timestamp, file_orm, file_payday]);
 
 /**
  * SearchStale is a row whose search document is stale: written in the
@@ -57,9 +57,11 @@ export const file_app_payday_searchstale: GenFile = /*@__PURE__*/
  * # Not the history
  *
  * It holds what has not been taken yet, from the moment a deployment had
- * something to take it: a deployment with no engine writes nothing here, and
- * one that turns an engine on later starts from an empty queue, and an index
- * made from the rows. Nothing may read this as everything that was written.
+ * something to take it: a deployment with no engine writes nothing here but
+ * one line, once, saying so ([SearchStaleKind] EVERYTHING) -- an index an
+ * engine made before then misses whatever was written meanwhile -- and one
+ * that names an engine again makes its index again from the rows before
+ * anything else. Nothing may read this as everything that was written.
  *
  * **The numbers declared here are payday's**, its 8..10 among them. An overlay
  * in `proto/ext/payday/searchstale.ext.proto` adds fields at the numbers left
@@ -154,6 +156,17 @@ export enum SearchStaleKind {
    * @generated from enum value: SEARCH_STALE_KIND_TENANT_RESTORED = 3;
    */
   TENANT_RESTORED = 3,
+
+  /**
+   * Every document, made again from every row: the deployment ran with this
+   * queue and no engine named, which writes no line for what changes, so an
+   * index made before then missed what changed since -- a row erased
+   * included. Written once, at the least key of the domain, by a server built
+   * with no engine; `object_type` and `object_id` are empty.
+   *
+   * @generated from enum value: SEARCH_STALE_KIND_EVERYTHING = 4;
+   */
+  EVERYTHING = 4,
 }
 
 /**

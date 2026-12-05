@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lesomnus/payday/pdid"
@@ -44,13 +45,18 @@ var ErrUnsupported = errors.New("search: the engine cannot do this")
 // for "no write is missing from the new index" stands on:
 //
 //   - Begin makes a new, empty index beside the one that answers -- removing
-//     any that a fill which stopped part way left beside it, in this process
-//     or another -- records `shape` with it, and answers once it exists. From
-//     then until it is swapped in or abandoned, every [Engine.Write] that
-//     begins after Begin answered, in any process of the deployment, reaches
-//     it as well as the index that answers: the set of indexes written to is
-//     read by each Write as it begins, and not kept from before. A removal
-//     written to it is remembered by it, as by the one that answers.
+//     any other that is beside it, one a fill which stopped part way left, in
+//     this process or another, or one another fill is still filling -- records
+//     `shape` with it, and answers once it exists. From then until it is
+//     swapped in or abandoned, every [Engine.Write] that begins after Begin
+//     answered, in any process of the deployment, reaches it as well as the
+//     index that answers: the set of indexes written to is read by each Write
+//     as it begins, and not kept from before. A removal written to it is
+//     remembered by it, as by the one that answers.
+//   - [IndexState] is cheap: the loop asks it as each pass begins while the
+//     queue holds lines -- about once a second -- to keep lines in the queue
+//     while a new index is filled, whichever process fills it, and while
+//     there is none; and once a minute besides.
 //   - Find answers from the index that answers, never from one being filled.
 //   - [Fill.Write] writes to the new index alone, with the versions an Engine
 //     keeps: the newer of two writes of a row stays, whichever lands last.
@@ -59,8 +65,19 @@ var ErrUnsupported = errors.New("search: the engine cannot do this")
 //     neither -- and then removes the old one. An error means the old one
 //     still answers.
 //   - [Fill.Abandon] removes the new index; the old one answers as before.
+//   - Swap and Abandon act on the Fill's own index and on no other. A Fill
+//     whose index another Begin removed answers an error to Write and to
+//     Swap, and its Abandon removes nothing: two fills at once -- where no
+//     lease keeps them apart -- are work wasted, the first failing when the
+//     second begins, and never one fill swapping in, or removing, the
+//     other's index.
+//   - A write -- [Engine.Write], [TenantRemover.RemoveTenant] -- lands within
+//     [DefaultIndexGrace] of when it began, or not at all: payday hands each a
+//     context with a deadline well inside it, and an adapter that does not
+//     heed one bounds its requests by a timeout of its own that is.
 //
-// One fill runs at a time, which [Indexer.Reindex] keeps; an adapter need not.
+// One fill runs at a time, which [Indexer.Reindex] keeps where a lease is
+// named; an adapter need not, beyond the above.
 type Reindexer interface {
 	// IndexState is the index that answers, and whether another is beside it.
 	IndexState(ctx context.Context) (IndexState, error)
@@ -132,9 +149,10 @@ const docFormat = "1"
 // ShapeOf is what an index made by this build is made for, as one value that
 // is equal for two builds exactly when an index either made answers for the
 // other: payday's document format, and each type an app's search finds, with
-// the number and kind of each field it is found by. What changes it -- a type
-// or a field declared, or taken out, or the format -- is a document an index
-// made before holds wrong or not at all.
+// how its tenant is found ([Name.Tenant]) and the number and kind of each
+// field it is found by. What changes it -- a type or a field declared, or
+// taken out, a type moved into a tenant or onto another path to it, or the
+// format -- is a document an index made before holds wrong or not at all.
 //
 // What does not change it is what leaves an index right: a field's or an
 // entity's name (an index keeps numbers), the order fields are declared in,
@@ -151,6 +169,9 @@ func ShapeOf(n Names) string {
 		fs := slices.Clone(v.Fields)
 		slices.SortFunc(fs, func(a, b Field) int { return int(a.Number) - int(b.Number) })
 		fmt.Fprintf(&b, "%s", typ)
+		if v.Tenant != "" {
+			fmt.Fprintf(&b, " tenant(%s)", v.Tenant)
+		}
 		for _, f := range fs {
 			kind := "text"
 			switch {
@@ -184,6 +205,10 @@ type Reindexed struct {
 // and in front of it where there is one: a test, or a deployment of one
 // process with none named.
 var reindexing = make(chan struct{}, 1)
+
+// swaps is how many indexes this process has swapped in: a loop that sees it
+// move reads the queue from its head again, without asking the engine.
+var swaps atomic.Uint64
 
 // hold answers once this is the one reindex running, and how to stop being.
 func (x Indexer) hold(ctx context.Context) (context.Context, func(), error) {
@@ -243,20 +268,59 @@ type Lease interface {
 // pass reads the queue first and leaves the indexes to its engine's Write,
 // which reads them last.
 //
-// What is left: a put read before a row was erased hard -- or removed beneath
-// the servers -- whose Write begins after Begin, while the removal was written
-// before it, puts a document of a row that is gone in the new index, which the
-// fill cannot remove, having no row to read. A search reads it back as
-// nothing, and the next reindex leaves it out.
+// # Nothing removed comes back
+//
+// A fill writes what it read, and what it read may be gone by the time it
+// writes it: a page of a tenant's rows read, the tenant taken out whole and
+// its documents removed, then the page written to the new index. And a put
+// read before a row was erased hard, whose Write begins after Begin, puts the
+// row in the new index after its removal was written to the old one only; the
+// fill, having no row to read, writes nothing to take it out. Either would be
+// a document of something erased -- personal fields included -- in the index
+// that answers after the swap, and nothing would ever remove it.
+//
+// Neither happens, because a line is taken out of the queue only when its
+// work can no longer be undone by a write already on its way or by a fill
+// ([Indexer] says when, case by case):
+//
+//   - While a fill is in progress -- the engine says another index is
+//     beside the one that answers, or this process is filling one -- lines
+//     are done and not taken out.
+//   - A line whose work was a removal -- a row gone or erased, a tenant taken
+//     out -- is taken out only once it is older than [Indexer.Grace], which
+//     is longer than a write can be on its way: the loop's own writes wait at
+//     most a minute, [Fresh]'s two seconds, and an adapter bounds what does
+//     not heed its context.
+//   - After a swap, the loop reads the queue from its head again, and does
+//     every line still in it against the index that now answers: a whole
+//     tenant's removal takes out what the fill wrote back, and a row's
+//     removal -- versioned past any put of the row read before it went --
+//     lands in the new index over the put.
+//
+// So the tenant's line is still in the queue after the swap, and done again;
+// and the hard-erased row's line, younger than the grace, is done again too.
+// Doing a line twice is safe by the versions, and a tenant removed twice is
+// removed. The loop notices a swap in another process as the end of a fill
+// it saw as it began a pass, and in any case reads the queue from its head
+// every minute, which a line within its grace still is.
+//
+// What could still go wrong, and when: a put on its way for longer than the
+// grace -- an adapter that heeds no deadline and has no timeout of its own,
+// or a process stopped mid-write for minutes and resumed -- lands after the
+// line was taken out, and stays until the row's next write or the next
+// reindex. A search reads every candidate back, so such a document shows
+// nothing; [Indexer.Status] shows a type whose documents outnumber its rows,
+// which is what to look for, and `search reindex` what to do.
 //
 // # One at a time
 //
 // It holds [ReindexName] on [Indexer.Lease] while it runs, and waits for it:
 // the loop's own reindex as it starts and one an operator asked for take turns
 // across the processes the lease holds across, and two in one process take
-// turns without it. With no lease and two processes, two fills would remove
-// each other's index -- an adapter's Begin removes what it finds beside the
-// one that answers.
+// turns without it. With no lease and two processes, two fills at once are
+// work wasted: the second's Begin removes the first's index, the first fails
+// and abandons nothing of the second's, and the second swaps in an index
+// whole.
 //
 // # When it fails
 //
@@ -307,6 +371,7 @@ func (x Indexer) Reindex(ctx context.Context) (Reindexed, error) {
 		x.abandon(ctx, f)
 		return out, fmt.Errorf("search: swap the new index in: %w", err)
 	}
+	swaps.Add(1)
 	out.Took = time.Since(began)
 
 	attrs := []any{slog.String("shape", x.Shape), slog.Duration("took", out.Took)}
@@ -365,8 +430,11 @@ func (x Indexer) abandon(ctx context.Context, f Fill) {
 }
 
 // ensure makes the index again when there is none, or none of this build's
-// shape -- what the loop does once as it starts, before its first pass -- and
-// does nothing for an indexer with no Shape or an engine that cannot.
+// shape, or the queue begins with a line saying the deployment ran with no
+// engine ([StaleEverything]) -- what the loop does as it starts, before its
+// first pass, and every minute after -- and does nothing for an indexer with
+// no Shape or an engine that cannot. The line is taken out once the index
+// made after it was read is swapped in.
 func (x Indexer) ensure(ctx context.Context) error {
 	r, ok := x.Engine.(Reindexer)
 	if !ok || x.Shape == "" {
@@ -376,20 +444,37 @@ func (x Indexer) ensure(ctx context.Context) error {
 	if err := guard(func() (err error) { st, err = r.IndexState(ctx); return err }); err != nil {
 		return fmt.Errorf("search: what index the engine has: %w", err)
 	}
-	if st.Exists && st.Shape == x.Shape {
+	// The line is written at a key that comes before every other: if there
+	// is one, it is the head.
+	head, err := x.Queue.Oldest(ctx, pdid.Nil, 1)
+	if err != nil {
+		return fmt.Errorf("search: the queue: %w", err)
+	}
+	missed := len(head) > 0 && head[0].Kind == StaleEverything
+	if st.Exists && st.Shape == x.Shape && !missed {
 		return nil
 	}
 
 	l := x.log()
-	if !st.Exists {
-		l.InfoContext(ctx, "search: the engine has no index yet; making one from the rows, and a search is Unavailable until it is swapped in",
+	switch {
+	case !st.Exists:
+		l.InfoContext(ctx, "search: the engine has no index; making one from the rows, and a search is Unavailable until it is swapped in",
 			slog.String("shape", x.Shape))
-	} else {
+	case st.Shape != x.Shape:
 		l.InfoContext(ctx, "search: the index is of another shape; making it again from the rows, and the old one answers until then",
 			slog.String("index", st.Shape), slog.String("shape", x.Shape))
+	default:
+		l.WarnContext(ctx, "search: the deployment ran with no engine named, and the index missed what was written meanwhile; "+
+			"making it again from the rows, and the old one answers until then",
+			slog.Time("since", head[0].At))
 	}
 	if _, err := x.Reindex(ctx); err != nil {
 		return err
+	}
+	if missed {
+		if _, err := x.Queue.Remove(ctx, []pdid.Id{head[0].Id}); err != nil {
+			return fmt.Errorf("search: take the line saying the index missed writes out of the queue: %w", err)
+		}
 	}
 	return nil
 }
@@ -489,8 +574,9 @@ func (x Indexer) Status(ctx context.Context) (Status, error) {
 // cannot. It holds [ReindexName] as a reindex does, so that it does not remove
 // an index a reindex is filling and leave the reindex to swap in nothing.
 //
-// A loop still running with the engine named makes an index again as it next
-// starts; a search answers Unavailable until then.
+// A loop still running with the engine named finds the index gone within a
+// minute, keeps every line in the queue from then, and makes the index again;
+// a search answers Unavailable until it is swapped in.
 func (x Indexer) RemoveIndexes(ctx context.Context) error {
 	if x.Engine == nil {
 		return errors.New("search: an indexer has no engine to write to")

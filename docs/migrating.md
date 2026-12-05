@@ -12,6 +12,40 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The search queue keeps what can still be undone, and a deployment with no engine says so
+
+**It applies to you** if your app keeps a search queue, implements
+`search.Queue` itself, or writes a search engine's adapter.
+
+`search.Queue` reads from a position, `Oldest(ctx, after, n)` (`pdid.Nil` for
+the head), and counts by kind, `Count(ctx)`, in place of `Len`; the generated
+`pd.SearchQueue` has both (payday#379). The queue's kind has a value more,
+`SEARCH_STALE_KIND_EVERYTHING` (`search.StaleEverything`), which
+`pd.SearchUnkept` writes once for a deployment with no engine. Call it in
+`serve`, once the schema is migrated or checked:
+
+```go
+if err := pd.SearchUnkept(ctx, s.Ent, s.Contents); err != nil {
+	return err
+}
+```
+
+A loop with an engine that finds it makes the index again before anything
+else. `search.Behind` counts the lines a build leaves apart (`Left`,
+`LeftOldest`); `search.Name` has `Tenant`, which `pd gen` writes and
+`search.ShapeOf` reads, so the first start after this makes every index again.
+`search.Indexer` has a knob more, `Grace`: a removal's line stays that long
+(five minutes unless said).
+
+An adapter's contract says more, and the adapter checks it holds:
+`Engine.Write` and `TenantRemover.RemoveTenant` choose the indexes they reach
+as they begin, and `RemoveTenant` reaches one being filled; `IndexState` is
+asked as each pass begins while the queue holds lines; `Begin` removes any index beside the one
+that answers, a live fill's included, and a `Fill`'s `Swap` and `Abandon` act
+on its own index only; and every write lands within `search.DefaultIndexGrace`
+of when it began, or not at all. See
+[the search guide](guide/search.md#when-a-line-is-taken-out).
+
 ## A call's writes are indexed before it answers, and an index is made again
 
 **It applies to you** if your app builds a `search.Indexer`, implements
@@ -65,7 +99,7 @@ searching, err := pd.Search(s.Walled, guard, engine)
 
 `pd gen` writes `pd.SearchRows` beside `pd.SearchQueue` for an app that keeps a
 queue; an app that keeps none generates what it did. `search.Queue` has a third
-method, `Len`, which the generated queue has. `pd doctor` says when an app that
+method, `Count`, which the generated queue has. `pd doctor` says when an app that
 keeps a queue builds no `search.Indexer`, or never spins it. See
 [the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
 

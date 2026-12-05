@@ -274,8 +274,11 @@ later read saw.
 - An error from `Write` means some ops may not have been applied; they are
   written again, which the versions make safe.
 
-What each version is -- the row's `date_updated` for a put, and a removal past
-everything it might follow -- is [section 13](#versions-1).
+What each version is -- the row's `date_updated` for a put, and for the
+removal of a row erased softly, a microsecond past its `date_updated` or its
+erasure; past its line and the read for a row that is gone -- is
+[section 13](#versions-1). How long an engine must remember a removal is at
+least the grace a removal's line is kept for, `search.DefaultIndexGrace`.
 
 ### What a query asks
 
@@ -875,7 +878,8 @@ line -- and no relation or search selects it.
 | `pd.Record`, `pd.RecordErased` | also a line for each row they put on the trail that is of an entity that declares a search, in the same transaction -- of a kind kept off the trail too |
 | `pd.SearchTenantErased(ctx, db, content, tenant) error` | one line: every document of `tenant` removed |
 | `pd.SearchTenantRestored(ctx, db, content, tenant) error` | one line: every document of `tenant` made again from its rows |
-| `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Oldest(ctx, n)`, at most `n` lines oldest first, in the order of their keys; `Remove(ctx, ids)`, those lines taken out; `Len(ctx)`, how many there are. No wall |
+| `pd.SearchUnkept(ctx, db, content) error` | with no engine (`content.Search` false), the one line saying an index made before misses what is written from now on; nothing with one. One line however often and by however many processes it is called: it is written at one key, the least of the queue's domain |
+| `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Oldest(ctx, after, n)`, at most `n` lines oldest first, in the order of their keys, after the key `after` (`pdid.Nil` for the head); `Remove(ctx, ids)`, those lines taken out; `Count(ctx)`, how many lines of each kind there are and when the oldest of each was written. No wall |
 | `pd.SearchRows(db *ent.Client) search.Rows` | the rows each line names as they are now, for the loop of section 13: each made into its document, or said erased; every row of a tenant, and every row of a type, a page at a time; and how many of a type are not erased (section 14). No wall |
 
 Every one that writes a line writes it only when `content.Search` is true.
@@ -900,25 +904,45 @@ rec := bare.Recorders{
 }
 ```
 
+and the `serve` command, once the schema is migrated or checked -- the table
+is only known to be there then -- writes the line that says the deployment
+runs with no engine, which does nothing when it names one:
+
+```go
+if err := pd.SearchUnkept(ctx, s.Ent, s.Contents); err != nil {
+	return err
+}
+```
+
 That is the test app's. A new app keeps no queue, so `pd new` writes none of
 these lines; an app that turns the queue on adds them, and `pd doctor` says when an
 app that declares one calls `pd.SearchRecorder` nowhere in its own Go. It reads
 syntax, so it cannot say whether the recorder is in the stack the servers are
 built with, or whether `content.Search` is ever true.
 
-### With no engine, no line
+### With no engine, one line
 
-**A deployment with no engine writes nothing on the queue**, by any path. Every
-sandbox and development server is one, and a queue nothing takes would grow by
-a line a write for as long as it ran. One value says it for every path --
-`audit.Contents.Search`, on the content the trail's recorder and `pd.Record`
-are already handed -- because two would be two answers to whether there is an
-engine, and a queue fed by the servers' writes and not by a restore's is an
-index that misses what was restored.
+**A deployment with no engine writes no line for what it writes**, by any
+path. Every sandbox and development server is one, and a queue nothing takes
+would grow by a line a write for as long as it ran. One value says it for every
+path -- `audit.Contents.Search`, on the content the trail's recorder and
+`pd.Record` are already handed -- because two would be two answers to whether
+there is an engine, and a queue fed by the servers' writes and not by a
+restore's is an index that misses what was restored.
 
-So the queue is never the history of the rows. A deployment that turns an
-engine on later starts from an empty queue, and its index is made from the
-rows themselves; nothing may read the queue as everything that was written.
+So the queue is never the history of the rows. And an index an engine made
+before is missing what was written meanwhile -- a row added is not in it, and
+a row erased, a person forgotten, still is. **So a server built with the queue
+and no engine writes one line saying so**, `pd.SearchUnkept`, as `serve`
+starts: one, at one key the database keeps to one row, however many times and
+however many replicas start. A deployment that names an engine again finds
+it at the head of the queue, and **makes its index again from the rows before
+anything else** (section 14), then takes it out. A deployment that never named
+an engine holds that one line, and its first engine makes an index anyway.
+
+A deployment whose replicas disagree -- some naming the engine and some not --
+is not one this says anything about: the line is written as one without starts,
+and what it writes after that is missed until the next.
 
 ### A whole tenant
 
@@ -942,8 +966,8 @@ document of that tenant to be removed, or made again from its rows. A tenant put
 
 A deployment names its engine in its configuration, and a loop takes the queue
 of section 12: for each line, it reads the row as it is now, makes its document
-again, writes it -- or its removal -- to the engine, and only then takes the
-line out.
+again, writes it -- or its removal -- to the engine, and takes the line out
+once nothing on its way can undo that.
 
 ### Naming one
 
@@ -982,11 +1006,23 @@ adapter for is refused as the process starts, with the names it has; so are
 options with no engine. The first contact is tried again for up to ten seconds
 while nothing answers, as the database's is.
 
-When configuration is printed, a value under a name that says it is secret --
-`password`, `token`, `key`, `secret`, `credentials`, and names ending in one
--- is redacted at any depth of the options, and one written as `${env:NAME}`
-or `${file:/path}` prints as the reference. An adapter names its secrets so.
-A value read through a reference is read once, as the process starts.
+When configuration is printed, what is hidden is decided by name, as for every
+block: under a key that is `token`, `password`, `secret`, `secrets`, `seal`,
+`key`, `keys`, `credential` or `credentials`, or that ends in `_token`,
+`_password`, `_secret`, `_key` or `_keys`, in any case, a value is redacted,
+and everything beneath it at any depth; under `dsn` or a key ending in `_dsn`,
+the password in a URL or a `password=` is. One written as `${env:NAME}` or
+`${file:/path}` prints as the reference. A value read through a reference is
+read once, as the process starts.
+
+The options are the adapter's, so the rule sees only the names the adapter
+chose, and two shapes it does not see are printed as written: a secret under a
+name in camel case (`apiKey`, `accessToken`), and a password inside an address
+(`addrs: [https://app:hunter2@search-0:9200]`). **Whoever writes an adapter**
+names each secret it reads so the rule sees it (`password`, `token`,
+`api_key`, a `credentials:` block), tells a deployment to write them as
+references, and refuses an address that carries credentials, naming the
+option they go in. `config/search_test.go` pins both sides of the rule.
 
 The browser sandbox names none and can name none: it links no adapter, and
 `sandbox.Register` refuses a server that has an engine.
@@ -1034,13 +1070,17 @@ given is the one the other two were.
 `search.Indexer` is a spin loop called `payday.search.index`, which a lease
 runs in one process of the deployment. A pass:
 
-1. takes the oldest lines of the queue, `Batch` of them (256 unless said);
-2. reads each row they name **as it is now**, with no wall -- many lines of one
+1. reads the next lines of the queue, `Batch` of them (256 unless said), from
+   where the last pass stopped;
+2. asks the engine, if it can say (`search.Reindexer`), whether a new index is
+   being filled or there is none;
+3. reads each row they name **as it is now**, with no wall -- many lines of one
    row are one read -- through `pd.SearchRows`;
-3. writes a put for each row that is there, and a removal for each that is
+4. writes a put for each row that is there, and a removal for each that is
    gone or erased;
-4. and only then takes the lines out. A pass that fails takes none out, and
-   the next one does the same again.
+5. and then takes out the lines whose work nothing can undo any more
+   (below). A pass that fails takes none out, and the next one does the same
+   again.
 
 A document is the row as stored, not what a write changed, so lines taken late,
 twice, or by two loops at once -- for a moment around a lease changing hands
@@ -1055,13 +1095,64 @@ softly is answered by no `List` or `Get`, so its document is removed; one
 erased hard, or removed beneath the servers and put on the trail with
 `pd.RecordErased`, is gone.
 
-It looks again every `Every` (a second unless said) when the queue was empty,
-and at once after a pass that took a whole batch. Nothing wakes it sooner.
+It looks again every `Every` (a second unless said) when there was nothing to
+read, and at once after a pass that read a whole batch. Nothing wakes it
+sooner. Every minute, after a swap, and as it starts, it reads the queue from
+its head again.
 
-A line of a kind this build does not know is left in the queue, for a build
-that does, and said in the log. A line of a type this build does not search
--- one whose declaration was taken out, or one a newer build added -- is taken
-out, and said.
+### When a line is taken out
+
+A line is taken out when what was done for it can no longer be undone by a
+write already on its way or by a new index being filled:
+
+| line | taken out |
+| --- | --- |
+| a row that is there (a put), a tenant put back | once done -- unless a new index is being filled, by any process, or the engine has none: then done and kept |
+| a row gone or erased (a removal), a tenant taken out by `RemoveTenant` | once done **and older than `Grace`** (five minutes unless said), and not while a new index is filled; until then it is done again each time the loop reads it |
+| a tenant put back, while an older line taking it out is still kept | as long as that one is: it is done again before this one each time |
+| a tenant taken out, by an engine that can only make its index again | not done until older than `Grace`; then the index is made again, and the line taken out after the swap |
+| the deployment ran with no engine (`pd.SearchUnkept`) | after the index is made again and swapped in |
+| a type this build does not search | at once, said in the log |
+| a kind this build does not know, or one the engine cannot do, or a row whose document could not be read or written by itself | never by this build: **left** (below) |
+
+The grace is longer than any write can be on its way: the loop waits at most a
+minute on one call to the engine, `search.Fresh` two seconds, and an adapter
+bounds a request that does not heed its context. Section 14 says what it is
+for. Doing a line again is safe -- the versions decide what stays -- and costs
+a read and a write each minute for each removal's line in its grace.
+
+### Lines left
+
+The loop reads on from the last line it read, so a line it leaves does not
+stop the ones behind it. It leaves:
+
+- a line of a kind this build does not know -- a newer build wrote it, during a
+  deploy -- for a build that does;
+- a line its engine cannot do: a tenant taken out, by an engine that can
+  neither remove a tenant nor make its index again; the deployment having run
+  with no engine, by an engine that cannot make its index again;
+- a row whose document could not be read or written **by itself**: after a
+  batch the engine did not take, the loop tries its rows one at a time, and
+  when one is taken the ones that were not are left. When the first four are
+  not taken either, the engine is taken to be down (below) -- so a dead engine
+  costs a pass a batch and four single writes, and a row the engine refuses
+  is left -- unless every row the pass tried by itself was refused, where
+  nothing tells them from an engine that takes nothing, and the pass fails.
+
+Each is looked at again when the loop reads from the head, every minute. While
+there are any, the log says so once a minute, a line for each reason with how
+many, and the oldest one's kind, type and age:
+
+```
+WARN search: lines of a kind this build does not know are left in the queue, for a build that does   lines=... kind=... oldest=...
+ERROR search: a tenant was taken out of the deployment whole, and the engine can neither take out its documents nor make its index again: ...
+ERROR search: the deployment ran with no engine named, and the engine cannot make its index again: ...
+```
+
+as an error at once for a line the engine cannot do, and as one for any line
+left longer than ten minutes. A line the engine cannot do waits for an operator:
+the documents taken out, or the index made, with the engine's own tools, and
+the line deleted from the queue's table.
 
 ### Versions
 
@@ -1074,20 +1165,36 @@ lands last:
 | --- | --- |
 | a put | the row's own `date_updated`, which every write of it stamps: `Add`, `Patch`, `Apply`, a soft `Erase`, an RPC of the app's own through the sink. One state is one version wherever it is read, and a later state a later one |
 | a put of an entity with no version field | when the row was read, on the clock of the process that read it |
-| a removal | a microsecond past the latest of: the row's last version, when it was erased, when the latest line about it was written, and when it was read |
+| the removal of a row erased softly | a microsecond past its `date_updated` or when it was erased, whichever is later -- the row's own state, and nothing else |
+| the removal of a row erased softly, of an entity with no version field | a microsecond past the latest of: when it was erased, when the latest line about it was written, and when it was read |
+| the removal of a row that is gone | a microsecond past the latest of: when the latest line about it was written, and when it was read |
 
 So the same batch written twice, two loops writing one row, and a put and a
 removal of one row in either order all end with what the later read saw. A
 clock read for every put would not: two processes' clocks disagree, and of two
 reads, the one of an older state can take its time after the other.
 
+The same is why a soft-erased row's removal is versioned by the row alone. A
+row put back stamps a new `date_updated` when its write runs; a removal
+versioned by the loop's clock -- read while the row was being put back, or by a
+loop whose clock runs ahead -- would be newer than the put of the row put back,
+and the row would be readable and never found. Versioned by the row, a put of
+any state before the erase loses to it, and a row put back after it wins,
+whatever the loop's clock says. The microsecond is so that a put at the
+version the erase left -- an erase that stamps no `date_updated` -- is older
+than the removal rather than tied with it. A row that is gone has no state left,
+so its removal is versioned by the clock; its identifier is never written
+again, so nothing that follows it is a write it could hide.
+
 What that leaves, each in the package comment of `search` too:
 
 - **An entity with no version field** (the test app's `Joint`, `Reading` and
-  `Thing`): two reads in one process are in order, but two in two processes
+  `Thing`): its puts, and the removals of its rows erased softly, are versioned
+  by clocks. Two reads in one process are in order, but two in two processes
   whose clocks are `d` apart -- a lease changing hands -- may leave the older
-  if they were less than `d` apart. The row's next write, read more than `d`
-  later, puts it right. A search reads every candidate back, so a stale
+  if they were less than `d` apart; and such a row put back within `d` of its
+  removal may stay removed. The row's next write, read more than `d` later,
+  puts it right. A search reads every candidate back, so a stale
   document finds a row by what it used to hold and shows it as it is. Give an
   entity searched often a `date_updated` if that matters.
 - **Clocks of the writers.** `date_updated` is stamped by the process that
@@ -1096,9 +1203,11 @@ What that leaves, each in the package comment of `search` too:
   write. It is the edge a row's compare-and-swap and a `Watch` have too.
 - **A row put back** after its document was removed -- written again beneath
   the servers and recorded with `pd.Record` -- is put at the version it
-  carries. If that is older than its removal, an engine that still remembers
-  the removal drops it: a row put back is stamped with a new `date_updated`, as
-  any write is, or it is found again only after its next write.
+  carries. If that is not past its removal -- put back with the `date_updated`
+  it had, or stamped by a writer whose clock is behind the one that erased it
+  -- an engine that still remembers the removal drops it: a row put back is
+  stamped with a new `date_updated`, as any write is, or it is found again only
+  after its next write.
 - **A write beneath the servers that changes a searched field and not the
   version** -- a migration rewriting a column -- is a document of the version
   the one before had; of two writes of one version the later is kept, which is
@@ -1127,37 +1236,54 @@ when it was built without its queue, its rows or its engine.
 
 A line that says a tenant was taken out of the deployment (`pd.SearchTenantErased`,
 section 12) is every document of it removed in one call, which the engine
-makes only if it implements the optional `search.TenantRemover` --
-`RemoveTenant(ctx, tenant)`, beside `Engine`. The rows are gone, so nothing is
-left to name the documents by one at a time. With an engine that does not
-implement it, the line is said in the log as an error and taken out, so that it
-holds up nothing:
+makes if it implements the optional `search.TenantRemover` --
+`RemoveTenant(ctx, tenant)`, beside `Engine` -- in every index it has, one
+being filled included. The rows are gone, so nothing is left to name the
+documents by one at a time. The line is kept for its grace, and done again
+each time it is read, like a row's removal.
 
-```
-ERROR search: a tenant was taken out of the deployment, and the engine cannot take out its documents at once; ...   tenant=...
-```
-
-and the tenant's documents stay -- answering nothing, since a search reads each
-candidate back -- until the index is made again. The loop says once, as it
-starts, that its engine cannot.
+An engine that does not implement it, and can make its index again
+(`search.Reindexer`), makes it again instead, once the line is older than the
+grace -- the new index is made from the rows, and the tenant has none -- and
+the line is taken out after the swap. One that can do neither leaves the line
+in the queue and says so as an error once a minute (above): the tenant's
+documents, personal fields included, stay in the engine -- answering nothing,
+since a search reads each candidate back -- until an operator removes them. The
+loop says as it starts when its engine cannot remove a tenant, and which of
+the two it does instead.
 
 `RemoveTenant` forgets what the engine held of the tenant, removals included,
 so a tenant put back from its export (`pd.SearchTenantRestored`) is written
 again at the versions its rows carry: every row of every type in it, a page at
 a time in the order of their keys, its erased rows as removals. Lines are done
 in the order they were written, so a tenant taken out and put back in one batch
-ends put back.
+ends put back -- and so does each pass that does the two again while the first
+is in its grace, since the second is kept as long.
 
 ### How far behind
 
-`Indexer.Behind(ctx)` is how many lines the queue holds and when the oldest
-was written (`Behind.Age(now)`): how far the index is behind the database. The
-loop asks it while its passes take whole batches, and says once a minute while
-the oldest line is more than a minute old, and once when it is not:
+`Indexer.Behind(ctx)` is what the queue holds, two numbers apart: `Lines`,
+the lines this build does -- waiting, or done and kept (a removal's within its
+grace; any, while a new index is filled) -- and when the oldest was written
+(`Behind.Age(now)`); and `Left`, the lines it leaves because of their kind or
+what the engine cannot do, and the oldest of those (`Behind.LeftAge(now)`). A
+row left because its document could not be written by itself is counted in
+`Lines`: only the loop's attempt says it, and its log does.
+
+The loop says once a minute while the oldest line it has not yet read is more
+than a minute old, and once when it is not:
 
 ```
-WARN search: the index is behind the database   lines=... oldest=...
-INFO search: the index has caught up with the database   lines=...
+WARN search: the index is behind the database   oldest=... lines=...
+INFO search: the index has caught up with the database
+```
+
+and once a minute while a new index has been beside the one that answers for
+more than a minute -- a reindex running long, or one that stopped part way,
+which only the next reindex removes -- since nothing is taken out meanwhile:
+
+```
+WARN search: another index is beside the one that answers, and lines are done and kept in the queue until it is swapped in or removed; ...
 ```
 
 ### Testing with an engine
@@ -1175,8 +1301,14 @@ n, err := b.Index.Pass(ctx) // one pass, by hand
 pdtest's engine implements `search.TenantRemover` and the abilities of section
 14 -- two indexes, the one that answers and one being filled, and the swap; it
 starts with an index made for no shape, `""`, which `e.Made(shape)` says
-otherwise of and `e.RemoveIndexes(ctx)` takes away. A test of an engine that
-does not have them hides them, `struct{ search.Engine }{e}`.
+otherwise of and `e.RemoveIndexes(ctx)` takes away. As the contract says an
+adapter does, a `Write` or a `RemoveTenant` reaches the indexes there were as
+it began, not as it lands -- one held across a `Begin` does not reach the new
+index -- and a `Fill`'s `Swap` and `Abandon` act on its own index only: a
+second `Begin` removes the first fill's index, whose writes and swap then fail.
+A test of an engine that does not have them hides them,
+`struct{ search.Engine }{e}`; one with some of them,
+`struct{ search.Engine; search.Reindexer }{e, e}`.
 
 ## 14. Saved, then searched; and the index made again
 
@@ -1236,13 +1368,17 @@ them, with no wall, a page at a time in the order of their keys, at the
 versions the loop writes -- and swapped in at once. **A search answers from
 the old index until the swap**, and never from neither.
 
-**It happens by itself** as the loop starts, before its first pass, when the
-engine has no index -- a deployment that has just named one -- or one made for
-another shape. The shape is `search.ShapeOf(pd.SearchNames)`: payday's
-document format and each searched type with the number and kind of each field
-it is found by, as one short value the engine records with the index. A build
-that searches one field more is another shape, and makes its index again as it
-starts; renaming a field is not. While it does, the passes wait and the lines
+**It happens by itself** as the loop starts, before its first pass, and when
+it looks again every minute, when the engine has no index -- a deployment that
+has just named one, or one whose indexes were removed under it -- or one made
+for another shape, or the queue begins with the line saying the deployment ran
+with no engine (section 12). The shape is `search.ShapeOf(pd.SearchNames)`:
+payday's document format and each searched type with how its tenant is found
+(the row itself, none, a column, or a path of edges, by numbers and domains)
+and the number and kind of each field it is found by, as one short value the
+engine records with the index. A build that searches one field more, or whose
+type moved into a tenant or onto another path to it, is another shape, and
+makes its index again as it starts; renaming a field is not. While it does, the passes wait and the lines
 written meanwhile are done after, into the new index; what calls write goes on
 reaching both indexes through `search.Fresh`. **With no index at all, a search
 that asks the engine is `Unavailable`** until the first is swapped in -- not
@@ -1269,6 +1405,25 @@ write that failed leaves its line, which is taken again after. The versions
 make the order they land in not matter. This is why a pass reads the queue
 first and leaves the indexes to the engine's `Write`, which reads them last.
 
+**Nothing removed comes back with the swap.** A fill writes what it read, which
+may be gone by the time it writes it: a page of a tenant's rows read, then the
+tenant taken out whole, then the page written. And a put read before its row
+was erased hard, whose `Write` begins after the new index was begun, lands in
+it after the removal went to the old one only, and the fill has no row to
+remove. Either would be a document of something erased -- personal fields
+included -- in the index after the swap, and nothing would remove it. Neither
+stays, because of when lines are taken out (section 13): while a fill runs
+nothing is taken out; a removal's line stays for its grace; and after the swap
+the loop reads the queue from its head and does every line in it again,
+against the new index -- the tenant's removal takes out what the fill wrote,
+and the row's removal, past the put, lands over it.
+
+What could still go wrong: a put on its way for longer than the grace -- an
+adapter that heeds no deadline and has no timeout of its own, or a process
+paused mid-write for minutes -- lands after its row's line was taken out. A
+search shows nothing of it; `search status` shows a type with more documents
+than rows, and `search reindex` is what clears it.
+
 ### What the engine has to be able to do
 
 An engine is two methods (section 5). Each ability more is an interface of its
@@ -1277,29 +1432,37 @@ package comment of each says what the adapter guarantees.
 
 | interface | | without it |
 | --- | --- | --- |
-| `search.Reindexer` | `IndexState(ctx)`: whether an index answers, the shape it was made for, and whether another is beside it; `Begin(ctx, shape)`: a new, empty index beside it, which every `Write` begun after reaches too, answering a `search.Fill` -- `Write` to it alone, `Swap` it in at once, or `Abandon` it | a reindex is refused with `search.ErrUnsupported`; the loop says once, as it starts, that it cannot make the index again, and keeps the index it has current from the queue. An index of another shape, or none, is made with the engine's own tools |
+| `search.Reindexer` | `IndexState(ctx)`: whether an index answers, the shape it was made for, and whether another is beside it -- asked as each pass begins while the queue holds lines, and once a minute, so cheap; `Begin(ctx, shape)`: a new, empty index beside it, removing any other beside it, which every `Write` and `RemoveTenant` begun after reaches too, answering a `search.Fill` -- `Write` to it alone, `Swap` it in at once, or `Abandon` it, each acting on that fill's own index and no other | a reindex is refused with `search.ErrUnsupported`; the loop says once, as it starts, that it cannot make the index again, and keeps the index it has current from the queue. An index of another shape, or none, is made with the engine's own tools; the line saying the deployment ran with no engine is left |
 | `search.Counter` | `Count(ctx)`: documents of each type in the index that answers | the status says it cannot say |
 | `search.IndexRemover` | `RemoveIndexes(ctx)`: every index this deployment made, and no other deployment's | removing is refused with `search.ErrUnsupported` |
-| `search.TenantRemover` | section 13 | section 13 |
+| `search.TenantRemover` | section 13; in every index there is, one being filled included | section 13: the index made again, or the line left |
 
 An engine with no index answers `Find` with `search.ErrNoIndex`, which a search
-answers `Unavailable`, and takes a `Write` as nothing written.
+answers `Unavailable`, and takes a `Write` as nothing written. Every write --
+`Write`, `RemoveTenant` -- lands within the grace of when it began or not at
+all: payday hands each a context with a deadline (a minute in the loop, two
+seconds in `search.Fresh`), and an adapter that does not heed one bounds its
+requests with a timeout of its own that is shorter.
 
 ### How the index stands
 
 `Indexer.Status(ctx)` writes nothing and says, for each type, how many rows the
 database holds that are not erased and how many documents the index that
 answers holds, if the engine can say (`search.Counter`); the shape of that
-index and of this build; the queue's length and the age of its oldest line;
+index and of this build; the queue (`Status.Behind`): the lines this build
+does and the age of the oldest, and the lines it leaves and the age of theirs;
 and whether another index is beside it (`Status.Reindexing()`) -- one being
-filled, or one a fill that stopped left, which the next reindex removes.
+filled, or one a fill that stopped left, which the next reindex removes. A
+type whose documents outnumber its rows holds a document of something gone.
 
 ### Taking search out
 
 `Indexer.RemoveIndexes(ctx)` removes every index the deployment made in its
 engine (`search.IndexRemover`), and then the deployment names no engine. A
-server still running with the engine named makes an index again as its loop
-next starts, and searches that ask the engine are `Unavailable` until then.
+server still running with the engine named finds the index gone within a
+minute -- at once, if a line is waiting -- keeps every line in the queue while
+there is none, and makes an index again; searches that ask the engine are
+`Unavailable` until then.
 
 ### Commands
 
