@@ -8,9 +8,13 @@ schema says what each entity is found by, which is what a row's document is
 made of.
 
 payday builds no index and no engine. An engine is an adapter's: it
-implements `search.Engine`, and the rest of this page is what it is handed and
-held to. The detail is the package comment of
-[`search`](../../search); this page is the shape of it.
+implements `search.Engine`, and sections 5 and 6 are what it is handed and
+held to. A caller searches with `ResourceService.Search`, which narrows what
+it asks an engine to what the caller may read and reads every row back through
+the caller's own reads -- or, with no engine, reads each type's `List` itself;
+sections 7 to 9. The detail is the package comments of
+[`search`](../../search) and [`resource`](../../resource); this page is the
+shape of it.
 
 ---
 
@@ -315,3 +319,277 @@ fall back to another answer, empty or slower.
 `pdtest.NewSearchEngine(t)` is an engine for a test, honest until it is told to
 lie or to fail; [testing §10](testing.md#10-a-search-engine-for-a-test) describes
 it.
+
+## 7. Searching: `ResourceService.Search`
+
+A caller searches with `Search` on `payday.ResourceService`, the service
+`Watch` is on: one request, every type that declares a search, and the rows
+found.
+
+```go
+client := pdpb.NewResourceServiceClient(conn)
+res, err := client.Search(ctx, pdpb.SearchRequest_builder{
+	Query: "arm-0",
+	Types: []string{"app.Robot"}, // every searchable type when empty
+}.Build())
+if err != nil {
+	return err
+}
+for _, hit := range res.GetHits() {
+	row, err := hit.GetValue().UnmarshalNew() // an *app.Robot
+	if err != nil {
+		return err
+	}
+	_ = row
+}
+```
+
+| `SearchRequest` | |
+| --- | --- |
+| `query` | what was typed; white space around it is not searched for, and one that is nothing else is refused |
+| `match` | `SEARCH_MATCH_EXACT`, `_PREFIX`, `_CONTAINS` -- the three of section 2, the same with any engine or none -- or unspecified, what an engine thinks best (with none, `CONTAINS`) |
+| `types` | entities by their message's full name, `app.Robot`; every type that declares a search when empty |
+| `fields` | fields by name; every declared field when empty. A field is matched in each type searched that declares it |
+| `label_keys` | of a `map<string, string>`, the keys whose values are matched; every key when empty |
+| `limit` | the most rows answered: 20 when zero, and never more than 100 |
+
+| `SearchResponse` | |
+| --- | --- |
+| `hits` | the rows, best first, each a `SearchHit{value}` -- the row as an `Any`, as a `WatchEvent` carries one |
+| `more` | there was at least one more row, past the hits, that the caller may read and that matched |
+| `incomplete` | the types not read to the end, or not at all, and why (section 8) |
+
+There is no count and no cursor. A count of what matched would include rows
+the caller may not read; a search is for finding one row to pick, and reading
+every row that matches is a `List`.
+
+A type or a field the request names that no entity declares searchable is
+`InvalidArgument`, naming it. What is searchable is the schema's, so the
+answer is the same for every caller, and it comes before anything about the
+caller is asked. There is no tenant in the request: a search reads the tenants
+a `List` by the same caller reads -- the credential's, as the policy narrows
+it -- and a caller narrows a search to one tenant the way it narrows a `List`,
+with a credential narrowed to it.
+
+### The path a search takes
+
+A search is a read of each type on the caller's behalf, and the rule is that
+of the reads it stands for: **a row leaves only if the caller's own read of
+its type would answer it -- that type's `List`, or its `Get` where it has no
+`List` -- and as that read answers it.** Every rule of that read holds,
+because every row is read through it.
+
+| | what | why |
+| --- | --- | --- |
+| 1 | each type is held to the method it is read by, as an interceptor holds a call to it: the credential's grant, what the deployment closed, that it is no download, and the `gate.Policy` | a policy judges the RPC gRPC dispatched, which is `Search`; asked nothing, `Search` would read every type a caller may call it for |
+| 2 | with an engine, the tenants the wall would narrow that read to (`frame.Narrow`) are put in the engine's query; every tenant for a `global` type | the wall is a condition, and goes in the query |
+| 3 | with an engine, the rows the relations let the caller read (`relation.Guard.Readable`) are put in the query, for a type they decide | narrowing first: rows dropped after the engine answered would show in a page's length and in `more` (payday#338) |
+| 4 | the engine answers candidates, a type and an identifier each | |
+| 5 | each candidate is read back through the served stack -- its `List` filtered by reference to each, or its `Get` -- as the caller | the index is a copy and may be late; what is shown is what the read path shows: the wall, an app's own scope, the relations, `secret` fields and every layer |
+
+The stack is the one the app serves -- the value it registers for its
+entities, every layer on it -- and not the sink beneath, nor a second stack
+made for search: a rule added to the served stack is a rule a search keeps.
+
+A type the policy refuses is left out of a search of every type and said
+nowhere, as the resource stream reads a refusal as "send nothing"; a search
+whose every type is refused is an empty answer, not an error. A type the
+request *named* is answered with the refusal itself, which is what its `List`
+answers the caller.
+
+What an engine answers is never shown as it is. A candidate of a type not
+asked about, of an identifier no row of that type can have, of a row the
+relations do not let the caller read, or one answered twice, is dropped before
+anything is read: an engine that lies cannot make payday read on its behalf.
+The rest are read back, and a candidate not read back is dropped. For the
+three literal modes each row read back is matched again, **as it was read**,
+and dropped when it does not match -- which is what makes `EXACT`, `PREFIX`
+and `CONTAINS` mean section 2's modes whatever engine is behind. The
+unspecified mode takes the engine's word. An engine that fails, takes longer
+than three seconds, or panics, fails the search `Unavailable`; no row is
+answered, and nothing else is searched in its place.
+
+### What `more` tells
+
+**With no engine**, `more` is whether a row that matched was left out by the
+limit. Every row matched is one the `List` answered the caller.
+
+**With an engine**, it is asked for one candidate more than the limit, and
+`more` is whether more rows than the limit were read back. The engine's own
+`more` is not used: it is about candidates, and a candidate dropped may be a
+row the caller cannot read.
+
+So `more` is never true because of a row the caller cannot read. A row behind
+the wall or one the relations refuse is never a candidate an honest engine
+answers, so it changes neither the hits nor `more`. What the query cannot say
+is what an app narrows by itself -- its own `bare.Scope`, a set's members, what
+an account's call declares it reads -- and a row one of those hides, or one
+the index has not caught up with, can be a candidate that the read back drops.
+It takes one of the places asked for, and the answer is then shorter than the
+limit with `more` false while there may be rows past it. A caller can learn
+that much -- that among the rows of its tenants the relations let it read, a
+candidate it was not shown matched -- from a short answer; it learns nothing
+of what the row holds, and nothing of a row of another tenant or one the
+relations refuse.
+
+### Limits
+
+| | default | why |
+| --- | --- | --- |
+| `query` | at most 256 bytes, as sent | a name, a label or an identifier pasted from a log is well under it; it is refused before anything is folded or asked |
+| `limit` | 20 when zero; 100 at most, more being clamped as a page is | enough to pick from |
+| `types`, `fields`, `label_keys` | 64 each | each is checked against the schema first |
+| rows a search with no engine reads | 1000 of a type, 5000 in all | section 8 |
+| candidates asked of an engine | the limit and one | the one is what says `more` |
+| how long an engine is waited for | 3 seconds, under the call's own deadline | a search that waits longer has failed the person typing already |
+
+### What is recorded
+
+A hit's `value` is an envelope the access record reads (payday#111), as a
+`WatchEvent`'s is: an answer that carries a `personal` field -- a robot's
+keeper -- is a read of that person, recorded as a `List` that answered the row
+would be. **What was typed is recorded nowhere.** The access record keeps a
+search's request without its query -- the types, fields and limit say how the
+page came to be shown, and what was typed is somebody's name as often as not
+-- a search writes nothing to the trail, and no error and no log line a search
+makes holds it: an engine's failure is logged in payday's words, never the
+engine's, which may repeat the query.
+
+### Wiring it
+
+`pd.Search` is generated for an app that declares a search, and
+`pd.Resources` takes what it makes:
+
+```go
+guard := c.Server.Guard(policy)
+searching, err := pd.Search(stack, guard, nil) // nil: no engine
+if err != nil {
+	return err
+}
+walled, _ := app.Find[pd.Sink](stack)
+resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithSearch(searching))
+```
+
+`stack` is the served stack, standing on the walled sink: the relations
+installed on it are what an engine's query is narrowed by. A server given no
+search -- an app that declares none -- answers `Search` `Unimplemented`. An
+engine reaches it only as the value passed here; choosing one by
+configuration is not there yet.
+
+A policy that allows `Search` still has each type's `List` asked of it; a
+policy that does not allow `Search` refuses it whole. An app that tells its
+relations to skip a method (`relation.Options.Skip`) should not skip
+`/payday.ResourceService/Search`: a search reads every type's `List` under
+that name, and a skip of it opens all of them.
+
+## 8. With no engine
+
+An app that hands `pd.Search` no engine is answered by payday itself: for each
+type, its `List` -- the served stack's, as the caller, with no filter -- read
+page by page, each row matched with section 2's `Match` in the fields asked
+about. What is matched is **the row as the `List` answered it**: a field the
+app's own layer clears for this caller matches nothing, even when the request
+names it.
+
+It is for the browser sandbox, a development server and a test: a few hundred
+rows. It splits no words, forgives no typo, and ranks by section 2's degrees
+only -- the whole value, then its start, then anywhere -- then by the types'
+order, then by each `List`'s own. A deployment with rows to search names an
+engine.
+
+What it does not read it says, in `incomplete`; it never cuts a type short
+silently:
+
+| reason | |
+| --- | --- |
+| `REASON_UNFINISHED` | it read 1000 rows of the type, or the 5000 of the whole search ran out, and there were more. Only the rows read were matched. The count is of rows the `List` answered, which are rows the caller may read -- under relations a `List` is narrowed to what the engine lists before its query is built -- so the report says nothing of a row the caller cannot read |
+| `REASON_NO_LIST` | the type has no `List`, so there is nothing to read it by; an engine finds it, and it is read back by its `Get` |
+| `REASON_UNLISTABLE` | its `List` answered `Unimplemented`: relations are installed and their engine cannot list what the caller may read (no `relation.Lister`) |
+| `REASON_TOO_MANY` | its `List` answered `ResourceExhausted`: the caller may read more rows than relations narrow a `List` by (`relation.Options.Most`) |
+
+The last two are said for a search of every type. A search that named the
+type is answered with the error, as the type's `List` answers it. Any other
+error of a `List` fails the search with it. With an engine, the relations are
+asked the same question before the engine is, and the same two answers are
+said or answered the same way.
+
+## 9. Hiding a field from some callers
+
+**A field an entity declares is matched for everybody who may read the row.**
+That is the one rule payday gives. An engine is handed one document of a row
+and does not know who is asking, so it cannot match a field for one reader and
+not another. With no engine, and in the three literal modes with one, a field
+an app's layer clears for a caller is not matched, since the row is matched as
+it was read; in the unspecified mode an engine's word stands, and it is.
+
+An app that hides a field from some callers -- a layer that clears a person's
+name for whoever may not see it -- hides it from their searches too, in front
+of `Search`, by narrowing the fields the request matches. Without that, the
+row is answered with the field cleared, but whether it was *found* says what
+the field holds, a fragment at a time. A wrapper of the service is the place:
+
+```go
+// fieldsHidden is ResourceService with the fields `hidden` taken out of every
+// search made by a caller `sees` says no of.
+type fieldsHidden struct {
+	pdpb.ResourceServiceServer
+	hidden []string
+	sees   func(ctx context.Context) bool
+}
+
+func (s fieldsHidden) Search(ctx context.Context, req *pdpb.SearchRequest) (*pdpb.SearchResponse, error) {
+	if s.sees(ctx) {
+		return s.ResourceServiceServer.Search(ctx, req)
+	}
+
+	// No fields is every field, so the narrowed list is written out in full.
+	fields := req.GetFields()
+	if len(fields) == 0 {
+		fields = declared(req.GetTypes())
+	}
+	kept := slices.DeleteFunc(slices.Clone(fields), func(f string) bool {
+		return slices.Contains(s.hidden, f)
+	})
+	if len(kept) == 0 {
+		// Every field it asked about is hidden from it. Sent on empty, the
+		// request would ask about every field instead.
+		return &pdpb.SearchResponse{}, nil
+	}
+
+	narrowed := proto.CloneOf(req)
+	narrowed.SetFields(kept)
+	return s.ResourceServiceServer.Search(ctx, narrowed)
+}
+
+// declared is every field the types named are found by -- every type's, when
+// none is named.
+func declared(types []string) []string {
+	out := []string{}
+	for _, typ := range pd.SearchNames.Types() {
+		n, _ := pd.SearchNames.Of(typ)
+		if len(types) > 0 && !slices.Contains(types, n.Entity) {
+			continue
+		}
+		for _, f := range n.Fields {
+			if !slices.Contains(out, f.Name) {
+				out = append(out, f.Name)
+			}
+		}
+	}
+	return out
+}
+```
+
+```go
+pdpb.RegisterResourceServiceServer(g, fieldsHidden{resources, []string{"keeper"}, mayFindByKeeper})
+```
+
+Two things it must get right, and does: an empty `fields` is every field, so
+narrowing it means writing the rest out; and a request left with no field must
+not be sent on empty. A field is named across types, so hiding `keeper` hides
+it in every type that declares one; an app that must tell them apart narrows
+`types` too. The test app's `TestSearchNarrowedByTheGuidesWrapper` runs it:
+with it, a robot that matches only by its keeper is not found, and asking by
+longer and longer fragments of the keeper's name is answered as it is when
+the keeper is somebody else; without it, the keeper is matched for whoever
+may read the robot.

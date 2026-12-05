@@ -12,6 +12,34 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## `ResourceService` answers `Search`
+
+**It applies to you** if you call `pd.Resources`, or implement
+`pdpb.ResourceServiceServer` yourself.
+
+`payday.ResourceService` has a second RPC, `Search`. `pd.Resources` takes
+options after the projector -- `pd.Resources(w, project, opts...)` -- and a
+call with none, which is every call written before, serves `Search`
+`Unimplemented`. An app that declares a search (below) serves it by handing
+over what the generated `pd.Search` makes of its served stack:
+
+```go
+guard := c.Server.Guard(policy)
+searching, err := pd.Search(stack, guard, nil)
+if err != nil { return err }
+resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithSearch(searching))
+```
+
+A type implementing `pdpb.ResourceServiceServer` by hand gets `Search` from
+the embedded `pdpb.UnimplementedResourceServiceServer`, or does not build
+without one. A `gate.Policy` or an `rbac` role that lists methods allows
+`/payday.ResourceService/Search` before a caller may search, and each type is
+then held to its own `List` (or `Get`) as well. The access record reads a
+hit's row as it reads a `WatchEvent`'s, and keeps a search's request without
+what was typed. A `relation.Options.Skip` that says yes to
+`/payday.ResourceService/Search` would open every type a search reads; leave
+it out. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
+
 ## An entity may say what a search finds it by
 
 **It applies to you** only if you declare it. An app that declares no search
@@ -22,7 +50,7 @@ matches in a row of the entity: its strings, a `map<string, string>` such as
 `labels`, and `id`. For an app that declares one, `server/pd` holds
 `pd.SearchNames`, the table of the entities that do, and `pd.Search<E>Doc` and
 `pd.SearchDoc`, the document of a row of one; it imports payday's `search`
-package. Nothing calls them yet. payday's `Holder` and `Tenant` are declared in
+package. `ResourceService.Search` reads the table, and `pd.Search`, above. payday's `Holder` and `Tenant` are declared in
 an overlay, which may now say `search:` beside their page, and no other entity
 of payday's may declare one. A declaration that names a field a search cannot
 match is refused, with what finds it instead; one that names a `personal` field

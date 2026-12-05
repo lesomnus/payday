@@ -1,8 +1,11 @@
 # Operations across resources
 
 `payday.ResourceService` serves `Watch`: the committed changes to every resource
-type on one stream, filtered by an expression. `TokenService` remains separate
-because it concerns credentials.
+type on one stream, filtered by an expression. It serves `Search` too, which
+finds stored rows of every type that declares a search by a fragment of what
+they are found by, each read back as its caller's own `List` or `Get` would
+answer it; [the search guide](search.md#7-searching-resourceservicesearch) is
+all of it. `TokenService` remains separate because it concerns credentials.
 
 There is no batch. Several writes that hold or fall together are an act of the
 application's own, and so an RPC it declares and serves in one transaction:
@@ -97,6 +100,11 @@ resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy
 if err != nil { return err }
 pdpb.RegisterResourceServiceServer(grpcServer, resources)
 ```
+
+An app that declares a search hands `pd.Resources` what `pd.Search` makes of
+the same stack -- `resource.WithSearch(searching)`; see
+[wiring it](search.md#wiring-it). One that does not answers `Search`
+`Unimplemented`.
 
 The sink hands the projector its own database, the `bare.Scope` installed on it
 -- the wall, and any grouped or custom scope beside it -- and the

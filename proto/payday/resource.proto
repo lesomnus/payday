@@ -2,8 +2,10 @@ edition = "2023";
 
 package payday;
 
+import "google/protobuf/any.proto";
 import "payday/watch.proto";
 
+option features.field_presence = IMPLICIT;
 option go_package = "github.com/lesomnus/payday/pdpb";
 
 // ResourceService provides operations across the application's resource types.
@@ -11,4 +13,118 @@ service ResourceService {
   // Subscribes to committed changes. Response headers signal that the live
   // subscription is ready. There is no initial snapshot or replay on reconnect.
   rpc Watch(WatchRequest) returns (stream WatchEvent);
+
+  // Finds stored rows by a fragment of what they are found by -- the fields
+  // each entity declares in `(payday.entity).search` -- across every type that
+  // declares one. Each row is read back through that type's own List, or its
+  // Get for a type with no List, as the caller would read it: a row the caller
+  // could not read there is not answered here, and one that is answered is as
+  // that read answers it. A type whose List (or Get) the caller may not call
+  // is not searched. A server that serves no search answers Unimplemented.
+  rpc Search(SearchRequest) returns (SearchResponse);
+}
+
+// How a search's text is compared with what a row holds. Both are folded
+// first: Unicode NFKC, then lower case.
+enum SearchMatch {
+  // What the deployment's search engine thinks best: words, parts of words,
+  // a letter mistyped. With no engine, as CONTAINS.
+  SEARCH_MATCH_UNSPECIFIED = 0;
+  // The whole of a value, and nothing else.
+  SEARCH_MATCH_EXACT = 1;
+  // A value's start.
+  SEARCH_MATCH_PREFIX = 2;
+  // Anywhere in a value. A query of one letter matches only at the start.
+  SEARCH_MATCH_CONTAINS = 3;
+}
+
+// What to find. There is no tenant here: which tenants a search reads is what
+// a List by the same caller reads -- the credential's, as the deployment's
+// policy narrows it -- and is narrowed the way a List is.
+message SearchRequest {
+  // What was typed. White space around it is not searched for, and a query
+  // that is nothing else is refused. Compared with an identifier, its dashes
+  // and white space are taken out, so a fragment pasted from a log finds it.
+  string query = 1;
+
+  // How it is matched. The three literal modes mean the same with an engine
+  // and without one: each row answered is checked against them.
+  SearchMatch match = 2;
+
+  // The types searched, by the full name of the entity's message --
+  // `app.Robot` -- and every type that declares a search when empty. A name
+  // that is no such type is refused, the same for every caller. Rows of
+  // different types are answered in the order the types are named here, or,
+  // when empty, the order of their names to an engine (the table's).
+  repeated string types = 3;
+
+  // The fields matched, by name, and every field each type declares when
+  // empty. A field one of the types searched declares is matched in each type
+  // that declares it; a type that declares none of them is not searched. A
+  // name none of them declares is refused. A declared field is matched for
+  // every caller who may read the row; an app that would hide one from some
+  // callers narrows this in front of Search.
+  repeated string fields = 4;
+
+  // Of a field that is a map<string, string> -- labels -- the keys whose
+  // values are matched, as written; every key when empty.
+  repeated string label_keys = 5;
+
+  // The most rows answered. Zero is the server's default, and more than its
+  // most is its most.
+  uint32 limit = 8;
+}
+
+// What was found. There is no count of matches: one would include rows the
+// caller may not read.
+message SearchResponse {
+  // The rows found, best first. Each is one row, as the read that read it
+  // back answered it to this caller.
+  repeated SearchHit hits = 1;
+
+  // There was at least one more row, past the last of hits, that this caller
+  // may read and that matched. False says only that none was found among what
+  // was read: see incomplete, and the guide on what a search with an engine
+  // reads back.
+  bool more = 2;
+
+  // The types the search did not read to the end, or could not read at all,
+  // and why. A type the caller may not search is not here: it was not
+  // searched, as a type the request did not name is not.
+  repeated SearchIncomplete incomplete = 3;
+}
+
+// One row found.
+message SearchHit {
+  // The row, which says by its type what it is: the message that type's List
+  // or Get answered this caller with, as a WatchEvent's value is.
+  google.protobuf.Any value = 1;
+}
+
+// A type a search did not read all of, and why.
+message SearchIncomplete {
+  // The full name of the entity's message, as SearchRequest.types names it.
+  string type = 1;
+
+  Reason reason = 2;
+
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+
+    // As many rows as a search with no engine reads were read, and there
+    // were more: matches among those are not answered.
+    REASON_UNFINISHED = 1;
+
+    // The type has no List, so a search with no engine cannot read it.
+    REASON_NO_LIST = 2;
+
+    // The deployment's relationship engine cannot list which rows of the type
+    // this caller may read, which reading it takes: its List answers
+    // Unimplemented.
+    REASON_UNLISTABLE = 3;
+
+    // This caller may read more rows of the type than a search, or a List,
+    // narrows by one at a time: its List answers ResourceExhausted.
+    REASON_TOO_MANY = 4;
+  }
 }

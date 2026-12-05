@@ -77,6 +77,9 @@ var unwalked = map[string]string{
 
 	// payday's own services.
 	"/payday.ResourceService/Watch": "the resource stream: asked through the projector the walled sink makes, held by TestEveryResourceKindIsAskedAbout",
+	"/payday.ResourceService/Search": "reads every row it answers through the served stack's List or Get, which the walk reaches; that it asks " +
+		"about a row of every type that declares a search, and shows none the relations refuse, on both paths, is " +
+		"TestSearchAsksAboutEverySearchableType, and what an engine is told and what is read back, TestSearchHoldsALyingEngineToTheReadPath",
 }
 
 // TestEveryResourceKindIsAskedAbout: the resource stream reads through no Get

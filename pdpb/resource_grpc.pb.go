@@ -19,7 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ResourceService_Watch_FullMethodName = "/payday.ResourceService/Watch"
+	ResourceService_Watch_FullMethodName  = "/payday.ResourceService/Watch"
+	ResourceService_Search_FullMethodName = "/payday.ResourceService/Search"
 )
 
 // ResourceServiceClient is the client API for ResourceService service.
@@ -31,6 +32,14 @@ type ResourceServiceClient interface {
 	// Subscribes to committed changes. Response headers signal that the live
 	// subscription is ready. There is no initial snapshot or replay on reconnect.
 	Watch(ctx context.Context, in *WatchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchEvent], error)
+	// Finds stored rows by a fragment of what they are found by -- the fields
+	// each entity declares in `(payday.entity).search` -- across every type that
+	// declares one. Each row is read back through that type's own List, or its
+	// Get for a type with no List, as the caller would read it: a row the caller
+	// could not read there is not answered here, and one that is answered is as
+	// that read answers it. A type whose List (or Get) the caller may not call
+	// is not searched. A server that serves no search answers Unimplemented.
+	Search(ctx context.Context, in *SearchRequest, opts ...grpc.CallOption) (*SearchResponse, error)
 }
 
 type resourceServiceClient struct {
@@ -60,6 +69,16 @@ func (c *resourceServiceClient) Watch(ctx context.Context, in *WatchRequest, opt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ResourceService_WatchClient = grpc.ServerStreamingClient[WatchEvent]
 
+func (c *resourceServiceClient) Search(ctx context.Context, in *SearchRequest, opts ...grpc.CallOption) (*SearchResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SearchResponse)
+	err := c.cc.Invoke(ctx, ResourceService_Search_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ResourceServiceServer is the server API for ResourceService service.
 // All implementations must embed UnimplementedResourceServiceServer
 // for forward compatibility.
@@ -69,6 +88,14 @@ type ResourceServiceServer interface {
 	// Subscribes to committed changes. Response headers signal that the live
 	// subscription is ready. There is no initial snapshot or replay on reconnect.
 	Watch(*WatchRequest, grpc.ServerStreamingServer[WatchEvent]) error
+	// Finds stored rows by a fragment of what they are found by -- the fields
+	// each entity declares in `(payday.entity).search` -- across every type that
+	// declares one. Each row is read back through that type's own List, or its
+	// Get for a type with no List, as the caller would read it: a row the caller
+	// could not read there is not answered here, and one that is answered is as
+	// that read answers it. A type whose List (or Get) the caller may not call
+	// is not searched. A server that serves no search answers Unimplemented.
+	Search(context.Context, *SearchRequest) (*SearchResponse, error)
 	mustEmbedUnimplementedResourceServiceServer()
 }
 
@@ -81,6 +108,9 @@ type UnimplementedResourceServiceServer struct{}
 
 func (UnimplementedResourceServiceServer) Watch(*WatchRequest, grpc.ServerStreamingServer[WatchEvent]) error {
 	return status.Error(codes.Unimplemented, "method Watch not implemented")
+}
+func (UnimplementedResourceServiceServer) Search(context.Context, *SearchRequest) (*SearchResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Search not implemented")
 }
 func (UnimplementedResourceServiceServer) mustEmbedUnimplementedResourceServiceServer() {}
 func (UnimplementedResourceServiceServer) testEmbeddedByValue()                         {}
@@ -114,13 +144,36 @@ func _ResourceService_Watch_Handler(srv interface{}, stream grpc.ServerStream) e
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ResourceService_WatchServer = grpc.ServerStreamingServer[WatchEvent]
 
+func _ResourceService_Search_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SearchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceServiceServer).Search(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceService_Search_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceServiceServer).Search(ctx, req.(*SearchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ResourceService_ServiceDesc is the grpc.ServiceDesc for ResourceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var ResourceService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "payday.ResourceService",
 	HandlerType: (*ResourceServiceServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Search",
+			Handler:    _ResourceService_Search_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Watch",

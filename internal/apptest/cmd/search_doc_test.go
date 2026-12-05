@@ -142,10 +142,11 @@ func TestTheDocumentOfEachSearchedRow(t *testing.T) {
 			{Field: 1, Text: search.ID(idOf(t, reading.GetId()))},
 		}},
 	}, {
-		what: "a thing, global and so in no tenant, its description empty",
+		what: "a thing, global and so in no tenant, its description empty, its identifier declared last",
 		row:  thing,
 		want: search.Doc{Type: "thing", ID: idOf(t, thing.GetId()), Tenant: pdid.Nil, Lines: []search.Line{
 			{Field: 4, Text: "bolt"},
+			{Field: 1, Text: search.ID(idOf(t, thing.GetId()))},
 		}},
 	}} {
 		t.Run(tt.what, func(t *testing.T) {

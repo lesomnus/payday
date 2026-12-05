@@ -374,6 +374,14 @@ func (c Config) request(ctx context.Context, call *Call, asked proto.Message, he
 
 	v := proto.Clone(asked)
 	dropUnknown(v.ProtoReflect())
+	if s, ok := v.(*pdpb.SearchRequest); ok {
+		// What a search was typed is not kept: it is what somebody typed to
+		// find a person as often as anything, a name or a fragment of one,
+		// and the row keeps whose data was shown, which is what it is for.
+		// Which types and fields were searched, how, and how many are kept:
+		// they say how the page came to be shown and are nobody's data.
+		s.SetQuery("")
+	}
 	b, err := proto.Marshal(v)
 	if err != nil {
 		return nil

@@ -59,6 +59,7 @@ import (
 	bare "github.com/lesomnus/payday/internal/apptest/server/bare"
 	meter "github.com/lesomnus/payday/meter"
 	notify "github.com/lesomnus/payday/notify"
+	page "github.com/lesomnus/payday/page"
 	past "github.com/lesomnus/payday/past"
 	pderr "github.com/lesomnus/payday/pderr"
 	pdid "github.com/lesomnus/payday/pdid"
@@ -20708,13 +20709,14 @@ func SubjectRefs(m proto.Message) []access.Subject {
 }
 
 // envelopes are the fields payday packs a message into an `Any` in: a
-// watch's events. What one holds is read unpacked, and nothing inside it is
-// unpacked again. An `Any` anywhere else is the app's own data, which no
-// declaration describes: it is passed over, and a tenant it names is never
-// taken for whose a row is.
+// watch's events and a search's hits. What one holds is read unpacked, and
+// nothing inside it is unpacked again. An `Any` anywhere else is the app's
+// own data, which no declaration describes: it is passed over, and a tenant
+// it names is never taken for whose a row is.
 var envelopes = map[protoreflect.FullName]bool{
 	(&pdpb.WatchEvent{}).ProtoReflect().Descriptor().Fields().ByName("value").FullName():    true,
 	(&pdpb.WatchEvent{}).ProtoReflect().Descriptor().Fields().ByName("previous").FullName(): true,
+	(&pdpb.SearchHit{}).ProtoReflect().Descriptor().Fields().ByName("value").FullName():     true,
 }
 
 // unpacked is what the `Any` the field `fd` holds carries, when `fd` is an
@@ -21083,7 +21085,7 @@ func Cost(method string, req any) int {
 
 var _ grpcx.Cost = Cost
 
-// Resources serves the common Watch API. project is required so custom read
+// Resources serves the common Watch and Search API. project is required so custom read
 // layers cannot silently disappear from historical reads. The walled sink's
 // Sink.ResourceProjector handles its bare.Scope, its relations and declared
 // secrets; compose any additional read rules.
@@ -21091,8 +21093,12 @@ var _ grpcx.Cost = Cost
 // Watch evaluates a filter in the language the binary links, which is CEL when
 // something imports github.com/lesomnus/payday/resource/resourcecel: a process,
 // never what its sandbox imports too. A binary that links none refuses a filter.
-func Resources(w *watch.Watch, project resource.Project) (*resource.Server, error) {
-	return resource.New(w, project,
+//
+// Search is answered when `opts` gives it something to answer with --
+// `resource.WithSearch` of what `Search` makes, in an app that declares a
+// search -- and is Unimplemented otherwise.
+func Resources(w *watch.Watch, project resource.Project, opts ...resource.Option) (*resource.Server, error) {
+	return resource.NewWith(w, project, []proto.Message{
 		&apptest.Access{},
 		&apptest.Archived{},
 		&apptest.Audit{},
@@ -21119,7 +21125,7 @@ func Resources(w *watch.Watch, project resource.Project) (*resource.Server, erro
 		&apptest.Tally{},
 		&apptest.Tenant{},
 		&apptest.Thing{},
-	)
+	}, opts...)
 }
 
 var resourceSecrets = map[protoreflect.FullName][]protoreflect.FieldNumber{
@@ -22533,6 +22539,7 @@ var searchThingName = search.Name{
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 8, Name: "description"},
+		{Number: 1, Name: "id", ID: true},
 	},
 	List:        apptest.ThingService_List_FullMethodName,
 	ListByRef:   true,
@@ -22759,4 +22766,163 @@ func SearchDoc(ctx context.Context, s bare.Server, m proto.Message) (search.Doc,
 	}
 
 	return search.Doc{}, fmt.Errorf("search: %s declares no search, and has no document", m.ProtoReflect().Descriptor().FullName())
+}
+
+// Search is what ResourceService.Search answers with: the types SearchNames
+// lists, each read through `stack` -- the stack this app serves, every layer
+// on it -- as the caller, by its List, or its Get where it has none. Each
+// type is held to `guard` first, the method it is read by, as the resource
+// stream holds a subscriber; build it from the configuration the
+// interceptors are built from, `config.ServerConfig.Guard`.
+//
+// With `engine` nil a search reads each type's List and matches what it
+// answers. With one, the engine is asked for candidates, narrowed to the
+// tenants and the rows the caller may read, and each is read back here.
+//
+// `stack` must stand on a Sink: the relations installed on it
+// (WithRelations) are what an engine's query is narrowed by.
+//
+//	searching, err := pd.Search(stack, c.Server.Guard(policy), nil)
+//	resources, err := pd.Resources(w, projector, resource.WithSearch(searching))
+func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (resource.Searching, error) {
+	walled, ok := apptest.Find[Sink](stack)
+	if !ok {
+		return resource.Searching{}, errors.New("search: the stack stands on no pd.Sink that can be found, and the relations installed on it are what a search is narrowed by: every layer must have a Next (embed app.Overlay), and the stack must stand on a pd.Sink value")
+	}
+	x := resource.Searching{Names: SearchNames, Guard: guard, Engine: engine, Types: map[string]resource.SearchType{
+		searchJointName.Type: {
+			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
+				v, err := stack.Joint().Get(ctx, apptest.JointGetRequest_builder{Ref: apptest.JointRef_builder{Id: id.Bytes()}.Build()}.Build())
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			},
+		},
+		searchMachineName.Type: {
+			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
+				v, err := stack.Machine().Get(ctx, apptest.MachineGetRequest_builder{Ref: apptest.MachineRef_builder{Id: id.Bytes()}.Build()}.Build())
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			},
+		},
+		searchReadingName.Type: {
+			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
+				v, err := stack.Reading().Get(ctx, apptest.ReadingGetRequest_builder{Ref: apptest.ReadingRef_builder{Id: id.Bytes()}.Build()}.Build())
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			},
+		},
+		searchRobotName.Type: {
+			List: func(ctx context.Context, after string) ([]proto.Message, string, error) {
+				res, err := stack.Robot().List(ctx, apptest.RobotListRequest_builder{Size: RobotPageLimit, After: after, Select: apptest.RobotSelect_builder{All: proto.Bool(true)}.Build()}.Build())
+				if err != nil {
+					return nil, "", err
+				}
+				rows := make([]proto.Message, len(res.GetItems()))
+				for i, v := range res.GetItems() {
+					rows[i] = v
+				}
+				return rows, res.GetNext(), nil
+			},
+			ListRefs: func(ctx context.Context, ids []pdid.Id) ([]proto.Message, error) {
+				fs := make([]*apptest.RobotFilter, len(ids))
+				for i, id := range ids {
+					fs[i] = apptest.RobotFilter_builder{Ref: apptest.RobotRef_builder{Id: id.Bytes()}.Build()}.Build()
+				}
+				rows := []proto.Message{}
+				for v, err := range page.All(ctx, stack.Robot().List, apptest.RobotListRequest_builder{Filters: fs, Size: RobotPageLimit, Select: apptest.RobotSelect_builder{All: proto.Bool(true)}.Build()}.Build()) {
+					if err != nil {
+						return nil, err
+					}
+					rows = append(rows, v)
+				}
+				return rows, nil
+			},
+			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
+				v, err := stack.Robot().Get(ctx, apptest.RobotGetRequest_builder{Ref: apptest.RobotRef_builder{Id: id.Bytes()}.Build()}.Build())
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			},
+		},
+		searchTenantName.Type: {
+			List: func(ctx context.Context, after string) ([]proto.Message, string, error) {
+				res, err := stack.Tenant().List(ctx, apptest.TenantListRequest_builder{Size: TenantPageLimit, After: after, Select: apptest.TenantSelect_builder{All: proto.Bool(true)}.Build()}.Build())
+				if err != nil {
+					return nil, "", err
+				}
+				rows := make([]proto.Message, len(res.GetItems()))
+				for i, v := range res.GetItems() {
+					rows[i] = v
+				}
+				return rows, res.GetNext(), nil
+			},
+			ListRefs: func(ctx context.Context, ids []pdid.Id) ([]proto.Message, error) {
+				fs := make([]*apptest.TenantFilter, len(ids))
+				for i, id := range ids {
+					fs[i] = apptest.TenantFilter_builder{Ref: apptest.TenantRef_builder{Id: id.Bytes()}.Build()}.Build()
+				}
+				rows := []proto.Message{}
+				for v, err := range page.All(ctx, stack.Tenant().List, apptest.TenantListRequest_builder{Filters: fs, Size: TenantPageLimit, Select: apptest.TenantSelect_builder{All: proto.Bool(true)}.Build()}.Build()) {
+					if err != nil {
+						return nil, err
+					}
+					rows = append(rows, v)
+				}
+				return rows, nil
+			},
+			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
+				v, err := stack.Tenant().Get(ctx, apptest.TenantGetRequest_builder{Ref: apptest.TenantRef_builder{Id: id.Bytes()}.Build()}.Build())
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			},
+		},
+		searchThingName.Type: {
+			Global: true,
+			List: func(ctx context.Context, after string) ([]proto.Message, string, error) {
+				res, err := stack.Thing().List(ctx, apptest.ThingListRequest_builder{Size: ThingPageLimit, After: after, Select: apptest.ThingSelect_builder{All: proto.Bool(true)}.Build()}.Build())
+				if err != nil {
+					return nil, "", err
+				}
+				rows := make([]proto.Message, len(res.GetItems()))
+				for i, v := range res.GetItems() {
+					rows[i] = v
+				}
+				return rows, res.GetNext(), nil
+			},
+			ListRefs: func(ctx context.Context, ids []pdid.Id) ([]proto.Message, error) {
+				fs := make([]*apptest.ThingFilter, len(ids))
+				for i, id := range ids {
+					fs[i] = apptest.ThingFilter_builder{Ref: apptest.ThingRef_builder{Id: id.Bytes()}.Build()}.Build()
+				}
+				rows := []proto.Message{}
+				for v, err := range page.All(ctx, stack.Thing().List, apptest.ThingListRequest_builder{Filters: fs, Size: ThingPageLimit, Select: apptest.ThingSelect_builder{All: proto.Bool(true)}.Build()}.Build()) {
+					if err != nil {
+						return nil, err
+					}
+					rows = append(rows, v)
+				}
+				return rows, nil
+			},
+			Get: func(ctx context.Context, id pdid.Id) (proto.Message, error) {
+				v, err := stack.Thing().Get(ctx, apptest.ThingGetRequest_builder{Ref: apptest.ThingRef_builder{Id: id.Bytes()}.Build()}.Build())
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			},
+		},
+	}}
+	if walled.relations != nil {
+		x.Readable = walled.relations.Readable
+	}
+	return x, nil
 }

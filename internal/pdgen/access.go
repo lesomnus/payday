@@ -167,10 +167,10 @@ func emitSubjects(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPa
 	g.P("}")
 	g.P("")
 	g.P("// envelopes are the fields payday packs a message into an `Any` in: a")
-	g.P("// watch's events. What one holds is read unpacked, and nothing inside it is")
-	g.P("// unpacked again. An `Any` anywhere else is the app's own data, which no")
-	g.P("// declaration describes: it is passed over, and a tenant it names is never")
-	g.P("// taken for whose a row is.")
+	g.P("// watch's events and a search's hits. What one holds is read unpacked, and")
+	g.P("// nothing inside it is unpacked again. An `Any` anywhere else is the app's")
+	g.P("// own data, which no declaration describes: it is passed over, and a tenant")
+	g.P("// it names is never taken for whose a row is.")
 	g.P("var envelopes = map[", pkgReflect.Ident("FullName"), "]bool{")
 	for _, v := range []struct {
 		msg   string
@@ -178,6 +178,9 @@ func emitSubjects(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPa
 	}{
 		{"WatchEvent", "value"},
 		{"WatchEvent", "previous"},
+		// A search answers each row it found as the row, packed: a hit that
+		// carries a personal field is a read of it, as an event that does is.
+		{"SearchHit", "value"},
 	} {
 		g.P("	(&", pkgPdpb.Ident(v.msg), "{}).ProtoReflect().Descriptor().Fields().ByName(", strconv.Quote(v.field), ").FullName(): true,")
 	}

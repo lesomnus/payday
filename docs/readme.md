@@ -12,12 +12,12 @@ comments, which are where the detail actually lives.
 | [Declaring an entity](guide/schema.md) | the options, the field numbers, `list:` and `watch:`, and everything generation refuses |
 | [Admission](guide/admission.md) | refuse a write using its request, previous row, person and device |
 | [Ask a relationship engine](guide/relationships.md) | SpiceDB, OpenFGA and the like: one adapter for who may read and write which rows, installed on the sink; and where else an answer goes -- the rows of a set, the resource stream, a list with no container -- and what it does not cover |
-| [Search: folding, matching, and the engine contract](guide/search.md) | what text is made one before it is compared and what is left apart, the match modes and the one-letter rule, an identifier found by a fragment typed with dashes, what an entity declares it is found by and the document generated from a row of it, and what a search engine adapter is handed and held to: documents, versions, conditions whose zero value is nothing, no totals |
+| [Search: folding, matching, and the engine contract](guide/search.md) | what text is made one before it is compared and what is left apart, the match modes and the one-letter rule, an identifier found by a fragment typed with dashes, what an entity declares it is found by and the document generated from a row of it, what a search engine adapter is handed and held to: documents, versions, conditions whose zero value is nothing, no totals; and `ResourceService.Search` -- the path it takes so that a row leaves only as the caller's own read answers it, the search with no engine, its limits, and hiding a field from some callers |
 | [The server](guide/server.md) | the stack, writing a layer, the interceptors, configuration, the commands |
 | [The page](guide/client.md) | reads that keep themselves current, writes that need no invalidation rule |
 | [Commands on your binary](guide/commands.md) | `get`/`list`/`watch`/`add`/`patch`/`erase` where the schema declared them, mounted wherever the app puts them, the output formats, aliases and hidden commands, and a command for an RPC of your own |
 | [Walk every page in Go](guide/paging.md) | lazy iteration over generated List methods on a server or gRPC client |
-| [Resource events](guide/resources.md) | the shared Watch API, CEL filters and mutation images |
+| [Resource events](guide/resources.md) | the shared Watch API, CEL filters and mutation images, and where Search is wired |
 | [More than one proto package](guide/packages.md) | `option (payday.app)`, and two apps linked into one process |
 | [Refusals](guide/errors.md) | a field-level error, from the server to a form field |
 | [Putting a login in front of an app](guide/signing-in.md) | a session cookie, where it lives, and whether you need an identity provider at all |

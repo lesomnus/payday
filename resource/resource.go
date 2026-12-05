@@ -1,5 +1,8 @@
 // Package resource serves operations across resource types. Watch is a live
 // stream of immutable mutation images; it does not replace List or provide replay.
+// Search finds stored rows by a fragment of what they are found by, each read
+// back through the caller's own List or Get of its type; see [Server.Search]
+// and [Searching].
 //
 // # The filter language is not here
 //
@@ -175,6 +178,10 @@ type Server struct {
 	// filters is nil in a binary that links no language: see the package
 	// comment.
 	filters Filters
+
+	// search is what Search answers with, and nil for a server given none
+	// ([WithSearch]): an app that declares no search.
+	search *Searching
 }
 
 func New(w *watch.Watch, project Project, messages ...proto.Message) (*Server, error) {

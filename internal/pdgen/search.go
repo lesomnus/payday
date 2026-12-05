@@ -361,7 +361,123 @@ func EmitSearch(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("	return ", pkgSearch.Ident("Doc"), "{}, ", pkgFmt.Ident("Errorf"), "(\"search: %s declares no search, and has no document\", m.ProtoReflect().Descriptor().FullName())")
 	g.P("}")
 	g.P("")
+
+	emitSearchServe(g, vs, root)
 }
+
+// emitSearchServe writes `Search`: what `ResourceService.Search` answers
+// with, made from the stack an app serves.
+//
+// # The served stack, and nothing beside it
+//
+// Every row a search answers is read through `stack` -- the value the app
+// registers for its entities -- by the same List or Get a caller reaches,
+// with every layer the app put on it. Not the sink beneath, and not a second
+// stack made for search: either would be a read path that a rule added to
+// the served one is missing from, and a search would be where a caller reads
+// what its List hides.
+//
+// The sink is found through the stack for one thing, the relations installed
+// on it: the engine is asked only about the rows they let the caller read,
+// which is the Guard's own `Readable` -- the one a List with no filter is
+// narrowed by.
+//
+// # Each row as its Get answers it
+//
+// A List is asked with a select of every field. With none, a List loads the
+// row an edge names whole where a Get answers the edge as its reference, and
+// a row a search answers is the row a Get of it answers the same caller --
+// the shape a caller who reads one hit back, or a Watch event, has already.
+// A select of every field is exactly a Get's: every column, and each edge as
+// its reference.
+//
+// # A function per type, written out
+//
+// The search itself is payday's (`resource`), which cannot name an app's
+// types; what is particular to each type is how it is read, and that is
+// written here, where the type is known: a page of its List, its List
+// filtered by reference to some of its rows, its Get. A type with no List
+// has none of the first two, and one whose List takes no `ref` filter has no
+// second.
+func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, root protogen.GoImportPath) {
+	g.P("// Search is what ResourceService.Search answers with: the types SearchNames")
+	g.P("// lists, each read through `stack` -- the stack this app serves, every layer")
+	g.P("// on it -- as the caller, by its List, or its Get where it has none. Each")
+	g.P("// type is held to `guard` first, the method it is read by, as the resource")
+	g.P("// stream holds a subscriber; build it from the configuration the")
+	g.P("// interceptors are built from, `config.ServerConfig.Guard`.")
+	g.P("//")
+	g.P("// With `engine` nil a search reads each type's List and matches what it")
+	g.P("// answers. With one, the engine is asked for candidates, narrowed to the")
+	g.P("// tenants and the rows the caller may read, and each is read back here.")
+	g.P("//")
+	g.P("// `stack` must stand on a Sink: the relations installed on it")
+	g.P("// (WithRelations) are what an engine's query is narrowed by.")
+	g.P("//")
+	g.P("//	searching, err := pd.Search(stack, c.Server.Guard(policy), nil)")
+	g.P("//	resources, err := pd.Resources(w, projector, resource.WithSearch(searching))")
+	g.P("func Search(stack ", root.Ident("Server"), ", guard ", pkgResource.Ident("Guard"), ", engine ", pkgSearch.Ident("Engine"), ") (", pkgResource.Ident("Searching"), ", error) {")
+	g.P("	walled, ok := ", root.Ident("Find"), "[Sink](stack)")
+	g.P("	if !ok {")
+	g.P("		return ", pkgResource.Ident("Searching"), "{}, ", pkgErrors.Ident("New"), "(\"search: the stack stands on no pd.Sink that can be found, and the relations installed on it are what a search is narrowed by: every layer must have a Next (embed app.Overlay), and the stack must stand on a pd.Sink value\")")
+	g.P("	}")
+	g.P("	x := ", pkgResource.Ident("Searching"), "{Names: SearchNames, Guard: guard, Engine: engine, Types: map[string]", pkgResource.Ident("SearchType"), "{")
+	for _, v := range vs {
+		e := v.GoName()
+		g.P("		", searchVar(v), ".Type: {")
+		if v.IsGlobal {
+			g.P("			Global: true,")
+		}
+		if v.List != nil {
+			g.P("			List: func(ctx ", pkgCtx.Ident("Context"), ", after string) ([]", pkgProto.Ident("Message"), ", string, error) {")
+			g.P("				res, err := stack.", e, "().List(ctx, ", root.Ident(e+"ListRequest_builder"), "{Size: ", e, "PageLimit, After: after, Select: ", root.Ident(e+"Select_builder"), "{All: ", pkgProto.Ident("Bool"), "(true)}.Build()}.Build())")
+			g.P("				if err != nil {")
+			g.P("					return nil, \"\", err")
+			g.P("				}")
+			g.P("				rows := make([]", pkgProto.Ident("Message"), ", len(res.GetItems()))")
+			g.P("				for i, v := range res.GetItems() {")
+			g.P("					rows[i] = v")
+			g.P("				}")
+			g.P("				return rows, res.GetNext(), nil")
+			g.P("			},")
+			if listsByRef(v) {
+				g.P("			ListRefs: func(ctx ", pkgCtx.Ident("Context"), ", ids []", pkgPdid.Ident("Id"), ") ([]", pkgProto.Ident("Message"), ", error) {")
+				g.P("				fs := make([]*", root.Ident(e+"Filter"), ", len(ids))")
+				g.P("				for i, id := range ids {")
+				g.P("					fs[i] = ", root.Ident(e+"Filter_builder"), "{Ref: ", root.Ident(e+"Ref_builder"), "{Id: id.Bytes()}.Build()}.Build()")
+				g.P("				}")
+				g.P("				rows := []", pkgProto.Ident("Message"), "{}")
+				g.P("				for v, err := range ", pkgPage.Ident("All"), "(ctx, stack.", e, "().List, ", root.Ident(e+"ListRequest_builder"), "{Filters: fs, Size: ", e, "PageLimit, Select: ", root.Ident(e+"Select_builder"), "{All: ", pkgProto.Ident("Bool"), "(true)}.Build()}.Build()) {")
+				g.P("					if err != nil {")
+				g.P("						return nil, err")
+				g.P("					}")
+				g.P("					rows = append(rows, v)")
+				g.P("				}")
+				g.P("				return rows, nil")
+				g.P("			},")
+			}
+		}
+		if v.Rpcs().HasGet() {
+			g.P("			Get: func(ctx ", pkgCtx.Ident("Context"), ", id ", pkgPdid.Ident("Id"), ") (", pkgProto.Ident("Message"), ", error) {")
+			g.P("				v, err := stack.", e, "().Get(ctx, ", root.Ident(e+"GetRequest_builder"), "{Ref: ", root.Ident(e+"Ref_builder"), "{Id: id.Bytes()}.Build()}.Build())")
+			g.P("				if err != nil {")
+			g.P("					return nil, err")
+			g.P("				}")
+			g.P("				return v, nil")
+			g.P("			},")
+		}
+		g.P("		},")
+	}
+	g.P("	}}")
+	g.P("	if walled.relations != nil {")
+	g.P("		x.Readable = walled.relations.Readable")
+	g.P("	}")
+	g.P("	return x, nil")
+	g.P("}")
+	g.P("")
+}
+
+const pkgPage = protogen.GoImportPath("github.com/lesomnus/payday/page")
 
 // searchVar is the name of the variable holding `v`'s entry of the table.
 func searchVar(v *Entity) string { return "search" + v.GoName() + "Name" }

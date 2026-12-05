@@ -13,6 +13,7 @@ roles:
       - /app.ManifestService/Get
       - /app.ManifestService/List
       - /payday.ResourceService/Watch
+      - /payday.ResourceService/Search
 groups:
   '@operator/readers':
     members: ['@operator/kamino', '@operator/catalogue']
@@ -27,6 +28,14 @@ invalid method patterns reject the entire document. An empty policy denies
 everything. Methods use `frame.Covers`: `*` replaces a whole package, service or
 method component, and `/*.*/*` covers all methods. Registry path globs and deny
 rules are not this grammar.
+
+`/payday.ResourceService/Search` is one method for every type, and allowing it
+reads no type by itself: each type a search reads is held to the policy again,
+by the method it is read by -- its `List`, or its `Get` where it has none --
+and a type whose `List` a role does not allow is not searched for it. So a
+role that may search the manifests lists `Search` beside
+`/app.ManifestService/List`, as above. The resource stream is held so too,
+each row by its type's `Get`.
 
 `rbacfile.Open(rbacfile.Config{File: path})` validates the first document before
 serving. Run its `Spin` worker for refreshes (five seconds by default), and put
