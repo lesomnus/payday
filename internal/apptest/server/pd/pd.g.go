@@ -22978,11 +22978,14 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 
 // searchNarrows answers whether `s`, the scope installed on the sink, narrows
 // a read of one type by more than an engine's query says: `ask` asks a scope
-// for that type, in the context of the read. The wall says the tenants and
-// the relations' scope the readable rows, both in the query; a bare.Scopes
-// is each of its own; any other scope is asked, and narrows where it answers
-// a predicate. A set's scope narrows a caller held to some sets: a document
-// does not carry its set, and a query has no set condition, yet.
+// for that type, in the context the policy gave the read, before any layer
+// of the app's -- so a scope decides from the caller's frame, and one that
+// narrows only on a layer's word answers nothing here. The wall says the
+// tenants and the relations' scope the readable rows, both in the query; a
+// bare.Scopes is each of its own; any other scope is asked, and narrows
+// where it answers a predicate. A set's scope narrows a caller held to some
+// sets: a document does not carry its set, and a query has no set
+// condition, yet.
 func searchNarrows(s bare.Scope, ask func(bare.Scope) (bool, error)) (bool, error) {
 	switch v := s.(type) {
 	case nil, wall, relationsScope:

@@ -2,7 +2,6 @@ package search_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -12,7 +11,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/lesomnus/payday/pdid"
-	"github.com/lesomnus/payday/pdtest"
 	"github.com/lesomnus/payday/search"
 )
 
@@ -88,8 +86,11 @@ func set(m *dynamicpb.Message, name string, v protoreflect.Value) {
 // TestTheLinesOfARow: a line for each declared field that holds a value, in
 // the order declared, the text folded; a map's entries in the order of their
 // keys, each under its key as written; the key as its hex digits; and an
-// empty value, a map's included, makes no line. Every document is written to
-// pdtest's engine, which fails the test on one that breaks the contract.
+// empty value, a map's included, makes no line. That the lines keep the
+// engine's contract is tried by writing them to pdtest's engine, which fails
+// a test on a document that breaks it, in `internal/resourcesearch` and in
+// the test app; not here, where it would put pdtest, and what it reaches, in
+// the go.sum of every module that reaches this package.
 func TestTheLinesOfARow(t *testing.T) {
 	x := require.New(t)
 	md := row(t)
@@ -111,11 +112,6 @@ func TestTheLinesOfARow(t *testing.T) {
 		{Field: 7, Key: "cad/File", Text: "cover.step"},
 		{Field: 1, Text: search.ID(id)},
 	}, lines, "the name is empty and makes no line, nor does the label `a`")
-
-	e := pdtest.NewSearchEngine(t)
-	x.NoError(e.Write(t.Context(), []search.Op{search.Put(search.Doc{
-		Type: rowName.Type, ID: id, Version: time.Now(), Lines: lines,
-	})}))
 
 	t.Run("a row holding nothing has no lines", func(t *testing.T) {
 		lines, err := rowName.Lines(dynamicpb.NewMessage(md))

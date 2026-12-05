@@ -413,6 +413,130 @@ func TestSearchTellsOfARowALayerHidesToACallerWhoPadsItsCandidates(t *testing.T)
 	})
 }
 
+// layered is what an app's layer puts into the context of the reads it
+// passes on, and [robotsHiddenOnALayersWord] the scope that reads it.
+type layered struct{}
+
+// robotsHiddenOnALayersWord is a scope written against the grain: it hides
+// its robots only from a read an app's layer has marked, [markingRobots]. A
+// search with an engine asks the sink's scope whether it narrows in the
+// context the policy gave the read, before any layer of the app's, where the
+// mark is not; at the sink, under the layer, it is.
+type robotsHiddenOnALayersWord struct {
+	bare.Unscoped
+	ids *[]pdid.Id
+}
+
+func (s robotsHiddenOnALayersWord) RobotScope(ctx context.Context) (predicate.Robot, error) {
+	if ctx.Value(layered{}) == nil {
+		return nil, nil
+	}
+	return robotsHidden(s).RobotScope(ctx)
+}
+
+// robotsHiddenFromAToken is the same scope written as a scope is: from the
+// caller's frame, here the scope its token carries (`frame.TokenScope`).
+type robotsHiddenFromAToken struct {
+	bare.Unscoped
+	ids *[]pdid.Id
+}
+
+func (s robotsHiddenFromAToken) RobotScope(ctx context.Context) (predicate.Robot, error) {
+	if f, ok := frame.From(ctx); !ok || f.TokenScope() != "restricted" {
+		return nil, nil
+	}
+	return robotsHidden(s).RobotScope(ctx)
+}
+
+// markingRobots is a layer that marks every read of a robot it passes on.
+func markingRobots() app.Builder {
+	return app.BuilderFunc(func(next app.Server) (app.Server, error) {
+		return marking{app.NewOverlay(next)}, nil
+	})
+}
+
+type marking struct{ app.Overlay }
+
+func (s marking) Robot() app.RobotServiceServer { return markedRobots{s.Overlay.Robot()} }
+
+type markedRobots struct{ app.RobotServiceServer }
+
+func (s markedRobots) Get(ctx context.Context, req *app.RobotGetRequest) (*app.Robot, error) {
+	return s.RobotServiceServer.Get(context.WithValue(ctx, layered{}, true), req)
+}
+
+func (s markedRobots) List(ctx context.Context, req *app.RobotListRequest) (*app.RobotListResponse, error) {
+	return s.RobotServiceServer.List(context.WithValue(ctx, layered{}, true), req)
+}
+
+// TestSearchTellsOfARowAScopeHidesOnALayersWord is the documented limit of
+// the guide's rule that a scope decides from the caller's frame: a scope
+// whose answer depends on what an app's layer put into the context is asked,
+// when a search decides whether an engine may be asked about its type, in the
+// context the policy gave the read -- before the layer -- and answers
+// "nothing", while at the sink, under the layer, it hides rows. To a search
+// with an engine it is a layer hiding rows: the type is asked of the engine,
+// its hidden rows are candidates, and a caller who pads them -- here rows of
+// its own the same scope hides -- learns at the cap whether the hidden one
+// matches its guess. Following the alternative, a witness of what the sink
+// was asked carried in the context and a probing read of each type through
+// the whole stack, every search would pay a read per type, and a relationship
+// engine's Lister twice, to cover a scope written against what a scope is.
+// The same scope written against the frame narrows, and nothing is told.
+func TestSearchTellsOfARowAScopeHidesOnALayersWord(t *testing.T) {
+	w := newSearched(t)
+	target := w.robot(t, w.Tenant, "hush-alpha", "")
+	hidden := []pdid.Id{target}
+	for i := range 4 {
+		hidden = append(hidden, w.robot(t, w.Tenant, fmt.Sprintf("pad%d-hush-a-hush-b", i), ""))
+	}
+	l := resource.SearchLimits{Slack: 1, Candidates: 5}
+	ask := func(t *testing.T, ctx context.Context, srv *resource.Server, guess string) *pdpb.SearchResponse {
+		res, err := srv.Search(ctx, searchFor(guess, ofTypes("app.Robot"), limited(1), matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
+		require.NoError(t, err)
+		return res
+	}
+	unseen := func(t *testing.T, ctx context.Context, stack app.Server) {
+		t.Helper()
+		_, err := stack.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: target.Bytes()}.Build()}.Build())
+		require.Error(t, err, "the target is readable; the test is wrong")
+		res, err := stack.Robot().List(ctx, app.RobotListRequest_builder{}.Build())
+		require.NoError(t, err)
+		require.Empty(t, res.GetItems(), "the caller's List shows a hidden row; the test is wrong")
+	}
+
+	t.Run("on a layer's word", func(t *testing.T) {
+		x := require.New(t)
+		ctx := w.as(w.ctx)
+		stack := w.scopedStack(t, nil, robotsHiddenOnALayersWord{ids: &hidden}, markingRobots())
+		unseen(t, ctx, stack)
+
+		e := w.engine(t)
+		srv := w.server(t, stack, e, nil, l)
+		a := ask(t, ctx, srv, "hush-a") // the target matches
+		b := ask(t, ctx, srv, "hush-b") // it does not
+		x.NotEmpty(e.Queries(), "the type was not asked of the engine")
+		x.Empty(foundNames(t, a))
+		x.True(a.GetMore(), "five candidates matched, the cap's worth")
+		x.Empty(foundNames(t, b))
+		x.False(b.GetMore(), "four matched, short of the cap")
+	})
+
+	t.Run("from the frame", func(t *testing.T) {
+		x := require.New(t)
+		ctx := frame.Into(w.ctx, frame.Must(w.as(w.ctx)).WithTokenScope("restricted"))
+		stack := w.scopedStack(t, nil, robotsHiddenFromAToken{ids: &hidden}, markingRobots())
+		unseen(t, ctx, stack)
+
+		e := w.engine(t)
+		srv := w.server(t, stack, e, nil, l)
+		a := ask(t, ctx, srv, "hush-a")
+		b := ask(t, ctx, srv, "hush-b")
+		x.Empty(e.Queries(), "the engine was asked about a type the scope narrows")
+		x.True(proto.Equal(a, b), "the answers are not the same: %v and %v", foundNames(t, a), foundNames(t, b))
+	})
+}
+
 // TestSearchAtItsCapSaysThereMayBeMore: when as many candidates as a search
 // reads were read and too few survived, while the engine still answered as
 // many as it was asked for, `more` is true -- there may be more -- and never

@@ -409,9 +409,10 @@ func EmitSearch(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 // (`resource.SearchType.Narrowed`). What else narrows a read is the scope
 // installed on the walled sink, the one its reads and `ResourceProjector`
 // are narrowed by, and it is taken apart here, per type and per call, in the
-// context the type is read in: payday's wall says the tenants, which are in
-// the query (the tenant a document carries is the one the wall's predicate
-// reaches, through the same rows for a type that reaches it through others);
+// context the policy gave the type's read, before any layer of the app's:
+// payday's wall says the tenants, which are in the query (the tenant a
+// document carries is the one the wall's predicate reaches, through the same
+// rows for a type that reaches it through others);
 // the relations' scope says the readable rows, which are too; a `bare.Scopes`
 // is each of its own; and every other scope -- a set's (`pd.Grouped`), an
 // app's own -- is asked for the type, and a predicate that is not nil is a
@@ -421,6 +422,15 @@ func EmitSearch(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 // a caller `frame.NarrowSet` does not answer "every set", and the type goes to
 // the engine for the rest; a document could carry its set and a query a set
 // condition, by fields on `search.Doc` and `search.Kind`, and does not yet.
+//
+// What a layer adds to a context on the way down is the app's, and nothing up
+// here sees it: a scope that narrows only on a layer's word answers "nothing"
+// here and hides at the sink, under the layer, and its rows are candidates as
+// a layer's are -- the guide's documented limit, and why a scope decides from
+// the caller's frame. Carrying a witness of what the sink was asked back up
+// through the context, with a probing read of each type through the whole
+// stack, was rejected: a read per type per search, and a relationship
+// engine's Lister asked twice, for a scope written against what a scope is.
 func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, p Paths, root protogen.GoImportPath) {
 	g.P("// Search is what ResourceService.Search answers with: the types SearchNames")
 	g.P("// lists, each read through `stack` -- the stack this app serves, every layer")
@@ -507,11 +517,14 @@ func emitSearchServe(g *protogen.GeneratedFile, vs []*Entity, p Paths, root prot
 
 	g.P("// searchNarrows answers whether `s`, the scope installed on the sink, narrows")
 	g.P("// a read of one type by more than an engine's query says: `ask` asks a scope")
-	g.P("// for that type, in the context of the read. The wall says the tenants and")
-	g.P("// the relations' scope the readable rows, both in the query; a bare.Scopes")
-	g.P("// is each of its own; any other scope is asked, and narrows where it answers")
-	g.P("// a predicate. A set's scope narrows a caller held to some sets: a document")
-	g.P("// does not carry its set, and a query has no set condition, yet.")
+	g.P("// for that type, in the context the policy gave the read, before any layer")
+	g.P("// of the app's -- so a scope decides from the caller's frame, and one that")
+	g.P("// narrows only on a layer's word answers nothing here. The wall says the")
+	g.P("// tenants and the relations' scope the readable rows, both in the query; a")
+	g.P("// bare.Scopes is each of its own; any other scope is asked, and narrows")
+	g.P("// where it answers a predicate. A set's scope narrows a caller held to some")
+	g.P("// sets: a document does not carry its set, and a query has no set")
+	g.P("// condition, yet.")
 	g.P("func searchNarrows(s ", p.Bare.Ident("Scope"), ", ask func(", p.Bare.Ident("Scope"), ") (bool, error)) (bool, error) {")
 	g.P("	switch v := s.(type) {")
 	g.P("	case nil, wall, relationsScope:")

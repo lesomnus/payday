@@ -462,8 +462,9 @@ with no engine, by its `List`, to the same caps and with the same reasons in
 `incomplete`, and nothing of it is asked of the engine. Which types those are
 is decided for each type and each call, from the scope installed on the sink
 the stack stands on: the wall and the relations say what the query says;
-every other scope is asked for the type, in the context of the read, and one
-that answers a predicate narrows. A scope `pd.Search` cannot take apart -- one
+every other scope is asked for the type in the context the policy gave that
+type's read -- before any layer of the app's -- and one that answers a
+predicate narrows. A scope `pd.Search` cannot take apart -- one
 of the app's that wraps the wall, say -- answers the wall's predicate, and its
 types are never asked of an engine: closed rather than open, and visible as a
 search that reads them by their `List`s. A set narrows only the callers held
@@ -516,6 +517,22 @@ row was one more; with nearly 1000, the answer says it, short with `more`
 true. Of entries that are only stale the same arrangement tells the caller how
 many rows were dropped, and those are rows it could read.
 
+**A scope that hides rows decides from the caller's frame** -- who is
+calling, their tenant, their sets, their roles, the scope their token carries
+-- which is what it is asked with when a search decides whether an engine may
+be asked about a type. A scope that narrows only when a layer has put
+something into the context is, to a search with an engine, a layer hiding
+rows: asked before the layer, it answers that it narrows nothing, and under
+the layer, at the sink, it hides; its rows are candidates, and the limit above
+applies to them word for word. An app with such a scope makes it answer from
+the frame, or hides those rows with relations. payday can ask a scope only
+with what payday knows, the frame as the gate hands it on; what an app's layer
+adds to a context on the way down is the app's own, and nothing above the
+layer sees it. Asking each scope through the whole stack instead -- a probing
+read of every type of every search through every layer, which a relationship
+engine's `Lister` would answer twice -- was rejected: every search would pay
+for a scope written against what a scope is.
+
 ### Limits
 
 | | default | why |
@@ -536,6 +553,12 @@ a cost is charged at once, and one past a deployment's burst is refused for
 ever, told to ask for less. A deployment whose burst is below the number of
 searchable types has a search of every type refused so, and a search naming
 fewer answered. What bounds the rows is the limits above.
+
+With an engine, each scope of the app's on the sink is asked once more for
+each type a search asks about -- whether it narrows the caller's reads, before
+the engine is asked -- besides the reads themselves; a scope that queries the
+database, such as the sets behind `pd.Grouped`, does so twice. With no engine
+it is not asked.
 
 ### What is recorded
 
@@ -569,6 +592,10 @@ installed on it are what an engine's query is narrowed by. A server given no
 search -- an app that declares none -- answers `Search` `Unimplemented`. An
 engine reaches it only as the value passed here; choosing one by
 configuration is not there yet.
+
+`searching.Log` is where a search says that its engine failed or that every
+call to it the server allows is still waiting, and never what was typed; nil
+is `slog.Default()`. The test app hands it the server's logger.
 
 A policy that allows `Search` still has each type's `List` asked of it; a
 policy that does not allow `Search` refuses it whole. Over the wire the

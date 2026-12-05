@@ -1,4 +1,11 @@
-package resource_test
+// Package resourcesearch_test is the tests of `resource`'s Search against
+// fakes. They are here and not beside it because they use pdtest's engine,
+// and pdtest reaches a database driver, the configuration and the trail: a
+// test of `resource` is loaded by `go mod tidy` in every module that reaches
+// `resource` -- `relation` does, and so each adapter of it built as a module
+// of its own -- whose go.sum then had to name all of that for a test it never
+// runs. Nothing here needs `resource`'s insides.
+package resourcesearch_test
 
 import (
 	"context"

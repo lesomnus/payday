@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/lesomnus/otx/log"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -152,6 +152,13 @@ type Searching struct {
 	// Limits bounds a search; the zero value is the defaults.
 	Limits SearchLimits
 
+	// Log is where a search says that its engine failed, or that every call
+	// to it this server allows is still waiting; nil is [slog.Default]. A
+	// field, as `relation.Options.Log` is: a package `relation` reaches is
+	// handed the logger it speaks to, and takes no way of reading one off a
+	// request's context (`otx/log`) for two warnings about the engine.
+	Log *slog.Logger
+
 	// calls holds a place for each call to Engine not yet returned, at most
 	// [SearchLimits.EngineCalls]; made by [WithSearch].
 	calls chan struct{}
@@ -181,12 +188,26 @@ type SearchType struct {
 	Get func(ctx context.Context, id pdid.Id) (proto.Message, error)
 
 	// Narrowed answers whether the caller's reads of the type, in `ctx` -- the
-	// context its List or Get is read in -- are narrowed by anything but what
-	// an engine's query says: the wall's tenants and the rows the relations
-	// let it read. True for a type an app's own scope narrows for this caller,
+	// context the policy gave its read, which its List or Get is called with,
+	// before any layer of the app's -- are narrowed by anything but what an
+	// engine's query says: the wall's tenants and the rows the relations let
+	// it read. True for a type an app's own scope narrows for this caller,
 	// and for one whose narrowing cannot be taken apart to tell. With an
 	// engine, such a type is not asked of it, and is searched as with none,
 	// by its List: see [Searching.engine]. Unused with no engine.
+	//
+	// So a scope that hides rows decides from the caller's frame, which is
+	// what it is asked with here. One that narrows only when an app's layer
+	// has put something into the context answers "nothing" here and hides at
+	// the sink, under the layer: to a search with an engine it is a layer
+	// hiding rows, whose rows are candidates, and the limit written for
+	// layers on [Searching.engine] is its limit. What a layer adds to a
+	// context on the way down is the app's, and nothing above the layer can
+	// see it. Asking through the whole stack instead -- a witness carried in
+	// the context, a scope on the sink reporting through it, and a probing
+	// read of every type of every search -- was rejected: a read per type per
+	// search, a relationship engine's Lister asked twice, and generated code
+	// on every read path, to cover a scope written against what a scope is.
 	//
 	// The zero value, nil, is "cannot tell", and a [Searching] with an Engine
 	// is refused where it is made when a type has none -- rather than read as
@@ -208,6 +229,9 @@ func WithSearch(x Searching) Option {
 			return err
 		}
 		x.Limits = x.Limits.orDefault()
+		if x.Log == nil {
+			x.Log = slog.Default()
+		}
 		x.calls = make(chan struct{}, x.Limits.EngineCalls)
 		s.search = &x
 		return nil
@@ -744,7 +768,10 @@ func (x *Searching) scan(ctx context.Context, k kind, q asked, most int) (out []
 // (`pd.Grouped`), a scope that cannot be taken apart to tell
 // ([SearchType.Narrowed]) -- is searched as with no engine, by its List read as
 // the caller under the same caps, and nothing of it is asked of the engine. So
-// no row such a scope hides is ever a candidate.
+// no row such a scope hides is ever a candidate -- a scope that decides from
+// the caller's frame, that is. One that narrows only on a layer's word is
+// asked before the layer, answers that it narrows nothing, and hides what it
+// hides as a layer does: below.
 //
 // The rejected way, the one before, asked about every type and dropped what
 // the read back did not answer, asking past the drops up to a cap. It held
@@ -1110,7 +1137,7 @@ func (x *Searching) find(ctx context.Context, until time.Time, q search.Query) (
 	select {
 	case x.calls <- struct{}{}:
 	default:
-		log.From(ctx).WarnContext(ctx, "search: every call to the search engine this server allows is still waiting")
+		x.Log.WarnContext(ctx, "search: every call to the search engine this server allows is still waiting")
 		return nil, errBusy
 	}
 
@@ -1153,6 +1180,6 @@ func (x *Searching) find(ctx context.Context, until time.Time, q search.Query) (
 	if errors.Is(a.err, context.DeadlineExceeded) {
 		why = "did not answer in time"
 	}
-	log.From(ctx).WarnContext(ctx, "search: the search engine "+why)
+	x.Log.WarnContext(ctx, "search: the search engine "+why)
 	return nil, errEngine
 }
