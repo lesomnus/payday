@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/lesomnus/z"
 	"github.com/protobuf-orm/ent/dialect"
@@ -51,13 +52,14 @@ func indexed(t *testing.T) (*built, context.Context) {
 	return b, ctx
 }
 
-// took is every line of the queue, oldest first, taken out.
+// took is every line of the queue, oldest first, taken out: due or not, as a
+// day from now sees them.
 func took(t *testing.T, ctx context.Context, b *built) []search.Stale {
 	t.Helper()
 	x := require.New(t)
 
 	q := pd.SearchQueue(b.Ent)
-	vs, err := q.Oldest(ctx, pdid.Nil, 10_000)
+	vs, err := q.Due(ctx, time.Now().Add(24*time.Hour), 10_000)
 	x.NoError(err)
 	ids := make([]pdid.Id, len(vs))
 	for i, v := range vs {
@@ -370,11 +372,12 @@ func TestNoEngineNoLine(t *testing.T) {
 	x.Zero(b.Ent.SearchStale.Query().CountX(ctx))
 }
 
-// TestTheQueueIsTakenOldestFirst: in the order the lines were written, the
-// batch it is asked for and no more, the same order each time -- the lines one
-// Record writes share their moment, and are in the order of their keys -- from
-// the head or after a line; counted by kind; and what is taken out is exactly
-// what Remove is handed.
+// TestTheQueueIsTakenOldestFirst: the lines due, in the order they were
+// written, the batch it is asked for and no more, the same order each time --
+// the lines one Record writes share their moment, and are in the order of
+// their keys; a line put off is not due until then, and due again among the
+// rest by key, its failures counted; counted by what the loop does with them;
+// and what is taken out is exactly what Remove is handed.
 func TestTheQueueIsTakenOldestFirst(t *testing.T) {
 	x := require.New(t)
 	b, ctx := indexed(t)
@@ -406,41 +409,65 @@ func TestTheQueueIsTakenOldestFirst(t *testing.T) {
 		written = append(written, "robot "+v.String())
 	}
 
-	all, err := q.Oldest(ctx, pdid.Nil, 100)
+	now := time.Now()
+	all, err := q.Due(ctx, now, 100)
 	x.NoError(err)
 	x.Equal(written, rows(all))
 	x.True(all[0].At.Equal(all[10].At), "one Record is one moment")
 	x.True(slices.IsSortedFunc(all, func(a, b search.Stale) int { return a.Id.Uuid().Compare(b.Id.Uuid()) }))
+	for _, v := range all {
+		x.Zero(v.Due, "due as it is written")
+		x.Zero(v.Failed)
+	}
 
-	batch, err := q.Oldest(ctx, pdid.Nil, 5)
+	batch, err := q.Due(ctx, now, 5)
 	x.NoError(err)
 	x.Equal(all[:5], batch, "the oldest five")
-	again, err := q.Oldest(ctx, pdid.Nil, 5)
+	again, err := q.Due(ctx, now, 5)
 	x.NoError(err)
 	x.Equal(batch, again, "and the same five, asked again")
 
-	none, err := q.Oldest(ctx, pdid.Nil, 0)
+	none, err := q.Due(ctx, now, 0)
 	x.NoError(err)
 	x.Empty(none)
 
-	// Read on from a line, as the loop does past what it left.
-	on, err := q.Oldest(ctx, all[4].Id, 3)
+	// Put off: not due until then, and due again then in the order of the
+	// keys among the rest; counted once for each time it failed, and set
+	// back to none when put off for a second write.
+	later := now.Add(time.Minute).UTC().Truncate(time.Microsecond)
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[2].Id, all[3].Id}, later, true))
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[3].Id}, later, true))
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[4].Id}, later, false))
+	due, err := q.Due(ctx, now, 100)
 	x.NoError(err)
-	x.Equal(all[5:8], on, "the three after the fifth")
-	on, err = q.Oldest(ctx, all[11].Id, 3)
+	x.Equal(slices.Concat(all[:2], all[5:]), due)
+	due, err = q.Due(ctx, later, 3)
 	x.NoError(err)
-	x.Empty(on, "none after the last")
+	x.Equal(rows(all[:3]), rows(due), "due again, among the rest by key")
+	x.Equal(1, due[2].Failed)
+	x.True(due[2].Due.Equal(later))
 
-	counts, err := q.Count(ctx)
+	counts, err := q.Count(ctx, now)
 	x.NoError(err)
-	x.Equal(map[search.StaleKind]search.StaleCount{search.StaleRow: {Lines: 12, Oldest: all[0].At}}, counts)
+	x.Equal(9, counts.Due)
+	x.Equal(all[0].Id, counts.Oldest.Id)
+	x.Equal(2, counts.PutOff)
+	x.Equal(all[2].Id, counts.PutOffOldest.Id)
+	x.Equal(2, counts.PutOffMost)
+	x.Equal(1, counts.Waiting, "put off with no failure: a second write")
+	x.True(counts.Unkept.IsZero())
+	x.NoError(q.PutOff(ctx, []pdid.Id{all[3].Id}, later, false))
+	counts, err = q.Count(ctx, now)
+	x.NoError(err)
+	x.Equal(1, counts.PutOffMost, "set back to none")
+	x.Equal(2, counts.Waiting)
 
 	n, err := q.Remove(ctx, []pdid.Id{all[1].Id, all[3].Id, all[7].Id})
 	x.NoError(err)
 	x.Equal(3, n)
-	left, err := q.Oldest(ctx, pdid.Nil, 100)
+	left, err := q.Due(ctx, later, 100)
 	x.NoError(err)
-	x.Equal(slices.Concat(all[:1], all[2:3], all[4:7], all[8:]), left)
+	x.Equal(rows(slices.Concat(all[:1], all[2:3], all[4:7], all[8:])), rows(left))
 
 	n, err = q.Remove(ctx, []pdid.Id{all[1].Id, all[0].Id})
 	x.NoError(err)

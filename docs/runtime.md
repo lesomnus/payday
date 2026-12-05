@@ -1610,14 +1610,15 @@ released -- it is not; see the [guide](guide/entitlements.md).
 `search.Indexer` keeps the index of the engine a deployment names
 (`config.SearchConfig`) in step with the database, under the lease as
 `payday.search.index`, and only in a deployment that names one. It takes the
-oldest lines of the app's search queue -- written in each write's transaction
--- reads each row they name as it is now with no wall (`pd.SearchRows`),
-writes its document or its removal, and takes a line out once nothing on its
-way can undo that: not while a new index is filled or there is none, and a
-removal's not for five minutes after it was written (`Indexer.Grace`), done
-again each time it is read meanwhile and after a swap. It reads on past lines
-it leaves -- a newer build's kind, what its engine cannot do, a row the engine
-refuses by itself -- and says them once a minute.
+lines of the app's search queue that are due -- written in each write's
+transaction, and due as they are written -- reads each row they name as it is
+now with no wall (`pd.SearchRows`), writes its document or its removal, and
+takes a put's line out. A removal's line is put off for five minutes
+(`Indexer.Grace`) on the loop's own clock and written once more then, after
+any fill running then has ended, and taken out. A row the engine refuses by
+itself, a newer build's kind, and what the engine cannot do are put off in the
+queue -- what the loop remembers of a line is in the line, not in a process --
+counted, and said once a minute.
 
 - **State and versions.** A document is the row as it is, never what a write
   changed, and is versioned by the row's own `date_updated`; so is the removal
@@ -1633,15 +1634,18 @@ refuses by itself -- and says them once a minute.
   it lasts and when it ends. Writes to the database never wait on the engine.
   Built without its queue, rows or engine, it gives up as it starts.
 - **A tenant whole.** Taken out, every document of it goes in one call if
-  the engine is a `search.TenantRemover`; if not, the index is made again past
-  the grace, if it can be; if neither, the line is left and said as an error
-  every minute. Put back, every row of it is written again.
-- **What it missed.** A deployment with the queue and no engine leaves one
-  line saying so (`pd.SearchUnkept`); the loop that next has an engine makes
-  the index again before anything else.
-- **How far behind** is the queue's lines this build does and the oldest's
-  age, and apart, the lines it leaves, `Indexer.Behind`; said in the log while
-  the oldest line not yet read is more than a minute old.
+  the engine is a `search.TenantRemover`, and once more past the grace; if
+  not, the index is made again past the grace, if it can be, one reindex for
+  every such line; if neither, the line is put off and said as an error every
+  minute. Put back, every row of it is written again.
+- **What it missed.** Each server with the queue and no engine keeps one line
+  saying so (`search.Unkept`, a loop of each process's own); a loop with an
+  engine leaves it while it is kept, saying so at ERROR, and makes the index
+  again once nobody has kept it for three minutes.
+- **How far behind** is the queue's lines due and the oldest's age, the lines
+  put off for failing, and the removals waiting their second write,
+  `Indexer.Behind`; said in the log while the oldest line due is more than a
+  minute old.
 
 See [the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
 

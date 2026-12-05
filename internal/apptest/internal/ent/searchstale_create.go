@@ -41,6 +41,20 @@ func (_c *SearchStaleCreate) SetObjectId(v uuid.UUID) *SearchStaleCreate {
 	return _c
 }
 
+// SetFailed sets the "failed" field.
+func (_c *SearchStaleCreate) SetFailed(v int32) *SearchStaleCreate {
+	_c.mutation.SetFailed(v)
+	return _c
+}
+
+// SetNillableFailed sets the "failed" field if the given value is not nil.
+func (_c *SearchStaleCreate) SetNillableFailed(v *int32) *SearchStaleCreate {
+	if v != nil {
+		_c.SetFailed(*v)
+	}
+	return _c
+}
+
 // SetDateCreated sets the "date_created" field.
 func (_c *SearchStaleCreate) SetDateCreated(v time.Time) *SearchStaleCreate {
 	_c.mutation.SetDateCreated(v)
@@ -51,6 +65,20 @@ func (_c *SearchStaleCreate) SetDateCreated(v time.Time) *SearchStaleCreate {
 func (_c *SearchStaleCreate) SetNillableDateCreated(v *time.Time) *SearchStaleCreate {
 	if v != nil {
 		_c.SetDateCreated(*v)
+	}
+	return _c
+}
+
+// SetDateDue sets the "date_due" field.
+func (_c *SearchStaleCreate) SetDateDue(v time.Time) *SearchStaleCreate {
+	_c.mutation.SetDateDue(v)
+	return _c
+}
+
+// SetNillableDateDue sets the "date_due" field if the given value is not nil.
+func (_c *SearchStaleCreate) SetNillableDateDue(v *time.Time) *SearchStaleCreate {
+	if v != nil {
+		_c.SetDateDue(*v)
 	}
 	return _c
 }
@@ -68,6 +96,7 @@ func (_c *SearchStaleCreate) Mutation() *SearchStaleMutation {
 
 // Save creates the SearchStale in the database.
 func (_c *SearchStaleCreate) Save(ctx context.Context) (*SearchStale, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -90,6 +119,16 @@ func (_c *SearchStaleCreate) Exec(ctx context.Context) error {
 func (_c *SearchStaleCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
+	}
+}
+
+// defaults sets the default values of the builder before save.
+func (_c *SearchStaleCreate) defaults() {
+	if _, ok := _c.mutation.Failed(); !ok {
+		if _, ok := _c.mutation.FieldExpr(entsearchstale.FieldFailed); !ok {
+			v := entsearchstale.DefaultFailed
+			_c.mutation.SetFailed(v)
+		}
 	}
 }
 
@@ -170,9 +209,17 @@ func (_c *SearchStaleCreate) createSpec() (*SearchStale, *sqlgraph.CreateSpec) {
 		_spec.SetField(entsearchstale.FieldObjectId, field.TypeUuid, value)
 		_node.ObjectId = value
 	}
+	if value, ok := _c.mutation.Failed(); ok {
+		_spec.SetField(entsearchstale.FieldFailed, field.TypeInt32, value)
+		_node.Failed = value
+	}
 	if value, ok := _c.mutation.DateCreated(); ok {
 		_spec.SetField(entsearchstale.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
+	}
+	if value, ok := _c.mutation.DateDue(); ok {
+		_spec.SetField(entsearchstale.FieldDateDue, field.TypeTime, value)
+		_node.DateDue = &value
 	}
 	return _node, _spec
 }
@@ -221,6 +268,7 @@ func (_c *SearchStaleCreateBulk) Save(ctx context.Context) ([]*SearchStale, erro
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*SearchStaleMutation)
 				if !ok {

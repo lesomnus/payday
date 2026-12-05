@@ -149,19 +149,6 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				log.From(ctx).WarnContext(ctx, "db: serving over an index PostgreSQL left invalid", slog.Any("err", err))
 			}
 
-			// A deployment that names no search engine writes no line on the
-			// search queue for what changes, so an index an engine made
-			// before -- if one ever did -- misses what this process writes:
-			// it says so, once, and a loop with an engine that finds it makes
-			// the index again before anything else (payday#379). Here and
-			// not in `Build`, because the table is only known to be there
-			// once the schema is; and as the process starts rather than at
-			// its first write, which would be a statement more in a write's
-			// transaction, and one that is rolled back with it.
-			if err := pd.SearchUnkept(ctx, s.Ent, s.Contents); err != nil {
-				return err
-			}
-
 			l, err := net.Listen("tcp", c.Server.ListenAddr())
 			if err != nil {
 				return err

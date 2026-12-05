@@ -54,14 +54,23 @@ option go_package = "github.com/lesomnus/payday/internal/apptest";
 //
 // It holds what has not been taken yet, from the moment a deployment had
 // something to take it: a deployment with no engine writes nothing here but
-// one line, once, saying so ([SearchStaleKind] EVERYTHING) -- an index an
-// engine made before then misses whatever was written meanwhile -- and one
-// that names an engine again makes its index again from the rows before
-// anything else. Nothing may read this as everything that was written.
+// one line, at one key, which each of its servers keeps saying is current for
+// as long as it runs ([SearchStaleKind] EVERYTHING) -- an index an engine made
+// before then misses whatever was written meanwhile -- and one that names an
+// engine again makes its index again from the rows once that line has stopped
+// being kept. Nothing may read this as everything that was written.
 //
-// **The numbers declared here are payday's**, its 8..10 among them. An overlay
-// in `proto/ext/payday/searchstale.ext.proto` adds fields at the numbers left
-// empty.
+// # When a line is due
+//
+// What the loop that takes it has to remember of a line it could not take out
+// yet is kept in the line and not in a process: when it is next to be looked
+// at, and how many times it was put off for failing. A process that keeps a
+// position in the queue, or a list of lines it tried, loses both with the
+// lease, and reads past a line committed behind where it was.
+//
+// **The numbers declared here are payday's**, its 8..11 and 15..16 among
+// them. An overlay in `proto/ext/payday/searchstale.ext.proto` adds fields at
+// the numbers left empty.
 message SearchStale {
   // The identifier orders the queue: it carries the millisecond it was made in
   // and a counter for those made in the same one, so the oldest line is the
@@ -88,10 +97,24 @@ message SearchStale {
   // outlive the row, since a row erased is exactly a line whose row is gone.
   bytes object_id = 10 [(orm.field) = {type: TYPE_UUID}];
 
+  // How many times the line was put off for failing: its document could not
+  // be made or was refused by itself, its kind is not one the loop knows, or
+  // its engine cannot do it. What it is put off by grows with it; and zero
+  // says a line put off is waiting for its second write (see `date_due`).
+  int32 failed = 11 [(orm.field) = {default: ""}];
+
   google.protobuf.Timestamp date_created = 15 [(orm.field) = {
     immutable: true
     default: ""
   }];
+
+  // When the line is next to be looked at, on the clock of the loop that put
+  // it off; unset is now, which is what every line is written with, wherever
+  // its key sorts. The loop reads the lines that are due, the oldest key
+  // first, and so needs no position of its own. On the line saying the
+  // deployment runs with no engine, it is the last moment a server with no
+  // engine said it was running.
+  google.protobuf.Timestamp date_due = 16 [(orm.field) = {nullable: true}];
 
   // No RPCs. Nothing outside the deployment reads or writes this: a caller who
   // could add a line could make the deployment read rows on its behalf, and
@@ -99,7 +122,31 @@ message SearchStale {
   //
   // The ent schema and the store are still generated, which is what the
   // recorder and `pd.SearchQueue` use.
-  option (orm.message) = {};
+  option (orm.message) = {
+    indexes: [
+      // What the loop reads: the lines never looked at, by key -- every line
+      // as it is written has no `date_due`, so they are one range of this
+      // index, in key order -- and the lines put off whose time has come, by
+      // when it came. The primary key alone would have the loop step over
+      // every line put off on every pass: after an erase of many rows, each
+      // put off for its grace, that is the whole queue read to find the line
+      // written after it. An index on `date_due` alone would leave the lines
+      // never looked at in no order the read can stop early on.
+      {
+        name: "due"
+        refs: [
+          {
+            name: "date_due"
+            number: 16
+          },
+          {
+            name: "id"
+            number: 1
+          }
+        ]
+      }
+    ]
+  };
   option (payday.entity) = {
     own: OWN_SEARCH_STALE
     domain: 44
@@ -134,10 +181,13 @@ enum SearchStaleKind {
   // tenant was put back into the deployment beneath the servers.
   SEARCH_STALE_KIND_TENANT_RESTORED = 3;
 
-  // Every document, made again from every row: the deployment ran with this
-  // queue and no engine named, which writes no line for what changes, so an
-  // index made before then missed what changed since -- a row erased
-  // included. Written once, at the least key of the domain, by a server built
-  // with no engine; `object_type` and `object_id` are empty.
+  // Every document, made again from every row: the deployment runs, or ran,
+  // with this queue and no engine named, which writes no line for what
+  // changes, so an index made before then missed what changed since -- a row
+  // erased included. One line, at the least key of the domain, which each
+  // server built with no engine writes as it starts and moves `date_due`
+  // forward on once a minute for as long as it runs; `object_type` and
+  // `object_id` are empty. It is not read as the other lines are: a loop with
+  // an engine makes the index again once nobody has kept it for some minutes.
   SEARCH_STALE_KIND_EVERYTHING = 4;
 }

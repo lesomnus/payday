@@ -23221,41 +23221,6 @@ func SearchTenantRestored(ctx context.Context, db *ent.Client, content audit.Con
 	return searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED, "", []pdid.Id{tenant})
 }
 
-// SearchUnkept puts on the search queue, on `db`, the line that says this
-// deployment runs with no engine -- when `content.Search` says it has none,
-// and nothing otherwise: no line is written for what changes while it runs
-// so, and an index an engine made before holds rows written since as they
-// were, rows erased since included. A loop with an engine that finds it
-// makes the index again before anything else, and takes it out.
-//
-// Called once as a server is built, outside any transaction. One line
-// however often it is called, and by however many processes at once: it is
-// written at one key, the least of the domain, which the database keeps
-// to one row, and which comes before every other line.
-func SearchUnkept(ctx context.Context, db *ent.Client, content audit.Contents) error {
-	if content.Search {
-		return nil
-	}
-
-	key := pdid.None(SearchStaleDomain).Uuid()
-	if ok, err := db.SearchStale.Query().Where(entSearchStale.IdEQ(key)).Exist(ctx); err != nil || ok {
-		return err
-	}
-	err := db.SearchStale.Create().
-		SetId(key).
-		SetKind(int32(apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING)).
-		SetObjectType("").
-		SetObjectId(pdid.Nil.Uuid()).
-		SetDateCreated(moment(time.Now())).
-		Exec(ctx)
-	if err != nil && !ent.IsConstraintError(err) {
-		return fmt.Errorf("search: say the deployment runs with no engine: %w", err)
-	}
-
-	// Another process wrote it first.
-	return nil
-}
-
 // SearchQueue is the search queue as what keeps an engine's index takes it,
 // on `db`, with no wall: what takes it has no caller, and a line is about a
 // row of any tenant. See `search.Queue`.
@@ -23263,35 +23228,99 @@ func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }
 
 type searchQueue struct{ db *ent.Client }
 
-// Oldest is in the order of the lines' keys, which is the order they were
-// made in, from the first key after `after`: the primary key is the index
-// it reads by, and where it starts.
-func (q searchQueue) Oldest(ctx context.Context, after pdid.Id, n int) ([]search.Stale, error) {
+// searchUnkept is the key of the line saying the deployment runs with no
+// engine: the least of the queue's domain, so the database keeps it to one
+// row however many servers write it at once.
+var searchUnkept = pdid.None(SearchStaleDomain).Uuid()
+
+// Due is two reads of the index on `date_due` and the key, and the least
+// keys of what they answer: the lines never looked at, which have no
+// `date_due` and are read in the order of their keys; and the lines put off
+// whose time has come, read in the order it came, so that a read stops
+// after `n` of them however many are due -- after an erase of many rows,
+// each one's second write comes due within the same minutes. Of those, the
+// `n` least keys: a line put off and due again was written before most
+// lines never looked at, and comes before them.
+func (q searchQueue) Due(ctx context.Context, now time.Time, n int) ([]search.Stale, error) {
 	if n <= 0 {
 		return nil, nil
 	}
 
-	query := q.db.SearchStale.Query()
-	if !after.IsZero() {
-		query.Where(entSearchStale.IdGT(after.Uuid()))
+	fresh, err := q.db.SearchStale.Query().
+		Where(entSearchStale.DateDueIsNil(), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	if err != nil {
+		return nil, err
 	}
-	vs, err := query.Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	again, err := q.db.SearchStale.Query().
+		Where(entSearchStale.DateDueLTE(moment(now)), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldDateDue), ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]search.Stale, 0, len(fresh)+len(again))
+	for _, v := range slices.Concat(fresh, again) {
+		out = append(out, searchStaleOf(v))
+	}
+	slices.SortFunc(out, func(a, b search.Stale) int { return a.Id.Uuid().Compare(b.Id.Uuid()) })
+
+	return out[:min(n, len(out))], nil
+}
+
+// OfKind reads the table for one kind, which has no index of its own: it is
+// asked only of lines about a whole tenant, when one is done.
+func (q searchQueue) OfKind(ctx context.Context, k search.StaleKind) ([]search.Stale, error) {
+	var kind apptest.SearchStaleKind
+	switch k {
+	case search.StaleRow:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW
+	case search.StaleTenantErased:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_ERASED
+	case search.StaleTenantRestored:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED
+	default:
+		return nil, nil
+	}
+
+	vs, err := q.db.SearchStale.Query().
+		Where(entSearchStale.KindEQ(int32(kind)), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldId)).All(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	out := make([]search.Stale, len(vs))
 	for i, v := range vs {
-		out[i] = search.Stale{
-			Id:     pdid.Id(v.Id),
-			Kind:   searchStaleKind(apptest.SearchStaleKind(v.Kind)),
-			Type:   v.ObjectType,
-			Object: pdid.Id(v.ObjectId),
-			At:     v.DateCreated,
-		}
+		out[i] = searchStaleOf(v)
 	}
 
 	return out, nil
+}
+
+func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, failed bool) error {
+	for part := range slices.Chunk(ids, 1000) {
+		keys := make([]uuid.UUID, 0, len(part))
+		for _, v := range part {
+			if k := v.Uuid(); k != searchUnkept {
+				keys = append(keys, k)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		u := q.db.SearchStale.Update().Where(entSearchStale.IdIn(keys...)).SetDateDue(moment(until))
+		if failed {
+			u.AddFailed(1)
+		} else {
+			u.SetFailed(0)
+		}
+		if _, err := u.Save(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
@@ -23311,39 +23340,144 @@ func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
 	return n, nil
 }
 
-// Count is a statement for how many lines of each kind, and one for the
-// oldest of each kind there are lines of: by key, which is the order they
-// were made in.
-func (q searchQueue) Count(ctx context.Context) (map[search.StaleKind]search.StaleCount, error) {
-	var vs []struct {
-		Kind  int32 `json:"kind"`
-		Count int   `json:"count"`
+// Count is a statement for each of what it counts, each on the index on
+// `date_due` and the key but for the lines put off for failing, which are
+// read among the lines put off and not yet due.
+func (q searchQueue) Count(ctx context.Context, now time.Time) (search.QueueCount, error) {
+	now = moment(now)
+	var out search.QueueCount
+	due := q.db.SearchStale.Query().Where(
+		entSearchStale.IdNEQ(searchUnkept),
+		entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLTE(now)),
+	)
+	n, err := due.Clone().Count(ctx)
+	if err != nil {
+		return out, err
 	}
-	if err := q.db.SearchStale.Query().GroupBy(entSearchStale.FieldKind).Aggregate(ent.Count()).Scan(ctx, &vs); err != nil {
-		return nil, err
+	if out.Due = n; n > 0 {
+		v, err := due.Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if v != nil {
+			out.Oldest = searchStaleOf(v)
+		}
 	}
 
-	out := map[search.StaleKind]search.StaleCount{}
-	for _, v := range vs {
-		first, err := q.db.SearchStale.Query().Where(entSearchStale.KindEQ(v.Kind)).Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				// Taken out between the two.
-				continue
-			}
-			return nil, err
+	failed := q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedGT(0))
+	if out.PutOff, err = failed.Clone().Count(ctx); err != nil {
+		return out, err
+	}
+	if out.PutOff > 0 {
+		v, err := failed.Clone().Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
 		}
+		if v != nil {
+			out.PutOffOldest = searchStaleOf(v)
+		}
+		most, err := failed.Order(ent.Desc(entSearchStale.FieldFailed)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if most != nil {
+			out.PutOffMost = int(most.Failed)
+		}
+	}
 
-		k := searchStaleKind(apptest.SearchStaleKind(v.Kind))
-		c := out[k]
-		c.Lines += v.Count
-		if c.Oldest.IsZero() || first.DateCreated.Before(c.Oldest) {
-			c.Oldest = first.DateCreated
-		}
-		out[k] = c
+	if out.Waiting, err = q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedEQ(0)).Count(ctx); err != nil {
+		return out, err
+	}
+	if out.Unkept, _, err = q.Marked(ctx); err != nil {
+		return out, err
 	}
 
 	return out, nil
+}
+
+// Mark moves the line's time forward first, and writes it only when there
+// was none to move: one statement a minute for each server with no engine,
+// on a line that is nearly always there. Two that find none at once both
+// write it; the key keeps it to one, and the one that lost moves its time.
+func (q searchQueue) Mark(ctx context.Context, at time.Time) error {
+	at = moment(at)
+	forward := func() (bool, error) {
+		n, err := q.db.SearchStale.Update().
+			Where(entSearchStale.IdEQ(searchUnkept), entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLT(at))).
+			SetDateDue(at).Save(ctx)
+		if err != nil {
+			return false, err
+		}
+		if n > 0 {
+			return true, nil
+		}
+		return q.db.SearchStale.Query().Where(entSearchStale.IdEQ(searchUnkept)).Exist(ctx)
+	}
+	if there, err := forward(); err != nil || there {
+		return err
+	}
+
+	err := q.db.SearchStale.Create().
+		SetId(searchUnkept).
+		SetKind(int32(apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING)).
+		SetObjectType("").
+		SetObjectId(pdid.Nil.Uuid()).
+		SetDateCreated(at).
+		SetDateDue(at).
+		Exec(ctx)
+	if err == nil {
+		return nil
+	}
+	if !ent.IsConstraintError(err) {
+		return err
+	}
+
+	// Another process wrote it first.
+	_, err = forward()
+	return err
+}
+
+func (q searchQueue) Marked(ctx context.Context) (time.Time, bool, error) {
+	v, err := q.db.SearchStale.Get(ctx, searchUnkept)
+	switch {
+	case ent.IsNotFound(err):
+		return time.Time{}, false, nil
+	case err != nil:
+		return time.Time{}, false, err
+	case v.DateDue == nil:
+		// Written by nothing this build has: as old as it is.
+		return v.DateCreated, true, nil
+	}
+
+	return *v.DateDue, true, nil
+}
+
+// Unmark is one statement, so that the line kept between the read and the
+// delete stays: a time no later than the one read, and not equal to it,
+// since what a database hands back is not always what it was handed.
+func (q searchQueue) Unmark(ctx context.Context, at time.Time) (bool, error) {
+	n, err := q.db.SearchStale.Delete().
+		Where(entSearchStale.IdEQ(searchUnkept), entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLTE(moment(at)))).
+		Exec(ctx)
+
+	return n > 0, err
+}
+
+// searchStaleOf is a line as the `search` package says it.
+func searchStaleOf(v *ent.SearchStale) search.Stale {
+	out := search.Stale{
+		Id:     pdid.Id(v.Id),
+		Kind:   searchStaleKind(apptest.SearchStaleKind(v.Kind)),
+		Type:   v.ObjectType,
+		Object: pdid.Id(v.ObjectId),
+		At:     v.DateCreated,
+		Failed: int(v.Failed),
+	}
+	if v.DateDue != nil {
+		out.Due = *v.DateDue
+	}
+
+	return out
 }
 
 // searchStaleKind is a line's kind as the `search` package says it: none,

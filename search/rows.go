@@ -73,22 +73,23 @@ type Row struct {
 // ([StaleTenantErased]) asks, whose rows are gone and cannot be named one by
 // one. An adapter implements it beside Engine, and what keeps the index finds
 // it by asserting for it. Without it, the index is made again instead, if the
-// engine can ([Reindexer]); and if it cannot, the line is left in the queue
-// and said in the log as an error until an operator acts.
+// engine can ([Reindexer]); and if it cannot, the line is put off in the
+// queue a minute at a time and said in the log as an error until an operator
+// acts.
 //
 // It reaches every index the deployment has live -- the one that answers and
 // one being filled beside it ([Reindexer.Begin]) -- and chooses them as it
 // begins, as [Engine.Write] does: a tenant taken out during a fill is taken
 // out of the new index too. A page of the tenant's rows the fill read before
-// and writes after is taken out when the loop does the line again after the
-// swap; see [Indexer.Reindex].
+// and writes after is taken out by the second RemoveTenant, which waits for
+// the fill to end; see [Indexer.Reindex].
 //
 // What it takes out it forgets, the removals it held of the tenant's rows
 // included: a tenant put back from its export ([StaleTenantRestored]) is
 // written again at whatever versions its rows carry, which are older than
 // anything removed since. A put of the tenant's that was on its way as it was
-// removed may still land after; its line stays in the queue for the grace
-// ([Indexer.Grace]), and is done again, which takes it out.
+// removed may still land after; the loop takes the tenant out once more a
+// grace later ([Indexer.Grace]), which takes it out.
 type TenantRemover interface {
 	// RemoveTenant takes out every document whose [Doc.Tenant] is `tenant`.
 	// A tenant it holds nothing of is not an error. An error means some may

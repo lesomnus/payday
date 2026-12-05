@@ -12,39 +12,47 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
-## The search queue keeps what can still be undone, and a deployment with no engine says so
+## The search queue's lines say when they are due, and a server with no engine keeps saying so
 
 **It applies to you** if your app keeps a search queue, implements
 `search.Queue` itself, or writes a search engine's adapter.
 
-`search.Queue` reads from a position, `Oldest(ctx, after, n)` (`pdid.Nil` for
-the head), and counts by kind, `Count(ctx)`, in place of `Len`; the generated
-`pd.SearchQueue` has both (payday#379). The queue's kind has a value more,
-`SEARCH_STALE_KIND_EVERYTHING` (`search.StaleEverything`), which
-`pd.SearchUnkept` writes once for a deployment with no engine. Call it in
-`serve`, once the schema is migrated or checked:
+The queue's entity has two fields more, `failed` (11) and `date_due` (16),
+and an index on `date_due` and the key; `pd gen` writes them and the
+migration adds them. `search.Queue` reads the lines that are due,
+`Due(ctx, now, n)`, puts lines off, `PutOff(ctx, ids, until, failed)`, reads
+the lines of a kind, `OfKind(ctx, kind)`, counts by what the loop does with
+them, `Count(ctx, now)`, and keeps the line a server with no engine says so
+on: `Mark`, `Marked`, `Unmark`. The generated `pd.SearchQueue` has them all
+(payday#379). `search.Stale` has `Due` and `Failed`; `search.Behind` has
+`Due`, `PutOff`, `PutOffOldest`, `PutOffMost`, `Waiting` and `Unkept` in place
+of `Lines`, `Left` and `LeftOldest`.
+
+`pd.SearchUnkept` is gone. With no engine, run the loop that keeps the line,
+in place of the call in `serve`:
 
 ```go
-if err := pd.SearchUnkept(ctx, s.Ent, s.Contents); err != nil {
-	return err
+if engine != nil {
+	// ... the search.Indexer ...
+} else {
+	s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
 }
 ```
 
-A loop with an engine that finds it makes the index again before anything
-else. `search.Behind` counts the lines a build leaves apart (`Left`,
-`LeftOldest`); `search.Name` has `Tenant`, which `pd gen` writes and
-`search.ShapeOf` reads, so the first start after this makes every index again.
-`search.Indexer` has a knob more, `Grace`: a removal's line stays that long
-(five minutes unless said).
+`pd doctor` says when an app that keeps a queue runs none. A loop with an
+engine leaves a line kept within three minutes and says so at ERROR, and makes
+the index again once it is not. `search.Indexer.Grace` is the time between a
+removal's two writes, on the loop's clock; one shorter than two minutes is
+refused.
 
 An adapter's contract says more, and the adapter checks it holds:
 `Engine.Write` and `TenantRemover.RemoveTenant` choose the indexes they reach
 as they begin, and `RemoveTenant` reaches one being filled; `IndexState` is
-asked as each pass begins while the queue holds lines; `Begin` removes any index beside the one
-that answers, a live fill's included, and a `Fill`'s `Swap` and `Abandon` act
-on its own index only; and every write lands within `search.DefaultIndexGrace`
-of when it began, or not at all. See
-[the search guide](guide/search.md#when-a-line-is-taken-out).
+asked as the loop starts, once a minute, and in a pass with a removal due its
+second write; `Begin` removes any index beside the one that answers, a live
+fill's included, and a `Fill`'s `Swap` and `Abandon` act on its own index only;
+and every write lands within a minute of when it began, or not at all. See
+[the search guide](guide/search.md#what-becomes-of-a-line).
 
 ## A call's writes are indexed before it answers, and an index is made again
 

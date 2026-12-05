@@ -6302,6 +6302,23 @@ func (m *SearchStaleMutation) OldObjectId(ctx context.Context) (v uuid.UUID, err
 	return oldValue.ObjectId, nil
 }
 
+// OldFailed returns the old "failed" field's value of the SearchStale entity.
+// If the SearchStale object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SearchStaleMutation) OldFailed(ctx context.Context) (v int32, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldFailed is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldFailed requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailed: %w", err)
+	}
+	return oldValue.Failed, nil
+}
+
 // OldDateCreated returns the old "date_created" field's value of the SearchStale entity.
 // If the SearchStale object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -6319,6 +6336,23 @@ func (m *SearchStaleMutation) OldDateCreated(ctx context.Context) (v time.Time, 
 	return oldValue.DateCreated, nil
 }
 
+// OldDateDue returns the old "date_due" field's value of the SearchStale entity.
+// If the SearchStale object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SearchStaleMutation) OldDateDue(ctx context.Context) (v *time.Time, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldDateDue is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldDateDue requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDateDue: %w", err)
+	}
+	return oldValue.DateDue, nil
+}
+
 // OldField returns the old value of the field from the database. An error is
 // returned if the mutation operation is not UpdateOne, or the query to the
 // database failed.
@@ -6330,8 +6364,12 @@ func (m *SearchStaleMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldObjectType(ctx)
 	case entsearchstale.FieldObjectId:
 		return m.OldObjectId(ctx)
+	case entsearchstale.FieldFailed:
+		return m.OldFailed(ctx)
 	case entsearchstale.FieldDateCreated:
 		return m.OldDateCreated(ctx)
+	case entsearchstale.FieldDateDue:
+		return m.OldDateDue(ctx)
 	}
 	return nil, fmt.Errorf("unknown SearchStale field %s", name)
 }

@@ -8,8 +8,8 @@ import (
 const searchPkg = "github.com/lesomnus/payday/search"
 
 // doctorSearchIndex says when an app that keeps a search queue builds nothing
-// that takes it, and when the loop that does is built without its parts or
-// never runs (payday#379).
+// that takes it, or nothing that says a deployment runs with no engine, and
+// when either loop is built without its parts or never runs (payday#379).
 //
 // Each is quiet in the direction that costs. With no `search.Indexer`, a
 // deployment that names an engine has every write queued and none taken: the
@@ -31,6 +31,17 @@ const searchPkg = "github.com/lesomnus/payday/search"
 // builds an indexer and no `search.Fresh` has a person who saves a row and
 // searches for it at once not find it for up to a second. Whether the Fresh it
 // builds is put in the chain the app serves, the syntax does not say.
+//
+// And the other half: an app that keeps a queue runs a `search.Unkept` with
+// its `Queue` when it names no engine, as it runs the indexer when it names
+// one. Without it a deployment that runs with no engine -- for a while, or
+// some of its replicas during a rolling deploy -- writes no line for what
+// changes and leaves nothing to say so, and an index an engine made before
+// keeps, once an engine is named again, a person erased meanwhile. What the
+// syntax cannot see here either is the condition: an Unkept run where an
+// engine is named too keeps saying that a server with no engine runs, and the
+// indexer then never makes its index again for it -- which it says at ERROR
+// once a minute, so that one is loud.
 func doctorSearchIndex(l Layout) []Finding {
 	if l.SearchQueue == nil {
 		return nil
@@ -89,6 +100,38 @@ docs/guide/search.md, sections 13 and 14, have the rest.`,
 				"taken by nothing: it grows by a line a write, and the engine's index stays as it was", r.at),
 			Fix: fmt.Sprintf("s.Spin = append(s.Spin, %s)", r.shownAs("s.Index")),
 		})
+	}
+
+	u := readWiring(l, searchPkg, "Unkept", "", "Queue")
+	if len(u.loops) == 0 {
+		vs = append(vs, Finding{
+			What: l.SearchQueue.At + " declares a search queue, and no search.Unkept is run for a deployment that names " +
+				"no engine: such a deployment writes no line for what changes and leaves nothing to say so, and once an " +
+				"engine is named again its index keeps what was erased meanwhile, a person forgotten included",
+			Fix: `if engine != nil {
+	... the search.Indexer, as above ...
+} else {
+	s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
+}
+
+docs/guide/search.md, section 13, has the rest.`,
+		})
+	}
+	for _, r := range u.loops {
+		if !u.says(r, "Queue") {
+			vs = append(vs, Finding{
+				What: fmt.Sprintf("%s builds a search.Unkept with no Queue, and one with none gives up as it starts, "+
+					"which ends the process", r.at),
+				Fix: "Queue: pd.SearchQueue(client),",
+			})
+		}
+		if !u.spins(r) {
+			vs = append(vs, Finding{
+				What: fmt.Sprintf("%s builds a search.Unkept that is never handed to spin.Run, so a server with no engine "+
+					"says nothing of it on the queue, and an index made before misses what it writes", r.at),
+				Fix: fmt.Sprintf("s.Spin = append(s.Spin, %s)", r.shownAs("search.Unkept{...}")),
+			})
+		}
 	}
 
 	if len(w.loops) > 0 && len(readWiring(l, searchPkg, "Fresh", "").loops) == 0 {

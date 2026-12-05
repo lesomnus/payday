@@ -51,26 +51,40 @@ func keptIndex(t *testing.T) (*built, context.Context, *pdtest.SearchEngine) {
 	return b, ctx, e
 }
 
-// drain runs passes of `x` until one takes nothing, and answers how many lines
-// they took.
+// drain runs passes of `x` until no line is due on its clock, and answers how
+// many lines they took out.
 func drain(t *testing.T, ctx context.Context, x search.Indexer) int {
 	t.Helper()
+	now := time.Now
+	if x.Now != nil {
+		now = x.Now
+	}
 	n := 0
 	for {
 		m, err := x.Pass(ctx)
 		require.NoError(t, err)
-		if m == 0 {
+		n += m
+		vs, err := x.Queue.Due(ctx, now(), 1)
+		require.NoError(t, err)
+		if len(vs) == 0 {
 			return n
 		}
-		n += m
 	}
 }
 
-// pastGrace is `x` with its clock past the grace a removal's line is kept
-// for: what drains the queue whole, as the loop does a few minutes later.
+// pastGrace is `x` with its clock past the grace a removal's line is put off
+// by: what writes each removal once more and takes its line out, as the loop
+// does a few minutes later.
 func pastGrace(x search.Indexer) search.Indexer {
 	x.Now = func() time.Time { return time.Now().Add(search.DefaultIndexGrace) }
 	return x
+}
+
+// drained is `x` drained now and once more past the grace: the queue whole,
+// each removal written twice.
+func drained(t *testing.T, ctx context.Context, x search.Indexer) int {
+	t.Helper()
+	return drain(t, ctx, x) + drain(t, ctx, pastGrace(x))
 }
 
 func inQueue(t *testing.T, ctx context.Context, b *built) int {
@@ -258,7 +272,7 @@ func TestIndexEveryWritePathEndsInTheRightDocument(t *testing.T) {
 	pass()
 	x.Nil(has("joint", idOf(t, j.GetId())), "erased softly, with no version")
 	x.Nil(has("thing", idOf(t, th.GetId())), "erased softly, in no tenant")
-	x.NotZero(inQueue(t, ctx, b), "the removals' lines, within their grace")
+	x.NotZero(inQueue(t, ctx, b), "the removals' lines, put off for their grace")
 	drain(t, ctx, pastGrace(*b.Index))
 	x.Zero(inQueue(t, ctx, b))
 }
@@ -464,7 +478,7 @@ func TestIndexAWholeTenant(t *testing.T) {
 	x.NoError(pd.SearchTenantErased(ctx, b.Ent, b.Contents, theirs))
 	drain(t, ctx, cannot)
 	x.Equal(3, in(theirs), "an engine that can neither remove a tenant nor reindex: its documents stay")
-	x.Equal(1, inQueue(t, ctx, b), "and the line is left in the queue")
+	x.Equal(1, inQueue(t, ctx, b), "and the line is put off in the queue")
 
 	x.NoError(pd.SearchTenantErased(ctx, b.Ent, b.Contents, theirs))
 	drain(t, ctx, *b.Index)

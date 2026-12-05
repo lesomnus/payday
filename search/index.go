@@ -1,6 +1,7 @@
 package search
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -19,7 +20,7 @@ const IndexerName = "payday.search.index"
 
 // The defaults of an [Indexer]'s knobs, and the ones that are not knobs.
 const (
-	// DefaultIndexEvery is how long it waits, with nothing in the queue,
+	// DefaultIndexEvery is how long it waits, with nothing due in the queue,
 	// before it looks again: about how long a write takes to be found by a
 	// search when nothing else puts it in the index sooner.
 	DefaultIndexEvery = time.Second
@@ -31,14 +32,14 @@ const (
 	// each one after waits twice as long, up to [indexRetryMost].
 	DefaultIndexRetry = time.Second
 
-	// DefaultIndexGrace is how long a line whose row was removed stays in the
-	// queue after it was written, and is done again whenever the loop reads
-	// the queue from its head: longer than any write of a document can be on
-	// its way to an engine. A write is bounded by [indexWriteMost] here and
-	// by [DefaultFreshWait] in [Fresh] -- each its context's deadline, which
-	// an adapter's own request timeout bounds where it does not heed one --
-	// so five minutes is a minute's write three times over and some. See
-	// [Indexer.Reindex] for what it is for.
+	// DefaultIndexGrace is how long after a removal was written -- a row's,
+	// or a whole tenant's -- it is written once more and its line taken out:
+	// longer than any write of a document can be on its way to an engine. A
+	// write is bounded by [indexWriteMost] here and by [DefaultFreshWait] in
+	// [Fresh] -- each its context's deadline, which an adapter's own request
+	// timeout bounds where it does not heed one -- so five minutes is a
+	// minute's write five times over. See [Indexer.Reindex] for what it is
+	// for.
 	DefaultIndexGrace = 5 * time.Minute
 
 	// indexRetryMost is the longest it waits between two passes that fail,
@@ -51,46 +52,61 @@ const (
 	// hands an engine at once.
 	indexChunk = 500
 
-	// indexBehind is how old the oldest line it has not yet done may be
-	// before the log says the index is behind, and how often it says so
-	// again while it is; and how often it says, while it leaves lines in the
-	// queue, that it does.
-	indexBehind = time.Minute
+	// indexSay is how often the loop says what the queue holds while it is
+	// worth saying: lines due and older than this, lines put off.
+	indexSay = time.Minute
 
-	// indexRewind is how often the loop reads the queue from its head again,
-	// rather than on from the last line it read: a line it left is looked at
-	// again -- a newer build's, which this one may have become, or one whose
-	// row could not be written by itself -- and a removal's line is done
-	// again and, past [Indexer.Grace], taken out. It is also how often the
-	// loop asks the engine whether it still has an index.
-	indexRewind = time.Minute
+	// indexCheck is how often the loop asks the engine whether it has an
+	// index of this build's shape, and reads the line saying a server runs
+	// with no engine ([Unkept]).
+	indexCheck = time.Minute
 
-	// indexLeftLong is how long a line may have been left before saying so
-	// is an error rather than a warning: a newer build's line during a
-	// deploy is left for a moment and is no one's to act on, and one left
-	// this long is.
-	indexLeftLong = 10 * time.Minute
+	// indexPutOffLong is how old the oldest line put off for failing may be
+	// before saying so is an error rather than a warning: a newer build's
+	// line during a deploy is put off for a moment and is no one's to act
+	// on, and one put off this long is.
+	indexPutOffLong = 10 * time.Minute
 
 	// indexWriteMost is the longest the loop waits on one call to the
 	// engine: what bounds how long a write of its is on its way, which the
-	// grace is longer than.
+	// grace is twice as long as at least.
 	indexWriteMost = time.Minute
 
-	// indexProbe is how many lines, after a batch the engine did not take,
-	// are tried one at a time before the engine is taken to be down: one of
-	// them taken says the batch held a line nothing will take, and none of
-	// them, an engine that takes nothing. Few, so that an engine that is down
-	// is not asked a batch's worth of single writes each pass.
+	// indexProbe is how many rows, after a batch the engine did not take,
+	// are tried one at a time with none taken before the engine is taken to
+	// be down: one of them taken says the batch held a row nothing will
+	// take, and none of them, an engine that takes nothing. Few, so that an
+	// engine that is down is not asked a batch's worth of single writes each
+	// pass.
 	indexProbe = 4
+
+	// indexFailFirst is what a line that failed by itself is put off by the
+	// first time; each time after, twice as long, up to [indexFailMost].
+	// Seconds, so that a row refused while an engine was restarting is
+	// written moments later; minutes at the most, so that one refused for
+	// good costs a write every few minutes and no more.
+	indexFailFirst = 2 * time.Second
+	indexFailMost  = 5 * time.Minute
+
+	// indexUnknownWait is what a line this build cannot do -- a kind it does
+	// not know, a whole tenant its engine can neither remove nor make an
+	// index without -- is put off by, a time: looked at again each minute,
+	// for a build or an operator that can.
+	indexUnknownWait = time.Minute
+
+	// indexFillWait is what a removal's line due its second write is put off
+	// by while a new index is filled: the second write is to land on the
+	// index that answers after the swap, which is not there yet.
+	indexFillWait = 10 * time.Second
 )
 
 // Indexer is the loop that keeps an engine's index in step with the database
-// (payday#379): it reads the oldest lines of the [Queue], makes again the
-// document of each row they name from the row as it is now ([Rows]), writes
-// those to the [Engine] -- a put for a row that is there, a removal for one
-// that is gone or erased -- and then takes out the lines whose work nothing
-// can undo any more. It is a `spin.Spinner` called [IndexerName], which a
-// lease runs in one process of a deployment.
+// (payday#379): it reads the lines of the [Queue] that are due, the oldest
+// first, makes again the document of each row they name from the row as it is
+// now ([Rows]), writes those to the [Engine] -- a put for a row that is there,
+// a removal for one that is gone or erased -- and then takes each line out or
+// puts it off. It is a `spin.Spinner` called [IndexerName], which a lease runs
+// in one process of a deployment.
 //
 //	s.Spin = append(s.Spin, search.Indexer{
 //		Queue:  pd.SearchQueue(client),
@@ -104,98 +120,117 @@ const (
 // the row holds when the line is done: so lines done out of order, twice, or
 // by two loops at once -- a lease changing hands -- write what the database
 // says, and a value taken out of a row is taken out of its document. Many
-// lines of one row in a batch are one read. A pass that fails takes nothing
-// out of the queue, and the next one makes the same documents again, which
-// the versions make safe; see the package comment.
+// lines of one row in a batch are one read. A line not yet taken out is done
+// again, which the versions make safe; see the package comment.
 //
-// # When a line is taken out
+// # What it remembers is in the queue
 //
-// A line is done when its document, or its removal, was written; it is taken
-// out when nothing already on its way can undo that:
+// The loop keeps no position in the queue and no list of what it tried: what
+// it must remember of a line it could not take out yet is in the line -- when
+// it is next due ([Stale.Due]), and how many times it was put off for failing
+// ([Stale.Failed]) -- and it reads the lines that are due, the least keys
+// first ([Queue.Due]). A line is due as it is written, wherever its key
+// sorts; so a write that committed after a later-keyed one was read is read
+// by the next pass all the same, a lease changing hands loses nothing, and an
+// operator's [Indexer.Pass] beside a running loop has nothing to fall behind.
 //
-//   - A line whose row was put is taken out once it is done -- unless the
-//     engine is filling a new index ([IndexState.Filling], asked as each pass
-//     begins, or this process is the one filling it), or has none at all, in
-//     which case it is done and kept.
-//   - A line whose row was removed -- gone, or erased -- and a line that took
-//     a whole tenant out, are kept until they are older than [Indexer.Grace]
-//     as well, and done again each time the loop reads them: a put of the row
-//     read before it was removed may still be on its way, to an index begun
-//     meanwhile that never saw the removal.
-//   - A line that put a tenant back is kept as long as an older line that
-//     took it out is: that one is done again first each time it is read, and
-//     this one after it.
-//   - Every line still in the queue is done again after an index is swapped
-//     in -- the loop reads the queue from its head again -- against the index
-//     that now answers. [Indexer.Reindex] says why that closes what a fill
-//     could otherwise bring back.
+// # What becomes of a line
 //
-// # Lines it leaves
+//   - A row that is there: its document is written, and the line taken out.
+//     Always -- while a new index is filled too: a write reaches every live
+//     index, and the versions order it against the fill's own writes.
+//   - A row that is gone or erased, and a tenant taken out of the deployment
+//     whole: the removal is written now, and the line put off by
+//     [Indexer.Grace] on this loop's own clock. When it is due again, the
+//     removal is written once more and the line taken out -- unless a new
+//     index is being filled ([IndexState.Filling], asked only then), when it
+//     is put off a few seconds more. Each removal is written twice, and the
+//     second lands on whatever index answers after anything on its way when
+//     the first was written; [Indexer.Reindex] says why that is enough. A row
+//     put back meanwhile is a put the second time, and its line taken out.
+//   - A tenant put back: every row of it written again, and the line taken
+//     out -- unless an older line taking the same tenant out is still in the
+//     queue, waiting for its second write, which would take out again what
+//     was put back. Then it is put off until that one is due, and done again
+//     right after it, as many times as that one is put off, and once more a
+//     minute after it was taken out, past any second write of it another
+//     process -- an operator's pass beside the loop -- had on its way.
+//   - A row whose document cannot be made, or is refused by the engine while
+//     it takes others: put off by a wait of its own, from two seconds and
+//     doubling with each time to five minutes, and counted. It is no longer
+//     due, so the rows behind it go on at once.
+//   - A line of a kind this build does not know -- a newer build's, during a
+//     deploy: put off a minute at a time, and counted. A line of a type this
+//     build does not search: taken out, and said.
+//   - A tenant taken out, on an engine that cannot remove a tenant: on one
+//     that can make its index again ([Reindexer]), the line waits its grace,
+//     and then one reindex is every such line written before its Begin, all
+//     taken out together after the swap -- the new index is made from the
+//     rows, and those tenants have none. On one that can do neither, the
+//     line is put off a minute at a time, counted, and said as an error each
+//     time.
 //
-// The loop reads on from the last line it read, and so past lines it leaves
-// in the queue rather than read them again each pass: a line of a kind this
-// build does not know (a newer build wrote it, during a deploy), one its
-// engine cannot do (a tenant taken out whole, by an engine that can neither
-// remove a tenant nor make its index again; what an engine missed, by one
-// that cannot make its index again), and a row whose document could not be
-// read or written by itself while the others in its batch could. It reads
-// the queue from its head again every minute, after a swap, and as it
-// starts, so a line left is looked at again. While lines are left, the log
-// says so once a minute, as an error for a line the engine cannot do and for
-// one left longer than ten minutes; [Indexer.Behind] counts them.
-//
-// # A whole tenant
-//
-// A line that says a tenant was taken out of the deployment whole is every
-// document of it removed: by the engine at once, if it is a [TenantRemover];
-// otherwise, if it can make its index again ([Reindexer]), by doing so once
-// the line is older than the grace -- the new index is made from the rows,
-// and the tenant has none; and otherwise the line is left, and said. A line
-// that says a tenant was put back is every row of it, of every type, read a
-// page at a time in the order of their keys and written again.
-//
-// Lines are done in the order they were written, a run of rows at a time and
-// each tenant's line on its own, so a tenant taken out and put back in one
-// batch ends put back.
+// So a burst of N rows erased is N/[Indexer.Batch] passes as they are read and
+// as many again a grace later: each line is read twice, and nothing is read
+// again and again while it waits. Lines written behind the burst are read in
+// the passes right after its first, not after the grace.
 //
 // # When the engine does not answer
 //
 // A pass that fails -- an engine that does not answer, a database that
 // blinked -- is followed by a wait that doubles, from [Indexer.Retry] up to a
-// minute, and the queue keeps every line: a write to the database succeeds as
-// it did, and its line waits. The log says so when it begins, once a minute
+// minute, and the queue keeps its lines due: a write to the database succeeds
+// as it did, and its line waits. The log says so when it begins, once a minute
 // while it lasts, and when it is over. Nothing here gives up: an index that
 // is behind is not a reason to stop answering requests, and [Indexer.Spin]
 // answers an error only for a loop that was built without its parts.
 //
-// A batch the engine did not take is tried again a row at a time: when one is
-// taken, the engine is up and the rows it did not take are left; when the
-// first few are not, the engine is taken to be down. So an engine that is down
-// costs a pass a batch and a few single writes, and a row the engine refuses
-// holds up nothing behind it -- unless every row tried by itself was refused,
-// where nothing tells them from an engine that takes nothing.
+// A batch the engine did not take is tried again a row at a time, the rows put
+// off the fewest times first, and each row it does not take is put off at once,
+// in the queue, before anything else: so no pass tries the same rows again.
+// When one is taken, the engine is up and the pass goes on. When the first few
+// are not, the engine is taken to be down: the pass fails, and the rows it
+// tried come due again a few seconds later. So an engine that is down costs a
+// pass a batch and a few single writes, and a row the engine refuses holds up
+// nothing behind it.
+//
+// # What it says
+//
+// Once a minute, from the queue ([Indexer.Behind]): that the index is behind,
+// when the oldest line due was written more than a minute ago; that lines are
+// put off, while any are, naming the oldest's kind, type and count -- as an
+// error once it was written more than ten minutes ago.
 //
 // # Making the index again
 //
 // Before its first pass, and every minute after, a loop with a [Indexer.Shape]
 // asks the engine what its index was made for, and when there is none -- one
 // removed under it ([Indexer.RemoveIndexes]) included -- or it was made for
-// another shape, or the queue holds a line saying the deployment ran with no
-// engine ([StaleEverything]), makes it again from the rows ([Indexer.Reindex])
-// -- as a deployment that has just named an engine, or a build that searches
-// a field more, starts. Its passes wait until that is done: the lines written
-// meanwhile are done after, into the new index. A search answers from the old
-// index until the new one is swapped in, and with none, Unavailable. A
+// another shape, makes it again from the rows ([Indexer.Reindex]), as a
+// deployment that has just named an engine, or a build that searches a field
+// more, starts. Its passes wait until that is done. A search answers from the
+// old index until the new one is swapped in, and with none, Unavailable. A
 // reindex that fails is tried again as a pass that failed is, after the same
 // back-off; an engine that cannot make its index again ([Reindexer]) is said
 // once in the log, and the loop keeps the index it has.
 //
+// It reads, at the same times, the line a server with no engine keeps
+// ([Unkept]). Kept within the last few minutes: such a server is running now,
+// and what it writes is not queued -- an index made now would be behind again
+// at once, and the line taken out would be the only word of it lost -- so the
+// loop leaves it, makes nothing for it, and says at ERROR once a minute that a
+// replica runs with no engine named. Not kept for that long: the last such
+// server is gone, and the loop makes the index again, then takes the line out
+// only if its time is still the one it read before, so that a server with no
+// engine that started meanwhile is not lost. An engine that cannot make its
+// index again leaves it, counted, and said at ERROR each minute.
+//
 // # When it looks
 //
-// Every [Indexer.Every] with nothing in the queue, and at once after a pass
-// that read a whole batch. Nothing wakes it sooner: what a call wrote is put
-// in the index before the call answers by [Fresh], and a loop that also
-// listened for each write would be a second way of doing that.
+// Every [Indexer.Every] with nothing due, and at once after a pass that read a
+// whole batch. Nothing wakes it sooner: what a call wrote is put in the index
+// before the call answers by [Fresh], and a loop that also listened for each
+// write would be a second way of doing that.
 type Indexer struct {
 	// Queue is what it takes: `pd.SearchQueue(client)`.
 	Queue Queue
@@ -206,8 +241,8 @@ type Indexer struct {
 	// Engine is what it writes to.
 	Engine Engine
 
-	// Every is how long it waits with nothing in the queue before it looks
-	// again; zero is [DefaultIndexEvery].
+	// Every is how long it waits with nothing due before it looks again;
+	// zero is [DefaultIndexEvery].
 	Every time.Duration
 
 	// Batch is how many lines one pass takes; zero is [DefaultIndexBatch].
@@ -217,16 +252,17 @@ type Indexer struct {
 	// each one after it up to a minute; zero is [DefaultIndexRetry].
 	Retry time.Duration
 
-	// Grace is how long a line whose row was removed, or whose tenant was,
-	// stays in the queue after it was written, done again each time it is
-	// read: longer than any write of a document can be on its way to the
-	// engine. Zero is [DefaultIndexGrace]. Measured on [Indexer.Now] against
-	// when the line was written, on its writer's clock.
+	// Grace is how long after a removal was written it is written once more
+	// and its line taken out, measured on [Indexer.Now] from that write:
+	// longer than any write of a document can be on its way to the engine.
+	// Zero is [DefaultIndexGrace]. One shorter than twice the minute the loop
+	// waits on a call to the engine is refused: the second write would not be
+	// after everything that could undo the first.
 	Grace time.Duration
 
 	// Now is the clock: what a row with no version of its own is versioned
 	// by, what the removal of a row that is gone is versioned past, and what
-	// a line's age is measured on. Nil is [time.Now].
+	// a line is put off on. Nil is [time.Now].
 	Now func() time.Time
 
 	// Log is what it says what it does in -- the process's, which carries
@@ -291,26 +327,9 @@ func (x Indexer) reindexes() bool {
 	return ok && x.Shape != ""
 }
 
-// leaves says whether this indexer leaves every line of kind `k` in the queue:
-// one this build does not know, or one its engine cannot do.
-func (x Indexer) leaves(k StaleKind) bool {
-	switch k {
-	case StaleRow, StaleTenantRestored:
-		return false
-	case StaleTenantErased:
-		_, ok := x.Engine.(TenantRemover)
-		return !ok && !x.reindexes()
-	case StaleEverything:
-		return !x.reindexes()
-	}
-	return true
-}
-
-// Spin runs passes until ctx is done; see [Indexer] for when and for what it
-// does with a failure. It answers an error only when it was built without a
-// queue, rows or an engine -- which ends the process, since a deployment that
-// named an engine and keeps no index of it is one nothing else would mention.
-func (x Indexer) Spin(ctx context.Context) error {
+// check refuses an indexer built without its parts, or with a grace too short
+// to be one.
+func (x Indexer) check() error {
 	switch {
 	case x.Queue == nil:
 		return errors.New("search: an indexer has no queue to take: pd.SearchQueue(client)")
@@ -318,6 +337,30 @@ func (x Indexer) Spin(ctx context.Context) error {
 		return errors.New("search: an indexer has no rows to read: pd.SearchRows(client)")
 	case x.Engine == nil:
 		return errors.New("search: an indexer has no engine to write to")
+	case x.Grace != 0 && x.Grace < 2*indexWriteMost:
+		return fmt.Errorf("search: an indexer's Grace of %s is shorter than twice the %s it waits on a write to the engine, "+
+			"so a removal's second write could land before a put it is to follow", x.Grace, indexWriteMost)
+	}
+	return nil
+}
+
+// failWait is what a line is put off by the `n`th time it fails by itself.
+func failWait(n int) time.Duration {
+	d := indexFailFirst
+	for i := 1; i < n && d < indexFailMost; i++ {
+		d *= 2
+	}
+	return min(d, indexFailMost)
+}
+
+// Spin runs passes until ctx is done; see [Indexer] for when and for what it
+// does with a failure. It answers an error only when it was built without a
+// queue, rows or an engine, or with a grace too short -- which ends the
+// process, since a deployment that named an engine and keeps no index of it is
+// one nothing else would mention.
+func (x Indexer) Spin(ctx context.Context) error {
+	if err := x.check(); err != nil {
+		return err
 	}
 
 	l := x.log()
@@ -339,33 +382,24 @@ func (x Indexer) Spin(ctx context.Context) error {
 	every := cmp.Or(x.Every, DefaultIndexEvery)
 	first := cmp.Or(x.Retry, DefaultIndexRetry)
 
-	c := newCursor(x.now())
+	s := &spun{}
 	var (
 		down    time.Time     // when the passes began to fail; zero while they do not
 		said    time.Time     // when that was last said
 		backoff time.Duration // the next wait after a failure
-		behind  time.Time     // when the index was last said to be behind; zero once it is not
-		made    bool          // the index is there and of this build's shape, or is not asked about
 	)
 	for {
 		var (
 			read int
 			err  error
 		)
-		if now := x.now(); now.Sub(c.rewound) >= indexRewind {
-			// And so the engine is asked again whether it has an index.
-			c.rewind(now)
-			made = false
-		}
-		if !made {
-			err = x.ensure(ctx)
-			made = err == nil
-		}
-		if made {
-			read, _, err = x.pass(ctx, c)
-			if c.noIndex {
-				made = false
+		if now := x.now(); s.checked.IsZero() || now.Sub(s.checked) >= indexCheck {
+			if err = x.ensure(ctx, s); err == nil {
+				s.checked = now
 			}
+		}
+		if err == nil {
+			read, _, err = x.pass(ctx)
 		}
 		if ctx.Err() != nil {
 			return nil
@@ -395,10 +429,8 @@ func (x Indexer) Spin(ctx context.Context) error {
 			if read >= x.batch() {
 				wait = 0
 			}
-			behind = x.sayBehind(ctx, c, now, behind, read >= x.batch())
 		}
-		x.sayLeft(ctx, c, now)
-		x.sayFilling(ctx, c, now)
+		x.say(ctx, s, now)
 
 		t := time.NewTimer(wait)
 		select {
@@ -410,200 +442,93 @@ func (x Indexer) Spin(ctx context.Context) error {
 	}
 }
 
-// cursor is where a loop has read the queue to, and what it knows of the
-// lines it read: kept between the passes of one [Indexer.Spin], and new for
-// each [Indexer.Pass].
-type cursor struct {
-	after   pdid.Id   // the last line read; [pdid.Nil] for the head
-	rewound time.Time // when it was last set back to the head
-	swaps   uint64    // [swaps] as it last saw it
-
-	filling bool      // the last pass found an index being filled
-	fillAt  time.Time // since when; zero while none is
-	noIndex bool      // the last pass found the engine with no index
-
-	// tried is the lines whose rows were not taken by themselves in an
-	// earlier pass, which are tried by themselves last.
-	tried map[pdid.Id]bool
-
-	// left is the lines left since it was last set back to the head, and
-	// why: what the log says once a minute.
-	left map[pdid.Id]left
-
-	// erased is the tenants a line taking them out was done and kept for
-	// since it was last set back to the head: a line putting one back is
-	// kept while one is, since the older line is done again before it each
-	// time the queue is read from its head, and would otherwise take out
-	// again what was put back.
-	erased map[pdid.Id]bool
-
-	saidLeft time.Time // when lines left were last said
-	saidFill time.Time // when an index being filled was last said
+// spun is what one [Indexer.Spin] keeps between its passes: only when it last
+// did and said things. What it knows of the lines is in the queue.
+type spun struct {
+	checked time.Time // when the engine's index and the line a server with no engine keeps were last read
+	said    time.Time // when the queue was last said
+	behind  bool      // the index was last said to be behind
+	fillAt  time.Time // since when an index has been seen beside the one that answers; zero while none is
 }
 
-// left is a line left in the queue, and why.
-type left struct {
-	line Stale
-	why  string
-
-	// cannot says the engine cannot do it, which an operator acts on: said
-	// as an error at once.
-	cannot bool
-}
-
-// Why lines are left, as the log says it.
-const (
-	leftKind   = "search: lines of a kind this build does not know are left in the queue, for a build that does"
-	leftRow    = "search: lines whose rows could not be written by themselves, while others could, are left in the queue"
-	leftTenant = "search: a tenant was taken out of the deployment whole, and the engine can neither take out its documents " +
-		"nor make its index again: its documents stay in the index, and its line in the queue, until an operator removes them"
-	leftEverything = "search: the deployment ran with no engine named, and the engine cannot make its index again: " +
-		"what changed meanwhile is not in the index, and the line saying so stays in the queue until an operator makes it again"
-)
-
-func newCursor(now time.Time) *cursor {
-	c := &cursor{swaps: swaps.Load()}
-	c.rewind(now)
-	return c
-}
-
-// rewind sets the cursor back to the head of the queue, where it reads every
-// line again, the ones it left included.
-func (c *cursor) rewind(now time.Time) {
-	c.after, c.rewound = pdid.Nil, now
-	c.tried, c.left, c.erased = map[pdid.Id]bool{}, map[pdid.Id]left{}, map[pdid.Id]bool{}
-}
-
-func (c *cursor) leave(v Stale, why string, cannot bool) {
-	c.left[v.Id] = left{line: v, why: why, cannot: cannot}
-}
-
-// sayBehind says in the log, at most once every [indexBehind], that the
-// oldest line the loop has not yet read is older than that, and once that it
-// is not any more. Lines it read and kept -- a removal within its grace -- and
-// lines it left are not behind: they are said otherwise. It asks the queue
-// only while a pass reads a whole batch, or after it said so, so that a queue
-// that keeps up costs nothing to watch. It answers when it last said the
-// index was behind, and zero once it is not.
-func (x Indexer) sayBehind(ctx context.Context, c *cursor, now, said time.Time, full bool) time.Time {
-	switch {
-	case !full && said.IsZero():
-		return said
-	case !said.IsZero() && now.Sub(said) < indexBehind:
-		return said
+// say says in the log, once every [indexSay], what the queue holds that is
+// worth saying: that the index is behind -- the oldest line due was written
+// more than that ago -- and once that it is not any more; and that lines are
+// put off, while any are, naming the oldest's kind, type and count, as an error
+// once it was written more than [indexPutOffLong] ago. All of it read from the
+// queue, so it says what any process's [Indexer.Behind] would.
+func (x Indexer) say(ctx context.Context, s *spun, now time.Time) {
+	if !s.said.IsZero() && now.Sub(s.said) < indexSay {
+		return
 	}
-
-	vs, err := x.Queue.Oldest(ctx, c.after, 1)
+	c, err := x.Queue.Count(ctx, now)
 	if err != nil {
-		// A pass just went through; what could not be read is said by the
-		// next pass that fails.
-		return said
+		// What could not be read is said by the next pass that fails.
+		return
 	}
+	s.said = now
+
 	l := x.log()
-	age := time.Duration(0)
-	if len(vs) > 0 {
-		age = max(now.Sub(vs[0].At), 0)
+	switch age := age(c.Oldest.At, now); {
+	case c.Due > 0 && age >= indexSay:
+		s.behind = true
+		l.WarnContext(ctx, "search: the index is behind the database", slog.Int("lines", c.Due), slog.Duration("oldest", age))
+	case s.behind:
+		s.behind = false
+		l.InfoContext(ctx, "search: the index has caught up with the database")
 	}
-	if age < indexBehind {
-		if !said.IsZero() {
-			l.InfoContext(ctx, "search: the index has caught up with the database")
-		}
-		return time.Time{}
-	}
-	attrs := []any{slog.Duration("oldest", age)}
-	if b, err := x.Behind(ctx); err == nil {
-		attrs = append(attrs, slog.Int("lines", b.Lines))
-	}
-	l.WarnContext(ctx, "search: the index is behind the database", attrs...)
-	return now
-}
 
-// sayLeft says in the log, once every [indexBehind] while it lasts, which
-// lines the loop has left in the queue and why: for each reason, how many,
-// and the oldest's kind, type and age -- as an error when the engine cannot
-// do them or the oldest was left longer than [indexLeftLong], and as a
-// warning otherwise.
-func (x Indexer) sayLeft(ctx context.Context, c *cursor, now time.Time) {
-	if len(c.left) == 0 || (!c.saidLeft.IsZero() && now.Sub(c.saidLeft) < indexBehind) {
+	if c.PutOff == 0 {
 		return
 	}
-	c.saidLeft = now
-
-	type reason struct {
-		n      int
-		oldest Stale
-		cannot bool
-	}
-	by := map[string]*reason{}
-	for _, v := range c.left {
-		r, ok := by[v.why]
-		if !ok {
-			r = &reason{oldest: v.line, cannot: v.cannot}
-			by[v.why] = r
-		}
-		r.n++
-		if v.line.At.Before(r.oldest.At) {
-			r.oldest = v.line
-		}
-	}
-	l := x.log()
-	for _, why := range slices.Sorted(maps.Keys(by)) {
-		r := by[why]
-		age := max(now.Sub(r.oldest.At), 0)
-		attrs := []any{slog.Int("lines", r.n), slog.String("kind", r.oldest.Kind.String()), slog.Int("kind_number", int(r.oldest.Kind)),
-			slog.String("type", r.oldest.Type), slog.Duration("oldest", age), slog.String("line", r.oldest.Id.String())}
-		if r.cannot || age >= indexLeftLong {
-			l.ErrorContext(ctx, why, attrs...)
-			continue
-		}
-		l.WarnContext(ctx, why, attrs...)
-	}
-}
-
-// sayFilling says in the log, once every [indexBehind] while it lasts, that
-// another index has been beside the one that answers for more than that, and
-// lines are kept in the queue meanwhile: a reindex that runs long, or one that
-// stopped part way and left its index, which only the next reindex removes.
-func (x Indexer) sayFilling(ctx context.Context, c *cursor, now time.Time) {
-	switch {
-	case c.fillAt.IsZero(), now.Sub(c.fillAt) < indexBehind:
-		return
-	case !c.saidFill.IsZero() && now.Sub(c.saidFill) < indexBehind:
+	v := c.PutOffOldest
+	age := age(v.At, now)
+	attrs := []any{slog.Int("lines", c.PutOff), slog.String("kind", v.Kind.String()), slog.Int("kind_number", int(v.Kind)),
+		slog.String("type", v.Type), slog.Int("failed", v.Failed), slog.Int("most", c.PutOffMost),
+		slog.Duration("oldest", age), slog.String("line", v.Id.String())}
+	const putOff = "search: lines are put off in the queue: rows whose documents could not be made or were refused by themselves, " +
+		"kinds this build does not know, or what the engine cannot do"
+	if age >= indexPutOffLong {
+		l.ErrorContext(ctx, putOff, attrs...)
 		return
 	}
-	c.saidFill = now
-	x.log().WarnContext(ctx, "search: another index is beside the one that answers, and lines are done and kept in the queue "+
-		"until it is swapped in or removed; if no reindex is running, one stopped part way, and the next reindex removes what it left",
-		slog.Duration("for", now.Sub(c.fillAt)))
+	l.WarnContext(ctx, putOff, attrs...)
 }
 
-// Behind is how far an index is behind the database: what is in the queue.
+// Behind is how far an index is behind the database: what is in the queue, by
+// what the loop does with it.
 type Behind struct {
-	// Lines is how many lines the queue holds that this build does: waiting
-	// to be, or done and kept -- a removal's, for [Indexer.Grace] after it
-	// was written; any, while another index is being filled.
-	Lines int
-
-	// Oldest is when the oldest of them was written; zero with none.
+	// Due is how many lines are due now -- written and not yet done, or put
+	// off and due again -- and Oldest when the oldest of them was written;
+	// zero with none. What the loop says "behind" of.
+	Due    int
 	Oldest time.Time
 
-	// Left is how many lines the queue holds that this build leaves: of a
-	// kind it does not know, or one its engine cannot do. A line whose row
-	// could not be written by itself is left by the loop and said in its
-	// log, and counted with Lines here: nothing but the loop's own attempt
-	// says it.
-	Left int
+	// PutOff is how many lines are put off for failing -- a row whose
+	// document could not be made or was refused by itself, a kind this build
+	// does not know, a line the engine cannot do -- and not yet due again;
+	// PutOffOldest is when the oldest of them was written, and PutOffMost
+	// the most times any of them was put off.
+	PutOff       int
+	PutOffOldest time.Time
+	PutOffMost   int
 
-	// LeftOldest is when the oldest of those was written; zero with none.
-	LeftOldest time.Time
+	// Waiting is how many lines are a removal written once and waiting for
+	// its second write ([Indexer.Grace]), or for a fill to end.
+	Waiting int
+
+	// Unkept is the last time a server with no engine said it was running
+	// ([Unkept]), and zero when none has since an index was last made again
+	// for it.
+	Unkept time.Time
 }
 
-// Age is how old the oldest line this build does is at `now`: zero with none.
+// Age is how old the oldest line due is at `now`: zero with none.
 func (b Behind) Age(now time.Time) time.Duration { return age(b.Oldest, now) }
 
-// LeftAge is how old the oldest line this build leaves is at `now`: zero with
-// none.
-func (b Behind) LeftAge(now time.Time) time.Duration { return age(b.LeftOldest, now) }
+// PutOffAge is how old the oldest line put off for failing is at `now`: zero
+// with none.
+func (b Behind) PutOffAge(now time.Time) time.Duration { return age(b.PutOffOldest, now) }
 
 func age(t, now time.Time) time.Duration {
 	if t.IsZero() {
@@ -612,125 +537,197 @@ func age(t, now time.Time) time.Duration {
 	return max(now.Sub(t), 0)
 }
 
-// Behind is how far the index is behind the database now: how many lines the
-// queue holds and when the oldest was written, those this build does apart
-// from those it leaves. No wall.
+// Behind is how far the index is behind the database now, read from the
+// queue: so every process says the same. No wall.
 func (x Indexer) Behind(ctx context.Context) (Behind, error) {
-	counts, err := x.Queue.Count(ctx)
+	c, err := x.Queue.Count(ctx, x.now())
 	if err != nil {
 		return Behind{}, err
 	}
-
-	b := Behind{}
-	for k, v := range counts {
-		if v.Lines == 0 {
-			continue
-		}
-		if x.leaves(k) {
-			b.Left += v.Lines
-			if b.LeftOldest.IsZero() || v.Oldest.Before(b.LeftOldest) {
-				b.LeftOldest = v.Oldest
-			}
-			continue
-		}
-		b.Lines += v.Lines
-		if b.Oldest.IsZero() || v.Oldest.Before(b.Oldest) {
-			b.Oldest = v.Oldest
-		}
-	}
-	return b, nil
+	return Behind{
+		Due: c.Due, Oldest: c.Oldest.At,
+		PutOff: c.PutOff, PutOffOldest: c.PutOffOldest.At, PutOffMost: c.PutOffMost,
+		Waiting: c.Waiting,
+		Unkept:  c.Unkept,
+	}, nil
 }
 
-// Pass does the oldest batch of the queue once, from its head, and answers how
-// many lines it took out; see [Indexer] for which those are. One that fails
-// takes none out, and answers why.
+// Pass does the batch of lines due once, as the loop does, and answers how
+// many lines it took out; see [Indexer] for which those are and what becomes
+// of the rest. One that fails answers why, having taken out or put off what
+// it got to.
 //
-// A line of a type it does not search is taken out and said -- a type a build
-// no longer declares a search on has no document to make, and one a newer
-// build added is the index's to be made again with. A line it leaves is said
-// in the log. The loop does not call this: it reads on from where its last
-// pass stopped.
+// What the loop does besides -- making the index again, reading the line a
+// server with no engine keeps -- it does not do.
 func (x Indexer) Pass(ctx context.Context) (int, error) {
-	c := newCursor(x.now())
-	_, n, err := x.pass(ctx, c)
-	x.sayLeft(ctx, c, x.now())
+	if err := x.check(); err != nil {
+		return 0, err
+	}
+	_, n, err := x.pass(ctx)
 	return n, err
 }
 
-// pass does the batch of the queue after `c`, and answers how many lines it
-// read and how many of them it took out; `c` is moved past what it read.
-func (x Indexer) pass(ctx context.Context, c *cursor) (int, int, error) {
-	if n := swaps.Load(); n != c.swaps {
-		// An index was swapped in by this process: every line still in the
-		// queue is done again, against it.
-		c.swaps = n
-		c.rewind(x.now())
-	}
+// fate is what a pass decided for a line: taken out, or put off until.
+type fate struct {
+	taken bool
+	until time.Time
+}
 
-	lines, err := x.Queue.Oldest(ctx, c.after, x.batch())
+// turn is one pass's batch, and what it decided for each line, which it
+// writes to the queue as it ends -- but for a row that failed by itself,
+// which is put off at once.
+type turn struct {
+	x     Indexer
+	now   time.Time
+	fates map[pdid.Id]fate
+	order []pdid.Id
+
+	// failed is the lines put off for failing: written to the queue at
+	// once, and only recorded here.
+	failed map[pdid.Id]bool
+
+	// filling is whether a new index is being filled, asked once a pass and
+	// only when a removal's line is due a second time; nil until then.
+	filling *bool
+
+	// erased is every line taking a tenant out, read once a pass and only
+	// when a line putting one back is done; nil until then.
+	erased []Stale
+
+	reindexed bool
+}
+
+func (t *turn) take(v Stale) {
+	if _, ok := t.fates[v.Id]; !ok {
+		t.order = append(t.order, v.Id)
+	}
+	t.fates[v.Id] = fate{taken: true}
+}
+
+func (t *turn) putOff(v Stale, until time.Time) {
+	if _, ok := t.fates[v.Id]; !ok {
+		t.order = append(t.order, v.Id)
+	}
+	t.fates[v.Id] = fate{until: until}
+}
+
+// fail puts `vs` off for failing, in the queue at once: a row that failed by
+// itself is never what the next pass, or the next try in this one, tries
+// first.
+func (t *turn) fail(ctx context.Context, vs ...Stale) error {
+	return t.failFor(ctx, func(v Stale) time.Duration { return failWait(v.Failed + 1) }, vs...)
+}
+
+// failFor is [turn.fail], each of `vs` put off by `wait` of it.
+func (t *turn) failFor(ctx context.Context, wait func(Stale) time.Duration, vs ...Stale) error {
+	by := map[time.Time][]pdid.Id{}
+	for _, v := range vs {
+		until := t.x.now().Add(wait(v))
+		by[until] = append(by[until], v.Id)
+		t.fates[v.Id] = fate{until: until}
+		t.failed[v.Id] = true
+	}
+	for _, until := range slices.SortedFunc(maps.Keys(by), time.Time.Compare) {
+		if err := t.x.Queue.PutOff(ctx, by[until], until, true); err != nil {
+			return fmt.Errorf("search: put off %d lines that failed: %w", len(by[until]), err)
+		}
+	}
+	return nil
+}
+
+// minute is what a line this build cannot do is put off by, each time.
+func minute(Stale) time.Duration { return indexUnknownWait }
+
+// done says the pass decided something for `v` already: a line a reindex in
+// it covered.
+func (t *turn) done(v Stale) bool {
+	_, ok := t.fates[v.Id]
+	return ok
+}
+
+// isFilling is whether a new index is being filled: by this process, or --
+// asked of the engine once a pass -- by any.
+func (t *turn) isFilling(ctx context.Context) (bool, error) {
+	if t.filling != nil {
+		return *t.filling, nil
+	}
+	filling := len(reindexing) > 0
+	if r, ok := t.x.Engine.(Reindexer); ok && !filling {
+		var st IndexState
+		if err := guard(func() (err error) { st, err = r.IndexState(ctx); return err }); err != nil {
+			return false, fmt.Errorf("search: what index the engine has: %w", err)
+		}
+		filling = st.Filling
+	}
+	t.filling = &filling
+	return filling, nil
+}
+
+// flush writes to the queue what the pass decided and has not written yet,
+// and answers how many lines it took out.
+func (t *turn) flush(ctx context.Context) (int, error) {
+	take := []pdid.Id{}
+	off := map[time.Time][]pdid.Id{}
+	for _, id := range t.order {
+		switch f := t.fates[id]; {
+		case t.failed[id]:
+		case f.taken:
+			take = append(take, id)
+		default:
+			off[f.until] = append(off[f.until], id)
+		}
+	}
+	for _, until := range slices.SortedFunc(maps.Keys(off), time.Time.Compare) {
+		if err := t.x.Queue.PutOff(ctx, off[until], until, false); err != nil {
+			return 0, fmt.Errorf("search: put off %d lines: %w", len(off[until]), err)
+		}
+	}
+	if len(take) == 0 {
+		return 0, nil
+	}
+	if _, err := t.x.Queue.Remove(ctx, take); err != nil {
+		// Written, and not taken out: the next pass writes the same again.
+		return 0, fmt.Errorf("search: take %d lines out of the queue: %w", len(take), err)
+	}
+	return len(take), nil
+}
+
+// pass does the batch of lines due now, and answers how many it read and how
+// many of them it took out.
+func (x Indexer) pass(ctx context.Context) (int, int, error) {
+	now := x.now()
+	lines, err := x.Queue.Due(ctx, now, x.batch())
 	if err != nil {
 		return 0, 0, fmt.Errorf("search: the queue: %w", err)
 	}
 	if len(lines) == 0 {
-		if c.after.IsZero() {
-			return 0, 0, nil
-		}
-		// Read to the end. Whatever it kept behind it waits for the grace,
-		// or for a swap in another process, which is asked about below.
-		head, err := x.Queue.Oldest(ctx, pdid.Nil, 1)
-		if err != nil {
-			return 0, 0, fmt.Errorf("search: the queue: %w", err)
-		}
-		if len(head) == 0 {
-			c.after = pdid.Nil
-			return 0, 0, nil
-		}
+		return 0, 0, nil
 	}
 
-	// The queue is read first, and the rows after it, and the indexes to
-	// write to are read last, by the engine's Write as it begins (see
-	// [Reindexer]): so a fill that began before the rows were read is written
-	// to by this pass, and one that began after reads every row this pass is
-	// about for itself. Read the other way round -- the indexes kept from
-	// before the rows -- a fill that began between the two would miss this
-	// batch's writes. See [Indexer.Reindex].
-	//
-	// Whether a fill is running is asked before the rows are read, and holds
-	// for the whole pass: a fill begun after that reads the rows after this
-	// pass read the queue, and a removal's line is kept for its grace anyway.
-	from := c.after
-	hold, err := x.holding(ctx, c)
+	t := &turn{x: x, now: now, fates: map[pdid.Id]fate{}, failed: map[pdid.Id]bool{}}
+	err = x.do(ctx, t, lines)
+
+	// What it got to is written, a pass that failed part way included: a
+	// removal written and not put off would be written once more as a first,
+	// which is safe and a grace later than need be.
+	n, ferr := t.flush(ctx)
+	if err == nil {
+		err = ferr
+	}
 	if err != nil {
-		return 0, 0, err
+		return len(lines), n, err
 	}
-	if c.after != from || len(lines) == 0 {
-		lines, err = x.Queue.Oldest(ctx, c.after, x.batch())
-		if err != nil {
-			return 0, 0, fmt.Errorf("search: the queue: %w", err)
-		}
-		if len(lines) == 0 {
-			return 0, 0, nil
-		}
-	}
+	return len(lines), n, nil
+}
 
+// do decides what becomes of each of `lines`, in the order of their keys: a
+// run of rows at a time, and each line about a whole tenant by itself, so a
+// tenant taken out and put back in one batch ends put back.
+func (x Indexer) do(ctx context.Context, t *turn, lines []Stale) error {
 	l := x.log()
 	known := map[string]bool{}
-	for _, t := range x.Rows.Types() {
-		known[t] = true
-	}
-
-	now := x.now()
-	grace := x.grace()
-	take := make([]pdid.Id, 0, len(lines))
-	done := func(v Stale, removal bool) bool {
-		switch {
-		case hold:
-		case removal && now.Sub(v.At) < grace:
-		default:
-			take = append(take, v.Id)
-			return true
-		}
-		return false
+	for _, typ := range x.Rows.Types() {
+		known[typ] = true
 	}
 
 	run := []Stale{}
@@ -738,121 +735,109 @@ func (x Indexer) pass(ctx context.Context, c *cursor) (int, int, error) {
 		if len(run) == 0 {
 			return nil
 		}
-		removed, failed, err := x.rows(ctx, c, run)
-		if err != nil {
-			return err
-		}
-		for _, v := range run {
-			if !failed[v.Id] {
-				done(v, removed[rowKey{v.Type, v.Object}])
-			}
-		}
+		err := x.rows(ctx, t, run)
 		run = run[:0]
-		return nil
+		return err
 	}
-	reindexed := false
 	for _, v := range lines {
+		if t.done(v) {
+			continue
+		}
 		switch v.Kind {
 		case StaleRow:
 			if !known[v.Type] {
 				l.WarnContext(ctx, "search: a line of a type this build does not search; taken out",
 					slog.String("type", v.Type), slog.String("row", v.Object.String()))
-				take = append(take, v.Id)
+				t.take(v)
 				continue
 			}
 			run = append(run, v)
 
-		case StaleTenantErased, StaleTenantRestored, StaleEverything:
+		case StaleTenantErased, StaleTenantRestored:
 			if err := flush(); err != nil {
-				return 0, 0, err
+				return err
 			}
-			ok, removal, err := x.whole(ctx, c, v, now, hold, &reindexed)
-			switch {
-			case err != nil:
-				return 0, 0, err
-			case !ok:
-			case v.Kind == StaleTenantErased && removal:
-				if done(v, true) {
-					delete(c.erased, v.Object)
-					break
-				}
-				// Done again each time it is read until it is taken out: a
-				// line putting the tenant back after it is kept as long, so
-				// that it is done again after it each time.
-				c.erased[v.Object] = true
-			case v.Kind == StaleTenantRestored && c.erased[v.Object]:
-				// An older line taking the tenant out is still in the queue,
-				// and is done again before this one each time the queue is
-				// read from its head; which is younger than this, and so
-				// within its grace as long as that one is.
-				done(v, true)
-			default:
-				done(v, removal)
+			if err := x.whole(ctx, t, v); err != nil {
+				return err
 			}
+
+		case StaleEverything:
+			// Never due ([Queue.Due]); its time is a server's word, and is
+			// not the loop's to move.
 
 		default:
-			c.leave(v, leftKind, false)
+			// A newer build's: looked at again each minute, for when this
+			// one is that build.
+			if err := t.failFor(ctx, minute, v); err != nil {
+				return err
+			}
 		}
 	}
-	if err := flush(); err != nil {
-		return 0, 0, err
-	}
-
-	if len(take) > 0 {
-		if _, err := x.Queue.Remove(ctx, take); err != nil {
-			// Written, and not taken out: the next pass writes the same again.
-			return 0, 0, fmt.Errorf("search: take %d lines out of the queue: %w", len(take), err)
-		}
-	}
-	c.after = lines[len(lines)-1].Id
-	return len(lines), len(take), nil
+	return flush()
 }
 
-// holding asks the engine, when it can say, whether lines may be taken out
-// now: not while it fills a new index -- whichever process fills it -- nor
-// while it has none. A fill that ended since the last pass -- swapped in, or
-// abandoned -- sets `c` back to the head of the queue, so every line still in
-// it is done again against the index that answers now.
-func (x Indexer) holding(ctx context.Context, c *cursor) (bool, error) {
-	// This process filling, or removing its indexes.
-	hold := len(reindexing) > 0
-
-	r, ok := x.Engine.(Reindexer)
-	if !ok {
-		return hold, nil
-	}
-	var st IndexState
-	if err := guard(func() (err error) { st, err = r.IndexState(ctx); return err }); err != nil {
-		return false, fmt.Errorf("search: what index the engine has: %w", err)
-	}
-
-	now := x.now()
-	if c.filling && !st.Filling {
-		c.rewind(now)
-	}
-	c.filling, c.noIndex = st.Filling, !st.Exists
+// row decides what becomes of a line of a row whose document, or removal,
+// was just written.
+func (x Indexer) row(ctx context.Context, t *turn, v Stale, removal bool) error {
 	switch {
-	case !st.Filling:
-		c.fillAt, c.saidFill = time.Time{}, time.Time{}
-	case c.fillAt.IsZero():
-		c.fillAt = now
+	case !removal:
+		t.take(v)
+	case v.second():
+		filling, err := t.isFilling(ctx)
+		if err != nil {
+			return err
+		}
+		if filling {
+			t.putOff(v, x.now().Add(indexFillWait))
+			return nil
+		}
+		t.take(v)
+	default:
+		t.putOff(v, x.now().Add(x.grace()))
 	}
-	return hold || st.Filling || !st.Exists, nil
+	return nil
 }
 
 // rows does a run of lines of rows: [Indexer.Refresh] of all of them, and when
 // that fails, of each row by itself, so that one row whose document cannot be
-// read or written does not hold up the rest. It answers which rows were
-// removed, and which lines it left.
-func (x Indexer) rows(ctx context.Context, c *cursor, run []Stale) (map[rowKey]bool, map[pdid.Id]bool, error) {
-	removed, err := x.refresh(ctx, run)
-	if err == nil {
-		return removed, nil, nil
+// read or written does not hold up the rest.
+func (x Indexer) rows(ctx context.Context, t *turn, run []Stale) error {
+	// A removal's line due its second write, while a new index is filled, is
+	// not written now: it is to land on the index that answers after.
+	if slices.ContainsFunc(run, Stale.second) {
+		filling, err := t.isFilling(ctx)
+		if err != nil {
+			return err
+		}
+		if filling {
+			kept := run[:0:0]
+			for _, v := range run {
+				if v.second() {
+					t.putOff(v, x.now().Add(indexFillWait))
+					continue
+				}
+				kept = append(kept, v)
+			}
+			run = kept
+		}
+	}
+	if len(run) == 0 {
+		return nil
 	}
 
-	// A row at a time, the ones that were not taken by themselves before
-	// last: so an engine that is up and refuses a few rows reaches one it
-	// takes in the first few tries.
+	removed, err := x.refresh(ctx, run)
+	if err == nil {
+		for _, v := range run {
+			if err := x.row(ctx, t, v, removed[rowKey{v.Type, v.Object}]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	// A row at a time, the ones put off the fewest times first: an engine
+	// that is up and refuses a few rows reaches one it takes in the first few
+	// tries, and each row it refuses is put off before the next is tried.
 	byRow := map[rowKey][]Stale{}
 	order := []rowKey{}
 	for _, v := range run {
@@ -862,102 +847,184 @@ func (x Indexer) rows(ctx context.Context, c *cursor, run []Stale) (map[rowKey]b
 		}
 		byRow[k] = append(byRow[k], v)
 	}
-	tried := func(k rowKey) bool { return c.tried[byRow[k][0].Id] }
-	slices.SortStableFunc(order, func(a, b rowKey) int {
-		switch ta, tb := tried(a), tried(b); {
-		case ta == tb:
-			return 0
-		case tb:
-			return -1
+	failed := func(k rowKey) int {
+		n := byRow[k][0].Failed
+		for _, v := range byRow[k] {
+			n = min(n, v.Failed)
 		}
-		return 1
-	})
+		return n
+	}
+	slices.SortStableFunc(order, func(a, b rowKey) int { return cmp.Compare(failed(a), failed(b)) })
 
-	removed = map[rowKey]bool{}
-	failed := []rowKey{}
-	taken := false
+	fails, taken := 0, false
 	for _, k := range order {
 		r, rerr := x.refresh(ctx, byRow[k])
 		if rerr != nil {
-			failed = append(failed, k)
-			for _, v := range byRow[k] {
-				c.tried[v.Id] = true
+			if err := t.fail(ctx, byRow[k]...); err != nil {
+				return err
 			}
-			if !taken && len(failed) >= indexProbe {
-				return nil, nil, err
+			if fails++; !taken && fails >= indexProbe {
+				return err
 			}
 			continue
 		}
 		taken = true
-		maps.Copy(removed, r)
+		for _, v := range byRow[k] {
+			if err := x.row(ctx, t, v, r[k]); err != nil {
+				return err
+			}
+		}
 	}
 	if !taken {
-		return nil, nil, err
+		return err
 	}
-
-	out := map[pdid.Id]bool{}
-	for _, k := range failed {
-		for _, v := range byRow[k] {
-			out[v.Id] = true
-			c.leave(v, leftRow, false)
-		}
-	}
-	return removed, out, nil
+	return nil
 }
 
-// whole does a line about a whole tenant, or about every document. It answers
-// whether the line is done, and whether what was done was a removal.
-func (x Indexer) whole(ctx context.Context, c *cursor, v Stale, now time.Time, hold bool, reindexed *bool) (bool, bool, error) {
-	reindex := func() (bool, error) {
-		if *reindexed {
-			return true, nil
-		}
-		if hold {
-			// Another fill runs: this one waits for it, rather than wait on
-			// it here -- in this process, it may be the very fill whose page
-			// this pass is called between.
-			return false, nil
-		}
-		if _, err := x.Reindex(ctx); err != nil {
-			return false, err
-		}
-		*reindexed = true
-		return true, nil
-	}
-
+// whole does a line about a whole tenant.
+func (x Indexer) whole(ctx context.Context, t *turn, v Stale) error {
 	switch v.Kind {
 	case StaleTenantRestored:
-		return true, false, x.tenant(ctx, v)
+		if err := x.tenant(ctx, v); err != nil {
+			if ferr := t.fail(ctx, v); ferr != nil {
+				return ferr
+			}
+			return err
+		}
+		until, held, err := x.heldBy(ctx, t, v)
+		if err != nil {
+			return err
+		}
+		if held {
+			t.putOff(v, until)
+			return nil
+		}
+		t.take(v)
+		return nil
 
 	case StaleTenantErased:
 		if r, ok := x.Engine.(TenantRemover); ok {
+			if v.second() {
+				filling, err := t.isFilling(ctx)
+				if err != nil {
+					return err
+				}
+				if filling {
+					t.putOff(v, x.now().Add(indexFillWait))
+					return nil
+				}
+			}
 			err := x.call(ctx, func(ctx context.Context) error { return r.RemoveTenant(ctx, v.Object) })
 			if err != nil {
-				return false, false, fmt.Errorf("search: take out the documents of tenant %s: %w", v.Object, err)
+				if ferr := t.fail(ctx, v); ferr != nil {
+					return ferr
+				}
+				return fmt.Errorf("search: take out the documents of tenant %s: %w", v.Object, err)
 			}
-			return true, true, nil
+			if v.second() {
+				t.take(v)
+				return nil
+			}
+			t.putOff(v, x.now().Add(x.grace()))
+			return nil
 		}
-		if !x.reindexes() {
-			c.leave(v, leftTenant, true)
-			return false, false, nil
-		}
-		if now.Sub(v.At) < x.grace() {
-			// Made again once nothing read before the tenant went can be
-			// on its way to the new index, and not before.
-			return false, false, nil
-		}
-		ok, err := reindex()
-		return ok, false, err
 
-	case StaleEverything:
 		if !x.reindexes() {
-			c.leave(v, leftEverything, true)
-			return false, false, nil
+			if err := t.failFor(ctx, minute, v); err != nil {
+				return err
+			}
+			x.log().ErrorContext(ctx, "search: a tenant was taken out of the deployment whole, and the engine can neither take out its documents "+
+				"nor make its index again: its documents stay in the index, and its line in the queue, until an operator removes them",
+				slog.String("tenant", v.Object.String()), slog.Int("failed", v.Failed+1), slog.Duration("oldest", age(v.At, t.now)))
+			return nil
 		}
-		ok, err := reindex()
-		return ok, false, err
+		if !v.second() {
+			// Made again once nothing read before the tenant went can be on
+			// its way to the new index, and not before.
+			t.putOff(v, x.now().Add(x.grace()))
+			return nil
+		}
+		filling, err := t.isFilling(ctx)
+		if err != nil {
+			return err
+		}
+		if filling || t.reindexed {
+			t.putOff(v, x.now().Add(indexFillWait))
+			return nil
+		}
+		return x.reindexErased(ctx, t)
 	}
-	return false, false, nil
+	return nil
+}
+
+// reindexErased makes the index again for the lines taking a tenant out, on an
+// engine that cannot take one out by itself, and takes out every such line
+// the new index is made without the tenant of: one put off for its grace at
+// least [indexWriteMost] before the reindex began, which is every line read
+// once before then. A put of such a tenant's row read before the line was
+// written is on its way for at most that long, and so landed before Begin and
+// not in the new index. The lines read later -- written meanwhile, or during
+// the fill -- wait for the next.
+func (x Indexer) reindexErased(ctx context.Context, t *turn) error {
+	vs, err := x.Queue.OfKind(ctx, StaleTenantErased)
+	if err != nil {
+		return fmt.Errorf("search: the queue: %w", err)
+	}
+	began := x.now()
+	covered := []Stale{}
+	for _, v := range vs {
+		if v.second() && !v.Due.Add(-x.grace()).After(began.Add(-indexWriteMost)) {
+			covered = append(covered, v)
+		}
+	}
+	if _, err := x.Reindex(ctx); err != nil {
+		return err
+	}
+	t.reindexed = true
+	for _, v := range covered {
+		t.take(v)
+	}
+	return nil
+}
+
+// heldBy says whether a line putting tenant v.Object back is to be done again
+// after an older line taking the same tenant out that is still in the queue,
+// and until when it is put off: when the latest such line is next due, as this
+// pass left it. The older line's second write would otherwise take out again
+// what this one put back. Due at the same time, the older comes first in a
+// pass, by its key, and this one after it; and once more a minute after this
+// pass took the older out, for a second write of it another process had on
+// its way.
+func (x Indexer) heldBy(ctx context.Context, t *turn, v Stale) (time.Time, bool, error) {
+	if t.erased == nil {
+		vs, err := x.Queue.OfKind(ctx, StaleTenantErased)
+		if err != nil {
+			return time.Time{}, false, fmt.Errorf("search: the queue: %w", err)
+		}
+		t.erased = vs
+	}
+
+	var until time.Time
+	held := false
+	for _, e := range t.erased {
+		if e.Object != v.Object || bytes.Compare(e.Id[:], v.Id[:]) >= 0 {
+			continue
+		}
+		due := e.Due
+		if f, ok := t.fates[e.Id]; ok {
+			due = f.until
+			if f.taken {
+				// Its second write was this pass's; another process may
+				// have one of the same line on its way still -- an
+				// operator's pass beside the loop -- which lands within
+				// the minute a write may take.
+				due = t.now.Add(indexWriteMost)
+			}
+		}
+		held = true
+		until = later(until, later(due, t.now))
+	}
+	return until, held, nil
 }
 
 // Refresh writes the documents of the rows `lines` name, made from the rows as

@@ -24,11 +24,15 @@ import (
 // held in memory and pdtest's engine, which honours versions. The test app
 // holds the same against its own database, written to by its own servers.
 
-// queue is a search.Queue in memory, in the order lines were put on it.
+// queue is a search.Queue in memory, in the order lines were put on it, with
+// the line a server with no engine keeps beside them.
 type queue struct {
 	mu    sync.Mutex
 	lines []search.Stale
 	fail  error
+
+	mark   time.Time
+	marked bool
 }
 
 func (q *queue) put(kind search.StaleKind, typ string, obj pdid.Id, at time.Time) search.Stale {
@@ -39,54 +43,146 @@ func (q *queue) put(kind search.StaleKind, typ string, obj pdid.Id, at time.Time
 	return v
 }
 
-// Oldest answers by key, which for lines put here is the order they were put
+func byKey(a, b search.Stale) int { return bytes.Compare(a.Id[:], b.Id[:]) }
+
+func (q *queue) due(v search.Stale, now time.Time) bool { return !v.Due.After(now) }
+
+// Due answers by key, which for lines put here is the order they were put
 // in: pdid.New mints them in order.
-func (q *queue) Oldest(_ context.Context, after pdid.Id, n int) ([]search.Stale, error) {
+func (q *queue) Due(_ context.Context, now time.Time, n int) ([]search.Stale, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.fail != nil {
 		return nil, q.fail
 	}
-	vs := slices.Clone(q.lines)
-	slices.SortStableFunc(vs, func(a, b search.Stale) int { return bytes.Compare(a.Id[:], b.Id[:]) })
-	vs = slices.DeleteFunc(vs, func(v search.Stale) bool { return bytes.Compare(v.Id[:], after[:]) <= 0 })
+	vs := slices.DeleteFunc(slices.Clone(q.lines), func(v search.Stale) bool { return !q.due(v, now) })
+	slices.SortStableFunc(vs, byKey)
 	return vs[:min(n, len(vs))], nil
+}
+
+func (q *queue) OfKind(_ context.Context, k search.StaleKind) ([]search.Stale, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.fail != nil {
+		return nil, q.fail
+	}
+	vs := slices.DeleteFunc(slices.Clone(q.lines), func(v search.Stale) bool { return v.Kind != k })
+	slices.SortStableFunc(vs, byKey)
+	return vs, nil
+}
+
+func (q *queue) PutOff(_ context.Context, ids []pdid.Id, until time.Time, failed bool) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.fail != nil {
+		return q.fail
+	}
+	for i, v := range q.lines {
+		if !slices.Contains(ids, v.Id) {
+			continue
+		}
+		q.lines[i].Due = until
+		if failed {
+			q.lines[i].Failed++
+		} else {
+			q.lines[i].Failed = 0
+		}
+	}
+	return nil
 }
 
 func (q *queue) Remove(_ context.Context, ids []pdid.Id) (int, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.fail != nil {
+		return 0, q.fail
+	}
 	n := len(q.lines)
 	q.lines = slices.DeleteFunc(q.lines, func(v search.Stale) bool { return slices.Contains(ids, v.Id) })
 	return n - len(q.lines), nil
 }
 
-func (q *queue) Count(context.Context) (map[search.StaleKind]search.StaleCount, error) {
+func (q *queue) Count(_ context.Context, now time.Time) (search.QueueCount, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.fail != nil {
-		return nil, q.fail
+		return search.QueueCount{}, q.fail
 	}
-	out := map[search.StaleKind]search.StaleCount{}
-	for _, v := range q.lines {
-		k := v.Kind
-		if k.String() == "unknown" {
-			k = 0
+	out := search.QueueCount{}
+	if q.marked {
+		out.Unkept = q.mark
+	}
+	vs := slices.Clone(q.lines)
+	slices.SortStableFunc(vs, byKey)
+	for _, v := range vs {
+		switch {
+		case q.due(v, now):
+			if out.Due == 0 {
+				out.Oldest = v
+			}
+			out.Due++
+		case v.Failed > 0:
+			if out.PutOff == 0 {
+				out.PutOffOldest = v
+			}
+			out.PutOff++
+			out.PutOffMost = max(out.PutOffMost, v.Failed)
+		default:
+			out.Waiting++
 		}
-		c := out[k]
-		c.Lines++
-		if c.Oldest.IsZero() || v.At.Before(c.Oldest) {
-			c.Oldest = v.At
-		}
-		out[k] = c
 	}
 	return out, nil
 }
 
+func (q *queue) Mark(_ context.Context, at time.Time) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.fail != nil {
+		return q.fail
+	}
+	if !q.marked || at.After(q.mark) {
+		q.mark, q.marked = at, true
+	}
+	return nil
+}
+
+func (q *queue) Marked(context.Context) (time.Time, bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.fail != nil {
+		return time.Time{}, false, q.fail
+	}
+	return q.mark, q.marked, nil
+}
+
+func (q *queue) Unmark(_ context.Context, at time.Time) (bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.fail != nil {
+		return false, q.fail
+	}
+	if !q.marked || q.mark.After(at) {
+		return false, nil
+	}
+	q.mark, q.marked = time.Time{}, false
+	return true, nil
+}
+
+// left is every line still in the queue, due or not.
 func (q *queue) left() []search.Stale {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return slices.Clone(q.lines)
+}
+
+// bare is lines as they were put, without what the loop wrote of them.
+func bare(vs []search.Stale) []search.Stale {
+	out := make([]search.Stale, len(vs))
+	for i, v := range vs {
+		v.Due, v.Failed = time.Time{}, 0
+		out[i] = v
+	}
+	return out
 }
 
 // rows is a search.Rows in memory: what each row is now, and its tenant.
@@ -290,8 +386,8 @@ func (g *rig) pass(t *testing.T) int {
 // document, at its version; of a row erased softly, a removal past its own
 // version and erasure, and past nothing else; of a row gone, a removal past
 // its line and the read. A put's lines are taken out once it is written; a
-// removal's are done again by each pass until they are older than the grace,
-// and taken out then; and a pass after that does nothing.
+// removal's are put off by the grace, written once more when they are due
+// again, and taken out then; and a pass after that does nothing.
 func TestAPassWritesWhatTheRowsAreNow(t *testing.T) {
 	x := require.New(t)
 	g := newRig(t)
@@ -330,11 +426,13 @@ func TestAPassWritesWhatTheRowsAreNow(t *testing.T) {
 	x.Equal("arm", d.Lines[0].Text)
 	x.Equal(t0.Add(-time.Hour), d.Version, "the row's own version")
 
-	x.Zero(g.pass(t), "within the grace: done again, and kept")
-	removals(g.e.TakeOps())
+	x.Zero(g.pass(t), "within the grace: not due, and not read")
+	x.Empty(g.e.TakeOps())
 	g.c.move(search.DefaultIndexGrace)
-	x.Equal(2, g.pass(t), "past it: done once more, and taken out")
-	removals(g.e.TakeOps())
+	x.Equal(2, g.pass(t), "past it: written once more, and taken out")
+	ops = g.e.TakeOps()
+	x.Len(ops, 2)
+	removals(ops)
 	x.Empty(g.q.left())
 
 	x.Zero(g.pass(t), "nothing left to do")
@@ -519,7 +617,7 @@ func TestTheSameBatchTwiceAndTwoLoopsLeaveOneIndex(t *testing.T) {
 		wg.Wait()
 	}
 	both()
-	x.Len(two.q.left(), 20, "the removals' lines, within their grace")
+	x.Len(two.q.left(), 20, "the removals' lines, put off for their grace")
 	two.c.move(search.DefaultIndexGrace)
 	both()
 	x.Empty(two.q.left())
@@ -611,14 +709,15 @@ func slicesIndex(vs []string, part string) int {
 }
 
 // TestAWholeTenant: taken out, every document of it goes and another
-// tenant's stay, in one call the engine is asked, and the line stays for its
-// grace; with an engine that cannot, but can make its index again, the index
-// is made again once the line is past its grace; with an engine that can do
-// neither, the line is left in the queue, holding up nothing behind it, said
-// as an error and counted, and the documents stay. Put back, every row of it
-// is written again, a page at a time, its erased rows as removals; and a
-// tenant taken out and put back in one batch ends put back, each time the two
-// lines are done again, until both are taken out.
+// tenant's stay, in one call the engine is asked, and once more a grace later
+// as the line is taken out; with an engine that cannot, but can make its index
+// again, the index is made again once the line is past its grace; with an
+// engine that can do neither, the line is put off a minute at a time, holding
+// up nothing behind it, said as an error and counted, and the documents stay.
+// Put back, every row of it is written again, a page at a time, its erased
+// rows as removals; and a tenant taken out and put back in one batch ends put
+// back -- after the second removal too, which the line putting it back waits
+// for and is done again after.
 func TestAWholeTenant(t *testing.T) {
 	gone, kept := pdid.New(2), pdid.New(2)
 	fill := func(t *testing.T, g *rig, n int) {
@@ -686,7 +785,7 @@ func TestAWholeTenant(t *testing.T) {
 		x.Equal(3, in(g.e, gone))
 		b, err := g.x.Behind(g.ctx)
 		x.NoError(err)
-		x.Equal(1, b.Lines, "waiting, and not left")
+		x.Equal(search.Behind{Waiting: 1}, b, "waiting, and not put off for failing")
 
 		g.c.move(search.DefaultIndexGrace)
 		x.Equal(1, g.pass(t), "made again, and taken out")
@@ -708,7 +807,7 @@ func TestAWholeTenant(t *testing.T) {
 		g.r.set(search.Row{Doc: robot(after, kept, "after", t0)})
 		g.q.put(search.StaleRow, "robot", after, t0)
 		x.Equal(1, g.pass(t), "what came after it done and taken out")
-		x.Equal([]search.Stale{line}, g.q.left(), "the line is left")
+		x.Equal([]search.Stale{line}, bare(g.q.left()), "the line is put off")
 		_, ok := g.e.Doc("robot", after)
 		x.True(ok)
 		x.Equal(3, in(g.e, gone), "its documents stay")
@@ -716,7 +815,13 @@ func TestAWholeTenant(t *testing.T) {
 			"nor make its index again: its documents stay in the index, and its line in the queue, until an operator removes them")
 		b, err := g.x.Behind(g.ctx)
 		x.NoError(err)
-		x.Equal(search.Behind{Left: 1, LeftOldest: t0}, b, "counted as left")
+		x.Equal(search.Behind{PutOff: 1, PutOffOldest: t0, PutOffMost: 1}, b, "counted as put off")
+		g.c.move(time.Minute)
+		x.Zero(g.pass(t), "and a minute later, put off again")
+		x.Equal(2, countSaid(g, "ERROR search: a tenant was taken out of the deployment whole"))
+		b, err = g.x.Behind(g.ctx)
+		x.NoError(err)
+		x.Equal(2, b.PutOffMost)
 	})
 
 	t.Run("restored", func(t *testing.T) {
@@ -774,19 +879,23 @@ func TestAWholeTenant(t *testing.T) {
 		fill(t, g, 2)
 		g.q.put(search.StaleTenantErased, "", gone, t0)
 		g.q.put(search.StaleTenantRestored, "", gone, t0)
-		x.Zero(g.pass(t), "the removal is kept for its grace, and the put back as long")
+		x.Zero(g.pass(t), "the removal is put off for its grace, and the put back until it is due")
 		x.Equal(2, in(g.e, gone), "put back")
-		x.Zero(g.pass(t))
-		x.Equal(2, in(g.e, gone), "taken out and put back again, in that order")
+		x.Equal([]pdid.Id{gone}, g.e.RemovedTenants())
 		g.c.move(search.DefaultIndexGrace)
-		x.Equal(2, g.pass(t))
-		x.Equal(2, in(g.e, gone), "and put back as they are taken out")
+		x.Equal(1, g.pass(t), "the second removal, and the put back done again after it")
+		x.Equal([]pdid.Id{gone, gone}, g.e.RemovedTenants())
+		x.Equal(2, in(g.e, gone), "and put back")
+		g.c.move(time.Minute)
+		x.Equal(1, g.pass(t), "and once more a minute after the removal's line was taken out")
+		x.Equal(2, in(g.e, gone))
+		x.Empty(g.q.left())
 	})
 }
 
-// TestLinesThisBuildCannotDo: a line of a kind it does not know is left in the
-// queue, for a build that does, said, and counted as left; one of a type it
-// does not search is taken out, and said.
+// TestLinesThisBuildCannotDo: a line of a kind it does not know is put off a
+// minute at a time, for a build that does, and counted; one of a type it does
+// not search is taken out, and said.
 func TestLinesThisBuildCannotDo(t *testing.T) {
 	x := require.New(t)
 	g := newRig(t)
@@ -794,15 +903,21 @@ func TestLinesThisBuildCannotDo(t *testing.T) {
 	g.q.put(search.StaleRow, "cell", pdid.New(9), t0)
 
 	x.Equal(1, g.pass(t))
-	x.Equal([]search.Stale{unknown}, g.q.left())
-	x.Contains(g.said(), "WARN search: lines of a kind this build does not know are left in the queue, for a build that does")
+	x.Equal([]search.Stale{unknown}, bare(g.q.left()))
 	x.Contains(g.said(), "WARN search: a line of a type this build does not search; taken out")
 	b, err := g.x.Behind(g.ctx)
 	x.NoError(err)
-	x.Equal(search.Behind{Left: 1, LeftOldest: t0}, b)
+	x.Equal(search.Behind{PutOff: 1, PutOffOldest: t0, PutOffMost: 1}, b)
+
+	x.Zero(g.pass(t), "not due again within the minute")
+	g.c.move(time.Minute)
+	x.Zero(g.pass(t), "and put off again after it")
+	b, err = g.x.Behind(g.ctx)
+	x.NoError(err)
+	x.Equal(2, b.PutOffMost)
 }
 
-// TestBehind: how many lines there are and how old the oldest is.
+// TestBehind: how many lines are due and how old the oldest is.
 func TestBehind(t *testing.T) {
 	x := require.New(t)
 	g := newRig(t)
@@ -815,7 +930,7 @@ func TestBehind(t *testing.T) {
 	g.q.put(search.StaleRow, "robot", pdid.New(7), t0)
 	b, err = g.x.Behind(g.ctx)
 	x.NoError(err)
-	x.Equal(2, b.Lines)
+	x.Equal(2, b.Due)
 	x.Equal(time.Hour, b.Age(t0))
 }
 

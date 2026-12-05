@@ -280,7 +280,7 @@ func TestAnEngineWithoutTheAbilities(t *testing.T) {
 	x.False(s.Known)
 	x.False(s.Reindexing())
 	x.Equal([]search.TypeStatus{{Type: "robot", Rows: 1}, {Type: "joint"}}, s.Types)
-	x.Equal(1, s.Behind.Lines)
+	x.Equal(1, s.Behind.Due)
 
 	spun(t, g, func() bool { return len(g.q.left()) == 0 })
 	x.Equal(1, countSaid(g, "the engine cannot make its index again"))
@@ -357,7 +357,7 @@ func TestStatus(t *testing.T) {
 	x.True(s.Known)
 	x.Equal(search.IndexState{Exists: true, Shape: "s1"}, s.Index)
 	x.Equal([]search.TypeStatus{{Type: "robot", Rows: 3, Docs: 2, Counted: true}, {Type: "joint", Counted: true}}, s.Types)
-	x.Equal(search.Behind{Lines: 1, Oldest: t0}, s.Behind)
+	x.Equal(search.Behind{Due: 1, Oldest: t0}, s.Behind)
 	x.False(s.Reindexing())
 
 	g.r.onPage = func(int) error {

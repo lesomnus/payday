@@ -11,10 +11,9 @@ import (
 
 // TestTheQueueGuideIsWhatIsWritten: the recorder lines docs/guide/search.md
 // § 12 gives for `serve.go` are the test app's, which every queue test runs,
-// and so is the line its `serve` command writes for a deployment with no engine,
 // so what a reader copies is what is tried; and so are the lines § 13 gives
-// for its configuration and its index loop, which every index test runs, and
-// the interceptor § 14 gives.
+// for its configuration, its index loop and the loop a server with no engine
+// runs, which every index test runs, and the interceptor § 14 gives.
 func TestTheQueueGuideIsWhatIsWritten(t *testing.T) {
 	x := require.New(t)
 
@@ -31,14 +30,11 @@ func TestTheQueueGuideIsWhatIsWritten(t *testing.T) {
 			blocks = append(blocks, statements(body))
 		}
 	}
-	x.Len(blocks, 2, "Go blocks in the section")
+	x.Len(blocks, 1, "Go blocks in the section")
 
 	b, err := os.ReadFile(filepath.Join("..", "apptest", "cmd", "serve.go"))
 	x.NoError(err)
 	x.Contains(statements(string(b)), blocks[0])
-	serve, err := os.ReadFile(filepath.Join("..", "apptest", "cli", "cli.go"))
-	x.NoError(err)
-	x.Contains(statements(string(serve)), blocks[1], "the line a deployment with no engine leaves, in `serve`")
 
 	_, section, ok = strings.Cut(string(guide), "\n## 13. The engine, and the index it keeps\n")
 	x.True(ok, "the guide has no section on the index")
@@ -55,7 +51,7 @@ func TestTheQueueGuideIsWhatIsWritten(t *testing.T) {
 	c, err := os.ReadFile(filepath.Join("..", "apptest", "cmd", "config.go"))
 	x.NoError(err)
 	x.Contains(statements(string(c)), blocks[1], "the configuration's block")
-	x.Contains(statements(string(b)), blocks[2], "the index loop")
+	x.Contains(statements(string(b)), blocks[2], "the index loop, and with no engine the loop that says so")
 
 	// And § 14's interceptor, as the chain is given it.
 	_, section, ok = strings.Cut(string(guide), "\n## 14. Saved, then searched; and the index made again\n")

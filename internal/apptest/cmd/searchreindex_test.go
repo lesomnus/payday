@@ -480,7 +480,7 @@ func TestTheStatusOfAnIndex(t *testing.T) {
 	gone := idOf(t, b.robot(t, ctx, b.Tenant, "arm-03"))
 	_, err := b.Ungated.Robot().Erase(ctx, app.RobotRef_builder{Id: gone.Bytes()}.Build())
 	x.NoError(err)
-	drain(t, ctx, pastGrace(*b.Index))
+	drained(t, ctx, *b.Index)
 	_, err = b.Index.Reindex(ctx)
 	x.NoError(err)
 	b.robot(t, ctx, b.Tenant, "arm-04")
@@ -505,7 +505,7 @@ func TestTheStatusOfAnIndex(t *testing.T) {
 			x.Equal(v.Rows, v.Docs)
 		}
 	}
-	x.Equal(1, s.Behind.Lines)
+	x.Equal(1, s.Behind.Due)
 	x.False(s.Reindexing())
 
 	in, release := holdFill(e)

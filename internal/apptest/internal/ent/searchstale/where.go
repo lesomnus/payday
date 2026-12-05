@@ -70,9 +70,19 @@ func ObjectId(v uuid.UUID) predicate.SearchStale {
 	return predicate.SearchStale(sql.FieldEQ(FieldObjectId, v))
 }
 
+// Failed applies equality check predicate on the "failed" field. It's identical to FailedEQ.
+func Failed(v int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldEQ(FieldFailed, v))
+}
+
 // DateCreated applies equality check predicate on the "date_created" field. It's identical to DateCreatedEQ.
 func DateCreated(v time.Time) predicate.SearchStale {
 	return predicate.SearchStale(sql.FieldEQ(FieldDateCreated, v))
+}
+
+// DateDue applies equality check predicate on the "date_due" field. It's identical to DateDueEQ.
+func DateDue(v time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldEQ(FieldDateDue, v))
 }
 
 // KindEQ applies the EQ predicate on the "kind" field.
@@ -220,6 +230,56 @@ func ObjectIdLTE(v uuid.UUID) predicate.SearchStale {
 	return predicate.SearchStale(sql.FieldLTE(FieldObjectId, v))
 }
 
+// FailedEQ applies the EQ predicate on the "failed" field.
+func FailedEQ(v int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldEQ(FieldFailed, v))
+}
+
+// FailedNEQ applies the NEQ predicate on the "failed" field.
+func FailedNEQ(v int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldNEQ(FieldFailed, v))
+}
+
+// FailedIn applies the In predicate on the "failed" field.
+func FailedIn(vs ...int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldIn(FieldFailed, vs...))
+}
+
+// FailedNotIn applies the NotIn predicate on the "failed" field.
+func FailedNotIn(vs ...int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldNotIn(FieldFailed, vs...))
+}
+
+// FailedGT applies the GT predicate on the "failed" field.
+func FailedGT(v int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldGT(FieldFailed, v))
+}
+
+// FailedGTE applies the GTE predicate on the "failed" field.
+func FailedGTE(v int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldGTE(FieldFailed, v))
+}
+
+// FailedLT applies the LT predicate on the "failed" field.
+func FailedLT(v int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldLT(FieldFailed, v))
+}
+
+// FailedLTE applies the LTE predicate on the "failed" field.
+func FailedLTE(v int32) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldLTE(FieldFailed, v))
+}
+
+// FailedIsNil applies the IsNil predicate on the "failed" field.
+func FailedIsNil() predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldIsNull(FieldFailed))
+}
+
+// FailedNotNil applies the NotNil predicate on the "failed" field.
+func FailedNotNil() predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldNotNull(FieldFailed))
+}
+
 // DateCreatedEQ applies the EQ predicate on the "date_created" field.
 func DateCreatedEQ(v time.Time) predicate.SearchStale {
 	return predicate.SearchStale(sql.FieldEQ(FieldDateCreated, v))
@@ -268,6 +328,56 @@ func DateCreatedIsNil() predicate.SearchStale {
 // DateCreatedNotNil applies the NotNil predicate on the "date_created" field.
 func DateCreatedNotNil() predicate.SearchStale {
 	return predicate.SearchStale(sql.FieldNotNull(FieldDateCreated))
+}
+
+// DateDueEQ applies the EQ predicate on the "date_due" field.
+func DateDueEQ(v time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldEQ(FieldDateDue, v))
+}
+
+// DateDueNEQ applies the NEQ predicate on the "date_due" field.
+func DateDueNEQ(v time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldNEQ(FieldDateDue, v))
+}
+
+// DateDueIn applies the In predicate on the "date_due" field.
+func DateDueIn(vs ...time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldIn(FieldDateDue, vs...))
+}
+
+// DateDueNotIn applies the NotIn predicate on the "date_due" field.
+func DateDueNotIn(vs ...time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldNotIn(FieldDateDue, vs...))
+}
+
+// DateDueGT applies the GT predicate on the "date_due" field.
+func DateDueGT(v time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldGT(FieldDateDue, v))
+}
+
+// DateDueGTE applies the GTE predicate on the "date_due" field.
+func DateDueGTE(v time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldGTE(FieldDateDue, v))
+}
+
+// DateDueLT applies the LT predicate on the "date_due" field.
+func DateDueLT(v time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldLT(FieldDateDue, v))
+}
+
+// DateDueLTE applies the LTE predicate on the "date_due" field.
+func DateDueLTE(v time.Time) predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldLTE(FieldDateDue, v))
+}
+
+// DateDueIsNil applies the IsNil predicate on the "date_due" field.
+func DateDueIsNil() predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldIsNull(FieldDateDue))
+}
+
+// DateDueNotNil applies the NotNil predicate on the "date_due" field.
+func DateDueNotNil() predicate.SearchStale {
+	return predicate.SearchStale(sql.FieldNotNull(FieldDateDue))
 }
 
 // And groups predicates with the AND operator between them.
