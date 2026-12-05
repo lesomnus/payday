@@ -34,7 +34,22 @@
 
 	body { font: 13px/1.5 ui-monospace, monospace; margin: 1rem; background: var(--back); color: var(--ink); }
 	pre { margin: 0; white-space: pre-wrap; }
+	form { margin: 0 0 1rem; }
+	input, button { font: inherit; }
+	#found:empty { display: none; }
+	#found { margin: 0 0 1rem; padding: 0 0 1rem; border-bottom: 1px solid var(--line); }
 </style>
+<!--
+	The one thing on this page a person does rather than reads: a search of
+	every type, through `payday.ResourceService/Search`. It is shown once the
+	script below has finished, on the rows it wrote -- `arm-01` is there to be
+	found -- and it stays, so the sandbox can be tried by hand.
+-->
+<form id="search" hidden>
+	<input id="query" type="search" placeholder="find anything: arm, acme, an id" autocomplete="off" aria-label="search">
+	<button>search</button>
+</form>
+<pre id="found"></pre>
 <pre id="out">…</pre>
 <script type="module">
 // The page `sandbox.browser.test.ts` drives. It reports on `window.__out`
@@ -85,10 +100,11 @@ try {
 	// the run looked wrong.
 	const raw = sb.transport
 	const who = (h) => new Headers({ ...Object.fromEntries(new Headers(h)), authorization: 'Plain @acme/admin' })
-	const c = app({
+	const as = {
 		unary: (m, s, t, h, i, o) => raw.unary(m, s, t, who(h), i, o),
 		stream: (m, s, t, h, i, o) => raw.stream(m, s, t, who(h), i, o),
-	})
+	}
+	const c = app(as)
 
 	const t = await c.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } })
 	say('tenant:', t.alias)
@@ -137,7 +153,30 @@ try {
 		say('wall:', String(e).match(/\[(\w+)\]/)?.[1] ?? String(e))
 	}
 
-	sb.close()
+	// And the box, on what the script left behind. The sandbox is not closed
+	// for it: a search is asked of the server in the page, and a reload takes
+	// it down more thoroughly than `close` would.
+	const { search } = await import('/src/search.ts')
+	const form = document.getElementById('search')
+	const query = document.getElementById('query')
+	const found = document.getElementById('found')
+	form.addEventListener('submit', async (ev) => {
+		ev.preventDefault()
+		found.textContent = '…'
+		try {
+			const got = await search(as, query.value)
+			const lines = got.found.length === 0
+				? ['(none)']
+				: [['TYPE', 'NAME', 'ID'], ...got.found.map(v => [v.type, v.name, v.id])].map(r => r.join('\t'))
+			if (got.more) lines.push('more: more rows matched than are shown')
+			for (const v of got.incomplete) lines.push(`not searched to the end: ${v}`)
+			found.textContent = lines.join('\n')
+		} catch (e) {
+			found.textContent = `search: ${String(e)}`
+		}
+	})
+	form.hidden = false
+	say('search: ready')
 } catch (e) {
 	say('FAILED:', String(e))
 	say(String(e?.stack ?? '').split('\n').slice(0, 3).join(' | '))

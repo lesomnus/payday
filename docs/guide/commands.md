@@ -230,6 +230,55 @@ refused — a filter naming a row that is not there, a credential that may not
 read it — fails the same way it would without the flag, because asking again
 with the same words is a command that never stops and never works.
 
+### `search`
+
+One more command, beside the entities rather than under one: `search`, built
+when an entity of the app declares what a search finds it by
+(`(payday.entity).search`; [the search guide](search.md)). It calls
+`payday.ResourceService/Search`, which reads every type that declares one.
+
+```sh
+$ app search arm
+$ app search -t robot -f alias --match prefix -n 5 arm
+$ app search -t app.Robot -t shared.Thing 019ff7c9
+```
+
+| | |
+| --- | --- |
+| `QUERY` | what to find |
+| `-t`, `--type` | a type to search, again for another: by its command's word (`robot`) or its message's full name (`app.Robot`, `shared.Thing`); every type that declares a search when none. A word no entity of the tree answers to is refused before anything is sent |
+| `-f`, `--field` | a field to match, again for another; every declared field when none |
+| `--label-key` | of a `map<string, string>` such as `labels`, a key whose value is matched |
+| `--match` | `exact`, `prefix` or `contains`; what the deployment's engine thinks best when not given |
+| `-n`, `--limit` | the most rows answered; the server's default when not given |
+
+`-o`, `--tz`, `--in` and the trailing request are what they are everywhere
+here. A hit is a row of whichever type it is, so the table is what every row
+has: its type, its alias or its name, and its identifier -- which is a column
+of its own and not behind `wide`, since two types may have rows of one alias.
+`pretty`, the default, is that table; `name` is the identifiers; `json`,
+`protojson`, `prototext` and a template write the answer whole, each hit's row
+as the `Any` it is.
+
+```
+$ app search -n 1 arm
+TYPE        NAME     ID
+app.Robot   arm-01   019ff7c9-8a1e-8c3d-9f07-2b6c1f0a4d51
+search: more rows matched than are shown; narrow the query or raise --limit
+search: app.Machine was not searched to the end: it has no List, so a search with no engine cannot read it
+```
+
+**It says when the answer is not the whole of it**, on stderr and whatever
+`-o` is: `more`, a row matched past the last one shown, and each type the
+search did not read to the end, with why. On stderr so that a `-o json` piped
+somewhere is the answer and nothing else, which holds both anyway. A server
+that serves no search -- the app declares none, or hands `pd.Search` to
+nothing -- answers `Unimplemented`, and the command says that in words.
+
+An entity of the app's own called `search` keeps the word, and the command is
+not built; `t.Unary("payday.ResourceService.Search")` mounts the call under
+another.
+
 ---
 
 ### Naming a row

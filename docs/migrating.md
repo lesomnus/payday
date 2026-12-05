@@ -12,6 +12,44 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The sandbox serves `ResourceService`
+
+**It applies to you** if your app has a sandbox (`pd sandbox init`), or if
+your `cmd/serve.go` registers `ResourceService` inside `Server.Grpc`.
+
+`pd new` writes the service's assembly as a method of its own,
+`Server.Resources(c Config) (*resource.Server, error)`, which `Server.Grpc`
+registers, and `pd sandbox init` writes a `wasm/main.go` that registers it too.
+An app written before moves the lines from `walled, ok :=
+app.Find[pd.Sink](s.Walled)` to `pd.Resources(...)` out of `Grpc` into that
+method, and has `Grpc` call it:
+
+```go
+resources, err := s.Resources(c)
+if err != nil {
+	return nil, err
+}
+pdpb.RegisterResourceServiceServer(g, resources)
+```
+
+Its sandbox builds from a `cmd.Config` it keeps (`c := cmd.Config{...}`, then
+`cmd.Build(ctx, c)`), adds `s.Watch.Unary()` to the unary chain after
+`gate.Unary(s.Policy)`, and registers the service after the app's own:
+
+```go
+resources, err := s.Resources(c)
+if err != nil {
+	log.Fatal(err)
+}
+pdpb.RegisterResourceServiceServer(srv, resources)
+```
+
+The interceptor is what publishes a call's changes. Without it a write in the
+page published nothing, and an entity's `Watch` there sent what was there and
+then nothing, ever; it is sent each write now. A search in the sandbox is
+always the one with no engine. See
+[the search guide](guide/search.md#10-serving-it-and-the-sandbox).
+
 ## `ResourceService` answers `Search`
 
 **It applies to you** if you call `pd.Resources`, or implement

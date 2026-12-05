@@ -121,8 +121,8 @@ func TestAnAppStartsOnPaydaysToolchain(t *testing.T) {
 // wazero SQLite driver, which was 15 MB of payday's own sandbox module, the
 // migration engine `Schema.Create` reaches, which was another 10.5 MB, and CEL,
 // the language a Watch filter is evaluated in, which was 10 MB more
-// (payday#163). The page opens "sqlite3-wasm", executes a script and serves no
-// Watch; it needs none of them.
+// (payday#163). The page opens "sqlite3-wasm", executes a script and serves
+// only a Watch with no filter; it needs none of them.
 //
 // Nothing else would say so. The sandbox works either way, none of them is
 // ever used, and the only symptom is what the browser downloads -- which is how

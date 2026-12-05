@@ -104,6 +104,17 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 	// a driver only wasm has.
 	x.Contains(got, "//go:build js && wasm")
 
+	// payday's ResourceService, assembled by the app's own `Resources` -- the
+	// one its process serves, which `pd new` writes into cmd/serve.go -- and
+	// what publishes a call's changes, without which every Watch the page
+	// serves opens and then says nothing. Compiled by CI's fresh-app job.
+	x.Contains(got, "s.Resources(c)")
+	x.Contains(got, "pdpb.RegisterResourceServiceServer(srv, resources)")
+	x.Contains(got, "s.Watch.Unary()")
+	serve, err := os.ReadFile(filepath.Join(dir, "cmd", "serve.go"))
+	x.NoError(err)
+	x.Contains(string(serve), "func (s *Server) Resources(c Config) (*resource.Server, error)")
+
 	// And the two lines that must be in one file, in one file.
 	w, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox-worker.ts"))
 	x.NoError(err)
@@ -192,4 +203,61 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 	// missing compression is a bigger download and not a failure that hides
 	// its cause -- so this is the only thing that would notice it going.
 	x.Contains(string(b), "brotli()")
+}
+
+// TestTheSearchGuideIsWhatIsWritten: the Go of docs/guide/search.md § 10, each
+// block where it says it is -- what `Server.Resources` ends with in an app `pd
+// new` wrote, what it becomes once the app declares a search (the test app's
+// own, which every search test runs, with its engine where the guide has
+// none), and what a sandbox adds, which `pd sandbox init` writes.
+//
+// The guide is how an app that was written before finds the lines, and a line
+// it names that the templates no longer write is a line nobody can find.
+func TestTheSearchGuideIsWhatIsWritten(t *testing.T) {
+	x := require.New(t)
+
+	guide, err := os.ReadFile(filepath.Join("..", "..", "docs", "guide", "search.md"))
+	x.NoError(err)
+	_, section, ok := strings.Cut(string(guide), "\n## 10. Serving it, and the sandbox\n")
+	x.True(ok, "the guide has no section on serving it")
+	section, _, _ = strings.Cut(section, "\n## ")
+
+	blocks := []string{}
+	for _, b := range strings.Split(section, "\n```")[1:] {
+		lang, body, ok := strings.Cut(b, "\n")
+		if ok && lang == "go" {
+			blocks = append(blocks, statements(body))
+		}
+	}
+	x.Len(blocks, 4, "Go blocks in the section")
+
+	dir, l := scaffold(t, x)
+	_, err = (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	read := func(p ...string) string {
+		b, err := os.ReadFile(filepath.Join(p...))
+		x.NoError(err)
+		return statements(string(b))
+	}
+
+	x.Contains(read(dir, "cmd", "serve.go"), blocks[0], "what a new app's Resources ends with")
+	x.Contains(read("..", "apptest", "cmd", "serve.go"), strings.Replace(blocks[1], "guard, nil)", "guard, s.SearchEngine)", 1),
+		"what it becomes, which is the test app's")
+	x.Contains(read(dir, "wasm", "main.go"), blocks[2], "the sandbox's interceptor")
+	x.Contains(read(dir, "wasm", "main.go"), blocks[3], "the sandbox's service")
+}
+
+// statements is Go with each line's indentation, and every comment line and
+// blank line, taken out: what a block in a guide and the file it is from both
+// say, whatever either explains around it.
+func statements(s string) string {
+	out := []string{}
+	for _, v := range strings.Split(s, "\n") {
+		v = strings.TrimSpace(v)
+		if v == "" || strings.HasPrefix(v, "//") {
+			continue
+		}
+		out = append(out, v)
+	}
+	return strings.Join(out, "\n")
 }

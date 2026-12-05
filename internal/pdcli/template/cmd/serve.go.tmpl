@@ -312,14 +312,31 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	g := grpc.NewServer(os...)
 	app.RegisterServer(g, s.Walled)
 
+	resources, err := s.Resources(c)
+	if err != nil {
+		return nil, err
+	}
+	pdpb.RegisterResourceServiceServer(g, resources)
+
+	return g, nil
+}
+
+// Resources is payday's ResourceService as this app serves it: what changed,
+// as a stream, and -- once this app declares a search and hands `pd.Search`
+// over here (docs/guide/search.md) -- the rows a search finds.
+//
+// A method of its own, apart from [Server.Grpc], because the sandbox serves the
+// same service behind a chain of its own, and assembling it twice would be two
+// answers to which rows a caller is shown.
+func (s *Server) Resources(c Config) (*resource.Server, error) {
 	// What changed, as a stream, and each row of it held to what a call to
-	// read it would be: the guard is read off the configuration the chain
-	// above is built from rather than written out again, which is the only way
-	// the two stay in step. The scope, and the relations when the walled sink
-	// has a Guard, are the sink's own, for the same reason: the projector is
-	// made from the sink Walled is stacked on, found through the stack itself
-	// rather than kept beside it, so a sink given a Guard inline where the
-	// stack is built is the one the stream asks.
+	// read it would be: the guard is read off the configuration the chain of
+	// [Server.Grpc] is built from rather than written out again, which is the
+	// only way the two stay in step. The scope, and the relations when the
+	// walled sink has a Guard, are the sink's own, for the same reason: the
+	// projector is made from the sink Walled is stacked on, found through the
+	// stack itself rather than kept beside it, so a sink given a Guard inline
+	// where the stack is built is the one the stream asks.
 	//
 	// Its Watch evaluates a filter because `cli/filter.go` links the language,
 	// and not because of anything here: this package is the sandbox's too, and
@@ -340,13 +357,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		// and passes -- its own reads are as unwalled as its stream.
 		return nil, errors.New("the resource stream needs the walled sink, and Walled stands on a sink with no scope at all: build it with bare.WithScope(pd.Wall())")
 	}
-	resources, err := pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
-	if err != nil {
-		return nil, err
-	}
-	pdpb.RegisterResourceServiceServer(g, resources)
-
-	return g, nil
+	return pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
 }
 
 // accessed is what the access record's interceptor is told of this app: whose

@@ -50,6 +50,14 @@ the whole of what CI was doing.
    so the sandbox answered `who is asking?` to everything. This is the sharp
    one: it started, published its entry point, and served nothing.
 
+A fourth was found later, and it was the quiet kind: the watch's interceptor
+was not in the chain, so a write in the page published nothing and a `Watch`
+sent what was there and then nothing, ever. The chain is in
+`../sandbox/serve.go` now, where `serve_test.go` serves it natively, and so is
+`payday.ResourceService` -- a `Watch` with no filter, and a search, always the
+one with no engine. `sandbox.html` has a box to try the search in, once its
+script has run; `npm run test:sandbox` types `arm-01` into it.
+
 ## The server's log, in the console
 
 One line per call, in colour, in the browser's console. It is worth writing down

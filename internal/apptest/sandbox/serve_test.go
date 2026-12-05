@@ -1,0 +1,231 @@
+package sandbox_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/lesomnus/payday/auth"
+	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/gate"
+	"github.com/lesomnus/payday/pdpb"
+	"github.com/lesomnus/payday/pdtest"
+
+	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/cmd"
+	"github.com/lesomnus/payday/internal/apptest/sandbox"
+)
+
+// page is what `wasm/main.go` stands up, served natively: the same Build, the
+// same script, the same chain and the same services, over a channel rather
+// than a message port and on the process's SQLite rather than the page's.
+type page struct {
+	*cmd.Server
+	conn *grpc.ClientConn
+
+	// acme is the tenant the page signs in to, as the script made it.
+	acme []byte
+}
+
+// served stands the page up with `p` as the app's policy -- nil is what the
+// page has.
+func served(t *testing.T, p gate.Policy) *page {
+	t.Helper()
+	x := require.New(t)
+	ctx := t.Context()
+
+	c := cmd.Config{
+		Db: config.DbConfig{
+			Driver:       "sqlite3",
+			Dsn:          "file:" + filepath.Join(t.TempDir(), "page.db"),
+			MaxOpenConns: 1,
+		},
+		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+	}
+	s, err := cmd.Build(ctx, c)
+	x.NoError(err)
+	t.Cleanup(func() { s.Close() })
+	x.NoError(sandbox.Load(ctx, s.Db))
+	s.Policy = p
+
+	g := grpc.NewServer(sandbox.Chain(s).ServerOptions()...)
+	x.NoError(sandbox.Register(g, s, c))
+
+	w := &page{Server: s, conn: pdtest.Serve(t, g)}
+	tenant, err := s.Ungated.Tenant().Get(ctx, app.TenantGetRequest_builder{
+		Ref: app.TenantRef_builder{Alias: proto.String("acme")}.Build(),
+	}.Build())
+	x.NoError(err)
+	w.acme = tenant.GetId()
+
+	return w
+}
+
+// admin is the caller the page signs in as.
+func admin(ctx context.Context) context.Context {
+	return auth.PlainProvider("@acme/admin").Provide(ctx)
+}
+
+// robot adds a robot in the page, as the page would.
+func (w *page) robot(t *testing.T, alias string) *app.Robot {
+	t.Helper()
+	v, err := app.NewRobotServiceClient(w.conn).Add(admin(t.Context()), app.RobotAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: w.acme}.Build(),
+		Alias:  alias,
+	}.Build())
+	require.NoError(t, err)
+	return v
+}
+
+// aliases is the alias of each hit, and its type.
+func aliases(t *testing.T, res *pdpb.SearchResponse) []string {
+	t.Helper()
+	out := []string{}
+	for _, h := range res.GetHits() {
+		v, err := h.GetValue().UnmarshalNew()
+		require.NoError(t, err)
+		alias, _ := v.ProtoReflect().Get(v.ProtoReflect().Descriptor().Fields().ByName("alias")).Interface().(string)
+		out = append(out, string(v.ProtoReflect().Descriptor().FullName())+" "+alias)
+	}
+	return out
+}
+
+// TestThePageSearches: the page answers ResourceService.Search, with no
+// engine, through the chain and the services it serves -- a robot written in
+// the page is found by a fragment of its alias, and one of another tenant,
+// behind the wall, is not, by its whole alias or by the fragment both share.
+func TestThePageSearches(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	w := served(t, nil)
+
+	w.robot(t, "arm-07")
+
+	other, err := w.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
+	x.NoError(err)
+	_, err = w.Ungated.Robot().Add(ctx, app.RobotAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: other.GetId()}.Build(),
+		Alias:  "arm-99",
+	}.Build())
+	x.NoError(err)
+
+	c := pdpb.NewResourceServiceClient(w.conn)
+	res, err := c.Search(admin(ctx), pdpb.SearchRequest_builder{Query: "arm-0"}.Build())
+	x.NoError(err)
+	x.Equal([]string{"app.Robot arm-07"}, aliases(t, res))
+	x.False(res.GetMore())
+
+	for _, q := range []string{"arm-99", "arm"} {
+		res, err := c.Search(admin(ctx), pdpb.SearchRequest_builder{Query: q, Types: []string{"app.Robot"}}.Build())
+		x.NoError(err)
+		x.NotContains(aliases(t, res), "app.Robot arm-99", "a robot of another tenant, by %q", q)
+	}
+}
+
+// TestThePageSearchesAsItsPolicySays: the guard the page's search holds each
+// type to is the page's own policy, the one its gate asks, and not one that
+// allows everything. A caller the policy refuses robots' List is refused the
+// List, finds no robot in a search of every type, and is refused a search
+// that names robots; what the policy allows it still finds.
+func TestThePageSearchesAsItsPolicySays(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	w := served(t, refusing{app.RobotService_List_FullMethodName: true})
+
+	w.robot(t, "arm-07")
+
+	_, err := app.NewRobotServiceClient(w.conn).List(admin(ctx), app.RobotListRequest_builder{}.Build())
+	x.Equal(codes.PermissionDenied, status.Code(err), "the List itself")
+
+	c := pdpb.NewResourceServiceClient(w.conn)
+	res, err := c.Search(admin(ctx), pdpb.SearchRequest_builder{Query: "a"}.Build())
+	x.NoError(err)
+	x.NotContains(aliases(t, res), "app.Robot arm-07")
+	x.Contains(aliases(t, res), "app.Tenant acme", "what the policy allows is still searched")
+
+	_, err = c.Search(admin(ctx), pdpb.SearchRequest_builder{Query: "arm", Types: []string{"app.Robot"}}.Build())
+	x.Equal(codes.PermissionDenied, status.Code(err), "a search that names the type")
+}
+
+// TestThePageWatches: a Watch with no filter is answered in the page with what
+// is written there -- a robot added by a call is sent to a subscriber -- and
+// is never a stream that opens and sends nothing.
+//
+// One with a filter is refused in the page, which links no language to
+// evaluate it in, and that is not asked here: this test binary links `cli`
+// for the process's SQLite, and `cli` links CEL. `resource`'s own tests serve
+// a server with no language, and `TestTheSandboxCarriesNoEngine` says the page
+// has none.
+func TestThePageWatches(t *testing.T) {
+	x := require.New(t)
+	w := served(t, nil)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	c := pdpb.NewResourceServiceClient(w.conn)
+	s, err := c.Watch(admin(ctx), pdpb.WatchRequest_builder{}.Build())
+	x.NoError(err)
+
+	// The header is the stream saying it has subscribed: a write before it
+	// could be missed and would make this test a race.
+	_, err = s.Header()
+	x.NoError(err)
+
+	r := w.robot(t, "arm-07")
+
+	e, err := s.Recv()
+	x.NoError(err, "nothing was sent for a robot added in the page")
+	v, err := e.GetValue().UnmarshalNew()
+	x.NoError(err)
+	x.Equal("app.Robot", string(v.ProtoReflect().Descriptor().FullName()))
+	x.Equal(r.GetId(), v.(*app.Robot).GetId())
+}
+
+// TestThePageIsGivenNoEngine: a server handed a search engine is refused,
+// rather than served with a search the page cannot have.
+func TestThePageIsGivenNoEngine(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+
+	c := cmd.Config{
+		Db: config.DbConfig{
+			Driver:       "sqlite3",
+			Dsn:          "file:" + filepath.Join(t.TempDir(), "page.db"),
+			MaxOpenConns: 1,
+		},
+		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+	}
+	s, err := cmd.Build(ctx, c)
+	x.NoError(err)
+	t.Cleanup(func() { s.Close() })
+	s.SearchEngine = pdtest.NewSearchEngine(t)
+
+	x.Error(sandbox.Register(grpc.NewServer(), s, c))
+}
+
+// refusing is a policy that refuses the methods in it, and gives every caller
+// its own tenant, as no policy does.
+type refusing map[string]bool
+
+func (p refusing) May(_ context.Context, c gate.Call) error {
+	if p[c.Action] {
+		return status.Errorf(codes.PermissionDenied, "%s is not for this caller", c.Action)
+	}
+	return nil
+}
+
+func (refusing) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
+	if c.Tenant.IsZero() {
+		return frame.Only(), nil
+	}
+	return frame.Only(c.Tenant), nil
+}

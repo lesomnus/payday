@@ -87,6 +87,14 @@ sandbox to it, list what the page links: `GOOS=js GOARCH=wasm go list -tags
 grpcnotrace -deps ./wasm` names no `cel.dev/` package
 (`internal/apptest/cli/sandbox_test.go` is payday's own).
 
+The sandbox serves the service as well, assembled by the same
+`Server.Resources` the process registers, so a page watches what is written in
+it: a `Watch` with no filter is sent each write the page makes, which takes the
+watch's unary interceptor in the page's chain, as in the process's. One with a
+filter is refused there, since the page links no language. See
+[the search guide](search.md#the-sandbox) for the lines a sandbox written
+before has to add.
+
 For an application with custom wiring, make the projector from the walled sink
 the served stack stands on, found through the stack rather than kept beside
 it -- so the sink is the one the stack's reads use, with whatever was
