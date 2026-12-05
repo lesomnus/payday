@@ -88,13 +88,106 @@
 // a search that cannot ask its engine fails, Unavailable; it does not fall
 // back to a slower answer, nor to an empty one.
 //
+// # Keeping an index
+//
+// A write to the database and a write to an engine cannot be one transaction,
+// so a write puts a line on the app's [Queue] in its own, and an [Indexer]
+// takes the lines, reads each row they name as it is now ([Rows]), and writes
+// its document or its removal. The document is the row's state, not what the
+// write changed: lines taken twice, late, or by two loops at once -- a lease
+// changing hands -- make the documents the database says.
+//
+// A call's own writes are written sooner, before it answers, by [Fresh]: the
+// same documents of the same rows, which the loop writes again when it takes
+// their lines. And an index is made again whole -- a new one filled from the
+// rows beside the one that answers, and swapped in at once -- by
+// [Indexer.Reindex], which the loop does by itself when the engine has no
+// index or one of another shape ([ShapeOf]).
+//
+// # What an engine may do besides
+//
+// An engine is two methods. What it can do more, it says by implementing an
+// interface of its own beside [Engine], which payday asserts for:
+//
+//   - [TenantRemover]: every document of a tenant taken out at once.
+//   - [Reindexer]: a new index begun beside the one that answers, filled
+//     ([Fill]) and swapped in; and what the index that answers was made for.
+//   - [Counter]: how many documents of each type the index holds.
+//   - [IndexRemover]: every index the deployment made, removed.
+//
+// Each comes with what an adapter guarantees in its documentation. An engine
+// without one is used without it: what needs it is refused with
+// [ErrUnsupported], or said in the log, and nothing else changes.
+//
+// # Versions
+//
+// What makes that safe is the version each write carries, which is decided so
+// that a document made from an older read never replaces one made from a
+// newer, whichever reaches the engine last:
+//
+//   - A put is versioned by the row's own state: its version field,
+//     `date_updated`, which every write of the row stamps -- Add, Patch,
+//     Apply, a soft Erase, and a write of the app's own through the sink. The
+//     same state is the same version wherever it is read, and a later state a
+//     later one. A clock read when the row is read would not do: two
+//     processes' clocks disagree, and of two reads one of an older state can
+//     take its time after one of a newer state takes its own.
+//   - The removal of a row erased softly is versioned by the row's own state
+//     too, which an erased row still has: a microsecond past its version or
+//     when it was erased, whichever is later -- and past nothing else. So a
+//     put of any state before the erase, landing after it, is dropped; and a
+//     row put back after, which stamps its version anew, is put past it,
+//     whatever the clock of the process that read it erased said. Versioned
+//     by that clock instead, a removal read while the row was being put back,
+//     or by a process whose clock runs ahead, would be newer than the put of
+//     the row put back, which would never be found again.
+//   - The removal of a row that is gone -- erased hard, or removed beneath
+//     the servers -- has no state to be versioned by. It is a microsecond
+//     past the latest line about it and the time after it was read: past any
+//     put of the row, read before it went. Its identifier is never written
+//     again, so nothing legitimate follows it.
+//   - Of two writes of one version the later is kept. One version is one
+//     state, so the same batch written twice, or two loops writing one row,
+//     leave what that state says.
+//
+// What that does not cover, each said here so that it is found:
+//
+//   - An entity with no version field is versioned by when the row was read,
+//     on the clock of the process that read it, and the removal of such a row
+//     erased softly past that and its line, as a gone row's is. Two reads in
+//     one process are in order. Two in two processes whose clocks are `d`
+//     apart -- a lease changing hands -- may leave the older if they were
+//     less than `d` apart, a removal included: such a row put back within `d`
+//     of its removal may stay removed. The row's next write, read more than
+//     `d` later, puts it right, and so does making the index again. A search
+//     reads every candidate back, so a stale document finds a row by what it
+//     held and shows it as it is.
+//   - A row's version is stamped by the clock of the process that wrote it.
+//     Two writes of one row from two processes, closer together than their
+//     clocks are apart, may stamp the later state with the earlier time, and
+//     its document then waits for the row's next write. The version is the
+//     row's compare-and-swap token, and what a `Watch` orders by: this is
+//     their edge too.
+//   - A row that comes back after its document was removed -- written again
+//     beneath the servers and put on the trail with `pd.Record` -- is put at
+//     the version it carries. If that is not past the removal -- a row put
+//     back with the version it had, or stamped by a writer whose clock is
+//     behind the one that erased it -- an engine that still remembers the
+//     removal drops it: a row put back is stamped with a new version, as any
+//     write is, or it is found again only after its next write. A tenant put
+//     back whole is not this case: the line that took its documents out took
+//     out what the engine remembered of them ([TenantRemover]).
+//   - A write beneath the servers that changes what a search finds and not
+//     the row's version -- a migration that rewrites a column -- is a document
+//     of the version the one before it had, which the later write replaces;
+//     two loops reading either side of it may keep the older.
+//
 // # Rules for what comes later
 //
 // Engine gets no more methods. Adapters implement it, and a method added
-// breaks every one of them. A new ability -- making a new index and swapping
-// it in, saying how an index stands -- is an interface of its own, which an
-// adapter implements beside Engine and payday finds by asserting for it.
-// Fields may be added to Doc, Line, Op, Query and Kind.
+// breaks every one of them. A new ability is an interface of its own, as the
+// four above are, which an adapter implements beside Engine and payday finds
+// by asserting for it. Fields may be added to Doc, Line, Op, Query and Kind.
 package search
 
 import (

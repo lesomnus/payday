@@ -138,6 +138,8 @@ func Doctor(ctx context.Context, l Layout) []Finding {
 	}
 	vs = append(vs, doctorLayers(l)...)
 	vs = append(vs, doctorAccess(l)...)
+	vs = append(vs, doctorSearchQueue(l)...)
+	vs = append(vs, doctorSearchIndex(l)...)
 	vs = append(vs, doctorRelations(l)...)
 	vs = append(vs, doctorSandbox(ctx, l)...)
 	vs = append(vs, doctorPage(l)...)
@@ -690,6 +692,19 @@ func doctorSchema(l Layout) []Finding {
 			continue
 		}
 
+		if i := slices.IndexFunc(searchFiles, func(p pastFile) bool { return p.Name == name }); i >= 0 {
+			if l.SearchQueue != nil {
+				continue
+			}
+			vs = append(vs, Finding{
+				What: fmt.Sprintf("%s extends payday's %s, which is written into an app that declares a search queue, "+
+					"and this one declares none -- so it is never merged",
+					l.Rel(DirExt, "payday", filepath.Base(v)), searchFiles[i].Message),
+				Fix: "option (payday.app) = {search: {queue: <domain>}};",
+			})
+			continue
+		}
+
 		if i := slices.IndexFunc(notifyFiles, func(p pastFile) bool { return p.Name == name }); i >= 0 {
 			if l.Notify != nil {
 				continue
@@ -728,6 +743,9 @@ func doctorSchema(l Layout) []Finding {
 		}
 		for _, p := range entitleFiles {
 			names = append(names, strings.TrimSuffix(p.Name, ".proto")+" (with entitlements)")
+		}
+		for _, p := range searchFiles {
+			names = append(names, strings.TrimSuffix(p.Name, ".proto")+" (with a search queue)")
 		}
 
 		vs = append(vs, Finding{

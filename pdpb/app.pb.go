@@ -53,7 +53,7 @@ const (
 // so that something could be added to it without every app that set it having
 // to change, and [App.past] is the first thing that was, [App.domains] the
 // second, [App.notify] the third, [App.meters] the fourth, [App.entitlements]
-// the fifth, [App.accounts] the sixth.
+// the fifth, [App.accounts] the sixth, [App.search] the seventh.
 //
 // Setting it on more than one package is refused. Two answers to "where do
 // payday's entities go" is the thing this exists to avoid, and getting two of
@@ -66,6 +66,7 @@ type App struct {
 	xxx_hidden_Meters       *[]*Meter              `protobuf:"bytes,4,rep,name=meters"`
 	xxx_hidden_Entitlements *Entitlements          `protobuf:"bytes,5,opt,name=entitlements"`
 	xxx_hidden_Accounts     *Accounts              `protobuf:"bytes,6,opt,name=accounts"`
+	xxx_hidden_Search       *Search                `protobuf:"bytes,7,opt,name=search"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -139,6 +140,13 @@ func (x *App) GetAccounts() *Accounts {
 	return nil
 }
 
+func (x *App) GetSearch() *Search {
+	if x != nil {
+		return x.xxx_hidden_Search
+	}
+	return nil
+}
+
 func (x *App) SetPast(v *Past) {
 	x.xxx_hidden_Past = v
 }
@@ -161,6 +169,10 @@ func (x *App) SetEntitlements(v *Entitlements) {
 
 func (x *App) SetAccounts(v *Accounts) {
 	x.xxx_hidden_Accounts = v
+}
+
+func (x *App) SetSearch(v *Search) {
+	x.xxx_hidden_Search = v
 }
 
 func (x *App) HasPast() bool {
@@ -198,6 +210,13 @@ func (x *App) HasAccounts() bool {
 	return x.xxx_hidden_Accounts != nil
 }
 
+func (x *App) HasSearch() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Search != nil
+}
+
 func (x *App) ClearPast() {
 	x.xxx_hidden_Past = nil
 }
@@ -216,6 +235,10 @@ func (x *App) ClearEntitlements() {
 
 func (x *App) ClearAccounts() {
 	x.xxx_hidden_Accounts = nil
+}
+
+func (x *App) ClearSearch() {
+	x.xxx_hidden_Search = nil
 }
 
 type App_builder struct {
@@ -282,6 +305,19 @@ type App_builder struct {
 	// Here rather than on the holder, because the holder is payday's entity and
 	// an overlay may add nothing to payday's declaration of one.
 	Accounts *Accounts
+	// Search opts this app into a queue of the rows whose search documents are
+	// stale, kept in its own database and written in the transaction of each
+	// write, and says the domain of the one entity it is kept in (payday#379):
+	//
+	//	option (payday.app) = {search: {queue: 44}};
+	//
+	// `pd gen` then writes payday's `SearchStale` into the app at that domain,
+	// and takes it out again when this goes. It is for an app whose deployments
+	// keep a search engine's index: a committed write is then always heard of
+	// by what keeps the index, and one rolled back leaves nothing. An app whose
+	// search reads each type's List needs none, and declaring a search
+	// (`(payday.entity).search`) asks for none. See [Search].
+	Search *Search
 }
 
 func (b0 App_builder) Build() *App {
@@ -294,6 +330,88 @@ func (b0 App_builder) Build() *App {
 	x.xxx_hidden_Meters = &b.Meters
 	x.xxx_hidden_Entitlements = b.Entitlements
 	x.xxx_hidden_Accounts = b.Accounts
+	x.xxx_hidden_Search = b.Search
+	return m0
+}
+
+// Search is the domain of the one table an app's search queue is kept in: one
+// row for each write of a row whose search document is stale (payday#379).
+//
+// # Why the app numbers it
+//
+// For the reason [Past] says: a table an app opts into is numbered by the app,
+// because payday cannot fix a number for it without taking that number from
+// every app that already spent it. The generator finds it by its `own:`
+// marker, never by its number.
+//
+// A domain like any other: 7..247, and one no other entity of the app's
+// declares, the past's, the notifications', the entitlements' and the two of
+// [Domains] included. Chosen once and never changed, since an identifier
+// carries it for as long as anything names the row.
+//
+// # Why it is opt-in, and not part of declaring a search
+//
+// Because a queue nobody drains is a table that only grows. A search with no
+// engine reads each type's List and keeps nothing, and an app whose
+// deployments never run an engine would carry a table, a recorder and a write
+// in every transaction for no reader. So an app that will be deployed with an
+// engine says so here, and `pd gen` refuses it in an app that declares no
+// search, which would queue nothing.
+type Search struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Queue uint32                 `protobuf:"varint,1,opt,name=queue"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Search) Reset() {
+	*x = Search{}
+	mi := &file_payday_app_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Search) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Search) ProtoMessage() {}
+
+func (x *Search) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_app_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *Search) GetQueue() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Queue
+	}
+	return 0
+}
+
+func (x *Search) SetQueue(v uint32) {
+	x.xxx_hidden_Queue = v
+}
+
+type Search_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Queue is the domain of `SearchStale`.
+	Queue uint32
+}
+
+func (b0 Search_builder) Build() *Search {
+	m0 := &Search{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Queue = b.Queue
 	return m0
 }
 
@@ -325,7 +443,7 @@ type Accounts struct {
 
 func (x *Accounts) Reset() {
 	*x = Accounts{}
-	mi := &file_payday_app_proto_msgTypes[1]
+	mi := &file_payday_app_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -337,7 +455,7 @@ func (x *Accounts) String() string {
 func (*Accounts) ProtoMessage() {}
 
 func (x *Accounts) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[1]
+	mi := &file_payday_app_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -422,7 +540,7 @@ type Past struct {
 
 func (x *Past) Reset() {
 	*x = Past{}
-	mi := &file_payday_app_proto_msgTypes[2]
+	mi := &file_payday_app_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -434,7 +552,7 @@ func (x *Past) String() string {
 func (*Past) ProtoMessage() {}
 
 func (x *Past) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[2]
+	mi := &file_payday_app_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -522,7 +640,7 @@ type Domains struct {
 
 func (x *Domains) Reset() {
 	*x = Domains{}
-	mi := &file_payday_app_proto_msgTypes[3]
+	mi := &file_payday_app_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -534,7 +652,7 @@ func (x *Domains) String() string {
 func (*Domains) ProtoMessage() {}
 
 func (x *Domains) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[3]
+	mi := &file_payday_app_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -603,7 +721,7 @@ type Notify struct {
 
 func (x *Notify) Reset() {
 	*x = Notify{}
-	mi := &file_payday_app_proto_msgTypes[4]
+	mi := &file_payday_app_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -615,7 +733,7 @@ func (x *Notify) String() string {
 func (*Notify) ProtoMessage() {}
 
 func (x *Notify) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[4]
+	mi := &file_payday_app_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -840,7 +958,7 @@ func (b0 Notify_builder) Build() *Notify {
 type case_Notify_Tenancy protoreflect.FieldNumber
 
 func (x case_Notify_Tenancy) String() string {
-	md := file_payday_app_proto_msgTypes[4].Descriptor()
+	md := file_payday_app_proto_msgTypes[5].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -896,7 +1014,7 @@ type Entitlements struct {
 
 func (x *Entitlements) Reset() {
 	*x = Entitlements{}
-	mi := &file_payday_app_proto_msgTypes[5]
+	mi := &file_payday_app_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -908,7 +1026,7 @@ func (x *Entitlements) String() string {
 func (*Entitlements) ProtoMessage() {}
 
 func (x *Entitlements) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[5]
+	mi := &file_payday_app_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -954,7 +1072,7 @@ type Notify_Accounts struct {
 
 func (x *Notify_Accounts) Reset() {
 	*x = Notify_Accounts{}
-	mi := &file_payday_app_proto_msgTypes[6]
+	mi := &file_payday_app_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -966,7 +1084,7 @@ func (x *Notify_Accounts) String() string {
 func (*Notify_Accounts) ProtoMessage() {}
 
 func (x *Notify_Accounts) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[6]
+	mi := &file_payday_app_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1000,7 +1118,7 @@ type Notify_Keep struct {
 
 func (x *Notify_Keep) Reset() {
 	*x = Notify_Keep{}
-	mi := &file_payday_app_proto_msgTypes[7]
+	mi := &file_payday_app_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1012,7 +1130,7 @@ func (x *Notify_Keep) String() string {
 func (*Notify_Keep) ProtoMessage() {}
 
 func (x *Notify_Keep) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[7]
+	mi := &file_payday_app_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1160,7 +1278,7 @@ func (b0 Notify_Keep_builder) Build() *Notify_Keep {
 type case_Notify_Keep_How protoreflect.FieldNumber
 
 func (x case_Notify_Keep_How) String() string {
-	md := file_payday_app_proto_msgTypes[7].Descriptor()
+	md := file_payday_app_proto_msgTypes[8].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -1198,7 +1316,7 @@ type Notify_Keep_Forever struct {
 
 func (x *Notify_Keep_Forever) Reset() {
 	*x = Notify_Keep_Forever{}
-	mi := &file_payday_app_proto_msgTypes[8]
+	mi := &file_payday_app_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1210,7 +1328,7 @@ func (x *Notify_Keep_Forever) String() string {
 func (*Notify_Keep_Forever) ProtoMessage() {}
 
 func (x *Notify_Keep_Forever) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_app_proto_msgTypes[8]
+	mi := &file_payday_app_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1251,14 +1369,17 @@ var File_payday_app_proto protoreflect.FileDescriptor
 
 const file_payday_app_proto_rawDesc = "" +
 	"\n" +
-	"\x10payday/app.proto\x12\x06payday\x1a\rorm/ref.proto\x1a\x13payday/entity.proto\x1a\x12payday/meter.proto\"\x89\x02\n" +
+	"\x10payday/app.proto\x12\x06payday\x1a\rorm/ref.proto\x1a\x13payday/entity.proto\x1a\x12payday/meter.proto\"\xb1\x02\n" +
 	"\x03App\x12 \n" +
 	"\x04past\x18\x01 \x01(\v2\f.payday.PastR\x04past\x12)\n" +
 	"\adomains\x18\x02 \x01(\v2\x0f.payday.DomainsR\adomains\x12&\n" +
 	"\x06notify\x18\x03 \x01(\v2\x0e.payday.NotifyR\x06notify\x12%\n" +
 	"\x06meters\x18\x04 \x03(\v2\r.payday.MeterR\x06meters\x128\n" +
 	"\fentitlements\x18\x05 \x01(\v2\x14.payday.EntitlementsR\fentitlements\x12,\n" +
-	"\baccounts\x18\x06 \x01(\v2\x10.payday.AccountsR\baccounts\"*\n" +
+	"\baccounts\x18\x06 \x01(\v2\x10.payday.AccountsR\baccounts\x12&\n" +
+	"\x06search\x18\a \x01(\v2\x0e.payday.SearchR\x06search\"\x1e\n" +
+	"\x06Search\x12\x14\n" +
+	"\x05queue\x18\x01 \x01(\rR\x05queue\"*\n" +
 	"\bAccounts\x12\x1e\n" +
 	"\x05field\x18\x01 \x01(\v2\b.orm.RefR\x05field\"0\n" +
 	"\x04Past\x12\x14\n" +
@@ -1288,40 +1409,42 @@ const file_payday_app_proto_rawDesc = "" +
 	"\fEntitlements\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\rR\x06domainB&Z\x1fgithub.com/lesomnus/payday/pdpb\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
-var file_payday_app_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_payday_app_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_payday_app_proto_goTypes = []any{
 	(*App)(nil),                 // 0: payday.App
-	(*Accounts)(nil),            // 1: payday.Accounts
-	(*Past)(nil),                // 2: payday.Past
-	(*Domains)(nil),             // 3: payday.Domains
-	(*Notify)(nil),              // 4: payday.Notify
-	(*Entitlements)(nil),        // 5: payday.Entitlements
-	(*Notify_Accounts)(nil),     // 6: payday.Notify.Accounts
-	(*Notify_Keep)(nil),         // 7: payday.Notify.Keep
-	(*Notify_Keep_Forever)(nil), // 8: payday.Notify.Keep.Forever
-	(*Meter)(nil),               // 9: payday.Meter
-	(*ormpb.Ref)(nil),           // 10: orm.Ref
-	(*Entity_Tenanted)(nil),     // 11: payday.Entity.Tenanted
-	(*Entity_Global)(nil),       // 12: payday.Entity.Global
+	(*Search)(nil),              // 1: payday.Search
+	(*Accounts)(nil),            // 2: payday.Accounts
+	(*Past)(nil),                // 3: payday.Past
+	(*Domains)(nil),             // 4: payday.Domains
+	(*Notify)(nil),              // 5: payday.Notify
+	(*Entitlements)(nil),        // 6: payday.Entitlements
+	(*Notify_Accounts)(nil),     // 7: payday.Notify.Accounts
+	(*Notify_Keep)(nil),         // 8: payday.Notify.Keep
+	(*Notify_Keep_Forever)(nil), // 9: payday.Notify.Keep.Forever
+	(*Meter)(nil),               // 10: payday.Meter
+	(*ormpb.Ref)(nil),           // 11: orm.Ref
+	(*Entity_Tenanted)(nil),     // 12: payday.Entity.Tenanted
+	(*Entity_Global)(nil),       // 13: payday.Entity.Global
 }
 var file_payday_app_proto_depIdxs = []int32{
-	2,  // 0: payday.App.past:type_name -> payday.Past
-	3,  // 1: payday.App.domains:type_name -> payday.Domains
-	4,  // 2: payday.App.notify:type_name -> payday.Notify
-	9,  // 3: payday.App.meters:type_name -> payday.Meter
-	5,  // 4: payday.App.entitlements:type_name -> payday.Entitlements
-	1,  // 5: payday.App.accounts:type_name -> payday.Accounts
-	10, // 6: payday.Accounts.field:type_name -> orm.Ref
-	11, // 7: payday.Notify.tenanted:type_name -> payday.Entity.Tenanted
-	12, // 8: payday.Notify.global:type_name -> payday.Entity.Global
-	7,  // 9: payday.Notify.keep:type_name -> payday.Notify.Keep
-	6,  // 10: payday.Notify.accounts:type_name -> payday.Notify.Accounts
-	8,  // 11: payday.Notify.Keep.forever:type_name -> payday.Notify.Keep.Forever
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	3,  // 0: payday.App.past:type_name -> payday.Past
+	4,  // 1: payday.App.domains:type_name -> payday.Domains
+	5,  // 2: payday.App.notify:type_name -> payday.Notify
+	10, // 3: payday.App.meters:type_name -> payday.Meter
+	6,  // 4: payday.App.entitlements:type_name -> payday.Entitlements
+	2,  // 5: payday.App.accounts:type_name -> payday.Accounts
+	1,  // 6: payday.App.search:type_name -> payday.Search
+	11, // 7: payday.Accounts.field:type_name -> orm.Ref
+	12, // 8: payday.Notify.tenanted:type_name -> payday.Entity.Tenanted
+	13, // 9: payday.Notify.global:type_name -> payday.Entity.Global
+	8,  // 10: payday.Notify.keep:type_name -> payday.Notify.Keep
+	7,  // 11: payday.Notify.accounts:type_name -> payday.Notify.Accounts
+	9,  // 12: payday.Notify.Keep.forever:type_name -> payday.Notify.Keep.Forever
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_payday_app_proto_init() }
@@ -1331,11 +1454,11 @@ func file_payday_app_proto_init() {
 	}
 	file_payday_entity_proto_init()
 	file_payday_meter_proto_init()
-	file_payday_app_proto_msgTypes[4].OneofWrappers = []any{
+	file_payday_app_proto_msgTypes[5].OneofWrappers = []any{
 		(*notify_Tenanted)(nil),
 		(*notify_Global)(nil),
 	}
-	file_payday_app_proto_msgTypes[7].OneofWrappers = []any{
+	file_payday_app_proto_msgTypes[8].OneofWrappers = []any{
 		(*notify_Keep_Days)(nil),
 		(*notify_Keep_Forever_)(nil),
 	}
@@ -1345,7 +1468,7 @@ func file_payday_app_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_payday_app_proto_rawDesc), len(file_payday_app_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

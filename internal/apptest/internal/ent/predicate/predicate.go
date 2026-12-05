@@ -105,6 +105,9 @@ type RowSeal func(*sql.Selector)
 // Seal is the predicate function for seal builders.
 type Seal func(*sql.Selector)
 
+// SearchStale is the predicate function for searchstale builders.
+type SearchStale func(*sql.Selector)
+
 // Stint is the predicate function for stint builders.
 type Stint func(*sql.Selector)
 

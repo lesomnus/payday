@@ -19,12 +19,14 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/config/searchtest"
 	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/pdtest"
 	"github.com/lesomnus/payday/resource"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/cmd"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
@@ -168,10 +170,24 @@ func TestASearchIsRecordedAndItsQueryIsNot(t *testing.T) {
 	for _, engine := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no engine", true: "engine"}[engine], func(t *testing.T) {
 			x := require.New(t)
-			w := newSearched(t)
+			var w *searched
+			var e *pdtest.SearchEngine
+			if !engine {
+				w = newSearched(t)
+			} else {
+				// Named as a deployment names one, so the server is built
+				// with it rather than handed it after.
+				e = pdtest.NewSearchEngine(t)
+				b, ctx := buildFrom(t, cmd.Config{
+					Db:     dbOf(t),
+					Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+					Search: searchtest.Named(t, e),
+				})
+				w = newSearchedOn(t, b, ctx)
+			}
 			k := w.robot(t, w.Tenant, "arm-k", "Kim Q7-Marker")
 			if engine {
-				w.SearchEngine = w.engine(t)
+				w.index(t, e)
 			}
 			logged := &lines{}
 			l := slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -185,6 +201,9 @@ func TestASearchIsRecordedAndItsQueryIsNot(t *testing.T) {
 			res, err := client.Search(w.travels(w.ctx), searchFor(strings.ToUpper(typed), inFields("keeper"), limited(3)))
 			x.NoError(err)
 			x.Equal([]string{"arm-k"}, foundNames(t, res))
+			if engine {
+				x.NotEmpty(e.TakeQueries(), "found by the engine the deployment named")
+			}
 
 			rs := w.accessed(t, w.ctx)
 			x.Len(rs, 1)
@@ -198,7 +217,7 @@ func TestASearchIsRecordedAndItsQueryIsNot(t *testing.T) {
 			x.EqualValues(3, kept.GetLimit())
 
 			if engine {
-				w.SearchEngine.(*pdtest.SearchEngine).OnFind().Fail(fmt.Errorf("the index has no %q", typed))
+				e.OnFind().Fail(fmt.Errorf("the index has no %q", typed))
 				_, err := client.Search(w.travels(w.ctx), searchFor(typed))
 				x.Equal(codes.Unavailable, status.Code(err))
 				x.NotContains(status.Convert(err).Message(), typed)

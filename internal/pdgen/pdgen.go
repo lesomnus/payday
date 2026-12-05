@@ -230,6 +230,11 @@ type Schema struct {
 	// app that declared none (payday#185).
 	Entitlements *Entitlements
 
+	// SearchQueue is what the app declared of its search queue -- the domain of
+	// payday's SearchStale -- and nil for an app that declared none
+	// (payday#379).
+	SearchQueue *SearchQueue
+
 	// Meters are what each tenant holds that the app is paid by, as the
 	// schema declares them (payday#186), each resolved against the entity it
 	// measures. Empty for an app that declares none.
@@ -306,6 +311,15 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 		return nil, err
 	}
 	s.Entitlements = entitlements
+
+	// After the entitlements, and held to them as well: the last of payday's
+	// tables an app numbers, so it is the one that is held to every other.
+	held.Entitlements = entitlementsProto(entitlements)
+	queue, err := readSearchQueue(files, held.Build())
+	if err != nil {
+		return nil, err
+	}
+	s.SearchQueue = queue
 
 	meters, err := readMeters(files)
 	if err != nil {
@@ -397,6 +411,9 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 		return nil, err
 	}
 	if err := s.checkEntitlements(); err != nil {
+		return nil, err
+	}
+	if err := s.checkSearchQueue(); err != nil {
 		return nil, err
 	}
 	if err := s.checkDomains(); err != nil {
@@ -1214,11 +1231,12 @@ func (e *Entity) Serves() bool {
 
 // Records answers whether the entity is one of payday's own records of what
 // happens -- the trail, the outbox, the archive's manifest, the access record,
-// the rows' seals, the erasures owed -- which payday writes beneath the
-// servers, and which nothing records in turn.
+// the rows' seals, the erasures owed, the search queue -- which payday writes
+// beneath the servers, and which nothing records in turn.
 func (e *Entity) Records() bool {
 	switch e.Own {
-	case pdpb.Own_OWN_AUDIT, pdpb.Own_OWN_OUTBOX, pdpb.Own_OWN_ARCHIVED, pdpb.Own_OWN_ACCESS, pdpb.Own_OWN_ROW_SEAL, pdpb.Own_OWN_OWED:
+	case pdpb.Own_OWN_AUDIT, pdpb.Own_OWN_OUTBOX, pdpb.Own_OWN_ARCHIVED, pdpb.Own_OWN_ACCESS, pdpb.Own_OWN_ROW_SEAL, pdpb.Own_OWN_OWED,
+		pdpb.Own_OWN_SEARCH_STALE:
 		return true
 	}
 

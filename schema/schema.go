@@ -30,12 +30,12 @@ import (
 	"github.com/lesomnus/payday/pdpb"
 )
 
-//go:embed payday/*.proto past/*.proto notify/*.proto entitle/*.proto
+//go:embed payday/*.proto past/*.proto notify/*.proto entitle/*.proto search/*.proto
 var files embed.FS
 
 // FS is payday's entities as they ship, for whatever copies them: those every
 // app has in `payday/`, and those an app has only when it declares them in
-// `past/`, `notify/` and `entitle/`.
+// `past/`, `notify/`, `entitle/` and `search/`.
 func FS() fs.FS { return files }
 
 // The directories of [FS], by what is in them.
@@ -59,6 +59,12 @@ const (
 	// at the domain it chose (payday#185): a tenant's copy of what it is
 	// entitled to. Its `domain:` is zero until `pd gen` writes the app's.
 	DirEntitle = "entitle"
+
+	// DirSearch is the one table an app has only when it declares a search
+	// queue -- `option (payday.app) = {search: {queue: 44}}` -- at the domain
+	// it chose (payday#379): a row for each write whose search document is
+	// stale. Its `domain:` is zero until `pd gen` writes the app's.
+	DirSearch = "search"
 )
 
 // Field is what payday declared at one number.
@@ -137,13 +143,13 @@ func OwnedOptions() (map[pdpb.Own]Options, error) {
 }
 
 // Opted answers with the markers of payday's entities that an app has only
-// when it declares their feature -- its past, notifications or entitlements --
-// and [Owned] answers about these as it does about every other.
+// when it declares their feature -- its past, notifications, entitlements or
+// search queue -- and [Owned] answers about these as it does about every other.
 //
 // Read off the directory they ship in rather than written out, the way
 // [Owned] is read off what ships: an entity is optional because it is in
-// [DirPast], [DirNotify] or [DirEntitle], so one added there is optional by
-// having been added.
+// [DirPast], [DirNotify], [DirEntitle] or [DirSearch], so one added there is
+// optional by having been added.
 func Opted() (map[pdpb.Own]bool, error) {
 	once.Do(load)
 	return opted, fail
@@ -168,7 +174,7 @@ func read() (map[pdpb.Own]map[int32]Field, map[pdpb.Own]Options, map[pdpb.Own]st
 	// Compiled as one, since the past imports the tenant -- `payday/tenant.proto`,
 	// which resolves out of the same files.
 	names := []string{}
-	for _, d := range []string{DirOwn, DirPast, DirNotify, DirEntitle} {
+	for _, d := range []string{DirOwn, DirPast, DirNotify, DirEntitle, DirSearch} {
 		es, err := files.ReadDir(d)
 		if err != nil {
 			return nil, nil, nil, err

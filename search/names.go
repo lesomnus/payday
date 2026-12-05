@@ -40,6 +40,15 @@ type Name struct {
 	// Domain is what its identifiers carry.
 	Domain pdid.Domain
 
+	// Tenant is how the tenant of a document of it is found, as the
+	// generator writes it: the row itself, none, a column, or a path of
+	// edges, by numbers and domains rather than names. What a document's
+	// [Doc.Tenant] holds follows from it, so [ShapeOf] does: a type that
+	// moves into a tenant, or reaches its tenant another way, makes documents
+	// an index made before holds under another tenant. Empty for a table
+	// written by hand, which says nothing of it.
+	Tenant string
+
 	// Fields are what it declared it is found by, in the order declared.
 	Fields []Field
 

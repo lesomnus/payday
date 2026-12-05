@@ -1290,7 +1290,7 @@ const file_app_robot_proto_rawDesc = "" +
 	"\fdate_created\x10\x0f\x8a\xbb\x16'\b\vB\x02\n" +
 	"\x00j\x04\n" +
 	"\x02id\"\x19\n" +
-	"\frobot.tenant\x1a\ttenant_idB\x89\x05\xca\xc7\x16\xd2\x04\n" +
+	"\frobot.tenant\x1a\ttenant_idB\x8d\x05\xca\xc7\x16\xd6\x04\n" +
 	"\x04\b\x11\x10\x12\x1a\f\b(\x10)2\x04\x18\x01\bZ:\x00\"\"\n" +
 	"\x0eapptest.robots\x12\a{robot}\x1a\a\n" +
 	"\x05Robot\"B\n" +
@@ -1327,7 +1327,7 @@ const file_app_robot_proto_rawDesc = "" +
 	"\rapptest.seats\x12\x06{seat}\x1a\b\n" +
 	"\x06Holder*\x02\b+2\r\n" +
 	"\v\n" +
-	"\aaccount\x10\fZ+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
+	"\aaccount\x10\f:\x02\b,Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
 var file_app_robot_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_app_robot_proto_goTypes = []any{

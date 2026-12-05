@@ -241,6 +241,12 @@ func (e Entity) each(fn func(p string, own bool, b []byte)) error {
 		}
 	}
 
+	if e.Layout.SearchQueue != nil {
+		if d, err := SearchDir(); err == nil {
+			dirs = append(dirs, protoDir{at: d, own: true})
+		}
+	}
+
 	for _, d := range dirs {
 		err := filepath.WalkDir(d.at, func(p string, _ os.DirEntry, err error) error {
 			if err != nil || !strings.HasSuffix(p, ".proto") {
@@ -302,6 +308,10 @@ func (e Entity) free() (int, error) {
 	}
 
 	if n := e.Layout.Entitlements; n != nil {
+		taken[int(n.Domain)] = true
+	}
+
+	if n := e.Layout.SearchQueue; n != nil {
 		taken[int(n.Domain)] = true
 	}
 

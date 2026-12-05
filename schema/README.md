@@ -103,3 +103,21 @@ writes it, each write on the trail (`trail: {recorded: {}}`). The grants
 themselves are the source's, served as `payday.GrantService`
 (`proto/payday/grant.proto`), and `docs/guide/entitlements.md` is how an app
 uses all of it.
+
+## `search/`
+
+One table an app has when it asks for it: the queue an app keeps for a search
+engine's index, a line for each write of a row whose search document is stale,
+written in that write's transaction (payday#379). An app declares it on the
+file that says its package is the app's:
+
+```proto
+option (payday.app) = {search: {queue: 44}};
+```
+
+and `pd gen` copies `searchstale.proto` into the app's package at that domain,
+and takes it out when the declaration goes. Its domain is the app's, and its
+fields -- 8..10 among them -- are payday's. It has no RPC, is not behind the
+wall, is erased hard and is kept off the trail: the generated
+`pd.SearchRecorder`, `pd.Record` and `pd.RecordErased` write it, and only in a
+deployment with an engine. `docs/guide/search.md` § 12 is how an app uses it.

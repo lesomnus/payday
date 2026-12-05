@@ -15,6 +15,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/config/searchtest"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/pdid"
@@ -25,6 +27,7 @@ import (
 	"github.com/lesomnus/payday/search"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/cmd"
 	"github.com/lesomnus/payday/internal/apptest/server/bare"
 	"github.com/lesomnus/payday/internal/apptest/server/core"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
@@ -56,6 +59,12 @@ type searched struct {
 func newSearched(t *testing.T) *searched {
 	t.Helper()
 	b, ctx := build(t)
+	return newSearchedOn(t, b, ctx)
+}
+
+// newSearchedOn is [newSearched] on an app a test built itself.
+func newSearchedOn(t *testing.T, b *built, ctx context.Context) *searched {
+	t.Helper()
 	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
 	require.NoError(t, err)
 	w := &searched{built: b, ctx: ctx, other: idOf(t, other.GetId())}
@@ -890,10 +899,21 @@ func TestSearchAsAnAccount(t *testing.T) {
 	for _, engine := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no engine", true: "engine"}[engine], func(t *testing.T) {
 			x := require.New(t)
-			w, ctx := withAccounts(t)
-			conn := w.conn
-			if engine {
-				e := pdtest.NewSearchEngine(t)
+			var w *accounts
+			var ctx context.Context
+			var e *pdtest.SearchEngine
+			if !engine {
+				w, ctx = withAccounts(t)
+			} else {
+				// Named as a deployment names one, so the server is built
+				// with it rather than handed it after.
+				e = pdtest.NewSearchEngine(t)
+				named, bctx := buildFrom(t, cmd.Config{
+					Db:     dbOf(t),
+					Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+					Search: searchtest.Named(t, e),
+				})
+				w, ctx = withAccountsOn(t, named, bctx)
 				b, err := bare.NewServer(w.Ent)
 				x.NoError(err)
 				for _, id := range w.robots {
@@ -903,9 +923,8 @@ func TestSearchAsAnAccount(t *testing.T) {
 					x.NoError(err)
 					x.NoError(e.Write(ctx, []search.Op{search.Put(d)}))
 				}
-				w.SearchEngine = e
-				conn = pdtest.Serve(t, w.built.grpc(t))
 			}
+			conn := w.conn
 			client := pdpb.NewResourceServiceClient(conn)
 			for _, call := range []context.Context{w.as(ctx, w.both, "acme"), w.as(ctx, w.both, "hooli"), w.as(ctx, w.one)} {
 				listed, err := app.NewRobotServiceClient(conn).List(call, app.RobotListRequest_builder{}.Build())
@@ -922,6 +941,9 @@ func TestSearchAsAnAccount(t *testing.T) {
 				}
 				x.NotEmpty(want)
 				x.Equal(want, got, "the robots its List answers")
+				if e != nil {
+					x.NotEmpty(e.TakeQueries(), "found by the engine, and not by the List")
+				}
 			}
 		})
 	}

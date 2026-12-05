@@ -30,6 +30,7 @@ import { OwedSchema } from './app/payday/owed_pb.js'
 import { PulseSchema, TallySchema } from './app/tally_pb.js'
 import { RowSealSchema } from './app/payday/rowseal_pb.js'
 import { SealSchema } from './app/seal_pb.js'
+import { SearchStaleSchema } from './app/payday/searchstale_pb.js'
 import { StintSchema } from './app/stint_pb.js'
 import { TenantSchema } from './app/payday/tenant_pb.js'
 import { ThingSchema } from './shared/thing_pb.js'
@@ -50,6 +51,7 @@ import { OwedService } from './app/payday/owed_svc_pb.js'
 import { PulseService, TallyService } from './app/tally_svc_pb.js'
 import { RowSealService } from './app/payday/rowseal_svc_pb.js'
 import { SealService } from './app/seal_svc_pb.js'
+import { SearchStaleService } from './app/payday/searchstale_svc_pb.js'
 import { StintService } from './app/stint_svc_pb.js'
 import { TenantService } from './app/payday/tenant_svc_pb.js'
 import { ThingService } from './shared/thing_svc_pb.js'
@@ -305,6 +307,16 @@ export const Seal = {
 	service: SealService,
 } as const satisfies EntityDesc
 
+/** app.SearchStale, as the store holds it. */
+export const SearchStale = {
+	typeName: "app.SearchStale",
+	schema: SearchStaleSchema,
+	domain: 44,
+	key: "id",
+	ids: ["id", "objectId"],
+	service: SearchStaleService,
+} as const satisfies EntityDesc
+
 /** app.Stint, as the store holds it. */
 export const Stint = {
 	typeName: "app.Stint",
@@ -353,5 +365,5 @@ export const Thing = {
 } as const satisfies EntityDesc
 
 /** Every entity of this app, which is what a store is opened over. */
-export const entities = [Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job, Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed, Pairing, Pulse, Reading, Robot, RowSeal, Seal, Stint, Tally, Tenant, Thing] as const
+export const entities = [Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job, Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed, Pairing, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally, Tenant, Thing] as const
 

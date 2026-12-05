@@ -69,6 +69,7 @@ func CheckOwn(s *Schema) error {
 	past := []string{}
 	notifications := []string{}
 	entitlements := []string{}
+	queue := []string{}
 	for own := range owned {
 		switch {
 		case s.Has(own):
@@ -80,6 +81,8 @@ func CheckOwn(s *Schema) error {
 			notifications = append(notifications, own.String())
 		case features[own] == schema.DirEntitle && s.Entitlements != nil:
 			entitlements = append(entitlements, own.String())
+		case features[own] == schema.DirSearch && s.SearchQueue != nil:
+			queue = append(queue, own.String())
 		}
 	}
 	sort.Strings(notifications)
@@ -92,6 +95,12 @@ func CheckOwn(s *Schema) error {
 		// quiet answer: every feature refused, every limit none.
 		return fmt.Errorf("%s: %s declares entitlements, and nothing in this schema carries the marker; run `pd gen` to restore the copy",
 			strings.Join(entitlements, ", "), s.Entitlements.At)
+	}
+	if len(gone) == 0 && len(queue) > 0 {
+		// A queue nothing writes is an index that hears of nothing: every
+		// document as it was when the queue went, with nothing failing.
+		return fmt.Errorf("%s: %s declares a search queue, and nothing in this schema carries the marker; run `pd gen` to restore the queue",
+			strings.Join(queue, ", "), s.SearchQueue.At)
 	}
 
 	sort.Strings(past)
@@ -112,6 +121,7 @@ func CheckOwn(s *Schema) error {
 	gone = append(gone, past...)
 	gone = append(gone, notifications...)
 	gone = append(gone, entitlements...)
+	gone = append(gone, queue...)
 	sort.Strings(gone)
 
 	return fmt.Errorf(
