@@ -819,6 +819,21 @@ on `at`, so every method that would change it refuses instead.
 `root.Commands = append(root.Commands, t.Commands()...)` still works, and checks
 nothing.
 
+### Beside commands payday gives functions for
+
+Some of what an operator does is a function of payday's rather than a command
+-- `pd.Digests`, a search index's `Reindex`, `Status` and `RemoveIndexes` --
+since what it needs to run is the app's: its database, its configuration, its
+engine. The app writes the command, mounts it beside the tree, and the tree
+refuses a word that is both. The test app's search commands are one such:
+
+```go
+Commands: []*xli.Command{version, cfg.NewCmdConfig(l), NewCmdServe(c), NewCmdSearch(c)},
+```
+
+each building the server from the deployment's configuration and calling one
+function; see [the search guide](search.md#commands).
+
 ### Another word for a command
 
 A command is called what the schema calls it. An alias is another word that

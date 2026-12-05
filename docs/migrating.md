@@ -12,6 +12,35 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A call's writes are indexed before it answers, and an index is made again
+
+**It applies to you** if your app builds a `search.Indexer`, implements
+`search.Rows` itself, or writes a search engine's adapter.
+
+`search.Rows` has two methods more, `All` and `Count`, which the generated
+`pd.SearchRows` has (payday#379). The indexer is told the shape of the index
+this build makes, and a call's writes are put in the index before it answers
+by an interceptor inside the watch's:
+
+```go
+s.Index = &search.Indexer{..., Shape: search.ShapeOf(pd.SearchNames)}
+s.Fresh = &search.Fresh{Indexer: *s.Index}
+// in the chain: .With(s.Watch.Interceptor()).WithUnary(s.Fresh.Unary())
+```
+
+With a shape, the loop makes the index again as it starts when the engine has
+none or one of another shape; without one it never does, and a deployment that
+has just named an engine answers every search `Unavailable` until an operator
+calls `Indexer.Reindex`. The trail's lease is the indexer's too
+(`Indexer.Lease`), so that two reindexes take turns. `pd doctor` says when an
+indexer has no `Shape`, or the app builds no `search.Fresh`.
+
+An adapter makes an index again by implementing `search.Reindexer`, and says
+how many documents it holds and removes its indexes with `search.Counter` and
+`search.IndexRemover`; its `Write` reaches an index being filled as well as the
+one that answers, and its `Find` answers `search.ErrNoIndex` with none. See
+[the search guide](guide/search.md#14-saved-then-searched-and-the-index-made-again).
+
 ## A deployment may name a search engine, and the queue is kept
 
 **It applies to you** if your app keeps a search queue (the entry below), or

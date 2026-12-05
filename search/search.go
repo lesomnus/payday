@@ -97,6 +97,28 @@
 // write changed: lines taken twice, late, or by two loops at once -- a lease
 // changing hands -- make the documents the database says.
 //
+// A call's own writes are written sooner, before it answers, by [Fresh]: the
+// same documents of the same rows, which the loop writes again when it takes
+// their lines. And an index is made again whole -- a new one filled from the
+// rows beside the one that answers, and swapped in at once -- by
+// [Indexer.Reindex], which the loop does by itself when the engine has no
+// index or one of another shape ([ShapeOf]).
+//
+// # What an engine may do besides
+//
+// An engine is two methods. What it can do more, it says by implementing an
+// interface of its own beside [Engine], which payday asserts for:
+//
+//   - [TenantRemover]: every document of a tenant taken out at once.
+//   - [Reindexer]: a new index begun beside the one that answers, filled
+//     ([Fill]) and swapped in; and what the index that answers was made for.
+//   - [Counter]: how many documents of each type the index holds.
+//   - [IndexRemover]: every index the deployment made, removed.
+//
+// Each comes with what an adapter guarantees in its documentation. An engine
+// without one is used without it: what needs it is refused with
+// [ErrUnsupported], or said in the log, and nothing else changes.
+//
 // # Versions
 //
 // What makes that safe is the version each write carries, which is decided so
@@ -150,10 +172,9 @@
 // # Rules for what comes later
 //
 // Engine gets no more methods. Adapters implement it, and a method added
-// breaks every one of them. A new ability -- making a new index and swapping
-// it in, saying how an index stands -- is an interface of its own, which an
-// adapter implements beside Engine and payday finds by asserting for it.
-// Fields may be added to Doc, Line, Op, Query and Kind.
+// breaks every one of them. A new ability is an interface of its own, as the
+// four above are, which an adapter implements beside Engine and payday finds
+// by asserting for it. Fields may be added to Doc, Line, Op, Query and Kind.
 package search
 
 import (

@@ -96,12 +96,25 @@ const (
 // is behind is not a reason to stop answering requests, and [Indexer.Spin]
 // answers an error only for a loop that was built without its parts.
 //
+// # Making the index again
+//
+// Before its first pass, a loop with a [Indexer.Shape] asks the engine what its
+// index was made for, and when there is none, or it was made for another
+// shape, makes it again from the rows ([Indexer.Reindex]) -- as a deployment
+// that has just named an engine, or a build that searches a field more,
+// starts. Its passes wait until that is done: the lines written meanwhile are
+// done after, into the new index. A search answers from the old index until
+// the new one is swapped in, and with none, Unavailable. A reindex that fails
+// is tried again as a pass that failed is, after the same back-off; an engine
+// that cannot make its index again ([Reindexer]) is said once in the log, and
+// the loop keeps the index it has.
+//
 // # When it looks
 //
 // Every [Indexer.Every] with nothing in the queue, and at once after a pass
 // that took a whole batch. Nothing wakes it sooner: what a call wrote is put in
-// the index before the call answers by what comes after this, and a loop that
-// also listened for each write would be a second way of doing that.
+// the index before the call answers by [Fresh], and a loop that also listened
+// for each write would be a second way of doing that.
 type Indexer struct {
 	// Queue is what it takes: `pd.SearchQueue(client)`.
 	Queue Queue
@@ -133,6 +146,19 @@ type Indexer struct {
 	// into adapters' modules through `resource`, and a logging library
 	// imported here would be in each of theirs.
 	Log *slog.Logger
+
+	// Shape is what this build makes an index for: [ShapeOf] of the app's
+	// `pd.SearchNames`. The loop compares it, as it starts, with what the
+	// engine's index was made for, and makes the index again when they
+	// differ or there is none ([Indexer.Reindex]); a reindex records it with
+	// the index it makes. Empty is a loop that never makes the index again by
+	// itself, and an indexer that cannot be asked to.
+	Shape string
+
+	// Lease keeps two reindexes apart across the processes of a deployment
+	// ([ReindexName]): the deployment's, as `spin.lease` names it. Nil keeps
+	// them apart only within this process.
+	Lease Lease
 }
 
 func (x Indexer) SpinName() string { return IndexerName }
@@ -183,6 +209,11 @@ func (x Indexer) Spin(ctx context.Context) error {
 			"a tenant taken out of the deployment whole keeps its documents until the index is made again",
 			slog.String("engine", fmt.Sprintf("%T", x.Engine)))
 	}
+	if _, ok := x.Engine.(Reindexer); !ok && x.Shape != "" {
+		l.WarnContext(ctx, "search: the engine cannot make its index again; "+
+			"an index of another shape, or none, stays as it is until it is made with the engine's own tools",
+			slog.String("engine", fmt.Sprintf("%T", x.Engine)))
+	}
 
 	every := cmp.Or(x.Every, DefaultIndexEvery)
 	first := cmp.Or(x.Retry, DefaultIndexRetry)
@@ -192,9 +223,20 @@ func (x Indexer) Spin(ctx context.Context) error {
 		said    time.Time     // when that was last said
 		backoff time.Duration // the next wait after a failure
 		behind  time.Time     // when the index was last said to be behind; zero once it is not
+		made    bool          // the index is of this build's shape, or is not asked about
 	)
 	for {
-		n, err := x.Pass(ctx)
+		var (
+			n   int
+			err error
+		)
+		if !made {
+			err = x.ensure(ctx)
+			made = err == nil
+		}
+		if made {
+			n, err = x.Pass(ctx)
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -320,12 +362,13 @@ func (x Indexer) Pass(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	// After the queue and before anything else. What fills a new index while
-	// this one goes on being written to finds the indexes to write to here,
-	// after the lines are read: a fill that began before this read is written
-	// to by this pass, and one that began after it reads every row this pass
-	// is about for itself. Read the other way round, a fill that began between
-	// the two would miss this batch's writes.
+	// The queue is read first, and the rows after it, and the indexes to
+	// write to are read last, by the engine's Write as it begins (see
+	// [Reindexer]): so a fill that began before the rows were read is written
+	// to by this pass, and one that began after reads every row this pass is
+	// about for itself. Read the other way round -- the indexes kept from
+	// before the rows -- a fill that began between the two would miss this
+	// batch's writes. See [Indexer.Reindex].
 
 	l := x.log()
 	known := map[string]bool{}

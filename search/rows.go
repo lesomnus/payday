@@ -39,6 +39,17 @@ type Rows interface {
 	// -- [pdid.Nil] for the first page. A type that is in no tenant, `global`,
 	// answers none. A type it does not know is an error.
 	Tenant(ctx context.Context, typ string, tenant pdid.Id, after pdid.Id, n int) ([]Row, error)
+
+	// All answers at most `n` rows of type `typ`, of every tenant and of none,
+	// erased ones included, in the order of their keys, from the first key
+	// after `after` -- [pdid.Nil] for the first page: what a reindex fills a
+	// new index from. A type it does not know is an error.
+	All(ctx context.Context, typ string, after pdid.Id, n int) ([]Row, error)
+
+	// Count is how many rows of type `typ` there are that are not erased:
+	// how many documents of it an index that is current holds. A type it
+	// does not know is an error.
+	Count(ctx context.Context, typ string) (int, error)
 }
 
 // Row is one row as [Rows] reads it now.

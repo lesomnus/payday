@@ -487,3 +487,22 @@ nothing in it outlives them for long; what keeps it is the loop
   oldest line: `Indexer.Behind(ctx)`, for a status page or a command of the
   app's, and `search: the index is behind the database` in the log once a
   minute while the oldest line is more than a minute old.
+- **Making the index again.** The loop makes it by itself as it starts when
+  the engine has none, or one of another shape -- a build that searches a
+  field more -- and a search answers from the old index until the new one is
+  swapped in, or `Unavailable` with none. An operator asks for one with
+  `Indexer.Reindex(ctx)`, which returns once the new index is swapped in, with
+  the documents of each type it wrote; it takes turns with the loop's own on
+  the deployment's lease. An engine that cannot make its index again refuses
+  it (`search.ErrUnsupported`), and the loop keeps the index it has.
+- **How it stands**: `Indexer.Status(ctx)` -- each type's rows in the
+  database and documents in the index, the shape of the index and of this
+  build, the queue, and whether a reindex is running.
+- **Taking search out**: `Indexer.RemoveIndexes(ctx)` removes every index the
+  deployment made in its engine, after which the deployment names none.
+
+These are functions, and the commands are the app's: the test app mounts
+`search reindex`, `search status` and `search remove --yes`, each building the
+server from the deployment's configuration and calling one of them
+(`internal/apptest/cli/search.go`). See
+[the search guide](search.md#14-saved-then-searched-and-the-index-made-again).

@@ -1,4 +1,4 @@
-package search_test
+package searchindex_test
 
 import (
 	"bytes"
@@ -74,6 +74,11 @@ type rows struct {
 	types []string
 	now   map[pdid.Id]search.Row
 	reads int
+
+	// pages is how many pages All has read; onPage, when set, is called
+	// before each is read, with its number, and its error is the page's.
+	pages  int
+	onPage func(page int) error
 }
 
 func newRows(types ...string) *rows {
@@ -121,6 +126,49 @@ func (r *rows) Tenant(_ context.Context, typ string, tenant pdid.Id, after pdid.
 	}
 	slices.SortFunc(out, func(a, b search.Row) int { return bytes.Compare(a.Doc.ID[:], b.Doc.ID[:]) })
 	return out[:min(n, len(out))], nil
+}
+
+func (r *rows) All(_ context.Context, typ string, after pdid.Id, n int) ([]search.Row, error) {
+	r.mu.Lock()
+	r.pages++
+	page, hook := r.pages, r.onPage
+	r.mu.Unlock()
+	if hook != nil {
+		// Outside the lock: what a test does between two pages may be to
+		// change a row.
+		if err := hook(page); err != nil {
+			return nil, err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !slices.Contains(r.types, typ) {
+		return nil, fmt.Errorf("no type %q", typ)
+	}
+	out := []search.Row{}
+	for _, v := range r.now {
+		if v.Doc.Type == typ && (after.IsZero() || bytes.Compare(v.Doc.ID[:], after[:]) > 0) {
+			out = append(out, v)
+		}
+	}
+	slices.SortFunc(out, func(a, b search.Row) int { return bytes.Compare(a.Doc.ID[:], b.Doc.ID[:]) })
+	return out[:min(n, len(out))], nil
+}
+
+func (r *rows) Count(_ context.Context, typ string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !slices.Contains(r.types, typ) {
+		return 0, fmt.Errorf("no type %q", typ)
+	}
+	n := 0
+	for _, v := range r.now {
+		if v.Doc.Type == typ && v.Erased.IsZero() {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // clock is a clock a test moves.

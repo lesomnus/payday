@@ -78,6 +78,7 @@ func Cmd(c *cmd.Config) *xli.Command {
 			version,
 			cfg.NewCmdConfig(l),
 			NewCmdServe(c),
+			NewCmdSearch(c),
 		},
 
 		Handler: xli.Chain(cfg.Load(l, version), xli.RequireSubcommand()),

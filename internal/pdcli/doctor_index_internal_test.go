@@ -49,6 +49,7 @@ import (
 
 type Server struct {
 	Index *search.Indexer
+	Fresh *search.Fresh
 	Spin  []any
 }
 
@@ -59,8 +60,10 @@ func Build(engine search.Engine) *Server {
 			Queue:  pd.SearchQueue(nil),
 			Rows:   pd.SearchRows(nil),
 			Engine: engine,
+			Shape:  search.ShapeOf(pd.SearchNames),
 		}
 		s.Spin = append(s.Spin, s.Index)
+		s.Fresh = &search.Fresh{Indexer: *s.Index}
 	}
 
 	return s
@@ -90,7 +93,7 @@ func TestAQueueNothingTakesIsSaid(t *testing.T) {
 func TestAnIndexerWithoutItsPartsOrThatDoesNotSpinIsSaid(t *testing.T) {
 	x := require.New(t)
 
-	for _, field := range []string{"Queue", "Rows", "Engine"} {
+	for _, field := range []string{"Queue", "Rows", "Engine", "Shape"} {
 		lines := []string{}
 		for _, l := range strings.Split(indexing, "\n") {
 			if !strings.HasPrefix(strings.TrimSpace(l), field+":") {
@@ -98,11 +101,27 @@ func TestAnIndexerWithoutItsPartsOrThatDoesNotSpinIsSaid(t *testing.T) {
 			}
 		}
 		x.Contains(indexed(t, true, map[string]string{"cmd/serve.go": strings.Join(lines, "\n")}),
-			"cmd/serve.go:17 builds a search.Indexer with no "+field, field)
+			"cmd/serve.go:18 builds a search.Indexer with no "+field, field)
 	}
 
 	src := strings.Replace(indexing, "\t\ts.Spin = append(s.Spin, s.Index)\n", "", 1)
 	said := indexed(t, true, map[string]string{"cmd/serve.go": src})
-	x.Contains(said, "cmd/serve.go:17 builds a search.Indexer that is never handed to spin.Run")
+	x.Contains(said, "cmd/serve.go:18 builds a search.Indexer that is never handed to spin.Run")
 	x.Contains(said, "s.Spin = append(s.Spin, s.Index)")
+}
+
+// TestAnIndexerWithNoShapeOrNoFreshIsSaid: an indexer that never makes its
+// index by itself, and an app that indexes no call's writes before it
+// answers.
+func TestAnIndexerWithNoShapeOrNoFreshIsSaid(t *testing.T) {
+	x := require.New(t)
+
+	src := strings.Replace(indexing, "\t\t\tShape:  search.ShapeOf(pd.SearchNames),\n", "", 1)
+	x.Contains(indexed(t, true, map[string]string{"cmd/serve.go": src}),
+		"cmd/serve.go:18 builds a search.Indexer with no Shape, so it never makes the engine's index by itself")
+
+	src = strings.Replace(indexing, "\t\ts.Fresh = &search.Fresh{Indexer: *s.Index}\n", "", 1)
+	said := indexed(t, true, map[string]string{"cmd/serve.go": src})
+	x.Contains(said, "cmd/serve.go:18 builds a search.Indexer and the app builds no search.Fresh")
+	x.Contains(said, "WithUnary(s.Fresh.Unary())")
 }

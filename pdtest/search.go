@@ -35,6 +35,22 @@ import (
 // identifier's bytes, which for identifiers payday minted is the order they
 // were made in.
 //
+// # Its indexes
+//
+// It keeps an index that answers, as a deployment's engine does once one has
+// been made, and implements every ability `search` asks for beside Engine:
+// [search.TenantRemover], [search.Reindexer] -- a second index begun beside
+// the first ([SearchEngine.Begin]), written to by every Write alongside it and
+// by its [search.Fill] alone, and swapped in for it at once or abandoned --
+// [search.Counter] and [search.IndexRemover]. It starts with an index made for
+// no shape at all, "", so a loop told a shape makes it again as it starts; a
+// test says what it was made for ([SearchEngine.Made]), or that there is none
+// ([SearchEngine.RemoveIndexes]), after which Find answers [search.ErrNoIndex]
+// and Write writes nothing. Find answers from the index that answers, and
+// never from one being filled. A test of an engine without these hides them:
+//
+//	var engine search.Engine = struct{ search.Engine }{e}
+//
 // The lies are what a test of the caller needs to say "whatever the engine
 // answers, a row the caller may not read is not shown": a candidate that is no
 // row at all ([SearchEngine.Invent]), rows of every tenant
@@ -49,7 +65,10 @@ import (
 type SearchEngine struct {
 	mu sync.Mutex
 
-	held map[heldKey]held
+	// answering is the index Find answers from, nil for none; filling is the
+	// one a fill is writing, nil for none.
+	answering *searchIndex
+	filling   *searchIndex
 
 	invented       []search.Candidate
 	ignoreTenants  bool
@@ -59,14 +78,25 @@ type SearchEngine struct {
 	flipMore       bool
 	findWith       func(search.Query) ([]search.Candidate, bool)
 
-	write, find faults
+	write, find, fill faults
 
 	ops     []search.Op
 	queries []search.Query
 	tenants []pdid.Id
+	begun   int
 
 	tb   testing.TB
 	done bool // the test has finished: it can no longer be failed
+}
+
+// searchIndex is one index: what it was made for, and what it holds.
+type searchIndex struct {
+	shape string
+	held  map[heldKey]held
+}
+
+func newSearchIndex(shape string) *searchIndex {
+	return &searchIndex{shape: shape, held: map[heldKey]held{}}
 }
 
 type heldKey struct {
@@ -99,7 +129,7 @@ type faults struct {
 // would answer Unavailable, carry the reason to nobody. After the test has
 // ended that answer is the error alone.
 func NewSearchEngine(tb testing.TB) *SearchEngine {
-	e := &SearchEngine{tb: tb, held: map[heldKey]held{}}
+	e := &SearchEngine{tb: tb, answering: newSearchIndex("")}
 	if tb != nil {
 		tb.Cleanup(func() {
 			e.mu.Lock()
@@ -194,30 +224,39 @@ func (e *SearchEngine) Honest() *SearchEngine {
 	return e
 }
 
-// SearchFaults is how one of a [SearchEngine]'s two methods fails:
-// [SearchEngine.OnWrite] or [SearchEngine.OnFind]. Each method answers the
-// engine, so a test goes on telling it what to do.
+// SearchFaults is how a kind of a [SearchEngine]'s calls fails:
+// [SearchEngine.OnWrite], [SearchEngine.OnFind] or [SearchEngine.OnFill]. Each
+// method answers the engine, so a test goes on telling it what to do.
 type SearchFaults struct {
-	e    *SearchEngine
-	find bool
+	e *SearchEngine
+	f func(*SearchEngine) *faults
 }
 
 // OnWrite is how every Write fails, apart from Find: an engine that takes no
 // writes while it answers from what it held, as one does whose writes queue up
 // behind a full disk.
-func (e *SearchEngine) OnWrite() SearchFaults { return SearchFaults{e: e} }
+//
+// RemoveTenant and RemoveIndexes fail as Write does.
+func (e *SearchEngine) OnWrite() SearchFaults {
+	return SearchFaults{e: e, f: func(e *SearchEngine) *faults { return &e.write }}
+}
 
-// OnFind is how every Find fails, apart from Write.
-func (e *SearchEngine) OnFind() SearchFaults { return SearchFaults{e: e, find: true} }
+// OnFind is how every Find fails, apart from Write; IndexState and Count,
+// which read as Find does, fail with it.
+func (e *SearchEngine) OnFind() SearchFaults {
+	return SearchFaults{e: e, f: func(e *SearchEngine) *faults { return &e.find }}
+}
+
+// OnFill is how a reindex's calls fail, apart from Write and Find: Begin, and
+// a Fill's Write and Swap. Abandon never fails.
+func (e *SearchEngine) OnFill() SearchFaults {
+	return SearchFaults{e: e, f: func(e *SearchEngine) *faults { return &e.fill }}
+}
 
 func (f SearchFaults) set(do func(*faults)) *SearchEngine {
 	f.e.mu.Lock()
 	defer f.e.mu.Unlock()
-	if f.find {
-		do(&f.e.find)
-	} else {
-		do(&f.e.write)
-	}
+	do(f.f(f.e))
 	return f.e
 }
 
@@ -274,16 +313,18 @@ func (e *SearchEngine) Before(f func(context.Context) error) *SearchEngine {
 	return e.OnFind().Before(f)
 }
 
-// Heal takes away every failure of both methods. Lies are not failures; see
-// [SearchEngine.Honest].
+// Heal takes away every failure of every call, a reindex's too. Lies are not
+// failures; see [SearchEngine.Honest].
 func (e *SearchEngine) Heal() *SearchEngine {
 	e.OnWrite().Heal()
+	e.OnFill().Heal()
 	return e.OnFind().Heal()
 }
 
 // Write records `ops` and, unless it was told to fail, applies them in order,
-// each that is not older than what it holds of its row. A misused op fails the
-// test, and none of `ops` is applied.
+// each that is not older than what it holds of its row, to the index that
+// answers and to one being filled; with neither, to nothing. A misused op
+// fails the test, and none of `ops` is applied.
 func (e *SearchEngine) Write(ctx context.Context, ops []search.Op) error {
 	e.mu.Lock()
 	for _, op := range ops {
@@ -296,26 +337,37 @@ func (e *SearchEngine) Write(ctx context.Context, ops []search.Op) error {
 			return e.misused(fmt.Sprintf("op %d of %d, of %s %s: %s", i, len(ops), op.Doc.Type, op.Doc.ID, why))
 		}
 	}
-	if err := e.failing(ctx, false); err != nil {
+	if err := e.failing(ctx, &e.write); err != nil {
 		return err
 	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	for _, ix := range []*searchIndex{e.answering, e.filling} {
+		ix.apply(ops)
+	}
+	return nil
+}
+
+// apply applies `ops` to the index, each that is not older than what it holds
+// of its row; to no index, nothing.
+func (ix *searchIndex) apply(ops []search.Op) {
+	if ix == nil {
+		return
+	}
 	for _, op := range ops {
 		k := heldKey{op.Doc.Type, op.Doc.ID}
-		if h, ok := e.held[k]; ok && op.Doc.Version.Before(h.doc.Version) {
+		if h, ok := ix.held[k]; ok && op.Doc.Version.Before(h.doc.Version) {
 			continue
 		}
 		if op.Remove {
 			// The tenant of what it removed is kept with the removal, for
 			// RemoveTenant to forget the removal with the tenant.
-			e.held[k] = held{doc: search.Doc{Type: op.Doc.Type, ID: op.Doc.ID, Tenant: e.held[k].doc.Tenant, Version: op.Doc.Version}, removed: true}
+			ix.held[k] = held{doc: search.Doc{Type: op.Doc.Type, ID: op.Doc.ID, Tenant: ix.held[k].doc.Tenant, Version: op.Doc.Version}, removed: true}
 			continue
 		}
-		e.held[k] = held{doc: cloneDoc(op.Doc)}
+		ix.held[k] = held{doc: cloneDoc(op.Doc)}
 	}
-	return nil
 }
 
 func misusedOp(op search.Op) string {
@@ -341,8 +393,9 @@ func misusedOp(op search.Op) string {
 	return ""
 }
 
-// Find records `q` and, unless it was told to fail, answers it: from what it
-// holds, as told to lie, or as [SearchEngine.FindWith] says.
+// Find records `q` and, unless it was told to fail, answers it: from what the
+// index that answers holds, as told to lie, or as [SearchEngine.FindWith]
+// says. With no index it answers [search.ErrNoIndex].
 func (e *SearchEngine) Find(ctx context.Context, q search.Query) ([]search.Candidate, bool, error) {
 	e.mu.Lock()
 	e.queries = append(e.queries, cloneQuery(q))
@@ -353,7 +406,7 @@ func (e *SearchEngine) Find(ctx context.Context, q search.Query) ([]search.Candi
 	case q.Limit < 0:
 		return nil, false, e.misused(fmt.Sprintf("the limit is %d", q.Limit))
 	}
-	if err := e.failing(ctx, true); err != nil {
+	if err := e.failing(ctx, &e.find); err != nil {
 		return nil, false, err
 	}
 
@@ -370,13 +423,17 @@ func (e *SearchEngine) Find(ctx context.Context, q search.Query) ([]search.Candi
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.answering == nil {
+		return nil, false, search.ErrNoIndex
+	}
+	answering := e.answering.held
 
 	type hit struct {
 		c   search.Candidate
 		deg search.Degree
 	}
-	keys := make([]heldKey, 0, len(e.held))
-	for k := range e.held {
+	keys := make([]heldKey, 0, len(answering))
+	for k := range answering {
 		keys = append(keys, k)
 	}
 	slices.SortFunc(keys, func(a, b heldKey) int { return slices.Compare(a.id[:], b.id[:]) })
@@ -385,7 +442,7 @@ func (e *SearchEngine) Find(ctx context.Context, q search.Query) ([]search.Candi
 	seen := map[heldKey]bool{}
 	for _, kind := range q.Kinds {
 		for _, k := range keys {
-			h := e.held[k]
+			h := answering[k]
 			if k.typ != kind.Type || h.removed || seen[k] {
 				continue
 			}
@@ -450,13 +507,11 @@ func (e *SearchEngine) misused(why string) error {
 	return err
 }
 
-// failing is the failure of Write, or of Find, it was told to answer with.
-func (e *SearchEngine) failing(ctx context.Context, find bool) error {
+// failing is the failure of the calls `which` is of that it was told to
+// answer with.
+func (e *SearchEngine) failing(ctx context.Context, which *faults) error {
 	e.mu.Lock()
-	f := e.write
-	if find {
-		f = e.find
-	}
+	f := *which
 	e.mu.Unlock()
 
 	if f.before != nil {
@@ -480,9 +535,9 @@ func (e *SearchEngine) failing(ctx context.Context, find bool) error {
 }
 
 // RemoveTenant takes out every document of `tenant`, and forgets every
-// removal of a row it held a document of in it: what it held of the tenant is
-// gone, as [search.TenantRemover] says. It is recorded, and fails as Write
-// does ([SearchEngine.OnWrite]).
+// removal of a row it held a document of in it, in every index it has: what
+// it held of the tenant is gone, as [search.TenantRemover] says. It is
+// recorded, and fails as Write does ([SearchEngine.OnWrite]).
 //
 // A test of an engine that cannot do it hides it:
 //
@@ -491,15 +546,20 @@ func (e *SearchEngine) RemoveTenant(ctx context.Context, tenant pdid.Id) error {
 	e.mu.Lock()
 	e.tenants = append(e.tenants, tenant)
 	e.mu.Unlock()
-	if err := e.failing(ctx, false); err != nil {
+	if err := e.failing(ctx, &e.write); err != nil {
 		return err
 	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for k, h := range e.held {
-		if h.doc.Tenant == tenant {
-			delete(e.held, k)
+	for _, ix := range []*searchIndex{e.answering, e.filling} {
+		if ix == nil {
+			continue
+		}
+		for k, h := range ix.held {
+			if h.doc.Tenant == tenant {
+				delete(ix.held, k)
+			}
 		}
 	}
 	return nil
@@ -513,13 +573,28 @@ func (e *SearchEngine) RemovedTenants() []pdid.Id {
 	return slices.Clone(e.tenants)
 }
 
-// Docs is every document it holds now, by type and then identifier: what an
-// index would answer from.
+// Docs is every document the index that answers holds now, by type and then
+// identifier: what a search is answered from. None with no index.
 func (e *SearchEngine) Docs() []search.Doc {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.answering.docs()
+}
+
+// Filling is every document the index being filled holds now, as Docs says
+// them, and whether one is.
+func (e *SearchEngine) Filling() ([]search.Doc, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.filling.docs(), e.filling != nil
+}
+
+func (ix *searchIndex) docs() []search.Doc {
 	out := []search.Doc{}
-	for _, h := range e.held {
+	if ix == nil {
+		return out
+	}
+	for _, h := range ix.held {
 		if !h.removed {
 			out = append(out, cloneDoc(h.doc))
 		}
@@ -533,24 +608,164 @@ func (e *SearchEngine) Docs() []search.Doc {
 	return out
 }
 
-// Doc is the document it holds of row `id` of `typ`, and whether it holds one;
-// a row removed it holds none of.
+// Doc is the document the index that answers holds of row `id` of `typ`, and
+// whether it holds one; a row removed it holds none of.
 func (e *SearchEngine) Doc(typ string, id pdid.Id) (search.Doc, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	h, ok := e.held[heldKey{typ, id}]
+	if e.answering == nil {
+		return search.Doc{}, false
+	}
+	h, ok := e.answering.held[heldKey{typ, id}]
 	if !ok || h.removed {
 		return search.Doc{}, false
 	}
 	return cloneDoc(h.doc), true
 }
 
-// Clear forgets every document it holds and every removal, as an index lost
-// and made again empty does. What it was handed is kept.
+// Clear forgets every document the index that answers holds and every
+// removal, as an index lost and made again empty does; it keeps what the index
+// was made for, and with none, it makes one made for nothing, "". What it was
+// handed is kept.
 func (e *SearchEngine) Clear() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.held = map[heldKey]held{}
+	if e.answering == nil {
+		e.answering = newSearchIndex("")
+		return
+	}
+	e.answering.held = map[heldKey]held{}
+}
+
+// Made says the index that answers was made for `shape`, as one a reindex
+// swapped in would have been, and makes an empty one if there is none.
+func (e *SearchEngine) Made(shape string) *SearchEngine {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.answering == nil {
+		e.answering = newSearchIndex(shape)
+	}
+	e.answering.shape = shape
+	return e
+}
+
+// IndexState is what index answers, as [search.Reindexer] says it; it fails
+// as Find does ([SearchEngine.OnFind]).
+func (e *SearchEngine) IndexState(ctx context.Context) (search.IndexState, error) {
+	if err := e.failing(ctx, &e.find); err != nil {
+		return search.IndexState{}, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st := search.IndexState{Filling: e.filling != nil}
+	if e.answering != nil {
+		st.Exists, st.Shape = true, e.answering.shape
+	}
+	return st, nil
+}
+
+// Begin starts an empty index made for `shape` beside the one that answers,
+// which every Write reaches from now on as well, and removes one an earlier
+// Begin left; it fails as [SearchEngine.OnFill] says. A Fill of an index that
+// was since swapped in, abandoned or replaced answers an error to everything.
+func (e *SearchEngine) Begin(ctx context.Context, shape string) (search.Fill, error) {
+	if err := e.failing(ctx, &e.fill); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.filling = newSearchIndex(shape)
+	e.begun++
+	return &searchFill{e: e, ix: e.filling}, nil
+}
+
+// Begun is how many times Begin made an index, failed or not after.
+func (e *SearchEngine) Begun() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.begun
+}
+
+// searchFill is a [search.Fill] of a [SearchEngine].
+type searchFill struct {
+	e  *SearchEngine
+	ix *searchIndex
+}
+
+// errFillGone is what a Fill answers once its index is no longer being filled.
+var errFillGone = errors.New("pdtest: this index is not being filled any more: it was swapped in, abandoned, or replaced by another Begin")
+
+func (f *searchFill) Write(ctx context.Context, ops []search.Op) error {
+	for i, op := range ops {
+		if why := misusedOp(op); why != "" {
+			return f.e.misused(fmt.Sprintf("a fill's op %d of %d, of %s %s: %s", i, len(ops), op.Doc.Type, op.Doc.ID, why))
+		}
+	}
+	if err := f.e.failing(ctx, &f.e.fill); err != nil {
+		return err
+	}
+	f.e.mu.Lock()
+	defer f.e.mu.Unlock()
+	if f.e.filling != f.ix {
+		return errFillGone
+	}
+	f.ix.apply(ops)
+	return nil
+}
+
+func (f *searchFill) Swap(ctx context.Context) error {
+	if err := f.e.failing(ctx, &f.e.fill); err != nil {
+		return err
+	}
+	f.e.mu.Lock()
+	defer f.e.mu.Unlock()
+	if f.e.filling != f.ix {
+		return errFillGone
+	}
+	f.e.answering, f.e.filling = f.ix, nil
+	return nil
+}
+
+func (f *searchFill) Abandon(context.Context) error {
+	f.e.mu.Lock()
+	defer f.e.mu.Unlock()
+	if f.e.filling == f.ix {
+		f.e.filling = nil
+	}
+	return nil
+}
+
+// Count is how many documents of each type the index that answers holds, as
+// [search.Counter] says; it fails as Find does.
+func (e *SearchEngine) Count(ctx context.Context) (map[string]int, error) {
+	if err := e.failing(ctx, &e.find); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.answering == nil {
+		return nil, search.ErrNoIndex
+	}
+	out := map[string]int{}
+	for k, h := range e.answering.held {
+		if !h.removed {
+			out[k.typ]++
+		}
+	}
+	return out, nil
+}
+
+// RemoveIndexes removes every index it has, as [search.IndexRemover] says:
+// Find answers [search.ErrNoIndex] after, and Write writes nothing. It fails
+// as Write does.
+func (e *SearchEngine) RemoveIndexes(ctx context.Context) error {
+	if err := e.failing(ctx, &e.write); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.answering, e.filling = nil, nil
+	return nil
 }
 
 // Ops is every op it was handed since it was made or [SearchEngine.Reset], in
@@ -616,4 +831,7 @@ func cloneQuery(q search.Query) search.Query {
 var (
 	_ search.Engine        = (*SearchEngine)(nil)
 	_ search.TenantRemover = (*SearchEngine)(nil)
+	_ search.Reindexer     = (*SearchEngine)(nil)
+	_ search.Counter       = (*SearchEngine)(nil)
+	_ search.IndexRemover  = (*SearchEngine)(nil)
 )

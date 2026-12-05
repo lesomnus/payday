@@ -22978,7 +22978,8 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 // an entity that declares a search, in the write's own transaction
 // (payday#379): a committed write is always heard of by what keeps the
 // engine's index, and a rolled-back one leaves nothing. It holds which row,
-// and nothing of what the row holds.
+// and nothing of what the row holds; and it notes the row into the call
+// (`search.Note`), for `search.Fresh` to index before the call answers.
 //
 // It writes a line only when `content.Search` says the deployment has an
 // engine to drain them, and is a recorder that does nothing otherwise --
@@ -23020,7 +23021,12 @@ func (r searchRecorder) Record(ctx context.Context, s bare.Server, c bare.Change
 		return fmt.Errorf("search: a write of %s by a key of %T, which is no row's", c.Entity, c.Key)
 	}
 
-	return searchStale(ctx, s.Db, apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW, t, []pdid.Id{pdid.Id(k)})
+	if err := searchStale(ctx, s.Db, apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW, t, []pdid.Id{pdid.Id(k)}); err != nil {
+		return err
+	}
+	search.Note(ctx, t, pdid.Id(k))
+
+	return nil
 }
 
 // searchType is the type of the document of a row of domain `d`, and false
@@ -23048,7 +23054,10 @@ func searchType(d pdid.Domain) (string, bool) {
 // row of an entity that declares a search, on `db`, when `content.Search`
 // says the deployment has an engine: what Record and RecordErased add to
 // the trail's line, in the same transaction. A row that is gone is a line
-// like any other; what takes it finds the row gone.
+// like any other; what takes it finds the row gone. Each is noted into the
+// call `ctx` is of, as the recorder notes its rows, and into nothing outside
+// one: an RPC of the app's own that writes beneath the servers has what it
+// wrote indexed before it answers, as any other.
 func searchRecorded(ctx context.Context, db *ent.Client, content audit.Contents, ids []pdid.Id) error {
 	if !content.Search {
 		return nil
@@ -23064,6 +23073,7 @@ func searchRecorded(ctx context.Context, db *ent.Client, content audit.Contents,
 		if err := searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW, t, byType[t]); err != nil {
 			return err
 		}
+		search.Note(ctx, t, byType[t]...)
 	}
 
 	return nil
@@ -23328,6 +23338,100 @@ func (r searchRows) Tenant(ctx context.Context, typ string, tenant pdid.Id, afte
 	}
 
 	return nil, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+func (r searchRows) All(ctx context.Context, typ string, after pdid.Id, n int) ([]search.Row, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	s, err := bare.NewServer(r.db)
+	if err != nil {
+		return nil, err
+	}
+
+	switch typ {
+	case searchJointName.Type:
+		q := r.db.Joint.Query()
+		if !after.IsZero() {
+			q.Where(entJoint.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entJoint.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchJointRows(ctx, s, rows)
+	case searchMachineName.Type:
+		q := r.db.Machine.Query()
+		if !after.IsZero() {
+			q.Where(entMachine.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entMachine.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchMachineRows(ctx, s, rows)
+	case searchReadingName.Type:
+		q := r.db.Reading.Query()
+		if !after.IsZero() {
+			q.Where(entReading.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entReading.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchReadingRows(ctx, s, rows)
+	case searchRobotName.Type:
+		q := r.db.Robot.Query()
+		if !after.IsZero() {
+			q.Where(entRobot.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entRobot.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchRobotRows(ctx, s, rows)
+	case searchTenantName.Type:
+		q := r.db.Tenant.Query()
+		if !after.IsZero() {
+			q.Where(entTenant.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entTenant.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchTenantRows(ctx, s, rows)
+	case searchThingName.Type:
+		q := r.db.Thing.Query()
+		if !after.IsZero() {
+			q.Where(entThing.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entThing.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchThingRows(ctx, s, rows)
+	}
+
+	return nil, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+func (r searchRows) Count(ctx context.Context, typ string) (int, error) {
+	switch typ {
+	case searchJointName.Type:
+		return r.db.Joint.Query().Where(entJoint.DateErasedIsNil()).Count(ctx)
+	case searchMachineName.Type:
+		return r.db.Machine.Query().Where(entMachine.DateErasedIsNil()).Count(ctx)
+	case searchReadingName.Type:
+		return r.db.Reading.Query().Count(ctx)
+	case searchRobotName.Type:
+		return r.db.Robot.Query().Where(entRobot.DateErasedIsNil()).Count(ctx)
+	case searchTenantName.Type:
+		return r.db.Tenant.Query().Count(ctx)
+	case searchThingName.Type:
+		return r.db.Thing.Query().Where(entThing.DateErasedIsNil()).Count(ctx)
+	}
+
+	return 0, fmt.Errorf("search: %q is no type a search finds", typ)
 }
 
 // searchJointRows is each of `vs` as SearchRows answers it.

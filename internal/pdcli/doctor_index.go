@@ -24,11 +24,18 @@ const searchPkg = "github.com/lesomnus/payday/search"
 // to an `append` or in a slice. What it cannot see is whether the literal is
 // built in every deployment that names an engine, or whether the engine it is
 // given is the one the queue's switch and `pd.Search` were.
+//
+// Two more, quiet as well. An indexer with no `Shape` never makes the index
+// again by itself: a deployment that has just named an engine has no index, and
+// every search is Unavailable until an operator asks for one. And an app that
+// builds an indexer and no `search.Fresh` has a person who saves a row and
+// searches for it at once not find it for up to a second. Whether the Fresh it
+// builds is put in the chain the app serves, the syntax does not say.
 func doctorSearchIndex(l Layout) []Finding {
 	if l.SearchQueue == nil {
 		return nil
 	}
-	w := readWiring(l, searchPkg, "Indexer", "", "Queue", "Rows", "Engine")
+	w := readWiring(l, searchPkg, "Indexer", "", "Queue", "Rows", "Engine", "Shape")
 
 	var vs []Finding
 	if len(w.loops) == 0 {
@@ -40,12 +47,14 @@ func doctorSearchIndex(l Layout) []Finding {
 		Queue:  pd.SearchQueue(client),
 		Rows:   pd.SearchRows(client),
 		Engine: engine,
+		Shape:  search.ShapeOf(pd.SearchNames),
 		Log:    log.From(ctx),
 	}
 	s.Spin = append(s.Spin, s.Index)
+	s.Fresh = &search.Fresh{Indexer: *s.Index}
 }
 
-docs/guide/search.md, section 13, has the rest.`,
+docs/guide/search.md, sections 13 and 14, have the rest.`,
 		})
 	}
 
@@ -63,6 +72,14 @@ docs/guide/search.md, section 13, has the rest.`,
 				})
 			}
 		}
+		if !w.says(r, "Shape") {
+			vs = append(vs, Finding{
+				What: fmt.Sprintf("%s builds a search.Indexer with no Shape, so it never makes the engine's index "+
+					"by itself: a deployment that has just named an engine has none, and every search is "+
+					"Unavailable until an operator makes one", r.at),
+				Fix: "Shape: search.ShapeOf(pd.SearchNames),",
+			})
+		}
 
 		if w.spins(r) {
 			continue
@@ -71,6 +88,19 @@ docs/guide/search.md, section 13, has the rest.`,
 			What: fmt.Sprintf("%s builds a search.Indexer that is never handed to spin.Run, so the queue is "+
 				"taken by nothing: it grows by a line a write, and the engine's index stays as it was", r.at),
 			Fix: fmt.Sprintf("s.Spin = append(s.Spin, %s)", r.shownAs("s.Index")),
+		})
+	}
+
+	if len(w.loops) > 0 && len(readWiring(l, searchPkg, "Fresh", "").loops) == 0 {
+		vs = append(vs, Finding{
+			What: w.loops[0].at + " builds a search.Indexer and the app builds no search.Fresh, so what a call " +
+				"wrote is found by a search only once the loop has taken its line: a person who saves a row " +
+				"and searches for it at once does not find it",
+			Fix: `s.Fresh = &search.Fresh{Indexer: *s.Index}
+
+and in the chain the server is built with, inside the watch's interceptor:
+
+	WithUnary(s.Fresh.Unary())`,
 		})
 	}
 

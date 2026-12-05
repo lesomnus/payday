@@ -729,12 +729,12 @@ line -- and no relation or search selects it.
 
 | | |
 | --- | --- |
-| `pd.SearchRecorder(content audit.Contents) bare.Recorder` | a line for each write and erase of an entity that declares a search -- Add, each row of an AddMany, Patch, Apply, Erase soft or hard -- in the write's transaction, and none of any other entity |
+| `pd.SearchRecorder(content audit.Contents) bare.Recorder` | a line for each write and erase of an entity that declares a search -- Add, each row of an AddMany, Patch, Apply, Erase soft or hard -- in the write's transaction, and none of any other entity; each row noted into the call too, for section 14 |
 | `pd.Record`, `pd.RecordErased` | also a line for each row they put on the trail that is of an entity that declares a search, in the same transaction -- of a kind kept off the trail too |
 | `pd.SearchTenantErased(ctx, db, content, tenant) error` | one line: every document of `tenant` removed |
 | `pd.SearchTenantRestored(ctx, db, content, tenant) error` | one line: every document of `tenant` made again from its rows |
 | `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Oldest(ctx, n)`, at most `n` lines oldest first, in the order of their keys; `Remove(ctx, ids)`, those lines taken out; `Len(ctx)`, how many there are. No wall |
-| `pd.SearchRows(db *ent.Client) search.Rows` | the rows each line names as they are now, for the loop of section 13: each made into its document, or said erased; and every row of a tenant, a page at a time. No wall |
+| `pd.SearchRows(db *ent.Client) search.Rows` | the rows each line names as they are now, for the loop of section 13: each made into its document, or said erased; every row of a tenant, and every row of a type, a page at a time; and how many of a type are not erased (section 14). No wall |
 
 Every one that writes a line writes it only when `content.Search` is true.
 
@@ -862,22 +862,26 @@ if engine != nil {
 		Queue:  pd.SearchQueue(client),
 		Rows:   pd.SearchRows(client),
 		Engine: engine,
+		Shape:  search.ShapeOf(pd.SearchNames),
 		Log:    log.From(ctx),
 	}
 	s.Spin = append(s.Spin, s.Index)
+	s.Fresh = &search.Fresh{Indexer: *s.Index}
 }
 ```
 
 `Log` is the process's logger, which the loop says what it does in; nil is
-`slog.Default()`. And `Server.Resources` hands the same value to `pd.Search` where section 10
+`slog.Default()`. `Shape` is what this build makes an index for, and
+`s.Fresh` puts what a call wrote in the index before it answers: both are
+section 14. And `Server.Resources` hands the same value to `pd.Search` where section 10
 has `nil`. The test app keeps it in an unexported field set by `Build` alone,
 read with `Server.SearchEngine()`: an engine handed to a built server would
 reach the search and not the queue's switch or the loop, which is a search
 asking an index nothing keeps.
 
 `pd doctor` says when an app that keeps a queue builds no `search.Indexer`,
-builds one without its `Queue`, `Rows` or `Engine`, or never hands it to the
-spin list. It reads syntax, so it cannot say whether the engine the loop is
+builds one without its `Queue`, `Rows`, `Engine` or `Shape`, never hands it to
+the spin list, or builds no `search.Fresh`. It reads syntax, so it cannot say whether the engine the loop is
 given is the one the other two were.
 
 ### How the index follows the rows
@@ -1023,5 +1027,139 @@ b, err := cmd.Build(ctx, cmd.Config{..., Search: searchtest.Named(t, e)})
 n, err := b.Index.Pass(ctx) // one pass, by hand
 ```
 
-pdtest's engine implements `search.TenantRemover`; a test of an engine that
-does not hides it, `struct{ search.Engine }{e}`.
+pdtest's engine implements `search.TenantRemover` and the abilities of section
+14 -- two indexes, the one that answers and one being filled, and the swap; it
+starts with an index made for no shape, `""`, which `e.Made(shape)` says
+otherwise of and `e.RemoveIndexes(ctx)` takes away. A test of an engine that
+does not have them hides them, `struct{ search.Engine }{e}`.
+
+## 14. Saved, then searched; and the index made again
+
+### What a call wrote, found at once
+
+The loop takes a line within about a second of its write. A person who saves a
+row and searches for it at once would not find it, so a call's own writes are
+put in the index **before the call answers**, by an interceptor:
+`search.Fresh`. Each row the recorder puts a line on the queue for, it also
+notes into the call (`search.Note`), and so does `pd.Record` inside a call --
+an RPC of the app's own that writes beneath the servers. Once the handler has
+returned without an error, and its transaction has committed, the interceptor
+reads those rows as they are now and writes their documents, as a pass would
+(`Indexer.Refresh`); only then does the answer go.
+
+```go
+var fresh []grpc.UnaryServerInterceptor
+if s.Fresh != nil {
+	fresh = append(fresh, s.Fresh.Unary())
+}
+```
+
+and in the chain, inside the gate and the watch's interceptor:
+
+```text
+...With(gate.Interceptor(s.Policy)).
+   With(s.Watch.Interceptor()).
+   WithUnary(fresh...).
+   WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+```
+
+Inside the gate, so that only a call that ran is waited on; inside the
+watch's, so that a subscriber told of a write who searches for it at once
+finds it too.
+
+It is the sooner way, never the only one, and **never the call's failure**:
+
+- It waits at most `Wait` (two seconds unless said), or the call's own
+  deadline if that is sooner. An engine that fails, panics or does not answer
+  in time is said in the log -- `search: what a call wrote waits for the
+  loop` -- and the call answers what its handler answered.
+- The queue's lines are left where they are, and the loop takes them as it
+  would have: what was written is written again at the same versions, which
+  changes nothing, and what was not is written then.
+- A call that failed has nothing indexed: its transaction was rolled back. A
+  call that wrote more than `Most` rows (500 unless said) has none of them
+  indexed here -- not the first 500, which would be a save found in part --
+  and the loop does them all. A stream has nothing indexed.
+
+With no engine, `s.Fresh` is nil and nothing is noted.
+
+### Making the index again
+
+An index is made again whole: a new, empty index begun beside the one that
+answers, every row of every type written into it -- read as the loop reads
+them, with no wall, a page at a time in the order of their keys, at the
+versions the loop writes -- and swapped in at once. **A search answers from
+the old index until the swap**, and never from neither.
+
+**It happens by itself** as the loop starts, before its first pass, when the
+engine has no index -- a deployment that has just named one -- or one made for
+another shape. The shape is `search.ShapeOf(pd.SearchNames)`: payday's
+document format and each searched type with the number and kind of each field
+it is found by, as one short value the engine records with the index. A build
+that searches one field more is another shape, and makes its index again as it
+starts; renaming a field is not. While it does, the passes wait and the lines
+written meanwhile are done after, into the new index; what calls write goes on
+reaching both indexes through `search.Fresh`. **With no index at all, a search
+is `Unavailable`** until the first is swapped in -- not empty, and not the
+search with no engine. A reindex that fails is tried again after the loop's
+back-off, and the old index goes on answering; nothing half-made is left.
+
+**An operator asks for one** with `Indexer.Reindex(ctx)`, which answers once
+the new index is swapped in, with how many documents of each type it wrote.
+One runs at a time: a reindex holds `payday.search.reindex` on the deployment's
+lease (`Indexer.Lease`, the one `spin.lease` names), so one an operator runs
+from a command takes turns with the loop's own as a server starts. With
+`local` or `none`, the lease holds only within a process, and nothing keeps an
+operator's reindex in another process apart from a server's as it starts --
+ask the status first.
+
+**No write is missing from the new index**, because of the order things are
+read in. The adapter's `Write` reaches the new index from the moment it is
+begun, reading which indexes there are as each write begins; and the fill reads
+every page after that moment. So whoever writes a row's document either read
+the row after the new index was begun, and writes to it, or read it before, and
+the fill reads the row later and writes that state or a later one itself. A
+write that failed leaves its line, which is taken again after. The versions
+make the order they land in not matter. This is why a pass reads the queue
+first and leaves the indexes to the engine's `Write`, which reads them last.
+
+### What the engine has to be able to do
+
+An engine is two methods (section 5). Each ability more is an interface of its
+own, which an adapter implements beside `Engine` and payday asserts for; the
+package comment of each says what the adapter guarantees.
+
+| interface | | without it |
+| --- | --- | --- |
+| `search.Reindexer` | `IndexState(ctx)`: whether an index answers, the shape it was made for, and whether another is beside it; `Begin(ctx, shape)`: a new, empty index beside it, which every `Write` begun after reaches too, answering a `search.Fill` -- `Write` to it alone, `Swap` it in at once, or `Abandon` it | a reindex is refused with `search.ErrUnsupported`; the loop says once, as it starts, that it cannot make the index again, and keeps the index it has current from the queue. An index of another shape, or none, is made with the engine's own tools |
+| `search.Counter` | `Count(ctx)`: documents of each type in the index that answers | the status says it cannot say |
+| `search.IndexRemover` | `RemoveIndexes(ctx)`: every index this deployment made, and no other deployment's | removing is refused with `search.ErrUnsupported` |
+| `search.TenantRemover` | section 13 | section 13 |
+
+An engine with no index answers `Find` with `search.ErrNoIndex`, which a search
+answers `Unavailable`, and takes a `Write` as nothing written.
+
+### How the index stands
+
+`Indexer.Status(ctx)` writes nothing and says, for each type, how many rows the
+database holds that are not erased and how many documents the index that
+answers holds, if the engine can say (`search.Counter`); the shape of that
+index and of this build; the queue's length and the age of its oldest line;
+and whether another index is beside it (`Status.Reindexing()`) -- one being
+filled, or one a fill that stopped left, which the next reindex removes.
+
+### Taking search out
+
+`Indexer.RemoveIndexes(ctx)` removes every index the deployment made in its
+engine (`search.IndexRemover`), and then the deployment names no engine. A
+server still running with the engine named makes an index again as its loop
+next starts, and searches are `Unavailable` until then.
+
+### Commands
+
+payday has no command of its own for these; it gives the functions above, and
+the app mounts commands, as it does for `pd.Digests`. The test app's are
+`search reindex`, `search status` and `search remove --yes`
+(`internal/apptest/cli/search.go`): each builds the server from the
+deployment's configuration and calls the indexer's method, so the engine, the
+lease and the shape are the ones the serving processes have.

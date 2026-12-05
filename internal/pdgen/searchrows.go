@@ -28,6 +28,13 @@ import (
 // or Get answers it, so neither may the index. A row erased hard is not
 // answered at all, which is what an identifier with no row is.
 //
+// # Every row
+//
+// `All` is every row of a type, of every tenant and of none, a page at a time
+// in the order of their keys -- what a reindex fills a new index from -- and
+// `Count` how many of them are not erased, which a status shows beside the
+// documents an index holds.
+//
 // # A tenant's rows
 //
 // Read by the tenant's own wall predicate, the one [EmitWall] writes for the
@@ -109,6 +116,58 @@ func emitSearchRows(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen
 	g.P("	}")
 	g.P("")
 	g.P("	return nil, ", pkgFmt.Ident("Errorf"), "(\"search: %q is no type a search finds\", typ)")
+	g.P("}")
+	g.P("")
+
+	g.P("func (r searchRows) All(ctx ", ctx, ", typ string, after ", id, ", n int) ([]", row, ", error) {")
+	g.P("	if n <= 0 {")
+	g.P("		return nil, nil")
+	g.P("	}")
+	g.P("	s, err := ", p.Bare.Ident("NewServer"), "(r.db)")
+	g.P("	if err != nil {")
+	g.P("		return nil, err")
+	g.P("	}")
+	g.P("")
+	g.P("	switch typ {")
+	for _, v := range vs {
+		ep := p.EntPkg(v)
+		g.P("	case ", searchVar(v), ".Type:")
+		g.P("		q := r.db.", v.GoName(), ".Query()")
+		g.P("		if !after.IsZero() {")
+		g.P("			q.Where(", ep.Ident("IdGT"), "(after.Uuid()))")
+		g.P("		}")
+		g.P("		rows, err := q.Order(", p.Ent.Ident("Asc"), "(", ep.Ident("FieldId"), ")).Limit(n).All(ctx)")
+		g.P("		if err != nil {")
+		g.P("			return nil, err")
+		g.P("		}")
+		g.P("		return search", v.GoName(), "Rows(ctx, s, rows)")
+	}
+	g.P("	}")
+	g.P("")
+	g.P("	return nil, ", pkgFmt.Ident("Errorf"), "(\"search: %q is no type a search finds\", typ)")
+	g.P("}")
+	g.P("")
+
+	g.P("func (r searchRows) Count(ctx ", ctx, ", typ string) (int, error) {")
+	g.P("	switch typ {")
+	for _, v := range vs {
+		ep := p.EntPkg(v)
+		g.P("	case ", searchVar(v), ".Type:")
+		erased := ""
+		for f := range v.Fields() {
+			if f.IsErased() {
+				erased = f.Name()
+			}
+		}
+		if erased == "" {
+			g.P("		return r.db.", v.GoName(), ".Query().Count(ctx)")
+			continue
+		}
+		g.P("		return r.db.", v.GoName(), ".Query().Where(", ep.Ident(pascal(erased)+"IsNil"), "()).Count(ctx)")
+	}
+	g.P("	}")
+	g.P("")
+	g.P("	return 0, ", pkgFmt.Ident("Errorf"), "(\"search: %q is no type a search finds\", typ)")
 	g.P("}")
 	g.P("")
 

@@ -155,6 +155,12 @@ type Server struct {
 	// to ask.
 	Index *search.Indexer
 
+	// Fresh puts the documents of what a call wrote into the engine before
+	// the call answers (payday#379), and is nil with no engine. It is in the
+	// chain [Server.Grpc] builds; a test that wants a call's writes found only
+	// after a pass sets it to nil before building that.
+	Fresh *search.Fresh
+
 	// Spin is whatever this deployment has to run besides answering requests.
 	// It is a slice rather than a method because a server with nothing to run
 	// should write nothing at all; see `payday/spin`.
@@ -309,14 +315,21 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	// What the queue says is stale, made again from the rows and written to
 	// the engine (payday#379), by a loop a lease runs in one process. With no
 	// engine there is no queue to take and no loop.
+	//
+	// The loop is told the shape of the index this build makes, and makes the
+	// index again by itself as it starts when the engine's is of another, or
+	// there is none. What a call wrote is put in the index before the call
+	// answers, by the same reader and engine, sooner than the loop does.
 	if engine != nil {
 		s.Index = &search.Indexer{
 			Queue:  pd.SearchQueue(client),
 			Rows:   pd.SearchRows(client),
 			Engine: engine,
+			Shape:  search.ShapeOf(pd.SearchNames),
 			Log:    log.From(ctx),
 		}
 		s.Spin = append(s.Spin, s.Index)
+		s.Fresh = &search.Fresh{Indexer: *s.Index}
 	}
 
 	// The access record's reads are written a second at a time, by a loop of
@@ -403,6 +416,13 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 
 			return nil, err
 		}
+
+		// The same lease keeps a reindex an operator asks for apart from the
+		// loop's own as it starts, in whichever processes they are; see
+		// `search.ReindexName`.
+		if s.Index != nil {
+			s.Index.Lease = p.Lease
+		}
 	}
 	if p.On() {
 		log.From(ctx).InfoContext(ctx, "trail: retention", "policy", p.String())
@@ -468,6 +488,15 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	// memberships, or as the account for the methods that are its own; any
 	// other is a holder's, resolved as it always was. See [Server.Accounts].
 	r := pd.AccountResolver(s.Ent, TenantHeader, s.Accounts, Resolver(s.Ungated))
+
+	// What a call wrote is put in the search engine's index before it answers,
+	// inside the gate -- only a call that ran wrote anything -- and inside the
+	// watch's, so that a subscriber told of a write who searches for it at once
+	// finds it too.
+	var fresh []grpc.UnaryServerInterceptor
+	if s.Fresh != nil {
+		fresh = append(fresh, s.Fresh.Unary())
+	}
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 		WithUnary(auth.InterceptorUnary(h, r, auth.PublicDefault)).
 		WithStream(auth.InterceptorStream(h, r, auth.PublicDefault)).
@@ -475,6 +504,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor()).
+		WithUnary(fresh...).
 		WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
 
 	// A certificate that cannot be read is a server that must not start, which

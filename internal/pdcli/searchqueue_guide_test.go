@@ -12,7 +12,8 @@ import (
 // TestTheQueueGuideIsWhatIsWritten: the recorder lines docs/guide/search.md
 // § 12 gives for `serve.go` are the test app's, which every queue test runs,
 // so what a reader copies is what is tried; and so are the lines § 13 gives
-// for its configuration and its index loop, which every index test runs.
+// for its configuration and its index loop, which every index test runs, and
+// the interceptor § 14 gives.
 func TestTheQueueGuideIsWhatIsWritten(t *testing.T) {
 	x := require.New(t)
 
@@ -51,4 +52,19 @@ func TestTheQueueGuideIsWhatIsWritten(t *testing.T) {
 	x.NoError(err)
 	x.Contains(statements(string(c)), blocks[1], "the configuration's block")
 	x.Contains(statements(string(b)), blocks[2], "the index loop")
+
+	// And § 14's interceptor, as the chain is given it.
+	_, section, ok = strings.Cut(string(guide), "\n## 14. Saved, then searched; and the index made again\n")
+	x.True(ok, "the guide has no section on what a call wrote")
+	section, _, _ = strings.Cut(section, "\n## ")
+	blocks = blocks[:0]
+	for _, b := range strings.Split(section, "\n```")[1:] {
+		lang, body, ok := strings.Cut(b, "\n")
+		if ok && lang == "go" {
+			blocks = append(blocks, statements(body))
+		}
+	}
+	x.Len(blocks, 1, "Go blocks in the section")
+	x.Contains(statements(string(b)), blocks[0], "the interceptor")
+	x.Contains(string(b), "WithUnary(fresh...).", "and its place in the chain")
 }

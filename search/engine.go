@@ -26,6 +26,11 @@ type Engine interface {
 	// An error means some may not have been applied. The caller writes them
 	// again, which their versions make safe: what was applied already is
 	// applied again, or dropped as no newer.
+	//
+	// It writes to every index the engine keeps for the deployment: the one
+	// that answers, and one being filled beside it ([Reindexer]), read as it
+	// begins. With none at all it writes nothing, and that is not an error:
+	// the index made later is filled from the rows.
 	Write(ctx context.Context, ops []Op) error
 
 	// Find answers the rows of `q` its text may match, in the engine's order,
@@ -39,6 +44,7 @@ type Engine interface {
 	//
 	// An error means it could not say, and is never "no candidates": the
 	// search fails, Unavailable, and nothing is answered from what came back.
+	// An engine with no index to answer from yet answers [ErrNoIndex].
 	Find(ctx context.Context, q Query) (hits []Candidate, more bool, err error)
 }
 
