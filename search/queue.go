@@ -32,6 +32,10 @@ type Queue interface {
 	// line already taken out is not an error: two takers that read the same
 	// line remove it once between them.
 	Remove(ctx context.Context, ids []pdid.Id) (int, error)
+
+	// Len is how many lines there are: with the oldest's age, how far behind
+	// an index is ([Indexer.Behind]).
+	Len(ctx context.Context) (int, error)
 }
 
 // Stale is one line of a [Queue].

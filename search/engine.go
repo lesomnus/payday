@@ -61,8 +61,9 @@ type Doc struct {
 	// query reaches only where it says every tenant.
 	Tenant pdid.Id
 
-	// Version orders two documents of one row: the later the read the row was
-	// made from, the later the version. See [Op].
+	// Version orders two documents of one row: the later the state the row
+	// was read in, the later the version -- the row's own `date_updated`. See
+	// [Op], and the package comment for what it is of each row.
 	Version time.Time
 
 	// Lines are the values a search can match, a line each: a field's, or

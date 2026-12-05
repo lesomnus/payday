@@ -12,6 +12,34 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A deployment may name a search engine, and the queue is kept
+
+**It applies to you** if your app keeps a search queue (the entry below), or
+implements `search.Queue` itself.
+
+A deployment names its engine in configuration (payday#379): the app carries
+``Search config.SearchConfig `yaml:"search"` `` in its configuration, and an
+adapter registers its name with `config.RegisterSearch` when it is imported.
+Nothing named is no engine. The engine is built where the server is, and is
+the one value the queue's switch, the loop that keeps the index and
+`pd.Search` are given:
+
+```go
+engine, err := c.Search.Build(ctx)
+content.Search = engine != nil
+if engine != nil {
+	s.Index = &search.Indexer{Queue: pd.SearchQueue(client), Rows: pd.SearchRows(client), Engine: engine, Log: log.From(ctx)}
+	s.Spin = append(s.Spin, s.Index)
+}
+searching, err := pd.Search(s.Walled, guard, engine)
+```
+
+`pd gen` writes `pd.SearchRows` beside `pd.SearchQueue` for an app that keeps a
+queue; an app that keeps none generates what it did. `search.Queue` has a third
+method, `Len`, which the generated queue has. `pd doctor` says when an app that
+keeps a queue builds no `search.Indexer`, or never spins it. See
+[the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
+
 ## An app may keep a search queue
 
 **It applies to you** if your app will be deployed with a search engine, or if

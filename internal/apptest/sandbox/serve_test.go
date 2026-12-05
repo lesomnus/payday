@@ -14,6 +14,7 @@ import (
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/config/searchtest"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/pdpb"
@@ -202,12 +203,13 @@ func TestThePageIsGivenNoEngine(t *testing.T) {
 			Dsn:          "file:" + filepath.Join(t.TempDir(), "page.db"),
 			MaxOpenConns: 1,
 		},
-		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+		Search: searchtest.Named(t, pdtest.NewSearchEngine(t)),
 	}
 	s, err := cmd.Build(ctx, c)
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
-	s.SearchEngine = pdtest.NewSearchEngine(t)
+	x.NotNil(s.SearchEngine())
 
 	x.Error(sandbox.Register(grpc.NewServer(), s, c))
 }

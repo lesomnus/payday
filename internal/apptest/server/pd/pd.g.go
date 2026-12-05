@@ -23180,6 +23180,10 @@ func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
 	return n, nil
 }
 
+func (q searchQueue) Len(ctx context.Context) (int, error) {
+	return q.db.SearchStale.Query().Count(ctx)
+}
+
 // searchStaleKind is a line's kind as the `search` package says it: none,
 // for one this build does not know.
 func searchStaleKind(v apptest.SearchStaleKind) search.StaleKind {
@@ -23193,4 +23197,251 @@ func searchStaleKind(v apptest.SearchStaleKind) search.StaleKind {
 	}
 
 	return 0
+}
+
+// SearchRows is the rows of each entity that declares a search as they are
+// now, read on `db` with no wall, for what keeps an engine's index: the
+// document of each made by Search<E>Doc of the row as stored, a `personal`
+// field included. See `search.Rows` and `search.Indexer`.
+func SearchRows(db *ent.Client) search.Rows { return searchRows{db: db} }
+
+type searchRows struct{ db *ent.Client }
+
+func (searchRows) Types() []string { return SearchNames.Types() }
+
+func (r searchRows) Read(ctx context.Context, typ string, ids []pdid.Id) ([]search.Row, error) {
+	s, err := bare.NewServer(r.db)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]uuid.UUID, len(ids))
+	for i, v := range ids {
+		keys[i] = v.Uuid()
+	}
+
+	switch typ {
+	case searchJointName.Type:
+		vs, err := r.db.Joint.Query().Where(entJoint.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchJointRows(ctx, s, vs)
+	case searchMachineName.Type:
+		vs, err := r.db.Machine.Query().Where(entMachine.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchMachineRows(ctx, s, vs)
+	case searchReadingName.Type:
+		vs, err := r.db.Reading.Query().Where(entReading.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchReadingRows(ctx, s, vs)
+	case searchRobotName.Type:
+		vs, err := r.db.Robot.Query().Where(entRobot.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchRobotRows(ctx, s, vs)
+	case searchTenantName.Type:
+		vs, err := r.db.Tenant.Query().Where(entTenant.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchTenantRows(ctx, s, vs)
+	case searchThingName.Type:
+		vs, err := r.db.Thing.Query().Where(entThing.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchThingRows(ctx, s, vs)
+	}
+
+	return nil, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+func (r searchRows) Tenant(ctx context.Context, typ string, tenant pdid.Id, after pdid.Id, n int) ([]search.Row, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	s, err := bare.NewServer(r.db)
+	if err != nil {
+		return nil, err
+	}
+	vs := []uuid.UUID{tenant.Uuid()}
+
+	switch typ {
+	case searchJointName.Type:
+		q := r.db.Joint.Query().Where(entJoint.HasRobotWith(entRobot.TenantIdIn(vs...)))
+		if !after.IsZero() {
+			q.Where(entJoint.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entJoint.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchJointRows(ctx, s, rows)
+	case searchMachineName.Type:
+		q := r.db.Machine.Query().Where(entMachine.TenantIdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entMachine.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entMachine.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchMachineRows(ctx, s, rows)
+	case searchReadingName.Type:
+		q := r.db.Reading.Query().Where(entReading.TenantIdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entReading.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entReading.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchReadingRows(ctx, s, rows)
+	case searchRobotName.Type:
+		q := r.db.Robot.Query().Where(entRobot.TenantIdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entRobot.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entRobot.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchRobotRows(ctx, s, rows)
+	case searchTenantName.Type:
+		q := r.db.Tenant.Query().Where(entTenant.IdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entTenant.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entTenant.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchTenantRows(ctx, s, rows)
+	case searchThingName.Type:
+		// In no tenant.
+		return nil, nil
+	}
+
+	return nil, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+// searchJointRows is each of `vs` as SearchRows answers it.
+func searchJointRows(ctx context.Context, s bare.Server, vs []*ent.Joint) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchJointName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchJointDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchMachineRows is each of `vs` as SearchRows answers it.
+func searchMachineRows(ctx context.Context, s bare.Server, vs []*ent.Machine) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchMachineName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			if m.HasDateUpdated() {
+				r.Doc.Version = m.GetDateUpdated().AsTime()
+			}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchMachineDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchReadingRows is each of `vs` as SearchRows answers it.
+func searchReadingRows(ctx context.Context, s bare.Server, vs []*ent.Reading) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		d, err := SearchReadingDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchRobotRows is each of `vs` as SearchRows answers it.
+func searchRobotRows(ctx context.Context, s bare.Server, vs []*ent.Robot) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchRobotName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			if m.HasDateUpdated() {
+				r.Doc.Version = m.GetDateUpdated().AsTime()
+			}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchRobotDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchTenantRows is each of `vs` as SearchRows answers it.
+func searchTenantRows(ctx context.Context, s bare.Server, vs []*ent.Tenant) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		d, err := SearchTenantDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchThingRows is each of `vs` as SearchRows answers it.
+func searchThingRows(ctx context.Context, s bare.Server, vs []*ent.Thing) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchThingName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchThingDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
 }

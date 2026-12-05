@@ -15,6 +15,7 @@ This page is where to put that, and how the trail's retention reads it.
 - [5. A hold, and a tenant leaving](#5-a-hold-and-a-tenant-leaving)
 - [6. Showing that the archive is what it was](#6-showing-that-the-archive-is-what-it-was)
 - [7. A tenant's trail that leaves with it](#7-a-tenants-trail-that-leaves-with-it)
+- [8. A tenant in a search engine's index](#8-a-tenant-in-a-search-engines-index)
 
 ## 1. An entity of its own
 
@@ -460,3 +461,29 @@ a store that keeps what is erased -- a versioned or Object-Locked bucket keeps
 every key it was ever given, and a purge then destroys nothing. See [the
 runtime](../runtime.md#sealed-contents).
 
+## 8. A tenant in a search engine's index
+
+A deployment that names a search engine keeps a copy of what its searched rows
+hold in the engine's index, personal fields included, and a tenant that leaves
+has to leave it too. The index is made from the rows, so it is not backed up and
+nothing in it outlives them for long; what keeps it is the loop
+`payday.search.index`, one process of the deployment under the lease
+([the search guide](search.md#13-the-engine-and-the-index-it-keeps)).
+
+- **A tenant taken out whole**, beneath the servers, says so in the same
+  transaction: `pd.SearchTenantErased(ctx, tx.Client(), s.Contents, tenant)`.
+  The loop then removes every document of it in one call, if the engine can;
+  if it cannot, the log says so as an error, naming the tenant, and its
+  documents stay until the index is made again. A search shows none of them
+  either way: each candidate is read back from the rows, which are gone.
+- **A tenant put back** from its export says `pd.SearchTenantRestored` in the
+  transaction that writes its rows, and the loop writes every row of it again.
+- **While the engine does not answer**, writes go on and wait in the queue,
+  and a search is `Unavailable`. The log says
+  `search: the index is not kept current; what changed waits in the queue` as
+  it begins, `... still not kept current ...` once a minute, and
+  `search: the index is kept current again` when it is over.
+- **How far behind** the index is, is the queue's length and the age of its
+  oldest line: `Indexer.Behind(ctx)`, for a status page or a command of the
+  app's, and `search: the index is behind the database` in the log once a
+  minute while the oldest line is more than a minute old.

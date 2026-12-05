@@ -77,8 +77,14 @@ type accounts struct {
 
 func withAccounts(t *testing.T) (*accounts, context.Context) {
 	t.Helper()
-	x := require.New(t)
 	b, ctx := build(t)
+	return withAccountsOn(t, b, ctx)
+}
+
+// withAccountsOn is [withAccounts] on an app a test built itself.
+func withAccountsOn(t *testing.T, b *built, ctx context.Context) (*accounts, context.Context) {
+	t.Helper()
+	x := require.New(t)
 
 	// Who a credential names is the app's to say, and here it is the test's:
 	// an account in [accountKey], and anybody else as `Plain` believes them.

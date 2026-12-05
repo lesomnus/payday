@@ -11,7 +11,6 @@ package cmd
 
 import (
 	"github.com/lesomnus/payday/config"
-	"github.com/lesomnus/payday/search"
 )
 
 // Name is what this app is called, and it is the only place it is written.
@@ -46,11 +45,13 @@ type Config struct {
 	// holds whatever was last applied to it, which is nothing.
 	Grants GrantsConfig `yaml:"grants"`
 
-	// SearchEngine is what keeps this deployment's search index, and nil is
-	// none: `ResourceService.Search` then reads each type's List, and the
-	// search queue is written nothing (payday#379). A value and not a setting
-	// until an engine can be named in configuration; a test hands one over.
-	SearchEngine search.Engine `yaml:"-"`
+	// Search is the engine that keeps this deployment's search index
+	// (payday#379), named by an adapter this binary imports, and nothing is
+	// none: `ResourceService.Search` then reads each type's List, the search
+	// queue is written nothing, and no index is kept. A test names
+	// `searchtest.Named`; the sandbox names none, and links no adapter that
+	// it could.
+	Search config.SearchConfig `yaml:"search"`
 }
 
 // GrantsConfig is where the source of grants is, and how it is reached.

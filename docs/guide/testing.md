@@ -721,6 +721,17 @@ answered `pdtest.ErrSearchMisused`, and the test is failed saying which -- the
 caller would log the error and retry, or answer `Unavailable`, and the reason
 would reach nobody. That is why `NewSearchEngine` takes the test.
 
+**A whole tenant.** It is a `search.TenantRemover`: `RemoveTenant(ctx,
+tenant)` takes out every document of the tenant and forgets its removals, and
+`RemovedTenants()` is every tenant it was handed. It fails as `Write` does. A
+test of an engine without the ability hides it: `struct{ search.Engine }{e}`.
+
+**Named in configuration.** `searchtest.Named(t, e)`, of `config/searchtest`, registers `e` under a
+name of its own, in the test binary alone, and answers the
+`config.SearchConfig` that names it -- so a server is built with the engine
+as a deployment's is, and the queue, the index loop and the search are all
+given it ([the search guide](search.md#13-the-engine-and-the-index-it-keeps)).
+
 ## Where to go next
 
 - [The server](server.md) — the stack a harness builds.

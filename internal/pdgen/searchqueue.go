@@ -416,6 +416,10 @@ func EmitSearchQueue(g *protogen.GeneratedFile, s *Schema, p Paths, root protoge
 	g.P("	return n, nil")
 	g.P("}")
 	g.P("")
+	g.P("func (q searchQueue) Len(ctx ", ctx, ") (int, error) {")
+	g.P("	return q.db.", e, ".Query().Count(ctx)")
+	g.P("}")
+	g.P("")
 	g.P("// searchStaleKind is a line's kind as the `search` package says it: none,")
 	g.P("// for one this build does not know.")
 	g.P("func searchStaleKind(v ", root.Ident(e+"Kind"), ") ", pkgSearch.Ident("StaleKind"), " {")
@@ -429,4 +433,6 @@ func EmitSearchQueue(g *protogen.GeneratedFile, s *Schema, p Paths, root protoge
 	g.P("	return 0")
 	g.P("}")
 	g.P("")
+
+	emitSearchRows(g, s, p, root)
 }

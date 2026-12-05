@@ -63,6 +63,7 @@ type SearchEngine struct {
 
 	ops     []search.Op
 	queries []search.Query
+	tenants []pdid.Id
 
 	tb   testing.TB
 	done bool // the test has finished: it can no longer be failed
@@ -74,7 +75,8 @@ type heldKey struct {
 }
 
 // held is what it keeps of one row: its document, or that it was removed, and
-// the version of the write that left it so.
+// the version of the write that left it so. A removal keeps the tenant of the
+// document it removed, when it held one.
 type held struct {
 	doc     search.Doc
 	removed bool
@@ -306,7 +308,9 @@ func (e *SearchEngine) Write(ctx context.Context, ops []search.Op) error {
 			continue
 		}
 		if op.Remove {
-			e.held[k] = held{doc: search.Doc{Type: op.Doc.Type, ID: op.Doc.ID, Version: op.Doc.Version}, removed: true}
+			// The tenant of what it removed is kept with the removal, for
+			// RemoveTenant to forget the removal with the tenant.
+			e.held[k] = held{doc: search.Doc{Type: op.Doc.Type, ID: op.Doc.ID, Tenant: e.held[k].doc.Tenant, Version: op.Doc.Version}, removed: true}
 			continue
 		}
 		e.held[k] = held{doc: cloneDoc(op.Doc)}
@@ -475,6 +479,40 @@ func (e *SearchEngine) failing(ctx context.Context, find bool) error {
 	return f.err
 }
 
+// RemoveTenant takes out every document of `tenant`, and forgets every
+// removal of a row it held a document of in it: what it held of the tenant is
+// gone, as [search.TenantRemover] says. It is recorded, and fails as Write
+// does ([SearchEngine.OnWrite]).
+//
+// A test of an engine that cannot do it hides it:
+//
+//	var engine search.Engine = struct{ search.Engine }{e}
+func (e *SearchEngine) RemoveTenant(ctx context.Context, tenant pdid.Id) error {
+	e.mu.Lock()
+	e.tenants = append(e.tenants, tenant)
+	e.mu.Unlock()
+	if err := e.failing(ctx, false); err != nil {
+		return err
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for k, h := range e.held {
+		if h.doc.Tenant == tenant {
+			delete(e.held, k)
+		}
+	}
+	return nil
+}
+
+// RemovedTenants is every tenant [SearchEngine.RemoveTenant] was handed, in
+// order, done or not.
+func (e *SearchEngine) RemovedTenants() []pdid.Id {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.tenants)
+}
+
 // Docs is every document it holds now, by type and then identifier: what an
 // index would answer from.
 func (e *SearchEngine) Docs() []search.Doc {
@@ -550,12 +588,12 @@ func (e *SearchEngine) TakeQueries() []search.Query {
 	return out
 }
 
-// Reset forgets what it was handed, ops and queries alike. What it holds and
-// what it was told are kept.
+// Reset forgets what it was handed, ops, queries and tenants alike. What it
+// holds and what it was told are kept.
 func (e *SearchEngine) Reset() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.ops, e.queries = nil, nil
+	e.ops, e.queries, e.tenants = nil, nil, nil
 }
 
 func cloneDoc(d search.Doc) search.Doc {
@@ -575,4 +613,7 @@ func cloneQuery(q search.Query) search.Query {
 	return q
 }
 
-var _ search.Engine = (*SearchEngine)(nil)
+var (
+	_ search.Engine        = (*SearchEngine)(nil)
+	_ search.TenantRemover = (*SearchEngine)(nil)
+)

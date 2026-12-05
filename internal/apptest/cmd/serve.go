@@ -140,13 +140,20 @@ type Server struct {
 	// one has none of its own, and a test names one.
 	Downloads []string
 
-	// SearchEngine is what `ResourceService.Search` asks for candidates, and
-	// nil -- what every deployment has until an engine can be configured --
-	// is a search that reads each type's List and matches what it answers.
-	// [Build] sets it from [Config.SearchEngine], which is also what decides
-	// whether a write is queued for the engine's index; a test may hand one
-	// over here after, which then answers searches and is queued nothing.
-	SearchEngine search.Engine
+	// searchEngine is the engine the deployment named ([Config.Search]), and
+	// nil for none; see [Server.SearchEngine]. Unexported, and set by [Build]
+	// alone, because it is one value that three things were decided from as
+	// the server was built -- whether a write is queued, whether the index is
+	// kept, and what a search asks -- and one handed over after would reach
+	// the last and not the first two: a search asking an index nothing keeps.
+	searchEngine search.Engine
+
+	// Index keeps the search engine's index in step with the database
+	// (payday#379), and is nil with no engine. Its loop is in [Server.Spin],
+	// and a lease runs it in one process of the deployment; what it says of
+	// how far behind the index is, [search.Indexer.Behind], is any process's
+	// to ask.
+	Index *search.Indexer
 
 	// Spin is whatever this deployment has to run besides answering requests.
 	// It is a slice rather than a method because a server with nothing to run
@@ -215,13 +222,23 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
-	// And whether a write is queued for a search engine's index (payday#379),
-	// which only a deployment with an engine to drain the queue does: one with
-	// none would grow it by a line a write, for nobody. Said on the content
-	// because every write beneath the servers is handed that too -- a restore
-	// through `pd.Record`, a tenant through `pd.SearchTenantRestored` -- and
-	// one answer for all of them is what keeps them from disagreeing.
-	content.Search = c.SearchEngine != nil
+	// The search engine the deployment names (payday#379), and nil for none:
+	// one value, from which everything about an index is decided here and
+	// nowhere else -- whether a write is queued for it, whether the loop that
+	// keeps it runs, and what a search asks.
+	//
+	// Whether a write is queued is said on the content, which only a
+	// deployment with an engine to drain the queue says yes to: one with none
+	// would grow it by a line a write, for nobody. On the content because
+	// every write beneath the servers is handed that too -- a restore through
+	// `pd.Record`, a tenant through `pd.SearchTenantRestored` -- and one
+	// answer for all of them is what keeps them from disagreeing.
+	engine, err := c.Search.Build(ctx)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	content.Search = engine != nil
 	// The access record's is last: what it writes at the commit is of the
 	// data the call's writes wrote, so it is told of each and writes once.
 	// The search queue's is before it, beside the trail's: required as the
@@ -287,7 +304,20 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Contents: content, SearchEngine: c.SearchEngine}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Contents: content, searchEngine: engine}
+
+	// What the queue says is stale, made again from the rows and written to
+	// the engine (payday#379), by a loop a lease runs in one process. With no
+	// engine there is no queue to take and no loop.
+	if engine != nil {
+		s.Index = &search.Indexer{
+			Queue:  pd.SearchQueue(client),
+			Rows:   pd.SearchRows(client),
+			Engine: engine,
+			Log:    log.From(ctx),
+		}
+		s.Spin = append(s.Spin, s.Index)
+	}
 
 	// The access record's reads are written a second at a time, by a loop of
 	// each process's own that writes what it holds once more as it stops.
@@ -383,6 +413,10 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	ready = true
 	return s, nil
 }
+
+// SearchEngine is the engine the deployment named in [Config.Search], and nil
+// for none: what a search asks, whose index [Server.Index] keeps.
+func (s *Server) SearchEngine() search.Engine { return s.searchEngine }
 
 func (s *Server) Close() error {
 	if s.grants != nil {
@@ -510,9 +544,8 @@ func (s *Server) Resources(c Config) (*resource.Server, error) {
 	// And a search, read through the very stack a caller reaches -- not the
 	// sink, and not a second stack made for it -- so that what a List hides,
 	// a search does not find. With no engine it reads each type's List itself;
-	// one reaches here only as [Server.SearchEngine], which nothing a
-	// deployment configures sets yet.
-	searching, err := pd.Search(s.Walled, guard, s.SearchEngine)
+	// with one, it asks the engine [Build] made from the configuration.
+	searching, err := pd.Search(s.Walled, guard, s.searchEngine)
 	if err != nil {
 		return nil, err
 	}

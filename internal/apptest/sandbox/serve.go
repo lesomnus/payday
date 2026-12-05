@@ -69,7 +69,7 @@ func Chain(s *cmd.Server) grpcx.Chain {
 // filter: the page links no language for one (`cli/filter.go`), and a filter
 // is refused `Unimplemented` rather than ignored.
 func Register(r grpc.ServiceRegistrar, s *cmd.Server, c cmd.Config) error {
-	if s.SearchEngine != nil {
+	if s.SearchEngine() != nil {
 		return errors.New("the sandbox searches with no engine, and this server was given one")
 	}
 

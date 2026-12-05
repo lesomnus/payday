@@ -79,7 +79,7 @@ table is for finding the right one.
 | [`watch`](../watch) | publishes what a call changed, once its transaction committed |
 | [`resource`](../resource) | the shared Watch service, the guard each row it sends is held to, and the event both of a change's delivery paths carry |
 | [`resource/resourcecel`](../resource/resourcecel) | CEL, the language a Watch filter is written in. A process imports it; a sandbox does not, and is 10 MB lighter for it |
-| [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts |
+| [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
 | [`pderr`](../pderr) | the shape of a refusal: which field, and why |
 | [`version`](../version) | what build is running, read from what the toolchain already stamps |
 | [`pdcmd`](../pdcmd) | the commands every app has, ready to mount on your binary |
@@ -1604,6 +1604,35 @@ ready and every hour after.
 
 What a tenant may spend -- a quota reserved per request and committed or
 released -- it is not; see the [guide](guide/entitlements.md).
+
+### The search index is one of them (payday#379)
+
+`search.Indexer` keeps the index of the engine a deployment names
+(`config.SearchConfig`) in step with the database, under the lease as
+`payday.search.index`, and only in a deployment that names one. It takes the
+oldest lines of the app's search queue -- written in each write's transaction
+-- reads each row they name as it is now with no wall (`pd.SearchRows`),
+writes its document or its removal, and then takes the lines out.
+
+- **State and versions.** A document is the row as it is, never what a write
+  changed, and is versioned by the row's own `date_updated`; a removal is
+  versioned past everything it might follow. So lines taken late, twice, or by
+  two processes around a failover leave what the later read saw; what that does
+  not cover -- an entity with no version, the writers' clocks, a row put back
+  at an old version -- is said in the package comment of `search`.
+- **It waits, and does not give up.** A pass the engine does not take leaves
+  every line in the queue and is tried again, a second later and twice as long
+  each time up to a minute, said in the log as it begins, once a minute while
+  it lasts and when it ends. Writes to the database never wait on the engine.
+  Built without its queue, rows or engine, it gives up as it starts.
+- **A tenant whole.** Taken out, every document of it goes in one call an
+  engine makes only if it is a `search.TenantRemover`; with one that is not,
+  the line is said as an error and taken out, and the documents stay until the
+  index is made again. Put back, every row of it is written again.
+- **How far behind** is the queue's length and its oldest line's age,
+  `Indexer.Behind`, said in the log while it is more than a minute.
+
+See [the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
 
 ### The access record (#111)
 

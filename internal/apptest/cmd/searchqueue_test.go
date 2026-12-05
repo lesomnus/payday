@@ -16,6 +16,7 @@ import (
 
 	"github.com/lesomnus/payday/admission"
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/config/searchtest"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdtest"
 	"github.com/lesomnus/payday/search"
@@ -40,9 +41,9 @@ func indexed(t *testing.T) (*built, context.Context) {
 	t.Helper()
 
 	b, ctx := buildFrom(t, cmd.Config{
-		Db:           dbOf(t),
-		Watch:        config.WatchConfig{Broker: config.BrokerMemory},
-		SearchEngine: pdtest.NewSearchEngine(t),
+		Db:     dbOf(t),
+		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+		Search: searchtest.Named(t, pdtest.NewSearchEngine(t)),
 	})
 	require.True(t, b.Contents.Search, "a deployment with an engine says so on its content")
 	took(t, ctx, b)
