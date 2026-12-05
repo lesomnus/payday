@@ -26,6 +26,11 @@ type Engine interface {
 	// An error means some may not have been applied. The caller writes them
 	// again, which their versions make safe: what was applied already is
 	// applied again, or dropped as no newer.
+	//
+	// It writes to every index the engine keeps for the deployment: the one
+	// that answers, and one being filled beside it ([Reindexer]), read as it
+	// begins. With none at all it writes nothing, and that is not an error:
+	// the index made later is filled from the rows.
 	Write(ctx context.Context, ops []Op) error
 
 	// Find answers the rows of `q` its text may match, in the engine's order,
@@ -39,6 +44,7 @@ type Engine interface {
 	//
 	// An error means it could not say, and is never "no candidates": the
 	// search fails, Unavailable, and nothing is answered from what came back.
+	// An engine with no index to answer from yet answers [ErrNoIndex].
 	Find(ctx context.Context, q Query) (hits []Candidate, more bool, err error)
 }
 
@@ -61,8 +67,9 @@ type Doc struct {
 	// query reaches only where it says every tenant.
 	Tenant pdid.Id
 
-	// Version orders two documents of one row: the later the read the row was
-	// made from, the later the version. See [Op].
+	// Version orders two documents of one row: the later the state the row
+	// was read in, the later the version -- the row's own `date_updated`. See
+	// [Op], and the package comment for what it is of each row.
 	Version time.Time
 
 	// Lines are the values a search can match, a line each: a field's, or

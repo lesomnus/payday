@@ -33,6 +33,7 @@ import (
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	entrowseal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
 	entseal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entsearchstale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
 	entstint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
 	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
@@ -90,6 +91,8 @@ type Client struct {
 	RowSeal *RowSealClient
 	// Seal is the client for interacting with the Seal builders.
 	Seal *SealClient
+	// SearchStale is the client for interacting with the SearchStale builders.
+	SearchStale *SearchStaleClient
 	// Stint is the client for interacting with the Stint builders.
 	Stint *StintClient
 	// Tally is the client for interacting with the Tally builders.
@@ -130,6 +133,7 @@ func (c *Client) init() {
 	c.Robot = NewRobotClient(c.config)
 	c.RowSeal = NewRowSealClient(c.config)
 	c.Seal = NewSealClient(c.config)
+	c.SearchStale = NewSearchStaleClient(c.config)
 	c.Stint = NewStintClient(c.config)
 	c.Tally = NewTallyClient(c.config)
 	c.Tenant = NewTenantClient(c.config)
@@ -248,6 +252,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Robot:                     NewRobotClient(cfg),
 		RowSeal:                   NewRowSealClient(cfg),
 		Seal:                      NewSealClient(cfg),
+		SearchStale:               NewSearchStaleClient(cfg),
 		Stint:                     NewStintClient(cfg),
 		Tally:                     NewTallyClient(cfg),
 		Tenant:                    NewTenantClient(cfg),
@@ -293,6 +298,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Robot:                     NewRobotClient(cfg),
 		RowSeal:                   NewRowSealClient(cfg),
 		Seal:                      NewSealClient(cfg),
+		SearchStale:               NewSearchStaleClient(cfg),
 		Stint:                     NewStintClient(cfg),
 		Tally:                     NewTallyClient(cfg),
 		Tenant:                    NewTenantClient(cfg),
@@ -375,7 +381,7 @@ func (c *Client) Use(hooks ...Hook) {
 		c.Access, c.Archived, c.Audit, c.Cell, c.Entitlement, c.Event, c.Fact, c.Fleet,
 		c.Holder, c.Job, c.Joint, c.Machine, c.NotificationReceiptRecord,
 		c.NotificationRecord, c.Outbox, c.Owed, c.Pairing, c.Pulse, c.Reading, c.Robot,
-		c.RowSeal, c.Seal, c.Stint, c.Tally, c.Tenant, c.Thing,
+		c.RowSeal, c.Seal, c.SearchStale, c.Stint, c.Tally, c.Tenant, c.Thing,
 	} {
 		n.Use(hooks...)
 	}
@@ -388,7 +394,7 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.Access, c.Archived, c.Audit, c.Cell, c.Entitlement, c.Event, c.Fact, c.Fleet,
 		c.Holder, c.Job, c.Joint, c.Machine, c.NotificationReceiptRecord,
 		c.NotificationRecord, c.Outbox, c.Owed, c.Pairing, c.Pulse, c.Reading, c.Robot,
-		c.RowSeal, c.Seal, c.Stint, c.Tally, c.Tenant, c.Thing,
+		c.RowSeal, c.Seal, c.SearchStale, c.Stint, c.Tally, c.Tenant, c.Thing,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -441,6 +447,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.RowSeal.mutate(ctx, m)
 	case *SealMutation:
 		return c.Seal.mutate(ctx, m)
+	case *SearchStaleMutation:
+		return c.SearchStale.mutate(ctx, m)
 	case *StintMutation:
 		return c.Stint.mutate(ctx, m)
 	case *TallyMutation:
@@ -3668,6 +3676,139 @@ func (c *SealClient) mutate(ctx context.Context, m *SealMutation) (Value, error)
 	}
 }
 
+// SearchStaleClient is a client for the SearchStale schema.
+type SearchStaleClient struct {
+	config
+}
+
+// NewSearchStaleClient returns a client for the SearchStale from the given config.
+func NewSearchStaleClient(c config) *SearchStaleClient {
+	return &SearchStaleClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `searchstale.Hooks(f(g(h())))`.
+func (c *SearchStaleClient) Use(hooks ...Hook) {
+	c.hooks.SearchStale = append(c.hooks.SearchStale, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `searchstale.Intercept(f(g(h())))`.
+func (c *SearchStaleClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SearchStale = append(c.inters.SearchStale, interceptors...)
+}
+
+// Create returns a builder for creating a SearchStale entity.
+func (c *SearchStaleClient) Create() *SearchStaleCreate {
+	mutation := newSearchStaleMutation(c.config, OpCreate)
+	return &SearchStaleCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SearchStale entities.
+func (c *SearchStaleClient) CreateBulk(builders ...*SearchStaleCreate) *SearchStaleCreateBulk {
+	return &SearchStaleCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SearchStaleClient) MapCreateBulk(slice any, setFunc func(*SearchStaleCreate, int)) *SearchStaleCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SearchStaleCreateBulk{err: fmt.Errorf("calling to SearchStaleClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SearchStaleCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SearchStaleCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SearchStale.
+func (c *SearchStaleClient) Update() *SearchStaleUpdate {
+	mutation := newSearchStaleMutation(c.config, OpUpdate)
+	return &SearchStaleUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SearchStaleClient) UpdateOne(_m *SearchStale) *SearchStaleUpdateOne {
+	mutation := newSearchStaleMutation(c.config, OpUpdateOne, withSearchStale(_m))
+	return &SearchStaleUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneId returns an update builder for the given id.
+func (c *SearchStaleClient) UpdateOneId(id uuid.UUID) *SearchStaleUpdateOne {
+	mutation := newSearchStaleMutation(c.config, OpUpdateOne, withSearchStaleId(id))
+	return &SearchStaleUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SearchStale.
+func (c *SearchStaleClient) Delete() *SearchStaleDelete {
+	mutation := newSearchStaleMutation(c.config, OpDelete)
+	return &SearchStaleDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SearchStaleClient) DeleteOne(_m *SearchStale) *SearchStaleDeleteOne {
+	return c.DeleteOneId(_m.Id)
+}
+
+// DeleteOneId returns a builder for deleting the given entity by its id.
+func (c *SearchStaleClient) DeleteOneId(id uuid.UUID) *SearchStaleDeleteOne {
+	builder := c.Delete().Where(entsearchstale.Id(id))
+	builder.mutation.id = &id
+	builder.mutation.SetOp(OpDeleteOne)
+	return &SearchStaleDeleteOne{builder}
+}
+
+// Query returns a query builder for SearchStale.
+func (c *SearchStaleClient) Query() *SearchStaleQuery {
+	return &SearchStaleQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSearchStale},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SearchStale entity by its id.
+func (c *SearchStaleClient) Get(ctx context.Context, id uuid.UUID) (*SearchStale, error) {
+	return c.Query().Where(entsearchstale.Id(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SearchStaleClient) GetX(ctx context.Context, id uuid.UUID) *SearchStale {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SearchStaleClient) Hooks() []Hook {
+	return c.hooks.SearchStale
+}
+
+// Interceptors returns the client interceptors.
+func (c *SearchStaleClient) Interceptors() []Interceptor {
+	return c.inters.SearchStale
+}
+
+func (c *SearchStaleClient) mutate(ctx context.Context, m *SearchStaleMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SearchStaleCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SearchStaleUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SearchStaleUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SearchStaleDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SearchStale mutation op: %q", m.Op())
+	}
+}
+
 // StintClient is a client for the Stint schema.
 type StintClient struct {
 	config
@@ -4237,13 +4378,13 @@ type (
 	hooks struct {
 		Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job,
 		Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed,
-		Pairing, Pulse, Reading, Robot, RowSeal, Seal, Stint, Tally, Tenant,
-		Thing []ent.Hook
+		Pairing, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally,
+		Tenant, Thing []ent.Hook
 	}
 	inters struct {
 		Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job,
 		Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed,
-		Pairing, Pulse, Reading, Robot, RowSeal, Seal, Stint, Tally, Tenant,
-		Thing []ent.Interceptor
+		Pairing, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally,
+		Tenant, Thing []ent.Interceptor
 	}
 )

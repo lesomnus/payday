@@ -52,6 +52,7 @@ import (
 	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	entRowSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
 	entSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entSearchStale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
 	entStint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
 	entTally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	entTenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
@@ -157,6 +158,7 @@ const (
 	RobotDomain                     pdid.Domain = 7   // "robot"
 	RowSealDomain                   pdid.Domain = 255 // "row-seal"
 	SealDomain                      pdid.Domain = 14  // "seal"
+	SearchStaleDomain               pdid.Domain = 44  // "search-stale"
 	StintDomain                     pdid.Domain = 20  // "stint"
 	TallyDomain                     pdid.Domain = 15  // "tally"
 	TenantDomain                    pdid.Domain = 1   // "tenant"
@@ -186,6 +188,7 @@ func init() {
 	pdid.Register("app.Robot", RobotDomain, "robot")
 	pdid.Register("app.RowSeal", RowSealDomain, "row-seal")
 	pdid.Register("app.Seal", SealDomain, "seal")
+	pdid.Register("app.SearchStale", SearchStaleDomain, "search-stale")
 	pdid.Register("app.Stint", StintDomain, "stint")
 	pdid.Register("app.Tally", TallyDomain, "tally")
 	pdid.Register("app.Tenant", TenantDomain, "tenant")
@@ -220,6 +223,7 @@ var Domains = map[string]pdid.Domain{
 	"app.Robot":                     RobotDomain,
 	"app.RowSeal":                   RowSealDomain,
 	"app.Seal":                      SealDomain,
+	"app.SearchStale":               SearchStaleDomain,
 	"app.Stint":                     StintDomain,
 	"app.Tally":                     TallyDomain,
 	"app.Tenant":                    TenantDomain,
@@ -682,6 +686,19 @@ func (wall) SealScope(ctx context.Context) (predicate.Seal, error) {
 	return nil, nil
 }
 
+// SearchStaleScope: declared `global`, so it is not behind the wall at all.
+func (wall) SearchStaleScope(ctx context.Context) (predicate.SearchStale, error) {
+	if a, r, ok := accountReads(ctx); ok {
+		if r.SearchStale == nil {
+			return nothing[predicate.SearchStale](), nil
+		}
+
+		return r.SearchStale(ctx, a)
+	}
+
+	return nil, nil
+}
+
 // StintScope: a row belongs to the tenant its "tenant" reaches.
 func (wall) StintScope(ctx context.Context) (predicate.Stint, error) {
 	if a, r, ok := accountReads(ctx); ok {
@@ -918,6 +935,11 @@ func (x grouped) RowSealScope(ctx context.Context) (predicate.RowSeal, error) {
 
 // SealScope: in no set -- it declared no field 3, so this narrows nothing.
 func (x grouped) SealScope(ctx context.Context) (predicate.Seal, error) {
+	return nil, nil
+}
+
+// SearchStaleScope: in no set -- it declared no field 3, so this narrows nothing.
+func (x grouped) SearchStaleScope(ctx context.Context) (predicate.SearchStale, error) {
 	return nil, nil
 }
 
@@ -9936,6 +9958,10 @@ func (relationsScope) SealScope(ctx context.Context) (predicate.Seal, error) {
 	}
 }
 
+func (relationsScope) SearchStaleScope(ctx context.Context) (predicate.SearchStale, error) {
+	return nil, nil
+}
+
 func (relationsScope) StintScope(ctx context.Context) (predicate.Stint, error) {
 	out, only, limited := pdDecisionOf(ctx).of("app.Stint")
 	// Never the identifier of no row, whatever was decided: it is what a
@@ -13134,6 +13160,8 @@ func described(key pdid.Id) (protoreflect.MessageDescriptor, []protoreflect.Fiel
 		return describedRowSeal.md, describedRowSeal.secret, describedRowSeal.personal
 	case SealDomain:
 		return describedSeal.md, describedSeal.secret, describedSeal.personal
+	case SearchStaleDomain:
+		return describedSearchStale.md, describedSearchStale.secret, describedSearchStale.personal
 	case StintDomain:
 		return describedStint.md, describedStint.secret, describedStint.personal
 	case TallyDomain:
@@ -13232,6 +13260,9 @@ var (
 		[]protoreflect.FieldNumber{})
 	describedSeal = describe((*apptest.Seal)(nil),
 		[]protoreflect.FieldNumber{8, 9},
+		[]protoreflect.FieldNumber{})
+	describedSearchStale = describe((*apptest.SearchStale)(nil),
+		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
 	describedStint = describe((*apptest.Stint)(nil),
 		[]protoreflect.FieldNumber{},
@@ -15744,11 +15775,13 @@ func uuids(ids []pdid.Id) []uuid.UUID {
 // nothing of what it holds. A check of the rows then finds each as it is
 // now, and the trail says who put it there, when, and by what.
 //
-// It writes nothing but the trail. `db` is the transaction that wrote the
-// rows, or the database. A row of a kind kept off the trail (`trail: {off:
-// ...}}`) is passed over; one that is no row at all is an error, since that
-// is [RecordErased]'s. A row erased softly is a row. It answers how many it
-// recorded.
+// It writes the trail, and for a row of an entity that declares a search a
+// line on the search queue when `content.Search` says the deployment has an
+// engine (payday#379). `db` is the transaction that wrote the rows, or the
+// database. A row of a kind kept off the trail (`trail: {off: ...}}`) is
+// passed over by the trail, and not by the queue; one that is no row at all
+// is an error, since that is [RecordErased]'s. A row erased softly is a row.
+// It answers how many it recorded on the trail.
 func Record(ctx context.Context, db *ent.Client, content audit.Contents, action string, ids []pdid.Id) (int, error) {
 	return record(ctx, db, content, action, ids, true)
 }
@@ -15764,6 +15797,9 @@ func Record(ctx context.Context, db *ent.Client, content audit.Contents, action 
 // is framed as, as the recorder files an erase that took its row. One that
 // is still a row is an error -- that is [Record]'s -- and one of a kind kept
 // off the trail is passed over. It answers how many it recorded.
+//
+// A row of an entity that declares a search is a line on the search queue
+// as well, as for [Record], and what takes it finds the row gone.
 func RecordErased(ctx context.Context, db *ent.Client, content audit.Contents, action string, ids []pdid.Id) (int, error) {
 	return record(ctx, db, content, action, ids, false)
 }
@@ -15855,6 +15891,9 @@ func record(ctx context.Context, db *ent.Client, content audit.Contents, action 
 			}
 			n += len(rows)
 		}
+	}
+	if err := searchRecorded(ctx, db, content, ids); err != nil {
+		return n, err
 	}
 
 	return n, nil
@@ -20538,6 +20577,7 @@ type Reads struct {
 	Robot                     func(ctx context.Context, account pdid.Id) (predicate.Robot, error)
 	RowSeal                   func(ctx context.Context, account pdid.Id) (predicate.RowSeal, error)
 	Seal                      func(ctx context.Context, account pdid.Id) (predicate.Seal, error)
+	SearchStale               func(ctx context.Context, account pdid.Id) (predicate.SearchStale, error)
 	Stint                     func(ctx context.Context, account pdid.Id) (predicate.Stint, error)
 	Tally                     func(ctx context.Context, account pdid.Id) (predicate.Tally, error)
 	Tenant                    func(ctx context.Context, account pdid.Id) (predicate.Tenant, error)
@@ -21133,6 +21173,7 @@ func Resources(w *watch.Watch, project resource.Project, opts ...resource.Option
 		&apptest.Robot{},
 		&apptest.RowSeal{},
 		&apptest.Seal{},
+		&apptest.SearchStale{},
 		&apptest.Stint{},
 		&apptest.Tally{},
 		&apptest.Tenant{},
@@ -22170,6 +22211,7 @@ func Admission(policy admission.Policy, options admission.Options) bare.Option {
 				&apptest.SealAddRequest{},
 				&apptest.SealPatchRequest{},
 			}},
+			{Row: &apptest.SearchStale{}, Requests: []proto.Message{}},
 			{Row: &apptest.Stint{}, Requests: []proto.Message{
 				&apptest.StintRef{},
 				&apptest.StintAddRequest{},
@@ -22408,6 +22450,11 @@ var RelationNames = relation.NewNames(
 		Domain: SealDomain,
 	},
 	relation.Name{
+		Entity: "app.SearchStale",
+		Type:   entSearchStale.Table,
+		Domain: SearchStaleDomain,
+	},
+	relation.Name{
 		Entity: "app.Stint",
 		Type:   entStint.Table,
 		Domain: StintDomain,
@@ -22480,6 +22527,7 @@ var searchJointName = search.Name{
 	Type:   entJoint.Table,
 	Entity: "app.Joint",
 	Domain: JointDomain,
+	Tenant: "via 2>7.2>1",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 	},
@@ -22491,6 +22539,7 @@ var searchMachineName = search.Name{
 	Type:   entMachine.Table,
 	Entity: "app.Machine",
 	Domain: MachineDomain,
+	Tenant: "via 2>1",
 	Fields: []search.Field{
 		{Number: 1, Name: "id", ID: true},
 		{Number: 4, Name: "alias"},
@@ -22505,6 +22554,7 @@ var searchReadingName = search.Name{
 	Type:   entReading.Table,
 	Entity: "app.Reading",
 	Domain: ReadingDomain,
+	Tenant: "stamp 9 via 2>7.2>1",
 	Fields: []search.Field{
 		{Number: 1, Name: "id", ID: true},
 	},
@@ -22516,6 +22566,7 @@ var searchRobotName = search.Name{
 	Type:   entRobot.Table,
 	Entity: "app.Robot",
 	Domain: RobotDomain,
+	Tenant: "via 2>1",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 32, Name: "keeper"},
@@ -22531,6 +22582,7 @@ var searchTenantName = search.Name{
 	Type:   entTenant.Table,
 	Entity: "app.Tenant",
 	Domain: TenantDomain,
+	Tenant: "self",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 5, Name: "name"},
@@ -22548,6 +22600,7 @@ var searchThingName = search.Name{
 	Type:   entThing.Table,
 	Entity: "shared.Thing",
 	Domain: ThingDomain,
+	Tenant: "none",
 	Fields: []search.Field{
 		{Number: 4, Name: "alias"},
 		{Number: 8, Name: "description"},
@@ -23000,4 +23053,841 @@ func searchNarrows(s bare.Scope, ask func(bare.Scope) (bool, error)) (bool, erro
 		return false, nil
 	}
 	return ask(s)
+}
+
+// SearchRecorder puts a line on the search queue for each write and erase of
+// an entity that declares a search, in the write's own transaction
+// (payday#379): a committed write is always heard of by what keeps the
+// engine's index, and a rolled-back one leaves nothing. It holds which row,
+// and nothing of what the row holds; and it notes the row into the call
+// (`search.Note`), for `search.Fresh` to index before the call answers.
+//
+// It writes a line only when `content.Search` says the deployment has an
+// engine to drain them, and is a recorder that does nothing otherwise --
+// one that stays in the stack whatever the deployment, so that turning an
+// engine on is a setting rather than a line of wiring:
+//
+//	rec := bare.Recorders{pd.Recorder(content), ..., pd.SearchRecorder(content)}
+func SearchRecorder(content audit.Contents) bare.Recorder {
+	return searchRecorder{on: content.Search}
+}
+
+type searchRecorder struct{ on bool }
+
+func (r searchRecorder) Record(ctx context.Context, s bare.Server, c bare.Change) error {
+	if !r.on {
+		return nil
+	}
+
+	var t string
+	switch c.Entity {
+	case "app.Joint":
+		t = searchJointName.Type
+	case "app.Machine":
+		t = searchMachineName.Type
+	case "app.Reading":
+		t = searchReadingName.Type
+	case "app.Robot":
+		t = searchRobotName.Type
+	case "app.Tenant":
+		t = searchTenantName.Type
+	case "shared.Thing":
+		t = searchThingName.Type
+	default:
+		return nil
+	}
+
+	k, ok := c.Key.(uuid.UUID)
+	if !ok {
+		return fmt.Errorf("search: a write of %s by a key of %T, which is no row's", c.Entity, c.Key)
+	}
+
+	if err := searchStale(ctx, s.Db, apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW, t, []pdid.Id{pdid.Id(k)}); err != nil {
+		return err
+	}
+	search.Note(ctx, t, pdid.Id(k))
+
+	return nil
+}
+
+// searchType is the type of the document of a row of domain `d`, and false
+// for a domain no entity that declares a search has.
+func searchType(d pdid.Domain) (string, bool) {
+	switch d {
+	case JointDomain:
+		return searchJointName.Type, true
+	case MachineDomain:
+		return searchMachineName.Type, true
+	case ReadingDomain:
+		return searchReadingName.Type, true
+	case RobotDomain:
+		return searchRobotName.Type, true
+	case TenantDomain:
+		return searchTenantName.Type, true
+	case ThingDomain:
+		return searchThingName.Type, true
+	}
+
+	return "", false
+}
+
+// searchRecorded puts a line on the search queue for each of `ids` that is a
+// row of an entity that declares a search, on `db`, when `content.Search`
+// says the deployment has an engine: what Record and RecordErased add to
+// the trail's line, in the same transaction. A row that is gone is a line
+// like any other; what takes it finds the row gone. Each is noted into the
+// call `ctx` is of, as the recorder notes its rows, and into nothing outside
+// one: an RPC of the app's own that writes beneath the servers has what it
+// wrote indexed before it answers, as any other.
+func searchRecorded(ctx context.Context, db *ent.Client, content audit.Contents, ids []pdid.Id) error {
+	if !content.Search {
+		return nil
+	}
+
+	byType := map[string][]pdid.Id{}
+	for _, v := range ids {
+		if t, ok := searchType(v.Domain()); ok {
+			byType[t] = append(byType[t], v)
+		}
+	}
+	for _, t := range slices.Sorted(maps.Keys(byType)) {
+		if err := searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW, t, byType[t]); err != nil {
+			return err
+		}
+		search.Note(ctx, t, byType[t]...)
+	}
+
+	return nil
+}
+
+// searchStale writes a line of `kind` for each of `ids`, of type `t`, on
+// `db`: a statement for each 1000 of them.
+func searchStale(ctx context.Context, db *ent.Client, kind apptest.SearchStaleKind, t string, ids []pdid.Id) error {
+	now := moment(time.Now())
+	for part := range slices.Chunk(ids, 1000) {
+		rows := make([]*ent.SearchStaleCreate, len(part))
+		for i, v := range part {
+			rows[i] = db.SearchStale.Create().
+				SetId(pdid.New(SearchStaleDomain).Uuid()).
+				SetKind(int32(kind)).
+				SetObjectType(t).
+				SetObjectId(v.Uuid()).
+				SetDateCreated(now)
+		}
+		if err := db.SearchStale.CreateBulk(rows...).Exec(ctx); err != nil {
+			return fmt.Errorf("search: queue %d lines: %w", len(rows), err)
+		}
+	}
+
+	return nil
+}
+
+// SearchTenantErased puts one line on the search queue, on `db`, saying that every
+// document of `tenant` is to be removed -- when `content.Search` says the
+// deployment has an engine, and nothing otherwise. For an app that takes a tenant out of the
+// deployment whole, its rows with it: what the rows' lines would say, one
+// line for all of them.
+//
+// Called in the transaction that does it, beneath the servers, as Record
+// and RecordErased are: one line, however many rows the tenant has, and
+// none if the transaction is rolled back.
+func SearchTenantErased(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {
+	if !content.Search {
+		return nil
+	}
+	if tenant.Domain() != TenantDomain {
+		return fmt.Errorf("search: %s is no tenant", tenant)
+	}
+
+	return searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_ERASED, "", []pdid.Id{tenant})
+}
+
+// SearchTenantRestored puts one line on the search queue, on `db`, saying that every
+// document of `tenant` is to be made again from its rows -- when `content.Search` says the
+// deployment has an engine, and nothing otherwise. For an app that puts a
+// tenant back whole -- from its export -- whose rows no line was written of.
+//
+// Called in the transaction that does it, beneath the servers, as Record
+// and RecordErased are: one line, however many rows the tenant has, and
+// none if the transaction is rolled back.
+func SearchTenantRestored(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {
+	if !content.Search {
+		return nil
+	}
+	if tenant.Domain() != TenantDomain {
+		return fmt.Errorf("search: %s is no tenant", tenant)
+	}
+
+	return searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED, "", []pdid.Id{tenant})
+}
+
+// SearchQueue is the search queue as what keeps an engine's index takes it,
+// on `db`, with no wall: what takes it has no caller, and a line is about a
+// row of any tenant. See `search.Queue`.
+func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }
+
+type searchQueue struct{ db *ent.Client }
+
+// searchUnkept is the key of the line saying the deployment runs with no
+// engine: the least of the queue's domain, so the database keeps it to one
+// row however many servers write it at once.
+var searchUnkept = pdid.None(SearchStaleDomain).Uuid()
+
+// Now is the database's clock, as microseconds since the epoch, which each
+// dialect answers as an integer whatever its time zone and however its
+// driver hands back a time: PostgreSQL its `clock_timestamp()` -- the
+// moment, not its transaction's start -- to the microsecond; SQLite what
+// `'now'` says, to the millisecond, which is the clock of the machine the
+// file is on and so of every process that opens it; MySQL `NOW(6)`.
+func (q searchQueue) Now(ctx context.Context) (time.Time, error) {
+	var query string
+	switch d := q.db.Dialect(); d {
+	case dialect.Postgres:
+		query = "SELECT CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000) AS BIGINT)"
+	case dialect.SQLite:
+		query = "SELECT CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER) * 1000"
+	case dialect.MySql:
+		query = "SELECT CAST(UNIX_TIMESTAMP(NOW(6)) * 1000000 AS SIGNED)"
+	default:
+		return time.Time{}, fmt.Errorf("search: the queue reads no clock of a %s database", d)
+	}
+
+	var rows sql.Rows
+	if err := q.db.Driver().Query(ctx, query, []any{}, &rows); err != nil {
+		return time.Time{}, fmt.Errorf("search: the database's clock: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return time.Time{}, fmt.Errorf("search: the database's clock: no row: %w", rows.Err())
+	}
+	var us int64
+	if err := rows.Scan(&us); err != nil {
+		return time.Time{}, fmt.Errorf("search: the database's clock: %w", err)
+	}
+
+	return time.UnixMicro(us).UTC(), rows.Err()
+}
+
+// Due is two reads of the index on `date_due` and the key: the lines never
+// looked at, which have no `date_due` and are read in the order of their
+// keys; and the lines put off whose time has come, read in the order it
+// came, so that a read stops after `n` of them however many are due --
+// after an erase of many rows, each one's second write comes due within the
+// same minutes. Of each, the share `search.DueSplit` gives it, answered by
+// key.
+func (q searchQueue) Due(ctx context.Context, now time.Time, n int) ([]search.Stale, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+
+	fresh, err := q.db.SearchStale.Query().
+		Where(entSearchStale.DateDueIsNil(), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	again, err := q.db.SearchStale.Query().
+		Where(entSearchStale.DateDueLTE(moment(now)), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldDateDue), ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	f, a := search.DueSplit(len(fresh), len(again), n)
+	out := make([]search.Stale, 0, f+a)
+	for _, v := range slices.Concat(fresh[:f], again[:a]) {
+		out = append(out, searchStaleOf(v))
+	}
+	slices.SortFunc(out, func(a, b search.Stale) int { return a.Id.Uuid().Compare(b.Id.Uuid()) })
+
+	return out, nil
+}
+
+// OfKind reads the table for one kind, which has no index of its own: it is
+// asked only of lines about a whole tenant, when one is done.
+func (q searchQueue) OfKind(ctx context.Context, k search.StaleKind) ([]search.Stale, error) {
+	var kind apptest.SearchStaleKind
+	switch k {
+	case search.StaleRow:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW
+	case search.StaleTenantErased:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_ERASED
+	case search.StaleTenantRestored:
+		kind = apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED
+	default:
+		return nil, nil
+	}
+
+	vs, err := q.db.SearchStale.Query().
+		Where(entSearchStale.KindEQ(int32(kind)), entSearchStale.IdNEQ(searchUnkept)).
+		Order(ent.Asc(entSearchStale.FieldId)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]search.Stale, len(vs))
+	for i, v := range vs {
+		out[i] = searchStaleOf(v)
+	}
+
+	return out, nil
+}
+
+// PutOff is a statement for each 1000 lines, and two where a line
+// that failed may have counted waits for a fill below none, which it counts
+// up from none.
+func (q searchQueue) PutOff(ctx context.Context, ids []pdid.Id, until time.Time, why search.PutOffFor) error {
+	for part := range slices.Chunk(ids, 1000) {
+		keys := make([]uuid.UUID, 0, len(part))
+		for _, v := range part {
+			if k := v.Uuid(); k != searchUnkept {
+				keys = append(keys, k)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		u := q.db.SearchStale.Update().Where(entSearchStale.IdIn(keys...)).SetDateDue(moment(until))
+		switch why {
+		case search.PutOffSecond:
+			u.SetFailed(0)
+		case search.PutOffFailed:
+			if _, err := q.db.SearchStale.Update().Where(entSearchStale.IdIn(keys...), entSearchStale.FailedLT(0)).SetFailed(0).Save(ctx); err != nil {
+				return err
+			}
+			u.AddFailed(1)
+		case search.PutOffFill:
+			u.AddFailed(-1)
+		case search.PutOffHeld:
+		default:
+			return fmt.Errorf("search: put off for %d, which this build does not know", why)
+		}
+		if _, err := u.Save(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
+	n := 0
+	for part := range slices.Chunk(ids, 1000) {
+		keys := make([]uuid.UUID, len(part))
+		for i, v := range part {
+			keys[i] = v.Uuid()
+		}
+		m, err := q.db.SearchStale.Delete().Where(entSearchStale.IdIn(keys...)).Exec(ctx)
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+
+	return n, nil
+}
+
+// Count is a statement for each of what it counts, each on the index on
+// `date_due` and the key but for the lines put off for failing, which are
+// read among the lines put off and not yet due.
+func (q searchQueue) Count(ctx context.Context, now time.Time) (search.QueueCount, error) {
+	now = moment(now)
+	var out search.QueueCount
+	due := q.db.SearchStale.Query().Where(
+		entSearchStale.IdNEQ(searchUnkept),
+		entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLTE(now)),
+	)
+	n, err := due.Clone().Count(ctx)
+	if err != nil {
+		return out, err
+	}
+	if out.Due = n; n > 0 {
+		v, err := due.Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if v != nil {
+			out.Oldest = searchStaleOf(v)
+		}
+	}
+
+	failed := q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedGT(0))
+	if out.PutOff, err = failed.Clone().Count(ctx); err != nil {
+		return out, err
+	}
+	if out.PutOff > 0 {
+		v, err := failed.Clone().Order(ent.Asc(entSearchStale.FieldId)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if v != nil {
+			out.PutOffOldest = searchStaleOf(v)
+		}
+		most, err := failed.Order(ent.Desc(entSearchStale.FieldFailed)).First(ctx)
+		if err != nil && !ent.IsNotFound(err) {
+			return out, err
+		}
+		if most != nil {
+			out.PutOffMost = int(most.Failed)
+		}
+	}
+
+	if out.Waiting, err = q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedEQ(0)).Count(ctx); err != nil {
+		return out, err
+	}
+	if out.WaitingOnFill, err = q.db.SearchStale.Query().Where(entSearchStale.IdNEQ(searchUnkept), entSearchStale.DateDueGT(now), entSearchStale.FailedLT(0)).Count(ctx); err != nil {
+		return out, err
+	}
+	if out.Unkept, _, err = q.Marked(ctx); err != nil {
+		return out, err
+	}
+
+	return out, nil
+}
+
+// Mark reads the database's clock, moves the line's time forward to it, and
+// writes the line only when there was none to move: two statements a minute
+// for each server with no engine, on a line that is nearly always there.
+// Two that find none at once both write it; the key keeps it to one, and
+// the one that lost moves its time.
+func (q searchQueue) Mark(ctx context.Context) error {
+	at, err := q.Now(ctx)
+	if err != nil {
+		return err
+	}
+	forward := func() (bool, error) {
+		n, err := q.db.SearchStale.Update().
+			Where(entSearchStale.IdEQ(searchUnkept), entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLT(at))).
+			SetDateDue(at).Save(ctx)
+		if err != nil {
+			return false, err
+		}
+		if n > 0 {
+			return true, nil
+		}
+		return q.db.SearchStale.Query().Where(entSearchStale.IdEQ(searchUnkept)).Exist(ctx)
+	}
+	if there, err := forward(); err != nil || there {
+		return err
+	}
+
+	err = q.db.SearchStale.Create().
+		SetId(searchUnkept).
+		SetKind(int32(apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING)).
+		SetObjectType("").
+		SetObjectId(pdid.Nil.Uuid()).
+		SetDateCreated(at).
+		SetDateDue(at).
+		Exec(ctx)
+	if err == nil {
+		return nil
+	}
+	if !ent.IsConstraintError(err) {
+		return err
+	}
+
+	// Another process wrote it first.
+	_, err = forward()
+	return err
+}
+
+func (q searchQueue) Marked(ctx context.Context) (time.Time, bool, error) {
+	v, err := q.db.SearchStale.Get(ctx, searchUnkept)
+	switch {
+	case ent.IsNotFound(err):
+		return time.Time{}, false, nil
+	case err != nil:
+		return time.Time{}, false, err
+	case v.DateDue == nil:
+		// Written by nothing this build has: as old as it is.
+		return v.DateCreated, true, nil
+	}
+
+	return *v.DateDue, true, nil
+}
+
+// Unmark is one statement, so that the line kept between the read and the
+// delete stays: a time no later than the one read, and not equal to it,
+// since what a database hands back is not always what it was handed.
+func (q searchQueue) Unmark(ctx context.Context, at time.Time) (bool, error) {
+	n, err := q.db.SearchStale.Delete().
+		Where(entSearchStale.IdEQ(searchUnkept), entSearchStale.Or(entSearchStale.DateDueIsNil(), entSearchStale.DateDueLTE(moment(at)))).
+		Exec(ctx)
+
+	return n > 0, err
+}
+
+// searchStaleOf is a line as the `search` package says it.
+func searchStaleOf(v *ent.SearchStale) search.Stale {
+	out := search.Stale{
+		Id:     pdid.Id(v.Id),
+		Kind:   searchStaleKind(apptest.SearchStaleKind(v.Kind)),
+		Type:   v.ObjectType,
+		Object: pdid.Id(v.ObjectId),
+		At:     v.DateCreated,
+		Failed: int(v.Failed),
+	}
+	if v.DateDue != nil {
+		out.Due = *v.DateDue
+	}
+
+	return out
+}
+
+// searchStaleKind is a line's kind as the `search` package says it: none,
+// for one this build does not know.
+func searchStaleKind(v apptest.SearchStaleKind) search.StaleKind {
+	switch v {
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW:
+		return search.StaleRow
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_ERASED:
+		return search.StaleTenantErased
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED:
+		return search.StaleTenantRestored
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_EVERYTHING:
+		return search.StaleEverything
+	}
+
+	return 0
+}
+
+// SearchRows is the rows of each entity that declares a search as they are
+// now, read on `db` with no wall, for what keeps an engine's index: the
+// document of each made by Search<E>Doc of the row as stored, a `personal`
+// field included. See `search.Rows` and `search.Indexer`.
+func SearchRows(db *ent.Client) search.Rows { return searchRows{db: db} }
+
+type searchRows struct{ db *ent.Client }
+
+func (searchRows) Types() []string { return SearchNames.Types() }
+
+func (r searchRows) Read(ctx context.Context, typ string, ids []pdid.Id) ([]search.Row, error) {
+	s, err := bare.NewServer(r.db)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]uuid.UUID, len(ids))
+	for i, v := range ids {
+		keys[i] = v.Uuid()
+	}
+
+	switch typ {
+	case searchJointName.Type:
+		vs, err := r.db.Joint.Query().Where(entJoint.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchJointRows(ctx, s, vs)
+	case searchMachineName.Type:
+		vs, err := r.db.Machine.Query().Where(entMachine.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchMachineRows(ctx, s, vs)
+	case searchReadingName.Type:
+		vs, err := r.db.Reading.Query().Where(entReading.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchReadingRows(ctx, s, vs)
+	case searchRobotName.Type:
+		vs, err := r.db.Robot.Query().Where(entRobot.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchRobotRows(ctx, s, vs)
+	case searchTenantName.Type:
+		vs, err := r.db.Tenant.Query().Where(entTenant.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchTenantRows(ctx, s, vs)
+	case searchThingName.Type:
+		vs, err := r.db.Thing.Query().Where(entThing.IdIn(keys...)).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchThingRows(ctx, s, vs)
+	}
+
+	return nil, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+func (r searchRows) Tenant(ctx context.Context, typ string, tenant pdid.Id, after pdid.Id, n int) ([]search.Row, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	s, err := bare.NewServer(r.db)
+	if err != nil {
+		return nil, err
+	}
+	vs := []uuid.UUID{tenant.Uuid()}
+
+	switch typ {
+	case searchJointName.Type:
+		q := r.db.Joint.Query().Where(entJoint.HasRobotWith(entRobot.TenantIdIn(vs...)))
+		if !after.IsZero() {
+			q.Where(entJoint.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entJoint.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchJointRows(ctx, s, rows)
+	case searchMachineName.Type:
+		q := r.db.Machine.Query().Where(entMachine.TenantIdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entMachine.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entMachine.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchMachineRows(ctx, s, rows)
+	case searchReadingName.Type:
+		q := r.db.Reading.Query().Where(entReading.TenantIdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entReading.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entReading.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchReadingRows(ctx, s, rows)
+	case searchRobotName.Type:
+		q := r.db.Robot.Query().Where(entRobot.TenantIdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entRobot.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entRobot.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchRobotRows(ctx, s, rows)
+	case searchTenantName.Type:
+		q := r.db.Tenant.Query().Where(entTenant.IdIn(vs...))
+		if !after.IsZero() {
+			q.Where(entTenant.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entTenant.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchTenantRows(ctx, s, rows)
+	case searchThingName.Type:
+		// In no tenant.
+		return nil, nil
+	}
+
+	return nil, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+func (r searchRows) All(ctx context.Context, typ string, after pdid.Id, n int) ([]search.Row, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	s, err := bare.NewServer(r.db)
+	if err != nil {
+		return nil, err
+	}
+
+	switch typ {
+	case searchJointName.Type:
+		q := r.db.Joint.Query()
+		if !after.IsZero() {
+			q.Where(entJoint.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entJoint.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchJointRows(ctx, s, rows)
+	case searchMachineName.Type:
+		q := r.db.Machine.Query()
+		if !after.IsZero() {
+			q.Where(entMachine.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entMachine.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchMachineRows(ctx, s, rows)
+	case searchReadingName.Type:
+		q := r.db.Reading.Query()
+		if !after.IsZero() {
+			q.Where(entReading.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entReading.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchReadingRows(ctx, s, rows)
+	case searchRobotName.Type:
+		q := r.db.Robot.Query()
+		if !after.IsZero() {
+			q.Where(entRobot.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entRobot.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchRobotRows(ctx, s, rows)
+	case searchTenantName.Type:
+		q := r.db.Tenant.Query()
+		if !after.IsZero() {
+			q.Where(entTenant.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entTenant.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchTenantRows(ctx, s, rows)
+	case searchThingName.Type:
+		q := r.db.Thing.Query()
+		if !after.IsZero() {
+			q.Where(entThing.IdGT(after.Uuid()))
+		}
+		rows, err := q.Order(ent.Asc(entThing.FieldId)).Limit(n).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return searchThingRows(ctx, s, rows)
+	}
+
+	return nil, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+func (r searchRows) Count(ctx context.Context, typ string) (int, error) {
+	switch typ {
+	case searchJointName.Type:
+		return r.db.Joint.Query().Where(entJoint.DateErasedIsNil()).Count(ctx)
+	case searchMachineName.Type:
+		return r.db.Machine.Query().Where(entMachine.DateErasedIsNil()).Count(ctx)
+	case searchReadingName.Type:
+		return r.db.Reading.Query().Count(ctx)
+	case searchRobotName.Type:
+		return r.db.Robot.Query().Where(entRobot.DateErasedIsNil()).Count(ctx)
+	case searchTenantName.Type:
+		return r.db.Tenant.Query().Count(ctx)
+	case searchThingName.Type:
+		return r.db.Thing.Query().Where(entThing.DateErasedIsNil()).Count(ctx)
+	}
+
+	return 0, fmt.Errorf("search: %q is no type a search finds", typ)
+}
+
+// searchJointRows is each of `vs` as SearchRows answers it.
+func searchJointRows(ctx context.Context, s bare.Server, vs []*ent.Joint) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchJointName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchJointDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchMachineRows is each of `vs` as SearchRows answers it.
+func searchMachineRows(ctx context.Context, s bare.Server, vs []*ent.Machine) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchMachineName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			if m.HasDateUpdated() {
+				r.Doc.Version = m.GetDateUpdated().AsTime()
+			}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchMachineDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchReadingRows is each of `vs` as SearchRows answers it.
+func searchReadingRows(ctx context.Context, s bare.Server, vs []*ent.Reading) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		d, err := SearchReadingDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchRobotRows is each of `vs` as SearchRows answers it.
+func searchRobotRows(ctx context.Context, s bare.Server, vs []*ent.Robot) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchRobotName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			if m.HasDateUpdated() {
+				r.Doc.Version = m.GetDateUpdated().AsTime()
+			}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchRobotDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchTenantRows is each of `vs` as SearchRows answers it.
+func searchTenantRows(ctx context.Context, s bare.Server, vs []*ent.Tenant) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		d, err := SearchTenantDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
+}
+
+// searchThingRows is each of `vs` as SearchRows answers it.
+func searchThingRows(ctx context.Context, s bare.Server, vs []*ent.Thing) ([]search.Row, error) {
+	out := make([]search.Row, 0, len(vs))
+	for _, v := range vs {
+		m := v.Proto()
+		if m.HasDateErased() {
+			r := search.Row{Doc: search.Doc{Type: searchThingName.Type, ID: pdid.Id(v.Id)}, Erased: m.GetDateErased().AsTime()}
+			out = append(out, r)
+			continue
+		}
+		d, err := SearchThingDoc(ctx, s, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, search.Row{Doc: d})
+	}
+
+	return out, nil
 }

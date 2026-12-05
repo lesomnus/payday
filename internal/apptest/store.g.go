@@ -48,6 +48,7 @@ type Server interface {
 	Outbox() OutboxServiceServer
 	Owed() OwedServiceServer
 	RowSeal() RowSealServiceServer
+	SearchStale() SearchStaleServiceServer
 	Seal() SealServiceServer
 	Stint() StintServiceServer
 	Tally() TallyServiceServer
@@ -81,6 +82,7 @@ func RegisterServer(g grpc.ServiceRegistrar, s Server) {
 	RegisterOutboxServiceServer(g, s.Outbox())
 	RegisterOwedServiceServer(g, s.Owed())
 	RegisterRowSealServiceServer(g, s.RowSeal())
+	RegisterSearchStaleServiceServer(g, s.SearchStale())
 	RegisterSealServiceServer(g, s.Seal())
 	RegisterStintServiceServer(g, s.Stint())
 	RegisterTallyServiceServer(g, s.Tally())
@@ -110,6 +112,7 @@ type UnimplementedServer struct {
 	OutboxServer                    OutboxServiceServer
 	OwedServer                      OwedServiceServer
 	RowSealServer                   RowSealServiceServer
+	SearchStaleServer               SearchStaleServiceServer
 	SealServer                      SealServiceServer
 	StintServer                     StintServiceServer
 	TallyServer                     TallyServiceServer
@@ -146,10 +149,13 @@ func (UnimplementedServer) NotificationReceiptRecord() NotificationReceiptRecord
 func (UnimplementedServer) Outbox() OutboxServiceServer   { return UnimplementedOutboxServiceServer{} }
 func (UnimplementedServer) Owed() OwedServiceServer       { return UnimplementedOwedServiceServer{} }
 func (UnimplementedServer) RowSeal() RowSealServiceServer { return UnimplementedRowSealServiceServer{} }
-func (UnimplementedServer) Seal() SealServiceServer       { return UnimplementedSealServiceServer{} }
-func (UnimplementedServer) Stint() StintServiceServer     { return UnimplementedStintServiceServer{} }
-func (UnimplementedServer) Tally() TallyServiceServer     { return UnimplementedTallyServiceServer{} }
-func (UnimplementedServer) Pulse() PulseServiceServer     { return UnimplementedPulseServiceServer{} }
+func (UnimplementedServer) SearchStale() SearchStaleServiceServer {
+	return UnimplementedSearchStaleServiceServer{}
+}
+func (UnimplementedServer) Seal() SealServiceServer   { return UnimplementedSealServiceServer{} }
+func (UnimplementedServer) Stint() StintServiceServer { return UnimplementedStintServiceServer{} }
+func (UnimplementedServer) Tally() TallyServiceServer { return UnimplementedTallyServiceServer{} }
+func (UnimplementedServer) Pulse() PulseServiceServer { return UnimplementedPulseServiceServer{} }
 
 type StaticServer struct {
 	TenantServer                    TenantServiceServer
@@ -174,6 +180,7 @@ type StaticServer struct {
 	OutboxServer                    OutboxServiceServer
 	OwedServer                      OwedServiceServer
 	RowSealServer                   RowSealServiceServer
+	SearchStaleServer               SearchStaleServiceServer
 	SealServer                      SealServiceServer
 	StintServer                     StintServiceServer
 	TallyServer                     TallyServiceServer
@@ -203,13 +210,14 @@ func (s StaticServer) NotificationRecord() NotificationRecordServiceServer {
 func (s StaticServer) NotificationReceiptRecord() NotificationReceiptRecordServiceServer {
 	return s.NotificationReceiptRecordServer
 }
-func (s StaticServer) Outbox() OutboxServiceServer   { return s.OutboxServer }
-func (s StaticServer) Owed() OwedServiceServer       { return s.OwedServer }
-func (s StaticServer) RowSeal() RowSealServiceServer { return s.RowSealServer }
-func (s StaticServer) Seal() SealServiceServer       { return s.SealServer }
-func (s StaticServer) Stint() StintServiceServer     { return s.StintServer }
-func (s StaticServer) Tally() TallyServiceServer     { return s.TallyServer }
-func (s StaticServer) Pulse() PulseServiceServer     { return s.PulseServer }
+func (s StaticServer) Outbox() OutboxServiceServer           { return s.OutboxServer }
+func (s StaticServer) Owed() OwedServiceServer               { return s.OwedServer }
+func (s StaticServer) RowSeal() RowSealServiceServer         { return s.RowSealServer }
+func (s StaticServer) SearchStale() SearchStaleServiceServer { return s.SearchStaleServer }
+func (s StaticServer) Seal() SealServiceServer               { return s.SealServer }
+func (s StaticServer) Stint() StintServiceServer             { return s.StintServer }
+func (s StaticServer) Tally() TallyServiceServer             { return s.TallyServer }
+func (s StaticServer) Pulse() PulseServiceServer             { return s.PulseServer }
 
 type Client interface {
 	Tenant() TenantServiceClient
@@ -234,6 +242,7 @@ type Client interface {
 	Outbox() OutboxServiceClient
 	Owed() OwedServiceClient
 	RowSeal() RowSealServiceClient
+	SearchStale() SearchStaleServiceClient
 	Seal() SealServiceClient
 	Stint() StintServiceClient
 	Tally() TallyServiceClient
@@ -264,6 +273,7 @@ func NewClient(c *grpc.ClientConn) Client {
 		_Outbox:                    NewOutboxServiceClient(c),
 		_Owed:                      NewOwedServiceClient(c),
 		_RowSeal:                   NewRowSealServiceClient(c),
+		_SearchStale:               NewSearchStaleServiceClient(c),
 		_Seal:                      NewSealServiceClient(c),
 		_Stint:                     NewStintServiceClient(c),
 		_Tally:                     NewTallyServiceClient(c),
@@ -294,6 +304,7 @@ type client struct {
 	_Outbox                    OutboxServiceClient
 	_Owed                      OwedServiceClient
 	_RowSeal                   RowSealServiceClient
+	_SearchStale               SearchStaleServiceClient
 	_Seal                      SealServiceClient
 	_Stint                     StintServiceClient
 	_Tally                     TallyServiceClient
@@ -321,13 +332,14 @@ func (c *client) NotificationRecord() NotificationRecordServiceClient { return c
 func (c *client) NotificationReceiptRecord() NotificationReceiptRecordServiceClient {
 	return c._NotificationReceiptRecord
 }
-func (c *client) Outbox() OutboxServiceClient   { return c._Outbox }
-func (c *client) Owed() OwedServiceClient       { return c._Owed }
-func (c *client) RowSeal() RowSealServiceClient { return c._RowSeal }
-func (c *client) Seal() SealServiceClient       { return c._Seal }
-func (c *client) Stint() StintServiceClient     { return c._Stint }
-func (c *client) Tally() TallyServiceClient     { return c._Tally }
-func (c *client) Pulse() PulseServiceClient     { return c._Pulse }
+func (c *client) Outbox() OutboxServiceClient           { return c._Outbox }
+func (c *client) Owed() OwedServiceClient               { return c._Owed }
+func (c *client) RowSeal() RowSealServiceClient         { return c._RowSeal }
+func (c *client) SearchStale() SearchStaleServiceClient { return c._SearchStale }
+func (c *client) Seal() SealServiceClient               { return c._Seal }
+func (c *client) Stint() StintServiceClient             { return c._Stint }
+func (c *client) Tally() TallyServiceClient             { return c._Tally }
+func (c *client) Pulse() PulseServiceClient             { return c._Pulse }
 
 // Middleware is a server that delegates to another server.
 type Middleware interface {

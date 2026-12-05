@@ -48,6 +48,7 @@ import (
 	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	entRowSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
 	entSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entSearchStale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
 	entStint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
 	entTally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	entTenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
@@ -570,6 +571,8 @@ func WithAdmission(check Admission, entities ...string) Option {
 		a.methods["/app.OwedService"] = "app.Owed"
 		a.types["RowSeal"] = "app.RowSeal"
 		a.methods["/app.RowSealService"] = "app.RowSeal"
+		a.types["SearchStale"] = "app.SearchStale"
+		a.methods["/app.SearchStaleService"] = "app.SearchStale"
 		a.types["Seal"] = "app.Seal"
 		a.methods["/app.SealService"] = "app.Seal"
 		a.types["Stint"] = "app.Stint"
@@ -744,6 +747,7 @@ type Scope interface {
 	OutboxScope(ctx context.Context) (predicate.Outbox, error)
 	OwedScope(ctx context.Context) (predicate.Owed, error)
 	RowSealScope(ctx context.Context) (predicate.RowSeal, error)
+	SearchStaleScope(ctx context.Context) (predicate.SearchStale, error)
 	SealScope(ctx context.Context) (predicate.Seal, error)
 	StintScope(ctx context.Context) (predicate.Stint, error)
 	TallyScope(ctx context.Context) (predicate.Tally, error)
@@ -826,6 +830,9 @@ func (Unscoped) OwedScope(_ context.Context) (predicate.Owed, error) {
 	return nil, nil
 }
 func (Unscoped) RowSealScope(_ context.Context) (predicate.RowSeal, error) {
+	return nil, nil
+}
+func (Unscoped) SearchStaleScope(_ context.Context) (predicate.SearchStale, error) {
 	return nil, nil
 }
 func (Unscoped) SealScope(_ context.Context) (predicate.Seal, error) {
@@ -1300,6 +1307,26 @@ func (ss Scopes) RowSealScope(ctx context.Context) (predicate.RowSeal, error) {
 	return entRowSeal.And(ps...), nil
 }
 
+func (ss Scopes) SearchStaleScope(ctx context.Context) (predicate.SearchStale, error) {
+	ps := make([]predicate.SearchStale, 0, len(ss))
+	for _, s := range ss {
+		p, err := s.SearchStaleScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			continue
+		}
+
+		ps = append(ps, p)
+	}
+	if len(ps) == 0 {
+		return nil, nil
+	}
+
+	return entSearchStale.And(ps...), nil
+}
+
 func (ss Scopes) SealScope(ctx context.Context) (predicate.Seal, error) {
 	ps := make([]predicate.Seal, 0, len(ss))
 	for _, s := range ss {
@@ -1633,7 +1660,10 @@ func (s Server) NotificationReceiptRecord() apptest.NotificationReceiptRecordSer
 func (s Server) Outbox() apptest.OutboxServiceServer   { return OutboxServiceServer{Store: s.Store} }
 func (s Server) Owed() apptest.OwedServiceServer       { return OwedServiceServer{Store: s.Store} }
 func (s Server) RowSeal() apptest.RowSealServiceServer { return RowSealServiceServer{Store: s.Store} }
-func (s Server) Seal() apptest.SealServiceServer       { return SealServiceServer{Store: s.Store} }
-func (s Server) Stint() apptest.StintServiceServer     { return StintServiceServer{Store: s.Store} }
-func (s Server) Tally() apptest.TallyServiceServer     { return TallyServiceServer{Store: s.Store} }
-func (s Server) Pulse() apptest.PulseServiceServer     { return PulseServiceServer{Store: s.Store} }
+func (s Server) SearchStale() apptest.SearchStaleServiceServer {
+	return SearchStaleServiceServer{Store: s.Store}
+}
+func (s Server) Seal() apptest.SealServiceServer   { return SealServiceServer{Store: s.Store} }
+func (s Server) Stint() apptest.StintServiceServer { return StintServiceServer{Store: s.Store} }
+func (s Server) Tally() apptest.TallyServiceServer { return TallyServiceServer{Store: s.Store} }
+func (s Server) Pulse() apptest.PulseServiceServer { return PulseServiceServer{Store: s.Store} }

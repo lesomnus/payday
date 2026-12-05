@@ -168,6 +168,9 @@ func (g Gen) entities(ctx context.Context) error {
 	if err := checkEntitleNames(g.Layout); err != nil {
 		return err
 	}
+	if err := checkSearchNames(g.Layout); err != nil {
+		return err
+	}
 
 	dst := filepath.Join(g.Out, g.Layout.DirPd())
 	if err := os.MkdirAll(dst, 0o755); err != nil {
@@ -190,6 +193,9 @@ func (g Gen) entities(ctx context.Context) error {
 		return err
 	}
 	if err := g.entitlements(ctx, dst); err != nil {
+		return err
+	}
+	if err := g.searchQueue(ctx, dst); err != nil {
 		return err
 	}
 

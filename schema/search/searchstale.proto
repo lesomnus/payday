@@ -1,0 +1,197 @@
+edition = "2023";
+
+package payday;
+
+import "google/protobuf/timestamp.proto";
+import "orm.proto";
+import "payday.proto";
+
+option features.field_presence = IMPLICIT;
+
+// The Go package is the app's, and `pd gen` writes it in, as it does for every
+// entity payday ships. This one is copied only into an app that declares a
+// search queue -- `option (payday.app) = {search: {queue: 44}}` -- and its
+// domain is the app's to choose; see `payday.Search`.
+option go_package = "github.com/lesomnus/payday/pdpb";
+
+// SearchStale is a row whose search document is stale: written in the
+// transaction of the write that made it so, for what keeps an engine's index
+// to make the document again (payday#379).
+//
+// # Why a queue, and why in the transaction
+//
+// A database's commit and an engine's write cannot be one transaction. A write
+// that also wrote to the engine as it went would leave the index wrong, with
+// nothing to say so, whenever one of the two succeeded and the other did not.
+// So the write says, as a row of its own, that a document is stale, and the
+// commit decides for both: a committed write is always heard of, and a
+// rolled-back one takes its row with it. What reads this does the engine's
+// half afterwards, and again until it is done.
+//
+// It is the shape `Outbox` has, and is not the outbox. The outbox has one
+// reader and is emptied by it, and what drains it is a broker's; an index kept
+// from it would lose whatever the broker's reader took first, and would be
+// kept by whatever process happened to drain.
+//
+// # Which row, and nothing of it
+//
+// A row here holds no content of the row it is about. A document is made from
+// the row as it is when the line is taken, not as the write left it: two lines
+// of one row taken in either order, or one taken twice, make the same
+// document, and a value a later write cleared is not in it. So many writes of
+// one row are many lines, which whatever takes them reads as one, and an erase
+// is a line like any other -- the row found gone, or erased, is a document
+// taken out.
+//
+// # The whole of a tenant, in one row
+//
+// A tenant taken out of a deployment, or put back into one, is every row of it
+// at once, and the rows go or come beneath the servers. One line says it:
+// every document of that tenant removed, or every one made again from the
+// rows. See [SearchStaleKind].
+//
+// # Not the history
+//
+// It holds what has not been taken yet, from the moment a deployment had
+// something to take it: a deployment with no engine writes nothing here but
+// one line, at one key, which each of its servers keeps saying is current for
+// as long as it runs ([SearchStaleKind] EVERYTHING) -- an index an engine made
+// before then misses whatever was written meanwhile -- and one that names an
+// engine again makes its index again from the rows once that line has stopped
+// being kept. Nothing may read this as everything that was written.
+//
+// # When a line is due
+//
+// What the loop that takes it has to remember of a line it could not take out
+// yet is kept in the line and not in a process: when it is next to be looked
+// at, and how many times it was put off for failing. A process that keeps a
+// position in the queue, or a list of lines it tried, loses both with the
+// lease, and reads past a line committed behind where it was.
+//
+// **The numbers declared here are payday's**, its 8..11 and 15..16 among
+// them. An overlay in `proto/ext/payday/searchstale.ext.proto` adds fields at
+// the numbers left empty.
+message SearchStale {
+  // The identifier orders the queue: it carries the millisecond it was made in
+  // and a counter for those made in the same one, so the oldest line is the
+  // least key, and two lines of one moment are still in one order. The
+  // primary key is the index that read needs, and no second one is declared:
+  // it would be a write more in every transaction that writes a searched row,
+  // for an order the key already has.
+  bytes id = 1 [(orm.field) = {
+    type: TYPE_UUID
+    key: true
+    default: ""
+  }];
+
+  // Kind is what the line asks: one row's document made again, or every
+  // document of a tenant removed or made again.
+  SearchStaleKind kind = 8;
+
+  // Type is the type a document of the row is of, as `search.Name.Type`
+  // names it -- the row's table -- and empty on a line about a whole tenant.
+  string object_type = 9;
+
+  // The row the line is about, or the tenant, for a line about a whole one.
+  // A column and not an edge, for the reason `Audit` gives: the line has to
+  // outlive the row, since a row erased is exactly a line whose row is gone.
+  bytes object_id = 10 [(orm.field) = {type: TYPE_UUID}];
+
+  // How many times the line was put off for failing: its document could not
+  // be made or was refused by itself, its kind is not one the loop knows, or
+  // its engine cannot do it. What it is put off by grows with it; and zero
+  // says a line put off is waiting for its second write (see `date_due`).
+  // Below zero, its second write was due and has waited that many times for
+  // a new index to be filled -- longer each time -- which is what says how
+  // many lines a fill that stopped part way holds up, to any process.
+  int32 failed = 11 [(orm.field) = {default: ""}];
+
+  google.protobuf.Timestamp date_created = 15 [(orm.field) = {
+    immutable: true
+    default: ""
+  }];
+
+  // When the line is next to be looked at, on the database's clock, which
+  // every process that reads it shares; unset is now, which is what every
+  // line is written with, wherever its key sorts. The loop reads the lines
+  // that are due -- half a batch of those never looked at, by key, and half
+  // of those put off, by this -- and so needs no position of its own. On the
+  // line saying the deployment runs with no engine, it is the last moment,
+  // on the database's clock, a server with no engine said it was running.
+  google.protobuf.Timestamp date_due = 16 [(orm.field) = {nullable: true}];
+
+  // No RPCs. Nothing outside the deployment reads or writes this: a caller who
+  // could add a line could make the deployment read rows on its behalf, and
+  // one who could read it would see which rows of every tenant changed.
+  //
+  // The ent schema and the store are still generated, which is what the
+  // recorder and `pd.SearchQueue` use.
+  option (orm.message) = {
+    indexes: [
+      // What the loop reads: the lines never looked at, by key -- every line
+      // as it is written has no `date_due`, so they are one range of this
+      // index, in key order -- and the lines put off whose time has come, by
+      // when it came. The primary key alone would have the loop step over
+      // every line put off on every pass: after an erase of many rows, each
+      // put off for its grace, that is the whole queue read to find the line
+      // written after it. An index on `date_due` alone would leave the lines
+      // never looked at in no order the read can stop early on.
+      {
+        name: "due"
+        refs: [
+          {
+            name: "date_due"
+            number: 16
+          },
+          {
+            name: "id"
+            number: 1
+          }
+        ]
+      }
+    ]
+  };
+  option (payday.entity) = {
+    own: OWN_SEARCH_STALE
+    domain: 0
+
+    // A line is taken out once its document is made, and kept as nothing.
+    erase: {
+      hard: {}
+    }
+
+    // Not behind the wall: what reads it is the deployment and not a tenant,
+    // and there is no request in front of it to carry a frame. What keeps a
+    // tenant's writes from another is that nothing serves this at all.
+    global: {}
+  };
+}
+
+// SearchStaleKind is what a line of [SearchStale] asks. Unspecified is no
+// line's: each says one.
+enum SearchStaleKind {
+  SEARCH_STALE_KIND_UNSPECIFIED = 0;
+
+  // The document of one row, made again from the row as it is: the row's
+  // `object_type` and `object_id`. A row that is gone, or erased, is a
+  // document taken out.
+  SEARCH_STALE_KIND_ROW = 1;
+
+  // Every document of the tenant `object_id`, removed: the tenant was taken
+  // out of the deployment, and its rows with it, beneath the servers.
+  SEARCH_STALE_KIND_TENANT_ERASED = 2;
+
+  // Every document of the tenant `object_id`, made again from its rows: the
+  // tenant was put back into the deployment beneath the servers.
+  SEARCH_STALE_KIND_TENANT_RESTORED = 3;
+
+  // Every document, made again from every row: the deployment runs, or ran,
+  // with this queue and no engine named, which writes no line for what
+  // changes, so an index made before then missed what changed since -- a row
+  // erased included. One line, at the least key of the domain, which each
+  // server built with no engine writes as it starts and moves `date_due`
+  // forward on once a minute for as long as it runs; `object_type` and
+  // `object_id` are empty. It is not read as the other lines are: a loop with
+  // an engine makes the index again once nobody has kept it for some minutes.
+  SEARCH_STALE_KIND_EVERYTHING = 4;
+}

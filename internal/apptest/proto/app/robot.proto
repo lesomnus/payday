@@ -55,6 +55,10 @@ option (payday.app) = {
   // A tenant's copy of what it is entitled to (payday#185), at a domain of
   // the app's own.
   entitlements: {domain: 43}
+  // A queue of the rows whose search documents are stale (payday#379), for a
+  // deployment that keeps an engine's index; `cmd/serve.go` writes to it only
+  // when it is handed an engine.
+  search: {queue: 44}
   meters: [
     // Every robot a tenant holds: rows behind an edge to the tenant, of
     // which an erased one is not among them.

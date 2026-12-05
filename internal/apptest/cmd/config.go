@@ -44,6 +44,14 @@ type Config struct {
 	// none, which is this app -- nothing here is sold -- and its copy then
 	// holds whatever was last applied to it, which is nothing.
 	Grants GrantsConfig `yaml:"grants"`
+
+	// Search is the engine that keeps this deployment's search index
+	// (payday#379), named by an adapter this binary imports, and nothing is
+	// none: `ResourceService.Search` then reads each type's List, the search
+	// queue is written nothing, and no index is kept. A test names
+	// `searchtest.Named`; the sandbox names none, and links no adapter that
+	// it could.
+	Search config.SearchConfig `yaml:"search"`
 }
 
 // GrantsConfig is where the source of grants is, and how it is reached.

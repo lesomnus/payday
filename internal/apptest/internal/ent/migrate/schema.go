@@ -772,6 +772,29 @@ var (
 		Columns:    SealColumns,
 		PrimaryKey: []*schema.Column{SealColumns[0]},
 	}
+	// SearchstaleColumns holds the columns for the "searchstale" table.
+	SearchstaleColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUuid, Unique: true},
+		{Name: "kind", Type: field.TypeInt32},
+		{Name: "object_type", Type: field.TypeString},
+		{Name: "object_id", Type: field.TypeUuid},
+		{Name: "failed", Type: field.TypeInt32, Nullable: true, Default: 0},
+		{Name: "date_created", Type: field.TypeTime, Nullable: true},
+		{Name: "date_due", Type: field.TypeTime, Nullable: true},
+	}
+	// SearchstaleTable holds the schema information for the "searchstale" table.
+	SearchstaleTable = &schema.Table{
+		Name:       "searchstale",
+		Columns:    SearchstaleColumns,
+		PrimaryKey: []*schema.Column{SearchstaleColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "searchstale_due",
+				Unique:  false,
+				Columns: []*schema.Column{SearchstaleColumns[6], SearchstaleColumns[0]},
+			},
+		},
+	}
 	// StintColumns holds the columns for the "stint" table.
 	StintColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUuid, Unique: true},
@@ -895,6 +918,7 @@ var (
 		RobotTable,
 		RowsealTable,
 		SealTable,
+		SearchstaleTable,
 		StintTable,
 		TallyTable,
 		TenantTable,
@@ -985,6 +1009,9 @@ func init() {
 	}
 	SealTable.Annotation = &entsql.Annotation{
 		Table: "seal",
+	}
+	SearchstaleTable.Annotation = &entsql.Annotation{
+		Table: "searchstale",
 	}
 	StintTable.ForeignKeys[0].RefTable = TenantTable
 	StintTable.Annotation = &entsql.Annotation{

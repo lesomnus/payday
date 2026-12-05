@@ -78,6 +78,9 @@ export const RowSealDomain = 255
 /** The domain identifiers of app.Seal carry. */
 export const SealDomain = 14
 
+/** The domain identifiers of app.SearchStale carry. */
+export const SearchStaleDomain = 44
+
 /** The domain identifiers of app.Stint carry. */
 export const StintDomain = 20
 
@@ -114,6 +117,7 @@ pdid.register("app.Reading", ReadingDomain, "reading")
 pdid.register("app.Robot", RobotDomain, "robot")
 pdid.register("app.RowSeal", RowSealDomain, "row-seal")
 pdid.register("app.Seal", SealDomain, "seal")
+pdid.register("app.SearchStale", SearchStaleDomain, "search-stale")
 pdid.register("app.Stint", StintDomain, "stint")
 pdid.register("app.Tally", TallyDomain, "tally")
 pdid.register("app.Tenant", TenantDomain, "tenant")

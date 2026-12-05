@@ -41,7 +41,7 @@ option go_package = "github.com/lesomnus/payday/pdpb";
 // so that something could be added to it without every app that set it having
 // to change, and [App.past] is the first thing that was, [App.domains] the
 // second, [App.notify] the third, [App.meters] the fourth, [App.entitlements]
-// the fifth, [App.accounts] the sixth.
+// the fifth, [App.accounts] the sixth, [App.search] the seventh.
 //
 // Setting it on more than one package is refused. Two answers to "where do
 // payday's entities go" is the thing this exists to avoid, and getting two of
@@ -113,6 +113,48 @@ message App {
   // Here rather than on the holder, because the holder is payday's entity and
   // an overlay may add nothing to payday's declaration of one.
   Accounts accounts = 6;
+
+  // Search opts this app into a queue of the rows whose search documents are
+  // stale, kept in its own database and written in the transaction of each
+  // write, and says the domain of the one entity it is kept in (payday#379):
+  //
+  //	option (payday.app) = {search: {queue: 44}};
+  //
+  // `pd gen` then writes payday's `SearchStale` into the app at that domain,
+  // and takes it out again when this goes. It is for an app whose deployments
+  // keep a search engine's index: a committed write is then always heard of
+  // by what keeps the index, and one rolled back leaves nothing. An app whose
+  // search reads each type's List needs none, and declaring a search
+  // (`(payday.entity).search`) asks for none. See [Search].
+  Search search = 7;
+}
+
+// Search is the domain of the one table an app's search queue is kept in: one
+// row for each write of a row whose search document is stale (payday#379).
+//
+// # Why the app numbers it
+//
+// For the reason [Past] says: a table an app opts into is numbered by the app,
+// because payday cannot fix a number for it without taking that number from
+// every app that already spent it. The generator finds it by its `own:`
+// marker, never by its number.
+//
+// A domain like any other: 7..247, and one no other entity of the app's
+// declares, the past's, the notifications', the entitlements' and the two of
+// [Domains] included. Chosen once and never changed, since an identifier
+// carries it for as long as anything names the row.
+//
+// # Why it is opt-in, and not part of declaring a search
+//
+// Because a queue nobody drains is a table that only grows. A search with no
+// engine reads each type's List and keeps nothing, and an app whose
+// deployments never run an engine would carry a table, a recorder and a write
+// in every transaction for no reader. So an app that will be deployed with an
+// engine says so here, and `pd gen` refuses it in an app that declares no
+// search, which would queue nothing.
+message Search {
+  // Queue is the domain of `SearchStale`.
+  uint32 queue = 1;
 }
 
 // Accounts is the holder field that names the account a holder is a

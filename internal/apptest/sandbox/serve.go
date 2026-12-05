@@ -74,7 +74,7 @@ func Chain(s *cmd.Server) grpcx.Chain {
 // has to say goes to the logger it carries, which in a page is the browser's
 // console.
 func Register(ctx context.Context, r grpc.ServiceRegistrar, s *cmd.Server, c cmd.Config) error {
-	if s.SearchEngine != nil {
+	if s.SearchEngine() != nil {
 		return errors.New("the sandbox searches with no engine, and this server was given one")
 	}
 

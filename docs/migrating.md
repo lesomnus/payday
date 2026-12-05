@@ -12,6 +12,136 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The search queue's lines say when they are due, and a server with no engine keeps saying so
+
+**It applies to you** if your app keeps a search queue, implements
+`search.Queue` itself, or writes a search engine's adapter.
+
+The queue's entity has two fields more, `failed` (11) and `date_due` (16),
+and an index on `date_due` and the key; `pd gen` writes them and the
+migration adds them. `search.Queue` reads the database's clock, `Now(ctx)`,
+which every time it holds is on; reads the lines that are due,
+`Due(ctx, now, n)`, half a batch of those never looked at and half of those
+put off (`search.DueSplit`); puts lines off, `PutOff(ctx, ids, until, why)`,
+with a `search.PutOffFor` saying what becomes of their count; reads the lines
+of a kind, `OfKind(ctx, kind)`; counts by what the loop does with them,
+`Count(ctx, now)`; and keeps the line a server with no engine says so on, at
+the database's now: `Mark(ctx)`, `Marked`, `Unmark`. The generated
+`pd.SearchQueue` has them all (payday#379). `search.Stale` has `Due` and
+`Failed`, below none for a removal whose second write waited on a fill;
+`search.Behind` has `Due`, `PutOff`, `PutOffOldest`, `PutOffMost`, `Waiting`,
+`WaitingOnFill` and `Unkept` in place of `Lines`, `Left` and `LeftOldest`.
+`search.Unkept` has no clock of its own.
+
+`pd.SearchUnkept` is gone. With no engine, run the loop that keeps the line,
+in place of the call in `serve`:
+
+```go
+if engine != nil {
+	// ... the search.Indexer ...
+} else {
+	s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
+}
+```
+
+`pd doctor` says when an app that keeps a queue runs none. A loop with an
+engine leaves a line kept within three minutes and says so at ERROR, and makes
+the index again once it is not. `search.Indexer.Grace` is the time between a
+removal's two writes, on the database's clock; one shorter than two minutes is
+refused. `search.Indexer.Now` is the version of a row with no version field,
+and nothing the queue holds.
+
+An adapter's contract says more, and the adapter checks it holds:
+`Engine.Write` and `TenantRemover.RemoveTenant` choose the indexes they reach
+as they begin, and `RemoveTenant` reaches one being filled; `IndexState` is
+asked as the loop starts, once a minute, and in a pass with a removal due its
+second write; `Begin` removes any index beside the one that answers, a live
+fill's included, and a `Fill`'s `Swap` and `Abandon` act on its own index only;
+and every write lands within a minute of when it began, or not at all. See
+[the search guide](guide/search.md#what-becomes-of-a-line).
+
+## A call's writes are indexed before it answers, and an index is made again
+
+**It applies to you** if your app builds a `search.Indexer`, implements
+`search.Rows` itself, or writes a search engine's adapter.
+
+`search.Rows` has two methods more, `All` and `Count`, which the generated
+`pd.SearchRows` has (payday#379). The indexer is told the shape of the index
+this build makes, and a call's writes are put in the index before it answers
+by an interceptor inside the watch's:
+
+```go
+s.Index = &search.Indexer{..., Shape: search.ShapeOf(pd.SearchNames)}
+s.Fresh = &search.Fresh{Indexer: *s.Index}
+// in the chain: .With(s.Watch.Interceptor()).WithUnary(s.Fresh.Unary())
+```
+
+With a shape, the loop makes the index again as it starts when the engine has
+none or one of another shape; without one it never does, and a deployment that
+has just named an engine answers every search that asks it `Unavailable` until
+an operator calls `Indexer.Reindex`. The trail's lease is the indexer's too
+(`Indexer.Lease`), so that two reindexes take turns. `pd doctor` says when an
+indexer has no `Shape`, or the app builds no `search.Fresh`.
+
+An adapter makes an index again by implementing `search.Reindexer`, and says
+how many documents it holds and removes its indexes with `search.Counter` and
+`search.IndexRemover`; its `Write` reaches an index being filled as well as the
+one that answers, and its `Find` answers `search.ErrNoIndex` with none. See
+[the search guide](guide/search.md#14-saved-then-searched-and-the-index-made-again).
+
+## A deployment may name a search engine, and the queue is kept
+
+**It applies to you** if your app keeps a search queue (the entry below), or
+implements `search.Queue` itself.
+
+A deployment names its engine in configuration (payday#379): the app carries
+``Search config.SearchConfig `yaml:"search"` `` in its configuration, and an
+adapter registers its name with `config.RegisterSearch` when it is imported.
+Nothing named is no engine. The engine is built where the server is, and is
+the one value the queue's switch, the loop that keeps the index and
+`pd.Search` are given:
+
+```go
+engine, err := c.Search.Build(ctx)
+content.Search = engine != nil
+if engine != nil {
+	s.Index = &search.Indexer{Queue: pd.SearchQueue(client), Rows: pd.SearchRows(client), Engine: engine, Log: log.From(ctx)}
+	s.Spin = append(s.Spin, s.Index)
+}
+searching, err := pd.Search(s.Walled, guard, engine)
+```
+
+`pd gen` writes `pd.SearchRows` beside `pd.SearchQueue` for an app that keeps a
+queue; an app that keeps none generates what it did. `search.Queue` has a third
+method, `Count`, which the generated queue has. `pd doctor` says when an app that
+keeps a queue builds no `search.Indexer`, or never spins it. See
+[the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
+
+## An app may keep a search queue
+
+**It applies to you** if your app will be deployed with a search engine, or if
+your code writes an `audit.Contents` without field names.
+
+`option (payday.app) = {search: {queue: 44}}` copies payday's `SearchStale`
+into the app at that domain (payday#379): a line for each write of a row of an
+entity that declares a search, in the write's transaction, for what keeps an
+engine's index. An app that does not say it generates what it did before. One
+that does puts the recorder in its servers' stack and tells it, on the trail's
+content, whether the deployment has an engine:
+
+```go
+content.Search = engine != nil
+rec := bare.Recorders{pd.Recorder(content), pd.SearchRecorder(content), ...}
+```
+
+`pd.Record` and `pd.RecordErased` then queue the searched rows they record,
+and `pd.SearchTenantErased` and `pd.SearchTenantRestored` are the line an app
+writes when it takes a tenant out whole or puts one back. With
+`content.Search` false nothing is queued by any of them. `audit.Contents` has a
+fourth field, `Search`; a literal that names its fields is unchanged, and one
+that does not stops compiling. See
+[the search guide](guide/search.md#12-the-queue-an-engines-index-is-kept-from).
+
 ## The sandbox serves `ResourceService`
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`), or if

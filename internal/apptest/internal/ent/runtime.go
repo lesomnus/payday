@@ -10,6 +10,7 @@ import (
 	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
 	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/schema"
+	entsearchstale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
 	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
 	"google.golang.org/protobuf/types/known/anypb"
 
@@ -47,6 +48,12 @@ func init() {
 	// machineDescSpec is the schema descriptor for spec field.
 	machineDescSpec := machineFields[11].Descriptor()
 	entmachine.ValueScanner.Spec = machineDescSpec.ValueScanner.(field.TypeValueScanner[*apptest.Machine_Spec])
+	searchstaleFields := schema.SearchStale{}.Fields()
+	_ = searchstaleFields
+	// searchstaleDescFailed is the schema descriptor for failed field.
+	searchstaleDescFailed := searchstaleFields[4].Descriptor()
+	// entsearchstale.DefaultFailed holds the default value on creation for the failed field.
+	entsearchstale.DefaultFailed = searchstaleDescFailed.Default.(int32)
 	thingFields := schema.Thing{}.Fields()
 	_ = thingFields
 	// thingDescDescription is the schema descriptor for description field.

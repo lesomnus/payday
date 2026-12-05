@@ -319,7 +319,7 @@ func EmitSearch(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	}
 
 	for _, v := range vs {
-		emitSearchName(g, v, p, root)
+		emitSearchName(g, s, v, p, root)
 	}
 
 	g.P("// SearchNames is what a search finds: each entity that declares")
@@ -550,12 +550,13 @@ func searchVar(v *Entity) string { return "search" + v.GoName() + "Name" }
 
 // emitSearchName writes `v`'s entry of `SearchNames`, as a variable of its own
 // so that `Search<E>Doc` reads the entry without looking it up.
-func emitSearchName(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoImportPath) {
+func emitSearchName(g *protogen.GeneratedFile, s *Schema, v *Entity, p Paths, root protogen.GoImportPath) {
 	g.P("// ", searchVar(v), " is ", v.GoName(), "'s entry of SearchNames.")
 	g.P("var ", searchVar(v), " = ", pkgSearch.Ident("Name"), "{")
 	g.P("	Type:   ", p.EntPkg(v).Ident("Table"), ",")
 	g.P("	Entity: ", strconv.Quote(string(v.FullName())), ",")
 	g.P("	Domain: ", v.GoName(), "Domain,")
+	g.P("	Tenant: ", strconv.Quote(searchTenant(s, v)), ",")
 	g.P("	Fields: []", pkgSearch.Ident("Field"), "{")
 	for _, f := range v.Search.Fields {
 		var more string
@@ -580,6 +581,59 @@ func emitSearchName(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen
 	}
 	g.P("}")
 	g.P("")
+}
+
+// searchTenant is how the tenant of a document of `v` is found, as
+// `search.Name.Tenant` says it -- the way [emitSearchDoc] reads it -- by
+// numbers and domains, so that a field or an entity renamed leaves it as it is
+// and a path that reaches the tenant another way does not:
+//
+//   - `self`: the row is a tenant.
+//   - `none`: `global`, in no tenant.
+//   - `stamp N via P`: the column at N holds what the path P reaches.
+//   - `column N`: the column at N holds the tenant.
+//   - `via P`: the path P of edges reaches it, each step `N>D`, the edge's
+//     number and the domain of the entity it reaches.
+func searchTenant(s *Schema, v *Entity) string {
+	number := func(e graph.Entity, name string) int {
+		for f := range e.Props() {
+			if f.Name() == name {
+				return int(f.Number())
+			}
+		}
+		return 0
+	}
+	path := func() string {
+		steps := []string{}
+		var at graph.Entity = v.Entity
+		for _, name := range v.Via {
+			e, ok := edge(at, name)
+			if !ok {
+				return "?"
+			}
+			d := 0
+			for _, w := range s.Entities {
+				if w.FullName() == e.Target().FullName() {
+					d = int(w.Domain)
+				}
+			}
+			steps = append(steps, fmt.Sprintf("%d>%d", e.Number(), d))
+			at = e.Target()
+		}
+		return strings.Join(steps, ".")
+	}
+
+	switch {
+	case v.IsTenant:
+		return "self"
+	case v.IsGlobal:
+		return "none"
+	case v.Stamp != "":
+		return fmt.Sprintf("stamp %d via %s", number(v.Entity, v.Stamp), path())
+	case len(v.Columns) == 1:
+		return fmt.Sprintf("column %d", number(v.Entity, v.Columns[0]))
+	}
+	return "via " + path()
 }
 
 // emitSearchDoc writes `Search<E>Doc`; see [EmitSearch] for what it reads and
