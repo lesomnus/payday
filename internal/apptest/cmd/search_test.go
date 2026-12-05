@@ -198,10 +198,18 @@ func (w *searched) engine(t *testing.T) *pdtest.SearchEngine {
 
 func (w *searched) index(t *testing.T, e *pdtest.SearchEngine) {
 	t.Helper()
+	w.indexOf(t, e, w.rows)
+}
+
+// indexOf writes the document of each of `rows` to `e`: an index as it was
+// when those were the rows, which [searched.erase] may have taken some of
+// since.
+func (w *searched) indexOf(t *testing.T, e *pdtest.SearchEngine, rows []proto.Message) {
+	t.Helper()
 	b, err := bare.NewServer(w.Ent)
 	require.NoError(t, err)
 	ops := []search.Op{}
-	for _, v := range w.rows {
+	for _, v := range rows {
 		d, err := pd.SearchDoc(w.ctx, b, v)
 		require.NoError(t, err)
 		ops = append(ops, search.Put(d))

@@ -97,9 +97,16 @@ export const SearchRequestSchema: GenMessage<SearchRequest> = /*@__PURE__*/
  */
 export type SearchResponse = Message<"payday.SearchResponse"> & {
   /**
-   * The rows found, best first. Each is one row, as that type's Get answers
-   * it to this caller -- every field selected, an edge as its reference --
-   * whichever read found it.
+   * The rows found. Each is one row, as that type's Get answers it to this
+   * caller -- every field selected, an edge as its reference -- whichever
+   * read found it.
+   *
+   * With no engine, best first. With one, the engine's in its order first,
+   * then the rows of the types read by their Lists -- a type an app's own
+   * scope narrows for this caller is never asked of an engine -- best first.
+   * The same rows answer in the same order every time; a type read by its
+   * List can be pushed past the limit by the engine's, and a search naming
+   * that type alone finds it.
    *
    * @generated from field: repeated payday.SearchHit hits = 1;
    */
@@ -107,11 +114,11 @@ export type SearchResponse = Message<"payday.SearchResponse"> & {
 
   /**
    * There may be at least one more row, past the last of hits, that this
-   * caller may read and that matched. With no engine, a row that matched was
-   * left out by the limit. With one, another row survived the read back, or
-   * the search read as many candidates as it reads and did not find enough
-   * that survived -- there may be more. False says only that none was found
-   * among what was read: see incomplete.
+   * caller may read and that matched. A row that matched was left out by the
+   * limit -- of the engine's that survived the read back, or of what a List
+   * matched -- or the search read as many candidates as it reads and did not
+   * find enough that survived: there may be more. False says only that none
+   * was found among what was read: see incomplete.
    *
    * @generated from field: bool more = 2;
    */
@@ -192,15 +199,17 @@ export enum SearchIncomplete_Reason {
   UNSPECIFIED = 0,
 
   /**
-   * As many rows as a search with no engine reads were read, and there
-   * were more: matches among those are not answered.
+   * As many rows as a search reads of a type by its List were read, and
+   * there were more: matches among those are not answered.
    *
    * @generated from enum value: REASON_UNFINISHED = 1;
    */
   UNFINISHED = 1,
 
   /**
-   * The type has no List, so a search with no engine cannot read it.
+   * The type has no List, so a search that reads it by its List cannot:
+   * every type with no engine, and with one a type an app's own scope
+   * narrows for this caller.
    *
    * @generated from enum value: REASON_NO_LIST = 2;
    */

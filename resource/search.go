@@ -57,16 +57,17 @@ const (
 	DefaultEngineTimeout = 3 * time.Second
 
 	// DefaultSlack is how many candidates past the limit and one an engine is
-	// first asked for, so that a few dropped in the read back -- rows an app's
-	// own scope hides, entries the index has not caught up with -- are made
-	// up for without asking it again. See [Searching.engine].
+	// first asked for, so that a few dropped in the read back -- entries the
+	// index has not caught up with, rows an app's layer hides whole -- are
+	// made up for without asking it again: a second time is a second wait,
+	// which a caller can time, and it happens when more than this many were
+	// dropped. See [Searching.engine].
 	DefaultSlack = 64
 
 	// DefaultCandidates is the most candidates one search reads back, over
 	// every time the engine is asked: what bounds the reads a search makes
 	// on an engine's word, honest or not. Ten times the largest limit, so
-	// that only a query whose candidates are nearly all rows the caller
-	// cannot read reaches it.
+	// that only a query whose candidates are nearly all dropped reaches it.
 	DefaultCandidates = 1000
 
 	// DefaultEngineCalls is how many calls to an engine one server waits on
@@ -144,6 +145,8 @@ type Searching struct {
 
 	// Engine is what candidates are asked of. Nil is a search with no engine,
 	// which reads each type's List itself and matches what it is answered.
+	// With one, a type [SearchType.Narrowed] says is narrowed for the caller
+	// is still read so, and not asked of it.
 	Engine search.Engine
 
 	// Limits bounds a search; the zero value is the defaults.
@@ -176,6 +179,21 @@ type SearchType struct {
 	// Get reads row `id` by the type's Get, as the caller. Nil for a type
 	// with no Get.
 	Get func(ctx context.Context, id pdid.Id) (proto.Message, error)
+
+	// Narrowed answers whether the caller's reads of the type, in `ctx` -- the
+	// context its List or Get is read in -- are narrowed by anything but what
+	// an engine's query says: the wall's tenants and the rows the relations
+	// let it read. True for a type an app's own scope narrows for this caller,
+	// and for one whose narrowing cannot be taken apart to tell. With an
+	// engine, such a type is not asked of it, and is searched as with none,
+	// by its List: see [Searching.engine]. Unused with no engine.
+	//
+	// The zero value, nil, is "cannot tell", and a [Searching] with an Engine
+	// is refused where it is made when a type has none -- rather than read as
+	// narrowed, which would be a deployment that named an engine scanning its
+	// tables without a word, or as not narrowed, which is the hole this is
+	// here to close.
+	Narrowed func(ctx context.Context) (bool, error)
 }
 
 // Option is something a [Server] is made with: see [NewWith].
@@ -217,6 +235,8 @@ func (x Searching) check() error {
 			return fmt.Errorf("resource: search: %s: its Get is %q, and a Get to read it by is given or not the other way", n.Entity, n.Get)
 		case t.List == nil && t.Get == nil:
 			return fmt.Errorf("resource: search: %s has no List and no Get, and a row found could not be read back", n.Entity)
+		case x.Engine != nil && t.Narrowed == nil:
+			return fmt.Errorf("resource: search: %s: an engine is given and nothing says whether a caller's reads of the type are narrowed by more than an engine's query says (SearchType.Narrowed)", n.Entity)
 		}
 	}
 	for typ := range x.Types {
@@ -593,9 +613,7 @@ func answer(rows []proto.Message, limit int, more bool, skipped []*pdpb.SearchIn
 // `more` is whether a match was left out by the limit. Matches among rows
 // past a cap were not seen, and the type is reported instead.
 func (x *Searching) naive(ctx context.Context, q asked) (*pdpb.SearchResponse, error) {
-	skipped := []*pdpb.SearchIncomplete{}
-	matched := [][]found{}
-	left := x.Limits.RowsPerCall
+	l := x.lists(q)
 	for _, k := range q.kinds {
 		tctx, ok, err := x.allow(ctx, k, q.named)
 		if err != nil {
@@ -604,42 +622,75 @@ func (x *Searching) naive(ctx context.Context, q asked) (*pdpb.SearchResponse, e
 		if !ok {
 			continue
 		}
-		if k.read.List == nil {
-			// Its rows are read one at a time by key, and a search with no
-			// engine has no keys to read.
-			skipped = append(skipped, incomplete(k, pdpb.SearchIncomplete_REASON_NO_LIST))
-			continue
+		if err := l.search(tctx, k); err != nil {
+			return nil, err
 		}
+	}
+	return answer(l.rows(), q.limit, false, l.skipped)
+}
 
-		of, read, finished, err := x.scan(tctx, k, q, min(x.Limits.RowsPerType, left))
-		left -= read
-		if err != nil {
-			why := unread(err)
-			if why == pdpb.SearchIncomplete_REASON_UNSPECIFIED || q.named {
-				return nil, err
-			}
-			// What was matched of it before it failed is not answered: a
-			// type is searched or reported, never half of each.
-			skipped = append(skipped, incomplete(k, why))
-			continue
-		}
-		if !finished {
-			skipped = append(skipped, incomplete(k, pdpb.SearchIncomplete_REASON_UNFINISHED))
-		}
-		matched = append(matched, of)
+// listing is the types a search reads by their Lists -- every type with no
+// engine, and with one the types [SearchType.Narrowed] says it is not asked
+// about -- and what was matched and said of them, in the order they were
+// searched.
+type listing struct {
+	x       *Searching
+	q       asked
+	left    int
+	matched []found
+	skipped []*pdpb.SearchIncomplete
+}
+
+func (x *Searching) lists(q asked) *listing {
+	return &listing{x: x, q: q, left: x.Limits.RowsPerCall, skipped: []*pdpb.SearchIncomplete{}}
+}
+
+// search reads `k` by its List in `ctx`, the context the policy gave it, to
+// its cap and the call's, and keeps what matched -- or says why it could not.
+// An error it answers fails the search.
+func (l *listing) search(ctx context.Context, k kind) error {
+	if k.read.List == nil {
+		// Its rows are read one at a time by key, and a search that reads a
+		// type by its List has no keys to read.
+		l.skipped = append(l.skipped, incomplete(k, pdpb.SearchIncomplete_REASON_NO_LIST))
+		return nil
 	}
 
-	all := []found{}
-	for _, of := range matched {
-		all = append(all, of...)
+	of, read, finished, err := l.x.scan(ctx, k, l.q, min(l.x.Limits.RowsPerType, l.left))
+	l.left -= read
+	if err != nil {
+		return l.failed(k, err)
 	}
+	if !finished {
+		l.skipped = append(l.skipped, incomplete(k, pdpb.SearchIncomplete_REASON_UNFINISHED))
+	}
+	// What was matched of a type that failed is not answered: a type is
+	// searched or reported, never half of each.
+	l.matched = append(l.matched, of...)
+	return nil
+}
+
+// failed is what a read of `k` that answered `err` comes to: the type said,
+// for the two errors a search of every type says, and the error otherwise.
+func (l *listing) failed(k kind, err error) error {
+	why := unread(err)
+	if why == pdpb.SearchIncomplete_REASON_UNSPECIFIED || l.q.named {
+		return err
+	}
+	l.skipped = append(l.skipped, incomplete(k, why))
+	return nil
+}
+
+// rows is every row matched, better first.
+func (l *listing) rows() []proto.Message {
+	all := slices.Clone(l.matched)
 	// Stable: of one degree, the types' order and then each List's stand.
 	slices.SortStableFunc(all, func(a, b found) int { return int(b.degree) - int(a.degree) })
 	rows := make([]proto.Message, len(all))
 	for i, v := range all {
 		rows[i] = v.row
 	}
-	return answer(rows, q.limit, false, skipped)
+	return rows
 }
 
 // scan reads `k`'s List up to `most` rows and answers what of them matched,
@@ -684,14 +735,36 @@ func (x *Searching) scan(ctx context.Context, k kind, q asked, most int) (out []
 // engine is a search an engine answers: narrowed before it is asked, and read
 // back after.
 //
+// # Which types are asked of it
+//
+// An engine is asked about a type only when everything that narrows this
+// caller's reads of it is in the query: the tenants the wall narrows them to,
+// and the rows the relations let it read. A type whose reads are narrowed for
+// this caller by anything else -- an app's own `bare.Scope`, a set's
+// (`pd.Grouped`), a scope that cannot be taken apart to tell
+// ([SearchType.Narrowed]) -- is searched as with no engine, by its List read as
+// the caller under the same caps, and nothing of it is asked of the engine. So
+// no row such a scope hides is ever a candidate.
+//
+// The rejected way, the one before, asked about every type and dropped what
+// the read back did not answer, asking past the drops up to a cap. It held
+// only while the caller could not make candidates to drop: rows of its own
+// that the scope hides from it, or rows it has just erased while the index is
+// a moment behind. With enough of those -- a cap's worth, or a slack's, whose
+// second round shows as time -- whether one more hidden row matched a guess
+// was in the answer, and any answer made from a bounded prefix of candidates
+// depends on how many of them were dropped. A condition that could say the
+// scope would put the type back with the engine; the query can say tenants
+// and readable rows and nothing else, and a document does not carry a set.
+//
 // # Before
 //
-// Each type the caller may search is asked about with what the caller may
-// read of it -- the tenants the wall would narrow its List to
-// (`frame.Narrow`, in the context the policy gave that List), or every tenant
-// for a type in none; and the rows the relations let it read
-// ([Searching.Readable]), or every row where none decides. A type of which the
-// caller may read no tenant, or no row, is not asked about at all.
+// Each type asked about is asked with what the caller may read of it -- the
+// tenants the wall would narrow its List to (`frame.Narrow`, in the context
+// the policy gave that List), or every tenant for a type in none; and the rows
+// the relations let it read ([Searching.Readable]), or every row where none
+// decides. A type of which the caller may read no tenant, or no row, is not
+// asked about at all.
 //
 // # After
 //
@@ -718,27 +791,28 @@ func (x *Searching) scan(ctx context.Context, k kind, q asked, most int) (out []
 // EXACT, PREFIX and CONTAINS mean the same with any engine, or none. For the
 // unspecified mode the engine's word stands.
 //
-// # A candidate dropped changes nothing
+// # What the read back can still drop
 //
-// A candidate the read back drops is one no condition could exclude: a row an
-// app's own scope hides, or a set's, or whatever else only the read path
-// knows -- or one the index has not caught up with. Let it take a place among
-// those asked for and the answer depends on it: asked for the limit and one,
-// a hidden candidate among them makes `more` false exactly when it matched,
-// and a caller reads the hidden row's fields out a fragment at a time. So the
-// answer is the first `limit` candidates that survive, in the engine's order,
-// and `more` is whether another survived. The engine is asked for the limit,
-// one, and [SearchLimits.Slack] more; when fewer than the limit and one
-// survive and it answered as many as it was asked for, it is asked again --
-// from the top, since the contract has no cursor -- for four times as many,
-// up to [SearchLimits.Candidates], and only what was not read already is
-// read. With an honest engine and fewer candidates dropped than that, the
-// hits, `more` and `incomplete` are what they would be if no row the caller
-// cannot read were there.
+// With the types an app's scope narrows kept from the engine, an honest
+// engine answers no candidate the conditions exclude, and the read back drops
+// two kinds: an entry the index has not caught up with -- a row the caller can
+// read, or could a moment ago -- and a row an app's layer hides whole, which
+// nothing can know of before it is read. The answer is the first `limit`
+// candidates that survive, in the engine's order, and `more` is whether
+// another survived, so a few dropped do not change it: the engine is asked for
+// the limit, one, and [SearchLimits.Slack] more; when fewer than the limit and
+// one survive and it answered as many as it was asked for, it is asked again
+// -- from the top, since the contract has no cursor -- for four times as many,
+// up to [SearchLimits.Candidates], and only what was not read already is read.
 //
-// The slack is so that how many times the engine is asked does not usually
-// depend on what was dropped: asking again is a second wait, and a caller can
-// time an answer. A few dropped fit in the first answer.
+// That bounds what is read; it does not make the answer independent of what
+// was dropped. A second round happens when more than the slack were dropped,
+// and a caller can time it; at the cap, below, the answer is short with `more`
+// true. So a caller who can make droppable candidates of its own -- rows it
+// erases while the index is behind -- learns from either how many were
+// dropped, which for a stale entry is a row it could read; and of a row a
+// layer hides whole, whether it matches a guess. An app that hides whole rows
+// from some readers does it with relations or a scope, not in a layer.
 //
 // Whether the engine may have more is read from how many it answered -- as
 // many as it was asked for -- and not from its `more`, which a search would
@@ -753,22 +827,22 @@ func (x *Searching) scan(ctx context.Context, k kind, q asked, most int) (out []
 //
 // When the cap is reached and the engine still answered as many as it was
 // asked for, with fewer than the limit and one surviving, the search did not
-// see everything: `more` is true, "there may be more", and never false. It
-// is not said in `incomplete`, which is about a type, and this is about the
-// whole search. This is where rows the caller cannot read still show: an
-// answer shorter than the limit with `more` true says that of the first
-// [SearchLimits.Candidates] candidates, all but the hits were dropped. To see
-// it a caller needs nearly that many rows to match its query that it cannot
-// read and that no condition excludes -- rows of its own tenants, that the
-// relations let it read, hidden by its app's own scope -- and learns that
-// there are that many, not what any one of them holds.
+// see everything: `more` is true, "there may be more", and never false. It is
+// not said in `incomplete`, which is about a type, and this is about the whole
+// search.
+//
+// # A search of both
+//
+// The answer of a search some of whose types went to the engine and some were
+// read by their Lists is the engine's survivors first, in its order, then the
+// rows the Lists matched, better first as with no engine; `limit` is of the
+// whole, and `more` is whether anything was left out by it, from either part.
+// It is the same for the same rows every time. What it costs: a type read by
+// its List is pushed past the limit by the engine's hits, however well it
+// matched; a search naming that type alone finds it. Interleaving by degree
+// was rejected: the engine's order is its ranking, which a degree is not.
 func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, error) {
-	skipped := []*pdpb.SearchIncomplete{}
-	type asking struct {
-		k        kind
-		ctx      context.Context
-		readable search.Set
-	}
+	l := x.lists(q)
 	by := map[string]*asking{}
 	order := []string{}
 	query := search.Query{Text: q.text, Mode: q.mode}
@@ -778,6 +852,20 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 			return nil, err
 		}
 		if !ok {
+			continue
+		}
+
+		narrowed, err := k.read.Narrowed(tctx)
+		if err != nil {
+			if err := l.failed(k, err); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if narrowed {
+			if err := l.search(tctx, k); err != nil {
+				return nil, err
+			}
 			continue
 		}
 
@@ -803,11 +891,9 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 		if x.Readable != nil {
 			ids, all, err := x.Readable(tctx, k.by(), k.name.Entity)
 			if err != nil {
-				why := unread(err)
-				if why == pdpb.SearchIncomplete_REASON_UNSPECIFIED || q.named {
+				if err := l.failed(k, err); err != nil {
 					return nil, err
 				}
-				skipped = append(skipped, incomplete(k, why))
 				continue
 			}
 			if !all {
@@ -828,10 +914,29 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 		by[k.name.Type] = &asking{k: k, ctx: tctx, readable: readable}
 		order = append(order, k.name.Type)
 	}
-	if len(query.Kinds) == 0 {
-		return answer(nil, q.limit, false, skipped)
-	}
 
+	rows, more := []proto.Message{}, false
+	if len(query.Kinds) > 0 {
+		var err error
+		if rows, more, err = x.candidates(ctx, q, query, by, order); err != nil {
+			return nil, err
+		}
+	}
+	return answer(append(rows, l.rows()...), q.limit, more, l.skipped)
+}
+
+// asking is a type asked of an engine: the context its reads are made in, and
+// the rows the relations let it read, which a candidate is held to.
+type asking struct {
+	k        kind
+	ctx      context.Context
+	readable search.Set
+}
+
+// candidates asks the engine `query` and reads back what it answers, as
+// [Searching.engine] says: the rows that survived, in its order -- the limit
+// and one when there were that many -- and whether there may be more.
+func (x *Searching) candidates(ctx context.Context, q asked, query search.Query, by map[string]*asking, order []string) ([]proto.Message, bool, error) {
 	want := q.limit + 1
 	most := max(x.Limits.Candidates, want)
 	ask := min(want+x.Limits.Slack, most)
@@ -849,7 +954,7 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 		query.Limit = ask
 		cs, err := x.find(ctx, until, query)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		full := len(cs) >= ask
 		if len(cs) > ask {
@@ -884,7 +989,7 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 			a := by[typ]
 			vs, err := a.k.readBack(a.ctx, ids[typ])
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			for _, id := range ids[typ] {
 				row, ok := vs[id]
@@ -894,7 +999,7 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 				if q.mode != search.Unspecified {
 					d, err := a.k.match(row, q.mode, q.text)
 					if err != nil {
-						return nil, err
+						return nil, false, err
 					}
 					if d == search.Missed {
 						continue
@@ -912,12 +1017,12 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 		}
 		switch {
 		case len(out) >= want:
-			return answer(out, q.limit, true, skipped)
+			return out, true, nil
 		case !full && !capped:
-			return answer(out, q.limit, false, skipped)
+			return out, false, nil
 		case capped || ask >= most:
-			// At the cap: see "At the cap" above.
-			return answer(out, q.limit, true, skipped)
+			// At the cap: see "At the cap" on [Searching.engine].
+			return out, true, nil
 		}
 		ask = min(ask*4, most)
 	}

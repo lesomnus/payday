@@ -2,7 +2,9 @@ package cmd_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"uuid"
 
+	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/pdtest"
@@ -22,6 +25,7 @@ import (
 	"github.com/lesomnus/payday/search"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	entJoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/lesomnus/payday/internal/apptest/server/bare"
@@ -77,41 +81,26 @@ func (w *searched) erase(t *testing.T, ids ...pdid.Id) {
 }
 
 // TestSearchAnswersAsIfTheRowsItCannotReadWereNotThere: every guess at the
-// name of a row the app's own scope hides -- several, one equal to a guess and
-// so ranked above every row the caller can read, enough to need the engine
-// asked a second time -- with a row the relations refuse and a row of another
-// tenant beside them, in every mode and at two limits, with the first slack
-// and a slack of one, is answered exactly as it is once those rows are erased:
-// the same hits, the same `more`, the same report. On both paths.
+// name of a row the caller cannot read -- several, one equal to a guess and so
+// ranked above every row the caller can read -- with a row the relations
+// refuse and a row of another tenant beside them, in every mode and at two
+// limits, with the first slack and a slack of one, is answered exactly as it
+// is once those rows are erased: the same hits, the same `more`, the same
+// report. On both paths, for two kinds of row:
 //
-// Asked for the limit and one, a hidden candidate would take a place, and
-// `more` would be false exactly for the guesses the hidden row's name starts
-// with: its name, a letter at a time.
+//   - hidden by the app's own scope, whose type is then never asked of the
+//     engine: it is read by its List, and no row the scope hides is a
+//     candidate at all;
+//   - an entry the index has not caught up with, which is a candidate the
+//     read back drops -- enough of them to have the engine asked a second
+//     time, and fewer than the cap.
+//
+// Asked for the limit and one, a dropped candidate would take a place, and
+// `more` would be false exactly for the guesses the row's name starts with:
+// its name, a letter at a time.
 func TestSearchAnswersAsIfTheRowsItCannotReadWereNotThere(t *testing.T) {
-	w := newSearched(t)
-	w.rels = pdtest.NewEngine(t)
-	g, err := pd.NewRelations(w.rels, relation.Options{Entities: []string{"*.*"}})
-	require.NoError(t, err)
-
-	hidden := []pdid.Id{}
-	for _, v := range []string{"hush", "hush-alpha", "h-1", "h-2", "h-3", "h-4", "h-5", "h-6", "q-hidden"} {
-		hidden = append(hidden, w.robot(t, w.Tenant, v, ""))
-	}
-	refused := w.robot(t, w.Tenant, "hush-refused", "")
-	w.rels.Refuse(refused)
-	theirs := w.robot(t, w.other, "hush-theirs", "")
-	stack := w.scopedStack(t, g, robotsHidden{ids: &hidden})
-
-	ctx := w.as(w.ctx)
-	_, err = stack.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: hidden[1].Bytes()}.Build()}.Build())
-	require.Error(t, err, "the hidden row is readable; the test is wrong")
-
 	guesses := []string{"h", "hu", "hus", "hush", "hush-", "hush-a", "hush-al", "hush-alp", "hush-b", "hush-x", "hx", "q"}
-	for _, v := range guesses {
-		w.robot(t, w.Tenant, v+"z1", "")
-		w.robot(t, w.Tenant, v+"z2", "")
-	}
-
+	names := []string{"hush", "hush-alpha", "h-1", "h-2", "h-3", "h-4", "h-5", "h-6", "q-hidden"}
 	modes := []pdpb.SearchMatch{pdpb.SearchMatch_SEARCH_MATCH_UNSPECIFIED, pdpb.SearchMatch_SEARCH_MATCH_EXACT, pdpb.SearchMatch_SEARCH_MATCH_PREFIX, pdpb.SearchMatch_SEARCH_MATCH_CONTAINS}
 	limits := []resource.SearchLimits{{}, {Slack: 1}}
 	type asked struct {
@@ -121,89 +110,341 @@ func TestSearchAnswersAsIfTheRowsItCannotReadWereNotThere(t *testing.T) {
 		guess  string
 		limit  uint32
 	}
-	answers := func(t *testing.T, again bool) map[asked]*pdpb.SearchResponse {
-		out := map[asked]*pdpb.SearchResponse{}
-		for _, engine := range []bool{false, true} {
+
+	// rows is the rows of the caller's to compare by, two for each guess, a
+	// refused row and another tenant's.
+	rows := func(t *testing.T, w *searched) []pdid.Id {
+		for _, v := range guesses {
+			w.robot(t, w.Tenant, v+"z1", "")
+			w.robot(t, w.Tenant, v+"z2", "")
+		}
+		refused := w.robot(t, w.Tenant, "hush-refused", "")
+		w.rels.Refuse(refused)
+		return []pdid.Id{refused, w.robot(t, w.other, "hush-theirs", "")}
+	}
+	// answers is every guess searched through `stack`, with no engine and
+	// with the one `engine` makes for each set of limits, and how many
+	// searches and engine queries that took with a slack of one.
+	answers := func(t *testing.T, w *searched, stack app.Server, engine func() *pdtest.SearchEngine) (out map[asked]*pdpb.SearchResponse, searches, queries int) {
+		out = map[asked]*pdpb.SearchResponse{}
+		ctx := w.as(w.ctx)
+		for _, withEngine := range []bool{false, true} {
 			for i, l := range limits {
 				var e *pdtest.SearchEngine
-				if engine {
-					e = w.engine(t)
+				if withEngine {
+					e = engine()
 				}
 				srv := w.server(t, stack, e, nil, l)
-				searches := 0
 				for _, m := range modes {
 					for _, v := range guesses {
 						for _, n := range []uint32{1, 2} {
 							res, err := srv.Search(ctx, searchFor(v, ofTypes("app.Robot"), limited(n), matching(m)))
 							require.NoError(t, err)
-							out[asked{engine, i, m, v, n}] = res
-							searches++
+							out[asked{withEngine, i, m, v, n}] = res
+							if e != nil && l.Slack == 1 {
+								searches++
+							}
 						}
 					}
 				}
-				if e != nil && again && l.Slack == 1 {
-					// With a slack of one, the hidden rows ranked first are
-					// what has it asked again.
-					require.Greater(t, len(e.Queries()), searches, "the engine was never asked again; the test is not about that")
+				if e != nil && l.Slack == 1 {
+					queries += len(e.Queries())
 				}
 			}
 		}
-		return out
+		return out, searches, queries
 	}
-
-	before := answers(t, true)
-	for k, res := range before {
-		for _, v := range foundNames(t, res) {
-			require.NotContains(t, []string{"hush", "hush-alpha", "hush-refused", "hush-theirs", "q-hidden"}, v, "%+v", k)
+	same := func(t *testing.T, before, after map[asked]*pdpb.SearchResponse) {
+		for k, res := range before {
+			for _, v := range foundNames(t, res) {
+				require.NotContains(t, []string{"hush", "hush-alpha", "hush-refused", "hush-theirs", "q-hidden"}, v, "%+v", k)
+			}
+		}
+		for k, res := range after {
+			require.True(t, proto.Equal(res, before[k]), "%+v: %v more=%v, and with the rows it cannot read erased %v more=%v", k, foundNames(t, before[k]), before[k].GetMore(), foundNames(t, res), res.GetMore())
+		}
+		// And they are worth comparing: a short guess finds the caller's own
+		// rows and says there are more, and a long one finds none.
+		for _, engine := range []bool{false, true} {
+			res := after[asked{engine, 0, pdpb.SearchMatch_SEARCH_MATCH_PREFIX, "hush-", 1}]
+			require.Len(t, res.GetHits(), 1)
+			require.True(t, res.GetMore())
+			res = after[asked{engine, 0, pdpb.SearchMatch_SEARCH_MATCH_PREFIX, "hush-alp", 2}]
+			require.Equal(t, []string{"hush-alpz1", "hush-alpz2"}, foundNames(t, res))
+			require.False(t, res.GetMore())
 		}
 	}
 
-	w.erase(t, append(slices.Clone(hidden), refused, theirs)...)
-	after := answers(t, false)
-	for k, res := range after {
-		require.True(t, proto.Equal(res, before[k]), "%+v: %v more=%v, and with the rows it cannot read erased %v more=%v", k, foundNames(t, before[k]), before[k].GetMore(), foundNames(t, res), res.GetMore())
+	t.Run("hidden by its scope", func(t *testing.T) {
+		w := newSearched(t)
+		w.rels = pdtest.NewEngine(t)
+		g, err := pd.NewRelations(w.rels, relation.Options{Entities: []string{"*.*"}})
+		require.NoError(t, err)
+		hidden := []pdid.Id{}
+		for _, v := range names {
+			hidden = append(hidden, w.robot(t, w.Tenant, v, ""))
+		}
+		stack := w.scopedStack(t, g, robotsHidden{ids: &hidden})
+		_, err = stack.Robot().Get(w.as(w.ctx), app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: hidden[1].Bytes()}.Build()}.Build())
+		require.Error(t, err, "the hidden row is readable; the test is wrong")
+		others := rows(t, w)
+
+		before, _, queries := answers(t, w, stack, func() *pdtest.SearchEngine { return w.engine(t) })
+		require.Zero(t, queries, "the engine was asked about a type the scope narrows")
+		w.erase(t, append(slices.Clone(hidden), others...)...)
+		after, _, _ := answers(t, w, stack, func() *pdtest.SearchEngine { return w.engine(t) })
+		same(t, before, after)
+	})
+
+	t.Run("stale in the index", func(t *testing.T) {
+		w := newSearched(t)
+		w.rels = pdtest.NewEngine(t)
+		g, err := pd.NewRelations(w.rels, relation.Options{Entities: []string{"*.*"}})
+		require.NoError(t, err)
+		gone := []pdid.Id{}
+		for _, v := range names {
+			gone = append(gone, w.robot(t, w.Tenant, v, ""))
+		}
+		others := rows(t, w)
+		stack := w.stackOf(t, g)
+		indexed := slices.Clone(w.rows)
+		w.erase(t, gone...)
+
+		before, searches, queries := answers(t, w, stack, func() *pdtest.SearchEngine {
+			e := pdtest.NewSearchEngine(t)
+			w.indexOf(t, e, indexed)
+			return e
+		})
+		// With a slack of one, the entries ranked first are what has it
+		// asked again.
+		require.Greater(t, queries, searches, "the engine was never asked again; the test is not about that")
+		w.erase(t, others...)
+		after, _, _ := answers(t, w, stack, func() *pdtest.SearchEngine { return w.engine(t) })
+		same(t, before, after)
+	})
+}
+
+// TestSearchCannotBePaddedToReadARowItsScopeHides: a caller that makes rows of
+// its own up to the cap -- rows the app's scope hides from it too, or rows it
+// erases while the index is a moment behind -- learns nothing from the answer
+// of whether a row the scope hides matches its guess: the type the scope
+// narrows is never asked of the engine, so there is nothing to pad. An
+// answer made from a bounded prefix of candidates would tell, at the cap.
+func TestSearchCannotBePaddedToReadARowItsScopeHides(t *testing.T) {
+	for _, how := range []string{"scope", "stale"} {
+		t.Run(how, func(t *testing.T) {
+			x := require.New(t)
+			w := newSearched(t)
+			target := w.robot(t, w.Tenant, "hush-alpha", "")
+			hidden := []pdid.Id{target}
+			pad := resource.DefaultCandidates - 1
+			mine := []pdid.Id{}
+			for i := range pad {
+				mine = append(mine, w.robot(t, w.Tenant, fmt.Sprintf("pad%d-hush-a-hush-b", i), ""))
+			}
+			if how == "scope" {
+				hidden = append(hidden, mine...)
+			}
+			stack := w.scopedStack(t, nil, robotsHidden{ids: &hidden})
+			e := w.engine(t) // indexed now, honest
+			if how == "stale" {
+				for _, id := range mine {
+					_, err := w.Ungated.Robot().Erase(w.ctx, app.RobotRef_builder{Id: id.Bytes()}.Build())
+					x.NoError(err)
+				}
+			}
+			ctx := w.as(w.ctx)
+			_, err := stack.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: target.Bytes()}.Build()}.Build())
+			x.Error(err, "the target is readable; the test is wrong")
+			srv := w.server(t, stack, e, nil, resource.SearchLimits{})
+			ask := func(guess string) *pdpb.SearchResponse {
+				res, err := srv.Search(ctx, searchFor(guess, ofTypes("app.Robot"), limited(1), matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
+				x.NoError(err)
+				return res
+			}
+			a, b := ask("hush-a"), ask("hush-b")
+			t.Logf("%s: guess hush-a: hits=%v more=%v; guess hush-b: hits=%v more=%v", how, foundNames(t, a), a.GetMore(), foundNames(t, b), b.GetMore())
+			x.True(proto.Equal(a, b), "the answer tells whether a row the caller cannot read matches its guess")
+		})
+	}
+}
+
+// TestSearchAsksNoMoreRoundsForARowItsScopeHides: with a slack's worth of rows
+// the scope hides ahead of the caller's own, whether one more hidden row
+// matches the guess would decide whether the engine is asked a second time --
+// a second wait, which a caller can time -- with a byte-identical answer. The
+// type the scope narrows is never asked of the engine, so it is asked the same
+// number of times, none, either way.
+func TestSearchAsksNoMoreRoundsForARowItsScopeHides(t *testing.T) {
+	x := require.New(t)
+	w := newSearched(t)
+	target := w.robot(t, w.Tenant, "hush-alpha", "")
+	hidden := []pdid.Id{target}
+	for i := range resource.DefaultSlack {
+		hidden = append(hidden, w.robot(t, w.Tenant, fmt.Sprintf("pad%d-hush-a-hush-b", i), ""))
+	}
+	w.robot(t, w.Tenant, "mine1-hush-a-hush-b", "")
+	w.robot(t, w.Tenant, "mine2-hush-a-hush-b", "")
+	stack := w.scopedStack(t, nil, robotsHidden{ids: &hidden})
+	ctx := w.as(w.ctx)
+	type seen struct {
+		res     *pdpb.SearchResponse
+		limits  []int
+		elapsed time.Duration
+	}
+	ask := func(guess string) seen {
+		e := w.engine(t)
+		e.OnFind().Delay(100 * time.Millisecond) // an engine across a network
+		srv := w.server(t, stack, e, nil, resource.SearchLimits{})
+		at := time.Now()
+		res, err := srv.Search(ctx, searchFor(guess, ofTypes("app.Robot"), limited(1), matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
+		el := time.Since(at)
+		x.NoError(err)
+		return seen{res, limitsOf(e.Queries()), el}
+	}
+	a, b := ask("hush-a"), ask("hush-b")
+	t.Logf("guess hush-a (target matches): hits=%v more=%v engine asked %v in %v", foundNames(t, a.res), a.res.GetMore(), a.limits, a.elapsed.Round(time.Millisecond))
+	t.Logf("guess hush-b (target does not): hits=%v more=%v engine asked %v in %v", foundNames(t, b.res), b.res.GetMore(), b.limits, b.elapsed.Round(time.Millisecond))
+	x.True(proto.Equal(a.res, b.res), "the answers differ")
+	x.Equal(b.limits, a.limits, "how many times the engine is asked depends on one hidden row")
+}
+
+// robotsHiddenByLayer is an app's own layer that hides some robots whole from
+// every read -- a List leaves them out, a Get is NotFound -- which is what
+// the guide says not to do: a layer is past every condition an engine is
+// handed, and past what [resource.SearchType.Narrowed] can see.
+func robotsHiddenByLayer(ids ...pdid.Id) app.Builder {
+	return app.BuilderFunc(func(next app.Server) (app.Server, error) {
+		return hidingRobots{app.NewOverlay(next), ids}, nil
+	})
+}
+
+type hidingRobots struct {
+	app.Overlay
+	ids []pdid.Id
+}
+
+func (s hidingRobots) Robot() app.RobotServiceServer {
+	return robotsHiding{s.Overlay.Robot(), s.ids}
+}
+
+type robotsHiding struct {
+	app.RobotServiceServer
+	ids []pdid.Id
+}
+
+func (s robotsHiding) Get(ctx context.Context, req *app.RobotGetRequest) (*app.Robot, error) {
+	v, err := s.RobotServiceServer.Get(ctx, req)
+	if err == nil && slices.Contains(s.ids, pdid.Id(v.GetId())) {
+		return nil, status.Error(codes.NotFound, "no such robot")
+	}
+	return v, err
+}
+
+func (s robotsHiding) List(ctx context.Context, req *app.RobotListRequest) (*app.RobotListResponse, error) {
+	v, err := s.RobotServiceServer.List(ctx, req)
+	if err == nil {
+		v.SetItems(slices.DeleteFunc(v.GetItems(), func(r *app.Robot) bool { return slices.Contains(s.ids, pdid.Id(r.GetId())) }))
+	}
+	return v, err
+}
+
+// TestSearchTellsOfARowALayerHidesToACallerWhoPadsItsCandidates is the
+// documented limit, held as it is: a row an app's layer hides whole is a
+// candidate -- nothing before the read can know of it -- and the read back
+// drops it. A caller that can make droppable candidates of its own -- here,
+// rows of its own erased while the index is a moment behind -- learns whether
+// that row matches its guess: by the answer, once enough are dropped to reach
+// the cap, and by how many times the engine is asked, which shows as time,
+// once more than the slack are dropped. The guide says it: an app that hides
+// whole rows from some readers does it with relations or a scope, not in a
+// layer.
+func TestSearchTellsOfARowALayerHidesToACallerWhoPadsItsCandidates(t *testing.T) {
+	w := newSearched(t)
+	target := w.robot(t, w.Tenant, "hush-alpha", "")
+	ctx := w.as(w.ctx)
+	ask := func(t *testing.T, stack app.Server, indexed []proto.Message, l resource.SearchLimits, guess string) (*pdpb.SearchResponse, []int) {
+		e := pdtest.NewSearchEngine(t)
+		w.indexOf(t, e, indexed)
+		res, err := w.server(t, stack, e, nil, l).Search(ctx, searchFor(guess, ofTypes("app.Robot"), limited(1), matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
+		require.NoError(t, err)
+		return res, limitsOf(e.Queries())
 	}
 
-	// And they are worth comparing: a short guess finds the caller's own rows
-	// and says there are more, and a long one finds none.
-	for _, engine := range []bool{false, true} {
-		res := after[asked{engine, 0, pdpb.SearchMatch_SEARCH_MATCH_PREFIX, "hush-", 1}]
-		require.Len(t, res.GetHits(), 1)
-		require.True(t, res.GetMore())
-		res = after[asked{engine, 0, pdpb.SearchMatch_SEARCH_MATCH_PREFIX, "hush-alp", 2}]
-		require.Equal(t, []string{"hush-alpz1", "hush-alpz2"}, foundNames(t, res))
-		require.False(t, res.GetMore())
-	}
+	t.Run("the cap", func(t *testing.T) {
+		x := require.New(t)
+		pads := []pdid.Id{}
+		for i := range 4 {
+			pads = append(pads, w.robot(t, w.Tenant, fmt.Sprintf("pad%d-hush-a-hush-b", i), ""))
+		}
+		mine := w.robot(t, w.Tenant, "mine-hush-a-hush-b", "")
+		indexed := slices.Clone(w.rows)
+		w.erase(t, pads...)
+		stack := w.stackOf(t, nil, robotsHiddenByLayer(target))
+		_, err := stack.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: target.Bytes()}.Build()}.Build())
+		x.Equal(codes.NotFound, status.Code(err), "the target is readable; the test is wrong")
+
+		l := resource.SearchLimits{Slack: 1, Candidates: 5}
+		a, _ := ask(t, stack, indexed, l, "hush-a") // the target matches
+		b, _ := ask(t, stack, indexed, l, "hush-b") // it does not
+		x.Empty(foundNames(t, a))
+		x.True(a.GetMore())
+		x.Equal([]string{"mine-hush-a-hush-b"}, foundNames(t, b))
+		x.True(b.GetMore())
+		w.erase(t, mine)
+	})
+
+	t.Run("the rounds", func(t *testing.T) {
+		x := require.New(t)
+		pad := w.robot(t, w.Tenant, "pad-hush-a-hush-b", "")
+		w.robot(t, w.Tenant, "mine1-hush-a-hush-b", "")
+		w.robot(t, w.Tenant, "mine2-hush-a-hush-b", "")
+		indexed := slices.Clone(w.rows)
+		w.erase(t, pad)
+		stack := w.stackOf(t, nil, robotsHiddenByLayer(target))
+
+		l := resource.SearchLimits{Slack: 1}
+		a, ra := ask(t, stack, indexed, l, "hush-a")
+		b, rb := ask(t, stack, indexed, l, "hush-b")
+		x.True(proto.Equal(a, b), "the answers are the same: %v and %v", foundNames(t, a), foundNames(t, b))
+		x.Equal([]string{"mine1-hush-a-hush-b"}, foundNames(t, a))
+		x.Equal([]int{3, 12}, ra, "the target, dropped, has it asked a second time")
+		x.Equal([]int{3}, rb)
+	})
 }
 
 // TestSearchAtItsCapSaysThereMayBeMore: when as many candidates as a search
 // reads were read and too few survived, while the engine still answered as
 // many as it was asked for, `more` is true -- there may be more -- and never
-// false. That is the one thing rows the caller cannot read still show: here,
-// that the answer is empty with `more` true, where with them erased the
-// caller's own row is found. And however the engine answers, it is asked no
-// more than the cap's worth and no more than the cap's worth is read.
+// false. Here the candidates dropped are entries the index has not caught up
+// with, rows the caller could read a moment ago: the answer is empty with
+// `more` true, where with the index caught up the caller's own row is found.
+// And however the engine answers, it is asked no more than the cap's worth
+// and no more than the cap's worth is read.
 func TestSearchAtItsCapSaysThereMayBeMore(t *testing.T) {
 	w := newSearched(t)
-	hidden := []pdid.Id{}
+	gone := []pdid.Id{}
 	for _, v := range []string{"cap-1", "cap-2", "cap-3", "cap-4", "cap-5", "cap-6"} {
-		hidden = append(hidden, w.robot(t, w.Tenant, v, ""))
+		gone = append(gone, w.robot(t, w.Tenant, v, ""))
 	}
-	// Found only inside its name, and so ranked below every hidden one.
+	// Found only inside its name, and so ranked below every stale one.
 	w.robot(t, w.Tenant, "x-cap", "")
+	indexed := slices.Clone(w.rows)
+	w.erase(t, gone...)
 
 	read := []pdid.Id{}
 	counted := pd.InterceptBuild([]grpc.UnaryServerInterceptor{func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		read = append(read, refsOf(t, req)...)
 		return next(ctx, req)
 	}}, nil)
-	stack := w.scopedStack(t, nil, robotsHidden{ids: &hidden}, counted)
+	stack := w.stackOf(t, nil, counted)
 	ctx := w.as(w.ctx)
 	limits := resource.SearchLimits{Slack: 1, Candidates: 4}
 
-	t.Run("hidden rows fill the cap", func(t *testing.T) {
+	t.Run("stale entries fill the cap", func(t *testing.T) {
 		x := require.New(t)
-		e := w.engine(t)
+		e := pdtest.NewSearchEngine(t)
+		w.indexOf(t, e, indexed)
 		read = nil
 		res, err := w.server(t, stack, e, nil, limits).Search(ctx, searchFor("cap", ofTypes("app.Robot"), limited(1), matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
 		x.NoError(err)
@@ -233,13 +474,170 @@ func TestSearchAtItsCapSaysThereMayBeMore(t *testing.T) {
 		x.Len(read, resource.DefaultCandidates, "no more than the cap read, whatever was answered")
 	})
 
-	t.Run("erased, the caller's row is found", func(t *testing.T) {
+	t.Run("caught up, the caller's row is found", func(t *testing.T) {
 		x := require.New(t)
-		w.erase(t, hidden...)
 		res, err := w.server(t, stack, w.engine(t), nil, limits).Search(ctx, searchFor("cap", ofTypes("app.Robot"), limited(1), matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
 		x.NoError(err)
 		x.Equal([]string{"x-cap"}, foundNames(t, res))
 		x.False(res.GetMore())
+	})
+}
+
+// TestSearchAsksNoEngineAboutATypeItsScopeNarrows: with an engine, a type the
+// app's own scope narrows for the caller is in no query the engine is asked --
+// it is read by its List -- and a type nothing but the wall narrows is asked
+// of it. The answer of a search of both is the engine's hits first, in its
+// order, then what the List matched, better first; `limit` is of the whole,
+// and `more` says whether either part had more than it let through. With no
+// engine the same search answers as it always has, better first across both.
+func TestSearchAsksNoEngineAboutATypeItsScopeNarrows(t *testing.T) {
+	w := newSearched(t)
+	hidden := []pdid.Id{w.robot(t, w.Tenant, "mx-hidden", "")}
+	w.robot(t, w.Tenant, "mx", "")
+	w.robot(t, w.Tenant, "mx-r", "")
+	w.thing(t, "mxt")
+	w.thing(t, "a-mx")
+	stack := w.scopedStack(t, nil, robotsHidden{ids: &hidden})
+	ctx := w.as(w.ctx)
+	both := ofTypes("app.Robot", "shared.Thing")
+
+	for _, v := range []struct {
+		limit uint32
+		hits  []string
+		more  bool
+	}{
+		{10, []string{"mxt", "a-mx", "mx", "mx-r"}, false},
+		{4, []string{"mxt", "a-mx", "mx", "mx-r"}, false},
+		{3, []string{"mxt", "a-mx", "mx"}, true},
+		{2, []string{"mxt", "a-mx"}, true},
+		{1, []string{"mxt"}, true},
+	} {
+		x := require.New(t)
+		e := w.engine(t)
+		res, err := w.server(t, stack, e, nil, resource.SearchLimits{}).Search(ctx, searchFor("mx", both, limited(v.limit), matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
+		x.NoError(err)
+		x.Equal(v.hits, foundNames(t, res), "the engine's things, in its order, then the List's robots, better first: limit %d", v.limit)
+		x.Equal(v.more, res.GetMore(), "limit %d", v.limit)
+		x.Empty(res.GetIncomplete())
+		x.NotEmpty(e.Queries())
+		for _, q := range e.Queries() {
+			types := []string{}
+			for _, k := range q.Kinds {
+				types = append(types, k.Type)
+			}
+			x.Equal([]string{"thing"}, types, "the engine is asked about the thing alone")
+		}
+	}
+
+	res, err := w.server(t, stack, nil, nil, resource.SearchLimits{}).Search(ctx, searchFor("mx", both, matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
+	require.NoError(t, err)
+	require.Equal(t, []string{"mx", "mx-r", "mxt", "a-mx"}, foundNames(t, res), "with no engine, better first across both")
+
+	// With only the wall on the sink, the robots are asked of the engine.
+	e := w.engine(t)
+	res, err = w.server(t, w.stack, e, nil, resource.SearchLimits{}).Search(ctx, searchFor("mx", both, matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)))
+	require.NoError(t, err)
+	require.Contains(t, foundNames(t, res), "mx-hidden")
+	require.Len(t, e.Queries(), 1)
+	require.Len(t, e.Queries()[0].Kinds, 2)
+}
+
+// TestSearchAsksAnEngineAboutASetOnlyForACallerOfEverySet: a set
+// (`pd.Grouped`) narrows a caller whose credential holds it to some sets, and
+// for that caller the type is read by its List, which answers the robots of
+// its sets alone; a caller of every set is narrowed by nothing but the wall,
+// and the engine is asked. Each finds what its own List answers it.
+func TestSearchAsksAnEngineAboutASetOnlyForACallerOfEverySet(t *testing.T) {
+	w := newSearched(t)
+	cell := func(alias string) pdid.Id {
+		v, err := w.Ungated.Cell().Add(w.ctx, app.CellAddRequest_builder{Tenant: app.TenantRef_builder{Id: w.Tenant.Bytes()}.Build(), Alias: alias}.Build())
+		require.NoError(t, err)
+		return rowKey(t, v)
+	}
+	a, b := cell("cell-a"), cell("cell-b")
+	in := func(c pdid.Id, alias string) {
+		w.keep(t)(w.Ungated.Robot().Add(w.ctx, app.RobotAddRequest_builder{
+			Tenant: app.TenantRef_builder{Id: w.Tenant.Bytes()}.Build(), Cell: app.CellRef_builder{Id: c.Bytes()}.Build(), Alias: alias,
+		}.Build()))
+	}
+	in(a, "set-a")
+	in(b, "set-b")
+	w.robot(t, w.Tenant, "set-none", "")
+	stack := w.scopedStack(t, nil, pd.Grouped(nil))
+
+	whole := w.as(w.ctx)
+	held := frame.Into(w.ctx, frame.New(w.Holder, w.Tenant, frame.Whole().Within(a)).WithScope(frame.Only(w.Tenant)))
+	for _, v := range []struct {
+		name   string
+		ctx    context.Context
+		asked  bool
+		robots []string
+	}{
+		{"every set", whole, true, []string{"set-a", "set-b", "set-none"}},
+		{"one set", held, false, []string{"set-a"}},
+	} {
+		t.Run(v.name, func(t *testing.T) {
+			x := require.New(t)
+			listed, err := stack.Robot().List(v.ctx, app.RobotListRequest_builder{}.Build())
+			x.NoError(err)
+			names := []string{}
+			for _, r := range listed.GetItems() {
+				if strings.HasPrefix(r.GetAlias(), "set-") {
+					names = append(names, r.GetAlias())
+				}
+			}
+			x.ElementsMatch(v.robots, names, "the List, which a search answers as")
+
+			e := w.engine(t)
+			res, err := w.server(t, stack, e, nil, resource.SearchLimits{}).Search(v.ctx, searchFor("set-", ofTypes("app.Robot"), matching(pdpb.SearchMatch_SEARCH_MATCH_PREFIX)))
+			x.NoError(err)
+			x.ElementsMatch(v.robots, foundNames(t, res))
+			x.Equal(v.asked, len(e.Queries()) > 0, "whether the engine was asked about robots")
+		})
+	}
+}
+
+// jointsHidden is an app's own scope that narrows every joint: a type with no
+// List that it narrows.
+type jointsHidden struct{ bare.Unscoped }
+
+func (jointsHidden) JointScope(context.Context) (predicate.Joint, error) {
+	return entJoint.IdNotIn(), nil
+}
+
+// TestSearchReadsATypeItsScopeNarrowsAsWithNoEngine: a type the scope narrows
+// is read by its List with an engine as with none, to the same caps, and said
+// the same way: REASON_UNFINISHED where its List had more than the cap, and
+// REASON_NO_LIST for a type with no List, which with an engine is otherwise
+// found by it. The engine is asked nothing.
+func TestSearchReadsATypeItsScopeNarrowsAsWithNoEngine(t *testing.T) {
+	w := newSearched(t)
+	for _, v := range []string{"uf-1", "uf-2", "uf-3"} {
+		w.robot(t, w.Tenant, v, "")
+	}
+	ctx := w.as(w.ctx)
+
+	t.Run("unfinished", func(t *testing.T) {
+		x := require.New(t)
+		hidden := []pdid.Id{}
+		stack := w.scopedStack(t, nil, robotsHidden{ids: &hidden})
+		e := w.engine(t)
+		res, err := w.server(t, stack, e, nil, resource.SearchLimits{RowsPerType: 2}).Search(ctx, searchFor("uf", ofTypes("app.Robot")))
+		x.NoError(err)
+		x.Len(res.GetHits(), 2)
+		x.Equal([]*pdpb.SearchIncomplete{pdpb.SearchIncomplete_builder{Type: "app.Robot", Reason: pdpb.SearchIncomplete_REASON_UNFINISHED}.Build()}, res.GetIncomplete())
+		x.Empty(e.Queries())
+	})
+
+	t.Run("no List", func(t *testing.T) {
+		x := require.New(t)
+		stack := w.scopedStack(t, nil, jointsHidden{})
+		e := w.engine(t)
+		res, err := w.server(t, stack, e, nil, resource.SearchLimits{}).Search(ctx, searchFor("uf", ofTypes("app.Joint")))
+		x.NoError(err)
+		x.Empty(res.GetHits())
+		x.Equal([]*pdpb.SearchIncomplete{pdpb.SearchIncomplete_builder{Type: "app.Joint", Reason: pdpb.SearchIncomplete_REASON_NO_LIST}.Build()}, res.GetIncomplete())
+		x.Empty(e.Queries())
 	})
 }
 

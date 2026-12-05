@@ -69,6 +69,10 @@ On each call, `gate.Call.Actor` and its row identify the party being checked;
 operation. The resulting tenant scope intersects both answers and the credential
 grant. Set membership is intersected the same way through `frame.NarrowSet`.
 The verifier cannot widen the device credential by returning a broader grant.
+A presence that is not delegated is verified for `ResourceService.Search` once,
+as the call arrives, and the reads the search makes inside it -- each
+searchable type's `List` -- are decided by the gate asking both parties, as a
+call to that `List` would be.
 
 Use the ordinary policy for a station's permitted line or operation and a
 person's qualification. Do not implement a policy that unconditionally allows

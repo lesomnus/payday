@@ -42,7 +42,10 @@ it out. Making `Search` public, or covering it by a delegation, finds nothing:
 a search reads for no caller without a credential, no delegated call and no
 account calling as itself. `pd.Cost` charges a search one call for each type
 it searches, so a limit's burst below the number of searchable types refuses a
-search of every type. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
+search of every type. With an engine, a type the app's own scope narrows for a
+caller -- a `bare.Scope` beside the wall, a set -- is read by its `List` and
+not asked of the engine; an app that hides whole rows from some readers does
+it with relations or a scope, not in a layer. See [the search guide](guide/search.md#7-searching-resourceservicesearch).
 
 ## An entity may say what a search finds it by
 
