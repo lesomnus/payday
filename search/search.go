@@ -1,0 +1,252 @@
+// Package search is how payday compares what a person types with what a row
+// holds, and the contract a search engine keeps for it.
+//
+// payday builds no index and no engine. An adapter implements [Engine], two
+// methods: it is handed documents, and it answers a query with the
+// identifiers of rows that may match. Which rows are made into documents,
+// which conditions a query carries, and reading the candidates back through
+// the ordinary read path are payday's.
+//
+// # Folded
+//
+// Text is compared folded ([Fold]): Unicode NFKC, then lower case. A document
+// is handed to an engine folded, a query is folded before it is sent, and
+// [Match] compares folded text with a folded query -- so a person who types
+// `abc` finds a name written in full-width `ＡＢＣ`, and `カメラ` finds the
+// half-width `ｶﾒﾗ`. A Hangul name a Mac wrote decomposed (NFD) is found by the
+// same name typed composed (NFC): NFKC composes both.
+//
+// What a normal form does not join stays apart. Hiragana and katakana are not
+// one another (`ひらがな` is not `ヒラガナ`), and neither are simplified and
+// traditional Chinese: that takes a dictionary, not a normal form. Lower case
+// is Go's, letter by letter and for no language in particular:
+//
+//   - `ÉCOLE` is `école`, and `ΣΟΦΙΑ` is `σοφια` -- a capital sigma is
+//     always the medial `σ`, so a word typed ending in `ς` does not find it.
+//   - A ligature comes apart: `ﬁ` is `fi`.
+//   - `ß` stays `ß` and `ẞ` becomes it; neither is `ss`. Case folding, which
+//     would make them one, is not lower case.
+//   - The Turkish dotless `ı` stays itself and is not `i`; both `I` and the
+//     dotted capital `İ` are `i`, so a Turkish `ILIK` is `ilik` and not `ılık`.
+//
+// No stemming, no typo allowed, no words split out of a compound. Those are an
+// engine's work, and an engine is handed text folded this way to do them on.
+//
+// # Matched
+//
+// [Match] is the one definition of "matches" there is: what a search with no
+// engine answers by, what a caller holds an engine's candidates to, and what
+// `pdtest`'s engine answers by. A query is matched in a [Mode] --
+// [Exact], [Prefix] or [Contains] -- and a match has a [Degree]: the whole
+// text, its start, or somewhere inside it.
+//
+// A query of one letter is matched by prefix only, in every mode but Exact: a
+// letter found in the middle of every name is not a search anybody meant. A
+// letter is a rune, so `의` is one letter and three bytes. An empty query
+// matches nothing.
+//
+// # The identifier
+//
+// A row's identifier is compared as 32 hex digits with no dashes ([ID]), and a
+// query is compared with one after its dashes and white space are taken out
+// ([IDQuery]): a person pastes part of an identifier from a log, as it was
+// written there or as they remember it, and `0190-ab` finds an identifier
+// written `…019-0ab…` as well as one written `…0190ab…`. A document's
+// identifier is its line at [IDField], the number every payday entity keeps
+// its key at, and [Line.Match] compares that line so.
+//
+// # The engine
+//
+// What an engine is handed is a [Doc]: one row, by its type and identifier,
+// with the tenant it is in, its version, and a line for each value a search
+// can match -- a field's number, the key of a map's entry, and the folded
+// text. Fields are numbers so that renaming one leaves an index right.
+//
+// A write carries a version, a removal too, and an engine never lets an older
+// one replace what a newer one wrote: it drops it, which is not an error.
+// Two reads of one row can write in the other order from the one they read
+// in, and the one that saw the row last is the one that stays.
+//
+// A [Query] says, for each type it searches ([Kind]), which tenants and which
+// rows of it may match, and in which fields. The engine knows nothing of who
+// is asking: whoever asks it narrows the query first, and reads every
+// candidate back through the ordinary read path after, which is what decides
+// what is shown. So an engine that answers a row the caller may not read
+// shows it to nobody; one that leaves a row out does hide it.
+//
+// The zero value of every condition is nothing, never everything. A [Set] is
+// every tenant, or every row, only when it says so ([Every]), as
+// `frame.Narrow` and `relation.Lister` say it beside a list. A Kind with no
+// tenants set, no readable rows set or no fields named matches no row: a
+// condition forgotten closes a search rather than opening it.
+//
+// An engine answers candidates in its own order, at most the limit, and
+// whether there were more. It never counts: a count of matches includes rows
+// the caller may not read, and says how many there are.
+//
+// An error is never "no candidates". An engine that cannot answer says so, and
+// a search that cannot ask its engine fails, Unavailable; it does not fall
+// back to a slower answer, nor to an empty one.
+//
+// # Rules for what comes later
+//
+// Engine gets no more methods. Adapters implement it, and a method added
+// breaks every one of them. A new ability -- making a new index and swapping
+// it in, saying how an index stands -- is an interface of its own, which an
+// adapter implements beside Engine and payday finds by asserting for it.
+// Fields may be added to Doc, Line, Op, Query and Kind.
+package search
+
+import (
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/lesomnus/payday/pdid"
+)
+
+// Fold is text as it is compared: NFKC, then lower case. See the package
+// comment for what that makes one and what it leaves apart.
+//
+// NFKC rather than NFC, which is what keeps full-width and half-width letters
+// one: a Japanese or Korean keyboard types either, and a name is not a
+// different name for it. What NFKC also does -- `①` is `1`, `ﬁ` is `fi` -- is
+// what a person searching means as well.
+func Fold(s string) string { return strings.ToLower(norm.NFKC.String(s)) }
+
+// Mode is how a query is matched.
+type Mode int
+
+const (
+	// Unspecified, the zero value, is whatever an engine thinks best: words,
+	// parts of words, a letter mistyped. [Match], which has no words, reads it
+	// as [Contains].
+	Unspecified Mode = iota
+
+	// Exact is the whole text and nothing else.
+	Exact
+
+	// Prefix is the text's start.
+	Prefix
+
+	// Contains is anywhere in the text -- its start too, and only its start
+	// for a query of one letter.
+	Contains
+)
+
+// Degree is how well a text matched a query, better being greater: an equal
+// text is a better answer than one that starts with the query, which is a
+// better one than one that holds it somewhere inside.
+type Degree int
+
+const (
+	// Missed is no match.
+	Missed Degree = iota
+
+	// Contained is the query inside the text, not at its start.
+	Contained
+
+	// Prefixed is the query at the text's start, and not the whole of it.
+	Prefixed
+
+	// Equal is the query the whole text.
+	Equal
+)
+
+func (m Mode) String() string {
+	switch m {
+	case Unspecified:
+		return "unspecified"
+	case Exact:
+		return "exact"
+	case Prefix:
+		return "prefix"
+	case Contains:
+		return "contains"
+	}
+	return fmt.Sprintf("Mode(%d)", int(m))
+}
+
+func (d Degree) String() string {
+	switch d {
+	case Missed:
+		return "missed"
+	case Contained:
+		return "contained"
+	case Prefixed:
+		return "prefixed"
+	case Equal:
+		return "equal"
+	}
+	return fmt.Sprintf("Degree(%d)", int(d))
+}
+
+// Match is how well a folded `text` matches a folded `query` in `mode`. Neither
+// is folded here: a text and a query folded once are what an engine is handed
+// too, and folding again on every comparison would be a second definition
+// waiting to drift from the first.
+//
+// An empty query matches nothing, and a query of one letter (one rune) only a
+// text it starts, in every mode but [Exact]. A Mode that is none of the four
+// matches nothing: a value a newer caller sent, read as one of these, could be
+// read as a wider one.
+func Match(mode Mode, text, query string) Degree {
+	switch mode {
+	case Unspecified, Exact, Prefix, Contains:
+	default:
+		return Missed
+	}
+	switch {
+	case query == "":
+		return Missed
+	case text == query:
+		return Equal
+	case mode == Exact:
+		return Missed
+	case strings.HasPrefix(text, query):
+		return Prefixed
+	case mode == Prefix || utf8.RuneCountInString(query) < 2:
+		return Missed
+	case strings.Contains(text, query):
+		return Contained
+	}
+	return Missed
+}
+
+// IDField is the number of the field a document's identifier line is at: the
+// key's, `bytes id = 1`, which every payday entity holds there. A line at it
+// holds [ID] of the document's identifier and is compared with [IDQuery] of a
+// query.
+//
+// A number rather than a flag on the line, so that a search narrowed to the
+// identifier names it as it names every other field -- by number -- and an
+// engine that maps fields to its own names maps this one as the identifier
+// because of the number it is at.
+const IDField int32 = 1
+
+// ID is an identifier as it is compared: its 32 lower-case hex digits, with
+// no dashes.
+//
+// Without dashes because where the dashes fall is not something a person who
+// copied eight digits from a log knows, and an engine splitting text into
+// words splits at them: a fragment across a dash would find nothing.
+func ID(id pdid.Id) string { return hex.EncodeToString(id[:]) }
+
+// IDQuery is a folded query as it is compared with an [ID]: its dashes and
+// white space taken out. Upper-case hex was made lower by [Fold] already.
+//
+// What is left is matched as any query is, so `0190-ab` finds an identifier
+// that holds `0190ab` anywhere, and a fragment of one letter only one that
+// starts with it.
+func IDQuery(folded string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, folded)
+}
