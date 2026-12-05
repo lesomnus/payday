@@ -52,6 +52,7 @@ import (
 	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	entRowSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/rowseal"
 	entSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
+	entSearchStale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
 	entStint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
 	entTally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	entTenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
@@ -157,6 +158,7 @@ const (
 	RobotDomain                     pdid.Domain = 7   // "robot"
 	RowSealDomain                   pdid.Domain = 255 // "row-seal"
 	SealDomain                      pdid.Domain = 14  // "seal"
+	SearchStaleDomain               pdid.Domain = 44  // "search-stale"
 	StintDomain                     pdid.Domain = 20  // "stint"
 	TallyDomain                     pdid.Domain = 15  // "tally"
 	TenantDomain                    pdid.Domain = 1   // "tenant"
@@ -186,6 +188,7 @@ func init() {
 	pdid.Register("app.Robot", RobotDomain, "robot")
 	pdid.Register("app.RowSeal", RowSealDomain, "row-seal")
 	pdid.Register("app.Seal", SealDomain, "seal")
+	pdid.Register("app.SearchStale", SearchStaleDomain, "search-stale")
 	pdid.Register("app.Stint", StintDomain, "stint")
 	pdid.Register("app.Tally", TallyDomain, "tally")
 	pdid.Register("app.Tenant", TenantDomain, "tenant")
@@ -220,6 +223,7 @@ var Domains = map[string]pdid.Domain{
 	"app.Robot":                     RobotDomain,
 	"app.RowSeal":                   RowSealDomain,
 	"app.Seal":                      SealDomain,
+	"app.SearchStale":               SearchStaleDomain,
 	"app.Stint":                     StintDomain,
 	"app.Tally":                     TallyDomain,
 	"app.Tenant":                    TenantDomain,
@@ -682,6 +686,19 @@ func (wall) SealScope(ctx context.Context) (predicate.Seal, error) {
 	return nil, nil
 }
 
+// SearchStaleScope: declared `global`, so it is not behind the wall at all.
+func (wall) SearchStaleScope(ctx context.Context) (predicate.SearchStale, error) {
+	if a, r, ok := accountReads(ctx); ok {
+		if r.SearchStale == nil {
+			return nothing[predicate.SearchStale](), nil
+		}
+
+		return r.SearchStale(ctx, a)
+	}
+
+	return nil, nil
+}
+
 // StintScope: a row belongs to the tenant its "tenant" reaches.
 func (wall) StintScope(ctx context.Context) (predicate.Stint, error) {
 	if a, r, ok := accountReads(ctx); ok {
@@ -918,6 +935,11 @@ func (x grouped) RowSealScope(ctx context.Context) (predicate.RowSeal, error) {
 
 // SealScope: in no set -- it declared no field 3, so this narrows nothing.
 func (x grouped) SealScope(ctx context.Context) (predicate.Seal, error) {
+	return nil, nil
+}
+
+// SearchStaleScope: in no set -- it declared no field 3, so this narrows nothing.
+func (x grouped) SearchStaleScope(ctx context.Context) (predicate.SearchStale, error) {
 	return nil, nil
 }
 
@@ -9936,6 +9958,10 @@ func (relationsScope) SealScope(ctx context.Context) (predicate.Seal, error) {
 	}
 }
 
+func (relationsScope) SearchStaleScope(ctx context.Context) (predicate.SearchStale, error) {
+	return nil, nil
+}
+
 func (relationsScope) StintScope(ctx context.Context) (predicate.Stint, error) {
 	out, only, limited := pdDecisionOf(ctx).of("app.Stint")
 	// Never the identifier of no row, whatever was decided: it is what a
@@ -13134,6 +13160,8 @@ func described(key pdid.Id) (protoreflect.MessageDescriptor, []protoreflect.Fiel
 		return describedRowSeal.md, describedRowSeal.secret, describedRowSeal.personal
 	case SealDomain:
 		return describedSeal.md, describedSeal.secret, describedSeal.personal
+	case SearchStaleDomain:
+		return describedSearchStale.md, describedSearchStale.secret, describedSearchStale.personal
 	case StintDomain:
 		return describedStint.md, describedStint.secret, describedStint.personal
 	case TallyDomain:
@@ -13232,6 +13260,9 @@ var (
 		[]protoreflect.FieldNumber{})
 	describedSeal = describe((*apptest.Seal)(nil),
 		[]protoreflect.FieldNumber{8, 9},
+		[]protoreflect.FieldNumber{})
+	describedSearchStale = describe((*apptest.SearchStale)(nil),
+		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
 	describedStint = describe((*apptest.Stint)(nil),
 		[]protoreflect.FieldNumber{},
@@ -15744,11 +15775,13 @@ func uuids(ids []pdid.Id) []uuid.UUID {
 // nothing of what it holds. A check of the rows then finds each as it is
 // now, and the trail says who put it there, when, and by what.
 //
-// It writes nothing but the trail. `db` is the transaction that wrote the
-// rows, or the database. A row of a kind kept off the trail (`trail: {off:
-// ...}}`) is passed over; one that is no row at all is an error, since that
-// is [RecordErased]'s. A row erased softly is a row. It answers how many it
-// recorded.
+// It writes the trail, and for a row of an entity that declares a search a
+// line on the search queue when `content.Search` says the deployment has an
+// engine (payday#379). `db` is the transaction that wrote the rows, or the
+// database. A row of a kind kept off the trail (`trail: {off: ...}}`) is
+// passed over by the trail, and not by the queue; one that is no row at all
+// is an error, since that is [RecordErased]'s. A row erased softly is a row.
+// It answers how many it recorded on the trail.
 func Record(ctx context.Context, db *ent.Client, content audit.Contents, action string, ids []pdid.Id) (int, error) {
 	return record(ctx, db, content, action, ids, true)
 }
@@ -15764,6 +15797,9 @@ func Record(ctx context.Context, db *ent.Client, content audit.Contents, action 
 // is framed as, as the recorder files an erase that took its row. One that
 // is still a row is an error -- that is [Record]'s -- and one of a kind kept
 // off the trail is passed over. It answers how many it recorded.
+//
+// A row of an entity that declares a search is a line on the search queue
+// as well, as for [Record], and what takes it finds the row gone.
 func RecordErased(ctx context.Context, db *ent.Client, content audit.Contents, action string, ids []pdid.Id) (int, error) {
 	return record(ctx, db, content, action, ids, false)
 }
@@ -15855,6 +15891,9 @@ func record(ctx context.Context, db *ent.Client, content audit.Contents, action 
 			}
 			n += len(rows)
 		}
+	}
+	if err := searchRecorded(ctx, db, content, ids); err != nil {
+		return n, err
 	}
 
 	return n, nil
@@ -20538,6 +20577,7 @@ type Reads struct {
 	Robot                     func(ctx context.Context, account pdid.Id) (predicate.Robot, error)
 	RowSeal                   func(ctx context.Context, account pdid.Id) (predicate.RowSeal, error)
 	Seal                      func(ctx context.Context, account pdid.Id) (predicate.Seal, error)
+	SearchStale               func(ctx context.Context, account pdid.Id) (predicate.SearchStale, error)
 	Stint                     func(ctx context.Context, account pdid.Id) (predicate.Stint, error)
 	Tally                     func(ctx context.Context, account pdid.Id) (predicate.Tally, error)
 	Tenant                    func(ctx context.Context, account pdid.Id) (predicate.Tenant, error)
@@ -21121,6 +21161,7 @@ func Resources(w *watch.Watch, project resource.Project, opts ...resource.Option
 		&apptest.Robot{},
 		&apptest.RowSeal{},
 		&apptest.Seal{},
+		&apptest.SearchStale{},
 		&apptest.Stint{},
 		&apptest.Tally{},
 		&apptest.Tenant{},
@@ -22158,6 +22199,7 @@ func Admission(policy admission.Policy, options admission.Options) bare.Option {
 				&apptest.SealAddRequest{},
 				&apptest.SealPatchRequest{},
 			}},
+			{Row: &apptest.SearchStale{}, Requests: []proto.Message{}},
 			{Row: &apptest.Stint{}, Requests: []proto.Message{
 				&apptest.StintRef{},
 				&apptest.StintAddRequest{},
@@ -22394,6 +22436,11 @@ var RelationNames = relation.NewNames(
 		Entity: "app.Seal",
 		Type:   entSeal.Table,
 		Domain: SealDomain,
+	},
+	relation.Name{
+		Entity: "app.SearchStale",
+		Type:   entSearchStale.Table,
+		Domain: SearchStaleDomain,
 	},
 	relation.Name{
 		Entity: "app.Stint",
@@ -22925,4 +22972,225 @@ func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (r
 		x.Readable = walled.relations.Readable
 	}
 	return x, nil
+}
+
+// SearchRecorder puts a line on the search queue for each write and erase of
+// an entity that declares a search, in the write's own transaction
+// (payday#379): a committed write is always heard of by what keeps the
+// engine's index, and a rolled-back one leaves nothing. It holds which row,
+// and nothing of what the row holds.
+//
+// It writes a line only when `content.Search` says the deployment has an
+// engine to drain them, and is a recorder that does nothing otherwise --
+// one that stays in the stack whatever the deployment, so that turning an
+// engine on is a setting rather than a line of wiring:
+//
+//	rec := bare.Recorders{pd.Recorder(content), ..., pd.SearchRecorder(content)}
+func SearchRecorder(content audit.Contents) bare.Recorder {
+	return searchRecorder{on: content.Search}
+}
+
+type searchRecorder struct{ on bool }
+
+func (r searchRecorder) Record(ctx context.Context, s bare.Server, c bare.Change) error {
+	if !r.on {
+		return nil
+	}
+
+	var t string
+	switch c.Entity {
+	case "app.Joint":
+		t = searchJointName.Type
+	case "app.Machine":
+		t = searchMachineName.Type
+	case "app.Reading":
+		t = searchReadingName.Type
+	case "app.Robot":
+		t = searchRobotName.Type
+	case "app.Tenant":
+		t = searchTenantName.Type
+	case "shared.Thing":
+		t = searchThingName.Type
+	default:
+		return nil
+	}
+
+	k, ok := c.Key.(uuid.UUID)
+	if !ok {
+		return fmt.Errorf("search: a write of %s by a key of %T, which is no row's", c.Entity, c.Key)
+	}
+
+	return searchStale(ctx, s.Db, apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW, t, []pdid.Id{pdid.Id(k)})
+}
+
+// searchType is the type of the document of a row of domain `d`, and false
+// for a domain no entity that declares a search has.
+func searchType(d pdid.Domain) (string, bool) {
+	switch d {
+	case JointDomain:
+		return searchJointName.Type, true
+	case MachineDomain:
+		return searchMachineName.Type, true
+	case ReadingDomain:
+		return searchReadingName.Type, true
+	case RobotDomain:
+		return searchRobotName.Type, true
+	case TenantDomain:
+		return searchTenantName.Type, true
+	case ThingDomain:
+		return searchThingName.Type, true
+	}
+
+	return "", false
+}
+
+// searchRecorded puts a line on the search queue for each of `ids` that is a
+// row of an entity that declares a search, on `db`, when `content.Search`
+// says the deployment has an engine: what Record and RecordErased add to
+// the trail's line, in the same transaction. A row that is gone is a line
+// like any other; what takes it finds the row gone.
+func searchRecorded(ctx context.Context, db *ent.Client, content audit.Contents, ids []pdid.Id) error {
+	if !content.Search {
+		return nil
+	}
+
+	byType := map[string][]pdid.Id{}
+	for _, v := range ids {
+		if t, ok := searchType(v.Domain()); ok {
+			byType[t] = append(byType[t], v)
+		}
+	}
+	for _, t := range slices.Sorted(maps.Keys(byType)) {
+		if err := searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW, t, byType[t]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// searchStale writes a line of `kind` for each of `ids`, of type `t`, on
+// `db`: a statement for each 1000 of them.
+func searchStale(ctx context.Context, db *ent.Client, kind apptest.SearchStaleKind, t string, ids []pdid.Id) error {
+	now := moment(time.Now())
+	for part := range slices.Chunk(ids, 1000) {
+		rows := make([]*ent.SearchStaleCreate, len(part))
+		for i, v := range part {
+			rows[i] = db.SearchStale.Create().
+				SetId(pdid.New(SearchStaleDomain).Uuid()).
+				SetKind(int32(kind)).
+				SetObjectType(t).
+				SetObjectId(v.Uuid()).
+				SetDateCreated(now)
+		}
+		if err := db.SearchStale.CreateBulk(rows...).Exec(ctx); err != nil {
+			return fmt.Errorf("search: queue %d lines: %w", len(rows), err)
+		}
+	}
+
+	return nil
+}
+
+// SearchTenantErased puts one line on the search queue, on `db`, saying that every
+// document of `tenant` is to be removed -- when `content.Search` says the
+// deployment has an engine, and nothing otherwise. For an app that takes a tenant out of the
+// deployment whole, its rows with it: what the rows' lines would say, one
+// line for all of them.
+//
+// Called in the transaction that does it, beneath the servers, as Record
+// and RecordErased are: one line, however many rows the tenant has, and
+// none if the transaction is rolled back.
+func SearchTenantErased(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {
+	if !content.Search {
+		return nil
+	}
+	if tenant.Domain() != TenantDomain {
+		return fmt.Errorf("search: %s is no tenant", tenant)
+	}
+
+	return searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_ERASED, "", []pdid.Id{tenant})
+}
+
+// SearchTenantRestored puts one line on the search queue, on `db`, saying that every
+// document of `tenant` is to be made again from its rows -- when `content.Search` says the
+// deployment has an engine, and nothing otherwise. For an app that puts a
+// tenant back whole -- from its export -- whose rows no line was written of.
+//
+// Called in the transaction that does it, beneath the servers, as Record
+// and RecordErased are: one line, however many rows the tenant has, and
+// none if the transaction is rolled back.
+func SearchTenantRestored(ctx context.Context, db *ent.Client, content audit.Contents, tenant pdid.Id) error {
+	if !content.Search {
+		return nil
+	}
+	if tenant.Domain() != TenantDomain {
+		return fmt.Errorf("search: %s is no tenant", tenant)
+	}
+
+	return searchStale(ctx, db, apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED, "", []pdid.Id{tenant})
+}
+
+// SearchQueue is the search queue as what keeps an engine's index takes it,
+// on `db`, with no wall: what takes it has no caller, and a line is about a
+// row of any tenant. See `search.Queue`.
+func SearchQueue(db *ent.Client) search.Queue { return searchQueue{db: db} }
+
+type searchQueue struct{ db *ent.Client }
+
+// Oldest is in the order of the lines' keys, which is the order they were
+// made in: the primary key is the index it reads by.
+func (q searchQueue) Oldest(ctx context.Context, n int) ([]search.Stale, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+
+	vs, err := q.db.SearchStale.Query().Order(ent.Asc(entSearchStale.FieldId)).Limit(n).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]search.Stale, len(vs))
+	for i, v := range vs {
+		out[i] = search.Stale{
+			Id:     pdid.Id(v.Id),
+			Kind:   searchStaleKind(apptest.SearchStaleKind(v.Kind)),
+			Type:   v.ObjectType,
+			Object: pdid.Id(v.ObjectId),
+			At:     v.DateCreated,
+		}
+	}
+
+	return out, nil
+}
+
+func (q searchQueue) Remove(ctx context.Context, ids []pdid.Id) (int, error) {
+	n := 0
+	for part := range slices.Chunk(ids, 1000) {
+		keys := make([]uuid.UUID, len(part))
+		for i, v := range part {
+			keys[i] = v.Uuid()
+		}
+		m, err := q.db.SearchStale.Delete().Where(entSearchStale.IdIn(keys...)).Exec(ctx)
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+
+	return n, nil
+}
+
+// searchStaleKind is a line's kind as the `search` package says it: none,
+// for one this build does not know.
+func searchStaleKind(v apptest.SearchStaleKind) search.StaleKind {
+	switch v {
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_ROW:
+		return search.StaleRow
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_ERASED:
+		return search.StaleTenantErased
+	case apptest.SearchStaleKind_SEARCH_STALE_KIND_TENANT_RESTORED:
+		return search.StaleTenantRestored
+	}
+
+	return 0
 }

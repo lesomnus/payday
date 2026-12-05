@@ -129,6 +129,11 @@ type Layout struct {
 	// `Entitlement` is written into it, and at which domain (payday#185). See
 	// [Entitlements].
 	Entitlements *Entitlements
+
+	// SearchQueue is what the app declared of its search queue, and nil for
+	// an app that declared none: whether payday's `SearchStale` is written into
+	// it, and at which domain (payday#379). See [SearchQueue].
+	SearchQueue *SearchQueue
 }
 
 // The names under [Layout.Root]. They are constants rather than fields for the
@@ -245,6 +250,9 @@ func Discover(dir string) (Layout, error) {
 		return Layout{}, err
 	}
 	if l.Entitlements, err = readEntitlements(l); err != nil {
+		return Layout{}, err
+	}
+	if l.SearchQueue, err = readSearchQueue(l); err != nil {
 		return Layout{}, err
 	}
 

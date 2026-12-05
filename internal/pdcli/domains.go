@@ -141,6 +141,9 @@ func keptBy(err error) string {
 			message += strings.ToUpper(part[:1]) + part[1:]
 		}
 
+		if features[own] == schema.DirSearch {
+			return fmt.Sprintf("names %s, and the search queue is numbered by `search:` -- `option (payday.app) = {search: {queue: 44}}`", m[1])
+		}
 		if features[own] == schema.DirEntitle {
 			return fmt.Sprintf("names %s, and the copy of entitlements is numbered by `entitlements:` -- `option (payday.app) = {entitlements: {domain: 43}}`", m[1])
 		}

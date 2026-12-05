@@ -418,11 +418,23 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("// nothing of what it holds. A check of the rows then finds each as it is")
 	g.P("// now, and the trail says who put it there, when, and by what.")
 	g.P("//")
-	g.P("// It writes nothing but the trail. `db` is the transaction that wrote the")
-	g.P("// rows, or the database. A row of a kind kept off the trail (`trail: {off:")
-	g.P("// ...}}`) is passed over; one that is no row at all is an error, since that")
-	g.P("// is [RecordErased]'s. A row erased softly is a row. It answers how many it")
-	g.P("// recorded.")
+	if queued(s) {
+		// Said only where it is so, and the generated file of an app with no
+		// queue left as it was.
+		g.P("// It writes the trail, and for a row of an entity that declares a search a")
+		g.P("// line on the search queue when `content.Search` says the deployment has an")
+		g.P("// engine (payday#379). `db` is the transaction that wrote the rows, or the")
+		g.P("// database. A row of a kind kept off the trail (`trail: {off: ...}}`) is")
+		g.P("// passed over by the trail, and not by the queue; one that is no row at all")
+		g.P("// is an error, since that is [RecordErased]'s. A row erased softly is a row.")
+		g.P("// It answers how many it recorded on the trail.")
+	} else {
+		g.P("// It writes nothing but the trail. `db` is the transaction that wrote the")
+		g.P("// rows, or the database. A row of a kind kept off the trail (`trail: {off:")
+		g.P("// ...}}`) is passed over; one that is no row at all is an error, since that")
+		g.P("// is [RecordErased]'s. A row erased softly is a row. It answers how many it")
+		g.P("// recorded.")
+	}
 	g.P("func Record(ctx ", pkgCtx.Ident("Context"), ", db *", p.Ent.Ident("Client"), ", content ", pkgAudit.Ident("Contents"), ", action string, ids []", pkgPdid.Ident("Id"), ") (int, error) {")
 	g.P("	return record(ctx, db, content, action, ids, true)")
 	g.P("}")
@@ -438,6 +450,11 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("// is framed as, as the recorder files an erase that took its row. One that")
 	g.P("// is still a row is an error -- that is [Record]'s -- and one of a kind kept")
 	g.P("// off the trail is passed over. It answers how many it recorded.")
+	if queued(s) {
+		g.P("//")
+		g.P("// A row of an entity that declares a search is a line on the search queue")
+		g.P("// as well, as for [Record], and what takes it finds the row gone.")
+	}
 	g.P("func RecordErased(ctx ", pkgCtx.Ident("Context"), ", db *", p.Ent.Ident("Client"), ", content ", pkgAudit.Ident("Contents"), ", action string, ids []", pkgPdid.Ident("Id"), ") (int, error) {")
 	g.P("	return record(ctx, db, content, action, ids, false)")
 	g.P("}")
@@ -501,6 +518,13 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("			n += len(rows)")
 	g.P("		}")
 	g.P("	}")
+	if queued(s) {
+		// Every row asked about, and not only those on the trail: a kind kept
+		// off it is passed over above, and is found by a search all the same.
+		g.P("	if err := searchRecorded(ctx, db, content, ids); err != nil {")
+		g.P("		return n, err")
+		g.P("	}")
+	}
 	g.P("")
 	g.P("	return n, nil")
 	g.P("}")

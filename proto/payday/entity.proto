@@ -590,6 +590,12 @@ enum Own {
   // grant a source issued it, copied only into an app that declares
   // `payday.Entitlements`, at the domain it chose. See the `entitle` package.
   OWN_ENTITLEMENT = 13;
+
+  // A row whose search document is stale (payday#379): one for each write of
+  // an entity that declares a search, written in its transaction for what
+  // keeps an engine's index to take, copied only into an app that declares
+  // `payday.Search`, at the domain it chose. See the `search` package.
+  OWN_SEARCH_STALE = 14;
 }
 
 // Field is what payday adds to one field of an entity.

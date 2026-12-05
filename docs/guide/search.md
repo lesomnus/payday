@@ -13,7 +13,8 @@ held to. A caller searches with `ResourceService.Search`, which narrows what
 it asks an engine to what the caller may read and reads every row back through
 the caller's own reads -- or, with no engine, reads each type's `List` itself;
 sections 7 to 9. Section 10 is what an app writes to serve it, the browser
-sandbox included, and section 11 the command. The detail is the package
+sandbox included, and section 11 the command. Section 12 is the queue an app
+keeps for an engine's index. The detail is the package
 comments of
 [`search`](../../search) and [`resource`](../../resource); this page is the
 shape of it.
@@ -677,3 +678,110 @@ search: app.Machine was not searched to the end: it has no List, so a search wit
 The last line is on stderr: `more`, and each type in `incomplete`, are said
 there whatever `-o` is. A deployment that serves no search is said in words
 rather than as `Unimplemented`.
+
+## 12. The queue an engine's index is kept from
+
+An engine keeps its documents somewhere the database is not, and a write to
+the database and a write to the engine cannot be one transaction: written as
+the call goes, one of the two succeeds without the other sooner or later, and
+the index is wrong with nothing to say so. So a write does not write to the
+engine. It says, in its own transaction, that a row's document is stale -- a
+line on the **search queue**, a table of the app's -- and the commit decides for
+both: a committed write is always heard of, and a rolled-back one leaves no
+line. What takes the lines and writes the engine comes with the engine; this
+section is what writes them.
+
+A line says which row and nothing of it: its type (`search.Name.Type`, the
+table's name), its key, and when. The document is to be made again from the
+row as it is when the line is taken, so a line carries nothing that could be
+out of date, and many writes of one row are many lines asking for one
+document.
+
+### Turning it on
+
+An app that will be deployed with an engine says so on the file that says its
+package is the app's, with the domain the queue's table takes:
+
+```proto
+// proto/app/app.proto
+option (payday.app) = {search: {queue: 44}};
+```
+
+`pd gen` then copies payday's `SearchStale` (`schema/search/searchstale.proto`)
+into `proto/app/payday/` at that domain, on every run, and takes it out on the
+first run after the line goes. The number is the app's, as the past's are:
+anything in `7`-`247` no entity of the app's and nothing else of payday's it
+numbers holds. A queue in an app where no entity declares a search is refused
+-- nothing would ever be queued -- and a search declared with no queue is a
+search the section 8 way, with no engine, which needs none.
+
+`SearchStale` has no RPC: nothing outside the deployment reads or writes it. It
+is not behind the wall, since what takes it has no caller; it is erased hard,
+a line taken out being nothing worth keeping; and it is one of payday's records,
+like the trail and the outbox, so nothing records a write to it -- no line of a
+line -- and no relation or search selects it.
+
+### What is generated
+
+| | |
+| --- | --- |
+| `pd.SearchRecorder(content audit.Contents) bare.Recorder` | a line for each write and erase of an entity that declares a search -- Add, each row of an AddMany, Patch, Apply, Erase soft or hard -- in the write's transaction, and none of any other entity |
+| `pd.Record`, `pd.RecordErased` | also a line for each row they put on the trail that is of an entity that declares a search, in the same transaction -- of a kind kept off the trail too |
+| `pd.SearchTenantErased(ctx, db, content, tenant) error` | one line: every document of `tenant` removed |
+| `pd.SearchTenantRestored(ctx, db, content, tenant) error` | one line: every document of `tenant` made again from its rows |
+| `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Oldest(ctx, n)`, at most `n` lines oldest first, in the order of their keys; `Remove(ctx, ids)`, those lines taken out. No wall |
+
+Every one that writes a line writes it only when `content.Search` is true.
+
+### In `serve.go`
+
+The recorder goes in the servers' stack, beside the trail's, and is told by
+the trail's content whether the deployment has an engine:
+
+```go
+content.Search = c.SearchEngine != nil
+rec := bare.Recorders{
+	pd.Recorder(content),
+	pd.SearchRecorder(content),
+	pd.ResourceRecorder(w, c.Watch.Outbox, nil, resource.RecorderOptions{}),
+	pd.AccessRecorder(),
+}
+```
+
+That is the test app's. A new app keeps no queue, so `pd new` writes neither
+line; an app that turns the queue on adds both, and `pd doctor` says when an
+app that declares one calls `pd.SearchRecorder` nowhere in its own Go. It reads
+syntax, so it cannot say whether the recorder is in the stack the servers are
+built with, or whether `content.Search` is ever true.
+
+### With no engine, no line
+
+**A deployment with no engine writes nothing on the queue**, by any path. Every
+sandbox and development server is one, and a queue nothing takes would grow by
+a line a write for as long as it ran. One value says it for every path --
+`audit.Contents.Search`, on the content the trail's recorder and `pd.Record`
+are already handed -- because two would be two answers to whether there is an
+engine, and a queue fed by the servers' writes and not by a restore's is an
+index that misses what was restored.
+
+So the queue is never the history of the rows. A deployment that turns an
+engine on later starts from an empty queue, and its index is made from the
+rows themselves; nothing may read the queue as everything that was written.
+
+### A whole tenant
+
+An app that takes a tenant out of a deployment whole, or puts one back from its
+export, does it beneath the servers, in a transaction of its own, and no
+recorder hears of its rows. In that transaction it writes one line:
+
+```go
+// Every row of the tenant was deleted in tx.
+err := pd.SearchTenantErased(ctx, tx.Client(), s.Contents, tenant)
+
+// Every row of the tenant was written back in tx.
+err := pd.SearchTenantRestored(ctx, tx.Client(), s.Contents, tenant)
+```
+
+rather than a line a row: one line however many rows, asking for every
+document of that tenant to be removed, or made again from its rows. A tenant put back row by row through
+`pd.Record` is queued by `pd.Record` already, and needs neither.

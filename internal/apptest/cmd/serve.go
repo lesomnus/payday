@@ -143,7 +143,9 @@ type Server struct {
 	// SearchEngine is what `ResourceService.Search` asks for candidates, and
 	// nil -- what every deployment has until an engine can be configured --
 	// is a search that reads each type's List and matches what it answers.
-	// A test hands one over here.
+	// [Build] sets it from [Config.SearchEngine], which is also what decides
+	// whether a write is queued for the engine's index; a test may hand one
+	// over here after, which then answers searches and is queued nothing.
 	SearchEngine search.Engine
 
 	// Spin is whatever this deployment has to run besides answering requests.
@@ -213,10 +215,21 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
+	// And whether a write is queued for a search engine's index (payday#379),
+	// which only a deployment with an engine to drain the queue does: one with
+	// none would grow it by a line a write, for nobody. Said on the content
+	// because every write beneath the servers is handed that too -- a restore
+	// through `pd.Record`, a tenant through `pd.SearchTenantRestored` -- and
+	// one answer for all of them is what keeps them from disagreeing.
+	content.Search = c.SearchEngine != nil
 	// The access record's is last: what it writes at the commit is of the
 	// data the call's writes wrote, so it is told of each and writes once.
+	// The search queue's is before it, beside the trail's: required as the
+	// trail is, since a write whose line was lost is a document left stale
+	// with nothing to say so.
 	rec := bare.Recorders{
 		pd.Recorder(content),
+		pd.SearchRecorder(content),
 		pd.ResourceRecorder(w, c.Watch.Outbox, nil, resource.RecorderOptions{}),
 		pd.AccessRecorder(),
 	}
@@ -274,7 +287,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Contents: content}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Contents: content, SearchEngine: c.SearchEngine}
 
 	// The access record's reads are written a second at a time, by a loop of
 	// each process's own that writes what it holds once more as it stops.

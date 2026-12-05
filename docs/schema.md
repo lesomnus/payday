@@ -119,6 +119,22 @@ copied from `payday/schema/entitle/entitlement.proto` and taken out when the
 declaration goes, as the past's are. What fills it is a source of grants, and
 the [guide](guide/entitlements.md) is how.
 
+So is the queue an app keeps for a search engine's index (payday#379) -- one
+table, `SearchStale`, a line for each write of a row whose search document is
+stale, written in that write's transaction:
+
+```proto
+option (payday.app) = {search: {queue: 44}};
+```
+
+copied from `payday/schema/search/searchstale.proto`. It is opted into, and
+not part of declaring a search, because a queue nothing drains only grows: a
+search with no engine keeps nothing, and an app whose deployments run none
+would carry a table and a write in every transaction for no reader. It is
+refused in an app where no entity declares a search. The
+[search guide](guide/search.md#12-the-queue-an-engines-index-is-kept-from) is
+what it holds and what writes it.
+
 ## 2. Overlays: adding, never overriding
 
 An overlay is a fragment declaring what your app adds to one of payday's

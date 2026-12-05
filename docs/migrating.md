@@ -12,6 +12,31 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## An app may keep a search queue
+
+**It applies to you** if your app will be deployed with a search engine, or if
+your code writes an `audit.Contents` without field names.
+
+`option (payday.app) = {search: {queue: 44}}` copies payday's `SearchStale`
+into the app at that domain (payday#379): a line for each write of a row of an
+entity that declares a search, in the write's transaction, for what keeps an
+engine's index. An app that does not say it generates what it did before. One
+that does puts the recorder in its servers' stack and tells it, on the trail's
+content, whether the deployment has an engine:
+
+```go
+content.Search = engine != nil
+rec := bare.Recorders{pd.Recorder(content), pd.SearchRecorder(content), ...}
+```
+
+`pd.Record` and `pd.RecordErased` then queue the searched rows they record,
+and `pd.SearchTenantErased` and `pd.SearchTenantRestored` are the line an app
+writes when it takes a tenant out whole or puts one back. With
+`content.Search` false nothing is queued by any of them. `audit.Contents` has a
+fourth field, `Search`; a literal that names its fields is unchanged, and one
+that does not stops compiling. See
+[the search guide](guide/search.md#12-the-queue-an-engines-index-is-kept-from).
+
 ## The sandbox serves `ResourceService`
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`), or if

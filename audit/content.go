@@ -91,10 +91,22 @@ func ParseContent(v string) (Content, error) {
 // Digest is the key a row's digest of the row its write left is made under,
 // and nil for none (payday#102). It is here because it is the other thing a
 // row of the trail holds of a write, and every recorder is handed this.
+//
+// Search is whether the deployment keeps a search engine's index, which an
+// app's search queue is drained into (payday#379). In an app that declares a
+// queue, `pd.SearchRecorder`, `pd.Record`, `pd.RecordErased` and the two
+// whole-tenant lines write a line only when it is true, and false -- the zero
+// value -- is a deployment with no engine, whose queue would grow for nobody.
+// It is here rather than a switch of each of those because this is the one
+// value every write beneath the servers is already handed, and two switches
+// would be two answers to whether there is an engine: a queue fed by the
+// servers' writes and not by a restore's is an index that misses whatever was
+// restored, with nothing to say so.
 type Contents struct {
 	Default Content
 	By      map[pdid.Domain]Content
 	Digest  *Digest
+	Search  bool
 }
 
 // Of is the content of the rows about a thing of domain `d`.
