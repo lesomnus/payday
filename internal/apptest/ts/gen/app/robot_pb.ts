@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file app/robot.proto.
  */
 export const file_app_robot: GenFile = /*@__PURE__*/
-  fileDesc("Cg9hcHAvcm9ib3QucHJvdG8SA2FwcCLKAQoEQ2VsbBIXCgJpZBgBIAEoDEIL6oIWBxBAKAGCAQASIwoGdGVuYW50GAIgASgLMgsuYXBwLlRlbmFudEIG8oIWAkABEg0KBWFsaWFzGAQgASgJEiEKBndpdGhpbhgUIAEoCzIJLmFwcC5DZWxsQgbyghYCOAESOAoLZGF0ZV9lcmFzZWQYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgfqghYDkgEAOhjK/BUOEgyCAQCKAQCaAQCiAQCKuxYCCAoipQYKBVJvYm90EhcKAmlkGAEgASgMQgvqghYHEEAoAYIBABIjCgZ0ZW5hbnQYAiABKAsyCy5hcHAuVGVuYW50QgbyghYCQAESJAoFdGhpbmcYHiABKAsyDS5zaGFyZWQuVGhpbmdCBvKCFgI4ARIfCgRjZWxsGAMgASgLMgkuYXBwLkNlbGxCBvKCFgI4ARIVCgVhbGlhcxgEIAEoCUIGqsEWAhgAEh0KBnNlY3JldBgIIAEoDEIN6oIWA4IBAKrBFgIIARI/Cg1kYXRlX2F0dGVzdGVkGB8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIM6oIWAjgBqsEWAhABEhYKBmtlZXBlchggIAEoCUIGqsEWAhgBEhoKCG93bmVyX2lkGCEgASgMQgjqghYEEEA4ARI5CgxkYXRlX3VwZGF0ZWQYDSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgfqghYDigEAEjsKDGRhdGVfY3JlYXRlZBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCCeqCFgVAAYIBABI4CgtkYXRlX2VyYXNlZBgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCB+qCFgOSAQA6uQLK/BWNARIRggECEgCKAQCSAQCaAQCiAQAaLBIEcGFnZRoKCgZ0ZW5hbnQQAhoQCgxkYXRlX2NyZWF0ZWQQDxoGCgJpZBABGh8SBHNsdWcaCQoFYWxpYXMQBBoKCgZ0ZW5hbnQQAjABGikSCGJ5X2FsaWFzGgoKBnRlbmFudBACGgkKBWFsaWFzEAQaBgoCaWQQAYq7FqIBCAcygQEKEAoOCgxkYXRlX2NyZWF0ZWQKBgoECgJpZBIICgZ0ZW5hbnQaBQoDcmVmGggKBnRlbmFudBoHCgV0aGluZyAyKGQ6GgoFYWxpYXMSCQoHCgVhbGlhcxIGCgQKAmlkOiEKCmFsaWFzX2Rlc2MSCwoHCgVhbGlhcxABEgYKBAoCaWQ6AFoHCgVEcm9pZGoPCgVhbGlhcwoGa2VlcGVyIkcKClJvYm90TW92ZWQSDQoFcm9ib3QYASABKAwSDAoEZnJvbRgCIAEoDBIKCgJ0bxgDIAEoDDoQkrsWDAoKcm9ib3QubW92ZSLhAQoHUGFpcmluZxIXCgJpZBgBIAEoDEIL6oIWBxBAKAGCAQASIAoEbGVhZBgCIAEoCzIKLmFwcC5Sb2JvdEIG8oIWAkABEiIKBmZvbGxvdxgIIAEoCzIKLmFwcC5Sb2JvdEIG8oIWAkABEjsKDGRhdGVfY3JlYXRlZBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCCeqCFgVAAYIBADo6yvwVDhIMggEAigEAkgEAmgEAirsWJAgMQgIKACIcCgtsZWFkLnRlbmFudCINZm9sbG93LnRlbmFudCLBAQoFSm9pbnQSFwoCaWQYASABKAxCC+qCFgcQQCgBggEAEiMKBXJvYm90GAIgASgLMgouYXBwLlJvYm90QgjyghYEOAFAARINCgVhbGlhcxgEIAEoCRI4CgtkYXRlX2VyYXNlZBgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCB+qCFgOSAQA6Mcr8FQ4SDIIBAIoBAJIBAJoBAIq7FhsICGoHCgVhbGlhcyIOCgxyb2JvdC50ZW5hbnQijQEKBUZsZWV0EhcKAmlkGAEgASgMQgvqghYHEEAoAYIBABIVCgVhbGlhcxgEIAEoCUIG6oIWAjABEjgKC2RhdGVfZXJhc2VkGA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIH6oIWA5IBADoayvwVDhIMggEAigEAkgEAmgEAirsWBAgJKgAimAIKB1JlYWRpbmcSFwoCaWQYASABKAxCC+qCFgcQQCgBggEAEiEKBXJvYm90GAIgASgLMgouYXBwLlJvYm90QgbyghYCQAESGQoJdGVuYW50X2lkGAkgASgMQgbqghYCEEASDwoHY2Vsc2l1cxgIIAEoARI7CgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgnqghYFQAGCAQA6aMr8FTkSDoIBAhIAigEAkgEAmgEAGicSBHdhbGwaDQoJdGVuYW50X2lkEAkaEAoMZGF0ZV9jcmVhdGVkEA+KuxYnCAtCAgoAagQKAmlkIhkKDHJvYm90LnRlbmFudBoJdGVuYW50X2lkQo0FWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0kgMCCALKxxbWBAoECBEQEhoMCCgQKTIEGAEIWjoAIiIKDmFwcHRlc3Qucm9ib3RzEgd7cm9ib3R9GgcKBVJvYm90IkIKF2FwcHRlc3Qucm9ib3RzLmF0dGVzdGVkEgd7cm9ib3R9Gh4KBVJvYm90EhUKEQoNZGF0ZV9hdHRlc3RlZBAfIAEibgoYYXBwdGVzdC5tYWNoaW5lcy53b3JraW5nEgl7bWFjaGluZX0aRwoHTWFjaGluZRInCggKBG1vZGUQExoQTU9ERV9VTlNQRUNJRklFRBoJTU9ERV9JRExFEhMKCwoHcnVubmluZxALEgR0cnVlIlUKFmFwcHRlc3QubWFjaGluZXMuc3BhcmUSCXttYWNoaW5lfRowCgdNYWNoaW5lEg0KCQoFcm9ib3QQEiAAEhYKCQoFbW9kZWwQCBoJcHJvdG90eXBlIjwKFGFwcHRlc3QubWFjaGluZXMubmV3Egl7bWFjaGluZX0aGQoHTWFjaGluZRIOCgkKBWhvdXJzEAkSATAiSwoXYXBwdGVzdC5tYWNoaW5lcy5jeWNsZXMSB3tjeWNsZX0iJwoHTWFjaGluZRIKCgZjeWNsZXMQEBoQCgwKCG1ha2VyX2lkEBEgASIiCg5hcHB0ZXN0LmpvaW50cxIHe2pvaW50fRoHCgVKb2ludCIoChBhcHB0ZXN0LnJlYWRpbmdzEgl7cmVhZGluZ30aCQoHUmVhZGluZyIhCg1hcHB0ZXN0LnNlYXRzEgZ7c2VhdH0aCAoGSG9sZGVyKgIIKzINCgsKB2FjY291bnQQDDoCCCxiCGVkaXRpb25zcOgH", [file_app_payday_tenant, file_shared_thing, file_google_protobuf_timestamp, file_orm, file_payday]);
+  fileDesc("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cm9ib3QudGVuYW50Io0BCgVGbGVldBIXCgJpZBgBIAEoDEIL6oIWBxBAKAGCAQASFQoFYWxpYXMYBCABKAlCBuqCFgIwARI4CgtkYXRlX2VyYXNlZBgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCB+qCFgOSAQA6Gsr8FQ4SDIIBAIoBAJIBAJoBAIq7FgQICSoAIpgCCgdSZWFkaW5nEhcKAmlkGAEgASgMQgvqghYHEEAoAYIBABIhCgVyb2JvdBgCIAEoCzIKLmFwcC5Sb2JvdEIG8oIWAkABEhkKCXRlbmFudF9pZBgJIAEoDEIG6oIWAhBAEg8KB2NlbHNpdXMYCCABKAESOwoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIJ6oIWBUABggEAOmjK/BU5Eg6CAQISAIoBAJIBAJoBABonEgR3YWxsGg0KCXRlbmFudF9pZBAJGhAKDGRhdGVfY3JlYXRlZBAPirsWJwgLQgIKAGoECgJpZCIZCgxyb2JvdC50ZW5hbnQaCXRlbmFudF9pZEKNBVorZ2l0aHViLmNvbS9sZXNvbW51cy9wYXlkYXkvaW50ZXJuYWwvYXBwdGVzdJIDAggCyscW1gQKBAgREBIaDAgoECkyBBgBCFo6ACIiCg5hcHB0ZXN0LnJvYm90cxIHe3JvYm90fRoHCgVSb2JvdCJCChdhcHB0ZXN0LnJvYm90cy5hdHRlc3RlZBIHe3JvYm90fRoeCgVSb2JvdBIVChEKDWRhdGVfYXR0ZXN0ZWQQHyABIm4KGGFwcHRlc3QubWFjaGluZXMud29ya2luZxIJe21hY2hpbmV9GkcKB01hY2hpbmUSJwoICgRtb2RlEBMaEE1PREVfVU5TUEVDSUZJRUQaCU1PREVfSURMRRITCgsKB3J1bm5pbmcQCxIEdHJ1ZSJVChZhcHB0ZXN0Lm1hY2hpbmVzLnNwYXJlEgl7bWFjaGluZX0aMAoHTWFjaGluZRINCgkKBXJvYm90EBIgABIWCgkKBW1vZGVsEAgaCXByb3RvdHlwZSI8ChRhcHB0ZXN0Lm1hY2hpbmVzLm5ldxIJe21hY2hpbmV9GhkKB01hY2hpbmUSDgoJCgVob3VycxAJEgEwIksKF2FwcHRlc3QubWFjaGluZXMuY3ljbGVzEgd7Y3ljbGV9IicKB01hY2hpbmUSCgoGY3ljbGVzEBAaEAoMCghtYWtlcl9pZBARIAEiIgoOYXBwdGVzdC5qb2ludHMSB3tqb2ludH0aBwoFSm9pbnQiKAoQYXBwdGVzdC5yZWFkaW5ncxIJe3JlYWRpbmd9GgkKB1JlYWRpbmciIQoNYXBwdGVzdC5zZWF0cxIGe3NlYXR9GggKBkhvbGRlcioCCCsyDQoLCgdhY2NvdW50EAw6AggsYghlZGl0aW9uc3DoBw", [file_app_payday_tenant, file_shared_thing, file_google_protobuf_timestamp, file_orm, file_payday]);
 
 /**
  * Cell was added to answer one question: what does adding an entity cost?
@@ -68,6 +68,75 @@ export type Cell = Message<"app.Cell"> & {
  */
 export const CellSchema: GenMessage<Cell> = /*@__PURE__*/
   messageDesc(file_app_robot, 0);
+
+/**
+ * Plate is a row no request adds: the app cuts one itself, and a caller only
+ * changes it -- which robot it is fixed to, by a Patch or an Apply.
+ *
+ * It is here for the gate, whose rule for an Add is not its rule for a write:
+ * an edge a Patch or an Apply moves onto a row behind the wall is read through
+ * the wall, and so is every row the write's own name goes through, whether or
+ * not the entity has an Add. `robot` is the edge that moves, and the slug names
+ * a plate through its tenant.
+ *
+ * @generated from message app.Plate
+ */
+export type Plate = Message<"app.Plate"> & {
+  /**
+   * @generated from field: bytes id = 1;
+   */
+  id: Uint8Array;
+
+  /**
+   * @generated from field: app.Tenant tenant = 2;
+   */
+  tenant?: Tenant | undefined;
+
+  /**
+   * @generated from field: string alias = 4;
+   */
+  alias: string;
+
+  /**
+   * @generated from field: app.Robot robot = 8;
+   */
+  robot?: Robot | undefined;
+};
+
+/**
+ * Describes the message app.Plate.
+ * Use `create(PlateSchema)` to create a new message.
+ */
+export const PlateSchema: GenMessage<Plate> = /*@__PURE__*/
+  messageDesc(file_app_robot, 1);
+
+/**
+ * Pallet is in no tenant, and may be put under a robot, which is in one.
+ *
+ * It is here for the gate: every edge a write sets onto a row behind the wall
+ * is read through the wall, whatever entity holds the edge -- one that is not
+ * behind the wall too, at an Add and at every item of an AddMany.
+ *
+ * @generated from message app.Pallet
+ */
+export type Pallet = Message<"app.Pallet"> & {
+  /**
+   * @generated from field: bytes id = 1;
+   */
+  id: Uint8Array;
+
+  /**
+   * @generated from field: app.Robot robot = 8;
+   */
+  robot?: Robot | undefined;
+};
+
+/**
+ * Describes the message app.Pallet.
+ * Use `create(PalletSchema)` to create a new message.
+ */
+export const PalletSchema: GenMessage<Pallet> = /*@__PURE__*/
+  messageDesc(file_app_robot, 2);
 
 /**
  * Robot is an ordinary entity: it belongs to a tenant, and is read only by
@@ -208,7 +277,7 @@ export type Robot = Message<"app.Robot"> & {
  * Use `create(RobotSchema)` to create a new message.
  */
 export const RobotSchema: GenMessage<Robot> = /*@__PURE__*/
-  messageDesc(file_app_robot, 1);
+  messageDesc(file_app_robot, 3);
 
 /**
  * RobotMoved is what an event of a robot's move holds (payday#151): the robot,
@@ -240,7 +309,7 @@ export type RobotMoved = Message<"app.RobotMoved"> & {
  * Use `create(RobotMovedSchema)` to create a new message.
  */
 export const RobotMovedSchema: GenMessage<RobotMoved> = /*@__PURE__*/
-  messageDesc(file_app_robot, 2);
+  messageDesc(file_app_robot, 4);
 
 /**
  * Joint reaches its tenant through the Robot it is part of, which is what a
@@ -293,7 +362,7 @@ export type Pairing = Message<"app.Pairing"> & {
  * Use `create(PairingSchema)` to create a new message.
  */
 export const PairingSchema: GenMessage<Pairing> = /*@__PURE__*/
-  messageDesc(file_app_robot, 3);
+  messageDesc(file_app_robot, 5);
 
 /**
  * @generated from message app.Joint
@@ -338,7 +407,7 @@ export type Joint = Message<"app.Joint"> & {
  * Use `create(JointSchema)` to create a new message.
  */
 export const JointSchema: GenMessage<Joint> = /*@__PURE__*/
-  messageDesc(file_app_robot, 4);
+  messageDesc(file_app_robot, 6);
 
 /**
  * Fleet is shared by the whole deployment, and says so. A reader of the schema
@@ -372,7 +441,7 @@ export type Fleet = Message<"app.Fleet"> & {
  * Use `create(FleetSchema)` to create a new message.
  */
 export const FleetSchema: GenMessage<Fleet> = /*@__PURE__*/
-  messageDesc(file_app_robot, 5);
+  messageDesc(file_app_robot, 7);
 
 /**
  * Reading is an entity nobody names.
@@ -429,5 +498,5 @@ export type Reading = Message<"app.Reading"> & {
  * Use `create(ReadingSchema)` to create a new message.
  */
 export const ReadingSchema: GenMessage<Reading> = /*@__PURE__*/
-  messageDesc(file_app_robot, 6);
+  messageDesc(file_app_robot, 8);
 

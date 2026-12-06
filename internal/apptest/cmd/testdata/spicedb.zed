@@ -20,6 +20,7 @@ definition tenant {
 	permission add_machine = admin
 	permission add_stint = admin
 	permission add_tally = admin
+	permission add_plate = admin
 }
 
 definition cell {
@@ -87,6 +88,14 @@ definition machine {
 	permission erase = tenant->admin
 }
 
+definition plate {
+	relation tenant: tenant
+
+	permission read = tenant->read
+	permission patch = tenant->admin
+	permission erase = tenant->admin
+}
+
 definition stint {
 	relation tenant: tenant
 
@@ -128,6 +137,14 @@ definition seal {
 }
 
 definition thing {
+	relation keeper: holder
+
+	permission read = keeper
+	permission patch = keeper
+	permission erase = keeper
+}
+
+definition pallet {
 	relation keeper: holder
 
 	permission read = keeper

@@ -110,3 +110,34 @@ func TestIdentifiersThisAppDidNotMake(t *testing.T) {
 	}.Build())
 	x.Error(err)
 }
+
+// TestTheIdentifierOfNoRowIsNotOneARowCanBeGiven: each entity has an
+// identifier that names no row (`pdid.None`) -- what a name of no row is sent
+// on as, so that it matches nothing -- and an Add that asks for it, of a
+// tenant or of a robot, is refused before the database, and nothing is
+// written.
+func TestTheIdentifierOfNoRowIsNotOneARowCanBeGiven(t *testing.T) {
+	x := require.New(t)
+	a := New(t)
+	ctx := t.Context()
+
+	_, err := a.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{
+		Id:    pdid.None(pd.TenantDomain).Bytes(),
+		Alias: "nowhere",
+	}.Build())
+	x.Equal(codes.InvalidArgument, status.Code(err), "%v", err)
+	n, err := a.Db.Tenant.Query().Count(ctx)
+	x.NoError(err)
+	x.Zero(n)
+
+	tenant := a.tenantOf(ctx, x, "acme")
+	_, err = a.Ungated.Robot().Add(ctx, app.RobotAddRequest_builder{
+		Id:     pdid.None(pd.RobotDomain).Bytes(),
+		Tenant: app.TenantRef_builder{Id: tenant.Bytes()}.Build(),
+		Alias:  "arm-01",
+	}.Build())
+	x.Equal(codes.InvalidArgument, status.Code(err), "%v", err)
+	n, err = a.Db.Robot.Query().Count(ctx)
+	x.NoError(err)
+	x.Zero(n)
+}

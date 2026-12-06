@@ -7,9 +7,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/pdid"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/server/bare"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
@@ -69,4 +71,28 @@ func TestAKeyTakenBehindTheWallIsToldTaken(t *testing.T) {
 	x.NoError(err)
 	x.Equal("arm-01", got.GetAlias())
 	x.Equal(other.GetId(), got.GetTenant().GetId())
+}
+
+// TestANameIsToldTakenInsideItsTenant is the paragraph after that table: a row
+// of the caller's own tenant that a narrower scope hides from it still holds
+// its name where the caller's rows hold theirs, and an `Add` with that name is
+// AlreadyExists though a `Get` by it is NotFound. Inside one tenant payday
+// does not hide that a name is taken.
+func TestANameIsToldTakenInsideItsTenant(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	mine := app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build()
+
+	kept, err := b.Ungated.Robot().Add(ctx, app.RobotAddRequest_builder{Tenant: mine, Alias: "arm-kept"}.Build())
+	x.NoError(err)
+	hidden := []pdid.Id{idOf(t, kept.GetId())}
+	stack := walledRecording(t, b, nil, bare.Recorders{pd.Recorder(audit.Contents{})}, robotsHidden{ids: &hidden})
+	as := b.as(ctx)
+
+	bySlug := app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: mine, Alias: new("arm-kept")}.Build()}.Build()
+	_, err = stack.Robot().Get(as, app.RobotGetRequest_builder{Ref: bySlug}.Build())
+	x.Equal(codes.NotFound, status.Code(err), "a Get by the name of a row a scope hides")
+
+	_, err = stack.Robot().Add(as, app.RobotAddRequest_builder{Tenant: mine, Alias: "arm-kept"}.Build())
+	x.Equal(codes.AlreadyExists, status.Code(err), "an Add with that name, in the tenant it is unique in")
 }

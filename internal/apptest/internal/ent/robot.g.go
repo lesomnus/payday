@@ -32,6 +32,38 @@ func (e *Cell) Proto() *apptest.Cell {
 	}
 	return x
 }
+func (e *Plate) Proto() *apptest.Plate {
+	x := &apptest.Plate{}
+	x.SetId(e.Id[:])
+	if v := e.Edges.Tenant; v != nil {
+		x.SetTenant(v.Proto())
+	} else if v := e.TenantId; v != *new(uuid.UUID) {
+		r := &apptest.Tenant{}
+		r.SetId(v[:])
+		x.SetTenant(r)
+	}
+	x.SetAlias(e.Alias)
+	if v := e.Edges.Robot; v != nil {
+		x.SetRobot(v.Proto())
+	} else if v := e.RobotId; v != *new(uuid.UUID) {
+		r := &apptest.Robot{}
+		r.SetId(v[:])
+		x.SetRobot(r)
+	}
+	return x
+}
+func (e *Pallet) Proto() *apptest.Pallet {
+	x := &apptest.Pallet{}
+	x.SetId(e.Id[:])
+	if v := e.Edges.Robot; v != nil {
+		x.SetRobot(v.Proto())
+	} else if v := e.RobotId; v != *new(uuid.UUID) {
+		r := &apptest.Robot{}
+		r.SetId(v[:])
+		x.SetRobot(r)
+	}
+	return x
+}
 func (e *Robot) Proto() *apptest.Robot {
 	x := &apptest.Robot{}
 	x.SetId(e.Id[:])

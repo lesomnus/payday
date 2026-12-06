@@ -12,6 +12,29 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The gate reads what a write's name goes through, and every edge it sets onto a row behind the wall
+
+**It applies to you** if a caller writes by name -- a `Patch` or an `Apply`
+whose `ref` is a slug, or names its row by another unique index over an
+edge -- or if an entity of yours has a `Patch` or an `Apply` and no `Add`, or
+is not behind the wall and has an edge onto an entity that is.
+
+**Nothing to do.** The gate reads each row a write's name goes through -- a
+slug's tenant, the parent an index names -- through the wall, before the write
+goes on: one read more for each, once in a transaction for a row named by key,
+none for a write by key, and no Check, since the relations are not asked about
+it. A name through a row the caller cannot see is a name of no row the caller
+can reach, and is answered as a name nobody has; a layer of yours behind the
+gate receives such a step as the identifier of no row (`pdid.None`), and every
+other as it was given. And what the gate asks of a
+`Patch` and an `Apply` -- every edge it moves onto a row behind the wall, every
+row its name goes through -- it asks of every entity that has the RPC, whether
+or not the entity has an `Add`; and every edge an `Add` or an item of an
+`AddMany` sets onto a row behind the wall is read whatever entity holds it, a
+global one or one whose tenant is a column as well, and is answered as such an
+edge of an entity behind the wall is: the target's `NotFound`. A stack with no
+gate in front reads none of them; see [permissions](guide/permissions.md#what-the-gate-reads-and-what-it-does-not).
+
 ## A cross-type read is held to the public set and to what a delegation covers
 
 **It applies to you** if your app serves `ResourceService/Watch` or

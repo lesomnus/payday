@@ -6,7 +6,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { TenantRef, TenantSelect } from "./payday/tenant_svc_pb.js";
 import { file_app_payday_tenant_svc_g } from "./payday/tenant_svc_pb.js";
-import type { CellSchema, FleetSchema, JointSchema, PairingSchema, Reading, ReadingSchema, Robot, RobotSchema } from "./robot_pb.js";
+import type { CellSchema, FleetSchema, JointSchema, PairingSchema, Pallet, PalletSchema, PlateSchema, Reading, ReadingSchema, Robot, RobotSchema } from "./robot_pb.js";
 import { file_app_robot } from "./robot_pb.js";
 import type { EmptySchema, Timestamp, TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_empty, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
@@ -22,7 +22,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file app/robot_svc.g.proto.
  */
 export const file_app_robot_svc_g: GenFile = /*@__PURE__*/
-  fileDesc("ChVhcHAvcm9ib3Rfc3ZjLmcucHJvdG8SA2FwcCJ4Cg5DZWxsQWRkUmVxdWVzdBISCgJpZBgBIAEoDEIG6oIWAhBAEh4KBnRlbmFudBgCIAEoCzIOLmFwcC5UZW5hbnRSZWYSFAoFYWxpYXMYBCABKAlCBaoBAggCEhwKBndpdGhpbhgUIAEoCzIMLmFwcC5DZWxsUmVmIiYKB0NlbGxSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSJMCg5DZWxsR2V0UmVxdWVzdBIZCgNyZWYYASABKAsyDC5hcHAuQ2VsbFJlZhIfCgZzZWxlY3QYAiABKAsyDy5hcHAuQ2VsbFNlbGVjdCKBAQoKQ2VsbFNlbGVjdBILCgNhbGwYASABKAgSIQoGdGVuYW50GAIgASgLMhEuYXBwLlRlbmFudFNlbGVjdBINCgVhbGlhcxgEIAEoCBIfCgZ3aXRoaW4YFCABKAsyDy5hcHAuQ2VsbFNlbGVjdBITCgtkYXRlX2VyYXNlZBgOIAEoCCJKChBDZWxsQXBwbHlSZXF1ZXN0EhkKA3JlZhgBIAEoCzIMLmFwcC5DZWxsUmVmEhsKBXBhdGNoGAIgASgLMgwucGF0Y2guUGF0Y2giIwoRQ2VsbEVyYXNlUmVzcG9uc2USDgoGZXJhc2VkGAEgASgIIr4CCg9Sb2JvdEFkZFJlcXVlc3QSEgoCaWQYASABKAxCBuqCFgIQQBIeCgZ0ZW5hbnQYAiABKAsyDi5hcHAuVGVuYW50UmVmEh8KBXRoaW5nGB4gASgLMhAuc2hhcmVkLlRoaW5nUmVmEhoKBGNlbGwYAyABKAsyDC5hcHAuQ2VsbFJlZhIUCgVhbGlhcxgEIAEoCUIFqgECCAISDgoGc2VjcmV0GAggASgMEjEKDWRhdGVfYXR0ZXN0ZWQYHyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhUKBmtlZXBlchggIAEoCUIFqgECCAISGAoIb3duZXJfaWQYISABKAxCBuqCFgIQQBIwCgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjoKE1JvYm90QWRkTWFueVJlcXVlc3QSIwoFaXRlbXMYASADKAsyFC5hcHAuUm9ib3RBZGRSZXF1ZXN0IjEKFFJvYm90QWRkTWFueVJlc3BvbnNlEhkKBWl0ZW1zGAEgAygLMgouYXBwLlJvYm90Ik8KD1JvYm90R2V0UmVxdWVzdBIaCgNyZWYYASABKAsyDS5hcHAuUm9ib3RSZWYSIAoGc2VsZWN0GAIgASgLMhAuYXBwLlJvYm90U2VsZWN0IkwKCFJvYm90UmVmEhQKAmlkGAEgASgMQgbqghYCEEBIABIjCgRzbHVnGAQgASgLMhMuYXBwLlJvYm90UmVmQnlTbHVnSABCBQoDa2V5Ij8KDlJvYm90UmVmQnlTbHVnEg0KBWFsaWFzGAQgASgJEh4KBnRlbmFudBgCIAEoCzIOLmFwcC5UZW5hbnRSZWYimQIKC1JvYm90U2VsZWN0EgsKA2FsbBgBIAEoCBIhCgZ0ZW5hbnQYAiABKAsyES5hcHAuVGVuYW50U2VsZWN0EiIKBXRoaW5nGB4gASgLMhMuc2hhcmVkLlRoaW5nU2VsZWN0Eh0KBGNlbGwYAyABKAsyDy5hcHAuQ2VsbFNlbGVjdBINCgVhbGlhcxgEIAEoCBIOCgZzZWNyZXQYCCABKAgSFQoNZGF0ZV9hdHRlc3RlZBgfIAEoCBIOCgZrZWVwZXIYICABKAgSEAoIb3duZXJfaWQYISABKAgSFAoMZGF0ZV91cGRhdGVkGA0gASgIEhQKDGRhdGVfY3JlYXRlZBgPIAEoCBITCgtkYXRlX2VyYXNlZBgOIAEoCCKQAwoRUm9ib3RQYXRjaFJlcXVlc3QSGgoDcmVmGAEgASgLMg0uYXBwLlJvYm90UmVmEh8KBXRoaW5nGDwgASgLMhAuc2hhcmVkLlRoaW5nUmVmEhIKCnRoaW5nX251bGwYPSABKAgSGgoEY2VsbBgGIAEoCzIMLmFwcC5DZWxsUmVmEhEKCWNlbGxfbnVsbBgHIAEoCBINCgVhbGlhcxgIIAEoCRIOCgZzZWNyZXQYECABKAwSMQoNZGF0ZV9hdHRlc3RlZBg+IAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSZGF0ZV9hdHRlc3RlZF9udWxsGD8gASgIEg4KBmtlZXBlchhAIAEoCRIYCghvd25lcl9pZBhCIAEoDEIG6oIWAhBAEhUKDW93bmVyX2lkX251bGwYQyABKAgSMAoMZGF0ZV91cGRhdGVkGBogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJkYXRlX3VwZGF0ZWRfZm9yY2UYGyABKAgiTAoRUm9ib3RBcHBseVJlcXVlc3QSGgoDcmVmGAEgASgLMg0uYXBwLlJvYm90UmVmEhsKBXBhdGNoGAIgASgLMgwucGF0Y2guUGF0Y2giJAoSUm9ib3RFcmFzZVJlc3BvbnNlEg4KBmVyYXNlZBgBIAEoCCLFAQoQUm9ib3RMaXN0UmVxdWVzdBIhCgdmaWx0ZXJzGAEgAygLMhAuYXBwLlJvYm90RmlsdGVyEhMKBHNpemUYAiABKAVCBaoBAggCEhQKBWFmdGVyGAMgASgJQgWqAQIIAhIWCgdyZXZlcnNlGAQgASgIQgWqAQIIAhIpCgVvcmRlchgFIAEoDjITLmFwcC5Sb2JvdExpc3RPcmRlckIFqgECCAISIAoGc2VsZWN0GAYgASgLMhAuYXBwLlJvYm90U2VsZWN0IkMKEVJvYm90TGlzdFJlc3BvbnNlEhkKBWl0ZW1zGAEgAygLMgouYXBwLlJvYm90EhMKBG5leHQYAiABKAlCBaoBAggCImoKC1JvYm90RmlsdGVyEhoKA3JlZhgBIAEoCzINLmFwcC5Sb2JvdFJlZhIeCgZ0ZW5hbnQYAiABKAsyDi5hcHAuVGVuYW50UmVmEh8KBXRoaW5nGAMgASgLMhAuc2hhcmVkLlRoaW5nUmVmIlQKEVJvYm90V2F0Y2hSZXF1ZXN0EiEKB2ZpbHRlcnMYASADKAsyEC5hcHAuUm9ib3RGaWx0ZXISHAoNc2tpcF9zbmFwc2hvdBgCIAEoCEIFqgECCAIiOAoSUm9ib3RXYXRjaFJlc3BvbnNlEiIKBWl0ZW1zGAEgAygLMhMuYXBwLlJvYm90V2F0Y2hJdGVtIk4KDlJvYm90V2F0Y2hJdGVtEgoKAmlkGAEgASgMEhkKBXZhbHVlGAIgASgLMgouYXBwLlJvYm90EhUKBmFjdGlvbhgDIAEoCUIFqgECCAIiSAoQUm9ib3RNb3ZlUmVxdWVzdBIaCgNyZWYYASABKAsyDS5hcHAuUm9ib3RSZWYSGAoCdG8YAiABKAsyDC5hcHAuQ2VsbFJlZiItChBSb2JvdEpvYlJlc3BvbnNlEhkKBWl0ZW1zGAEgAygLMgouYXBwLlJvYm90Io0CCgtSb2JvdFN1cnZleRIiCgRjZWxsGAEgASgLMhQuYXBwLlJvYm90U3VydmV5Q2VsbBIjCgVjZWxscxgCIAMoCzIULmFwcC5Sb2JvdFN1cnZleUNlbGwSLwoIYnlfYWxpYXMYAyADKAsyHS5hcHAuUm9ib3RTdXJ2ZXkuQnlBbGlhc0VudHJ5EiUKBWZpcnN0GAQgASgLMhQuYXBwLlJvYm90U3VydmV5Q2VsbEgAEg4KBG5vbmUYBSABKAlIABpECgxCeUFsaWFzRW50cnkSCwoDa2V5GAEgASgJEiMKBXZhbHVlGAIgASgLMhQuYXBwLlJvYm90U3VydmV5Q2VsbDoCOAFCBwoFZm91bmQibgoPUm9ib3RTdXJ2ZXlDZWxsEhkKBXJvYm90GAEgASgLMgouYXBwLlJvYm90EhoKBnJvYm90cxgCIAMoCzIKLmFwcC5Sb2JvdBIkCgZ3aXRoaW4YAyADKAsyFC5hcHAuUm9ib3RTdXJ2ZXlDZWxsIiAKD1JvYm90VG9rZW5TY29wZRINCgVzY29wZRgBIAEoCSKVAQoRUGFpcmluZ0FkZFJlcXVlc3QSEgoCaWQYASABKAxCBuqCFgIQQBIbCgRsZWFkGAIgASgLMg0uYXBwLlJvYm90UmVmEh0KBmZvbGxvdxgIIAEoCzINLmFwcC5Sb2JvdFJlZhIwCgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIlUKEVBhaXJpbmdHZXRSZXF1ZXN0EhwKA3JlZhgBIAEoCzIPLmFwcC5QYWlyaW5nUmVmEiIKBnNlbGVjdBgCIAEoCzISLmFwcC5QYWlyaW5nU2VsZWN0IikKClBhaXJpbmdSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSJ0Cg1QYWlyaW5nU2VsZWN0EgsKA2FsbBgBIAEoCBIeCgRsZWFkGAIgASgLMhAuYXBwLlJvYm90U2VsZWN0EiAKBmZvbGxvdxgIIAEoCzIQLmFwcC5Sb2JvdFNlbGVjdBIUCgxkYXRlX2NyZWF0ZWQYDyABKAgiMwoTUGFpcmluZ1BhdGNoUmVxdWVzdBIcCgNyZWYYASABKAsyDy5hcHAuUGFpcmluZ1JlZiImChRQYWlyaW5nRXJhc2VSZXNwb25zZRIOCgZlcmFzZWQYASABKAgiWQoPSm9pbnRBZGRSZXF1ZXN0EhIKAmlkGAEgASgMQgbqghYCEEASHAoFcm9ib3QYAiABKAsyDS5hcHAuUm9ib3RSZWYSFAoFYWxpYXMYBCABKAlCBaoBAggCIk8KD0pvaW50R2V0UmVxdWVzdBIaCgNyZWYYASABKAsyDS5hcHAuSm9pbnRSZWYSIAoGc2VsZWN0GAIgASgLMhAuYXBwLkpvaW50U2VsZWN0IicKCEpvaW50UmVmEhQKAmlkGAEgASgMQgbqghYCEEBIAEIFCgNrZXkiXwoLSm9pbnRTZWxlY3QSCwoDYWxsGAEgASgIEh8KBXJvYm90GAIgASgLMhAuYXBwLlJvYm90U2VsZWN0Eg0KBWFsaWFzGAQgASgIEhMKC2RhdGVfZXJhc2VkGA4gASgIIj4KEUpvaW50UGF0Y2hSZXF1ZXN0EhoKA3JlZhgBIAEoCzINLmFwcC5Kb2ludFJlZhINCgVhbGlhcxgIIAEoCSIkChJKb2ludEVyYXNlUmVzcG9uc2USDgoGZXJhc2VkGAEgASgIIjsKD0ZsZWV0QWRkUmVxdWVzdBISCgJpZBgBIAEoDEIG6oIWAhBAEhQKBWFsaWFzGAQgASgJQgWqAQIIAiJPCg9GbGVldEdldFJlcXVlc3QSGgoDcmVmGAEgASgLMg0uYXBwLkZsZWV0UmVmEiAKBnNlbGVjdBgCIAEoCzIQLmFwcC5GbGVldFNlbGVjdCI4CghGbGVldFJlZhIUCgJpZBgBIAEoDEIG6oIWAhBASAASDwoFYWxpYXMYBCABKAlIAEIFCgNrZXkiPgoLRmxlZXRTZWxlY3QSCwoDYWxsGAEgASgIEg0KBWFsaWFzGAQgASgIEhMKC2RhdGVfZXJhc2VkGA4gASgIIj4KEUZsZWV0UGF0Y2hSZXF1ZXN0EhoKA3JlZhgBIAEoCzINLmFwcC5GbGVldFJlZhINCgVhbGlhcxgIIAEoCSIkChJGbGVldEVyYXNlUmVzcG9uc2USDgoGZXJhc2VkGAEgASgIIq8BChFSZWFkaW5nQWRkUmVxdWVzdBISCgJpZBgBIAEoDEIG6oIWAhBAEhwKBXJvYm90GAIgASgLMg0uYXBwLlJvYm90UmVmEh4KCXRlbmFudF9pZBgJIAEoDEILqgECCALqghYCEEASFgoHY2Vsc2l1cxgIIAEoAUIFqgECCAISMAoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI+ChVSZWFkaW5nQWRkTWFueVJlcXVlc3QSJQoFaXRlbXMYASADKAsyFi5hcHAuUmVhZGluZ0FkZFJlcXVlc3QiNQoWUmVhZGluZ0FkZE1hbnlSZXNwb25zZRIbCgVpdGVtcxgBIAMoCzIMLmFwcC5SZWFkaW5nIlUKEVJlYWRpbmdHZXRSZXF1ZXN0EhwKA3JlZhgBIAEoCzIPLmFwcC5SZWFkaW5nUmVmEiIKBnNlbGVjdBgCIAEoCzISLmFwcC5SZWFkaW5nU2VsZWN0IikKClJlYWRpbmdSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSJ3Cg1SZWFkaW5nU2VsZWN0EgsKA2FsbBgBIAEoCBIfCgVyb2JvdBgCIAEoCzIQLmFwcC5Sb2JvdFNlbGVjdBIRCgl0ZW5hbnRfaWQYCSABKAgSDwoHY2Vsc2l1cxgIIAEoCBIUCgxkYXRlX2NyZWF0ZWQYDyABKAgiXwoTUmVhZGluZ1BhdGNoUmVxdWVzdBIcCgNyZWYYASABKAsyDy5hcHAuUmVhZGluZ1JlZhIZCgl0ZW5hbnRfaWQYEiABKAxCBuqCFgIQQBIPCgdjZWxzaXVzGBAgASgBIiYKFFJlYWRpbmdFcmFzZVJlc3BvbnNlEg4KBmVyYXNlZBgBIAEoCCpvCg5Sb2JvdExpc3RPcmRlchIgChxST0JPVF9MSVNUX09SREVSX1VOU1BFQ0lGSUVEEAASGgoWUk9CT1RfTElTVF9PUkRFUl9BTElBUxABEh8KG1JPQk9UX0xJU1RfT1JERVJfQUxJQVNfREVTQxACMrUBCgtDZWxsU2VydmljZRIlCgNBZGQSEy5hcHAuQ2VsbEFkZFJlcXVlc3QaCS5hcHAuQ2VsbBIlCgNHZXQSEy5hcHAuQ2VsbEdldFJlcXVlc3QaCS5hcHAuQ2VsbBIpCgVBcHBseRIVLmFwcC5DZWxsQXBwbHlSZXF1ZXN0GgkuYXBwLkNlbGwSLQoFRXJhc2USDC5hcHAuQ2VsbFJlZhoWLmFwcC5DZWxsRXJhc2VSZXNwb25zZTK2BgoMUm9ib3RTZXJ2aWNlEicKA0FkZBIULmFwcC5Sb2JvdEFkZFJlcXVlc3QaCi5hcHAuUm9ib3QSPgoHQWRkTWFueRIYLmFwcC5Sb2JvdEFkZE1hbnlSZXF1ZXN0GhkuYXBwLlJvYm90QWRkTWFueVJlc3BvbnNlEicKA0dldBIULmFwcC5Sb2JvdEdldFJlcXVlc3QaCi5hcHAuUm9ib3QSKwoFUGF0Y2gSFi5hcHAuUm9ib3RQYXRjaFJlcXVlc3QaCi5hcHAuUm9ib3QSKwoFQXBwbHkSFi5hcHAuUm9ib3RBcHBseVJlcXVlc3QaCi5hcHAuUm9ib3QSLwoFRXJhc2USDS5hcHAuUm9ib3RSZWYaFy5hcHAuUm9ib3RFcmFzZVJlc3BvbnNlEjUKBExpc3QSFS5hcHAuUm9ib3RMaXN0UmVxdWVzdBoWLmFwcC5Sb2JvdExpc3RSZXNwb25zZRI6CgVXYXRjaBIWLmFwcC5Sb2JvdFdhdGNoUmVxdWVzdBoXLmFwcC5Sb2JvdFdhdGNoUmVzcG9uc2UwARIxCgRNb3ZlEhUuYXBwLlJvYm90TW92ZVJlcXVlc3QaCi5hcHAuUm9ib3QiBurNFgISABIpCgRTZWFsEg0uYXBwLlJvYm90UmVmGgouYXBwLlJvYm90IgbqzRYCEgASLgoHUmVhZGluZxINLmFwcC5Sb2JvdFJlZhoKLmFwcC5Sb2JvdCIG6s0WAhIAMAESNQoDSm9iEg0uYXBwLlJvYm90UmVmGhUuYXBwLlJvYm90Sm9iUmVzcG9uc2UiBurNFgISACgBEi4KBUpvaW50Eg0uYXBwLlJvYm90UmVmGgouYXBwLlJvYm90IgbqzRYCEgAoATABEjEKBlN1cnZleRINLmFwcC5Sb2JvdFJlZhoQLmFwcC5Sb2JvdFN1cnZleSIG6s0WAhIAEjEKClRva2VuU2NvcGUSDS5hcHAuUm9ib3RSZWYaFC5hcHAuUm9ib3RUb2tlblNjb3BlEjsKBVN0YW1wEhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5GhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcDLQAQoOUGFpcmluZ1NlcnZpY2USKwoDQWRkEhYuYXBwLlBhaXJpbmdBZGRSZXF1ZXN0GgwuYXBwLlBhaXJpbmcSKwoDR2V0EhYuYXBwLlBhaXJpbmdHZXRSZXF1ZXN0GgwuYXBwLlBhaXJpbmcSLwoFUGF0Y2gSGC5hcHAuUGFpcmluZ1BhdGNoUmVxdWVzdBoMLmFwcC5QYWlyaW5nEjMKBUVyYXNlEg8uYXBwLlBhaXJpbmdSZWYaGS5hcHAuUGFpcmluZ0VyYXNlUmVzcG9uc2UyvgEKDEpvaW50U2VydmljZRInCgNBZGQSFC5hcHAuSm9pbnRBZGRSZXF1ZXN0GgouYXBwLkpvaW50EicKA0dldBIULmFwcC5Kb2ludEdldFJlcXVlc3QaCi5hcHAuSm9pbnQSKwoFUGF0Y2gSFi5hcHAuSm9pbnRQYXRjaFJlcXVlc3QaCi5hcHAuSm9pbnQSLwoFRXJhc2USDS5hcHAuSm9pbnRSZWYaFy5hcHAuSm9pbnRFcmFzZVJlc3BvbnNlMr4BCgxGbGVldFNlcnZpY2USJwoDQWRkEhQuYXBwLkZsZWV0QWRkUmVxdWVzdBoKLmFwcC5GbGVldBInCgNHZXQSFC5hcHAuRmxlZXRHZXRSZXF1ZXN0GgouYXBwLkZsZWV0EisKBVBhdGNoEhYuYXBwLkZsZWV0UGF0Y2hSZXF1ZXN0GgouYXBwLkZsZWV0Ei8KBUVyYXNlEg0uYXBwLkZsZWV0UmVmGhcuYXBwLkZsZWV0RXJhc2VSZXNwb25zZTKUAgoOUmVhZGluZ1NlcnZpY2USKwoDQWRkEhYuYXBwLlJlYWRpbmdBZGRSZXF1ZXN0GgwuYXBwLlJlYWRpbmcSQgoHQWRkTWFueRIaLmFwcC5SZWFkaW5nQWRkTWFueVJlcXVlc3QaGy5hcHAuUmVhZGluZ0FkZE1hbnlSZXNwb25zZRIrCgNHZXQSFi5hcHAuUmVhZGluZ0dldFJlcXVlc3QaDC5hcHAuUmVhZGluZxIvCgVQYXRjaBIYLmFwcC5SZWFkaW5nUGF0Y2hSZXF1ZXN0GgwuYXBwLlJlYWRpbmcSMwoFRXJhc2USDy5hcHAuUmVhZGluZ1JlZhoZLmFwcC5SZWFkaW5nRXJhc2VSZXNwb25zZUItWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0YghlZGl0aW9uc3DoBw", [file_app_payday_tenant_svc_g, file_app_robot, file_google_protobuf_empty, file_google_protobuf_timestamp, file_orm, file_patch_patch, file_payday, file_shared_thing_svc_g]);
+  fileDesc("ChVhcHAvcm9ib3Rfc3ZjLmcucHJvdG8SA2FwcCJ4Cg5DZWxsQWRkUmVxdWVzdBISCgJpZBgBIAEoDEIG6oIWAhBAEh4KBnRlbmFudBgCIAEoCzIOLmFwcC5UZW5hbnRSZWYSFAoFYWxpYXMYBCABKAlCBaoBAggCEhwKBndpdGhpbhgUIAEoCzIMLmFwcC5DZWxsUmVmIiYKB0NlbGxSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSJMCg5DZWxsR2V0UmVxdWVzdBIZCgNyZWYYASABKAsyDC5hcHAuQ2VsbFJlZhIfCgZzZWxlY3QYAiABKAsyDy5hcHAuQ2VsbFNlbGVjdCKBAQoKQ2VsbFNlbGVjdBILCgNhbGwYASABKAgSIQoGdGVuYW50GAIgASgLMhEuYXBwLlRlbmFudFNlbGVjdBINCgVhbGlhcxgEIAEoCBIfCgZ3aXRoaW4YFCABKAsyDy5hcHAuQ2VsbFNlbGVjdBITCgtkYXRlX2VyYXNlZBgOIAEoCCJKChBDZWxsQXBwbHlSZXF1ZXN0EhkKA3JlZhgBIAEoCzIMLmFwcC5DZWxsUmVmEhsKBXBhdGNoGAIgASgLMgwucGF0Y2guUGF0Y2giIwoRQ2VsbEVyYXNlUmVzcG9uc2USDgoGZXJhc2VkGAEgASgIIk8KD1BsYXRlR2V0UmVxdWVzdBIaCgNyZWYYASABKAsyDS5hcHAuUGxhdGVSZWYSIAoGc2VsZWN0GAIgASgLMhAuYXBwLlBsYXRlU2VsZWN0IkwKCFBsYXRlUmVmEhQKAmlkGAEgASgMQgbqghYCEEBIABIjCgRzbHVnGAQgASgLMhMuYXBwLlBsYXRlUmVmQnlTbHVnSABCBQoDa2V5Ij8KDlBsYXRlUmVmQnlTbHVnEg0KBWFsaWFzGAQgASgJEh4KBnRlbmFudBgCIAEoCzIOLmFwcC5UZW5hbnRSZWYibQoLUGxhdGVTZWxlY3QSCwoDYWxsGAEgASgIEiEKBnRlbmFudBgCIAEoCzIRLmFwcC5UZW5hbnRTZWxlY3QSDQoFYWxpYXMYBCABKAgSHwoFcm9ib3QYCCABKAsyEC5hcHAuUm9ib3RTZWxlY3QimQIKC1JvYm90U2VsZWN0EgsKA2FsbBgBIAEoCBIhCgZ0ZW5hbnQYAiABKAsyES5hcHAuVGVuYW50U2VsZWN0EiIKBXRoaW5nGB4gASgLMhMuc2hhcmVkLlRoaW5nU2VsZWN0Eh0KBGNlbGwYAyABKAsyDy5hcHAuQ2VsbFNlbGVjdBINCgVhbGlhcxgEIAEoCBIOCgZzZWNyZXQYCCABKAgSFQoNZGF0ZV9hdHRlc3RlZBgfIAEoCBIOCgZrZWVwZXIYICABKAgSEAoIb3duZXJfaWQYISABKAgSFAoMZGF0ZV91cGRhdGVkGA0gASgIEhQKDGRhdGVfY3JlYXRlZBgPIAEoCBITCgtkYXRlX2VyYXNlZBgOIAEoCCJwChFQbGF0ZVBhdGNoUmVxdWVzdBIaCgNyZWYYASABKAsyDS5hcHAuUGxhdGVSZWYSDQoFYWxpYXMYCCABKAkSHAoFcm9ib3QYECABKAsyDS5hcHAuUm9ib3RSZWYSEgoKcm9ib3RfbnVsbBgRIAEoCCJMCghSb2JvdFJlZhIUCgJpZBgBIAEoDEIG6oIWAhBASAASIwoEc2x1ZxgEIAEoCzITLmFwcC5Sb2JvdFJlZkJ5U2x1Z0gAQgUKA2tleSI/Cg5Sb2JvdFJlZkJ5U2x1ZxINCgVhbGlhcxgEIAEoCRIeCgZ0ZW5hbnQYAiABKAsyDi5hcHAuVGVuYW50UmVmIkwKEVBsYXRlQXBwbHlSZXF1ZXN0EhoKA3JlZhgBIAEoCzINLmFwcC5QbGF0ZVJlZhIbCgVwYXRjaBgCIAEoCzIMLnBhdGNoLlBhdGNoIkQKEFBhbGxldEFkZFJlcXVlc3QSEgoCaWQYASABKAxCBuqCFgIQQBIcCgVyb2JvdBgIIAEoCzINLmFwcC5Sb2JvdFJlZiI8ChRQYWxsZXRBZGRNYW55UmVxdWVzdBIkCgVpdGVtcxgBIAMoCzIVLmFwcC5QYWxsZXRBZGRSZXF1ZXN0IjMKFVBhbGxldEFkZE1hbnlSZXNwb25zZRIaCgVpdGVtcxgBIAMoCzILLmFwcC5QYWxsZXQiUgoQUGFsbGV0R2V0UmVxdWVzdBIbCgNyZWYYASABKAsyDi5hcHAuUGFsbGV0UmVmEiEKBnNlbGVjdBgCIAEoCzIRLmFwcC5QYWxsZXRTZWxlY3QiKAoJUGFsbGV0UmVmEhQKAmlkGAEgASgMQgbqghYCEEBIAEIFCgNrZXkiPAoMUGFsbGV0U2VsZWN0EgsKA2FsbBgBIAEoCBIfCgVyb2JvdBgIIAEoCzIQLmFwcC5Sb2JvdFNlbGVjdCK+AgoPUm9ib3RBZGRSZXF1ZXN0EhIKAmlkGAEgASgMQgbqghYCEEASHgoGdGVuYW50GAIgASgLMg4uYXBwLlRlbmFudFJlZhIfCgV0aGluZxgeIAEoCzIQLnNoYXJlZC5UaGluZ1JlZhIaCgRjZWxsGAMgASgLMgwuYXBwLkNlbGxSZWYSFAoFYWxpYXMYBCABKAlCBaoBAggCEg4KBnNlY3JldBgIIAEoDBIxCg1kYXRlX2F0dGVzdGVkGB8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCgZrZWVwZXIYICABKAlCBaoBAggCEhgKCG93bmVyX2lkGCEgASgMQgbqghYCEEASMAoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI6ChNSb2JvdEFkZE1hbnlSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQuYXBwLlJvYm90QWRkUmVxdWVzdCIxChRSb2JvdEFkZE1hbnlSZXNwb25zZRIZCgVpdGVtcxgBIAMoCzIKLmFwcC5Sb2JvdCJPCg9Sb2JvdEdldFJlcXVlc3QSGgoDcmVmGAEgASgLMg0uYXBwLlJvYm90UmVmEiAKBnNlbGVjdBgCIAEoCzIQLmFwcC5Sb2JvdFNlbGVjdCKQAwoRUm9ib3RQYXRjaFJlcXVlc3QSGgoDcmVmGAEgASgLMg0uYXBwLlJvYm90UmVmEh8KBXRoaW5nGDwgASgLMhAuc2hhcmVkLlRoaW5nUmVmEhIKCnRoaW5nX251bGwYPSABKAgSGgoEY2VsbBgGIAEoCzIMLmFwcC5DZWxsUmVmEhEKCWNlbGxfbnVsbBgHIAEoCBINCgVhbGlhcxgIIAEoCRIOCgZzZWNyZXQYECABKAwSMQoNZGF0ZV9hdHRlc3RlZBg+IAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSZGF0ZV9hdHRlc3RlZF9udWxsGD8gASgIEg4KBmtlZXBlchhAIAEoCRIYCghvd25lcl9pZBhCIAEoDEIG6oIWAhBAEhUKDW93bmVyX2lkX251bGwYQyABKAgSMAoMZGF0ZV91cGRhdGVkGBogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJkYXRlX3VwZGF0ZWRfZm9yY2UYGyABKAgiTAoRUm9ib3RBcHBseVJlcXVlc3QSGgoDcmVmGAEgASgLMg0uYXBwLlJvYm90UmVmEhsKBXBhdGNoGAIgASgLMgwucGF0Y2guUGF0Y2giJAoSUm9ib3RFcmFzZVJlc3BvbnNlEg4KBmVyYXNlZBgBIAEoCCLFAQoQUm9ib3RMaXN0UmVxdWVzdBIhCgdmaWx0ZXJzGAEgAygLMhAuYXBwLlJvYm90RmlsdGVyEhMKBHNpemUYAiABKAVCBaoBAggCEhQKBWFmdGVyGAMgASgJQgWqAQIIAhIWCgdyZXZlcnNlGAQgASgIQgWqAQIIAhIpCgVvcmRlchgFIAEoDjITLmFwcC5Sb2JvdExpc3RPcmRlckIFqgECCAISIAoGc2VsZWN0GAYgASgLMhAuYXBwLlJvYm90U2VsZWN0IkMKEVJvYm90TGlzdFJlc3BvbnNlEhkKBWl0ZW1zGAEgAygLMgouYXBwLlJvYm90EhMKBG5leHQYAiABKAlCBaoBAggCImoKC1JvYm90RmlsdGVyEhoKA3JlZhgBIAEoCzINLmFwcC5Sb2JvdFJlZhIeCgZ0ZW5hbnQYAiABKAsyDi5hcHAuVGVuYW50UmVmEh8KBXRoaW5nGAMgASgLMhAuc2hhcmVkLlRoaW5nUmVmIlQKEVJvYm90V2F0Y2hSZXF1ZXN0EiEKB2ZpbHRlcnMYASADKAsyEC5hcHAuUm9ib3RGaWx0ZXISHAoNc2tpcF9zbmFwc2hvdBgCIAEoCEIFqgECCAIiOAoSUm9ib3RXYXRjaFJlc3BvbnNlEiIKBWl0ZW1zGAEgAygLMhMuYXBwLlJvYm90V2F0Y2hJdGVtIk4KDlJvYm90V2F0Y2hJdGVtEgoKAmlkGAEgASgMEhkKBXZhbHVlGAIgASgLMgouYXBwLlJvYm90EhUKBmFjdGlvbhgDIAEoCUIFqgECCAIiSAoQUm9ib3RNb3ZlUmVxdWVzdBIaCgNyZWYYASABKAsyDS5hcHAuUm9ib3RSZWYSGAoCdG8YAiABKAsyDC5hcHAuQ2VsbFJlZiItChBSb2JvdEpvYlJlc3BvbnNlEhkKBWl0ZW1zGAEgAygLMgouYXBwLlJvYm90Io0CCgtSb2JvdFN1cnZleRIiCgRjZWxsGAEgASgLMhQuYXBwLlJvYm90U3VydmV5Q2VsbBIjCgVjZWxscxgCIAMoCzIULmFwcC5Sb2JvdFN1cnZleUNlbGwSLwoIYnlfYWxpYXMYAyADKAsyHS5hcHAuUm9ib3RTdXJ2ZXkuQnlBbGlhc0VudHJ5EiUKBWZpcnN0GAQgASgLMhQuYXBwLlJvYm90U3VydmV5Q2VsbEgAEg4KBG5vbmUYBSABKAlIABpECgxCeUFsaWFzRW50cnkSCwoDa2V5GAEgASgJEiMKBXZhbHVlGAIgASgLMhQuYXBwLlJvYm90U3VydmV5Q2VsbDoCOAFCBwoFZm91bmQibgoPUm9ib3RTdXJ2ZXlDZWxsEhkKBXJvYm90GAEgASgLMgouYXBwLlJvYm90EhoKBnJvYm90cxgCIAMoCzIKLmFwcC5Sb2JvdBIkCgZ3aXRoaW4YAyADKAsyFC5hcHAuUm9ib3RTdXJ2ZXlDZWxsIiAKD1JvYm90VG9rZW5TY29wZRINCgVzY29wZRgBIAEoCSKVAQoRUGFpcmluZ0FkZFJlcXVlc3QSEgoCaWQYASABKAxCBuqCFgIQQBIbCgRsZWFkGAIgASgLMg0uYXBwLlJvYm90UmVmEh0KBmZvbGxvdxgIIAEoCzINLmFwcC5Sb2JvdFJlZhIwCgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIlUKEVBhaXJpbmdHZXRSZXF1ZXN0EhwKA3JlZhgBIAEoCzIPLmFwcC5QYWlyaW5nUmVmEiIKBnNlbGVjdBgCIAEoCzISLmFwcC5QYWlyaW5nU2VsZWN0IikKClBhaXJpbmdSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSJ0Cg1QYWlyaW5nU2VsZWN0EgsKA2FsbBgBIAEoCBIeCgRsZWFkGAIgASgLMhAuYXBwLlJvYm90U2VsZWN0EiAKBmZvbGxvdxgIIAEoCzIQLmFwcC5Sb2JvdFNlbGVjdBIUCgxkYXRlX2NyZWF0ZWQYDyABKAgiMwoTUGFpcmluZ1BhdGNoUmVxdWVzdBIcCgNyZWYYASABKAsyDy5hcHAuUGFpcmluZ1JlZiImChRQYWlyaW5nRXJhc2VSZXNwb25zZRIOCgZlcmFzZWQYASABKAgiWQoPSm9pbnRBZGRSZXF1ZXN0EhIKAmlkGAEgASgMQgbqghYCEEASHAoFcm9ib3QYAiABKAsyDS5hcHAuUm9ib3RSZWYSFAoFYWxpYXMYBCABKAlCBaoBAggCIk8KD0pvaW50R2V0UmVxdWVzdBIaCgNyZWYYASABKAsyDS5hcHAuSm9pbnRSZWYSIAoGc2VsZWN0GAIgASgLMhAuYXBwLkpvaW50U2VsZWN0IicKCEpvaW50UmVmEhQKAmlkGAEgASgMQgbqghYCEEBIAEIFCgNrZXkiXwoLSm9pbnRTZWxlY3QSCwoDYWxsGAEgASgIEh8KBXJvYm90GAIgASgLMhAuYXBwLlJvYm90U2VsZWN0Eg0KBWFsaWFzGAQgASgIEhMKC2RhdGVfZXJhc2VkGA4gASgIIj4KEUpvaW50UGF0Y2hSZXF1ZXN0EhoKA3JlZhgBIAEoCzINLmFwcC5Kb2ludFJlZhINCgVhbGlhcxgIIAEoCSIkChJKb2ludEVyYXNlUmVzcG9uc2USDgoGZXJhc2VkGAEgASgIIjsKD0ZsZWV0QWRkUmVxdWVzdBISCgJpZBgBIAEoDEIG6oIWAhBAEhQKBWFsaWFzGAQgASgJQgWqAQIIAiJPCg9GbGVldEdldFJlcXVlc3QSGgoDcmVmGAEgASgLMg0uYXBwLkZsZWV0UmVmEiAKBnNlbGVjdBgCIAEoCzIQLmFwcC5GbGVldFNlbGVjdCI4CghGbGVldFJlZhIUCgJpZBgBIAEoDEIG6oIWAhBASAASDwoFYWxpYXMYBCABKAlIAEIFCgNrZXkiPgoLRmxlZXRTZWxlY3QSCwoDYWxsGAEgASgIEg0KBWFsaWFzGAQgASgIEhMKC2RhdGVfZXJhc2VkGA4gASgIIj4KEUZsZWV0UGF0Y2hSZXF1ZXN0EhoKA3JlZhgBIAEoCzINLmFwcC5GbGVldFJlZhINCgVhbGlhcxgIIAEoCSIkChJGbGVldEVyYXNlUmVzcG9uc2USDgoGZXJhc2VkGAEgASgIIq8BChFSZWFkaW5nQWRkUmVxdWVzdBISCgJpZBgBIAEoDEIG6oIWAhBAEhwKBXJvYm90GAIgASgLMg0uYXBwLlJvYm90UmVmEh4KCXRlbmFudF9pZBgJIAEoDEILqgECCALqghYCEEASFgoHY2Vsc2l1cxgIIAEoAUIFqgECCAISMAoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI+ChVSZWFkaW5nQWRkTWFueVJlcXVlc3QSJQoFaXRlbXMYASADKAsyFi5hcHAuUmVhZGluZ0FkZFJlcXVlc3QiNQoWUmVhZGluZ0FkZE1hbnlSZXNwb25zZRIbCgVpdGVtcxgBIAMoCzIMLmFwcC5SZWFkaW5nIlUKEVJlYWRpbmdHZXRSZXF1ZXN0EhwKA3JlZhgBIAEoCzIPLmFwcC5SZWFkaW5nUmVmEiIKBnNlbGVjdBgCIAEoCzISLmFwcC5SZWFkaW5nU2VsZWN0IikKClJlYWRpbmdSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSJ3Cg1SZWFkaW5nU2VsZWN0EgsKA2FsbBgBIAEoCBIfCgVyb2JvdBgCIAEoCzIQLmFwcC5Sb2JvdFNlbGVjdBIRCgl0ZW5hbnRfaWQYCSABKAgSDwoHY2Vsc2l1cxgIIAEoCBIUCgxkYXRlX2NyZWF0ZWQYDyABKAgiXwoTUmVhZGluZ1BhdGNoUmVxdWVzdBIcCgNyZWYYASABKAsyDy5hcHAuUmVhZGluZ1JlZhIZCgl0ZW5hbnRfaWQYEiABKAxCBuqCFgIQQBIPCgdjZWxzaXVzGBAgASgBIiYKFFJlYWRpbmdFcmFzZVJlc3BvbnNlEg4KBmVyYXNlZBgBIAEoCCpvCg5Sb2JvdExpc3RPcmRlchIgChxST0JPVF9MSVNUX09SREVSX1VOU1BFQ0lGSUVEEAASGgoWUk9CT1RfTElTVF9PUkRFUl9BTElBUxABEh8KG1JPQk9UX0xJU1RfT1JERVJfQUxJQVNfREVTQxACMrUBCgtDZWxsU2VydmljZRIlCgNBZGQSEy5hcHAuQ2VsbEFkZFJlcXVlc3QaCS5hcHAuQ2VsbBIlCgNHZXQSEy5hcHAuQ2VsbEdldFJlcXVlc3QaCS5hcHAuQ2VsbBIpCgVBcHBseRIVLmFwcC5DZWxsQXBwbHlSZXF1ZXN0GgkuYXBwLkNlbGwSLQoFRXJhc2USDC5hcHAuQ2VsbFJlZhoWLmFwcC5DZWxsRXJhc2VSZXNwb25zZTKRAQoMUGxhdGVTZXJ2aWNlEicKA0dldBIULmFwcC5QbGF0ZUdldFJlcXVlc3QaCi5hcHAuUGxhdGUSKwoFUGF0Y2gSFi5hcHAuUGxhdGVQYXRjaFJlcXVlc3QaCi5hcHAuUGxhdGUSKwoFQXBwbHkSFi5hcHAuUGxhdGVBcHBseVJlcXVlc3QaCi5hcHAuUGxhdGUypwEKDVBhbGxldFNlcnZpY2USKQoDQWRkEhUuYXBwLlBhbGxldEFkZFJlcXVlc3QaCy5hcHAuUGFsbGV0EkAKB0FkZE1hbnkSGS5hcHAuUGFsbGV0QWRkTWFueVJlcXVlc3QaGi5hcHAuUGFsbGV0QWRkTWFueVJlc3BvbnNlEikKA0dldBIVLmFwcC5QYWxsZXRHZXRSZXF1ZXN0GgsuYXBwLlBhbGxldDK2BgoMUm9ib3RTZXJ2aWNlEicKA0FkZBIULmFwcC5Sb2JvdEFkZFJlcXVlc3QaCi5hcHAuUm9ib3QSPgoHQWRkTWFueRIYLmFwcC5Sb2JvdEFkZE1hbnlSZXF1ZXN0GhkuYXBwLlJvYm90QWRkTWFueVJlc3BvbnNlEicKA0dldBIULmFwcC5Sb2JvdEdldFJlcXVlc3QaCi5hcHAuUm9ib3QSKwoFUGF0Y2gSFi5hcHAuUm9ib3RQYXRjaFJlcXVlc3QaCi5hcHAuUm9ib3QSKwoFQXBwbHkSFi5hcHAuUm9ib3RBcHBseVJlcXVlc3QaCi5hcHAuUm9ib3QSLwoFRXJhc2USDS5hcHAuUm9ib3RSZWYaFy5hcHAuUm9ib3RFcmFzZVJlc3BvbnNlEjUKBExpc3QSFS5hcHAuUm9ib3RMaXN0UmVxdWVzdBoWLmFwcC5Sb2JvdExpc3RSZXNwb25zZRI6CgVXYXRjaBIWLmFwcC5Sb2JvdFdhdGNoUmVxdWVzdBoXLmFwcC5Sb2JvdFdhdGNoUmVzcG9uc2UwARIxCgRNb3ZlEhUuYXBwLlJvYm90TW92ZVJlcXVlc3QaCi5hcHAuUm9ib3QiBurNFgISABIpCgRTZWFsEg0uYXBwLlJvYm90UmVmGgouYXBwLlJvYm90IgbqzRYCEgASLgoHUmVhZGluZxINLmFwcC5Sb2JvdFJlZhoKLmFwcC5Sb2JvdCIG6s0WAhIAMAESNQoDSm9iEg0uYXBwLlJvYm90UmVmGhUuYXBwLlJvYm90Sm9iUmVzcG9uc2UiBurNFgISACgBEi4KBUpvaW50Eg0uYXBwLlJvYm90UmVmGgouYXBwLlJvYm90IgbqzRYCEgAoATABEjEKBlN1cnZleRINLmFwcC5Sb2JvdFJlZhoQLmFwcC5Sb2JvdFN1cnZleSIG6s0WAhIAEjEKClRva2VuU2NvcGUSDS5hcHAuUm9ib3RSZWYaFC5hcHAuUm9ib3RUb2tlblNjb3BlEjsKBVN0YW1wEhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5GhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcDLQAQoOUGFpcmluZ1NlcnZpY2USKwoDQWRkEhYuYXBwLlBhaXJpbmdBZGRSZXF1ZXN0GgwuYXBwLlBhaXJpbmcSKwoDR2V0EhYuYXBwLlBhaXJpbmdHZXRSZXF1ZXN0GgwuYXBwLlBhaXJpbmcSLwoFUGF0Y2gSGC5hcHAuUGFpcmluZ1BhdGNoUmVxdWVzdBoMLmFwcC5QYWlyaW5nEjMKBUVyYXNlEg8uYXBwLlBhaXJpbmdSZWYaGS5hcHAuUGFpcmluZ0VyYXNlUmVzcG9uc2UyvgEKDEpvaW50U2VydmljZRInCgNBZGQSFC5hcHAuSm9pbnRBZGRSZXF1ZXN0GgouYXBwLkpvaW50EicKA0dldBIULmFwcC5Kb2ludEdldFJlcXVlc3QaCi5hcHAuSm9pbnQSKwoFUGF0Y2gSFi5hcHAuSm9pbnRQYXRjaFJlcXVlc3QaCi5hcHAuSm9pbnQSLwoFRXJhc2USDS5hcHAuSm9pbnRSZWYaFy5hcHAuSm9pbnRFcmFzZVJlc3BvbnNlMr4BCgxGbGVldFNlcnZpY2USJwoDQWRkEhQuYXBwLkZsZWV0QWRkUmVxdWVzdBoKLmFwcC5GbGVldBInCgNHZXQSFC5hcHAuRmxlZXRHZXRSZXF1ZXN0GgouYXBwLkZsZWV0EisKBVBhdGNoEhYuYXBwLkZsZWV0UGF0Y2hSZXF1ZXN0GgouYXBwLkZsZWV0Ei8KBUVyYXNlEg0uYXBwLkZsZWV0UmVmGhcuYXBwLkZsZWV0RXJhc2VSZXNwb25zZTKUAgoOUmVhZGluZ1NlcnZpY2USKwoDQWRkEhYuYXBwLlJlYWRpbmdBZGRSZXF1ZXN0GgwuYXBwLlJlYWRpbmcSQgoHQWRkTWFueRIaLmFwcC5SZWFkaW5nQWRkTWFueVJlcXVlc3QaGy5hcHAuUmVhZGluZ0FkZE1hbnlSZXNwb25zZRIrCgNHZXQSFi5hcHAuUmVhZGluZ0dldFJlcXVlc3QaDC5hcHAuUmVhZGluZxIvCgVQYXRjaBIYLmFwcC5SZWFkaW5nUGF0Y2hSZXF1ZXN0GgwuYXBwLlJlYWRpbmcSMwoFRXJhc2USDy5hcHAuUmVhZGluZ1JlZhoZLmFwcC5SZWFkaW5nRXJhc2VSZXNwb25zZUItWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0YghlZGl0aW9uc3DoBw", [file_app_payday_tenant_svc_g, file_app_robot, file_google_protobuf_empty, file_google_protobuf_timestamp, file_orm, file_patch_patch, file_payday, file_shared_thing_svc_g]);
 
 /**
  * @generated from message app.CellAddRequest
@@ -184,129 +184,33 @@ export const CellEraseResponseSchema: GenMessage<CellEraseResponse> = /*@__PURE_
   messageDesc(file_app_robot_svc_g, 5);
 
 /**
- * @generated from message app.RobotAddRequest
+ * @generated from message app.PlateGetRequest
  */
-export type RobotAddRequest = Message<"app.RobotAddRequest"> & {
+export type PlateGetRequest = Message<"app.PlateGetRequest"> & {
   /**
-   * @generated from field: bytes id = 1;
+   * @generated from field: app.PlateRef ref = 1;
    */
-  id: Uint8Array;
+  ref?: PlateRef | undefined;
 
   /**
-   * @generated from field: app.TenantRef tenant = 2;
+   * @generated from field: app.PlateSelect select = 2;
    */
-  tenant?: TenantRef | undefined;
-
-  /**
-   * @generated from field: shared.ThingRef thing = 30;
-   */
-  thing?: ThingRef | undefined;
-
-  /**
-   * @generated from field: app.CellRef cell = 3;
-   */
-  cell?: CellRef | undefined;
-
-  /**
-   * @generated from field: string alias = 4 [features.field_presence = IMPLICIT];
-   */
-  alias: string;
-
-  /**
-   * @generated from field: bytes secret = 8;
-   */
-  secret: Uint8Array;
-
-  /**
-   * @generated from field: google.protobuf.Timestamp date_attested = 31;
-   */
-  dateAttested?: Timestamp | undefined;
-
-  /**
-   * @generated from field: string keeper = 32 [features.field_presence = IMPLICIT];
-   */
-  keeper: string;
-
-  /**
-   * @generated from field: bytes owner_id = 33;
-   */
-  ownerId: Uint8Array;
-
-  /**
-   * @generated from field: google.protobuf.Timestamp date_created = 15;
-   */
-  dateCreated?: Timestamp | undefined;
+  select?: PlateSelect | undefined;
 };
 
 /**
- * Describes the message app.RobotAddRequest.
- * Use `create(RobotAddRequestSchema)` to create a new message.
+ * Describes the message app.PlateGetRequest.
+ * Use `create(PlateGetRequestSchema)` to create a new message.
  */
-export const RobotAddRequestSchema: GenMessage<RobotAddRequest> = /*@__PURE__*/
+export const PlateGetRequestSchema: GenMessage<PlateGetRequest> = /*@__PURE__*/
   messageDesc(file_app_robot_svc_g, 6);
 
 /**
- * @generated from message app.RobotAddManyRequest
+ * @generated from message app.PlateRef
  */
-export type RobotAddManyRequest = Message<"app.RobotAddManyRequest"> & {
+export type PlateRef = Message<"app.PlateRef"> & {
   /**
-   * @generated from field: repeated app.RobotAddRequest items = 1;
-   */
-  items: RobotAddRequest[];
-};
-
-/**
- * Describes the message app.RobotAddManyRequest.
- * Use `create(RobotAddManyRequestSchema)` to create a new message.
- */
-export const RobotAddManyRequestSchema: GenMessage<RobotAddManyRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 7);
-
-/**
- * @generated from message app.RobotAddManyResponse
- */
-export type RobotAddManyResponse = Message<"app.RobotAddManyResponse"> & {
-  /**
-   * @generated from field: repeated app.Robot items = 1;
-   */
-  items: Robot[];
-};
-
-/**
- * Describes the message app.RobotAddManyResponse.
- * Use `create(RobotAddManyResponseSchema)` to create a new message.
- */
-export const RobotAddManyResponseSchema: GenMessage<RobotAddManyResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 8);
-
-/**
- * @generated from message app.RobotGetRequest
- */
-export type RobotGetRequest = Message<"app.RobotGetRequest"> & {
-  /**
-   * @generated from field: app.RobotRef ref = 1;
-   */
-  ref?: RobotRef | undefined;
-
-  /**
-   * @generated from field: app.RobotSelect select = 2;
-   */
-  select?: RobotSelect | undefined;
-};
-
-/**
- * Describes the message app.RobotGetRequest.
- * Use `create(RobotGetRequestSchema)` to create a new message.
- */
-export const RobotGetRequestSchema: GenMessage<RobotGetRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 9);
-
-/**
- * @generated from message app.RobotRef
- */
-export type RobotRef = Message<"app.RobotRef"> & {
-  /**
-   * @generated from oneof app.RobotRef.key
+   * @generated from oneof app.PlateRef.key
    */
   key: {
     /**
@@ -316,24 +220,24 @@ export type RobotRef = Message<"app.RobotRef"> & {
     case: "id";
   } | {
     /**
-     * @generated from field: app.RobotRefBySlug slug = 4;
+     * @generated from field: app.PlateRefBySlug slug = 4;
      */
-    value: RobotRefBySlug;
+    value: PlateRefBySlug;
     case: "slug";
   } | { case: undefined; value?: undefined };
 };
 
 /**
- * Describes the message app.RobotRef.
- * Use `create(RobotRefSchema)` to create a new message.
+ * Describes the message app.PlateRef.
+ * Use `create(PlateRefSchema)` to create a new message.
  */
-export const RobotRefSchema: GenMessage<RobotRef> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 10);
+export const PlateRefSchema: GenMessage<PlateRef> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 7);
 
 /**
- * @generated from message app.RobotRefBySlug
+ * @generated from message app.PlateRefBySlug
  */
-export type RobotRefBySlug = Message<"app.RobotRefBySlug"> & {
+export type PlateRefBySlug = Message<"app.PlateRefBySlug"> & {
   /**
    * @generated from field: string alias = 4;
    */
@@ -346,11 +250,43 @@ export type RobotRefBySlug = Message<"app.RobotRefBySlug"> & {
 };
 
 /**
- * Describes the message app.RobotRefBySlug.
- * Use `create(RobotRefBySlugSchema)` to create a new message.
+ * Describes the message app.PlateRefBySlug.
+ * Use `create(PlateRefBySlugSchema)` to create a new message.
  */
-export const RobotRefBySlugSchema: GenMessage<RobotRefBySlug> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 11);
+export const PlateRefBySlugSchema: GenMessage<PlateRefBySlug> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 8);
+
+/**
+ * @generated from message app.PlateSelect
+ */
+export type PlateSelect = Message<"app.PlateSelect"> & {
+  /**
+   * @generated from field: bool all = 1;
+   */
+  all: boolean;
+
+  /**
+   * @generated from field: app.TenantSelect tenant = 2;
+   */
+  tenant?: TenantSelect | undefined;
+
+  /**
+   * @generated from field: bool alias = 4;
+   */
+  alias: boolean;
+
+  /**
+   * @generated from field: app.RobotSelect robot = 8;
+   */
+  robot?: RobotSelect | undefined;
+};
+
+/**
+ * Describes the message app.PlateSelect.
+ * Use `create(PlateSelectSchema)` to create a new message.
+ */
+export const PlateSelectSchema: GenMessage<PlateSelect> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 9);
 
 /**
  * @generated from message app.RobotSelect
@@ -422,7 +358,358 @@ export type RobotSelect = Message<"app.RobotSelect"> & {
  * Use `create(RobotSelectSchema)` to create a new message.
  */
 export const RobotSelectSchema: GenMessage<RobotSelect> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 10);
+
+/**
+ * @generated from message app.PlatePatchRequest
+ */
+export type PlatePatchRequest = Message<"app.PlatePatchRequest"> & {
+  /**
+   * @generated from field: app.PlateRef ref = 1;
+   */
+  ref?: PlateRef | undefined;
+
+  /**
+   * @generated from field: string alias = 8;
+   */
+  alias: string;
+
+  /**
+   * @generated from field: app.RobotRef robot = 16;
+   */
+  robot?: RobotRef | undefined;
+
+  /**
+   * Clear robot instead of writing it.
+   * It takes a field of its own because an unset value already means
+   * "leave it alone", so no value could have meant NULL. It wins
+   * outright: setting both this and robot clears.
+   *
+   * @generated from field: bool robot_null = 17;
+   */
+  robotNull: boolean;
+};
+
+/**
+ * Describes the message app.PlatePatchRequest.
+ * Use `create(PlatePatchRequestSchema)` to create a new message.
+ */
+export const PlatePatchRequestSchema: GenMessage<PlatePatchRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 11);
+
+/**
+ * @generated from message app.RobotRef
+ */
+export type RobotRef = Message<"app.RobotRef"> & {
+  /**
+   * @generated from oneof app.RobotRef.key
+   */
+  key: {
+    /**
+     * @generated from field: bytes id = 1;
+     */
+    value: Uint8Array;
+    case: "id";
+  } | {
+    /**
+     * @generated from field: app.RobotRefBySlug slug = 4;
+     */
+    value: RobotRefBySlug;
+    case: "slug";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message app.RobotRef.
+ * Use `create(RobotRefSchema)` to create a new message.
+ */
+export const RobotRefSchema: GenMessage<RobotRef> = /*@__PURE__*/
   messageDesc(file_app_robot_svc_g, 12);
+
+/**
+ * @generated from message app.RobotRefBySlug
+ */
+export type RobotRefBySlug = Message<"app.RobotRefBySlug"> & {
+  /**
+   * @generated from field: string alias = 4;
+   */
+  alias: string;
+
+  /**
+   * @generated from field: app.TenantRef tenant = 2;
+   */
+  tenant?: TenantRef | undefined;
+};
+
+/**
+ * Describes the message app.RobotRefBySlug.
+ * Use `create(RobotRefBySlugSchema)` to create a new message.
+ */
+export const RobotRefBySlugSchema: GenMessage<RobotRefBySlug> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 13);
+
+/**
+ * @generated from message app.PlateApplyRequest
+ */
+export type PlateApplyRequest = Message<"app.PlateApplyRequest"> & {
+  /**
+   * @generated from field: app.PlateRef ref = 1;
+   */
+  ref?: PlateRef | undefined;
+
+  /**
+   * @generated from field: patch.Patch patch = 2;
+   */
+  patch?: Patch | undefined;
+};
+
+/**
+ * Describes the message app.PlateApplyRequest.
+ * Use `create(PlateApplyRequestSchema)` to create a new message.
+ */
+export const PlateApplyRequestSchema: GenMessage<PlateApplyRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 14);
+
+/**
+ * @generated from message app.PalletAddRequest
+ */
+export type PalletAddRequest = Message<"app.PalletAddRequest"> & {
+  /**
+   * @generated from field: bytes id = 1;
+   */
+  id: Uint8Array;
+
+  /**
+   * @generated from field: app.RobotRef robot = 8;
+   */
+  robot?: RobotRef | undefined;
+};
+
+/**
+ * Describes the message app.PalletAddRequest.
+ * Use `create(PalletAddRequestSchema)` to create a new message.
+ */
+export const PalletAddRequestSchema: GenMessage<PalletAddRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 15);
+
+/**
+ * @generated from message app.PalletAddManyRequest
+ */
+export type PalletAddManyRequest = Message<"app.PalletAddManyRequest"> & {
+  /**
+   * @generated from field: repeated app.PalletAddRequest items = 1;
+   */
+  items: PalletAddRequest[];
+};
+
+/**
+ * Describes the message app.PalletAddManyRequest.
+ * Use `create(PalletAddManyRequestSchema)` to create a new message.
+ */
+export const PalletAddManyRequestSchema: GenMessage<PalletAddManyRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 16);
+
+/**
+ * @generated from message app.PalletAddManyResponse
+ */
+export type PalletAddManyResponse = Message<"app.PalletAddManyResponse"> & {
+  /**
+   * @generated from field: repeated app.Pallet items = 1;
+   */
+  items: Pallet[];
+};
+
+/**
+ * Describes the message app.PalletAddManyResponse.
+ * Use `create(PalletAddManyResponseSchema)` to create a new message.
+ */
+export const PalletAddManyResponseSchema: GenMessage<PalletAddManyResponse> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 17);
+
+/**
+ * @generated from message app.PalletGetRequest
+ */
+export type PalletGetRequest = Message<"app.PalletGetRequest"> & {
+  /**
+   * @generated from field: app.PalletRef ref = 1;
+   */
+  ref?: PalletRef | undefined;
+
+  /**
+   * @generated from field: app.PalletSelect select = 2;
+   */
+  select?: PalletSelect | undefined;
+};
+
+/**
+ * Describes the message app.PalletGetRequest.
+ * Use `create(PalletGetRequestSchema)` to create a new message.
+ */
+export const PalletGetRequestSchema: GenMessage<PalletGetRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 18);
+
+/**
+ * @generated from message app.PalletRef
+ */
+export type PalletRef = Message<"app.PalletRef"> & {
+  /**
+   * @generated from oneof app.PalletRef.key
+   */
+  key: {
+    /**
+     * @generated from field: bytes id = 1;
+     */
+    value: Uint8Array;
+    case: "id";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message app.PalletRef.
+ * Use `create(PalletRefSchema)` to create a new message.
+ */
+export const PalletRefSchema: GenMessage<PalletRef> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 19);
+
+/**
+ * @generated from message app.PalletSelect
+ */
+export type PalletSelect = Message<"app.PalletSelect"> & {
+  /**
+   * @generated from field: bool all = 1;
+   */
+  all: boolean;
+
+  /**
+   * @generated from field: app.RobotSelect robot = 8;
+   */
+  robot?: RobotSelect | undefined;
+};
+
+/**
+ * Describes the message app.PalletSelect.
+ * Use `create(PalletSelectSchema)` to create a new message.
+ */
+export const PalletSelectSchema: GenMessage<PalletSelect> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 20);
+
+/**
+ * @generated from message app.RobotAddRequest
+ */
+export type RobotAddRequest = Message<"app.RobotAddRequest"> & {
+  /**
+   * @generated from field: bytes id = 1;
+   */
+  id: Uint8Array;
+
+  /**
+   * @generated from field: app.TenantRef tenant = 2;
+   */
+  tenant?: TenantRef | undefined;
+
+  /**
+   * @generated from field: shared.ThingRef thing = 30;
+   */
+  thing?: ThingRef | undefined;
+
+  /**
+   * @generated from field: app.CellRef cell = 3;
+   */
+  cell?: CellRef | undefined;
+
+  /**
+   * @generated from field: string alias = 4 [features.field_presence = IMPLICIT];
+   */
+  alias: string;
+
+  /**
+   * @generated from field: bytes secret = 8;
+   */
+  secret: Uint8Array;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp date_attested = 31;
+   */
+  dateAttested?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string keeper = 32 [features.field_presence = IMPLICIT];
+   */
+  keeper: string;
+
+  /**
+   * @generated from field: bytes owner_id = 33;
+   */
+  ownerId: Uint8Array;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp date_created = 15;
+   */
+  dateCreated?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message app.RobotAddRequest.
+ * Use `create(RobotAddRequestSchema)` to create a new message.
+ */
+export const RobotAddRequestSchema: GenMessage<RobotAddRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 21);
+
+/**
+ * @generated from message app.RobotAddManyRequest
+ */
+export type RobotAddManyRequest = Message<"app.RobotAddManyRequest"> & {
+  /**
+   * @generated from field: repeated app.RobotAddRequest items = 1;
+   */
+  items: RobotAddRequest[];
+};
+
+/**
+ * Describes the message app.RobotAddManyRequest.
+ * Use `create(RobotAddManyRequestSchema)` to create a new message.
+ */
+export const RobotAddManyRequestSchema: GenMessage<RobotAddManyRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 22);
+
+/**
+ * @generated from message app.RobotAddManyResponse
+ */
+export type RobotAddManyResponse = Message<"app.RobotAddManyResponse"> & {
+  /**
+   * @generated from field: repeated app.Robot items = 1;
+   */
+  items: Robot[];
+};
+
+/**
+ * Describes the message app.RobotAddManyResponse.
+ * Use `create(RobotAddManyResponseSchema)` to create a new message.
+ */
+export const RobotAddManyResponseSchema: GenMessage<RobotAddManyResponse> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 23);
+
+/**
+ * @generated from message app.RobotGetRequest
+ */
+export type RobotGetRequest = Message<"app.RobotGetRequest"> & {
+  /**
+   * @generated from field: app.RobotRef ref = 1;
+   */
+  ref?: RobotRef | undefined;
+
+  /**
+   * @generated from field: app.RobotSelect select = 2;
+   */
+  select?: RobotSelect | undefined;
+};
+
+/**
+ * Describes the message app.RobotGetRequest.
+ * Use `create(RobotGetRequestSchema)` to create a new message.
+ */
+export const RobotGetRequestSchema: GenMessage<RobotGetRequest> = /*@__PURE__*/
+  messageDesc(file_app_robot_svc_g, 24);
 
 /**
  * @generated from message app.RobotPatchRequest
@@ -538,7 +825,7 @@ export type RobotPatchRequest = Message<"app.RobotPatchRequest"> & {
  * Use `create(RobotPatchRequestSchema)` to create a new message.
  */
 export const RobotPatchRequestSchema: GenMessage<RobotPatchRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 13);
+  messageDesc(file_app_robot_svc_g, 25);
 
 /**
  * @generated from message app.RobotApplyRequest
@@ -560,7 +847,7 @@ export type RobotApplyRequest = Message<"app.RobotApplyRequest"> & {
  * Use `create(RobotApplyRequestSchema)` to create a new message.
  */
 export const RobotApplyRequestSchema: GenMessage<RobotApplyRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 14);
+  messageDesc(file_app_robot_svc_g, 26);
 
 /**
  * @generated from message app.RobotEraseResponse
@@ -583,7 +870,7 @@ export type RobotEraseResponse = Message<"app.RobotEraseResponse"> & {
  * Use `create(RobotEraseResponseSchema)` to create a new message.
  */
 export const RobotEraseResponseSchema: GenMessage<RobotEraseResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 15);
+  messageDesc(file_app_robot_svc_g, 27);
 
 /**
  * @generated from message app.RobotListRequest
@@ -654,7 +941,7 @@ export type RobotListRequest = Message<"app.RobotListRequest"> & {
  * Use `create(RobotListRequestSchema)` to create a new message.
  */
 export const RobotListRequestSchema: GenMessage<RobotListRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 16);
+  messageDesc(file_app_robot_svc_g, 28);
 
 /**
  * @generated from message app.RobotListResponse
@@ -684,7 +971,7 @@ export type RobotListResponse = Message<"app.RobotListResponse"> & {
  * Use `create(RobotListResponseSchema)` to create a new message.
  */
 export const RobotListResponseSchema: GenMessage<RobotListResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 17);
+  messageDesc(file_app_robot_svc_g, 29);
 
 /**
  * @generated from message app.RobotFilter
@@ -711,7 +998,7 @@ export type RobotFilter = Message<"app.RobotFilter"> & {
  * Use `create(RobotFilterSchema)` to create a new message.
  */
 export const RobotFilterSchema: GenMessage<RobotFilter> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 18);
+  messageDesc(file_app_robot_svc_g, 30);
 
 /**
  * @generated from message app.RobotWatchRequest
@@ -749,7 +1036,7 @@ export type RobotWatchRequest = Message<"app.RobotWatchRequest"> & {
  * Use `create(RobotWatchRequestSchema)` to create a new message.
  */
 export const RobotWatchRequestSchema: GenMessage<RobotWatchRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 19);
+  messageDesc(file_app_robot_svc_g, 31);
 
 /**
  * @generated from message app.RobotWatchResponse
@@ -768,7 +1055,7 @@ export type RobotWatchResponse = Message<"app.RobotWatchResponse"> & {
  * Use `create(RobotWatchResponseSchema)` to create a new message.
  */
 export const RobotWatchResponseSchema: GenMessage<RobotWatchResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 20);
+  messageDesc(file_app_robot_svc_g, 32);
 
 /**
  * @generated from message app.RobotWatchItem
@@ -816,7 +1103,7 @@ export type RobotWatchItem = Message<"app.RobotWatchItem"> & {
  * Use `create(RobotWatchItemSchema)` to create a new message.
  */
 export const RobotWatchItemSchema: GenMessage<RobotWatchItem> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 21);
+  messageDesc(file_app_robot_svc_g, 33);
 
 /**
  * @generated from message app.RobotMoveRequest
@@ -849,7 +1136,7 @@ export type RobotMoveRequest = Message<"app.RobotMoveRequest"> & {
  * Use `create(RobotMoveRequestSchema)` to create a new message.
  */
 export const RobotMoveRequestSchema: GenMessage<RobotMoveRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 22);
+  messageDesc(file_app_robot_svc_g, 34);
 
 /**
  * RobotJobResponse is every robot a `Job` was sent, in the order it was sent
@@ -869,7 +1156,7 @@ export type RobotJobResponse = Message<"app.RobotJobResponse"> & {
  * Use `create(RobotJobResponseSchema)` to create a new message.
  */
 export const RobotJobResponseSchema: GenMessage<RobotJobResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 23);
+  messageDesc(file_app_robot_svc_g, 35);
 
 /**
  * RobotSurvey holds the robot a `Survey` was asked of, in every place it can.
@@ -915,7 +1202,7 @@ export type RobotSurvey = Message<"app.RobotSurvey"> & {
  * Use `create(RobotSurveySchema)` to create a new message.
  */
 export const RobotSurveySchema: GenMessage<RobotSurvey> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 24);
+  messageDesc(file_app_robot_svc_g, 36);
 
 /**
  * RobotSurveyCell is one place a robot is held: itself, in a list, and in a
@@ -945,7 +1232,7 @@ export type RobotSurveyCell = Message<"app.RobotSurveyCell"> & {
  * Use `create(RobotSurveyCellSchema)` to create a new message.
  */
 export const RobotSurveyCellSchema: GenMessage<RobotSurveyCell> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 25);
+  messageDesc(file_app_robot_svc_g, 37);
 
 /**
  * RobotTokenScope is what a `TokenScope` read of the token its call came with.
@@ -964,7 +1251,7 @@ export type RobotTokenScope = Message<"app.RobotTokenScope"> & {
  * Use `create(RobotTokenScopeSchema)` to create a new message.
  */
 export const RobotTokenScopeSchema: GenMessage<RobotTokenScope> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 26);
+  messageDesc(file_app_robot_svc_g, 38);
 
 /**
  * @generated from message app.PairingAddRequest
@@ -996,7 +1283,7 @@ export type PairingAddRequest = Message<"app.PairingAddRequest"> & {
  * Use `create(PairingAddRequestSchema)` to create a new message.
  */
 export const PairingAddRequestSchema: GenMessage<PairingAddRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 27);
+  messageDesc(file_app_robot_svc_g, 39);
 
 /**
  * @generated from message app.PairingGetRequest
@@ -1018,7 +1305,7 @@ export type PairingGetRequest = Message<"app.PairingGetRequest"> & {
  * Use `create(PairingGetRequestSchema)` to create a new message.
  */
 export const PairingGetRequestSchema: GenMessage<PairingGetRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 28);
+  messageDesc(file_app_robot_svc_g, 40);
 
 /**
  * @generated from message app.PairingRef
@@ -1041,7 +1328,7 @@ export type PairingRef = Message<"app.PairingRef"> & {
  * Use `create(PairingRefSchema)` to create a new message.
  */
 export const PairingRefSchema: GenMessage<PairingRef> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 29);
+  messageDesc(file_app_robot_svc_g, 41);
 
 /**
  * @generated from message app.PairingSelect
@@ -1073,7 +1360,7 @@ export type PairingSelect = Message<"app.PairingSelect"> & {
  * Use `create(PairingSelectSchema)` to create a new message.
  */
 export const PairingSelectSchema: GenMessage<PairingSelect> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 30);
+  messageDesc(file_app_robot_svc_g, 42);
 
 /**
  * @generated from message app.PairingPatchRequest
@@ -1090,7 +1377,7 @@ export type PairingPatchRequest = Message<"app.PairingPatchRequest"> & {
  * Use `create(PairingPatchRequestSchema)` to create a new message.
  */
 export const PairingPatchRequestSchema: GenMessage<PairingPatchRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 31);
+  messageDesc(file_app_robot_svc_g, 43);
 
 /**
  * @generated from message app.PairingEraseResponse
@@ -1113,7 +1400,7 @@ export type PairingEraseResponse = Message<"app.PairingEraseResponse"> & {
  * Use `create(PairingEraseResponseSchema)` to create a new message.
  */
 export const PairingEraseResponseSchema: GenMessage<PairingEraseResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 32);
+  messageDesc(file_app_robot_svc_g, 44);
 
 /**
  * @generated from message app.JointAddRequest
@@ -1140,7 +1427,7 @@ export type JointAddRequest = Message<"app.JointAddRequest"> & {
  * Use `create(JointAddRequestSchema)` to create a new message.
  */
 export const JointAddRequestSchema: GenMessage<JointAddRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 33);
+  messageDesc(file_app_robot_svc_g, 45);
 
 /**
  * @generated from message app.JointGetRequest
@@ -1162,7 +1449,7 @@ export type JointGetRequest = Message<"app.JointGetRequest"> & {
  * Use `create(JointGetRequestSchema)` to create a new message.
  */
 export const JointGetRequestSchema: GenMessage<JointGetRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 34);
+  messageDesc(file_app_robot_svc_g, 46);
 
 /**
  * @generated from message app.JointRef
@@ -1185,7 +1472,7 @@ export type JointRef = Message<"app.JointRef"> & {
  * Use `create(JointRefSchema)` to create a new message.
  */
 export const JointRefSchema: GenMessage<JointRef> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 35);
+  messageDesc(file_app_robot_svc_g, 47);
 
 /**
  * @generated from message app.JointSelect
@@ -1217,7 +1504,7 @@ export type JointSelect = Message<"app.JointSelect"> & {
  * Use `create(JointSelectSchema)` to create a new message.
  */
 export const JointSelectSchema: GenMessage<JointSelect> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 36);
+  messageDesc(file_app_robot_svc_g, 48);
 
 /**
  * @generated from message app.JointPatchRequest
@@ -1239,7 +1526,7 @@ export type JointPatchRequest = Message<"app.JointPatchRequest"> & {
  * Use `create(JointPatchRequestSchema)` to create a new message.
  */
 export const JointPatchRequestSchema: GenMessage<JointPatchRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 37);
+  messageDesc(file_app_robot_svc_g, 49);
 
 /**
  * @generated from message app.JointEraseResponse
@@ -1262,7 +1549,7 @@ export type JointEraseResponse = Message<"app.JointEraseResponse"> & {
  * Use `create(JointEraseResponseSchema)` to create a new message.
  */
 export const JointEraseResponseSchema: GenMessage<JointEraseResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 38);
+  messageDesc(file_app_robot_svc_g, 50);
 
 /**
  * @generated from message app.FleetAddRequest
@@ -1284,7 +1571,7 @@ export type FleetAddRequest = Message<"app.FleetAddRequest"> & {
  * Use `create(FleetAddRequestSchema)` to create a new message.
  */
 export const FleetAddRequestSchema: GenMessage<FleetAddRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 39);
+  messageDesc(file_app_robot_svc_g, 51);
 
 /**
  * @generated from message app.FleetGetRequest
@@ -1306,7 +1593,7 @@ export type FleetGetRequest = Message<"app.FleetGetRequest"> & {
  * Use `create(FleetGetRequestSchema)` to create a new message.
  */
 export const FleetGetRequestSchema: GenMessage<FleetGetRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 40);
+  messageDesc(file_app_robot_svc_g, 52);
 
 /**
  * @generated from message app.FleetRef
@@ -1335,7 +1622,7 @@ export type FleetRef = Message<"app.FleetRef"> & {
  * Use `create(FleetRefSchema)` to create a new message.
  */
 export const FleetRefSchema: GenMessage<FleetRef> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 41);
+  messageDesc(file_app_robot_svc_g, 53);
 
 /**
  * @generated from message app.FleetSelect
@@ -1362,7 +1649,7 @@ export type FleetSelect = Message<"app.FleetSelect"> & {
  * Use `create(FleetSelectSchema)` to create a new message.
  */
 export const FleetSelectSchema: GenMessage<FleetSelect> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 42);
+  messageDesc(file_app_robot_svc_g, 54);
 
 /**
  * @generated from message app.FleetPatchRequest
@@ -1384,7 +1671,7 @@ export type FleetPatchRequest = Message<"app.FleetPatchRequest"> & {
  * Use `create(FleetPatchRequestSchema)` to create a new message.
  */
 export const FleetPatchRequestSchema: GenMessage<FleetPatchRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 43);
+  messageDesc(file_app_robot_svc_g, 55);
 
 /**
  * @generated from message app.FleetEraseResponse
@@ -1407,7 +1694,7 @@ export type FleetEraseResponse = Message<"app.FleetEraseResponse"> & {
  * Use `create(FleetEraseResponseSchema)` to create a new message.
  */
 export const FleetEraseResponseSchema: GenMessage<FleetEraseResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 44);
+  messageDesc(file_app_robot_svc_g, 56);
 
 /**
  * @generated from message app.ReadingAddRequest
@@ -1444,7 +1731,7 @@ export type ReadingAddRequest = Message<"app.ReadingAddRequest"> & {
  * Use `create(ReadingAddRequestSchema)` to create a new message.
  */
 export const ReadingAddRequestSchema: GenMessage<ReadingAddRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 45);
+  messageDesc(file_app_robot_svc_g, 57);
 
 /**
  * @generated from message app.ReadingAddManyRequest
@@ -1461,7 +1748,7 @@ export type ReadingAddManyRequest = Message<"app.ReadingAddManyRequest"> & {
  * Use `create(ReadingAddManyRequestSchema)` to create a new message.
  */
 export const ReadingAddManyRequestSchema: GenMessage<ReadingAddManyRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 46);
+  messageDesc(file_app_robot_svc_g, 58);
 
 /**
  * @generated from message app.ReadingAddManyResponse
@@ -1478,7 +1765,7 @@ export type ReadingAddManyResponse = Message<"app.ReadingAddManyResponse"> & {
  * Use `create(ReadingAddManyResponseSchema)` to create a new message.
  */
 export const ReadingAddManyResponseSchema: GenMessage<ReadingAddManyResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 47);
+  messageDesc(file_app_robot_svc_g, 59);
 
 /**
  * @generated from message app.ReadingGetRequest
@@ -1500,7 +1787,7 @@ export type ReadingGetRequest = Message<"app.ReadingGetRequest"> & {
  * Use `create(ReadingGetRequestSchema)` to create a new message.
  */
 export const ReadingGetRequestSchema: GenMessage<ReadingGetRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 48);
+  messageDesc(file_app_robot_svc_g, 60);
 
 /**
  * @generated from message app.ReadingRef
@@ -1523,7 +1810,7 @@ export type ReadingRef = Message<"app.ReadingRef"> & {
  * Use `create(ReadingRefSchema)` to create a new message.
  */
 export const ReadingRefSchema: GenMessage<ReadingRef> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 49);
+  messageDesc(file_app_robot_svc_g, 61);
 
 /**
  * @generated from message app.ReadingSelect
@@ -1560,7 +1847,7 @@ export type ReadingSelect = Message<"app.ReadingSelect"> & {
  * Use `create(ReadingSelectSchema)` to create a new message.
  */
 export const ReadingSelectSchema: GenMessage<ReadingSelect> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 50);
+  messageDesc(file_app_robot_svc_g, 62);
 
 /**
  * @generated from message app.ReadingPatchRequest
@@ -1587,7 +1874,7 @@ export type ReadingPatchRequest = Message<"app.ReadingPatchRequest"> & {
  * Use `create(ReadingPatchRequestSchema)` to create a new message.
  */
 export const ReadingPatchRequestSchema: GenMessage<ReadingPatchRequest> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 51);
+  messageDesc(file_app_robot_svc_g, 63);
 
 /**
  * @generated from message app.ReadingEraseResponse
@@ -1610,7 +1897,7 @@ export type ReadingEraseResponse = Message<"app.ReadingEraseResponse"> & {
  * Use `create(ReadingEraseResponseSchema)` to create a new message.
  */
 export const ReadingEraseResponseSchema: GenMessage<ReadingEraseResponse> = /*@__PURE__*/
-  messageDesc(file_app_robot_svc_g, 52);
+  messageDesc(file_app_robot_svc_g, 64);
 
 /**
  * RobotListOrder names an order a list of Robots may be read in.
@@ -1688,6 +1975,80 @@ export const CellService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_app_robot_svc_g, 0);
+
+/**
+ * @generated from service app.PlateService
+ */
+export const PlateService: GenService<{
+  /**
+   * Get retrieves a Plate
+   *
+   * @generated from rpc app.PlateService.Get
+   */
+  get: {
+    methodKind: "unary";
+    input: typeof PlateGetRequestSchema;
+    output: typeof PlateSchema;
+  },
+  /**
+   * Patch updates an existing Plate
+   *
+   * @generated from rpc app.PlateService.Patch
+   */
+  patch: {
+    methodKind: "unary";
+    input: typeof PlatePatchRequestSchema;
+    output: typeof PlateSchema;
+  },
+  /**
+   * Apply applies a patch document to an existing Plate
+   *
+   * @generated from rpc app.PlateService.Apply
+   */
+  apply: {
+    methodKind: "unary";
+    input: typeof PlateApplyRequestSchema;
+    output: typeof PlateSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_app_robot_svc_g, 1);
+
+/**
+ * @generated from service app.PalletService
+ */
+export const PalletService: GenService<{
+  /**
+   * Add creates a new Pallet
+   *
+   * @generated from rpc app.PalletService.Add
+   */
+  add: {
+    methodKind: "unary";
+    input: typeof PalletAddRequestSchema;
+    output: typeof PalletSchema;
+  },
+  /**
+   * AddMany creates up to 1000 new Pallet rows in one call, all of them or none
+   *
+   * @generated from rpc app.PalletService.AddMany
+   */
+  addMany: {
+    methodKind: "unary";
+    input: typeof PalletAddManyRequestSchema;
+    output: typeof PalletAddManyResponseSchema;
+  },
+  /**
+   * Get retrieves a Pallet
+   *
+   * @generated from rpc app.PalletService.Get
+   */
+  get: {
+    methodKind: "unary";
+    input: typeof PalletGetRequestSchema;
+    output: typeof PalletSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_app_robot_svc_g, 2);
 
 /**
  * @generated from service app.RobotService
@@ -1906,7 +2267,7 @@ export const RobotService: GenService<{
     output: typeof TimestampSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_app_robot_svc_g, 1);
+  serviceDesc(file_app_robot_svc_g, 3);
 
 /**
  * @generated from service app.PairingService
@@ -1953,7 +2314,7 @@ export const PairingService: GenService<{
     output: typeof PairingEraseResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_app_robot_svc_g, 2);
+  serviceDesc(file_app_robot_svc_g, 4);
 
 /**
  * @generated from service app.JointService
@@ -2000,7 +2361,7 @@ export const JointService: GenService<{
     output: typeof JointEraseResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_app_robot_svc_g, 3);
+  serviceDesc(file_app_robot_svc_g, 5);
 
 /**
  * @generated from service app.FleetService
@@ -2047,7 +2408,7 @@ export const FleetService: GenService<{
     output: typeof FleetEraseResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_app_robot_svc_g, 4);
+  serviceDesc(file_app_robot_svc_g, 6);
 
 /**
  * @generated from service app.ReadingService
@@ -2104,5 +2465,5 @@ export const ReadingService: GenService<{
     output: typeof ReadingEraseResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_app_robot_svc_g, 5);
+  serviceDesc(file_app_robot_svc_g, 7);
 

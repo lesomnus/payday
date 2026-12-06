@@ -47,6 +47,10 @@ import (
 
 	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 
+	entpallet "github.com/lesomnus/payday/internal/apptest/internal/ent/pallet"
+
+	entplate "github.com/lesomnus/payday/internal/apptest/internal/ent/plate"
+
 	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 
 	entreading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
@@ -143,6 +147,8 @@ func checkColumn(t, c string) error {
 			entoutbox.Table:                    entoutbox.ValidColumn,
 			entowed.Table:                      entowed.ValidColumn,
 			entpairing.Table:                   entpairing.ValidColumn,
+			entpallet.Table:                    entpallet.ValidColumn,
+			entplate.Table:                     entplate.ValidColumn,
 			entpulse.Table:                     entpulse.ValidColumn,
 			entreading.Table:                   entreading.ValidColumn,
 			entrobot.Table:                     entrobot.ValidColumn,

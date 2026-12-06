@@ -16,7 +16,7 @@ import type { EntityDesc } from '@lesomnus/payday/store'
 import { AccessSchema } from './app/payday/access_pb.js'
 import { ArchivedSchema } from './app/payday/archived_pb.js'
 import { AuditSchema } from './app/payday/audit_pb.js'
-import { CellSchema, FleetSchema, JointSchema, PairingSchema, ReadingSchema, RobotSchema } from './app/robot_pb.js'
+import { CellSchema, FleetSchema, JointSchema, PairingSchema, PalletSchema, PlateSchema, ReadingSchema, RobotSchema } from './app/robot_pb.js'
 import { EntitlementSchema } from './app/payday/entitlement_pb.js'
 import { EventSchema } from './app/payday/event_pb.js'
 import { FactSchema } from './app/payday/fact_pb.js'
@@ -37,7 +37,7 @@ import { ThingSchema } from './shared/thing_pb.js'
 import { AccessService } from './app/payday/access_svc_pb.js'
 import { ArchivedService } from './app/payday/archived_svc_pb.js'
 import { AuditService } from './app/payday/audit_svc_pb.js'
-import { CellService, FleetService, JointService, PairingService, ReadingService, RobotService } from './app/robot_svc_pb.js'
+import { CellService, FleetService, JointService, PairingService, PalletService, PlateService, ReadingService, RobotService } from './app/robot_svc_pb.js'
 import { EntitlementService } from './app/payday/entitlement_svc_pb.js'
 import { EventService } from './app/payday/event_svc_pb.js'
 import { FactService } from './app/payday/fact_svc_pb.js'
@@ -250,6 +250,29 @@ export const Pairing = {
 	service: PairingService,
 } as const satisfies EntityDesc
 
+/** app.Pallet, as the store holds it. */
+export const Pallet = {
+	typeName: "app.Pallet",
+	schema: PalletSchema,
+	domain: 24,
+	refs: [{ field: "robot", to: "app.Robot" }],
+	key: "id",
+	ids: ["id"],
+	service: PalletService,
+} as const satisfies EntityDesc
+
+/** app.Plate, as the store holds it. */
+export const Plate = {
+	typeName: "app.Plate",
+	schema: PlateSchema,
+	domain: 23,
+	refs: [{ field: "tenant", to: "app.Tenant" }, { field: "robot", to: "app.Robot" }],
+	alias: "alias",
+	key: "id",
+	ids: ["id"],
+	service: PlateService,
+} as const satisfies EntityDesc
+
 /** app.Pulse, as the store holds it. */
 export const Pulse = {
 	typeName: "app.Pulse",
@@ -365,5 +388,5 @@ export const Thing = {
 } as const satisfies EntityDesc
 
 /** Every entity of this app, which is what a store is opened over. */
-export const entities = [Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job, Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed, Pairing, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally, Tenant, Thing] as const
+export const entities = [Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job, Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed, Pairing, Pallet, Plate, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally, Tenant, Thing] as const
 

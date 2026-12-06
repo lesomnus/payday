@@ -23,6 +23,24 @@ service CellService {
   rpc Erase(CellRef) returns (CellEraseResponse);
 }
 
+service PlateService {
+  // Get retrieves a Plate
+  rpc Get(PlateGetRequest) returns (Plate);
+  // Patch updates an existing Plate
+  rpc Patch(PlatePatchRequest) returns (Plate);
+  // Apply applies a patch document to an existing Plate
+  rpc Apply(PlateApplyRequest) returns (Plate);
+}
+
+service PalletService {
+  // Add creates a new Pallet
+  rpc Add(PalletAddRequest) returns (Pallet);
+  // AddMany creates up to 1000 new Pallet rows in one call, all of them or none
+  rpc AddMany(PalletAddManyRequest) returns (PalletAddManyResponse);
+  // Get retrieves a Pallet
+  rpc Get(PalletGetRequest) returns (Pallet);
+}
+
 service RobotService {
   // Add creates a new Robot
   rpc Add(RobotAddRequest) returns (Robot);
@@ -224,6 +242,102 @@ message CellEraseResponse {
   bool erased = 1;
 }
 
+message PlateGetRequest {
+  PlateRef ref = 1;
+  PlateSelect select = 2;
+}
+
+message PlateRef {
+  oneof key {
+    bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
+    PlateRefBySlug slug = 4;
+  }
+}
+
+message PlateRefBySlug {
+  string alias = 4;
+  TenantRef tenant = 2;
+}
+
+message PlateSelect {
+  bool all = 1;
+  TenantSelect tenant = 2;
+  bool alias = 4;
+  RobotSelect robot = 8;
+}
+
+message RobotSelect {
+  bool all = 1;
+  TenantSelect tenant = 2;
+  shared.ThingSelect thing = 30;
+  CellSelect cell = 3;
+  bool alias = 4;
+  bool secret = 8;
+  bool date_attested = 31;
+  bool keeper = 32;
+  bool owner_id = 33;
+  bool date_updated = 13;
+  bool date_created = 15;
+  bool date_erased = 14;
+}
+
+message PlatePatchRequest {
+  PlateRef ref = 1;
+  string alias = 8;
+  RobotRef robot = 16;
+  // Clear robot instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and robot clears.
+  bool robot_null = 17;
+}
+
+message RobotRef {
+  oneof key {
+    bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
+    RobotRefBySlug slug = 4;
+  }
+}
+
+message RobotRefBySlug {
+  string alias = 4;
+  TenantRef tenant = 2;
+}
+
+message PlateApplyRequest {
+  PlateRef ref = 1;
+  patch.Patch patch = 2;
+}
+
+message PalletAddRequest {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
+  RobotRef robot = 8;
+}
+
+message PalletAddManyRequest {
+  repeated PalletAddRequest items = 1;
+}
+
+message PalletAddManyResponse {
+  repeated Pallet items = 1;
+}
+
+message PalletGetRequest {
+  PalletRef ref = 1;
+  PalletSelect select = 2;
+}
+
+message PalletRef {
+  oneof key {
+    bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
+  }
+}
+
+message PalletSelect {
+  bool all = 1;
+  RobotSelect robot = 8;
+}
+
 message RobotAddRequest {
   bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
   TenantRef tenant = 2;
@@ -248,33 +362,6 @@ message RobotAddManyResponse {
 message RobotGetRequest {
   RobotRef ref = 1;
   RobotSelect select = 2;
-}
-
-message RobotRef {
-  oneof key {
-    bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
-    RobotRefBySlug slug = 4;
-  }
-}
-
-message RobotRefBySlug {
-  string alias = 4;
-  TenantRef tenant = 2;
-}
-
-message RobotSelect {
-  bool all = 1;
-  TenantSelect tenant = 2;
-  shared.ThingSelect thing = 30;
-  CellSelect cell = 3;
-  bool alias = 4;
-  bool secret = 8;
-  bool date_attested = 31;
-  bool keeper = 32;
-  bool owner_id = 33;
-  bool date_updated = 13;
-  bool date_created = 15;
-  bool date_erased = 14;
 }
 
 message RobotPatchRequest {

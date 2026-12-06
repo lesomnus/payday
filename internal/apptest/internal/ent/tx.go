@@ -46,6 +46,10 @@ type Tx struct {
 	Owed *OwedClient
 	// Pairing is the client for interacting with the Pairing builders.
 	Pairing *PairingClient
+	// Pallet is the client for interacting with the Pallet builders.
+	Pallet *PalletClient
+	// Plate is the client for interacting with the Plate builders.
+	Plate *PlateClient
 	// Pulse is the client for interacting with the Pulse builders.
 	Pulse *PulseClient
 	// Reading is the client for interacting with the Reading builders.
@@ -214,6 +218,8 @@ func (tx *Tx) init() {
 	tx.Outbox = NewOutboxClient(tx.config)
 	tx.Owed = NewOwedClient(tx.config)
 	tx.Pairing = NewPairingClient(tx.config)
+	tx.Pallet = NewPalletClient(tx.config)
+	tx.Plate = NewPlateClient(tx.config)
 	tx.Pulse = NewPulseClient(tx.config)
 	tx.Reading = NewReadingClient(tx.config)
 	tx.Robot = NewRobotClient(tx.config)

@@ -29,6 +29,8 @@ type Server interface {
 	Tenant() TenantServiceServer
 	Thing() ThingServiceServer
 	Cell() CellServiceServer
+	Plate() PlateServiceServer
+	Pallet() PalletServiceServer
 	Robot() RobotServiceServer
 	Pairing() PairingServiceServer
 	Joint() JointServiceServer
@@ -63,6 +65,8 @@ func RegisterServer(g grpc.ServiceRegistrar, s Server) {
 	RegisterTenantServiceServer(g, s.Tenant())
 	RegisterThingServiceServer(g, s.Thing())
 	RegisterCellServiceServer(g, s.Cell())
+	RegisterPlateServiceServer(g, s.Plate())
+	RegisterPalletServiceServer(g, s.Pallet())
 	RegisterRobotServiceServer(g, s.Robot())
 	RegisterPairingServiceServer(g, s.Pairing())
 	RegisterJointServiceServer(g, s.Joint())
@@ -93,6 +97,8 @@ type UnimplementedServer struct {
 	TenantServer                    TenantServiceServer
 	ThingServer                     ThingServiceServer
 	CellServer                      CellServiceServer
+	PlateServer                     PlateServiceServer
+	PalletServer                    PalletServiceServer
 	RobotServer                     RobotServiceServer
 	PairingServer                   PairingServiceServer
 	JointServer                     JointServiceServer
@@ -122,6 +128,8 @@ type UnimplementedServer struct {
 func (UnimplementedServer) Tenant() TenantServiceServer   { return UnimplementedTenantServiceServer{} }
 func (UnimplementedServer) Thing() ThingServiceServer     { return UnimplementedThingServiceServer{} }
 func (UnimplementedServer) Cell() CellServiceServer       { return UnimplementedCellServiceServer{} }
+func (UnimplementedServer) Plate() PlateServiceServer     { return UnimplementedPlateServiceServer{} }
+func (UnimplementedServer) Pallet() PalletServiceServer   { return UnimplementedPalletServiceServer{} }
 func (UnimplementedServer) Robot() RobotServiceServer     { return UnimplementedRobotServiceServer{} }
 func (UnimplementedServer) Pairing() PairingServiceServer { return UnimplementedPairingServiceServer{} }
 func (UnimplementedServer) Joint() JointServiceServer     { return UnimplementedJointServiceServer{} }
@@ -161,6 +169,8 @@ type StaticServer struct {
 	TenantServer                    TenantServiceServer
 	ThingServer                     ThingServiceServer
 	CellServer                      CellServiceServer
+	PlateServer                     PlateServiceServer
+	PalletServer                    PalletServiceServer
 	RobotServer                     RobotServiceServer
 	PairingServer                   PairingServiceServer
 	JointServer                     JointServiceServer
@@ -190,6 +200,8 @@ type StaticServer struct {
 func (s StaticServer) Tenant() TenantServiceServer           { return s.TenantServer }
 func (s StaticServer) Thing() ThingServiceServer             { return s.ThingServer }
 func (s StaticServer) Cell() CellServiceServer               { return s.CellServer }
+func (s StaticServer) Plate() PlateServiceServer             { return s.PlateServer }
+func (s StaticServer) Pallet() PalletServiceServer           { return s.PalletServer }
 func (s StaticServer) Robot() RobotServiceServer             { return s.RobotServer }
 func (s StaticServer) Pairing() PairingServiceServer         { return s.PairingServer }
 func (s StaticServer) Joint() JointServiceServer             { return s.JointServer }
@@ -223,6 +235,8 @@ type Client interface {
 	Tenant() TenantServiceClient
 	Thing() ThingServiceClient
 	Cell() CellServiceClient
+	Plate() PlateServiceClient
+	Pallet() PalletServiceClient
 	Robot() RobotServiceClient
 	Pairing() PairingServiceClient
 	Joint() JointServiceClient
@@ -254,6 +268,8 @@ func NewClient(c *grpc.ClientConn) Client {
 		_Tenant:                    NewTenantServiceClient(c),
 		_Thing:                     NewThingServiceClient(c),
 		_Cell:                      NewCellServiceClient(c),
+		_Plate:                     NewPlateServiceClient(c),
+		_Pallet:                    NewPalletServiceClient(c),
 		_Robot:                     NewRobotServiceClient(c),
 		_Pairing:                   NewPairingServiceClient(c),
 		_Joint:                     NewJointServiceClient(c),
@@ -285,6 +301,8 @@ type client struct {
 	_Tenant                    TenantServiceClient
 	_Thing                     ThingServiceClient
 	_Cell                      CellServiceClient
+	_Plate                     PlateServiceClient
+	_Pallet                    PalletServiceClient
 	_Robot                     RobotServiceClient
 	_Pairing                   PairingServiceClient
 	_Joint                     JointServiceClient
@@ -314,6 +332,8 @@ type client struct {
 func (c *client) Tenant() TenantServiceClient                         { return c._Tenant }
 func (c *client) Thing() ThingServiceClient                           { return c._Thing }
 func (c *client) Cell() CellServiceClient                             { return c._Cell }
+func (c *client) Plate() PlateServiceClient                           { return c._Plate }
+func (c *client) Pallet() PalletServiceClient                         { return c._Pallet }
 func (c *client) Robot() RobotServiceClient                           { return c._Robot }
 func (c *client) Pairing() PairingServiceClient                       { return c._Pairing }
 func (c *client) Joint() JointServiceClient                           { return c._Joint }

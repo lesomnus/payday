@@ -46,6 +46,8 @@ import (
 	entOutbox "github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
 	entOwed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
 	entPairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entPallet "github.com/lesomnus/payday/internal/apptest/internal/ent/pallet"
+	entPlate "github.com/lesomnus/payday/internal/apptest/internal/ent/plate"
 	predicate "github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	entPulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	entReading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
@@ -100,6 +102,7 @@ import (
 	sort "sort"
 	strings "strings"
 	sync "sync"
+	atomic "sync/atomic"
 	time "time"
 	uuid "uuid"
 )
@@ -153,6 +156,8 @@ const (
 	OutboxDomain                    pdid.Domain = 4   // "outbox"
 	OwedDomain                      pdid.Domain = 254 // "owed"
 	PairingDomain                   pdid.Domain = 12  // "pairing"
+	PalletDomain                    pdid.Domain = 24  // "pallet"
+	PlateDomain                     pdid.Domain = 23  // "plate"
 	PulseDomain                     pdid.Domain = 16  // "pulse"
 	ReadingDomain                   pdid.Domain = 11  // "reading"
 	RobotDomain                     pdid.Domain = 7   // "robot"
@@ -183,6 +188,8 @@ func init() {
 	pdid.Register("app.Outbox", OutboxDomain, "outbox")
 	pdid.Register("app.Owed", OwedDomain, "owed")
 	pdid.Register("app.Pairing", PairingDomain, "pairing")
+	pdid.Register("app.Pallet", PalletDomain, "pallet")
+	pdid.Register("app.Plate", PlateDomain, "plate")
 	pdid.Register("app.Pulse", PulseDomain, "pulse")
 	pdid.Register("app.Reading", ReadingDomain, "reading")
 	pdid.Register("app.Robot", RobotDomain, "robot")
@@ -218,6 +225,8 @@ var Domains = map[string]pdid.Domain{
 	"app.Outbox":                    OutboxDomain,
 	"app.Owed":                      OwedDomain,
 	"app.Pairing":                   PairingDomain,
+	"app.Pallet":                    PalletDomain,
+	"app.Plate":                     PlateDomain,
 	"app.Pulse":                     PulseDomain,
 	"app.Reading":                   ReadingDomain,
 	"app.Robot":                     RobotDomain,
@@ -605,6 +614,37 @@ func (wall) PairingScope(ctx context.Context) (predicate.Pairing, error) {
 	return entPairing.HasLeadWith(entRobot.TenantIdIn(vs...)), nil
 }
 
+// PalletScope: declared `global`, so it is not behind the wall at all.
+func (wall) PalletScope(ctx context.Context) (predicate.Pallet, error) {
+	if a, r, ok := accountReads(ctx); ok {
+		if r.Pallet == nil {
+			return nothing[predicate.Pallet](), nil
+		}
+
+		return r.Pallet(ctx, a)
+	}
+
+	return nil, nil
+}
+
+// PlateScope: a row belongs to the tenant its "tenant" reaches.
+func (wall) PlateScope(ctx context.Context) (predicate.Plate, error) {
+	if a, r, ok := accountReads(ctx); ok {
+		if r.Plate == nil {
+			return nothing[predicate.Plate](), nil
+		}
+
+		return r.Plate(ctx, a)
+	}
+
+	vs, all, err := frame.Narrow(ctx)
+	if all || err != nil {
+		return nil, err
+	}
+
+	return entPlate.TenantIdIn(vs...), nil
+}
+
 // PulseScope: declared `global`, so it is not behind the wall at all.
 func (wall) PulseScope(ctx context.Context) (predicate.Pulse, error) {
 	if a, r, ok := accountReads(ctx); ok {
@@ -897,6 +937,16 @@ func (x grouped) OwedScope(ctx context.Context) (predicate.Owed, error) {
 
 // PairingScope: in no set -- it declared no field 3, so this narrows nothing.
 func (x grouped) PairingScope(ctx context.Context) (predicate.Pairing, error) {
+	return nil, nil
+}
+
+// PalletScope: in no set -- it declared no field 3, so this narrows nothing.
+func (x grouped) PalletScope(ctx context.Context) (predicate.Pallet, error) {
+	return nil, nil
+}
+
+// PlateScope: in no set -- it declared no field 3, so this narrows nothing.
+func (x grouped) PlateScope(ctx context.Context) (predicate.Plate, error) {
 	return nil, nil
 }
 
@@ -5502,6 +5552,554 @@ func (s sinkPairing) own(ctx context.Context, by string, r pdRefusal, w pdWrite,
 	return out, nil
 }
 
+type sinkPallet struct {
+	apptest.PalletServiceServer
+	store     bare.Store
+	w         *watch.Watch
+	namer     slug.Namer
+	joined    bool
+	relations *relation.Guard
+}
+
+func (s Sink) Pallet() apptest.PalletServiceServer {
+	return sinkPallet{s.Server.Pallet(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// Get answers with the Pallet as the generated one reads it, and without
+// what its select did not ask for; see [pdUnselect].
+func (s sinkPallet) Get(ctx context.Context, req *apptest.PalletGetRequest) (*apptest.Pallet, error) {
+	if err := pdSelectDepthOf(req.GetSelect().ProtoReflect()); err != nil {
+		return nil, err
+	}
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, err := pdNamed(ctx, s.store, s.relations, apptest.PalletService_Get_FullMethodName, "ref", req)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.PalletService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
+		if err != nil {
+			return nil, err
+		}
+		named.SetRef(refs[0])
+		req = named
+	}
+
+	v, err := s.PalletServiceServer.Get(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if m := req.GetSelect(); m != nil {
+		pdUnselect(v.ProtoReflect(), m.ProtoReflect())
+	}
+
+	if s.relations != nil {
+		if err := s.relations.Carried(ctx, apptest.PalletService_Get_FullMethodName, v); err != nil {
+			return nil, err
+		}
+	}
+
+	return v, nil
+}
+
+// adds asks the relations, in one Check, whether this caller may add each
+// row `reqs` would write, and answers them with the names they carry of
+// rows the relations decide resolved to keys -- so that the parent asked
+// about is the parent written. The first refused is PermissionDenied, at
+// its index; a failure is no item's, at -1. The names are resolved
+// whether or not this entity is asked about: a Patch's are.
+//
+// An item's object is the identifier the request supplies, or this
+// entity's pdid.None when the server will mint one -- and when what it
+// supplies is no identifier of this entity's, which the minter refuses.
+//
+// `unfound[i]` is the entity of the edge of item i a name was sent on as
+// pdid.None for, if any; see pdAddAnswered.
+func (s sinkPallet) adds(ctx context.Context, by string, reqs ...*apptest.PalletAddRequest) (out []*apptest.PalletAddRequest, unfound []string, at int, err error) {
+	out, unfound = make([]*apptest.PalletAddRequest, len(reqs)), make([]string, len(reqs))
+	for i, v := range reqs {
+		named, err := pdNamed(ctx, s.store, s.relations, by, "", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		out[i], unfound[i] = named, pdUnfound("app.Pallet", v, named)
+	}
+	if !s.relations.Decides(ctx, by, "app.Pallet") {
+		return out, unfound, -1, nil
+	}
+
+	items := make([]relation.Item, len(out))
+	for i, v := range out {
+		id := pdid.None(PalletDomain)
+		if k, ok := s.relations.Identifies("app.Pallet", pdSupplied(v)); ok {
+			id = k
+		}
+		// An Add clears nothing: what it does not set it leaves unset.
+		edges, _, err := pdEdges(s.relations, "app.Pallet", v)
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		items[i] = relation.Item{Action: relation.Add, Entity: "app.Pallet", Object: id, Edges: edges}
+	}
+	allowed, err := s.relations.Check(ctx, by, items)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	for i, ok := range allowed {
+		if !ok {
+			return nil, nil, i, s.relations.Refused(ctx, by, items[i])
+		}
+	}
+
+	return out, unfound, -1, nil
+}
+
+// Add asks the relations whether this caller may add the row; see [sinkPallet.adds].
+func (s sinkPallet) Add(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.Pallet, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, nf, _, err := s.adds(ctx, apptest.PalletService_Add_FullMethodName, req)
+		if err != nil {
+			return nil, err
+		}
+		req = named[0]
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.PalletServiceServer.Add(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, false, err)
+	}
+	return res, err
+}
+
+// AddMany asks the relations, in one Check, whether this caller may add
+// every row; see [sinkPallet.adds].
+func (s sinkPallet) AddMany(ctx context.Context, req *apptest.PalletAddManyRequest) (*apptest.PalletAddManyResponse, error) {
+	if s.relations != nil && len(req.GetItems()) <= bare.PalletAddManyMax {
+		ctx = pdDecide(ctx)
+		named, nf, at, err := s.adds(ctx, apptest.PalletService_AddMany_FullMethodName, req.GetItems()...)
+		if err != nil {
+			if at >= 0 {
+				// Named as the add rule names an item it refuses.
+				err = bare.ItemError(at, err)
+			}
+			return nil, err
+		}
+		req = proto.CloneOf(req)
+		req.SetItems(named)
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	res, err := s.PalletServiceServer.AddMany(ctx, req)
+	if s.relations != nil {
+		err = pdAddAnswered(ctx, true, err)
+	}
+	return res, err
+}
+
+// own answers `refs` with each one that names its row by anything but its
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkPallet) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.PalletRef) ([]*apptest.PalletRef, error) {
+	if !s.relations.Decides(ctx, by, "app.Pallet") {
+		return refs, nil
+	}
+
+	d := pdDecisionOf(ctx)
+	none := pdid.None(PalletDomain).Bytes()
+	out := make([]*apptest.PalletRef, len(refs))
+	keys := [][]byte{}
+	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
+	seen := map[string]bool{}
+	for _, v := range refs {
+		if k := v.GetId(); len(k) > 0 {
+			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
+			continue
+		}
+		at, err := d.lookup("app.PalletRef", v, func() ([]byte, bool, error) { return pdKeyOfPallet(ctx, s.store, v) })
+		if err != nil {
+			return nil, err
+		}
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Pallet", k); !at.found || !ok {
+			// Nothing, or a row the engine cannot be told of: either way a
+			// name of no row it can answer for, asked about as one.
+			k = none
+		} else {
+			seen[string(k)] = true
+		}
+		out[i] = apptest.PalletRef_builder{Id: k}.Build()
+		keys = append(keys, k)
+		named = append(named, i)
+	}
+
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Pallet", w, keys)
+	if err != nil {
+		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
+	}
+	_ = denied // a read asks no write
+	for _, i := range named {
+		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
+			out[i] = apptest.PalletRef_builder{Id: none}.Build()
+			d.unnamed("app.Pallet")
+		}
+	}
+
+	return out, nil
+}
+
+type sinkPlate struct {
+	apptest.PlateServiceServer
+	store     bare.Store
+	w         *watch.Watch
+	namer     slug.Namer
+	joined    bool
+	relations *relation.Guard
+}
+
+func (s Sink) Plate() apptest.PlateServiceServer {
+	return sinkPlate{s.Server.Plate(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// Patch folds a name it was given, and says nothing about one it was not.
+//
+// A patch that does not mention the alias is not a patch setting it to the
+// empty string, and refusing one would make every patch of any other field
+// carry the name along. The namer is **not** asked: a patch that cleared
+// the alias is a caller asking for something invalid, and answering that
+// with an invented name would hand them a row they did not ask for.
+//
+// And it forgets what the transaction was told about the row, before it
+// is written: a request may move it to a set the caller cannot see. See
+// [seen.Forget].
+func (s sinkPlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, err := pdNamed(ctx, s.store, s.relations, apptest.PlateService_Patch_FullMethodName, "ref", req)
+		if err != nil {
+			return nil, err
+		}
+		edges, cleared, err := pdEdges(s.relations, "app.Plate", named)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.PlateService_Patch_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
+		if err != nil {
+			return nil, err
+		}
+		named.SetRef(refs[0])
+		req = named
+	}
+
+	seen.Forget(s.store.Db.Driver(), "Plate", req.GetRef())
+
+	if !req.HasAlias() {
+		if s.relations != nil {
+			out, err := s.PlateServiceServer.Patch(ctx, req)
+			return out, pdAnswered(ctx, "app.Plate", "Plate not found", err)
+		}
+		return s.PlateServiceServer.Patch(ctx, req)
+	}
+
+	v, err := slug.ParseAlias(req.GetAlias())
+	if err != nil {
+		return nil, pderr.At("alias", err)
+	}
+
+	req = proto.CloneOf(req)
+	req.SetAlias(v)
+
+	if s.relations != nil {
+		out, err := s.PlateServiceServer.Patch(ctx, req)
+		return out, pdAnswered(ctx, "app.Plate", "Plate not found", err)
+	}
+	return s.PlateServiceServer.Patch(ctx, req)
+}
+
+// Apply refuses a document that writes an alias in any form but the one it
+// is kept in, which is what a Patch folds the alias it is given into: so the
+// alias kept is the same whichever wrote it.
+//
+// And it forgets what the transaction was told about the row, before it
+// is written: a document may move it to a set the caller cannot see. See
+// [seen.Forget].
+func (s sinkPlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, err := pdNamed(ctx, s.store, s.relations, apptest.PlateService_Apply_FullMethodName, "ref", req)
+		if err != nil {
+			return nil, err
+		}
+		var edges []relation.Link
+		var cleared []string
+		if plan, err := ormpatch.Compile(sinkPlateEntity, named.GetPatch()); err == nil {
+			edges, cleared = pdApplied(s.relations, "app.Plate", plan)
+		}
+		refs, err := s.own(ctx, apptest.PlateService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges, cleared: cleared}, named.GetRef())
+		if err != nil {
+			return nil, err
+		}
+		named.SetRef(refs[0])
+		req = named
+	}
+
+	seen.Forget(s.store.Db.Driver(), "Plate", req.GetRef())
+
+	if !req.HasPatch() {
+		if s.relations != nil {
+			out, err := s.PlateServiceServer.Apply(ctx, req)
+			return out, pdAnswered(ctx, "app.Plate", "Plate not found", err)
+		}
+		return s.PlateServiceServer.Apply(ctx, req)
+	}
+
+	plan, err := ormpatch.Compile(sinkPlateEntity, req.GetPatch())
+	if err != nil {
+		// The server behind refuses it, in its own words.
+		if s.relations != nil {
+			out, err := s.PlateServiceServer.Apply(ctx, req)
+			return out, pdAnswered(ctx, "app.Plate", "Plate not found", err)
+		}
+		return s.PlateServiceServer.Apply(ctx, req)
+	}
+	if w, ok := plan.WriteTo(4); ok {
+		given := ""
+		if c, ok := w.Op.(ormpatch.SetColumn); ok {
+			given = c.Value.String()
+		}
+		v, err := slug.ParseAlias(given)
+		if err != nil {
+			return nil, pderr.At("alias", err)
+		}
+		if v != given {
+			return nil, pderr.Invalidf("alias", "is kept as %q; a document writes it in that form, folded and without surrounding spaces", v)
+		}
+	}
+
+	if s.relations != nil {
+		out, err := s.PlateServiceServer.Apply(ctx, req)
+		return out, pdAnswered(ctx, "app.Plate", "Plate not found", err)
+	}
+	return s.PlateServiceServer.Apply(ctx, req)
+}
+
+// sinkPlateEntity is what a Plate document is compiled against: the entity
+// parsed from the file that declares it, as the server behind parses it.
+var sinkPlateEntity = ormpatch.MustEntityOf((*apptest.Plate)(nil).ProtoReflect().Descriptor().ParentFile(), "Plate")
+
+// Get answers with the Plate as the generated one reads it, and without
+// what its select did not ask for; see [pdUnselect].
+func (s sinkPlate) Get(ctx context.Context, req *apptest.PlateGetRequest) (*apptest.Plate, error) {
+	if err := pdSelectDepthOf(req.GetSelect().ProtoReflect()); err != nil {
+		return nil, err
+	}
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, err := pdNamed(ctx, s.store, s.relations, apptest.PlateService_Get_FullMethodName, "ref", req)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.own(ctx, apptest.PlateService_Get_FullMethodName, pdDeny, pdWrite{}, named.GetRef())
+		if err != nil {
+			return nil, err
+		}
+		named.SetRef(refs[0])
+		req = named
+	}
+
+	v, err := s.PlateServiceServer.Get(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if m := req.GetSelect(); m != nil {
+		pdUnselect(v.ProtoReflect(), m.ProtoReflect())
+	}
+
+	if s.relations != nil {
+		if err := s.relations.Carried(ctx, apptest.PlateService_Get_FullMethodName, v); err != nil {
+			return nil, err
+		}
+	}
+
+	return v, nil
+}
+
+// own answers `refs` with each one that names its row by anything but its
+// key rewritten to a key, and decides each row they name before anything
+// of it is read: refused a read, it is PermissionDenied when `r` is pdDeny
+// -- a call that names one row -- and kept out of this call when it is
+// pdLeave, a List's; see [pdDecide]. Every identifier and every name is
+// asked about in one Check, whether or not a row has it -- and, for a
+// write, `w` asked about each beside its read, in the same Check; see
+// [pdExclude]. A key that is no identifier is left out unasked, and a
+// reference that names nothing is sent on as it is, for the server behind
+// to refuse.
+//
+// A name that names no row the wall lets this caller see is not refused:
+// it is sent on as pdid.None and answered as a name nobody has. One the
+// wall lets it see and the relations do not is refused as its key is, so
+// what a refusal of a name tells is that the name names a row in the
+// caller's own tenant -- never which row.
+//
+// A write the engine refuses of a row it lets the caller read is
+// PermissionDenied only when the caller can see the row -- when its Get
+// would answer it. An engine says read-yes of an object it holds tuples
+// about, and holds them from when the row was made: so read-yes,
+// write-no of a key the wall hides is, more often than not, a row of
+// another tenant's, or one erased, and saying PermissionDenied of it
+// would tell the caller what a Get of it never does. Such a key is kept
+// out of the call instead, and the server behind answers as for a row
+// behind the wall. Whether the caller can see it is one query, through
+// the scope and the call's decision, as a name is resolved; a key a name
+// was resolved to here was found that way already.
+func (s sinkPlate) own(ctx context.Context, by string, r pdRefusal, w pdWrite, refs ...*apptest.PlateRef) ([]*apptest.PlateRef, error) {
+	if !s.relations.Decides(ctx, by, "app.Plate") {
+		return refs, nil
+	}
+
+	d := pdDecisionOf(ctx)
+	none := pdid.None(PlateDomain).Bytes()
+	out := make([]*apptest.PlateRef, len(refs))
+	keys := [][]byte{}
+	named := []int{}
+	// seen[k] is whether k is the key of a row the wall let this caller see
+	// by a name of refs, whatever the relations say of it.
+	seen := map[string]bool{}
+	for _, v := range refs {
+		if k := v.GetId(); len(k) > 0 {
+			keys = append(keys, k)
+		}
+	}
+	for i, v := range refs {
+		out[i] = v
+		if len(v.GetId()) > 0 {
+			continue
+		}
+		at, err := d.lookup("app.PlateRef", v, func() ([]byte, bool, error) { return pdKeyOfPlate(ctx, s.store, v) })
+		if err != nil {
+			return nil, err
+		}
+		if !at.picked {
+			// It names nothing: sent on as it is, and refused by the server
+			// behind as with no Guard, by the same Pick, before any query.
+			continue
+		}
+		k := at.key
+		if _, ok := s.relations.Identifies("app.Plate", k); !at.found || !ok {
+			// Nothing, or a row the engine cannot be told of: either way a
+			// name of no row it can answer for, asked about as one.
+			k = none
+		} else {
+			seen[string(k)] = true
+		}
+		out[i] = apptest.PlateRef_builder{Id: k}.Build()
+		keys = append(keys, k)
+		named = append(named, i)
+	}
+
+	refused, denied, err := pdExclude(ctx, s.relations, by, "app.Plate", w, keys)
+	if err != nil {
+		return nil, err
+	}
+	if r == pdDeny {
+		for i, v := range refs {
+			k := out[i].GetId()
+			switch {
+			case len(v.GetId()) > 0 && refused[string(k)]:
+				// By key, the engine's verdict alone: the row was not looked
+				// for, so this is the answer whether or not it is there.
+			case seen[string(k)] && refused[string(k)]:
+				// By a name the wall let this caller see a row by.
+			default:
+				continue
+			}
+			return nil, s.relations.Unread()
+		}
+	}
+	for _, k := range keys {
+		if !denied[string(k)] {
+			continue
+		}
+		if !seen[string(k)] {
+			_, visible, err := pdKeyOfPlate(ctx, s.store, apptest.PlateRef_builder{Id: k}.Build())
+			if err != nil && !errors.Is(err, pdUnpicked) {
+				return nil, err
+			}
+			if !visible {
+				// Behind the wall, erased, or not there: what the server
+				// behind answers of such a row, and kept out of the call
+				// so that a row that comes into sight meanwhile is not
+				// written either.
+				d.exclude("app.Plate", k)
+				continue
+			}
+		}
+		v, _ := s.relations.Identifies("app.Plate", k)
+		return nil, s.relations.Refused(ctx, by, relation.Item{Action: w.action, Entity: "app.Plate", Object: v})
+	}
+	for _, i := range named {
+		if k := out[i].GetId(); refused[string(k)] || string(k) == string(none) {
+			out[i] = apptest.PlateRef_builder{Id: none}.Build()
+			d.unnamed("app.Plate")
+		}
+	}
+
+	return out, nil
+}
+
 type sinkReading struct {
 	apptest.ReadingServiceServer
 	store     bare.Store
@@ -7992,9 +8590,15 @@ func filterTenant(f *apptest.TenantFilter) (predicate.Tenant, error) {
 
 // Get answers with the Tenant as the generated one reads it, and without
 // what its select did not ask for; see [pdUnselect].
+//
+// The gate's read of a Tenant a name goes through ([pdStep]) it answers
+// with the scope alone.
 func (s sinkTenant) Get(ctx context.Context, req *apptest.TenantGetRequest) (*apptest.Tenant, error) {
 	if err := pdSelectDepthOf(req.GetSelect().ProtoReflect()); err != nil {
 		return nil, err
+	}
+	if pdStepOf(ctx, req) {
+		return s.TenantServiceServer.Get(ctx, req)
 	}
 	if s.relations != nil {
 		ctx = pdDecide(ctx)
@@ -9840,6 +10444,66 @@ func (relationsScope) PairingScope(ctx context.Context) (predicate.Pairing, erro
 	}
 }
 
+func (relationsScope) PalletScope(ctx context.Context) (predicate.Pallet, error) {
+	out, only, limited := pdDecisionOf(ctx).of("app.Pallet")
+	// Never the identifier of no row, whatever was decided: it is what a
+	// name of no row is sent on as, so a row that holds it -- written
+	// around the servers, or before pdid.Mint refused it -- would be the
+	// row every such name landed on.
+	ps := []predicate.Pallet{entPallet.IdNEQ(pdid.None(PalletDomain).Uuid())}
+	if len(out) > 0 {
+		ks := make([]uuid.UUID, len(out))
+		for i, v := range out {
+			ks[i] = v.Uuid()
+		}
+		ps = append(ps, entPallet.IdNotIn(ks...))
+	}
+	if limited {
+		// None is IN () -- FALSE -- and matches nothing.
+		ks := make([]uuid.UUID, len(only))
+		for i, v := range only {
+			ks[i] = v.Uuid()
+		}
+		ps = append(ps, entPallet.IdIn(ks...))
+	}
+	switch len(ps) {
+	case 1:
+		return ps[0], nil
+	default:
+		return entPallet.And(ps...), nil
+	}
+}
+
+func (relationsScope) PlateScope(ctx context.Context) (predicate.Plate, error) {
+	out, only, limited := pdDecisionOf(ctx).of("app.Plate")
+	// Never the identifier of no row, whatever was decided: it is what a
+	// name of no row is sent on as, so a row that holds it -- written
+	// around the servers, or before pdid.Mint refused it -- would be the
+	// row every such name landed on.
+	ps := []predicate.Plate{entPlate.IdNEQ(pdid.None(PlateDomain).Uuid())}
+	if len(out) > 0 {
+		ks := make([]uuid.UUID, len(out))
+		for i, v := range out {
+			ks[i] = v.Uuid()
+		}
+		ps = append(ps, entPlate.IdNotIn(ks...))
+	}
+	if limited {
+		// None is IN () -- FALSE -- and matches nothing.
+		ks := make([]uuid.UUID, len(only))
+		for i, v := range only {
+			ks[i] = v.Uuid()
+		}
+		ps = append(ps, entPlate.IdIn(ks...))
+	}
+	switch len(ps) {
+	case 1:
+		return ps[0], nil
+	default:
+		return entPlate.And(ps...), nil
+	}
+}
+
 func (relationsScope) PulseScope(ctx context.Context) (predicate.Pulse, error) {
 	out, only, limited := pdDecisionOf(ctx).of("app.Pulse")
 	// Never the identifier of no row, whatever was decided: it is what a
@@ -10249,6 +10913,52 @@ func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef)
 	return k[:], true, nil
 }
 
+// pdKeyOfPallet is the key of the Pallet `ref` names, read through the
+// wall and the call's decision, and false when it names none.
+func pdKeyOfPallet(ctx context.Context, st bare.Store, ref *apptest.PalletRef) ([]byte, bool, error) {
+	p, err := bare.PalletPick(ref)
+	if err != nil {
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
+	}
+	if p, err = bare.PalletNarrow(ctx, st.Scope, p); err != nil {
+		return nil, false, err
+	}
+	k, err := st.Db.Pallet.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+
+	return k[:], true, nil
+}
+
+// pdKeyOfPlate is the key of the Plate `ref` names, read through the
+// wall and the call's decision, and false when it names none.
+func pdKeyOfPlate(ctx context.Context, st bare.Store, ref *apptest.PlateRef) ([]byte, bool, error) {
+	p, err := bare.PlatePick(ref)
+	if err != nil {
+		// Not a reference: it names nothing, and Pick read nothing to say
+		// so. The server behind says so in its own words.
+		return nil, false, pdUnpicked
+	}
+	if p, err = bare.PlateNarrow(ctx, st.Scope, p); err != nil {
+		return nil, false, err
+	}
+	k, err := st.Db.Plate.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+
+	return k[:], true, nil
+}
+
 // pdKeyOfReading is the key of the Reading `ref` names, read through the
 // wall and the call's decision, and false when it names none.
 func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef) ([]byte, bool, error) {
@@ -10563,6 +11273,58 @@ var pdNamers = map[protoreflect.FullName]func(context.Context, bare.Store, *rela
 				id = none
 			}
 			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Pairing", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		return to, ok, nil
+	},
+	"app.PalletRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
+		if !g.Decides(ctx, by, "app.Pallet") {
+			return nil, false, nil
+		}
+		ref := m.(*apptest.PalletRef)
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.PalletRef", ref, func() ([]byte, bool, error) { return pdKeyOfPallet(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(PalletDomain)
+			id, named := g.Identifies("app.Pallet", at.key)
+			if !at.found || !named {
+				// Nothing, or a row the engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Pallet", Object: id}})
+			if err != nil {
+				return nil, err
+			}
+			if id == none || !allowed[0] {
+				return none.Bytes(), nil
+			}
+			return at.key, nil
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		return to, ok, nil
+	},
+	"app.PlateRef": func(ctx context.Context, st bare.Store, g *relation.Guard, by string, m proto.Message) ([]byte, bool, error) {
+		if !g.Decides(ctx, by, "app.Plate") {
+			return nil, false, nil
+		}
+		ref := m.(*apptest.PlateRef)
+		to, ok, err := pdDecisionOf(ctx).rewritten("app.PlateRef", ref, func() ([]byte, bool, error) { return pdKeyOfPlate(ctx, st, ref) }, func(at pdResolved) ([]byte, error) {
+			none := pdid.None(PlateDomain)
+			id, named := g.Identifies("app.Plate", at.key)
+			if !at.found || !named {
+				// Nothing, or a row the engine cannot be told of.
+				id = none
+			}
+			allowed, err := g.Check(ctx, by, []relation.Item{{Action: relation.Read, Entity: "app.Plate", Object: id}})
 			if err != nil {
 				return nil, err
 			}
@@ -10942,6 +11704,11 @@ func (s gateHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 // And a request that moves which account a holder is a membership of,
 // which is what a call is resolved by: taking over another account's
 // membership is one Patch away otherwise.
+//
+// And it reads, through the wall, every row its own reference is named
+// through: a name is a path, followed only inside what this caller may
+// see. A name through a row this caller cannot see is a name of no row
+// it can reach, and is answered as one.
 func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) (*apptest.Holder, error) {
 	if req.HasAccount() || req.GetAccountNull() {
 		return nil, pderr.Invalidf("account", "is the account this membership is of, and is written by the deployment through the server it holds, never by a request")
@@ -10962,6 +11729,19 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 		}
 	}
 
+	if n := req.GetRef().GetSlug(); n != nil {
+		if ref := n.GetTenant(); ref != nil {
+			to, err := s.Gate.throughTenant(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			if to != ref {
+				req = proto.CloneOf(req)
+				req.GetRef().GetSlug().SetTenant(to)
+			}
+		}
+	}
+
 	return s.HolderServiceServer.Patch(ctx, req)
 }
 
@@ -10972,6 +11752,9 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 // behind writes that key into the column as it is -- compiling a document
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
+//
+// And it reads every row its own reference is named through, as Patch
+// does.
 func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) (*apptest.Holder, error) {
 	if !req.HasPatch() {
 		// Nothing written, and the server behind refuses it in its own words.
@@ -11012,12 +11795,96 @@ func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 		}
 	}
 
+	if n := req.GetRef().GetSlug(); n != nil {
+		if ref := n.GetTenant(); ref != nil {
+			to, err := s.Gate.throughTenant(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			if to != ref {
+				req = proto.CloneOf(req)
+				req.GetRef().GetSlug().SetTenant(to)
+			}
+		}
+	}
+
 	return s.HolderServiceServer.Apply(ctx, req)
 }
 
 // gateHolderEntity is what a Holder document is compiled against: the entity
 // parsed from the file that declares it, as the server behind parses it.
 var gateHolderEntity = ormpatch.MustEntityOf((*apptest.Holder)(nil).ProtoReflect().Descriptor().ParentFile(), "Holder")
+
+// pdStepKey is where [pdStep] keeps its mark: unexported, so that nothing
+// outside this package -- a request, an interceptor, an app's layer -- can
+// put one in a context.
+type pdStepKey struct{}
+
+// pdStepRead is the gate's read of a row a name goes through: the request it
+// sends, and whether the Sink has answered it.
+type pdStepRead struct {
+	req  proto.Message
+	done atomic.Bool
+}
+
+// pdStep is `ctx` saying that `req` is the gate's read of a row a write's
+// own name goes through, which the Sink's Get of that row answers with the
+// scope alone, and asks the relations nothing about: a step of a name is
+// held to what the caller may see, and the relations decide the rows of the
+// entity a call is about.
+//
+// It is that one question, answered once ([pdStepOf]). A read an app's
+// layer makes while it is in flight that asks anything else is another
+// read, and so is anything the Sink reads for it; the write that follows is
+// made with the context the gate was called with. What the read answers
+// goes back to the gate, which takes from it whether the row was there and
+// nothing else.
+func pdStep(ctx context.Context, req proto.Message) context.Context {
+	return context.WithValue(ctx, pdStepKey{}, &pdStepRead{req: req})
+}
+
+// pdStepOf is whether `req` is the read [pdStep] marked, the first time it
+// is asked: that request, or one equal to it.
+//
+// Equal as well as the same, because a layer of an app's between the gate
+// and the Sink may send the read on as a copy, which is what Go does before
+// it changes a request, and a copy is still the gate's question. What
+// equality admits that identity did not is a read a layer makes itself
+// while the gate's is in flight, when it is the very same question -- the
+// same reference, no select: the scope's answer to it is the answer the
+// gate's own read would have had, and it goes back to that layer, inside a
+// call the gate takes only whether the row was there from. A read that asks
+// anything else of the row is another read, and the relations are asked
+// about it; so is a layer's that changes the gate's read before sending it
+// on. And once, so that a second read of the same question is one too.
+//
+// The pointer first: it is the common case, and costs nothing.
+func pdStepOf(ctx context.Context, req proto.Message) bool {
+	r, ok := ctx.Value(pdStepKey{}).(*pdStepRead)
+	return ok && (r.req == req || proto.Equal(r.req, req)) && r.done.CompareAndSwap(false, true)
+}
+
+// throughTenant is what a reference by name is sent on with for the Tenant
+// `ref` it goes through: `ref` itself when this caller's scope lets it see
+// the row, and the identifier of no row when it does not. The scope is all
+// it asks; see [pdStep].
+func (s Gate) throughTenant(ctx context.Context, ref *apptest.TenantRef) (*apptest.TenantRef, error) {
+	err := seen.Walled(ctx, s.drv, "Tenant", ref, func() error {
+		req := apptest.TenantGetRequest_builder{Ref: ref}.Build()
+		_, err := s.Next().Tenant().Get(pdStep(ctx, req), req)
+		return err
+	})
+	switch status.Code(err) {
+	case codes.OK, codes.InvalidArgument:
+		// Seen, or naming nothing: what is behind does with it what it
+		// does with no gate in front.
+		return ref, nil
+	case codes.NotFound:
+		return apptest.TenantRef_builder{Id: pdid.None(TenantDomain).Bytes()}.Build(), nil
+	default:
+		return nil, err
+	}
+}
 
 type gateCell struct {
 	Gate
@@ -11450,6 +12317,161 @@ func (s gatePairing) admit(ctx context.Context, req *apptest.PairingAddRequest) 
 	return req, nil
 }
 
+type gatePallet struct {
+	Gate
+	apptest.PalletServiceServer
+}
+
+func (s Gate) Pallet() apptest.PalletServiceServer {
+	v := gatePallet{s, s.Next().Pallet()}
+	v.PalletServiceServer = bare.PalletWithAddRule(v.PalletServiceServer, v.admit)
+	return guardedPallet{v}
+}
+
+// admit refuses a Pallet that sets an edge onto a row this caller
+// cannot see, or whose request asserts a stamp.
+//
+// A Pallet is not behind the wall, and an edge it holds onto a row
+// that is is a read all the same: a Select walks it.
+//
+// It is what an Add is asked, and an AddMany of every item it carries;
+// see [Gate.Pallet].
+func (s gatePallet) admit(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.PalletAddRequest, error) {
+	if ref := req.GetRobot(); ref != nil {
+		if err := seen.Visible(ctx, s.Gate.drv, "Robot", ref, func() error {
+			_, err := s.Gate.Next().Robot().Get(ctx, apptest.RobotGetRequest_builder{
+				Ref: ref,
+			}.Build())
+			return err
+		}); err != nil {
+			if status.Code(err) == codes.NotFound {
+				return nil, gate.ErrNotFound("Robot")
+			}
+
+			return nil, err
+		}
+	}
+
+	return req, nil
+}
+
+type gatePlate struct {
+	Gate
+	apptest.PlateServiceServer
+}
+
+func (s Gate) Plate() apptest.PlateServiceServer {
+	return guardedPlate{gatePlate{s, s.Next().Plate()}}
+}
+
+// Patch refuses an edge moved onto a row this caller cannot see.
+//
+// The wall narrows the row being written and says nothing about what the
+// write points **at**. An edge is a read -- a `Select` walks it -- so one
+// moved out of the caller's scope is a way through the wall one hop later,
+// exactly as it would have been at `Add`.
+//
+// And it reads, through the wall, every row its own reference is named
+// through: a name is a path, followed only inside what this caller may
+// see. A name through a row this caller cannot see is a name of no row
+// it can reach, and is answered as one.
+func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	if ref := req.GetRobot(); ref != nil {
+		if err := seen.Visible(ctx, s.Gate.drv, "Robot", ref, func() error {
+			_, err := s.Gate.Next().Robot().Get(ctx, apptest.RobotGetRequest_builder{
+				Ref: ref,
+			}.Build())
+			return err
+		}); err != nil {
+			if status.Code(err) == codes.NotFound {
+				return nil, gate.ErrNotFound("Robot")
+			}
+
+			return nil, err
+		}
+	}
+
+	if n := req.GetRef().GetSlug(); n != nil {
+		if ref := n.GetTenant(); ref != nil {
+			to, err := s.Gate.throughTenant(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			if to != ref {
+				req = proto.CloneOf(req)
+				req.GetRef().GetSlug().SetTenant(to)
+			}
+		}
+	}
+
+	return s.PlateServiceServer.Patch(ctx, req)
+}
+
+// Apply refuses a document that moves an edge onto a row this caller cannot
+// see, as Patch refuses a request that does.
+//
+// A document names the row an edge points at by its key, and the server
+// behind writes that key into the column as it is -- compiling a document
+// reads nothing. So the read Patch is asked is asked here of the key the
+// document lands in the column, compiled the way the server behind will.
+//
+// And it reads every row its own reference is named through, as Patch
+// does.
+func (s gatePlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	if !req.HasPatch() {
+		// Nothing written, and the server behind refuses it in its own words.
+		return s.PlateServiceServer.Apply(ctx, req)
+	}
+
+	plan, err := ormpatch.Compile(gatePlateEntity, req.GetPatch())
+	if err != nil {
+		// Refused here rather than passed on, in the codes the server behind
+		// gives the same document: one this layer cannot read is one it can
+		// say nothing about.
+		if errors.Is(err, ormpatch.ErrUnsupported) {
+			return nil, status.Errorf(codes.Unimplemented, "%s", err)
+		}
+
+		return nil, status.Errorf(codes.InvalidArgument, "%s", err)
+	}
+	if w, ok := plan.WriteTo(8); ok {
+		if k, ok := w.Op.(ormpatch.SetEdge); ok {
+			ref := apptest.RobotRef_builder{Id: k.Key.Bytes()}.Build()
+			if err := seen.Visible(ctx, s.Gate.drv, "Robot", ref, func() error {
+				_, err := s.Gate.Next().Robot().Get(ctx, apptest.RobotGetRequest_builder{
+					Ref: ref,
+				}.Build())
+				return err
+			}); err != nil {
+				if status.Code(err) == codes.NotFound {
+					return nil, gate.ErrNotFound("Robot")
+				}
+
+				return nil, err
+			}
+		}
+	}
+
+	if n := req.GetRef().GetSlug(); n != nil {
+		if ref := n.GetTenant(); ref != nil {
+			to, err := s.Gate.throughTenant(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			if to != ref {
+				req = proto.CloneOf(req)
+				req.GetRef().GetSlug().SetTenant(to)
+			}
+		}
+	}
+
+	return s.PlateServiceServer.Apply(ctx, req)
+}
+
+// gatePlateEntity is what a Plate document is compiled against: the entity
+// parsed from the file that declares it, as the server behind parses it.
+var gatePlateEntity = ormpatch.MustEntityOf((*apptest.Plate)(nil).ProtoReflect().Descriptor().ParentFile(), "Plate")
+
 type gateReading struct {
 	Gate
 	apptest.ReadingServiceServer
@@ -11591,6 +12613,11 @@ func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 // write points **at**. An edge is a read -- a `Select` walks it -- so one
 // moved out of the caller's scope is a way through the wall one hop later,
 // exactly as it would have been at `Add`.
+//
+// And it reads, through the wall, every row its own reference is named
+// through: a name is a path, followed only inside what this caller may
+// see. A name through a row this caller cannot see is a name of no row
+// it can reach, and is answered as one.
 func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*apptest.Robot, error) {
 	if ref := req.GetCell(); ref != nil {
 		if err := seen.Visible(ctx, s.Gate.drv, "Cell", ref, func() error {
@@ -11607,6 +12634,19 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 		}
 	}
 
+	if n := req.GetRef().GetSlug(); n != nil {
+		if ref := n.GetTenant(); ref != nil {
+			to, err := s.Gate.throughTenant(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			if to != ref {
+				req = proto.CloneOf(req)
+				req.GetRef().GetSlug().SetTenant(to)
+			}
+		}
+	}
+
 	return s.RobotServiceServer.Patch(ctx, req)
 }
 
@@ -11617,6 +12657,9 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 // behind writes that key into the column as it is -- compiling a document
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
+//
+// And it reads every row its own reference is named through, as Patch
+// does.
 func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
 	if !req.HasPatch() {
 		// Nothing written, and the server behind refuses it in its own words.
@@ -11648,6 +12691,19 @@ func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 				}
 
 				return nil, err
+			}
+		}
+	}
+
+	if n := req.GetRef().GetSlug(); n != nil {
+		if ref := n.GetTenant(); ref != nil {
+			to, err := s.Gate.throughTenant(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			if to != ref {
+				req = proto.CloneOf(req)
+				req.GetRef().GetSlug().SetTenant(to)
 			}
 		}
 	}
@@ -11868,6 +12924,78 @@ func (s guardedCell) Erase(ctx context.Context, req *apptest.CellRef) (*apptest.
 	}
 
 	return s.CellServiceServer.Erase(ctx, req)
+}
+
+// guardedPlate enforces method declarations on in-process calls too.
+type guardedPlate struct{ apptest.PlateServiceServer }
+
+func (s guardedPlate) Get(ctx context.Context, req *apptest.PlateGetRequest) (*apptest.Plate, error) {
+	if err := gate.Direct(ctx, apptest.PlateService_Get_FullMethodName); err != nil {
+		return nil, err
+	}
+	if err := gate.AsAccount(ctx, apptest.PlateService_Get_FullMethodName, AccountMethod); err != nil {
+		return nil, err
+	}
+
+	return s.PlateServiceServer.Get(ctx, req)
+}
+
+func (s guardedPlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	if err := gate.Direct(ctx, apptest.PlateService_Patch_FullMethodName); err != nil {
+		return nil, err
+	}
+	if err := gate.AsAccount(ctx, apptest.PlateService_Patch_FullMethodName, AccountMethod); err != nil {
+		return nil, err
+	}
+
+	return s.PlateServiceServer.Patch(ctx, req)
+}
+
+func (s guardedPlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	if err := gate.Direct(ctx, apptest.PlateService_Apply_FullMethodName); err != nil {
+		return nil, err
+	}
+	if err := gate.AsAccount(ctx, apptest.PlateService_Apply_FullMethodName, AccountMethod); err != nil {
+		return nil, err
+	}
+
+	return s.PlateServiceServer.Apply(ctx, req)
+}
+
+// guardedPallet enforces method declarations on in-process calls too.
+type guardedPallet struct{ apptest.PalletServiceServer }
+
+func (s guardedPallet) Add(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.Pallet, error) {
+	if err := gate.Direct(ctx, apptest.PalletService_Add_FullMethodName); err != nil {
+		return nil, err
+	}
+	if err := gate.AsAccount(ctx, apptest.PalletService_Add_FullMethodName, AccountMethod); err != nil {
+		return nil, err
+	}
+
+	return s.PalletServiceServer.Add(ctx, req)
+}
+
+func (s guardedPallet) AddMany(ctx context.Context, req *apptest.PalletAddManyRequest) (*apptest.PalletAddManyResponse, error) {
+	if err := gate.Direct(ctx, apptest.PalletService_AddMany_FullMethodName); err != nil {
+		return nil, err
+	}
+	if err := gate.AsAccount(ctx, apptest.PalletService_AddMany_FullMethodName, AccountMethod); err != nil {
+		return nil, err
+	}
+
+	return s.PalletServiceServer.AddMany(ctx, req)
+}
+
+func (s guardedPallet) Get(ctx context.Context, req *apptest.PalletGetRequest) (*apptest.Pallet, error) {
+	if err := gate.Direct(ctx, apptest.PalletService_Get_FullMethodName); err != nil {
+		return nil, err
+	}
+	if err := gate.AsAccount(ctx, apptest.PalletService_Get_FullMethodName, AccountMethod); err != nil {
+		return nil, err
+	}
+
+	return s.PalletServiceServer.Get(ctx, req)
 }
 
 // guardedRobot enforces method declarations on in-process calls too.
@@ -13156,6 +14284,10 @@ func described(key pdid.Id) (protoreflect.MessageDescriptor, []protoreflect.Fiel
 		return describedOwed.md, describedOwed.secret, describedOwed.personal
 	case PairingDomain:
 		return describedPairing.md, describedPairing.secret, describedPairing.personal
+	case PalletDomain:
+		return describedPallet.md, describedPallet.secret, describedPallet.personal
+	case PlateDomain:
+		return describedPlate.md, describedPlate.secret, describedPlate.personal
 	case PulseDomain:
 		return describedPulse.md, describedPulse.secret, describedPulse.personal
 	case ReadingDomain:
@@ -13252,6 +14384,12 @@ var (
 	describedPairing = describe((*apptest.Pairing)(nil),
 		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
+	describedPallet = describe((*apptest.Pallet)(nil),
+		[]protoreflect.FieldNumber{},
+		[]protoreflect.FieldNumber{})
+	describedPlate = describe((*apptest.Plate)(nil),
+		[]protoreflect.FieldNumber{},
+		[]protoreflect.FieldNumber{})
 	describedPulse = describe((*apptest.Pulse)(nil),
 		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
@@ -13315,6 +14453,8 @@ func added(by string) bool {
 		apptest.MachineService_Add_FullMethodName,
 		apptest.NotificationRecordService_Add_FullMethodName,
 		apptest.PairingService_Add_FullMethodName,
+		apptest.PalletService_Add_FullMethodName,
+		apptest.PalletService_AddMany_FullMethodName,
 		apptest.ReadingService_Add_FullMethodName,
 		apptest.ReadingService_AddMany_FullMethodName,
 		apptest.RobotService_Add_FullMethodName,
@@ -13693,6 +14833,33 @@ func subject(ctx context.Context, s bare.Server, key pdid.Id, image proto.Messag
 
 		return k, b, nil
 
+	case PlateDomain:
+		row, ok := image.(*apptest.Plate)
+		if !ok {
+			return uuid.Nil(), []byte{}, nil
+		}
+
+		b := []byte{}
+		if keep {
+			kept := row
+			v, err := proto.Marshal(kept)
+			if err != nil {
+				return uuid.Nil(), nil, err
+			}
+			b = v
+		}
+
+		if !row.HasTenant() {
+			return uuid.Nil(), b, nil
+		}
+
+		k, err := entuuid.FromBytes(row.GetTenant().GetId())
+		if err != nil {
+			return uuid.Nil(), nil, err
+		}
+
+		return k, b, nil
+
 	case ReadingDomain:
 		row, ok := image.(*apptest.Reading)
 		if !ok {
@@ -13888,6 +15055,10 @@ func left(ctx context.Context, s bare.Server, key pdid.Id, image proto.Message) 
 		vs, err = rowsNotificationRecord(ctx, s.Db, entNotificationRecord.IdEQ(uuid.UUID(key)))
 	case PairingDomain:
 		vs, err = rowsPairing(ctx, s.Db, entPairing.IdEQ(uuid.UUID(key)))
+	case PalletDomain:
+		vs, err = rowsPallet(ctx, s.Db, entPallet.IdEQ(uuid.UUID(key)))
+	case PlateDomain:
+		vs, err = rowsPlate(ctx, s.Db, entPlate.IdEQ(uuid.UUID(key)))
 	case PulseDomain:
 		vs, err = rowsPulse(ctx, s.Db, entPulse.IdEQ(uuid.UUID(key)))
 	case ReadingDomain:
@@ -14301,6 +15472,12 @@ func Digests(ctx context.Context, db *ent.Client, d *audit.Digest, p trail.Polic
 	}
 	if err := audit.CheckKind(ctx, d, checkedPairing(db), archived, &out); err != nil {
 		return out, fmt.Errorf("pairing: %w", err)
+	}
+	if err := audit.CheckKind(ctx, d, checkedPallet(db), archived, &out); err != nil {
+		return out, fmt.Errorf("pallet: %w", err)
+	}
+	if err := audit.CheckKind(ctx, d, checkedPlate(db), archived, &out); err != nil {
+		return out, fmt.Errorf("plate: %w", err)
 	}
 	if err := audit.CheckKind(ctx, d, checkedReading(db), archived, &out); err != nil {
 		return out, fmt.Errorf("reading: %w", err)
@@ -14838,6 +16015,98 @@ func checkedPairing(db *ent.Client) audit.Kind {
 			var out map[pdid.Id]*audit.Recorded
 			err := snapshot(ctx, db, func(ctx context.Context, db *ent.Client) error {
 				rows, err := rowsPairing(ctx, db, entPairing.IdIn(uuids(ids)...))
+				if err != nil {
+					return err
+				}
+
+				out, err = goneOf(ctx, db, ids, rows)
+				return err
+			})
+
+			return out, err
+		},
+	}
+}
+
+// checkedPallet is what a check of the rows reads of the pallet kind.
+func checkedPallet(db *ent.Client) audit.Kind {
+	read := func(ctx context.Context, ps ...predicate.Pallet) (audit.Page, error) {
+		var out audit.Page
+		err := snapshot(ctx, db, func(ctx context.Context, db *ent.Client) error {
+			rows, err := rowsPallet(ctx, db, ps...)
+			if err != nil {
+				return err
+			}
+
+			recorded, err := newestDigests(ctx, db, objects(rows))
+			out = audit.Page{Rows: rows, Recorded: recorded}
+			return err
+		})
+
+		return out, err
+	}
+
+	return audit.Kind{
+		Domain: PalletDomain,
+		After: func(ctx context.Context, after pdid.Id) (audit.Page, error) {
+			return read(ctx, entPallet.IdGT(uuid.UUID(after)))
+		},
+		Of: func(ctx context.Context, ids []pdid.Id) (audit.Page, error) {
+			return read(ctx, entPallet.IdIn(uuids(ids)...))
+		},
+		Trail: func(ctx context.Context, yield func([]pdid.Id) error) error {
+			return trailObjects(ctx, db, PalletDomain, yield)
+		},
+		Gone: func(ctx context.Context, ids []pdid.Id) (map[pdid.Id]*audit.Recorded, error) {
+			var out map[pdid.Id]*audit.Recorded
+			err := snapshot(ctx, db, func(ctx context.Context, db *ent.Client) error {
+				rows, err := rowsPallet(ctx, db, entPallet.IdIn(uuids(ids)...))
+				if err != nil {
+					return err
+				}
+
+				out, err = goneOf(ctx, db, ids, rows)
+				return err
+			})
+
+			return out, err
+		},
+	}
+}
+
+// checkedPlate is what a check of the rows reads of the plate kind.
+func checkedPlate(db *ent.Client) audit.Kind {
+	read := func(ctx context.Context, ps ...predicate.Plate) (audit.Page, error) {
+		var out audit.Page
+		err := snapshot(ctx, db, func(ctx context.Context, db *ent.Client) error {
+			rows, err := rowsPlate(ctx, db, ps...)
+			if err != nil {
+				return err
+			}
+
+			recorded, err := newestDigests(ctx, db, objects(rows))
+			out = audit.Page{Rows: rows, Recorded: recorded}
+			return err
+		})
+
+		return out, err
+	}
+
+	return audit.Kind{
+		Domain: PlateDomain,
+		After: func(ctx context.Context, after pdid.Id) (audit.Page, error) {
+			return read(ctx, entPlate.IdGT(uuid.UUID(after)))
+		},
+		Of: func(ctx context.Context, ids []pdid.Id) (audit.Page, error) {
+			return read(ctx, entPlate.IdIn(uuids(ids)...))
+		},
+		Trail: func(ctx context.Context, yield func([]pdid.Id) error) error {
+			return trailObjects(ctx, db, PlateDomain, yield)
+		},
+		Gone: func(ctx context.Context, ids []pdid.Id) (map[pdid.Id]*audit.Recorded, error) {
+			var out map[pdid.Id]*audit.Recorded
+			err := snapshot(ctx, db, func(ctx context.Context, db *ent.Client) error {
+				rows, err := rowsPlate(ctx, db, entPlate.IdIn(uuids(ids)...))
 				if err != nil {
 					return err
 				}
@@ -15437,6 +16706,50 @@ func rowsPairing(ctx context.Context, db *ent.Client, ps ...predicate.Pairing) (
 	return out, nil
 }
 
+// rowsPallet is the rows `ps` says of the pallet kind -- every row there is,
+// live or erased softly -- at most a page of them in identifier order, each as
+// a Get reads it.
+func rowsPallet(ctx context.Context, db *ent.Client, ps ...predicate.Pallet) ([]audit.Live, error) {
+	q := db.Pallet.Query().Where(ps...)
+	if err := bare.PalletSelectInit(ctx, nil, q, nil); err != nil {
+		return nil, err
+	}
+
+	vs, err := q.Order(entPallet.ById()).Limit(audit.RowsPage).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]audit.Live, len(vs))
+	for i, v := range vs {
+		out[i] = audit.Live{Object: pdid.Id(v.Id), Row: v.Proto()}
+	}
+
+	return out, nil
+}
+
+// rowsPlate is the rows `ps` says of the plate kind -- every row there is,
+// live or erased softly -- at most a page of them in identifier order, each as
+// a Get reads it.
+func rowsPlate(ctx context.Context, db *ent.Client, ps ...predicate.Plate) ([]audit.Live, error) {
+	q := db.Plate.Query().Where(ps...)
+	if err := bare.PlateSelectInit(ctx, nil, q, nil); err != nil {
+		return nil, err
+	}
+
+	vs, err := q.Order(entPlate.ById()).Limit(audit.RowsPage).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]audit.Live, len(vs))
+	for i, v := range vs {
+		out[i] = audit.Live{Object: pdid.Id(v.Id), Row: v.Proto()}
+	}
+
+	return out, nil
+}
+
 // rowsPulse is the rows `ps` says of the pulse kind -- every row there is,
 // live or erased softly -- at most a page of them in identifier order, each as
 // a Get reads it.
@@ -15857,6 +17170,10 @@ func record(ctx context.Context, db *ent.Client, content audit.Contents, action 
 				rows, err = rowsNotificationRecord(ctx, db, entNotificationRecord.IdIn(uuids(page)...))
 			case PairingDomain:
 				rows, err = rowsPairing(ctx, db, entPairing.IdIn(uuids(page)...))
+			case PalletDomain:
+				rows, err = rowsPallet(ctx, db, entPallet.IdIn(uuids(page)...))
+			case PlateDomain:
+				rows, err = rowsPlate(ctx, db, entPlate.IdIn(uuids(page)...))
 			case ReadingDomain:
 				rows, err = rowsReading(ctx, db, entReading.IdIn(uuids(page)...))
 			case RobotDomain:
@@ -16010,6 +17327,10 @@ func (s trailStore) Carry(ctx context.Context, digest *audit.Digest, d pdid.Doma
 			rows, err = rowsNotificationRecord(ctx, s.db, entNotificationRecord.IdIn(uuids(ids)...))
 		case PairingDomain:
 			rows, err = rowsPairing(ctx, s.db, entPairing.IdIn(uuids(ids)...))
+		case PalletDomain:
+			rows, err = rowsPallet(ctx, s.db, entPallet.IdIn(uuids(ids)...))
+		case PlateDomain:
+			rows, err = rowsPlate(ctx, s.db, entPlate.IdIn(uuids(ids)...))
 		case ReadingDomain:
 			rows, err = rowsReading(ctx, s.db, entReading.IdIn(uuids(ids)...))
 		case RobotDomain:
@@ -16150,6 +17471,63 @@ type secretBuilder struct{}
 
 func (secretBuilder) Build(next apptest.Server) (apptest.Server, error) {
 	return NewSecret(next), nil
+}
+
+func (s Secret) Plate() apptest.PlateServiceServer {
+	return secretPlate{s, s.Next().Plate()}
+}
+
+type secretPlate struct {
+	Secret
+	apptest.PlateServiceServer
+}
+
+func (s secretPlate) Get(ctx context.Context, req *apptest.PlateGetRequest) (*apptest.Plate, error) {
+	v, err := s.PlateServiceServer.Get(ctx, req)
+
+	return hidePlate(v), err
+}
+
+func (s secretPlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	v, err := s.PlateServiceServer.Patch(ctx, req)
+
+	return hidePlate(v), err
+}
+
+func (s secretPlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	v, err := s.PlateServiceServer.Apply(ctx, req)
+
+	return hidePlate(v), err
+}
+
+func (s Secret) Pallet() apptest.PalletServiceServer {
+	return secretPallet{s, s.Next().Pallet()}
+}
+
+type secretPallet struct {
+	Secret
+	apptest.PalletServiceServer
+}
+
+func (s secretPallet) Add(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.Pallet, error) {
+	v, err := s.PalletServiceServer.Add(ctx, req)
+
+	return hidePallet(v), err
+}
+
+func (s secretPallet) Get(ctx context.Context, req *apptest.PalletGetRequest) (*apptest.Pallet, error) {
+	v, err := s.PalletServiceServer.Get(ctx, req)
+
+	return hidePallet(v), err
+}
+
+func (s secretPallet) AddMany(ctx context.Context, req *apptest.PalletAddManyRequest) (*apptest.PalletAddManyResponse, error) {
+	v, err := s.PalletServiceServer.AddMany(ctx, req)
+	for _, w := range v.GetItems() {
+		hidePallet(w)
+	}
+
+	return v, err
 }
 
 func (s Secret) Robot() apptest.RobotServiceServer {
@@ -16655,6 +18033,30 @@ func hidePairing(v *apptest.Pairing) *apptest.Pairing {
 	return v
 }
 
+// hidePallet clears every secret a Pallet can carry, in the
+// fields that can carry one.
+func hidePallet(v *apptest.Pallet) *apptest.Pallet {
+	if v == nil {
+		return nil
+	}
+
+	hideRobot(v.GetRobot())
+
+	return v
+}
+
+// hidePlate clears every secret a Plate can carry, in the
+// fields that can carry one.
+func hidePlate(v *apptest.Plate) *apptest.Plate {
+	if v == nil {
+		return nil
+	}
+
+	hideRobot(v.GetRobot())
+
+	return v
+}
+
 // hideReading clears every secret a Reading can carry, in the
 // fields that can carry one.
 func hideReading(v *apptest.Reading) *apptest.Reading {
@@ -16955,6 +18357,54 @@ func (s interceptCell) Apply(ctx context.Context, req *apptest.CellApplyRequest)
 func (s interceptCell) Erase(ctx context.Context, req *apptest.CellRef) (*apptest.CellEraseResponse, error) {
 	return grpcx.RunUnary(ctx, s.unary, s.CellServiceServer,
 		apptest.CellService_Erase_FullMethodName, req, s.CellServiceServer.Erase)
+}
+
+func (s Intercept) Plate() apptest.PlateServiceServer {
+	return interceptPlate{s, s.Next().Plate()}
+}
+
+type interceptPlate struct {
+	Intercept
+	apptest.PlateServiceServer
+}
+
+func (s interceptPlate) Get(ctx context.Context, req *apptest.PlateGetRequest) (*apptest.Plate, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.PlateServiceServer,
+		apptest.PlateService_Get_FullMethodName, req, s.PlateServiceServer.Get)
+}
+
+func (s interceptPlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.PlateServiceServer,
+		apptest.PlateService_Patch_FullMethodName, req, s.PlateServiceServer.Patch)
+}
+
+func (s interceptPlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.PlateServiceServer,
+		apptest.PlateService_Apply_FullMethodName, req, s.PlateServiceServer.Apply)
+}
+
+func (s Intercept) Pallet() apptest.PalletServiceServer {
+	return interceptPallet{s, s.Next().Pallet()}
+}
+
+type interceptPallet struct {
+	Intercept
+	apptest.PalletServiceServer
+}
+
+func (s interceptPallet) Add(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.Pallet, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.PalletServiceServer,
+		apptest.PalletService_Add_FullMethodName, req, s.PalletServiceServer.Add)
+}
+
+func (s interceptPallet) AddMany(ctx context.Context, req *apptest.PalletAddManyRequest) (*apptest.PalletAddManyResponse, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.PalletServiceServer,
+		apptest.PalletService_AddMany_FullMethodName, req, s.PalletServiceServer.AddMany)
+}
+
+func (s interceptPallet) Get(ctx context.Context, req *apptest.PalletGetRequest) (*apptest.Pallet, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.PalletServiceServer,
+		apptest.PalletService_Get_FullMethodName, req, s.PalletServiceServer.Get)
 }
 
 func (s Intercept) Robot() apptest.RobotServiceServer {
@@ -18932,6 +20382,11 @@ func (s pastStore) TenantOf(ctx context.Context, ids []pdid.Id) (map[pdid.Id]pdi
 				rows, err = rowsNotificationRecord(ctx, s.db, entNotificationRecord.IdIn(uuids(page)...))
 			case PairingDomain:
 				rows, err = rowsPairing(ctx, s.db, entPairing.IdIn(uuids(page)...))
+			case PalletDomain:
+				rows, err = rowsPallet(ctx, s.db, entPallet.IdIn(uuids(page)...))
+				global = true
+			case PlateDomain:
+				rows, err = rowsPlate(ctx, s.db, entPlate.IdIn(uuids(page)...))
 			case PulseDomain:
 				rows, err = rowsPulse(ctx, s.db, entPulse.IdIn(uuids(page)...))
 				global = true
@@ -19076,6 +20531,16 @@ func (n pastNames) Name(ctx context.Context, id pdid.Id) (string, []access.Subje
 			return "", nil, err
 		}
 		v, err := n.db.Machine.Query().Where(p).Only(ctx)
+		if err != nil {
+			return pastUnnamed(err)
+		}
+		row, alias, name = v.Proto(), false, false
+	case PlateDomain:
+		p, err := bare.PlateNarrow(ctx, Wall(), entPlate.IdEQ(id.Uuid()))
+		if err != nil {
+			return "", nil, err
+		}
+		v, err := n.db.Plate.Query().Where(p).Only(ctx)
 		if err != nil {
 			return pastUnnamed(err)
 		}
@@ -20578,6 +22043,8 @@ type Reads struct {
 	Outbox                    func(ctx context.Context, account pdid.Id) (predicate.Outbox, error)
 	Owed                      func(ctx context.Context, account pdid.Id) (predicate.Owed, error)
 	Pairing                   func(ctx context.Context, account pdid.Id) (predicate.Pairing, error)
+	Pallet                    func(ctx context.Context, account pdid.Id) (predicate.Pallet, error)
+	Plate                     func(ctx context.Context, account pdid.Id) (predicate.Plate, error)
 	Pulse                     func(ctx context.Context, account pdid.Id) (predicate.Pulse, error)
 	Reading                   func(ctx context.Context, account pdid.Id) (predicate.Reading, error)
 	Robot                     func(ctx context.Context, account pdid.Id) (predicate.Robot, error)
@@ -21120,6 +22587,10 @@ func Cost(method string, req any) int {
 		if v, ok := req.(*apptest.FactAddManyRequest); ok {
 			return max(len(v.GetItems()), 1)
 		}
+	case apptest.PalletService_AddMany_FullMethodName:
+		if v, ok := req.(*apptest.PalletAddManyRequest); ok {
+			return max(len(v.GetItems()), 1)
+		}
 	case apptest.ReadingService_AddMany_FullMethodName:
 		if v, ok := req.(*apptest.ReadingAddManyRequest); ok {
 			return max(len(v.GetItems()), 1)
@@ -21174,6 +22645,8 @@ func Resources(w *watch.Watch, project resource.Project, opts ...resource.Option
 		&apptest.Outbox{},
 		&apptest.Owed{},
 		&apptest.Pairing{},
+		&apptest.Pallet{},
+		&apptest.Plate{},
 		&apptest.Pulse{},
 		&apptest.Reading{},
 		&apptest.Robot{},
@@ -21701,6 +23174,84 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 				}
 			}
 			return publicResource(v), nil
+		case *apptest.Pallet:
+			ctx, err := guard.Allow(ctx, apptest.PalletService_Get_FullMethodName)
+			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+					return nil, nil
+				}
+				return nil, err
+			}
+			pred, err := bare.PalletNarrow(ctx, scope, nil)
+			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
+				return nil, err
+			}
+			row, err := resourcesql.Row(db.Dialect(), entPallet.Table, []resourcesql.Column{
+				{Number: 1, Name: entPallet.FieldId, Type: 64, Nullable: false, Key: 0},
+				{Number: 8, Name: entPallet.RobotColumn, Type: 64, Nullable: true, Key: 1},
+			}, v)
+			if err != nil {
+				return nil, err
+			}
+			query := db.Pallet.Query()
+			if pred != nil {
+				query.Where(pred)
+			}
+			ok, err := query.Modify(func(q *sql.Selector) { q.From(row) }).Exist(ctx)
+			if err != nil || !ok {
+				return nil, err
+			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.PalletService_Get_FullMethodName, "app.Pallet", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
+			return publicResource(v), nil
+		case *apptest.Plate:
+			ctx, err := guard.Allow(ctx, apptest.PlateService_Get_FullMethodName)
+			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+					return nil, nil
+				}
+				return nil, err
+			}
+			pred, err := bare.PlateNarrow(ctx, scope, nil)
+			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
+				return nil, err
+			}
+			row, err := resourcesql.Row(db.Dialect(), entPlate.Table, []resourcesql.Column{
+				{Number: 1, Name: entPlate.FieldId, Type: 64, Nullable: false, Key: 0},
+				{Number: 2, Name: entPlate.TenantColumn, Type: 64, Nullable: false, Key: 1},
+				{Number: 4, Name: entPlate.FieldAlias, Type: 9, Nullable: false, Key: 0},
+				{Number: 8, Name: entPlate.RobotColumn, Type: 64, Nullable: true, Key: 1},
+			}, v)
+			if err != nil {
+				return nil, err
+			}
+			query := db.Plate.Query()
+			if pred != nil {
+				query.Where(pred)
+			}
+			ok, err := query.Modify(func(q *sql.Selector) { q.From(row) }).Exist(ctx)
+			if err != nil || !ok {
+				return nil, err
+			}
+			if relations != nil {
+				if ok, err := resourceReadable(ctx, relations, apptest.PlateService_Get_FullMethodName, "app.Plate", v.GetId()); err != nil || !ok {
+					return nil, err
+				}
+			}
+			return publicResource(v), nil
 		case *apptest.Reading:
 			ctx, err := guard.Allow(ctx, apptest.ReadingService_Get_FullMethodName)
 			if err != nil {
@@ -22073,6 +23624,14 @@ func resourceChangeKind(method string) pdpb.ChangeKind {
 		return pdpb.ChangeKind_CHANGE_KIND_UPDATED
 	case apptest.PairingService_Erase_FullMethodName:
 		return pdpb.ChangeKind_CHANGE_KIND_DELETED
+	case apptest.PalletService_Add_FullMethodName:
+		return pdpb.ChangeKind_CHANGE_KIND_CREATED
+	case apptest.PalletService_AddMany_FullMethodName:
+		return pdpb.ChangeKind_CHANGE_KIND_CREATED
+	case apptest.PlateService_Patch_FullMethodName:
+		return pdpb.ChangeKind_CHANGE_KIND_UPDATED
+	case apptest.PlateService_Apply_FullMethodName:
+		return pdpb.ChangeKind_CHANGE_KIND_UPDATED
 	case apptest.ReadingService_Add_FullMethodName:
 		return pdpb.ChangeKind_CHANGE_KIND_CREATED
 	case apptest.ReadingService_AddMany_FullMethodName:
@@ -22133,7 +23692,7 @@ func (r resourceRecorder) Record(ctx context.Context, s bare.Server, c bare.Chan
 		return nil
 	}
 	switch image.ProtoReflect().Descriptor().FullName() {
-	case "app.Access", "app.Audit", "app.Cell", "app.Event", "app.Fact", "app.Fleet", "app.Holder", "app.Job", "app.Joint", "app.Machine", "app.NotificationRecord", "app.Pairing", "app.Reading", "app.Robot", "app.Seal", "app.Stint", "app.Tenant", "shared.Thing":
+	case "app.Access", "app.Audit", "app.Cell", "app.Event", "app.Fact", "app.Fleet", "app.Holder", "app.Job", "app.Joint", "app.Machine", "app.NotificationRecord", "app.Pairing", "app.Pallet", "app.Plate", "app.Reading", "app.Robot", "app.Seal", "app.Stint", "app.Tenant", "shared.Thing":
 	default:
 		return nil
 	}
@@ -22201,6 +23760,8 @@ func Admission(policy admission.Policy, options admission.Options) bare.Option {
 			"app.Joint",
 			"app.Machine",
 			"app.Pairing",
+			"app.Pallet",
+			"app.Plate",
 			"app.Pulse",
 			"app.Reading",
 			"app.Robot",
@@ -22272,6 +23833,14 @@ func Admission(policy admission.Policy, options admission.Options) bare.Option {
 				&apptest.PairingRef{},
 				&apptest.PairingAddRequest{},
 				&apptest.PairingPatchRequest{},
+			}},
+			{Row: &apptest.Pallet{}, Requests: []proto.Message{
+				&apptest.PalletRef{},
+				&apptest.PalletAddRequest{},
+			}},
+			{Row: &apptest.Plate{}, Requests: []proto.Message{
+				&apptest.PlateRef{},
+				&apptest.PlatePatchRequest{},
 			}},
 			{Row: &apptest.Pulse{}, Requests: []proto.Message{}},
 			{Row: &apptest.Reading{}, Requests: []proto.Message{
@@ -22486,6 +24055,26 @@ var RelationNames = relation.NewNames(
 		},
 	},
 	relation.Name{
+		Entity: "app.Pallet",
+		Type:   entPallet.Table,
+		Domain: PalletDomain,
+		Edges: []relation.Edge{
+			{Field: "robot", Entity: "app.Robot"},
+		},
+	},
+	relation.Name{
+		Entity: "app.Plate",
+		Type:   entPlate.Table,
+		Domain: PlateDomain,
+		Edges: []relation.Edge{
+			{Field: "tenant", Entity: "app.Tenant"},
+			{Field: "robot", Entity: "app.Robot"},
+		},
+		Parents: []string{
+			"tenant",
+		},
+	},
+	relation.Name{
 		Entity: "app.Pulse",
 		Type:   entPulse.Table,
 		Domain: PulseDomain,
@@ -22590,6 +24179,8 @@ func NewRelations(checker relation.Checker, o relation.Options) (*relation.Guard
 		"app.Joint",
 		"app.Machine",
 		"app.Pairing",
+		"app.Pallet",
+		"app.Plate",
 		"app.Pulse",
 		"app.Reading",
 		"app.Robot",

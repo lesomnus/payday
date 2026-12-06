@@ -239,7 +239,7 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 			emitList(g, v, s, p, root)
 		}
 		if answers(s, v) {
-			emitSinkGet(g, v, root)
+			emitSinkGet(g, v, s.isStep(v), root)
 		}
 		emitNamingWrites(g, v, root)
 		emitRelationAdds(g, p, v, root)
@@ -351,16 +351,30 @@ func answers(s *Schema, v *Entity) bool {
 // stamp nobody selected was sent as one and refused -- but none of them is
 // what the row holds, and each reads as though it were. So a field the select
 // did not ask for is absent, at every edge it asked for too.
-func emitSinkGet(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
+//
+// `step` is whether a write's own name can go through a row of `v`: the
+// gate's read of such a row ([emitThrough]) is answered by the server behind
+// and nothing else, before anything the relations would ask.
+func emitSinkGet(g *protogen.GeneratedFile, v *Entity, step bool, root protogen.GoImportPath) {
 	e := v.GoName()
 
 	g.P("// Get answers with the ", e, " as the generated one reads it, and without")
 	g.P("// what its select did not ask for; see [pdUnselect].")
+	if step {
+		g.P("//")
+		g.P("// The gate's read of a ", e, " a name goes through ([pdStep]) it answers")
+		g.P("// with the scope alone.")
+	}
 	g.P("func (s sink", e, ") Get(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"GetRequest"),
 		") (*", root.Ident(e), ", error) {")
 	g.P("	if err := pdSelectDepthOf(req.GetSelect().ProtoReflect()); err != nil {")
 	g.P("		return nil, err")
 	g.P("	}")
+	if step {
+		g.P("	if pdStepOf(ctx, req) {")
+		g.P("		return s.", e, "ServiceServer.Get(ctx, req)")
+		g.P("	}")
+	}
 	decideFirst(g, v, "Get", "Ref", root)
 	g.P("	v, err := s.", e, "ServiceServer.Get(ctx, req)")
 	g.P("	if err != nil {")

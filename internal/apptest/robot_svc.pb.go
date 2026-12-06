@@ -790,444 +790,29 @@ func (b0 CellEraseResponse_builder) Build() *CellEraseResponse {
 	return m0
 }
 
-type RobotAddRequest struct {
-	state                   protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Id           []byte                 `protobuf:"bytes,1,opt,name=id"`
-	xxx_hidden_Tenant       *TenantRef             `protobuf:"bytes,2,opt,name=tenant"`
-	xxx_hidden_Thing        *ThingRef              `protobuf:"bytes,30,opt,name=thing"`
-	xxx_hidden_Cell         *CellRef               `protobuf:"bytes,3,opt,name=cell"`
-	xxx_hidden_Alias        string                 `protobuf:"bytes,4,opt,name=alias"`
-	xxx_hidden_Secret       []byte                 `protobuf:"bytes,8,opt,name=secret"`
-	xxx_hidden_DateAttested *timestamppb.Timestamp `protobuf:"bytes,31,opt,name=date_attested,json=dateAttested"`
-	xxx_hidden_Keeper       string                 `protobuf:"bytes,32,opt,name=keeper"`
-	xxx_hidden_OwnerId      []byte                 `protobuf:"bytes,33,opt,name=owner_id,json=ownerId"`
-	xxx_hidden_DateCreated  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
-	XXX_raceDetectHookData  protoimpl.RaceDetectHookData
-	XXX_presence            [1]uint32
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
-}
-
-func (x *RobotAddRequest) Reset() {
-	*x = RobotAddRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RobotAddRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RobotAddRequest) ProtoMessage() {}
-
-func (x *RobotAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[6]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-func (x *RobotAddRequest) GetId() []byte {
-	if x != nil {
-		return x.xxx_hidden_Id
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) GetTenant() *TenantRef {
-	if x != nil {
-		return x.xxx_hidden_Tenant
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) GetThing() *ThingRef {
-	if x != nil {
-		return x.xxx_hidden_Thing
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) GetCell() *CellRef {
-	if x != nil {
-		return x.xxx_hidden_Cell
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) GetAlias() string {
-	if x != nil {
-		return x.xxx_hidden_Alias
-	}
-	return ""
-}
-
-func (x *RobotAddRequest) GetSecret() []byte {
-	if x != nil {
-		return x.xxx_hidden_Secret
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) GetDateAttested() *timestamppb.Timestamp {
-	if x != nil {
-		return x.xxx_hidden_DateAttested
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) GetKeeper() string {
-	if x != nil {
-		return x.xxx_hidden_Keeper
-	}
-	return ""
-}
-
-func (x *RobotAddRequest) GetOwnerId() []byte {
-	if x != nil {
-		return x.xxx_hidden_OwnerId
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) GetDateCreated() *timestamppb.Timestamp {
-	if x != nil {
-		return x.xxx_hidden_DateCreated
-	}
-	return nil
-}
-
-func (x *RobotAddRequest) SetId(v []byte) {
-	if v == nil {
-		v = []byte{}
-	}
-	x.xxx_hidden_Id = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 10)
-}
-
-func (x *RobotAddRequest) SetTenant(v *TenantRef) {
-	x.xxx_hidden_Tenant = v
-}
-
-func (x *RobotAddRequest) SetThing(v *ThingRef) {
-	x.xxx_hidden_Thing = v
-}
-
-func (x *RobotAddRequest) SetCell(v *CellRef) {
-	x.xxx_hidden_Cell = v
-}
-
-func (x *RobotAddRequest) SetAlias(v string) {
-	x.xxx_hidden_Alias = v
-}
-
-func (x *RobotAddRequest) SetSecret(v []byte) {
-	if v == nil {
-		v = []byte{}
-	}
-	x.xxx_hidden_Secret = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 10)
-}
-
-func (x *RobotAddRequest) SetDateAttested(v *timestamppb.Timestamp) {
-	x.xxx_hidden_DateAttested = v
-}
-
-func (x *RobotAddRequest) SetKeeper(v string) {
-	x.xxx_hidden_Keeper = v
-}
-
-func (x *RobotAddRequest) SetOwnerId(v []byte) {
-	if v == nil {
-		v = []byte{}
-	}
-	x.xxx_hidden_OwnerId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 10)
-}
-
-func (x *RobotAddRequest) SetDateCreated(v *timestamppb.Timestamp) {
-	x.xxx_hidden_DateCreated = v
-}
-
-func (x *RobotAddRequest) HasId() bool {
-	if x == nil {
-		return false
-	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
-}
-
-func (x *RobotAddRequest) HasTenant() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_Tenant != nil
-}
-
-func (x *RobotAddRequest) HasThing() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_Thing != nil
-}
-
-func (x *RobotAddRequest) HasCell() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_Cell != nil
-}
-
-func (x *RobotAddRequest) HasSecret() bool {
-	if x == nil {
-		return false
-	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 5)
-}
-
-func (x *RobotAddRequest) HasDateAttested() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_DateAttested != nil
-}
-
-func (x *RobotAddRequest) HasOwnerId() bool {
-	if x == nil {
-		return false
-	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 8)
-}
-
-func (x *RobotAddRequest) HasDateCreated() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_DateCreated != nil
-}
-
-func (x *RobotAddRequest) ClearId() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
-	x.xxx_hidden_Id = nil
-}
-
-func (x *RobotAddRequest) ClearTenant() {
-	x.xxx_hidden_Tenant = nil
-}
-
-func (x *RobotAddRequest) ClearThing() {
-	x.xxx_hidden_Thing = nil
-}
-
-func (x *RobotAddRequest) ClearCell() {
-	x.xxx_hidden_Cell = nil
-}
-
-func (x *RobotAddRequest) ClearSecret() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 5)
-	x.xxx_hidden_Secret = nil
-}
-
-func (x *RobotAddRequest) ClearDateAttested() {
-	x.xxx_hidden_DateAttested = nil
-}
-
-func (x *RobotAddRequest) ClearOwnerId() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 8)
-	x.xxx_hidden_OwnerId = nil
-}
-
-func (x *RobotAddRequest) ClearDateCreated() {
-	x.xxx_hidden_DateCreated = nil
-}
-
-type RobotAddRequest_builder struct {
-	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
-
-	Id           []byte
-	Tenant       *TenantRef
-	Thing        *ThingRef
-	Cell         *CellRef
-	Alias        string
-	Secret       []byte
-	DateAttested *timestamppb.Timestamp
-	Keeper       string
-	OwnerId      []byte
-	DateCreated  *timestamppb.Timestamp
-}
-
-func (b0 RobotAddRequest_builder) Build() *RobotAddRequest {
-	m0 := &RobotAddRequest{}
-	b, x := &b0, m0
-	_, _ = b, x
-	if b.Id != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 10)
-		x.xxx_hidden_Id = b.Id
-	}
-	x.xxx_hidden_Tenant = b.Tenant
-	x.xxx_hidden_Thing = b.Thing
-	x.xxx_hidden_Cell = b.Cell
-	x.xxx_hidden_Alias = b.Alias
-	if b.Secret != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 10)
-		x.xxx_hidden_Secret = b.Secret
-	}
-	x.xxx_hidden_DateAttested = b.DateAttested
-	x.xxx_hidden_Keeper = b.Keeper
-	if b.OwnerId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 10)
-		x.xxx_hidden_OwnerId = b.OwnerId
-	}
-	x.xxx_hidden_DateCreated = b.DateCreated
-	return m0
-}
-
-type RobotAddManyRequest struct {
-	state            protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Items *[]*RobotAddRequest    `protobuf:"bytes,1,rep,name=items"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *RobotAddManyRequest) Reset() {
-	*x = RobotAddManyRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RobotAddManyRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RobotAddManyRequest) ProtoMessage() {}
-
-func (x *RobotAddManyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-func (x *RobotAddManyRequest) GetItems() []*RobotAddRequest {
-	if x != nil {
-		if x.xxx_hidden_Items != nil {
-			return *x.xxx_hidden_Items
-		}
-	}
-	return nil
-}
-
-func (x *RobotAddManyRequest) SetItems(v []*RobotAddRequest) {
-	x.xxx_hidden_Items = &v
-}
-
-type RobotAddManyRequest_builder struct {
-	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
-
-	Items []*RobotAddRequest
-}
-
-func (b0 RobotAddManyRequest_builder) Build() *RobotAddManyRequest {
-	m0 := &RobotAddManyRequest{}
-	b, x := &b0, m0
-	_, _ = b, x
-	x.xxx_hidden_Items = &b.Items
-	return m0
-}
-
-type RobotAddManyResponse struct {
-	state            protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Items *[]*Robot              `protobuf:"bytes,1,rep,name=items"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *RobotAddManyResponse) Reset() {
-	*x = RobotAddManyResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RobotAddManyResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RobotAddManyResponse) ProtoMessage() {}
-
-func (x *RobotAddManyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-func (x *RobotAddManyResponse) GetItems() []*Robot {
-	if x != nil {
-		if x.xxx_hidden_Items != nil {
-			return *x.xxx_hidden_Items
-		}
-	}
-	return nil
-}
-
-func (x *RobotAddManyResponse) SetItems(v []*Robot) {
-	x.xxx_hidden_Items = &v
-}
-
-type RobotAddManyResponse_builder struct {
-	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
-
-	Items []*Robot
-}
-
-func (b0 RobotAddManyResponse_builder) Build() *RobotAddManyResponse {
-	m0 := &RobotAddManyResponse{}
-	b, x := &b0, m0
-	_, _ = b, x
-	x.xxx_hidden_Items = &b.Items
-	return m0
-}
-
-type RobotGetRequest struct {
+type PlateGetRequest struct {
 	state             protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Ref    *RobotRef              `protobuf:"bytes,1,opt,name=ref"`
-	xxx_hidden_Select *RobotSelect           `protobuf:"bytes,2,opt,name=select"`
+	xxx_hidden_Ref    *PlateRef              `protobuf:"bytes,1,opt,name=ref"`
+	xxx_hidden_Select *PlateSelect           `protobuf:"bytes,2,opt,name=select"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
-func (x *RobotGetRequest) Reset() {
-	*x = RobotGetRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[9]
+func (x *PlateGetRequest) Reset() {
+	*x = PlateGetRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RobotGetRequest) String() string {
+func (x *PlateGetRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RobotGetRequest) ProtoMessage() {}
+func (*PlateGetRequest) ProtoMessage() {}
 
-func (x *RobotGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[9]
+func (x *PlateGetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1238,59 +823,59 @@ func (x *RobotGetRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *RobotGetRequest) GetRef() *RobotRef {
+func (x *PlateGetRequest) GetRef() *PlateRef {
 	if x != nil {
 		return x.xxx_hidden_Ref
 	}
 	return nil
 }
 
-func (x *RobotGetRequest) GetSelect() *RobotSelect {
+func (x *PlateGetRequest) GetSelect() *PlateSelect {
 	if x != nil {
 		return x.xxx_hidden_Select
 	}
 	return nil
 }
 
-func (x *RobotGetRequest) SetRef(v *RobotRef) {
+func (x *PlateGetRequest) SetRef(v *PlateRef) {
 	x.xxx_hidden_Ref = v
 }
 
-func (x *RobotGetRequest) SetSelect(v *RobotSelect) {
+func (x *PlateGetRequest) SetSelect(v *PlateSelect) {
 	x.xxx_hidden_Select = v
 }
 
-func (x *RobotGetRequest) HasRef() bool {
+func (x *PlateGetRequest) HasRef() bool {
 	if x == nil {
 		return false
 	}
 	return x.xxx_hidden_Ref != nil
 }
 
-func (x *RobotGetRequest) HasSelect() bool {
+func (x *PlateGetRequest) HasSelect() bool {
 	if x == nil {
 		return false
 	}
 	return x.xxx_hidden_Select != nil
 }
 
-func (x *RobotGetRequest) ClearRef() {
+func (x *PlateGetRequest) ClearRef() {
 	x.xxx_hidden_Ref = nil
 }
 
-func (x *RobotGetRequest) ClearSelect() {
+func (x *PlateGetRequest) ClearSelect() {
 	x.xxx_hidden_Select = nil
 }
 
-type RobotGetRequest_builder struct {
+type PlateGetRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Ref    *RobotRef
-	Select *RobotSelect
+	Ref    *PlateRef
+	Select *PlateSelect
 }
 
-func (b0 RobotGetRequest_builder) Build() *RobotGetRequest {
-	m0 := &RobotGetRequest{}
+func (b0 PlateGetRequest_builder) Build() *PlateGetRequest {
+	m0 := &PlateGetRequest{}
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_Ref = b.Ref
@@ -1298,28 +883,28 @@ func (b0 RobotGetRequest_builder) Build() *RobotGetRequest {
 	return m0
 }
 
-type RobotRef struct {
+type PlateRef struct {
 	state          protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Key isRobotRef_Key         `protobuf_oneof:"key"`
+	xxx_hidden_Key isPlateRef_Key         `protobuf_oneof:"key"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
-func (x *RobotRef) Reset() {
-	*x = RobotRef{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[10]
+func (x *PlateRef) Reset() {
+	*x = PlateRef{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RobotRef) String() string {
+func (x *PlateRef) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RobotRef) ProtoMessage() {}
+func (*PlateRef) ProtoMessage() {}
 
-func (x *RobotRef) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[10]
+func (x *PlateRef) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,145 +915,145 @@ func (x *RobotRef) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *RobotRef) GetId() []byte {
+func (x *PlateRef) GetId() []byte {
 	if x != nil {
-		if x, ok := x.xxx_hidden_Key.(*robotRef_Id); ok {
+		if x, ok := x.xxx_hidden_Key.(*plateRef_Id); ok {
 			return x.Id
 		}
 	}
 	return nil
 }
 
-func (x *RobotRef) GetSlug() *RobotRefBySlug {
+func (x *PlateRef) GetSlug() *PlateRefBySlug {
 	if x != nil {
-		if x, ok := x.xxx_hidden_Key.(*robotRef_Slug); ok {
+		if x, ok := x.xxx_hidden_Key.(*plateRef_Slug); ok {
 			return x.Slug
 		}
 	}
 	return nil
 }
 
-func (x *RobotRef) SetId(v []byte) {
+func (x *PlateRef) SetId(v []byte) {
 	if v == nil {
 		v = []byte{}
 	}
-	x.xxx_hidden_Key = &robotRef_Id{v}
+	x.xxx_hidden_Key = &plateRef_Id{v}
 }
 
-func (x *RobotRef) SetSlug(v *RobotRefBySlug) {
+func (x *PlateRef) SetSlug(v *PlateRefBySlug) {
 	if v == nil {
 		x.xxx_hidden_Key = nil
 		return
 	}
-	x.xxx_hidden_Key = &robotRef_Slug{v}
+	x.xxx_hidden_Key = &plateRef_Slug{v}
 }
 
-func (x *RobotRef) HasKey() bool {
+func (x *PlateRef) HasKey() bool {
 	if x == nil {
 		return false
 	}
 	return x.xxx_hidden_Key != nil
 }
 
-func (x *RobotRef) HasId() bool {
+func (x *PlateRef) HasId() bool {
 	if x == nil {
 		return false
 	}
-	_, ok := x.xxx_hidden_Key.(*robotRef_Id)
+	_, ok := x.xxx_hidden_Key.(*plateRef_Id)
 	return ok
 }
 
-func (x *RobotRef) HasSlug() bool {
+func (x *PlateRef) HasSlug() bool {
 	if x == nil {
 		return false
 	}
-	_, ok := x.xxx_hidden_Key.(*robotRef_Slug)
+	_, ok := x.xxx_hidden_Key.(*plateRef_Slug)
 	return ok
 }
 
-func (x *RobotRef) ClearKey() {
+func (x *PlateRef) ClearKey() {
 	x.xxx_hidden_Key = nil
 }
 
-func (x *RobotRef) ClearId() {
-	if _, ok := x.xxx_hidden_Key.(*robotRef_Id); ok {
+func (x *PlateRef) ClearId() {
+	if _, ok := x.xxx_hidden_Key.(*plateRef_Id); ok {
 		x.xxx_hidden_Key = nil
 	}
 }
 
-func (x *RobotRef) ClearSlug() {
-	if _, ok := x.xxx_hidden_Key.(*robotRef_Slug); ok {
+func (x *PlateRef) ClearSlug() {
+	if _, ok := x.xxx_hidden_Key.(*plateRef_Slug); ok {
 		x.xxx_hidden_Key = nil
 	}
 }
 
-const RobotRef_Key_not_set_case case_RobotRef_Key = 0
-const RobotRef_Id_case case_RobotRef_Key = 1
-const RobotRef_Slug_case case_RobotRef_Key = 4
+const PlateRef_Key_not_set_case case_PlateRef_Key = 0
+const PlateRef_Id_case case_PlateRef_Key = 1
+const PlateRef_Slug_case case_PlateRef_Key = 4
 
-func (x *RobotRef) WhichKey() case_RobotRef_Key {
+func (x *PlateRef) WhichKey() case_PlateRef_Key {
 	if x == nil {
-		return RobotRef_Key_not_set_case
+		return PlateRef_Key_not_set_case
 	}
 	switch x.xxx_hidden_Key.(type) {
-	case *robotRef_Id:
-		return RobotRef_Id_case
-	case *robotRef_Slug:
-		return RobotRef_Slug_case
+	case *plateRef_Id:
+		return PlateRef_Id_case
+	case *plateRef_Slug:
+		return PlateRef_Slug_case
 	default:
-		return RobotRef_Key_not_set_case
+		return PlateRef_Key_not_set_case
 	}
 }
 
-type RobotRef_builder struct {
+type PlateRef_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	// Fields of oneof xxx_hidden_Key:
 	Id   []byte
-	Slug *RobotRefBySlug
+	Slug *PlateRefBySlug
 	// -- end of xxx_hidden_Key
 }
 
-func (b0 RobotRef_builder) Build() *RobotRef {
-	m0 := &RobotRef{}
+func (b0 PlateRef_builder) Build() *PlateRef {
+	m0 := &PlateRef{}
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Id != nil {
-		x.xxx_hidden_Key = &robotRef_Id{b.Id}
+		x.xxx_hidden_Key = &plateRef_Id{b.Id}
 	}
 	if b.Slug != nil {
-		x.xxx_hidden_Key = &robotRef_Slug{b.Slug}
+		x.xxx_hidden_Key = &plateRef_Slug{b.Slug}
 	}
 	return m0
 }
 
-type case_RobotRef_Key protoreflect.FieldNumber
+type case_PlateRef_Key protoreflect.FieldNumber
 
-func (x case_RobotRef_Key) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[10].Descriptor()
+func (x case_PlateRef_Key) String() string {
+	md := file_app_robot_svc_g_proto_msgTypes[7].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
 	return protoimpl.X.MessageFieldStringOf(md, protoreflect.FieldNumber(x))
 }
 
-type isRobotRef_Key interface {
-	isRobotRef_Key()
+type isPlateRef_Key interface {
+	isPlateRef_Key()
 }
 
-type robotRef_Id struct {
+type plateRef_Id struct {
 	Id []byte `protobuf:"bytes,1,opt,name=id,oneof"`
 }
 
-type robotRef_Slug struct {
-	Slug *RobotRefBySlug `protobuf:"bytes,4,opt,name=slug,oneof"`
+type plateRef_Slug struct {
+	Slug *PlateRefBySlug `protobuf:"bytes,4,opt,name=slug,oneof"`
 }
 
-func (*robotRef_Id) isRobotRef_Key() {}
+func (*plateRef_Id) isPlateRef_Key() {}
 
-func (*robotRef_Slug) isRobotRef_Key() {}
+func (*plateRef_Slug) isPlateRef_Key() {}
 
-type RobotRefBySlug struct {
+type PlateRefBySlug struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Alias       *string                `protobuf:"bytes,4,opt,name=alias"`
 	xxx_hidden_Tenant      *TenantRef             `protobuf:"bytes,2,opt,name=tenant"`
@@ -1478,21 +1063,21 @@ type RobotRefBySlug struct {
 	sizeCache              protoimpl.SizeCache
 }
 
-func (x *RobotRefBySlug) Reset() {
-	*x = RobotRefBySlug{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[11]
+func (x *PlateRefBySlug) Reset() {
+	*x = PlateRefBySlug{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RobotRefBySlug) String() string {
+func (x *PlateRefBySlug) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RobotRefBySlug) ProtoMessage() {}
+func (*PlateRefBySlug) ProtoMessage() {}
 
-func (x *RobotRefBySlug) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[11]
+func (x *PlateRefBySlug) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1503,7 +1088,7 @@ func (x *RobotRefBySlug) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *RobotRefBySlug) GetAlias() string {
+func (x *PlateRefBySlug) GetAlias() string {
 	if x != nil {
 		if x.xxx_hidden_Alias != nil {
 			return *x.xxx_hidden_Alias
@@ -1513,54 +1098,54 @@ func (x *RobotRefBySlug) GetAlias() string {
 	return ""
 }
 
-func (x *RobotRefBySlug) GetTenant() *TenantRef {
+func (x *PlateRefBySlug) GetTenant() *TenantRef {
 	if x != nil {
 		return x.xxx_hidden_Tenant
 	}
 	return nil
 }
 
-func (x *RobotRefBySlug) SetAlias(v string) {
+func (x *PlateRefBySlug) SetAlias(v string) {
 	x.xxx_hidden_Alias = &v
 	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
 }
 
-func (x *RobotRefBySlug) SetTenant(v *TenantRef) {
+func (x *PlateRefBySlug) SetTenant(v *TenantRef) {
 	x.xxx_hidden_Tenant = v
 }
 
-func (x *RobotRefBySlug) HasAlias() bool {
+func (x *PlateRefBySlug) HasAlias() bool {
 	if x == nil {
 		return false
 	}
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
 }
 
-func (x *RobotRefBySlug) HasTenant() bool {
+func (x *PlateRefBySlug) HasTenant() bool {
 	if x == nil {
 		return false
 	}
 	return x.xxx_hidden_Tenant != nil
 }
 
-func (x *RobotRefBySlug) ClearAlias() {
+func (x *PlateRefBySlug) ClearAlias() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_Alias = nil
 }
 
-func (x *RobotRefBySlug) ClearTenant() {
+func (x *PlateRefBySlug) ClearTenant() {
 	x.xxx_hidden_Tenant = nil
 }
 
-type RobotRefBySlug_builder struct {
+type PlateRefBySlug_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	Alias  *string
 	Tenant *TenantRef
 }
 
-func (b0 RobotRefBySlug_builder) Build() *RobotRefBySlug {
-	m0 := &RobotRefBySlug{}
+func (b0 PlateRefBySlug_builder) Build() *PlateRefBySlug {
+	m0 := &PlateRefBySlug{}
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Alias != nil {
@@ -1568,6 +1153,161 @@ func (b0 RobotRefBySlug_builder) Build() *RobotRefBySlug {
 		x.xxx_hidden_Alias = b.Alias
 	}
 	x.xxx_hidden_Tenant = b.Tenant
+	return m0
+}
+
+type PlateSelect struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_All         bool                   `protobuf:"varint,1,opt,name=all"`
+	xxx_hidden_Tenant      *TenantSelect          `protobuf:"bytes,2,opt,name=tenant"`
+	xxx_hidden_Alias       bool                   `protobuf:"varint,4,opt,name=alias"`
+	xxx_hidden_Robot       *RobotSelect           `protobuf:"bytes,8,opt,name=robot"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *PlateSelect) Reset() {
+	*x = PlateSelect{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlateSelect) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlateSelect) ProtoMessage() {}
+
+func (x *PlateSelect) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PlateSelect) GetAll() bool {
+	if x != nil {
+		return x.xxx_hidden_All
+	}
+	return false
+}
+
+func (x *PlateSelect) GetTenant() *TenantSelect {
+	if x != nil {
+		return x.xxx_hidden_Tenant
+	}
+	return nil
+}
+
+func (x *PlateSelect) GetAlias() bool {
+	if x != nil {
+		return x.xxx_hidden_Alias
+	}
+	return false
+}
+
+func (x *PlateSelect) GetRobot() *RobotSelect {
+	if x != nil {
+		return x.xxx_hidden_Robot
+	}
+	return nil
+}
+
+func (x *PlateSelect) SetAll(v bool) {
+	x.xxx_hidden_All = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
+}
+
+func (x *PlateSelect) SetTenant(v *TenantSelect) {
+	x.xxx_hidden_Tenant = v
+}
+
+func (x *PlateSelect) SetAlias(v bool) {
+	x.xxx_hidden_Alias = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 4)
+}
+
+func (x *PlateSelect) SetRobot(v *RobotSelect) {
+	x.xxx_hidden_Robot = v
+}
+
+func (x *PlateSelect) HasAll() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *PlateSelect) HasTenant() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Tenant != nil
+}
+
+func (x *PlateSelect) HasAlias() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 2)
+}
+
+func (x *PlateSelect) HasRobot() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Robot != nil
+}
+
+func (x *PlateSelect) ClearAll() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_All = false
+}
+
+func (x *PlateSelect) ClearTenant() {
+	x.xxx_hidden_Tenant = nil
+}
+
+func (x *PlateSelect) ClearAlias() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 2)
+	x.xxx_hidden_Alias = false
+}
+
+func (x *PlateSelect) ClearRobot() {
+	x.xxx_hidden_Robot = nil
+}
+
+type PlateSelect_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	All    *bool
+	Tenant *TenantSelect
+	Alias  *bool
+	Robot  *RobotSelect
+}
+
+func (b0 PlateSelect_builder) Build() *PlateSelect {
+	m0 := &PlateSelect{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.All != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
+		x.xxx_hidden_All = *b.All
+	}
+	x.xxx_hidden_Tenant = b.Tenant
+	if b.Alias != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 4)
+		x.xxx_hidden_Alias = *b.Alias
+	}
+	x.xxx_hidden_Robot = b.Robot
 	return m0
 }
 
@@ -1593,7 +1333,7 @@ type RobotSelect struct {
 
 func (x *RobotSelect) Reset() {
 	*x = RobotSelect{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[12]
+	mi := &file_app_robot_svc_g_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1605,7 +1345,7 @@ func (x *RobotSelect) String() string {
 func (*RobotSelect) ProtoMessage() {}
 
 func (x *RobotSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[12]
+	mi := &file_app_robot_svc_g_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1961,6 +1701,1582 @@ func (b0 RobotSelect_builder) Build() *RobotSelect {
 	return m0
 }
 
+type PlatePatchRequest struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Ref         *PlateRef              `protobuf:"bytes,1,opt,name=ref"`
+	xxx_hidden_Alias       *string                `protobuf:"bytes,8,opt,name=alias"`
+	xxx_hidden_Robot       *RobotRef              `protobuf:"bytes,16,opt,name=robot"`
+	xxx_hidden_RobotNull   bool                   `protobuf:"varint,17,opt,name=robot_null,json=robotNull"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *PlatePatchRequest) Reset() {
+	*x = PlatePatchRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlatePatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlatePatchRequest) ProtoMessage() {}
+
+func (x *PlatePatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PlatePatchRequest) GetRef() *PlateRef {
+	if x != nil {
+		return x.xxx_hidden_Ref
+	}
+	return nil
+}
+
+func (x *PlatePatchRequest) GetAlias() string {
+	if x != nil {
+		if x.xxx_hidden_Alias != nil {
+			return *x.xxx_hidden_Alias
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *PlatePatchRequest) GetRobot() *RobotRef {
+	if x != nil {
+		return x.xxx_hidden_Robot
+	}
+	return nil
+}
+
+func (x *PlatePatchRequest) GetRobotNull() bool {
+	if x != nil {
+		return x.xxx_hidden_RobotNull
+	}
+	return false
+}
+
+func (x *PlatePatchRequest) SetRef(v *PlateRef) {
+	x.xxx_hidden_Ref = v
+}
+
+func (x *PlatePatchRequest) SetAlias(v string) {
+	x.xxx_hidden_Alias = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 4)
+}
+
+func (x *PlatePatchRequest) SetRobot(v *RobotRef) {
+	x.xxx_hidden_Robot = v
+}
+
+func (x *PlatePatchRequest) SetRobotNull(v bool) {
+	x.xxx_hidden_RobotNull = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
+}
+
+func (x *PlatePatchRequest) HasRef() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Ref != nil
+}
+
+func (x *PlatePatchRequest) HasAlias() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
+}
+
+func (x *PlatePatchRequest) HasRobot() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Robot != nil
+}
+
+func (x *PlatePatchRequest) HasRobotNull() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
+}
+
+func (x *PlatePatchRequest) ClearRef() {
+	x.xxx_hidden_Ref = nil
+}
+
+func (x *PlatePatchRequest) ClearAlias() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
+	x.xxx_hidden_Alias = nil
+}
+
+func (x *PlatePatchRequest) ClearRobot() {
+	x.xxx_hidden_Robot = nil
+}
+
+func (x *PlatePatchRequest) ClearRobotNull() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
+	x.xxx_hidden_RobotNull = false
+}
+
+type PlatePatchRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Ref   *PlateRef
+	Alias *string
+	Robot *RobotRef
+	// Clear robot instead of writing it.
+	// It takes a field of its own because an unset value already means
+	// "leave it alone", so no value could have meant NULL. It wins
+	// outright: setting both this and robot clears.
+	RobotNull *bool
+}
+
+func (b0 PlatePatchRequest_builder) Build() *PlatePatchRequest {
+	m0 := &PlatePatchRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Ref = b.Ref
+	if b.Alias != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 4)
+		x.xxx_hidden_Alias = b.Alias
+	}
+	x.xxx_hidden_Robot = b.Robot
+	if b.RobotNull != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		x.xxx_hidden_RobotNull = *b.RobotNull
+	}
+	return m0
+}
+
+type RobotRef struct {
+	state          protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Key isRobotRef_Key         `protobuf_oneof:"key"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RobotRef) Reset() {
+	*x = RobotRef{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RobotRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RobotRef) ProtoMessage() {}
+
+func (x *RobotRef) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *RobotRef) GetId() []byte {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Key.(*robotRef_Id); ok {
+			return x.Id
+		}
+	}
+	return nil
+}
+
+func (x *RobotRef) GetSlug() *RobotRefBySlug {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Key.(*robotRef_Slug); ok {
+			return x.Slug
+		}
+	}
+	return nil
+}
+
+func (x *RobotRef) SetId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Key = &robotRef_Id{v}
+}
+
+func (x *RobotRef) SetSlug(v *RobotRefBySlug) {
+	if v == nil {
+		x.xxx_hidden_Key = nil
+		return
+	}
+	x.xxx_hidden_Key = &robotRef_Slug{v}
+}
+
+func (x *RobotRef) HasKey() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Key != nil
+}
+
+func (x *RobotRef) HasId() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Key.(*robotRef_Id)
+	return ok
+}
+
+func (x *RobotRef) HasSlug() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Key.(*robotRef_Slug)
+	return ok
+}
+
+func (x *RobotRef) ClearKey() {
+	x.xxx_hidden_Key = nil
+}
+
+func (x *RobotRef) ClearId() {
+	if _, ok := x.xxx_hidden_Key.(*robotRef_Id); ok {
+		x.xxx_hidden_Key = nil
+	}
+}
+
+func (x *RobotRef) ClearSlug() {
+	if _, ok := x.xxx_hidden_Key.(*robotRef_Slug); ok {
+		x.xxx_hidden_Key = nil
+	}
+}
+
+const RobotRef_Key_not_set_case case_RobotRef_Key = 0
+const RobotRef_Id_case case_RobotRef_Key = 1
+const RobotRef_Slug_case case_RobotRef_Key = 4
+
+func (x *RobotRef) WhichKey() case_RobotRef_Key {
+	if x == nil {
+		return RobotRef_Key_not_set_case
+	}
+	switch x.xxx_hidden_Key.(type) {
+	case *robotRef_Id:
+		return RobotRef_Id_case
+	case *robotRef_Slug:
+		return RobotRef_Slug_case
+	default:
+		return RobotRef_Key_not_set_case
+	}
+}
+
+type RobotRef_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Fields of oneof xxx_hidden_Key:
+	Id   []byte
+	Slug *RobotRefBySlug
+	// -- end of xxx_hidden_Key
+}
+
+func (b0 RobotRef_builder) Build() *RobotRef {
+	m0 := &RobotRef{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.Id != nil {
+		x.xxx_hidden_Key = &robotRef_Id{b.Id}
+	}
+	if b.Slug != nil {
+		x.xxx_hidden_Key = &robotRef_Slug{b.Slug}
+	}
+	return m0
+}
+
+type case_RobotRef_Key protoreflect.FieldNumber
+
+func (x case_RobotRef_Key) String() string {
+	md := file_app_robot_svc_g_proto_msgTypes[12].Descriptor()
+	if x == 0 {
+		return "not set"
+	}
+	return protoimpl.X.MessageFieldStringOf(md, protoreflect.FieldNumber(x))
+}
+
+type isRobotRef_Key interface {
+	isRobotRef_Key()
+}
+
+type robotRef_Id struct {
+	Id []byte `protobuf:"bytes,1,opt,name=id,oneof"`
+}
+
+type robotRef_Slug struct {
+	Slug *RobotRefBySlug `protobuf:"bytes,4,opt,name=slug,oneof"`
+}
+
+func (*robotRef_Id) isRobotRef_Key() {}
+
+func (*robotRef_Slug) isRobotRef_Key() {}
+
+type RobotRefBySlug struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Alias       *string                `protobuf:"bytes,4,opt,name=alias"`
+	xxx_hidden_Tenant      *TenantRef             `protobuf:"bytes,2,opt,name=tenant"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *RobotRefBySlug) Reset() {
+	*x = RobotRefBySlug{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RobotRefBySlug) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RobotRefBySlug) ProtoMessage() {}
+
+func (x *RobotRefBySlug) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *RobotRefBySlug) GetAlias() string {
+	if x != nil {
+		if x.xxx_hidden_Alias != nil {
+			return *x.xxx_hidden_Alias
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *RobotRefBySlug) GetTenant() *TenantRef {
+	if x != nil {
+		return x.xxx_hidden_Tenant
+	}
+	return nil
+}
+
+func (x *RobotRefBySlug) SetAlias(v string) {
+	x.xxx_hidden_Alias = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
+}
+
+func (x *RobotRefBySlug) SetTenant(v *TenantRef) {
+	x.xxx_hidden_Tenant = v
+}
+
+func (x *RobotRefBySlug) HasAlias() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *RobotRefBySlug) HasTenant() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Tenant != nil
+}
+
+func (x *RobotRefBySlug) ClearAlias() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_Alias = nil
+}
+
+func (x *RobotRefBySlug) ClearTenant() {
+	x.xxx_hidden_Tenant = nil
+}
+
+type RobotRefBySlug_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Alias  *string
+	Tenant *TenantRef
+}
+
+func (b0 RobotRefBySlug_builder) Build() *RobotRefBySlug {
+	m0 := &RobotRefBySlug{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.Alias != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 2)
+		x.xxx_hidden_Alias = b.Alias
+	}
+	x.xxx_hidden_Tenant = b.Tenant
+	return m0
+}
+
+type PlateApplyRequest struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Ref   *PlateRef              `protobuf:"bytes,1,opt,name=ref"`
+	xxx_hidden_Patch *patchpb.Patch         `protobuf:"bytes,2,opt,name=patch"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *PlateApplyRequest) Reset() {
+	*x = PlateApplyRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlateApplyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlateApplyRequest) ProtoMessage() {}
+
+func (x *PlateApplyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PlateApplyRequest) GetRef() *PlateRef {
+	if x != nil {
+		return x.xxx_hidden_Ref
+	}
+	return nil
+}
+
+func (x *PlateApplyRequest) GetPatch() *patchpb.Patch {
+	if x != nil {
+		return x.xxx_hidden_Patch
+	}
+	return nil
+}
+
+func (x *PlateApplyRequest) SetRef(v *PlateRef) {
+	x.xxx_hidden_Ref = v
+}
+
+func (x *PlateApplyRequest) SetPatch(v *patchpb.Patch) {
+	x.xxx_hidden_Patch = v
+}
+
+func (x *PlateApplyRequest) HasRef() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Ref != nil
+}
+
+func (x *PlateApplyRequest) HasPatch() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Patch != nil
+}
+
+func (x *PlateApplyRequest) ClearRef() {
+	x.xxx_hidden_Ref = nil
+}
+
+func (x *PlateApplyRequest) ClearPatch() {
+	x.xxx_hidden_Patch = nil
+}
+
+type PlateApplyRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Ref   *PlateRef
+	Patch *patchpb.Patch
+}
+
+func (b0 PlateApplyRequest_builder) Build() *PlateApplyRequest {
+	m0 := &PlateApplyRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Ref = b.Ref
+	x.xxx_hidden_Patch = b.Patch
+	return m0
+}
+
+type PalletAddRequest struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id          []byte                 `protobuf:"bytes,1,opt,name=id"`
+	xxx_hidden_Robot       *RobotRef              `protobuf:"bytes,8,opt,name=robot"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *PalletAddRequest) Reset() {
+	*x = PalletAddRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PalletAddRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PalletAddRequest) ProtoMessage() {}
+
+func (x *PalletAddRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PalletAddRequest) GetId() []byte {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return nil
+}
+
+func (x *PalletAddRequest) GetRobot() *RobotRef {
+	if x != nil {
+		return x.xxx_hidden_Robot
+	}
+	return nil
+}
+
+func (x *PalletAddRequest) SetId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Id = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
+}
+
+func (x *PalletAddRequest) SetRobot(v *RobotRef) {
+	x.xxx_hidden_Robot = v
+}
+
+func (x *PalletAddRequest) HasId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *PalletAddRequest) HasRobot() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Robot != nil
+}
+
+func (x *PalletAddRequest) ClearId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_Id = nil
+}
+
+func (x *PalletAddRequest) ClearRobot() {
+	x.xxx_hidden_Robot = nil
+}
+
+type PalletAddRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id    []byte
+	Robot *RobotRef
+}
+
+func (b0 PalletAddRequest_builder) Build() *PalletAddRequest {
+	m0 := &PalletAddRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.Id != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 2)
+		x.xxx_hidden_Id = b.Id
+	}
+	x.xxx_hidden_Robot = b.Robot
+	return m0
+}
+
+type PalletAddManyRequest struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Items *[]*PalletAddRequest   `protobuf:"bytes,1,rep,name=items"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *PalletAddManyRequest) Reset() {
+	*x = PalletAddManyRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PalletAddManyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PalletAddManyRequest) ProtoMessage() {}
+
+func (x *PalletAddManyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PalletAddManyRequest) GetItems() []*PalletAddRequest {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
+func (x *PalletAddManyRequest) SetItems(v []*PalletAddRequest) {
+	x.xxx_hidden_Items = &v
+}
+
+type PalletAddManyRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Items []*PalletAddRequest
+}
+
+func (b0 PalletAddManyRequest_builder) Build() *PalletAddManyRequest {
+	m0 := &PalletAddManyRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Items = &b.Items
+	return m0
+}
+
+type PalletAddManyResponse struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Items *[]*Pallet             `protobuf:"bytes,1,rep,name=items"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *PalletAddManyResponse) Reset() {
+	*x = PalletAddManyResponse{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PalletAddManyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PalletAddManyResponse) ProtoMessage() {}
+
+func (x *PalletAddManyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PalletAddManyResponse) GetItems() []*Pallet {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
+func (x *PalletAddManyResponse) SetItems(v []*Pallet) {
+	x.xxx_hidden_Items = &v
+}
+
+type PalletAddManyResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Items []*Pallet
+}
+
+func (b0 PalletAddManyResponse_builder) Build() *PalletAddManyResponse {
+	m0 := &PalletAddManyResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Items = &b.Items
+	return m0
+}
+
+type PalletGetRequest struct {
+	state             protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Ref    *PalletRef             `protobuf:"bytes,1,opt,name=ref"`
+	xxx_hidden_Select *PalletSelect          `protobuf:"bytes,2,opt,name=select"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *PalletGetRequest) Reset() {
+	*x = PalletGetRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PalletGetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PalletGetRequest) ProtoMessage() {}
+
+func (x *PalletGetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PalletGetRequest) GetRef() *PalletRef {
+	if x != nil {
+		return x.xxx_hidden_Ref
+	}
+	return nil
+}
+
+func (x *PalletGetRequest) GetSelect() *PalletSelect {
+	if x != nil {
+		return x.xxx_hidden_Select
+	}
+	return nil
+}
+
+func (x *PalletGetRequest) SetRef(v *PalletRef) {
+	x.xxx_hidden_Ref = v
+}
+
+func (x *PalletGetRequest) SetSelect(v *PalletSelect) {
+	x.xxx_hidden_Select = v
+}
+
+func (x *PalletGetRequest) HasRef() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Ref != nil
+}
+
+func (x *PalletGetRequest) HasSelect() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Select != nil
+}
+
+func (x *PalletGetRequest) ClearRef() {
+	x.xxx_hidden_Ref = nil
+}
+
+func (x *PalletGetRequest) ClearSelect() {
+	x.xxx_hidden_Select = nil
+}
+
+type PalletGetRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Ref    *PalletRef
+	Select *PalletSelect
+}
+
+func (b0 PalletGetRequest_builder) Build() *PalletGetRequest {
+	m0 := &PalletGetRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Ref = b.Ref
+	x.xxx_hidden_Select = b.Select
+	return m0
+}
+
+type PalletRef struct {
+	state          protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Key isPalletRef_Key        `protobuf_oneof:"key"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PalletRef) Reset() {
+	*x = PalletRef{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PalletRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PalletRef) ProtoMessage() {}
+
+func (x *PalletRef) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PalletRef) GetId() []byte {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Key.(*palletRef_Id); ok {
+			return x.Id
+		}
+	}
+	return nil
+}
+
+func (x *PalletRef) SetId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Key = &palletRef_Id{v}
+}
+
+func (x *PalletRef) HasKey() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Key != nil
+}
+
+func (x *PalletRef) HasId() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Key.(*palletRef_Id)
+	return ok
+}
+
+func (x *PalletRef) ClearKey() {
+	x.xxx_hidden_Key = nil
+}
+
+func (x *PalletRef) ClearId() {
+	if _, ok := x.xxx_hidden_Key.(*palletRef_Id); ok {
+		x.xxx_hidden_Key = nil
+	}
+}
+
+const PalletRef_Key_not_set_case case_PalletRef_Key = 0
+const PalletRef_Id_case case_PalletRef_Key = 1
+
+func (x *PalletRef) WhichKey() case_PalletRef_Key {
+	if x == nil {
+		return PalletRef_Key_not_set_case
+	}
+	switch x.xxx_hidden_Key.(type) {
+	case *palletRef_Id:
+		return PalletRef_Id_case
+	default:
+		return PalletRef_Key_not_set_case
+	}
+}
+
+type PalletRef_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Fields of oneof xxx_hidden_Key:
+	Id []byte
+	// -- end of xxx_hidden_Key
+}
+
+func (b0 PalletRef_builder) Build() *PalletRef {
+	m0 := &PalletRef{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.Id != nil {
+		x.xxx_hidden_Key = &palletRef_Id{b.Id}
+	}
+	return m0
+}
+
+type case_PalletRef_Key protoreflect.FieldNumber
+
+func (x case_PalletRef_Key) String() string {
+	md := file_app_robot_svc_g_proto_msgTypes[19].Descriptor()
+	if x == 0 {
+		return "not set"
+	}
+	return protoimpl.X.MessageFieldStringOf(md, protoreflect.FieldNumber(x))
+}
+
+type isPalletRef_Key interface {
+	isPalletRef_Key()
+}
+
+type palletRef_Id struct {
+	Id []byte `protobuf:"bytes,1,opt,name=id,oneof"`
+}
+
+func (*palletRef_Id) isPalletRef_Key() {}
+
+type PalletSelect struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_All         bool                   `protobuf:"varint,1,opt,name=all"`
+	xxx_hidden_Robot       *RobotSelect           `protobuf:"bytes,8,opt,name=robot"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *PalletSelect) Reset() {
+	*x = PalletSelect{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PalletSelect) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PalletSelect) ProtoMessage() {}
+
+func (x *PalletSelect) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *PalletSelect) GetAll() bool {
+	if x != nil {
+		return x.xxx_hidden_All
+	}
+	return false
+}
+
+func (x *PalletSelect) GetRobot() *RobotSelect {
+	if x != nil {
+		return x.xxx_hidden_Robot
+	}
+	return nil
+}
+
+func (x *PalletSelect) SetAll(v bool) {
+	x.xxx_hidden_All = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
+}
+
+func (x *PalletSelect) SetRobot(v *RobotSelect) {
+	x.xxx_hidden_Robot = v
+}
+
+func (x *PalletSelect) HasAll() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *PalletSelect) HasRobot() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Robot != nil
+}
+
+func (x *PalletSelect) ClearAll() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_All = false
+}
+
+func (x *PalletSelect) ClearRobot() {
+	x.xxx_hidden_Robot = nil
+}
+
+type PalletSelect_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	All   *bool
+	Robot *RobotSelect
+}
+
+func (b0 PalletSelect_builder) Build() *PalletSelect {
+	m0 := &PalletSelect{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.All != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 2)
+		x.xxx_hidden_All = *b.All
+	}
+	x.xxx_hidden_Robot = b.Robot
+	return m0
+}
+
+type RobotAddRequest struct {
+	state                   protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id           []byte                 `protobuf:"bytes,1,opt,name=id"`
+	xxx_hidden_Tenant       *TenantRef             `protobuf:"bytes,2,opt,name=tenant"`
+	xxx_hidden_Thing        *ThingRef              `protobuf:"bytes,30,opt,name=thing"`
+	xxx_hidden_Cell         *CellRef               `protobuf:"bytes,3,opt,name=cell"`
+	xxx_hidden_Alias        string                 `protobuf:"bytes,4,opt,name=alias"`
+	xxx_hidden_Secret       []byte                 `protobuf:"bytes,8,opt,name=secret"`
+	xxx_hidden_DateAttested *timestamppb.Timestamp `protobuf:"bytes,31,opt,name=date_attested,json=dateAttested"`
+	xxx_hidden_Keeper       string                 `protobuf:"bytes,32,opt,name=keeper"`
+	xxx_hidden_OwnerId      []byte                 `protobuf:"bytes,33,opt,name=owner_id,json=ownerId"`
+	xxx_hidden_DateCreated  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
+	XXX_raceDetectHookData  protoimpl.RaceDetectHookData
+	XXX_presence            [1]uint32
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *RobotAddRequest) Reset() {
+	*x = RobotAddRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RobotAddRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RobotAddRequest) ProtoMessage() {}
+
+func (x *RobotAddRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *RobotAddRequest) GetId() []byte {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetTenant() *TenantRef {
+	if x != nil {
+		return x.xxx_hidden_Tenant
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetThing() *ThingRef {
+	if x != nil {
+		return x.xxx_hidden_Thing
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetCell() *CellRef {
+	if x != nil {
+		return x.xxx_hidden_Cell
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetAlias() string {
+	if x != nil {
+		return x.xxx_hidden_Alias
+	}
+	return ""
+}
+
+func (x *RobotAddRequest) GetSecret() []byte {
+	if x != nil {
+		return x.xxx_hidden_Secret
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetDateAttested() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_DateAttested
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetKeeper() string {
+	if x != nil {
+		return x.xxx_hidden_Keeper
+	}
+	return ""
+}
+
+func (x *RobotAddRequest) GetOwnerId() []byte {
+	if x != nil {
+		return x.xxx_hidden_OwnerId
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetDateCreated() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_DateCreated
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) SetId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Id = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 10)
+}
+
+func (x *RobotAddRequest) SetTenant(v *TenantRef) {
+	x.xxx_hidden_Tenant = v
+}
+
+func (x *RobotAddRequest) SetThing(v *ThingRef) {
+	x.xxx_hidden_Thing = v
+}
+
+func (x *RobotAddRequest) SetCell(v *CellRef) {
+	x.xxx_hidden_Cell = v
+}
+
+func (x *RobotAddRequest) SetAlias(v string) {
+	x.xxx_hidden_Alias = v
+}
+
+func (x *RobotAddRequest) SetSecret(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Secret = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 10)
+}
+
+func (x *RobotAddRequest) SetDateAttested(v *timestamppb.Timestamp) {
+	x.xxx_hidden_DateAttested = v
+}
+
+func (x *RobotAddRequest) SetKeeper(v string) {
+	x.xxx_hidden_Keeper = v
+}
+
+func (x *RobotAddRequest) SetOwnerId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_OwnerId = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 10)
+}
+
+func (x *RobotAddRequest) SetDateCreated(v *timestamppb.Timestamp) {
+	x.xxx_hidden_DateCreated = v
+}
+
+func (x *RobotAddRequest) HasId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
+}
+
+func (x *RobotAddRequest) HasTenant() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Tenant != nil
+}
+
+func (x *RobotAddRequest) HasThing() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Thing != nil
+}
+
+func (x *RobotAddRequest) HasCell() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Cell != nil
+}
+
+func (x *RobotAddRequest) HasSecret() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 5)
+}
+
+func (x *RobotAddRequest) HasDateAttested() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_DateAttested != nil
+}
+
+func (x *RobotAddRequest) HasOwnerId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 8)
+}
+
+func (x *RobotAddRequest) HasDateCreated() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_DateCreated != nil
+}
+
+func (x *RobotAddRequest) ClearId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
+	x.xxx_hidden_Id = nil
+}
+
+func (x *RobotAddRequest) ClearTenant() {
+	x.xxx_hidden_Tenant = nil
+}
+
+func (x *RobotAddRequest) ClearThing() {
+	x.xxx_hidden_Thing = nil
+}
+
+func (x *RobotAddRequest) ClearCell() {
+	x.xxx_hidden_Cell = nil
+}
+
+func (x *RobotAddRequest) ClearSecret() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 5)
+	x.xxx_hidden_Secret = nil
+}
+
+func (x *RobotAddRequest) ClearDateAttested() {
+	x.xxx_hidden_DateAttested = nil
+}
+
+func (x *RobotAddRequest) ClearOwnerId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 8)
+	x.xxx_hidden_OwnerId = nil
+}
+
+func (x *RobotAddRequest) ClearDateCreated() {
+	x.xxx_hidden_DateCreated = nil
+}
+
+type RobotAddRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id           []byte
+	Tenant       *TenantRef
+	Thing        *ThingRef
+	Cell         *CellRef
+	Alias        string
+	Secret       []byte
+	DateAttested *timestamppb.Timestamp
+	Keeper       string
+	OwnerId      []byte
+	DateCreated  *timestamppb.Timestamp
+}
+
+func (b0 RobotAddRequest_builder) Build() *RobotAddRequest {
+	m0 := &RobotAddRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.Id != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 10)
+		x.xxx_hidden_Id = b.Id
+	}
+	x.xxx_hidden_Tenant = b.Tenant
+	x.xxx_hidden_Thing = b.Thing
+	x.xxx_hidden_Cell = b.Cell
+	x.xxx_hidden_Alias = b.Alias
+	if b.Secret != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 10)
+		x.xxx_hidden_Secret = b.Secret
+	}
+	x.xxx_hidden_DateAttested = b.DateAttested
+	x.xxx_hidden_Keeper = b.Keeper
+	if b.OwnerId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 10)
+		x.xxx_hidden_OwnerId = b.OwnerId
+	}
+	x.xxx_hidden_DateCreated = b.DateCreated
+	return m0
+}
+
+type RobotAddManyRequest struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Items *[]*RobotAddRequest    `protobuf:"bytes,1,rep,name=items"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RobotAddManyRequest) Reset() {
+	*x = RobotAddManyRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RobotAddManyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RobotAddManyRequest) ProtoMessage() {}
+
+func (x *RobotAddManyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *RobotAddManyRequest) GetItems() []*RobotAddRequest {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
+func (x *RobotAddManyRequest) SetItems(v []*RobotAddRequest) {
+	x.xxx_hidden_Items = &v
+}
+
+type RobotAddManyRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Items []*RobotAddRequest
+}
+
+func (b0 RobotAddManyRequest_builder) Build() *RobotAddManyRequest {
+	m0 := &RobotAddManyRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Items = &b.Items
+	return m0
+}
+
+type RobotAddManyResponse struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Items *[]*Robot              `protobuf:"bytes,1,rep,name=items"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RobotAddManyResponse) Reset() {
+	*x = RobotAddManyResponse{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RobotAddManyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RobotAddManyResponse) ProtoMessage() {}
+
+func (x *RobotAddManyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *RobotAddManyResponse) GetItems() []*Robot {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
+func (x *RobotAddManyResponse) SetItems(v []*Robot) {
+	x.xxx_hidden_Items = &v
+}
+
+type RobotAddManyResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Items []*Robot
+}
+
+func (b0 RobotAddManyResponse_builder) Build() *RobotAddManyResponse {
+	m0 := &RobotAddManyResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Items = &b.Items
+	return m0
+}
+
+type RobotGetRequest struct {
+	state             protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Ref    *RobotRef              `protobuf:"bytes,1,opt,name=ref"`
+	xxx_hidden_Select *RobotSelect           `protobuf:"bytes,2,opt,name=select"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *RobotGetRequest) Reset() {
+	*x = RobotGetRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RobotGetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RobotGetRequest) ProtoMessage() {}
+
+func (x *RobotGetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *RobotGetRequest) GetRef() *RobotRef {
+	if x != nil {
+		return x.xxx_hidden_Ref
+	}
+	return nil
+}
+
+func (x *RobotGetRequest) GetSelect() *RobotSelect {
+	if x != nil {
+		return x.xxx_hidden_Select
+	}
+	return nil
+}
+
+func (x *RobotGetRequest) SetRef(v *RobotRef) {
+	x.xxx_hidden_Ref = v
+}
+
+func (x *RobotGetRequest) SetSelect(v *RobotSelect) {
+	x.xxx_hidden_Select = v
+}
+
+func (x *RobotGetRequest) HasRef() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Ref != nil
+}
+
+func (x *RobotGetRequest) HasSelect() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Select != nil
+}
+
+func (x *RobotGetRequest) ClearRef() {
+	x.xxx_hidden_Ref = nil
+}
+
+func (x *RobotGetRequest) ClearSelect() {
+	x.xxx_hidden_Select = nil
+}
+
+type RobotGetRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Ref    *RobotRef
+	Select *RobotSelect
+}
+
+func (b0 RobotGetRequest_builder) Build() *RobotGetRequest {
+	m0 := &RobotGetRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Ref = b.Ref
+	x.xxx_hidden_Select = b.Select
+	return m0
+}
+
 type RobotPatchRequest struct {
 	state                       protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Ref              *RobotRef              `protobuf:"bytes,1,opt,name=ref"`
@@ -1985,7 +3301,7 @@ type RobotPatchRequest struct {
 
 func (x *RobotPatchRequest) Reset() {
 	*x = RobotPatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[13]
+	mi := &file_app_robot_svc_g_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1997,7 +3313,7 @@ func (x *RobotPatchRequest) String() string {
 func (*RobotPatchRequest) ProtoMessage() {}
 
 func (x *RobotPatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[13]
+	mi := &file_app_robot_svc_g_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2451,7 +3767,7 @@ type RobotApplyRequest struct {
 
 func (x *RobotApplyRequest) Reset() {
 	*x = RobotApplyRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[14]
+	mi := &file_app_robot_svc_g_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2463,7 +3779,7 @@ func (x *RobotApplyRequest) String() string {
 func (*RobotApplyRequest) ProtoMessage() {}
 
 func (x *RobotApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[14]
+	mi := &file_app_robot_svc_g_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2545,7 +3861,7 @@ type RobotEraseResponse struct {
 
 func (x *RobotEraseResponse) Reset() {
 	*x = RobotEraseResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[15]
+	mi := &file_app_robot_svc_g_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2557,7 +3873,7 @@ func (x *RobotEraseResponse) String() string {
 func (*RobotEraseResponse) ProtoMessage() {}
 
 func (x *RobotEraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[15]
+	mi := &file_app_robot_svc_g_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2628,7 +3944,7 @@ type RobotListRequest struct {
 
 func (x *RobotListRequest) Reset() {
 	*x = RobotListRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[16]
+	mi := &file_app_robot_svc_g_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2640,7 +3956,7 @@ func (x *RobotListRequest) String() string {
 func (*RobotListRequest) ProtoMessage() {}
 
 func (x *RobotListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[16]
+	mi := &file_app_robot_svc_g_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2787,7 +4103,7 @@ type RobotListResponse struct {
 
 func (x *RobotListResponse) Reset() {
 	*x = RobotListResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[17]
+	mi := &file_app_robot_svc_g_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2799,7 +4115,7 @@ func (x *RobotListResponse) String() string {
 func (*RobotListResponse) ProtoMessage() {}
 
 func (x *RobotListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[17]
+	mi := &file_app_robot_svc_g_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2868,7 +4184,7 @@ type RobotFilter struct {
 
 func (x *RobotFilter) Reset() {
 	*x = RobotFilter{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[18]
+	mi := &file_app_robot_svc_g_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2880,7 +4196,7 @@ func (x *RobotFilter) String() string {
 func (*RobotFilter) ProtoMessage() {}
 
 func (x *RobotFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[18]
+	mi := &file_app_robot_svc_g_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2985,7 +4301,7 @@ type RobotWatchRequest struct {
 
 func (x *RobotWatchRequest) Reset() {
 	*x = RobotWatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[19]
+	mi := &file_app_robot_svc_g_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2997,7 +4313,7 @@ func (x *RobotWatchRequest) String() string {
 func (*RobotWatchRequest) ProtoMessage() {}
 
 func (x *RobotWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[19]
+	mi := &file_app_robot_svc_g_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3071,7 +4387,7 @@ type RobotWatchResponse struct {
 
 func (x *RobotWatchResponse) Reset() {
 	*x = RobotWatchResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[20]
+	mi := &file_app_robot_svc_g_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3083,7 +4399,7 @@ func (x *RobotWatchResponse) String() string {
 func (*RobotWatchResponse) ProtoMessage() {}
 
 func (x *RobotWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[20]
+	mi := &file_app_robot_svc_g_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3135,7 +4451,7 @@ type RobotWatchItem struct {
 
 func (x *RobotWatchItem) Reset() {
 	*x = RobotWatchItem{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[21]
+	mi := &file_app_robot_svc_g_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3147,7 +4463,7 @@ func (x *RobotWatchItem) String() string {
 func (*RobotWatchItem) ProtoMessage() {}
 
 func (x *RobotWatchItem) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[21]
+	mi := &file_app_robot_svc_g_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3267,7 +4583,7 @@ type RobotMoveRequest struct {
 
 func (x *RobotMoveRequest) Reset() {
 	*x = RobotMoveRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[22]
+	mi := &file_app_robot_svc_g_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3279,7 +4595,7 @@ func (x *RobotMoveRequest) String() string {
 func (*RobotMoveRequest) ProtoMessage() {}
 
 func (x *RobotMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[22]
+	mi := &file_app_robot_svc_g_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3370,7 +4686,7 @@ type RobotJobResponse struct {
 
 func (x *RobotJobResponse) Reset() {
 	*x = RobotJobResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[23]
+	mi := &file_app_robot_svc_g_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3382,7 +4698,7 @@ func (x *RobotJobResponse) String() string {
 func (*RobotJobResponse) ProtoMessage() {}
 
 func (x *RobotJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[23]
+	mi := &file_app_robot_svc_g_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3433,7 +4749,7 @@ type RobotSurvey struct {
 
 func (x *RobotSurvey) Reset() {
 	*x = RobotSurvey{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[24]
+	mi := &file_app_robot_svc_g_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3445,7 +4761,7 @@ func (x *RobotSurvey) String() string {
 func (*RobotSurvey) ProtoMessage() {}
 
 func (x *RobotSurvey) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[24]
+	mi := &file_app_robot_svc_g_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3620,7 +4936,7 @@ func (b0 RobotSurvey_builder) Build() *RobotSurvey {
 type case_RobotSurvey_Found protoreflect.FieldNumber
 
 func (x case_RobotSurvey_Found) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[24].Descriptor()
+	md := file_app_robot_svc_g_proto_msgTypes[36].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -3656,7 +4972,7 @@ type RobotSurveyCell struct {
 
 func (x *RobotSurveyCell) Reset() {
 	*x = RobotSurveyCell{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[25]
+	mi := &file_app_robot_svc_g_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3668,7 +4984,7 @@ func (x *RobotSurveyCell) String() string {
 func (*RobotSurveyCell) ProtoMessage() {}
 
 func (x *RobotSurveyCell) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[25]
+	mi := &file_app_robot_svc_g_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3757,7 +5073,7 @@ type RobotTokenScope struct {
 
 func (x *RobotTokenScope) Reset() {
 	*x = RobotTokenScope{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[26]
+	mi := &file_app_robot_svc_g_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3769,7 +5085,7 @@ func (x *RobotTokenScope) String() string {
 func (*RobotTokenScope) ProtoMessage() {}
 
 func (x *RobotTokenScope) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[26]
+	mi := &file_app_robot_svc_g_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3838,7 +5154,7 @@ type PairingAddRequest struct {
 
 func (x *PairingAddRequest) Reset() {
 	*x = PairingAddRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[27]
+	mi := &file_app_robot_svc_g_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3850,7 +5166,7 @@ func (x *PairingAddRequest) String() string {
 func (*PairingAddRequest) ProtoMessage() {}
 
 func (x *PairingAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[27]
+	mi := &file_app_robot_svc_g_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3987,7 +5303,7 @@ type PairingGetRequest struct {
 
 func (x *PairingGetRequest) Reset() {
 	*x = PairingGetRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[28]
+	mi := &file_app_robot_svc_g_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3999,7 +5315,7 @@ func (x *PairingGetRequest) String() string {
 func (*PairingGetRequest) ProtoMessage() {}
 
 func (x *PairingGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[28]
+	mi := &file_app_robot_svc_g_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4079,7 +5395,7 @@ type PairingRef struct {
 
 func (x *PairingRef) Reset() {
 	*x = PairingRef{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[29]
+	mi := &file_app_robot_svc_g_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4091,7 +5407,7 @@ func (x *PairingRef) String() string {
 func (*PairingRef) ProtoMessage() {}
 
 func (x *PairingRef) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[29]
+	mi := &file_app_robot_svc_g_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4179,7 +5495,7 @@ func (b0 PairingRef_builder) Build() *PairingRef {
 type case_PairingRef_Key protoreflect.FieldNumber
 
 func (x case_PairingRef_Key) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[29].Descriptor()
+	md := file_app_robot_svc_g_proto_msgTypes[41].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -4210,7 +5526,7 @@ type PairingSelect struct {
 
 func (x *PairingSelect) Reset() {
 	*x = PairingSelect{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[30]
+	mi := &file_app_robot_svc_g_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4222,7 +5538,7 @@ func (x *PairingSelect) String() string {
 func (*PairingSelect) ProtoMessage() {}
 
 func (x *PairingSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[30]
+	mi := &file_app_robot_svc_g_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4360,7 +5676,7 @@ type PairingPatchRequest struct {
 
 func (x *PairingPatchRequest) Reset() {
 	*x = PairingPatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[31]
+	mi := &file_app_robot_svc_g_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4372,7 +5688,7 @@ func (x *PairingPatchRequest) String() string {
 func (*PairingPatchRequest) ProtoMessage() {}
 
 func (x *PairingPatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[31]
+	mi := &file_app_robot_svc_g_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4430,7 +5746,7 @@ type PairingEraseResponse struct {
 
 func (x *PairingEraseResponse) Reset() {
 	*x = PairingEraseResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[32]
+	mi := &file_app_robot_svc_g_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4442,7 +5758,7 @@ func (x *PairingEraseResponse) String() string {
 func (*PairingEraseResponse) ProtoMessage() {}
 
 func (x *PairingEraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[32]
+	mi := &file_app_robot_svc_g_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4512,7 +5828,7 @@ type JointAddRequest struct {
 
 func (x *JointAddRequest) Reset() {
 	*x = JointAddRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[33]
+	mi := &file_app_robot_svc_g_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4524,7 +5840,7 @@ func (x *JointAddRequest) String() string {
 func (*JointAddRequest) ProtoMessage() {}
 
 func (x *JointAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[33]
+	mi := &file_app_robot_svc_g_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4626,7 +5942,7 @@ type JointGetRequest struct {
 
 func (x *JointGetRequest) Reset() {
 	*x = JointGetRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[34]
+	mi := &file_app_robot_svc_g_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4638,7 +5954,7 @@ func (x *JointGetRequest) String() string {
 func (*JointGetRequest) ProtoMessage() {}
 
 func (x *JointGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[34]
+	mi := &file_app_robot_svc_g_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4718,7 +6034,7 @@ type JointRef struct {
 
 func (x *JointRef) Reset() {
 	*x = JointRef{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[35]
+	mi := &file_app_robot_svc_g_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4730,7 +6046,7 @@ func (x *JointRef) String() string {
 func (*JointRef) ProtoMessage() {}
 
 func (x *JointRef) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[35]
+	mi := &file_app_robot_svc_g_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4818,7 +6134,7 @@ func (b0 JointRef_builder) Build() *JointRef {
 type case_JointRef_Key protoreflect.FieldNumber
 
 func (x case_JointRef_Key) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[35].Descriptor()
+	md := file_app_robot_svc_g_proto_msgTypes[47].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -4849,7 +6165,7 @@ type JointSelect struct {
 
 func (x *JointSelect) Reset() {
 	*x = JointSelect{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[36]
+	mi := &file_app_robot_svc_g_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4861,7 +6177,7 @@ func (x *JointSelect) String() string {
 func (*JointSelect) ProtoMessage() {}
 
 func (x *JointSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[36]
+	mi := &file_app_robot_svc_g_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5007,7 +6323,7 @@ type JointPatchRequest struct {
 
 func (x *JointPatchRequest) Reset() {
 	*x = JointPatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[37]
+	mi := &file_app_robot_svc_g_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5019,7 +6335,7 @@ func (x *JointPatchRequest) String() string {
 func (*JointPatchRequest) ProtoMessage() {}
 
 func (x *JointPatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[37]
+	mi := &file_app_robot_svc_g_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5109,7 +6425,7 @@ type JointEraseResponse struct {
 
 func (x *JointEraseResponse) Reset() {
 	*x = JointEraseResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[38]
+	mi := &file_app_robot_svc_g_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5121,7 +6437,7 @@ func (x *JointEraseResponse) String() string {
 func (*JointEraseResponse) ProtoMessage() {}
 
 func (x *JointEraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[38]
+	mi := &file_app_robot_svc_g_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5190,7 +6506,7 @@ type FleetAddRequest struct {
 
 func (x *FleetAddRequest) Reset() {
 	*x = FleetAddRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[39]
+	mi := &file_app_robot_svc_g_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5202,7 +6518,7 @@ func (x *FleetAddRequest) String() string {
 func (*FleetAddRequest) ProtoMessage() {}
 
 func (x *FleetAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[39]
+	mi := &file_app_robot_svc_g_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5280,7 +6596,7 @@ type FleetGetRequest struct {
 
 func (x *FleetGetRequest) Reset() {
 	*x = FleetGetRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[40]
+	mi := &file_app_robot_svc_g_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5292,7 +6608,7 @@ func (x *FleetGetRequest) String() string {
 func (*FleetGetRequest) ProtoMessage() {}
 
 func (x *FleetGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[40]
+	mi := &file_app_robot_svc_g_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5372,7 +6688,7 @@ type FleetRef struct {
 
 func (x *FleetRef) Reset() {
 	*x = FleetRef{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[41]
+	mi := &file_app_robot_svc_g_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5384,7 +6700,7 @@ func (x *FleetRef) String() string {
 func (*FleetRef) ProtoMessage() {}
 
 func (x *FleetRef) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[41]
+	mi := &file_app_robot_svc_g_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5506,7 +6822,7 @@ func (b0 FleetRef_builder) Build() *FleetRef {
 type case_FleetRef_Key protoreflect.FieldNumber
 
 func (x case_FleetRef_Key) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[41].Descriptor()
+	md := file_app_robot_svc_g_proto_msgTypes[53].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -5542,7 +6858,7 @@ type FleetSelect struct {
 
 func (x *FleetSelect) Reset() {
 	*x = FleetSelect{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[42]
+	mi := &file_app_robot_svc_g_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5554,7 +6870,7 @@ func (x *FleetSelect) String() string {
 func (*FleetSelect) ProtoMessage() {}
 
 func (x *FleetSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[42]
+	mi := &file_app_robot_svc_g_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5676,7 +6992,7 @@ type FleetPatchRequest struct {
 
 func (x *FleetPatchRequest) Reset() {
 	*x = FleetPatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[43]
+	mi := &file_app_robot_svc_g_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5688,7 +7004,7 @@ func (x *FleetPatchRequest) String() string {
 func (*FleetPatchRequest) ProtoMessage() {}
 
 func (x *FleetPatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[43]
+	mi := &file_app_robot_svc_g_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5778,7 +7094,7 @@ type FleetEraseResponse struct {
 
 func (x *FleetEraseResponse) Reset() {
 	*x = FleetEraseResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[44]
+	mi := &file_app_robot_svc_g_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5790,7 +7106,7 @@ func (x *FleetEraseResponse) String() string {
 func (*FleetEraseResponse) ProtoMessage() {}
 
 func (x *FleetEraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[44]
+	mi := &file_app_robot_svc_g_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5862,7 +7178,7 @@ type ReadingAddRequest struct {
 
 func (x *ReadingAddRequest) Reset() {
 	*x = ReadingAddRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[45]
+	mi := &file_app_robot_svc_g_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5874,7 +7190,7 @@ func (x *ReadingAddRequest) String() string {
 func (*ReadingAddRequest) ProtoMessage() {}
 
 func (x *ReadingAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[45]
+	mi := &file_app_robot_svc_g_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6015,7 +7331,7 @@ type ReadingAddManyRequest struct {
 
 func (x *ReadingAddManyRequest) Reset() {
 	*x = ReadingAddManyRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[46]
+	mi := &file_app_robot_svc_g_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6027,7 +7343,7 @@ func (x *ReadingAddManyRequest) String() string {
 func (*ReadingAddManyRequest) ProtoMessage() {}
 
 func (x *ReadingAddManyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[46]
+	mi := &file_app_robot_svc_g_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6074,7 +7390,7 @@ type ReadingAddManyResponse struct {
 
 func (x *ReadingAddManyResponse) Reset() {
 	*x = ReadingAddManyResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[47]
+	mi := &file_app_robot_svc_g_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6086,7 +7402,7 @@ func (x *ReadingAddManyResponse) String() string {
 func (*ReadingAddManyResponse) ProtoMessage() {}
 
 func (x *ReadingAddManyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[47]
+	mi := &file_app_robot_svc_g_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6134,7 +7450,7 @@ type ReadingGetRequest struct {
 
 func (x *ReadingGetRequest) Reset() {
 	*x = ReadingGetRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[48]
+	mi := &file_app_robot_svc_g_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6146,7 +7462,7 @@ func (x *ReadingGetRequest) String() string {
 func (*ReadingGetRequest) ProtoMessage() {}
 
 func (x *ReadingGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[48]
+	mi := &file_app_robot_svc_g_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6226,7 +7542,7 @@ type ReadingRef struct {
 
 func (x *ReadingRef) Reset() {
 	*x = ReadingRef{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[49]
+	mi := &file_app_robot_svc_g_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6238,7 +7554,7 @@ func (x *ReadingRef) String() string {
 func (*ReadingRef) ProtoMessage() {}
 
 func (x *ReadingRef) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[49]
+	mi := &file_app_robot_svc_g_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6326,7 +7642,7 @@ func (b0 ReadingRef_builder) Build() *ReadingRef {
 type case_ReadingRef_Key protoreflect.FieldNumber
 
 func (x case_ReadingRef_Key) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[49].Descriptor()
+	md := file_app_robot_svc_g_proto_msgTypes[61].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -6358,7 +7674,7 @@ type ReadingSelect struct {
 
 func (x *ReadingSelect) Reset() {
 	*x = ReadingSelect{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[50]
+	mi := &file_app_robot_svc_g_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6370,7 +7686,7 @@ func (x *ReadingSelect) String() string {
 func (*ReadingSelect) ProtoMessage() {}
 
 func (x *ReadingSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[50]
+	mi := &file_app_robot_svc_g_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6546,7 +7862,7 @@ type ReadingPatchRequest struct {
 
 func (x *ReadingPatchRequest) Reset() {
 	*x = ReadingPatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[51]
+	mi := &file_app_robot_svc_g_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6558,7 +7874,7 @@ func (x *ReadingPatchRequest) String() string {
 func (*ReadingPatchRequest) ProtoMessage() {}
 
 func (x *ReadingPatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[51]
+	mi := &file_app_robot_svc_g_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6677,7 +7993,7 @@ type ReadingEraseResponse struct {
 
 func (x *ReadingEraseResponse) Reset() {
 	*x = ReadingEraseResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[52]
+	mi := &file_app_robot_svc_g_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6689,7 +8005,7 @@ func (x *ReadingEraseResponse) String() string {
 func (*ReadingEraseResponse) ProtoMessage() {}
 
 func (x *ReadingEraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[52]
+	mi := &file_app_robot_svc_g_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6774,7 +8090,68 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x03ref\x18\x01 \x01(\v2\f.app.CellRefR\x03ref\x12\"\n" +
 	"\x05patch\x18\x02 \x01(\v2\f.patch.PatchR\x05patch\"+\n" +
 	"\x11CellEraseResponse\x12\x16\n" +
-	"\x06erased\x18\x01 \x01(\bR\x06erased\"\x92\x03\n" +
+	"\x06erased\x18\x01 \x01(\bR\x06erased\"\\\n" +
+	"\x0fPlateGetRequest\x12\x1f\n" +
+	"\x03ref\x18\x01 \x01(\v2\r.app.PlateRefR\x03ref\x12(\n" +
+	"\x06select\x18\x02 \x01(\v2\x10.app.PlateSelectR\x06select\"V\n" +
+	"\bPlateRef\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@H\x00R\x02id\x12)\n" +
+	"\x04slug\x18\x04 \x01(\v2\x13.app.PlateRefBySlugH\x00R\x04slugB\x05\n" +
+	"\x03key\"N\n" +
+	"\x0ePlateRefBySlug\x12\x14\n" +
+	"\x05alias\x18\x04 \x01(\tR\x05alias\x12&\n" +
+	"\x06tenant\x18\x02 \x01(\v2\x0e.app.TenantRefR\x06tenant\"\x88\x01\n" +
+	"\vPlateSelect\x12\x10\n" +
+	"\x03all\x18\x01 \x01(\bR\x03all\x12)\n" +
+	"\x06tenant\x18\x02 \x01(\v2\x11.app.TenantSelectR\x06tenant\x12\x14\n" +
+	"\x05alias\x18\x04 \x01(\bR\x05alias\x12&\n" +
+	"\x05robot\x18\b \x01(\v2\x10.app.RobotSelectR\x05robot\"\x87\x03\n" +
+	"\vRobotSelect\x12\x10\n" +
+	"\x03all\x18\x01 \x01(\bR\x03all\x12)\n" +
+	"\x06tenant\x18\x02 \x01(\v2\x11.app.TenantSelectR\x06tenant\x12)\n" +
+	"\x05thing\x18\x1e \x01(\v2\x13.shared.ThingSelectR\x05thing\x12#\n" +
+	"\x04cell\x18\x03 \x01(\v2\x0f.app.CellSelectR\x04cell\x12\x14\n" +
+	"\x05alias\x18\x04 \x01(\bR\x05alias\x12\x16\n" +
+	"\x06secret\x18\b \x01(\bR\x06secret\x12#\n" +
+	"\rdate_attested\x18\x1f \x01(\bR\fdateAttested\x12\x16\n" +
+	"\x06keeper\x18  \x01(\bR\x06keeper\x12\x19\n" +
+	"\bowner_id\x18! \x01(\bR\aownerId\x12!\n" +
+	"\fdate_updated\x18\r \x01(\bR\vdateUpdated\x12!\n" +
+	"\fdate_created\x18\x0f \x01(\bR\vdateCreated\x12\x1f\n" +
+	"\vdate_erased\x18\x0e \x01(\bR\n" +
+	"dateErased\"\x8e\x01\n" +
+	"\x11PlatePatchRequest\x12\x1f\n" +
+	"\x03ref\x18\x01 \x01(\v2\r.app.PlateRefR\x03ref\x12\x14\n" +
+	"\x05alias\x18\b \x01(\tR\x05alias\x12#\n" +
+	"\x05robot\x18\x10 \x01(\v2\r.app.RobotRefR\x05robot\x12\x1d\n" +
+	"\n" +
+	"robot_null\x18\x11 \x01(\bR\trobotNull\"V\n" +
+	"\bRobotRef\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@H\x00R\x02id\x12)\n" +
+	"\x04slug\x18\x04 \x01(\v2\x13.app.RobotRefBySlugH\x00R\x04slugB\x05\n" +
+	"\x03key\"N\n" +
+	"\x0eRobotRefBySlug\x12\x14\n" +
+	"\x05alias\x18\x04 \x01(\tR\x05alias\x12&\n" +
+	"\x06tenant\x18\x02 \x01(\v2\x0e.app.TenantRefR\x06tenant\"X\n" +
+	"\x11PlateApplyRequest\x12\x1f\n" +
+	"\x03ref\x18\x01 \x01(\v2\r.app.PlateRefR\x03ref\x12\"\n" +
+	"\x05patch\x18\x02 \x01(\v2\f.patch.PatchR\x05patch\"O\n" +
+	"\x10PalletAddRequest\x12\x16\n" +
+	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\x02id\x12#\n" +
+	"\x05robot\x18\b \x01(\v2\r.app.RobotRefR\x05robot\"C\n" +
+	"\x14PalletAddManyRequest\x12+\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.app.PalletAddRequestR\x05items\":\n" +
+	"\x15PalletAddManyResponse\x12!\n" +
+	"\x05items\x18\x01 \x03(\v2\v.app.PalletR\x05items\"_\n" +
+	"\x10PalletGetRequest\x12 \n" +
+	"\x03ref\x18\x01 \x01(\v2\x0e.app.PalletRefR\x03ref\x12)\n" +
+	"\x06select\x18\x02 \x01(\v2\x11.app.PalletSelectR\x06select\",\n" +
+	"\tPalletRef\x12\x18\n" +
+	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@H\x00R\x02idB\x05\n" +
+	"\x03key\"H\n" +
+	"\fPalletSelect\x12\x10\n" +
+	"\x03all\x18\x01 \x01(\bR\x03all\x12&\n" +
+	"\x05robot\x18\b \x01(\v2\x10.app.RobotSelectR\x05robot\"\x92\x03\n" +
 	"\x0fRobotAddRequest\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\x02id\x12&\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x0e.app.TenantRefR\x06tenant\x12&\n" +
@@ -6793,28 +8170,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	".app.RobotR\x05items\"\\\n" +
 	"\x0fRobotGetRequest\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.RobotRefR\x03ref\x12(\n" +
-	"\x06select\x18\x02 \x01(\v2\x10.app.RobotSelectR\x06select\"V\n" +
-	"\bRobotRef\x12\x18\n" +
-	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@H\x00R\x02id\x12)\n" +
-	"\x04slug\x18\x04 \x01(\v2\x13.app.RobotRefBySlugH\x00R\x04slugB\x05\n" +
-	"\x03key\"N\n" +
-	"\x0eRobotRefBySlug\x12\x14\n" +
-	"\x05alias\x18\x04 \x01(\tR\x05alias\x12&\n" +
-	"\x06tenant\x18\x02 \x01(\v2\x0e.app.TenantRefR\x06tenant\"\x87\x03\n" +
-	"\vRobotSelect\x12\x10\n" +
-	"\x03all\x18\x01 \x01(\bR\x03all\x12)\n" +
-	"\x06tenant\x18\x02 \x01(\v2\x11.app.TenantSelectR\x06tenant\x12)\n" +
-	"\x05thing\x18\x1e \x01(\v2\x13.shared.ThingSelectR\x05thing\x12#\n" +
-	"\x04cell\x18\x03 \x01(\v2\x0f.app.CellSelectR\x04cell\x12\x14\n" +
-	"\x05alias\x18\x04 \x01(\bR\x05alias\x12\x16\n" +
-	"\x06secret\x18\b \x01(\bR\x06secret\x12#\n" +
-	"\rdate_attested\x18\x1f \x01(\bR\fdateAttested\x12\x16\n" +
-	"\x06keeper\x18  \x01(\bR\x06keeper\x12\x19\n" +
-	"\bowner_id\x18! \x01(\bR\aownerId\x12!\n" +
-	"\fdate_updated\x18\r \x01(\bR\vdateUpdated\x12!\n" +
-	"\fdate_created\x18\x0f \x01(\bR\vdateCreated\x12\x1f\n" +
-	"\vdate_erased\x18\x0e \x01(\bR\n" +
-	"dateErased\"\xa3\x04\n" +
+	"\x06select\x18\x02 \x01(\v2\x10.app.RobotSelectR\x06select\"\xa3\x04\n" +
 	"\x11RobotPatchRequest\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.RobotRefR\x03ref\x12&\n" +
 	"\x05thing\x18< \x01(\v2\x10.shared.ThingRefR\x05thing\x12\x1d\n" +
@@ -6984,7 +8340,18 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x03Add\x12\x13.app.CellAddRequest\x1a\t.app.Cell\x12%\n" +
 	"\x03Get\x12\x13.app.CellGetRequest\x1a\t.app.Cell\x12)\n" +
 	"\x05Apply\x12\x15.app.CellApplyRequest\x1a\t.app.Cell\x12-\n" +
-	"\x05Erase\x12\f.app.CellRef\x1a\x16.app.CellEraseResponse2\xb6\x06\n" +
+	"\x05Erase\x12\f.app.CellRef\x1a\x16.app.CellEraseResponse2\x91\x01\n" +
+	"\fPlateService\x12'\n" +
+	"\x03Get\x12\x14.app.PlateGetRequest\x1a\n" +
+	".app.Plate\x12+\n" +
+	"\x05Patch\x12\x16.app.PlatePatchRequest\x1a\n" +
+	".app.Plate\x12+\n" +
+	"\x05Apply\x12\x16.app.PlateApplyRequest\x1a\n" +
+	".app.Plate2\xa7\x01\n" +
+	"\rPalletService\x12)\n" +
+	"\x03Add\x12\x15.app.PalletAddRequest\x1a\v.app.Pallet\x12@\n" +
+	"\aAddMany\x12\x19.app.PalletAddManyRequest\x1a\x1a.app.PalletAddManyResponse\x12)\n" +
+	"\x03Get\x12\x15.app.PalletGetRequest\x1a\v.app.Pallet2\xb6\x06\n" +
 	"\fRobotService\x12'\n" +
 	"\x03Add\x12\x14.app.RobotAddRequest\x1a\n" +
 	".app.Robot\x12>\n" +
@@ -7040,7 +8407,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x05Erase\x12\x0f.app.ReadingRef\x1a\x19.app.ReadingEraseResponseB-Z+github.com/lesomnus/payday/internal/apptestb\beditionsp\xe8\a"
 
 var file_app_robot_svc_g_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_app_robot_svc_g_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
+var file_app_robot_svc_g_proto_msgTypes = make([]protoimpl.MessageInfo, 66)
 var file_app_robot_svc_g_proto_goTypes = []any{
 	(RobotListOrder)(0),            // 0: app.RobotListOrder
 	(*CellAddRequest)(nil),         // 1: app.CellAddRequest
@@ -7049,222 +8416,264 @@ var file_app_robot_svc_g_proto_goTypes = []any{
 	(*CellSelect)(nil),             // 4: app.CellSelect
 	(*CellApplyRequest)(nil),       // 5: app.CellApplyRequest
 	(*CellEraseResponse)(nil),      // 6: app.CellEraseResponse
-	(*RobotAddRequest)(nil),        // 7: app.RobotAddRequest
-	(*RobotAddManyRequest)(nil),    // 8: app.RobotAddManyRequest
-	(*RobotAddManyResponse)(nil),   // 9: app.RobotAddManyResponse
-	(*RobotGetRequest)(nil),        // 10: app.RobotGetRequest
-	(*RobotRef)(nil),               // 11: app.RobotRef
-	(*RobotRefBySlug)(nil),         // 12: app.RobotRefBySlug
-	(*RobotSelect)(nil),            // 13: app.RobotSelect
-	(*RobotPatchRequest)(nil),      // 14: app.RobotPatchRequest
-	(*RobotApplyRequest)(nil),      // 15: app.RobotApplyRequest
-	(*RobotEraseResponse)(nil),     // 16: app.RobotEraseResponse
-	(*RobotListRequest)(nil),       // 17: app.RobotListRequest
-	(*RobotListResponse)(nil),      // 18: app.RobotListResponse
-	(*RobotFilter)(nil),            // 19: app.RobotFilter
-	(*RobotWatchRequest)(nil),      // 20: app.RobotWatchRequest
-	(*RobotWatchResponse)(nil),     // 21: app.RobotWatchResponse
-	(*RobotWatchItem)(nil),         // 22: app.RobotWatchItem
-	(*RobotMoveRequest)(nil),       // 23: app.RobotMoveRequest
-	(*RobotJobResponse)(nil),       // 24: app.RobotJobResponse
-	(*RobotSurvey)(nil),            // 25: app.RobotSurvey
-	(*RobotSurveyCell)(nil),        // 26: app.RobotSurveyCell
-	(*RobotTokenScope)(nil),        // 27: app.RobotTokenScope
-	(*PairingAddRequest)(nil),      // 28: app.PairingAddRequest
-	(*PairingGetRequest)(nil),      // 29: app.PairingGetRequest
-	(*PairingRef)(nil),             // 30: app.PairingRef
-	(*PairingSelect)(nil),          // 31: app.PairingSelect
-	(*PairingPatchRequest)(nil),    // 32: app.PairingPatchRequest
-	(*PairingEraseResponse)(nil),   // 33: app.PairingEraseResponse
-	(*JointAddRequest)(nil),        // 34: app.JointAddRequest
-	(*JointGetRequest)(nil),        // 35: app.JointGetRequest
-	(*JointRef)(nil),               // 36: app.JointRef
-	(*JointSelect)(nil),            // 37: app.JointSelect
-	(*JointPatchRequest)(nil),      // 38: app.JointPatchRequest
-	(*JointEraseResponse)(nil),     // 39: app.JointEraseResponse
-	(*FleetAddRequest)(nil),        // 40: app.FleetAddRequest
-	(*FleetGetRequest)(nil),        // 41: app.FleetGetRequest
-	(*FleetRef)(nil),               // 42: app.FleetRef
-	(*FleetSelect)(nil),            // 43: app.FleetSelect
-	(*FleetPatchRequest)(nil),      // 44: app.FleetPatchRequest
-	(*FleetEraseResponse)(nil),     // 45: app.FleetEraseResponse
-	(*ReadingAddRequest)(nil),      // 46: app.ReadingAddRequest
-	(*ReadingAddManyRequest)(nil),  // 47: app.ReadingAddManyRequest
-	(*ReadingAddManyResponse)(nil), // 48: app.ReadingAddManyResponse
-	(*ReadingGetRequest)(nil),      // 49: app.ReadingGetRequest
-	(*ReadingRef)(nil),             // 50: app.ReadingRef
-	(*ReadingSelect)(nil),          // 51: app.ReadingSelect
-	(*ReadingPatchRequest)(nil),    // 52: app.ReadingPatchRequest
-	(*ReadingEraseResponse)(nil),   // 53: app.ReadingEraseResponse
-	nil,                            // 54: app.RobotSurvey.ByAliasEntry
-	(*TenantRef)(nil),              // 55: app.TenantRef
-	(*TenantSelect)(nil),           // 56: app.TenantSelect
-	(*patchpb.Patch)(nil),          // 57: patch.Patch
-	(*ThingRef)(nil),               // 58: shared.ThingRef
-	(*timestamppb.Timestamp)(nil),  // 59: google.protobuf.Timestamp
-	(*Robot)(nil),                  // 60: app.Robot
-	(*ThingSelect)(nil),            // 61: shared.ThingSelect
-	(*Reading)(nil),                // 62: app.Reading
-	(*emptypb.Empty)(nil),          // 63: google.protobuf.Empty
-	(*Cell)(nil),                   // 64: app.Cell
-	(*Pairing)(nil),                // 65: app.Pairing
-	(*Joint)(nil),                  // 66: app.Joint
-	(*Fleet)(nil),                  // 67: app.Fleet
+	(*PlateGetRequest)(nil),        // 7: app.PlateGetRequest
+	(*PlateRef)(nil),               // 8: app.PlateRef
+	(*PlateRefBySlug)(nil),         // 9: app.PlateRefBySlug
+	(*PlateSelect)(nil),            // 10: app.PlateSelect
+	(*RobotSelect)(nil),            // 11: app.RobotSelect
+	(*PlatePatchRequest)(nil),      // 12: app.PlatePatchRequest
+	(*RobotRef)(nil),               // 13: app.RobotRef
+	(*RobotRefBySlug)(nil),         // 14: app.RobotRefBySlug
+	(*PlateApplyRequest)(nil),      // 15: app.PlateApplyRequest
+	(*PalletAddRequest)(nil),       // 16: app.PalletAddRequest
+	(*PalletAddManyRequest)(nil),   // 17: app.PalletAddManyRequest
+	(*PalletAddManyResponse)(nil),  // 18: app.PalletAddManyResponse
+	(*PalletGetRequest)(nil),       // 19: app.PalletGetRequest
+	(*PalletRef)(nil),              // 20: app.PalletRef
+	(*PalletSelect)(nil),           // 21: app.PalletSelect
+	(*RobotAddRequest)(nil),        // 22: app.RobotAddRequest
+	(*RobotAddManyRequest)(nil),    // 23: app.RobotAddManyRequest
+	(*RobotAddManyResponse)(nil),   // 24: app.RobotAddManyResponse
+	(*RobotGetRequest)(nil),        // 25: app.RobotGetRequest
+	(*RobotPatchRequest)(nil),      // 26: app.RobotPatchRequest
+	(*RobotApplyRequest)(nil),      // 27: app.RobotApplyRequest
+	(*RobotEraseResponse)(nil),     // 28: app.RobotEraseResponse
+	(*RobotListRequest)(nil),       // 29: app.RobotListRequest
+	(*RobotListResponse)(nil),      // 30: app.RobotListResponse
+	(*RobotFilter)(nil),            // 31: app.RobotFilter
+	(*RobotWatchRequest)(nil),      // 32: app.RobotWatchRequest
+	(*RobotWatchResponse)(nil),     // 33: app.RobotWatchResponse
+	(*RobotWatchItem)(nil),         // 34: app.RobotWatchItem
+	(*RobotMoveRequest)(nil),       // 35: app.RobotMoveRequest
+	(*RobotJobResponse)(nil),       // 36: app.RobotJobResponse
+	(*RobotSurvey)(nil),            // 37: app.RobotSurvey
+	(*RobotSurveyCell)(nil),        // 38: app.RobotSurveyCell
+	(*RobotTokenScope)(nil),        // 39: app.RobotTokenScope
+	(*PairingAddRequest)(nil),      // 40: app.PairingAddRequest
+	(*PairingGetRequest)(nil),      // 41: app.PairingGetRequest
+	(*PairingRef)(nil),             // 42: app.PairingRef
+	(*PairingSelect)(nil),          // 43: app.PairingSelect
+	(*PairingPatchRequest)(nil),    // 44: app.PairingPatchRequest
+	(*PairingEraseResponse)(nil),   // 45: app.PairingEraseResponse
+	(*JointAddRequest)(nil),        // 46: app.JointAddRequest
+	(*JointGetRequest)(nil),        // 47: app.JointGetRequest
+	(*JointRef)(nil),               // 48: app.JointRef
+	(*JointSelect)(nil),            // 49: app.JointSelect
+	(*JointPatchRequest)(nil),      // 50: app.JointPatchRequest
+	(*JointEraseResponse)(nil),     // 51: app.JointEraseResponse
+	(*FleetAddRequest)(nil),        // 52: app.FleetAddRequest
+	(*FleetGetRequest)(nil),        // 53: app.FleetGetRequest
+	(*FleetRef)(nil),               // 54: app.FleetRef
+	(*FleetSelect)(nil),            // 55: app.FleetSelect
+	(*FleetPatchRequest)(nil),      // 56: app.FleetPatchRequest
+	(*FleetEraseResponse)(nil),     // 57: app.FleetEraseResponse
+	(*ReadingAddRequest)(nil),      // 58: app.ReadingAddRequest
+	(*ReadingAddManyRequest)(nil),  // 59: app.ReadingAddManyRequest
+	(*ReadingAddManyResponse)(nil), // 60: app.ReadingAddManyResponse
+	(*ReadingGetRequest)(nil),      // 61: app.ReadingGetRequest
+	(*ReadingRef)(nil),             // 62: app.ReadingRef
+	(*ReadingSelect)(nil),          // 63: app.ReadingSelect
+	(*ReadingPatchRequest)(nil),    // 64: app.ReadingPatchRequest
+	(*ReadingEraseResponse)(nil),   // 65: app.ReadingEraseResponse
+	nil,                            // 66: app.RobotSurvey.ByAliasEntry
+	(*TenantRef)(nil),              // 67: app.TenantRef
+	(*TenantSelect)(nil),           // 68: app.TenantSelect
+	(*patchpb.Patch)(nil),          // 69: patch.Patch
+	(*ThingSelect)(nil),            // 70: shared.ThingSelect
+	(*Pallet)(nil),                 // 71: app.Pallet
+	(*ThingRef)(nil),               // 72: shared.ThingRef
+	(*timestamppb.Timestamp)(nil),  // 73: google.protobuf.Timestamp
+	(*Robot)(nil),                  // 74: app.Robot
+	(*Reading)(nil),                // 75: app.Reading
+	(*emptypb.Empty)(nil),          // 76: google.protobuf.Empty
+	(*Cell)(nil),                   // 77: app.Cell
+	(*Plate)(nil),                  // 78: app.Plate
+	(*Pairing)(nil),                // 79: app.Pairing
+	(*Joint)(nil),                  // 80: app.Joint
+	(*Fleet)(nil),                  // 81: app.Fleet
 }
 var file_app_robot_svc_g_proto_depIdxs = []int32{
-	55,  // 0: app.CellAddRequest.tenant:type_name -> app.TenantRef
+	67,  // 0: app.CellAddRequest.tenant:type_name -> app.TenantRef
 	2,   // 1: app.CellAddRequest.within:type_name -> app.CellRef
 	2,   // 2: app.CellGetRequest.ref:type_name -> app.CellRef
 	4,   // 3: app.CellGetRequest.select:type_name -> app.CellSelect
-	56,  // 4: app.CellSelect.tenant:type_name -> app.TenantSelect
+	68,  // 4: app.CellSelect.tenant:type_name -> app.TenantSelect
 	4,   // 5: app.CellSelect.within:type_name -> app.CellSelect
 	2,   // 6: app.CellApplyRequest.ref:type_name -> app.CellRef
-	57,  // 7: app.CellApplyRequest.patch:type_name -> patch.Patch
-	55,  // 8: app.RobotAddRequest.tenant:type_name -> app.TenantRef
-	58,  // 9: app.RobotAddRequest.thing:type_name -> shared.ThingRef
-	2,   // 10: app.RobotAddRequest.cell:type_name -> app.CellRef
-	59,  // 11: app.RobotAddRequest.date_attested:type_name -> google.protobuf.Timestamp
-	59,  // 12: app.RobotAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	7,   // 13: app.RobotAddManyRequest.items:type_name -> app.RobotAddRequest
-	60,  // 14: app.RobotAddManyResponse.items:type_name -> app.Robot
-	11,  // 15: app.RobotGetRequest.ref:type_name -> app.RobotRef
-	13,  // 16: app.RobotGetRequest.select:type_name -> app.RobotSelect
-	12,  // 17: app.RobotRef.slug:type_name -> app.RobotRefBySlug
-	55,  // 18: app.RobotRefBySlug.tenant:type_name -> app.TenantRef
-	56,  // 19: app.RobotSelect.tenant:type_name -> app.TenantSelect
-	61,  // 20: app.RobotSelect.thing:type_name -> shared.ThingSelect
-	4,   // 21: app.RobotSelect.cell:type_name -> app.CellSelect
-	11,  // 22: app.RobotPatchRequest.ref:type_name -> app.RobotRef
-	58,  // 23: app.RobotPatchRequest.thing:type_name -> shared.ThingRef
-	2,   // 24: app.RobotPatchRequest.cell:type_name -> app.CellRef
-	59,  // 25: app.RobotPatchRequest.date_attested:type_name -> google.protobuf.Timestamp
-	59,  // 26: app.RobotPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
-	11,  // 27: app.RobotApplyRequest.ref:type_name -> app.RobotRef
-	57,  // 28: app.RobotApplyRequest.patch:type_name -> patch.Patch
-	19,  // 29: app.RobotListRequest.filters:type_name -> app.RobotFilter
-	0,   // 30: app.RobotListRequest.order:type_name -> app.RobotListOrder
-	13,  // 31: app.RobotListRequest.select:type_name -> app.RobotSelect
-	60,  // 32: app.RobotListResponse.items:type_name -> app.Robot
-	11,  // 33: app.RobotFilter.ref:type_name -> app.RobotRef
-	55,  // 34: app.RobotFilter.tenant:type_name -> app.TenantRef
-	58,  // 35: app.RobotFilter.thing:type_name -> shared.ThingRef
-	19,  // 36: app.RobotWatchRequest.filters:type_name -> app.RobotFilter
-	22,  // 37: app.RobotWatchResponse.items:type_name -> app.RobotWatchItem
-	60,  // 38: app.RobotWatchItem.value:type_name -> app.Robot
-	11,  // 39: app.RobotMoveRequest.ref:type_name -> app.RobotRef
-	2,   // 40: app.RobotMoveRequest.to:type_name -> app.CellRef
-	60,  // 41: app.RobotJobResponse.items:type_name -> app.Robot
-	26,  // 42: app.RobotSurvey.cell:type_name -> app.RobotSurveyCell
-	26,  // 43: app.RobotSurvey.cells:type_name -> app.RobotSurveyCell
-	54,  // 44: app.RobotSurvey.by_alias:type_name -> app.RobotSurvey.ByAliasEntry
-	26,  // 45: app.RobotSurvey.first:type_name -> app.RobotSurveyCell
-	60,  // 46: app.RobotSurveyCell.robot:type_name -> app.Robot
-	60,  // 47: app.RobotSurveyCell.robots:type_name -> app.Robot
-	26,  // 48: app.RobotSurveyCell.within:type_name -> app.RobotSurveyCell
-	11,  // 49: app.PairingAddRequest.lead:type_name -> app.RobotRef
-	11,  // 50: app.PairingAddRequest.follow:type_name -> app.RobotRef
-	59,  // 51: app.PairingAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	30,  // 52: app.PairingGetRequest.ref:type_name -> app.PairingRef
-	31,  // 53: app.PairingGetRequest.select:type_name -> app.PairingSelect
-	13,  // 54: app.PairingSelect.lead:type_name -> app.RobotSelect
-	13,  // 55: app.PairingSelect.follow:type_name -> app.RobotSelect
-	30,  // 56: app.PairingPatchRequest.ref:type_name -> app.PairingRef
-	11,  // 57: app.JointAddRequest.robot:type_name -> app.RobotRef
-	36,  // 58: app.JointGetRequest.ref:type_name -> app.JointRef
-	37,  // 59: app.JointGetRequest.select:type_name -> app.JointSelect
-	13,  // 60: app.JointSelect.robot:type_name -> app.RobotSelect
-	36,  // 61: app.JointPatchRequest.ref:type_name -> app.JointRef
-	42,  // 62: app.FleetGetRequest.ref:type_name -> app.FleetRef
-	43,  // 63: app.FleetGetRequest.select:type_name -> app.FleetSelect
-	42,  // 64: app.FleetPatchRequest.ref:type_name -> app.FleetRef
-	11,  // 65: app.ReadingAddRequest.robot:type_name -> app.RobotRef
-	59,  // 66: app.ReadingAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	46,  // 67: app.ReadingAddManyRequest.items:type_name -> app.ReadingAddRequest
-	62,  // 68: app.ReadingAddManyResponse.items:type_name -> app.Reading
-	50,  // 69: app.ReadingGetRequest.ref:type_name -> app.ReadingRef
-	51,  // 70: app.ReadingGetRequest.select:type_name -> app.ReadingSelect
-	13,  // 71: app.ReadingSelect.robot:type_name -> app.RobotSelect
-	50,  // 72: app.ReadingPatchRequest.ref:type_name -> app.ReadingRef
-	26,  // 73: app.RobotSurvey.ByAliasEntry.value:type_name -> app.RobotSurveyCell
-	1,   // 74: app.CellService.Add:input_type -> app.CellAddRequest
-	3,   // 75: app.CellService.Get:input_type -> app.CellGetRequest
-	5,   // 76: app.CellService.Apply:input_type -> app.CellApplyRequest
-	2,   // 77: app.CellService.Erase:input_type -> app.CellRef
-	7,   // 78: app.RobotService.Add:input_type -> app.RobotAddRequest
-	8,   // 79: app.RobotService.AddMany:input_type -> app.RobotAddManyRequest
-	10,  // 80: app.RobotService.Get:input_type -> app.RobotGetRequest
-	14,  // 81: app.RobotService.Patch:input_type -> app.RobotPatchRequest
-	15,  // 82: app.RobotService.Apply:input_type -> app.RobotApplyRequest
-	11,  // 83: app.RobotService.Erase:input_type -> app.RobotRef
-	17,  // 84: app.RobotService.List:input_type -> app.RobotListRequest
-	20,  // 85: app.RobotService.Watch:input_type -> app.RobotWatchRequest
-	23,  // 86: app.RobotService.Move:input_type -> app.RobotMoveRequest
-	11,  // 87: app.RobotService.Seal:input_type -> app.RobotRef
-	11,  // 88: app.RobotService.Reading:input_type -> app.RobotRef
-	11,  // 89: app.RobotService.Job:input_type -> app.RobotRef
-	11,  // 90: app.RobotService.Joint:input_type -> app.RobotRef
-	11,  // 91: app.RobotService.Survey:input_type -> app.RobotRef
-	11,  // 92: app.RobotService.TokenScope:input_type -> app.RobotRef
-	63,  // 93: app.RobotService.Stamp:input_type -> google.protobuf.Empty
-	28,  // 94: app.PairingService.Add:input_type -> app.PairingAddRequest
-	29,  // 95: app.PairingService.Get:input_type -> app.PairingGetRequest
-	32,  // 96: app.PairingService.Patch:input_type -> app.PairingPatchRequest
-	30,  // 97: app.PairingService.Erase:input_type -> app.PairingRef
-	34,  // 98: app.JointService.Add:input_type -> app.JointAddRequest
-	35,  // 99: app.JointService.Get:input_type -> app.JointGetRequest
-	38,  // 100: app.JointService.Patch:input_type -> app.JointPatchRequest
-	36,  // 101: app.JointService.Erase:input_type -> app.JointRef
-	40,  // 102: app.FleetService.Add:input_type -> app.FleetAddRequest
-	41,  // 103: app.FleetService.Get:input_type -> app.FleetGetRequest
-	44,  // 104: app.FleetService.Patch:input_type -> app.FleetPatchRequest
-	42,  // 105: app.FleetService.Erase:input_type -> app.FleetRef
-	46,  // 106: app.ReadingService.Add:input_type -> app.ReadingAddRequest
-	47,  // 107: app.ReadingService.AddMany:input_type -> app.ReadingAddManyRequest
-	49,  // 108: app.ReadingService.Get:input_type -> app.ReadingGetRequest
-	52,  // 109: app.ReadingService.Patch:input_type -> app.ReadingPatchRequest
-	50,  // 110: app.ReadingService.Erase:input_type -> app.ReadingRef
-	64,  // 111: app.CellService.Add:output_type -> app.Cell
-	64,  // 112: app.CellService.Get:output_type -> app.Cell
-	64,  // 113: app.CellService.Apply:output_type -> app.Cell
-	6,   // 114: app.CellService.Erase:output_type -> app.CellEraseResponse
-	60,  // 115: app.RobotService.Add:output_type -> app.Robot
-	9,   // 116: app.RobotService.AddMany:output_type -> app.RobotAddManyResponse
-	60,  // 117: app.RobotService.Get:output_type -> app.Robot
-	60,  // 118: app.RobotService.Patch:output_type -> app.Robot
-	60,  // 119: app.RobotService.Apply:output_type -> app.Robot
-	16,  // 120: app.RobotService.Erase:output_type -> app.RobotEraseResponse
-	18,  // 121: app.RobotService.List:output_type -> app.RobotListResponse
-	21,  // 122: app.RobotService.Watch:output_type -> app.RobotWatchResponse
-	60,  // 123: app.RobotService.Move:output_type -> app.Robot
-	60,  // 124: app.RobotService.Seal:output_type -> app.Robot
-	60,  // 125: app.RobotService.Reading:output_type -> app.Robot
-	24,  // 126: app.RobotService.Job:output_type -> app.RobotJobResponse
-	60,  // 127: app.RobotService.Joint:output_type -> app.Robot
-	25,  // 128: app.RobotService.Survey:output_type -> app.RobotSurvey
-	27,  // 129: app.RobotService.TokenScope:output_type -> app.RobotTokenScope
-	59,  // 130: app.RobotService.Stamp:output_type -> google.protobuf.Timestamp
-	65,  // 131: app.PairingService.Add:output_type -> app.Pairing
-	65,  // 132: app.PairingService.Get:output_type -> app.Pairing
-	65,  // 133: app.PairingService.Patch:output_type -> app.Pairing
-	33,  // 134: app.PairingService.Erase:output_type -> app.PairingEraseResponse
-	66,  // 135: app.JointService.Add:output_type -> app.Joint
-	66,  // 136: app.JointService.Get:output_type -> app.Joint
-	66,  // 137: app.JointService.Patch:output_type -> app.Joint
-	39,  // 138: app.JointService.Erase:output_type -> app.JointEraseResponse
-	67,  // 139: app.FleetService.Add:output_type -> app.Fleet
-	67,  // 140: app.FleetService.Get:output_type -> app.Fleet
-	67,  // 141: app.FleetService.Patch:output_type -> app.Fleet
-	45,  // 142: app.FleetService.Erase:output_type -> app.FleetEraseResponse
-	62,  // 143: app.ReadingService.Add:output_type -> app.Reading
-	48,  // 144: app.ReadingService.AddMany:output_type -> app.ReadingAddManyResponse
-	62,  // 145: app.ReadingService.Get:output_type -> app.Reading
-	62,  // 146: app.ReadingService.Patch:output_type -> app.Reading
-	53,  // 147: app.ReadingService.Erase:output_type -> app.ReadingEraseResponse
-	111, // [111:148] is the sub-list for method output_type
-	74,  // [74:111] is the sub-list for method input_type
-	74,  // [74:74] is the sub-list for extension type_name
-	74,  // [74:74] is the sub-list for extension extendee
-	0,   // [0:74] is the sub-list for field type_name
+	69,  // 7: app.CellApplyRequest.patch:type_name -> patch.Patch
+	8,   // 8: app.PlateGetRequest.ref:type_name -> app.PlateRef
+	10,  // 9: app.PlateGetRequest.select:type_name -> app.PlateSelect
+	9,   // 10: app.PlateRef.slug:type_name -> app.PlateRefBySlug
+	67,  // 11: app.PlateRefBySlug.tenant:type_name -> app.TenantRef
+	68,  // 12: app.PlateSelect.tenant:type_name -> app.TenantSelect
+	11,  // 13: app.PlateSelect.robot:type_name -> app.RobotSelect
+	68,  // 14: app.RobotSelect.tenant:type_name -> app.TenantSelect
+	70,  // 15: app.RobotSelect.thing:type_name -> shared.ThingSelect
+	4,   // 16: app.RobotSelect.cell:type_name -> app.CellSelect
+	8,   // 17: app.PlatePatchRequest.ref:type_name -> app.PlateRef
+	13,  // 18: app.PlatePatchRequest.robot:type_name -> app.RobotRef
+	14,  // 19: app.RobotRef.slug:type_name -> app.RobotRefBySlug
+	67,  // 20: app.RobotRefBySlug.tenant:type_name -> app.TenantRef
+	8,   // 21: app.PlateApplyRequest.ref:type_name -> app.PlateRef
+	69,  // 22: app.PlateApplyRequest.patch:type_name -> patch.Patch
+	13,  // 23: app.PalletAddRequest.robot:type_name -> app.RobotRef
+	16,  // 24: app.PalletAddManyRequest.items:type_name -> app.PalletAddRequest
+	71,  // 25: app.PalletAddManyResponse.items:type_name -> app.Pallet
+	20,  // 26: app.PalletGetRequest.ref:type_name -> app.PalletRef
+	21,  // 27: app.PalletGetRequest.select:type_name -> app.PalletSelect
+	11,  // 28: app.PalletSelect.robot:type_name -> app.RobotSelect
+	67,  // 29: app.RobotAddRequest.tenant:type_name -> app.TenantRef
+	72,  // 30: app.RobotAddRequest.thing:type_name -> shared.ThingRef
+	2,   // 31: app.RobotAddRequest.cell:type_name -> app.CellRef
+	73,  // 32: app.RobotAddRequest.date_attested:type_name -> google.protobuf.Timestamp
+	73,  // 33: app.RobotAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	22,  // 34: app.RobotAddManyRequest.items:type_name -> app.RobotAddRequest
+	74,  // 35: app.RobotAddManyResponse.items:type_name -> app.Robot
+	13,  // 36: app.RobotGetRequest.ref:type_name -> app.RobotRef
+	11,  // 37: app.RobotGetRequest.select:type_name -> app.RobotSelect
+	13,  // 38: app.RobotPatchRequest.ref:type_name -> app.RobotRef
+	72,  // 39: app.RobotPatchRequest.thing:type_name -> shared.ThingRef
+	2,   // 40: app.RobotPatchRequest.cell:type_name -> app.CellRef
+	73,  // 41: app.RobotPatchRequest.date_attested:type_name -> google.protobuf.Timestamp
+	73,  // 42: app.RobotPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
+	13,  // 43: app.RobotApplyRequest.ref:type_name -> app.RobotRef
+	69,  // 44: app.RobotApplyRequest.patch:type_name -> patch.Patch
+	31,  // 45: app.RobotListRequest.filters:type_name -> app.RobotFilter
+	0,   // 46: app.RobotListRequest.order:type_name -> app.RobotListOrder
+	11,  // 47: app.RobotListRequest.select:type_name -> app.RobotSelect
+	74,  // 48: app.RobotListResponse.items:type_name -> app.Robot
+	13,  // 49: app.RobotFilter.ref:type_name -> app.RobotRef
+	67,  // 50: app.RobotFilter.tenant:type_name -> app.TenantRef
+	72,  // 51: app.RobotFilter.thing:type_name -> shared.ThingRef
+	31,  // 52: app.RobotWatchRequest.filters:type_name -> app.RobotFilter
+	34,  // 53: app.RobotWatchResponse.items:type_name -> app.RobotWatchItem
+	74,  // 54: app.RobotWatchItem.value:type_name -> app.Robot
+	13,  // 55: app.RobotMoveRequest.ref:type_name -> app.RobotRef
+	2,   // 56: app.RobotMoveRequest.to:type_name -> app.CellRef
+	74,  // 57: app.RobotJobResponse.items:type_name -> app.Robot
+	38,  // 58: app.RobotSurvey.cell:type_name -> app.RobotSurveyCell
+	38,  // 59: app.RobotSurvey.cells:type_name -> app.RobotSurveyCell
+	66,  // 60: app.RobotSurvey.by_alias:type_name -> app.RobotSurvey.ByAliasEntry
+	38,  // 61: app.RobotSurvey.first:type_name -> app.RobotSurveyCell
+	74,  // 62: app.RobotSurveyCell.robot:type_name -> app.Robot
+	74,  // 63: app.RobotSurveyCell.robots:type_name -> app.Robot
+	38,  // 64: app.RobotSurveyCell.within:type_name -> app.RobotSurveyCell
+	13,  // 65: app.PairingAddRequest.lead:type_name -> app.RobotRef
+	13,  // 66: app.PairingAddRequest.follow:type_name -> app.RobotRef
+	73,  // 67: app.PairingAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	42,  // 68: app.PairingGetRequest.ref:type_name -> app.PairingRef
+	43,  // 69: app.PairingGetRequest.select:type_name -> app.PairingSelect
+	11,  // 70: app.PairingSelect.lead:type_name -> app.RobotSelect
+	11,  // 71: app.PairingSelect.follow:type_name -> app.RobotSelect
+	42,  // 72: app.PairingPatchRequest.ref:type_name -> app.PairingRef
+	13,  // 73: app.JointAddRequest.robot:type_name -> app.RobotRef
+	48,  // 74: app.JointGetRequest.ref:type_name -> app.JointRef
+	49,  // 75: app.JointGetRequest.select:type_name -> app.JointSelect
+	11,  // 76: app.JointSelect.robot:type_name -> app.RobotSelect
+	48,  // 77: app.JointPatchRequest.ref:type_name -> app.JointRef
+	54,  // 78: app.FleetGetRequest.ref:type_name -> app.FleetRef
+	55,  // 79: app.FleetGetRequest.select:type_name -> app.FleetSelect
+	54,  // 80: app.FleetPatchRequest.ref:type_name -> app.FleetRef
+	13,  // 81: app.ReadingAddRequest.robot:type_name -> app.RobotRef
+	73,  // 82: app.ReadingAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	58,  // 83: app.ReadingAddManyRequest.items:type_name -> app.ReadingAddRequest
+	75,  // 84: app.ReadingAddManyResponse.items:type_name -> app.Reading
+	62,  // 85: app.ReadingGetRequest.ref:type_name -> app.ReadingRef
+	63,  // 86: app.ReadingGetRequest.select:type_name -> app.ReadingSelect
+	11,  // 87: app.ReadingSelect.robot:type_name -> app.RobotSelect
+	62,  // 88: app.ReadingPatchRequest.ref:type_name -> app.ReadingRef
+	38,  // 89: app.RobotSurvey.ByAliasEntry.value:type_name -> app.RobotSurveyCell
+	1,   // 90: app.CellService.Add:input_type -> app.CellAddRequest
+	3,   // 91: app.CellService.Get:input_type -> app.CellGetRequest
+	5,   // 92: app.CellService.Apply:input_type -> app.CellApplyRequest
+	2,   // 93: app.CellService.Erase:input_type -> app.CellRef
+	7,   // 94: app.PlateService.Get:input_type -> app.PlateGetRequest
+	12,  // 95: app.PlateService.Patch:input_type -> app.PlatePatchRequest
+	15,  // 96: app.PlateService.Apply:input_type -> app.PlateApplyRequest
+	16,  // 97: app.PalletService.Add:input_type -> app.PalletAddRequest
+	17,  // 98: app.PalletService.AddMany:input_type -> app.PalletAddManyRequest
+	19,  // 99: app.PalletService.Get:input_type -> app.PalletGetRequest
+	22,  // 100: app.RobotService.Add:input_type -> app.RobotAddRequest
+	23,  // 101: app.RobotService.AddMany:input_type -> app.RobotAddManyRequest
+	25,  // 102: app.RobotService.Get:input_type -> app.RobotGetRequest
+	26,  // 103: app.RobotService.Patch:input_type -> app.RobotPatchRequest
+	27,  // 104: app.RobotService.Apply:input_type -> app.RobotApplyRequest
+	13,  // 105: app.RobotService.Erase:input_type -> app.RobotRef
+	29,  // 106: app.RobotService.List:input_type -> app.RobotListRequest
+	32,  // 107: app.RobotService.Watch:input_type -> app.RobotWatchRequest
+	35,  // 108: app.RobotService.Move:input_type -> app.RobotMoveRequest
+	13,  // 109: app.RobotService.Seal:input_type -> app.RobotRef
+	13,  // 110: app.RobotService.Reading:input_type -> app.RobotRef
+	13,  // 111: app.RobotService.Job:input_type -> app.RobotRef
+	13,  // 112: app.RobotService.Joint:input_type -> app.RobotRef
+	13,  // 113: app.RobotService.Survey:input_type -> app.RobotRef
+	13,  // 114: app.RobotService.TokenScope:input_type -> app.RobotRef
+	76,  // 115: app.RobotService.Stamp:input_type -> google.protobuf.Empty
+	40,  // 116: app.PairingService.Add:input_type -> app.PairingAddRequest
+	41,  // 117: app.PairingService.Get:input_type -> app.PairingGetRequest
+	44,  // 118: app.PairingService.Patch:input_type -> app.PairingPatchRequest
+	42,  // 119: app.PairingService.Erase:input_type -> app.PairingRef
+	46,  // 120: app.JointService.Add:input_type -> app.JointAddRequest
+	47,  // 121: app.JointService.Get:input_type -> app.JointGetRequest
+	50,  // 122: app.JointService.Patch:input_type -> app.JointPatchRequest
+	48,  // 123: app.JointService.Erase:input_type -> app.JointRef
+	52,  // 124: app.FleetService.Add:input_type -> app.FleetAddRequest
+	53,  // 125: app.FleetService.Get:input_type -> app.FleetGetRequest
+	56,  // 126: app.FleetService.Patch:input_type -> app.FleetPatchRequest
+	54,  // 127: app.FleetService.Erase:input_type -> app.FleetRef
+	58,  // 128: app.ReadingService.Add:input_type -> app.ReadingAddRequest
+	59,  // 129: app.ReadingService.AddMany:input_type -> app.ReadingAddManyRequest
+	61,  // 130: app.ReadingService.Get:input_type -> app.ReadingGetRequest
+	64,  // 131: app.ReadingService.Patch:input_type -> app.ReadingPatchRequest
+	62,  // 132: app.ReadingService.Erase:input_type -> app.ReadingRef
+	77,  // 133: app.CellService.Add:output_type -> app.Cell
+	77,  // 134: app.CellService.Get:output_type -> app.Cell
+	77,  // 135: app.CellService.Apply:output_type -> app.Cell
+	6,   // 136: app.CellService.Erase:output_type -> app.CellEraseResponse
+	78,  // 137: app.PlateService.Get:output_type -> app.Plate
+	78,  // 138: app.PlateService.Patch:output_type -> app.Plate
+	78,  // 139: app.PlateService.Apply:output_type -> app.Plate
+	71,  // 140: app.PalletService.Add:output_type -> app.Pallet
+	18,  // 141: app.PalletService.AddMany:output_type -> app.PalletAddManyResponse
+	71,  // 142: app.PalletService.Get:output_type -> app.Pallet
+	74,  // 143: app.RobotService.Add:output_type -> app.Robot
+	24,  // 144: app.RobotService.AddMany:output_type -> app.RobotAddManyResponse
+	74,  // 145: app.RobotService.Get:output_type -> app.Robot
+	74,  // 146: app.RobotService.Patch:output_type -> app.Robot
+	74,  // 147: app.RobotService.Apply:output_type -> app.Robot
+	28,  // 148: app.RobotService.Erase:output_type -> app.RobotEraseResponse
+	30,  // 149: app.RobotService.List:output_type -> app.RobotListResponse
+	33,  // 150: app.RobotService.Watch:output_type -> app.RobotWatchResponse
+	74,  // 151: app.RobotService.Move:output_type -> app.Robot
+	74,  // 152: app.RobotService.Seal:output_type -> app.Robot
+	74,  // 153: app.RobotService.Reading:output_type -> app.Robot
+	36,  // 154: app.RobotService.Job:output_type -> app.RobotJobResponse
+	74,  // 155: app.RobotService.Joint:output_type -> app.Robot
+	37,  // 156: app.RobotService.Survey:output_type -> app.RobotSurvey
+	39,  // 157: app.RobotService.TokenScope:output_type -> app.RobotTokenScope
+	73,  // 158: app.RobotService.Stamp:output_type -> google.protobuf.Timestamp
+	79,  // 159: app.PairingService.Add:output_type -> app.Pairing
+	79,  // 160: app.PairingService.Get:output_type -> app.Pairing
+	79,  // 161: app.PairingService.Patch:output_type -> app.Pairing
+	45,  // 162: app.PairingService.Erase:output_type -> app.PairingEraseResponse
+	80,  // 163: app.JointService.Add:output_type -> app.Joint
+	80,  // 164: app.JointService.Get:output_type -> app.Joint
+	80,  // 165: app.JointService.Patch:output_type -> app.Joint
+	51,  // 166: app.JointService.Erase:output_type -> app.JointEraseResponse
+	81,  // 167: app.FleetService.Add:output_type -> app.Fleet
+	81,  // 168: app.FleetService.Get:output_type -> app.Fleet
+	81,  // 169: app.FleetService.Patch:output_type -> app.Fleet
+	57,  // 170: app.FleetService.Erase:output_type -> app.FleetEraseResponse
+	75,  // 171: app.ReadingService.Add:output_type -> app.Reading
+	60,  // 172: app.ReadingService.AddMany:output_type -> app.ReadingAddManyResponse
+	75,  // 173: app.ReadingService.Get:output_type -> app.Reading
+	75,  // 174: app.ReadingService.Patch:output_type -> app.Reading
+	65,  // 175: app.ReadingService.Erase:output_type -> app.ReadingEraseResponse
+	133, // [133:176] is the sub-list for method output_type
+	90,  // [90:133] is the sub-list for method input_type
+	90,  // [90:90] is the sub-list for extension type_name
+	90,  // [90:90] is the sub-list for extension extendee
+	0,   // [0:90] is the sub-list for field type_name
 }
 
 func init() { file_app_robot_svc_g_proto_init() }
@@ -7278,25 +8687,32 @@ func file_app_robot_svc_g_proto_init() {
 	file_app_robot_svc_g_proto_msgTypes[1].OneofWrappers = []any{
 		(*cellRef_Id)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[10].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[7].OneofWrappers = []any{
+		(*plateRef_Id)(nil),
+		(*plateRef_Slug)(nil),
+	}
+	file_app_robot_svc_g_proto_msgTypes[12].OneofWrappers = []any{
 		(*robotRef_Id)(nil),
 		(*robotRef_Slug)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[24].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[19].OneofWrappers = []any{
+		(*palletRef_Id)(nil),
+	}
+	file_app_robot_svc_g_proto_msgTypes[36].OneofWrappers = []any{
 		(*robotSurvey_First)(nil),
 		(*robotSurvey_None)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[29].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[41].OneofWrappers = []any{
 		(*pairingRef_Id)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[35].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[47].OneofWrappers = []any{
 		(*jointRef_Id)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[41].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[53].OneofWrappers = []any{
 		(*fleetRef_Id)(nil),
 		(*fleetRef_Alias)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[49].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[61].OneofWrappers = []any{
 		(*readingRef_Id)(nil),
 	}
 	type x struct{}
@@ -7305,9 +8721,9 @@ func file_app_robot_svc_g_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_robot_svc_g_proto_rawDesc), len(file_app_robot_svc_g_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   54,
+			NumMessages:   66,
 			NumExtensions: 0,
-			NumServices:   6,
+			NumServices:   8,
 		},
 		GoTypes:           file_app_robot_svc_g_proto_goTypes,
 		DependencyIndexes: file_app_robot_svc_g_proto_depIdxs,

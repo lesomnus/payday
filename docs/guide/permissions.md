@@ -149,13 +149,14 @@ other to write the same rows past it.
 
 ### What the gate reads, and what it does not
 
-| edge on the new row | read by the gate |
+| what a write names | read by the gate |
 | --- | --- |
 | the **first hop** of the row's path to its tenant | **yes**, through the wall |
 | field 3, the set (§7) | **yes**, for the same reason one level down |
-| any other edge to a walled entity | **yes**, every one the request sets |
+| any other edge to a walled entity | **yes**, every one the request sets, at `Add` and at every item of an `AddMany`, whatever entity holds the edge -- one that is global, or names its tenant with a column, as well |
 | an edge to a global entity, or to one the schema does not describe | **no** |
-| any edge a `Patch` or an `Apply` moves | **yes**, the same read again |
+| any edge a `Patch` or an `Apply` moves | **yes**, the same read again, of every entity with the RPC, whether or not it has an `Add` |
+| the rows a `Patch`'s or an `Apply`'s own reference is named through -- a slug's tenant, the parent a unique index names | **yes**, through the wall and nothing else: the relations are not asked about them; a `Get`, an `Erase`, a `List` and a `Watch` match the name and the wall in one query |
 
 The first hop is the `tenant` edge for the ordinary entity, and for one that
 reaches its tenant through another row it is that row. Reading it through the
@@ -176,13 +177,62 @@ is asked once, at `Add`. An `Apply` is asked it too, of the document compiled
 the way the server behind compiles it: a document names the row an edge points
 at by its key, which goes into the column as it is, so without the question it
 is the same move with the read taken off. That is a read per edge per write,
-which is what keeping the wall whole costs.
+which is what keeping the wall whole costs. And it is asked whatever entity
+holds the edge: of an entity that is not behind the wall -- a global one, one
+whose tenant is a column -- which has no first hop to read and still has edges
+a `Select` walks; and of every entity that has a `Patch` or an `Apply`, an
+`Add` or none: a row the app makes itself and a caller only changes has edges
+that move all the same.
 
-Inside one transaction begun with `dialect.BeginTx` it is a read per edge per
-**row**: the second write naming a row asks what the first was told, and the
-answer is the one it got. A layer's that writes several rows is such a
-transaction ([server guide](server.md#completing-a-generated-verb)), and so is an
-RPC of your own that does.
+A write's **own** reference is read too, when it names its row by name,
+because **a name is a path**. A robot's slug names it through its tenant, an
+index over a parent names a row through that parent, and finding the row walks
+each step. What has to hold of a name is that it is followed inside what the
+caller may see, so before a `Patch` or an `Apply` by name goes on, the gate
+reads each row the name goes through by that row's own `Get`, **through the
+wall and nothing else**; a step given by name itself (a tenant by its alias) is
+resolved by that read. The relations, where an app installs them, are not asked
+about a step: they decide the rows of the entity a call is about, and what they
+do with the names a request carries is done behind the gate as it is with no
+gate in front. A step is not a row the call reads or writes, and asking an
+engine about it would be a Check for every write by name, about a row nobody is
+reading -- and a caller allowed to write its robots and not to read its
+tenant's row could not write a robot by name. The read is the gate's question,
+and a copy of it sent on by a layer of yours between the gate and the Sink is
+that question still; a layer of yours that sends the gate's read on changed has
+it asked of the relations like any other read of that row, and then their
+refusal is the write's answer.
+
+A step the caller may see goes on as it was given. A name through a row the
+caller cannot see -- another tenant's, or one that is not there -- is a name of
+no row the caller can reach, and it is sent on as one: the step goes on as the
+identifier of no row, and the write is answered what a name nobody has is
+answered, by the server behind, in its words and at its point -- `NotFound`,
+`"Robot not found"`, or the fault it finds first. A reference by key names
+nothing to read, and nor does a name made of fields alone, such as an alias
+unique over the whole table, or a name through rows that are all global -- a
+unique index over an edge onto a global entity and a field: such a name is
+unique over the whole table too, and that a name unique over the whole table
+is taken is told anyway (see [What the wall tells anyway](#what-the-wall-tells-anyway-a-key-or-a-name-that-is-taken)).
+A `Get`, an `Erase`, a `List` filter and a `Watch`
+are not read for: each matches the name and the wall in one query, which
+already answers a name through a row the caller cannot see as one nobody has.
+That is a read per step per write by name, remembered in a transaction like the
+read of an edge (below), and no Check; nothing for a write by key.
+
+It is the gate that reads them, and that is the limit of it. A stack with a
+walled sink and no gate in front reads none of them, as it reads no edge; what
+the gate reads is the gate's to promise, and what such a stack writes is the
+wall's all the same. And an RPC of your own that takes a reference is yours to
+answer: one that reads the row by its `Get`, through the wall, before it does
+anything else with it answers as that `Get` does.
+
+Inside one transaction begun with `dialect.BeginTx` it is a read per edge, and
+per step of a name, per **row**: the second write naming a row asks what the
+first was told, and the answer is the one it got. A layer's that writes several
+rows is such a transaction
+([server guide](server.md#completing-a-generated-verb)), and so is an RPC of
+your own that does.
 It is the same read, remembered for the caller who asked it and only for a
 row named by identifier, until something writes that row: a `Patch`, an
 `Apply` or an `Erase` of it forgets what the transaction was told about it, so
@@ -212,6 +262,15 @@ constraint does not stop at the wall:
 
 A field declared unique over the whole table (`unique: true` on the field
 itself) is the first row again, for a value: the constraint is the table's.
+
+**Inside one tenant a name is told taken, whoever holds it.** A row of the
+caller's own tenant that something narrower hides from it -- a set (§7), a
+scope of the app's own, a relationship engine -- still holds its name in the
+index the caller's rows are in, so an `Add` with that name is `AlreadyExists`.
+The index is the tenant's namespace, declared so by the tenant in it, and a
+name in a namespace is taken whoever may read the row that holds it; what that
+says is that the name is taken, and nothing of the row. Another tenant's names
+are not in it, which is the last row of the table.
 
 **This is intended, and it is not a hole in the wall.** It has been reported as
 one more than once, so here is why it stays.

@@ -43,6 +43,8 @@ import (
 	entOutbox "github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
 	entOwed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
 	entPairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entPallet "github.com/lesomnus/payday/internal/apptest/internal/ent/pallet"
+	entPlate "github.com/lesomnus/payday/internal/apptest/internal/ent/plate"
 	entPulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	entReading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
 	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
@@ -533,6 +535,10 @@ func WithAdmission(check Admission, entities ...string) Option {
 		a.methods["/shared.ThingService"] = "shared.Thing"
 		a.types["Cell"] = "app.Cell"
 		a.methods["/app.CellService"] = "app.Cell"
+		a.types["Plate"] = "app.Plate"
+		a.methods["/app.PlateService"] = "app.Plate"
+		a.types["Pallet"] = "app.Pallet"
+		a.methods["/app.PalletService"] = "app.Pallet"
 		a.types["Robot"] = "app.Robot"
 		a.methods["/app.RobotService"] = "app.Robot"
 		a.types["Pairing"] = "app.Pairing"
@@ -728,6 +734,8 @@ type Scope interface {
 	TenantScope(ctx context.Context) (predicate.Tenant, error)
 	ThingScope(ctx context.Context) (predicate.Thing, error)
 	CellScope(ctx context.Context) (predicate.Cell, error)
+	PlateScope(ctx context.Context) (predicate.Plate, error)
+	PalletScope(ctx context.Context) (predicate.Pallet, error)
 	RobotScope(ctx context.Context) (predicate.Robot, error)
 	PairingScope(ctx context.Context) (predicate.Pairing, error)
 	JointScope(ctx context.Context) (predicate.Joint, error)
@@ -773,6 +781,12 @@ func (Unscoped) ThingScope(_ context.Context) (predicate.Thing, error) {
 	return nil, nil
 }
 func (Unscoped) CellScope(_ context.Context) (predicate.Cell, error) {
+	return nil, nil
+}
+func (Unscoped) PlateScope(_ context.Context) (predicate.Plate, error) {
+	return nil, nil
+}
+func (Unscoped) PalletScope(_ context.Context) (predicate.Pallet, error) {
 	return nil, nil
 }
 func (Unscoped) RobotScope(_ context.Context) (predicate.Robot, error) {
@@ -925,6 +939,46 @@ func (ss Scopes) CellScope(ctx context.Context) (predicate.Cell, error) {
 	}
 
 	return entCell.And(ps...), nil
+}
+
+func (ss Scopes) PlateScope(ctx context.Context) (predicate.Plate, error) {
+	ps := make([]predicate.Plate, 0, len(ss))
+	for _, s := range ss {
+		p, err := s.PlateScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			continue
+		}
+
+		ps = append(ps, p)
+	}
+	if len(ps) == 0 {
+		return nil, nil
+	}
+
+	return entPlate.And(ps...), nil
+}
+
+func (ss Scopes) PalletScope(ctx context.Context) (predicate.Pallet, error) {
+	ps := make([]predicate.Pallet, 0, len(ss))
+	for _, s := range ss {
+		p, err := s.PalletScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			continue
+		}
+
+		ps = append(ps, p)
+	}
+	if len(ps) == 0 {
+		return nil, nil
+	}
+
+	return entPallet.And(ps...), nil
 }
 
 func (ss Scopes) RobotScope(ctx context.Context) (predicate.Robot, error) {
@@ -1633,6 +1687,8 @@ func (s Server) WithDriver(drv dialect.Driver) (apptest.Server, error) {
 func (s Server) Tenant() apptest.TenantServiceServer   { return TenantServiceServer{Store: s.Store} }
 func (s Server) Thing() apptest.ThingServiceServer     { return ThingServiceServer{Store: s.Store} }
 func (s Server) Cell() apptest.CellServiceServer       { return CellServiceServer{Store: s.Store} }
+func (s Server) Plate() apptest.PlateServiceServer     { return PlateServiceServer{Store: s.Store} }
+func (s Server) Pallet() apptest.PalletServiceServer   { return PalletServiceServer{Store: s.Store} }
 func (s Server) Robot() apptest.RobotServiceServer     { return RobotServiceServer{Store: s.Store} }
 func (s Server) Pairing() apptest.PairingServiceServer { return PairingServiceServer{Store: s.Store} }
 func (s Server) Joint() apptest.JointServiceServer     { return JointServiceServer{Store: s.Store} }

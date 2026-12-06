@@ -28,6 +28,8 @@ import (
 	entoutbox "github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
 	entowed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
 	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entpallet "github.com/lesomnus/payday/internal/apptest/internal/ent/pallet"
+	entplate "github.com/lesomnus/payday/internal/apptest/internal/ent/plate"
 	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	entreading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
@@ -68,6 +70,8 @@ const (
 	TypeOutbox                    = "Outbox"
 	TypeOwed                      = "Owed"
 	TypePairing                   = "Pairing"
+	TypePallet                    = "Pallet"
+	TypePlate                     = "Plate"
 	TypePulse                     = "Pulse"
 	TypeReading                   = "Reading"
 	TypeRobot                     = "Robot"
@@ -5044,6 +5048,322 @@ func (m *PairingMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldFollowId(ctx)
 	}
 	return nil, fmt.Errorf("unknown Pairing field %s", name)
+}
+
+// PalletMutation represents an operation that mutates the Pallet nodes in the graph.
+type PalletMutation struct {
+	entpallet.Mutation
+	config
+	id       *uuid.UUID
+	done     bool
+	oldValue func(context.Context) (*Pallet, error)
+}
+
+var _ ent.Mutation = (*PalletMutation)(nil)
+
+// palletOption allows management of the mutation configuration using functional options.
+type palletOption func(*PalletMutation)
+
+// newPalletMutation creates new mutation for the Pallet entity.
+func newPalletMutation(c config, op Op, opts ...palletOption) *PalletMutation {
+	m := &PalletMutation{
+		Mutation: *entpallet.NewMutation(op),
+		config:   c,
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// SetId sets the value of the id field. Note that this
+// operation is only accepted on creation of Pallet entities.
+func (m *PalletMutation) SetId(id uuid.UUID) {
+	m.id = &id
+}
+
+// Id returns the Id value in the mutation. Note that the Id is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *PalletMutation) Id() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// withPalletId sets the Id field of the mutation.
+func withPalletId(id uuid.UUID) palletOption {
+	return func(m *PalletMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Pallet
+		)
+		m.oldValue = func(ctx context.Context) (*Pallet, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Pallet.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withPallet sets the old Pallet of the mutation.
+func withPallet(node *Pallet) palletOption {
+	return func(m *PalletMutation) {
+		m.oldValue = func(context.Context) (*Pallet, error) {
+			return node, nil
+		}
+		m.id = &node.Id
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m PalletMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m PalletMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// Ids queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *PalletMutation) Ids(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.Op().Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.Id()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.Op().Is(OpUpdate | OpDelete):
+		return m.Client().Pallet.Query().Where(m.Predicates()...).Ids(ctx)
+	default:
+		return nil, fmt.Errorf("Ids is not allowed on %s operations", m.Op())
+	}
+}
+
+// OldRobotId returns the old "robot_id" field's value of the Pallet entity.
+// If the Pallet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PalletMutation) OldRobotId(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldRobotId is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldRobotId requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRobotId: %w", err)
+	}
+	return oldValue.RobotId, nil
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *PalletMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case entpallet.FieldRobotId:
+		return m.OldRobotId(ctx)
+	}
+	return nil, fmt.Errorf("unknown Pallet field %s", name)
+}
+
+// PlateMutation represents an operation that mutates the Plate nodes in the graph.
+type PlateMutation struct {
+	entplate.Mutation
+	config
+	id       *uuid.UUID
+	done     bool
+	oldValue func(context.Context) (*Plate, error)
+}
+
+var _ ent.Mutation = (*PlateMutation)(nil)
+
+// plateOption allows management of the mutation configuration using functional options.
+type plateOption func(*PlateMutation)
+
+// newPlateMutation creates new mutation for the Plate entity.
+func newPlateMutation(c config, op Op, opts ...plateOption) *PlateMutation {
+	m := &PlateMutation{
+		Mutation: *entplate.NewMutation(op),
+		config:   c,
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// SetId sets the value of the id field. Note that this
+// operation is only accepted on creation of Plate entities.
+func (m *PlateMutation) SetId(id uuid.UUID) {
+	m.id = &id
+}
+
+// Id returns the Id value in the mutation. Note that the Id is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *PlateMutation) Id() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// withPlateId sets the Id field of the mutation.
+func withPlateId(id uuid.UUID) plateOption {
+	return func(m *PlateMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Plate
+		)
+		m.oldValue = func(ctx context.Context) (*Plate, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Plate.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withPlate sets the old Plate of the mutation.
+func withPlate(node *Plate) plateOption {
+	return func(m *PlateMutation) {
+		m.oldValue = func(context.Context) (*Plate, error) {
+			return node, nil
+		}
+		m.id = &node.Id
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m PlateMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m PlateMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// Ids queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *PlateMutation) Ids(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.Op().Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.Id()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.Op().Is(OpUpdate | OpDelete):
+		return m.Client().Plate.Query().Where(m.Predicates()...).Ids(ctx)
+	default:
+		return nil, fmt.Errorf("Ids is not allowed on %s operations", m.Op())
+	}
+}
+
+// OldAlias returns the old "alias" field's value of the Plate entity.
+// If the Plate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PlateMutation) OldAlias(ctx context.Context) (v string, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldAlias is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldAlias requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAlias: %w", err)
+	}
+	return oldValue.Alias, nil
+}
+
+// OldTenantId returns the old "tenant_id" field's value of the Plate entity.
+// If the Plate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PlateMutation) OldTenantId(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldTenantId is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldTenantId requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantId: %w", err)
+	}
+	return oldValue.TenantId, nil
+}
+
+// OldRobotId returns the old "robot_id" field's value of the Plate entity.
+// If the Plate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PlateMutation) OldRobotId(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldRobotId is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldRobotId requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRobotId: %w", err)
+	}
+	return oldValue.RobotId, nil
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *PlateMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case entplate.FieldAlias:
+		return m.OldAlias(ctx)
+	case entplate.FieldTenantId:
+		return m.OldTenantId(ctx)
+	case entplate.FieldRobotId:
+		return m.OldRobotId(ctx)
+	}
+	return nil, fmt.Errorf("unknown Plate field %s", name)
 }
 
 // PulseMutation represents an operation that mutates the Pulse nodes in the graph.

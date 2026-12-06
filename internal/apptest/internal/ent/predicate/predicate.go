@@ -90,6 +90,12 @@ type Owed func(*sql.Selector)
 // Pairing is the predicate function for pairing builders.
 type Pairing func(*sql.Selector)
 
+// Pallet is the predicate function for pallet builders.
+type Pallet func(*sql.Selector)
+
+// Plate is the predicate function for plate builders.
+type Plate func(*sql.Selector)
+
 // Pulse is the predicate function for pulse builders.
 type Pulse func(*sql.Selector)
 

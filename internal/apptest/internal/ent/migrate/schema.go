@@ -641,6 +641,59 @@ var (
 			},
 		},
 	}
+	// PalletColumns holds the columns for the "pallet" table.
+	PalletColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUuid, Unique: true},
+		{Name: "robot_id", Type: field.TypeUuid, Nullable: true},
+	}
+	// PalletTable holds the schema information for the "pallet" table.
+	PalletTable = &schema.Table{
+		Name:       "pallet",
+		Columns:    PalletColumns,
+		PrimaryKey: []*schema.Column{PalletColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "pallet_robot_robot",
+				Columns:    []*schema.Column{PalletColumns[1]},
+				RefColumns: []*schema.Column{RobotColumns[0]},
+				OnDelete:   schema.SetNull,
+			},
+		},
+	}
+	// PlateColumns holds the columns for the "plate" table.
+	PlateColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUuid, Unique: true},
+		{Name: "alias", Type: field.TypeString},
+		{Name: "tenant_id", Type: field.TypeUuid},
+		{Name: "robot_id", Type: field.TypeUuid, Nullable: true},
+	}
+	// PlateTable holds the schema information for the "plate" table.
+	PlateTable = &schema.Table{
+		Name:       "plate",
+		Columns:    PlateColumns,
+		PrimaryKey: []*schema.Column{PlateColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "plate_tenant_tenant",
+				Columns:    []*schema.Column{PlateColumns[2]},
+				RefColumns: []*schema.Column{TenantColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "plate_robot_robot",
+				Columns:    []*schema.Column{PlateColumns[3]},
+				RefColumns: []*schema.Column{RobotColumns[0]},
+				OnDelete:   schema.SetNull,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "plate_slug",
+				Unique:  true,
+				Columns: []*schema.Column{PlateColumns[1], PlateColumns[2]},
+			},
+		},
+	}
 	// PulseColumns holds the columns for the "pulse" table.
 	PulseColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUuid, Unique: true},
@@ -913,6 +966,8 @@ var (
 		OutboxTable,
 		OwedTable,
 		PairingTable,
+		PalletTable,
+		PlateTable,
 		PulseTable,
 		ReadingTable,
 		RobotTable,
@@ -990,6 +1045,15 @@ func init() {
 	PairingTable.ForeignKeys[1].RefTable = RobotTable
 	PairingTable.Annotation = &entsql.Annotation{
 		Table: "pairing",
+	}
+	PalletTable.ForeignKeys[0].RefTable = RobotTable
+	PalletTable.Annotation = &entsql.Annotation{
+		Table: "pallet",
+	}
+	PlateTable.ForeignKeys[0].RefTable = TenantTable
+	PlateTable.ForeignKeys[1].RefTable = RobotTable
+	PlateTable.Annotation = &entsql.Annotation{
+		Table: "plate",
 	}
 	PulseTable.Annotation = &entsql.Annotation{
 		Table: "pulse",
