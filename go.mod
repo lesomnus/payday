@@ -70,7 +70,7 @@ require (
 
 require (
 	ariga.io/atlas v1.3.0 // indirect
-	cel.dev/expr v0.25.2 // indirect
+	cel.dev/expr v0.26.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/agext/levenshtein v1.2.3 // indirect
 	github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op // indirect
