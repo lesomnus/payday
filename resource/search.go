@@ -148,7 +148,8 @@ type Searching struct {
 	// Guard is what each type is held to before it is searched: the method a
 	// caller reads it by -- its List, or its Get where it has none -- as a
 	// call to that method is held on the way in. Build it as the resource
-	// stream's is built, `config.ServerConfig.Guard`.
+	// stream's is built, `config.ServerConfig.Guard`, told the public set
+	// ([Guard.Public]); see "Who is searched for at all" on [Searching.allow].
 	Guard Guard
 
 	// Readable answers which rows of `entity` the caller may read, as a List
@@ -496,39 +497,38 @@ func (x *Searching) entities() string {
 //
 // # Who is searched for at all
 //
-// The Guard re-applies, for the method a type is read by, what is decided of
-// a call from its frame: the credential's grant, what the deployment closed,
-// the download rule and the policy. What `auth` decided before there was a
-// frame it cannot, because that was decided for the method gRPC dispatched
-// alone, and is not something to ask again: whether the method is served to
-// a caller with no credential (`auth.Public`), and whether a delegation
-// covers it -- the app's verifier, which is all that stands between an agent
-// and what its person may do, and whose proof may be good once. Asked of
-// `Search`, either answer says nothing of a List. So a search reads only for
-// a caller whose reads the stack decides here, in-process, in full, and
-// refuses the rest every type:
+// The Guard decides each type for every caller, by the method it is read by,
+// and that includes what `auth` decided of `Search` alone before there was a
+// frame -- which, asked of `Search`, says nothing of a List: whether the
+// method is served to a caller with no credential, and whether a delegation
+// covers it. The Guard is told both as values -- the deployment's public set
+// ([Guard.Public]), and what the verifier said the delegation covers
+// ([frame.Frame.Covers]) -- and asks them of the type's List; by default
+// neither names any, so by default:
 //
-//   - no frame: nobody authenticated, which a deployment that serves Search
-//     to anybody lets through, and which the wall of a global type would
-//     answer -- Unauthenticated;
-//   - a delegated frame ([frame.Frame.Delegated]): held to the one method its
-//     verifier answered for -- PermissionDenied;
-//   - a frame of an account calling as itself ([frame.Frame.AsAccount]): it
-//     is in no tenant and reads only what the layer serving its own method
-//     declared, which no layer does for Search. The reads after it are
-//     refused today anyway -- `gate.Decide` by the frame's methods, the
-//     generated gate by `pd.AccountMethod`, which cannot name Search -- but
-//     as errors of a List, which fail a search whole, and by two rules that
-//     are not about search. Refused here, it is one answer, before anything
-//     is asked of an engine -- PermissionDenied.
+//   - no frame: every type refused, Unauthenticated, unless the public set
+//     names its List;
+//   - a delegated frame ([frame.Frame.Delegated]): every type refused,
+//     PermissionDenied, unless the delegation covers its List.
 //
-// A represented call that is not delegated is decided here as it is on the
-// way in: the person and the device each asked by the policy and the wall.
-// The rejected alternative was a verifier asked again for each type's List:
-// a proof that is spent once cannot be, and one that can would be asked
-// several times for one call.
+// The verifier itself is not asked again for each List: a proof that is
+// spent once cannot be, and one that can would be asked several times for
+// one call. A represented call that is not delegated is decided as it is on
+// the way in: the person and the device each asked by the policy and the
+// wall.
+//
+// One caller is refused every type here, before the Guard: a frame of an
+// account calling as itself ([frame.Frame.AsAccount]). It is in no tenant and
+// reads only what the layer serving its own method declared, which no layer
+// does for Search. The reads after it are refused today anyway --
+// `gate.Decide` by the frame's methods, the generated gate by
+// `pd.AccountMethod`, which cannot name Search -- but as errors of a List,
+// which fail a search whole, and by two rules that are not about search.
+// Refused here, it is one answer, before anything is asked of an engine --
+// PermissionDenied.
 func (x *Searching) allow(ctx context.Context, k kind, named bool) (context.Context, bool, error) {
-	if err := searcher(ctx); err != nil {
+	if f, ok := frame.From(ctx); ok && f.AsAccount() {
+		err := status.Error(codes.PermissionDenied, "search: an account calling as itself is in no tenant and reads only what its own method declares, and a search declares nothing")
 		if named {
 			return nil, false, err
 		}
@@ -548,18 +548,23 @@ func (x *Searching) allow(ctx context.Context, k kind, named bool) (context.Cont
 	return nil, false, err
 }
 
-// searcher refuses a caller a search reads nothing for; see [Searching.allow].
-func searcher(ctx context.Context) error {
-	f, ok := frame.From(ctx)
-	switch {
-	case !ok || f == nil:
-		return status.Error(codes.Unauthenticated, "search: a search reads as somebody, and nobody is calling")
-	case f.Delegated:
-		return status.Error(codes.PermissionDenied, "search: a delegation is held to the method it was verified for, and a search reads through other methods")
-	case f.AsAccount():
-		return status.Error(codes.PermissionDenied, "search: an account calling as itself is in no tenant and reads only what its own method declares, and a search declares nothing")
+// narrowing is what a search makes of an error from narrowing a type for the
+// caller -- the wall's tenants, an app's scope, the relations' readable rows,
+// or the List itself -- when it refuses: the type's refusal, as
+// [Searching.allow] makes one of the Guard's, and not the search's failure.
+// It is what a caller with no frame meets where the Guard let it read a type
+// the wall narrows by tenant: the type's List answers it Unauthenticated, and
+// so does a search naming the type, where one of every type leaves it out.
+// An error that does not refuse is not this function's: it answers false.
+func narrowing(err error, named bool) (refused bool, _ error) {
+	switch status.Code(err) {
+	case codes.PermissionDenied, codes.Unauthenticated:
+		if named {
+			return true, err
+		}
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
 
 // unread is the reason a read of a type answered `err` is reported for, when
@@ -715,9 +720,13 @@ func (l *listing) search(ctx context.Context, k kind) error {
 	return nil
 }
 
-// failed is what a read of `k` that answered `err` comes to: the type said,
-// for the two errors a search of every type says, and the error otherwise.
+// failed is what a read of `k` that answered `err` comes to: the type's
+// refusal for an error that refuses ([narrowing]); the type said, for the two
+// errors a search of every type says; and the error otherwise.
 func (l *listing) failed(k kind, err error) error {
+	if refused, err := narrowing(err, l.q.named); refused {
+		return err
+	}
 	why := unread(err)
 	if why == pdpb.SearchIncomplete_REASON_UNSPECIFIED || l.q.named {
 		return err
@@ -921,7 +930,10 @@ func (x *Searching) engine(ctx context.Context, q asked) (*pdpb.SearchResponse, 
 		if !k.read.Global {
 			vs, all, err := frame.Narrow(tctx)
 			if err != nil {
-				return nil, err
+				if err := l.failed(k, err); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if !all {
 				if len(vs) == 0 {

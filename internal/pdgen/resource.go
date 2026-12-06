@@ -52,7 +52,8 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 	g.P("// ResourceProjector applies current Get authorization and scope to the historical")
 	g.P("// root row. Related rows are read as they are now, failing closed if gone.")
 	g.P("// Scope must be the one installed on the serving stack, and the guard built from")
-	g.P("// the configuration the interceptors are (`config.ServerConfig.Guard`). Custom")
+	g.P("// the configuration the interceptors are (`config.ServerConfig.Guard`), told the")
+	g.P("// public set the authentication interceptor is (`Guard.Public`). Custom")
 	g.P("// Get layers must wrap this projector with their historical equivalent before")
 	g.P("// serving Resources.")
 	g.P("//")
@@ -85,7 +86,14 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 		g.P("case *", root.Ident(name), ":")
 		g.P("ctx,err:=guard.Allow(ctx,", root.Ident(name+"Service_Get_FullMethodName"), ");if err!=nil {")
 		g.P("switch ", pkgStatus.Ident("Code"), "(err) {case ", pkgCodes.Ident("PermissionDenied"), ",", pkgCodes.Ident("Unauthenticated"), ",", pkgCodes.Ident("Unimplemented"), ":return nil,nil};return nil,err}")
-		g.P("pred,err:=", p.Bare.Ident(name+"Narrow"), "(ctx,scope,nil);if err!=nil{return nil,err}")
+		// A narrowing that refuses is a row not sent, as the guard's refusal
+		// is, and not the stream's end. It is what a caller with no frame
+		// meets where the guard let it read a type the wall narrows by tenant
+		// -- the deployment made the type's Get public -- and there is no
+		// tenant to narrow by: the Get answers it Unauthenticated, and ended
+		// as an error, every such write would end every such stream Internal.
+		g.P("pred,err:=", p.Bare.Ident(name+"Narrow"), "(ctx,scope,nil);if err!=nil{")
+		g.P("switch ", pkgStatus.Ident("Code"), "(err) {case ", pkgCodes.Ident("PermissionDenied"), ",", pkgCodes.Ident("Unauthenticated"), ":return nil,nil};return nil,err}")
 		g.P("row,err:=", pkgResourceSQL.Ident("Row"), "(db.Dialect(),", ep.Ident("Table"), ",[]", pkgResourceSQL.Ident("Column"), "{")
 		for prop := range e.Props() {
 			secret := false
@@ -160,13 +168,26 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 // A Guard that cannot answer is an error, and the stream ends with it. Read as
 // "not this one", the event would be skipped, and a subscriber cannot know it
 // missed an event that was skipped.
+//
+// A subscriber with no frame is not asked about: an image of an entity `g`
+// decides is not sent to nobody. Relations are of somebody, and the Guard
+// answers a read for nobody Unauthenticated -- what the entity's Get answers
+// nobody, the read the guard let through because the deployment made it
+// public. That is a refusal of the read, and the stream treats it as one, as
+// it treats the wall's narrowing for nobody: ended as an error instead, every
+// such write would end every stream for nobody `Internal`, which a public
+// stream must never do.
 func emitResourceReadable(g *protogen.GeneratedFile) {
 	g.P("// resourceReadable answers whether the image of `entity` with key `key` may be")
 	g.P("// sent, asked of `g` as a read by `by`, the entity's Get. An entity `g` does not")
-	g.P("// ask about, and a call its Skip says yes to, cost nothing.")
+	g.P("// ask about, and a call its Skip says yes to, cost nothing; one it does is not")
+	g.P("// sent to a subscriber with no frame, whom relations are not of.")
 	g.P("func resourceReadable(ctx ", pkgCtx.Ident("Context"), ", g *", pkgRelation.Ident("Guard"), ", by string, entity string, key []byte) (bool, error) {")
 	g.P("	if !g.Decides(ctx, by, entity) {")
 	g.P("		return true, nil")
+	g.P("	}")
+	g.P("	if _, ok := ", pkgFrame.Ident("From"), "(ctx); !ok {")
+	g.P("		return false, nil")
 	g.P("	}")
 	g.P("	id, ok := g.Identifies(entity, key)")
 	g.P("	if !ok {")
@@ -193,11 +214,15 @@ func emitSinkResourceProjector(g *protogen.GeneratedFile) {
 	g.P("// ResourceProjector is the projector of `pd.Resources`, made from this server:")
 	g.P("// each image a subscriber would be sent is held to `guard` -- the Get of its")
 	g.P("// kind, as the interceptors would hold a call to it; build it from their")
-	g.P("// configuration, `config.ServerConfig.Guard` -- to the scope installed on")
+	g.P("// configuration, `config.ServerConfig.Guard`, and tell it the public set")
+	g.P("// the authentication interceptor is given -- to the scope installed on")
 	g.P("// this server, and, with a relation.Guard installed (WithRelations), to a")
 	g.P("// read of its object asked of that Guard by identifier. A refused image is")
-	g.P("// not sent, as one the scope hides is not; an engine that cannot answer")
-	g.P("// ends the subscription rather than skip the event.")
+	g.P("// not sent, as one the scope hides is not, and so is one whose narrowing")
+	g.P("// refuses the caller; an engine that cannot answer ends the subscription")
+	g.P("// rather than skip the event. Hand `pd.Resources` the same guard")
+	g.P("// (`resource.WithGuard`), so a stream that could be sent nothing is refused")
+	g.P("// as it opens.")
 	g.P("//")
 	g.P("// Made from the walled server the served stack stands on, after")
 	g.P("// WithRelations: what it is told after this is not seen. Find it through the")
@@ -206,7 +231,9 @@ func emitSinkResourceProjector(g *protogen.GeneratedFile) {
 	g.P("// the relations, and with a scope the caller has to pass again.")
 	g.P("//")
 	g.P("//	walled, ok := app.Find[pd.Sink](stack)")
-	g.P("//	resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy)))")
+	g.P("//	guard := c.Server.Guard(policy)")
+	g.P("//	guard.Public = public // what auth.Interceptor is given")
+	g.P("//	resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithGuard(guard))")
 	g.P("func (s Sink) ResourceProjector(guard ", pkgResource.Ident("Guard"), ") ", pkgResource.Ident("Project"), " {")
 	g.P("	return resourceProjector(s.Server.Store.Db, s.Server.Store.Scope, guard, s.relations)")
 	g.P("}")

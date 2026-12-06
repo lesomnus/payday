@@ -815,8 +815,8 @@ The chain is built in `cmd/serve.go` and the order is readable there:
 
 ```go
 chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
-	WithUnary(auth.InterceptorUnary(h, Resolver(s.Ungated), auth.PublicDefault)).
-	WithStream(auth.InterceptorStream(h, Resolver(s.Ungated), auth.PublicDefault)).
+	WithUnary(auth.InterceptorUnary(h, Resolver(s.Ungated), s.Public)).
+	WithStream(auth.InterceptorStream(h, Resolver(s.Ungated), s.Public)).
 	WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 	With(s.accessed().Interceptor()).
 	With(gate.Interceptor(s.Policy)).
@@ -831,7 +831,22 @@ authentication off or widen what a caller sees. `s.Policy` also goes to
 `c.Server.Guard` further down, which is what applies it to each row a
 `ResourceService.Watch` sends: a read the stream makes for its subscriber, which
 no interceptor sees, since gRPC dispatched the stream rather than the read; see
-[wiring the resource API](resources.md#wire-the-server).
+[wiring the resource API](resources.md#wire-the-server). `s.Public`, the
+methods served to a caller with no credential, is a field for the same reason,
+and goes to both as well: the guard is told it in `Server.Resources`,
+
+```go
+guard := c.Server.Guard(s.Policy)
+guard.Public = s.Public
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard))
+```
+
+so a row is sent to nobody only by a type whose `Get` is public too. A guard
+told no public set at all refuses a stream for nobody as it opens; one told a
+set opens it and sends what the set names, which is nothing until a type's
+`Get` is in it. `Build` sets it to `auth.PublicDefault`; a deployment that serves
+more sets the field after `Build`, as it sets `s.Auth`, and never writes a set
+into the chain or the guard alone.
 
 A server that only its own process can reach takes `auth.PlainInProcess()` in
 `s.Auth` instead. That is one served on an in-memory listener, such as another

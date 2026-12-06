@@ -30,7 +30,9 @@ import (
 //   - Who is calling. `s.Walled` reads a frame and refuses a request that has
 //     none, so a server registered without it answers "who is asking?" to
 //     everything. `Plain` believes what the caller writes, which is what a
-//     sandbox is -- there is nobody else in the page to lie to.
+//     sandbox is -- there is nobody else in the page to lie to. What is served
+//     to nobody is [cmd.Server.Public], the value [cmd.Server.Resources] tells
+//     the guard, as the process's chain is.
 //   - The gate, with the app's own policy: what a caller may do and which
 //     tenants they see is the same question in the page as anywhere.
 //   - What publishes a call's changes once it has answered. The recorder notes
@@ -50,8 +52,8 @@ func Chain(s *cmd.Server) grpcx.Chain {
 	r := cmd.Resolver(s.Ungated)
 
 	return grpcx.Chain{}.
-		WithUnary(auth.InterceptorUnary(auth.Plain(), r, auth.PublicDefault)).
-		WithStream(auth.InterceptorStream(auth.Plain(), r, auth.PublicDefault)).
+		WithUnary(auth.InterceptorUnary(auth.Plain(), r, s.Public)).
+		WithStream(auth.InterceptorStream(auth.Plain(), r, s.Public)).
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor())
 }
@@ -62,7 +64,7 @@ func Chain(s *cmd.Server) grpcx.Chain {
 // `ResourceService` is [cmd.Server.Resources], the very assembly the process
 // serves, so a row a search or a stream answers in the page is held to what it
 // is held to there: the guard is `c.Server.Guard(s.Policy)`, the policy the
-// gate above asks. Its search is given no engine, and a server handed one is
+// gate above asks, told `s.Public`, what the chain above serves to nobody. Its search is given no engine, and a server handed one is
 // refused: the page is always the search that reads each type's List, which is
 // what a sandbox of a few hundred rows wants and the only one it can have --
 // an engine is a service somewhere else, and a page that reached one would be

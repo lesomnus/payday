@@ -414,33 +414,45 @@ answers the caller.
 
 ### Who a search answers
 
-Step 1 asks again, for each type's `List`, everything decided of a call from
-its frame. Two things are decided before there is one, by `auth`, for the
-method gRPC dispatched alone, and cannot be asked again for another: whether
-the method is served to a caller with no credential (`auth.Public`), and
-whether a delegation covers it -- the app's verifier, which for a call it marks
-`Delegated` is all that stands between an agent and what its person may do
-([representing](representing.md)), and whose proof may be good once. Asked of
-`Search`, neither says anything of a `List`. So a search reads only for a
-caller whose reads the stack decides in-process, in full:
+Step 1 asks again, for each type's `List`, everything decided of a call --
+including the two things `auth` decided of `Search` alone, before there was a
+frame: whether the method is served to a caller with no credential, and
+whether a delegation covers it. Asked of `Search`, neither says anything of a
+`List`, so neither answer is reused. What each was decided from is handed to
+the guard instead, as a value, and asked of the `List`:
+
+- **the public set** -- the one the authentication interceptor is given
+  (`auth.Public`), told to the guard as `resource.Guard.Public`. A caller with
+  no credential is read for by a type's `List` only where that set names it.
+- **what a delegation covers** -- what the app's verifier says on the frame it
+  marks `Delegated`, `frame.Frame.Covers` ([representing](representing.md)). A
+  delegated call is read for by a type's `List` only where the delegation
+  covers it. The verifier is not asked again: a proof it checks may be good
+  once, and a search would ask it once a type.
+
+By default neither names any `List`, and so:
 
 | caller | a search of every type | a search naming its types |
 | --- | --- | --- |
 | a holder, calling directly | what each type's `List` answers it | the same |
 | a device representing a person, not delegated | what the `List` answers -- the person and the device each asked by the policy and the wall | the same |
-| a delegated call (`frame.Frame.Delegated`) | nothing | `PermissionDenied` |
+| a delegated call (`frame.Frame.Delegated`) | the types whose `List` the delegation covers, as each answers the person | `PermissionDenied` for a type it does not cover |
 | an account calling as itself (`frame.OfAccount`) | nothing | `PermissionDenied` |
-| no credential at all | nothing | `Unauthenticated` |
+| no credential at all | the types whose `List` the public set names, as each answers nobody | `Unauthenticated` for a type it does not name |
 
 An account served as one of its memberships is a holder, the first row. So
 **a deployment that serves `Search` to anybody, or a delegation that covers
-it, finds nothing**: the one would otherwise read every `global` type, whose
-wall needs no tenant, for a caller nobody vouched for; the other would read
-every type its person may read, for an agent the delegation may have held to
-one method. An account calling as itself is in no tenant and reads only what
+it, finds nothing more than that**: serving `Search` to anybody says so of
+the search, and not of every `global` type, whose wall needs no tenant; a
+delegation that covers `Search` says so of the search, and not of every type
+its person may read. A `List` made public as well is read for nobody as it
+answers nobody: a type behind the wall answers nobody `Unauthenticated` --
+there is no tenant to narrow it by -- which is a search's answer where the
+request names it, and leaves the type out where it does not, rather than fail
+the search. An account calling as itself is in no tenant and reads only what
 the layer serving its own method declares; a search declares nothing, and its
-reads would be refused further in, as errors. The engine is asked nothing for
-any of them.
+reads would be refused further in, as errors. The engine is asked nothing of
+a type refused any of them.
 
 ### What is read on an engine's word
 
@@ -591,13 +603,17 @@ engine's, which may repeat the query.
 
 ```go
 guard := c.Server.Guard(policy)
+guard.Public = public // what auth.Interceptor is given
 searching, err := pd.Search(stack, guard, nil) // nil: no engine
 if err != nil {
 	return err
 }
 walled, _ := app.Find[pd.Sink](stack)
-resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithSearch(searching))
+resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithGuard(guard), resource.WithSearch(searching))
 ```
+
+`public` is the one value the authentication interceptor is given as its
+public set; see [who a search answers](#who-a-search-answers).
 
 `stack` is the served stack, standing on the walled sink: the relations
 installed on it are what an engine's query is narrowed by. A server given no
@@ -744,22 +760,23 @@ and the sandbox register. It declares no search, so it serves `Search`
 `Unimplemented`; that method ends:
 
 ```go
-return pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
+guard := c.Server.Guard(s.Policy)
+guard.Public = s.Public
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard))
 ```
 
-Once an entity declares a search and `pd gen` has written `pd.Search`, those
-lines become these, and nothing else changes -- the sandbox serves what this
-method makes:
+Once an entity declares a search and `pd gen` has written `pd.Search`, the
+last line becomes these, and nothing else changes -- the sandbox serves what
+this method makes:
 
 ```go
-guard := c.Server.Guard(s.Policy)
 searching, err := pd.Search(s.Walled, guard, nil)
 if err != nil {
 	return nil, err
 }
 searching.Log = log.From(ctx)
 
-return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithSearch(searching))
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), resource.WithSearch(searching))
 ```
 
 `nil` is no engine. `ctx` is the server's, which `Server.Grpc` and the sandbox
@@ -800,7 +817,8 @@ held to the page's own policy, the one its gate asks, as it is in the process.
 Who a search answers is section 7's there too: a caller in the page names
 itself (`auth.Plain`), and so has a frame and is answered as a holder is; one
 that names nobody is refused `Search` itself, which the page's chain serves to
-nobody unnamed, as the process's does.
+nobody unnamed, as the process's does -- the page's chain and its guard are
+both given `Server.Public`, as the process's are.
 With no engine, nothing section 7 says of one applies in the page: `more` is
 only whether the limit left a match out.
 

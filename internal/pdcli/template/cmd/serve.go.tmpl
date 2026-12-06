@@ -74,6 +74,22 @@ type Server struct {
 	// handler needs a store, and a store is a table in this database.
 	Auth auth.Handler
 
+	// Public is which methods are served to a caller with no credential: the
+	// one value the authentication interceptor ([Server.Grpc], and the
+	// sandbox's chain) and the guard ([Server.Resources]) are both given.
+	// [Build] sets it to [auth.PublicDefault] -- health and reflection, which
+	// say nothing of what is in here -- and nil is no method at all.
+	//
+	// Both, because a method is dispatched and read under two names. The
+	// interceptor decides a caller with no credential of the method gRPC
+	// dispatched, and the guard of each read a cross-type RPC makes inside it
+	// -- each row a `ResourceService/Watch` sends, by its type's Get -- which
+	// no interceptor saw. Making `/payday.ResourceService/Watch` public says
+	// so of the stream; a row of a type is then sent to nobody only where its
+	// Get is named here too. Handed to each as a value of its own, the two
+	// would come to disagree.
+	Public auth.Public
+
 	// Policy is what a caller may do and which tenants they may see, and nil is
 	// the answer payday gives on its own: their own tenant and nothing more.
 	//
@@ -206,7 +222,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault}
 
 	// The access record's reads are written a second at a time, by a loop of
 	// each process's own that writes what it holds once more as it stops.
@@ -290,8 +306,8 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	}
 
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
-		WithUnary(auth.InterceptorUnary(h, Resolver(s.Ungated), auth.PublicDefault)).
-		WithStream(auth.InterceptorStream(h, Resolver(s.Ungated), auth.PublicDefault)).
+		WithUnary(auth.InterceptorUnary(h, Resolver(s.Ungated), s.Public)).
+		WithStream(auth.InterceptorStream(h, Resolver(s.Ungated), s.Public)).
 		WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).
@@ -363,7 +379,14 @@ func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, err
 		// and passes -- its own reads are as unwalled as its stream.
 		return nil, errors.New("the resource stream needs the walled sink, and Walled stands on a sink with no scope at all: build it with bare.WithScope(pd.Wall())")
 	}
-	return pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
+	// Told the public set the chain's authentication is, from the same
+	// field, so that a row sent to a caller with no credential is held to
+	// what a call to read it would be; and handed to the server as well as
+	// the projector, so that a stream it could send nothing is refused as it
+	// opens.
+	guard := c.Server.Guard(s.Policy)
+	guard.Public = s.Public
+	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard))
 }
 
 // accessed is what the access record's interceptor is told of this app: whose

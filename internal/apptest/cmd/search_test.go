@@ -107,12 +107,17 @@ func (w *searched) guarded(t *testing.T, layers ...app.Builder) *pdtest.Engine {
 // it, with `e` its engine when it is not nil.
 func (w *searched) server(t *testing.T, stack app.Server, e *pdtest.SearchEngine, p gate.Policy, l resource.SearchLimits) *resource.Server {
 	t.Helper()
+	return w.serverWith(t, stack, e, cmd0.Server.Guard(p), l)
+}
+
+// serverWith is [searched.server] held to `guard`.
+func (w *searched) serverWith(t *testing.T, stack app.Server, e *pdtest.SearchEngine, guard resource.Guard, l resource.SearchLimits) *resource.Server {
+	t.Helper()
 	x := require.New(t)
 	var engine search.Engine
 	if e != nil {
 		engine = e
 	}
-	guard := cmd0.Server.Guard(p)
 	s, err := pd.Search(stack, guard, engine)
 	x.NoError(err)
 	s.Limits = l
@@ -826,9 +831,12 @@ func TestSearchWithNoFrameFindsNothing(t *testing.T) {
 // TestSearchAsARepresentedCaller: a call made by a device on behalf of a
 // person, and not by a delegation, is searched as that call's List reads --
 // what both may see, each asked by the policy and the wall. A delegated call
-// is refused every type, PermissionDenied, where its List answers what the
-// person sees: a delegation is verified for the method it was made for, and
-// what it covers of the Lists a search reads is asked of nobody.
+// whose verifier said nothing of what the delegation covers is refused every
+// type, PermissionDenied, where its List -- a call the verifier held to the
+// delegation as it arrived -- answers what the person sees: a delegation is
+// verified for the method it was made for, and covers of the Lists a search
+// reads only what the verifier said it does (see
+// TestSearchByADelegationFindsWhatItCovers).
 func TestSearchAsARepresentedCaller(t *testing.T) {
 	w := newSearched(t)
 	w.robot(t, w.Tenant, "rp-mine", "")
@@ -868,13 +876,16 @@ func TestSearchAsARepresentedCaller(t *testing.T) {
 		}
 
 		// Delegated: its List answers the person's robots, and Search none.
+		// Each decided as the gate decides a call the verifier let in, and
+		// not by the guard, which holds a delegation to what it covers of a
+		// read made under another method's name -- and this one says nothing.
 		delegated := represented(w.other, true)
-		lctx, err := cmd0.Server.Guard(nil).Allow(delegated, app.RobotService_List_FullMethodName)
+		lctx, err := gate.Decide(delegated, nil, app.RobotService_List_FullMethodName)
 		x.NoError(err)
 		listed, err := w.stack.Robot().List(lctx, app.RobotListRequest_builder{}.Build())
 		x.NoError(err)
 		x.Len(listed.GetItems(), 1)
-		sctx, err := cmd0.Server.Guard(nil).Allow(delegated, pdpb.ResourceService_Search_FullMethodName)
+		sctx, err := gate.Decide(delegated, nil, pdpb.ResourceService_Search_FullMethodName)
 		x.NoError(err)
 		srv := w.server(t, w.stack, e, nil, resource.SearchLimits{})
 		if e != nil {

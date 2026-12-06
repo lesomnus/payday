@@ -235,6 +235,21 @@ srv := grpc.NewServer(auth.Interceptor(handler, resolver, auth.PublicDefault)...
 `PublicDefault` is health and reflection: served to anybody, because neither says
 anything about what is inside.
 
+**The public set goes to the guard too.** A method the set names is decided by
+the interceptor as gRPC dispatched it, and two methods read under other names
+inside the one call: `ResourceService.Watch`, each row it sends a read of its
+type's `Get`, and `ResourceService.Search`, each type a read of its `List`. No
+interceptor sees those reads, so `resource.Guard` asks the set of them, and a
+caller with no credential is read for only by a method the set names. A
+deployment that serves `ResourceService/Watch` to anybody has said so of the
+stream and not of every type in it; to send a type to nobody, name its `Get`
+too. Hand both the **one value**: `cmd/serve.go` keeps it in `Server.Public`,
+which `Build` sets to `PublicDefault` and which the interceptor and
+`guard.Public` are both given -- two copies would come to disagree, and the
+stream would be the one that answered nobody more. A guard told nothing reads
+nothing for nobody: such a stream is refused as it opens, `Unauthenticated`
+([the resource API](resources.md#wire-the-server)).
+
 A public method is served to a caller who carried nothing as nobody, to one
 whose credential is good as who it names, and to one whose credential is **no
 good** — a token nothing holds, a session that expired — as nobody too, rather
@@ -673,6 +688,9 @@ Before a deployment is reachable by anyone:
 - [ ] If you inject a policy, it went to **both** `gate.Interceptor` and
       `c.Server.Guard`. The second is the rows a watch sends, which are not
       the method gRPC dispatched.
+- [ ] If you change what is public, you changed `Server.Public`, which both
+      `auth.Interceptor` and the guard are given -- not a copy of it in one
+      place.
 - [ ] Credentials your issuer mints have a `Grant` you meant. The zero value
       allows nothing; `frame.Whole()` narrows nothing.
 - [ ] If you declared field 3, `pd.Grouped` is in the `bare.Scopes` beside the

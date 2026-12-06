@@ -12,6 +12,51 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A cross-type read is held to the public set and to what a delegation covers
+
+**It applies to you** if your app serves `ResourceService/Watch` or
+`ResourceService/Search` to callers with no credential (its `auth.Public` names
+them), or has a `Presence` verifier that marks a frame `Delegated`.
+
+**Nothing to do** unless your app means to serve them. `resource.Guard` -- what each row a
+`Watch` sends and each type a `Search` reads is held to, by that type's `Get`
+or `List` -- asks first who is calling, as authentication did of the method
+dispatched: a caller with no credential is read for only by a method the
+guard's public set (`Guard.Public`) names, and a delegated caller only by a
+method its verifier said the delegation covers (`frame.Frame.Covers`). A guard
+built by `c.Server.Guard(policy)` names none, and a verifier that sets nothing
+covers nothing.
+
+`ResourceService/Watch` now refuses as it opens the two callers it can send
+nothing: one with no credential where the guard was told no public set
+(`Unauthenticated`), and a delegated one whose verifier said nothing of what
+its delegation covers (`PermissionDenied`). Such a subscriber watches each
+entity by its own `Watch`, or the app says what is public or covered, below.
+`Search` answers both as it did: every type left out, or refused where the
+request names it. A row of a type behind the wall is not sent to nobody.
+
+**One line to serve them.** A delegation's reads: the verifier sets what the
+delegation covers, from the delegation's own list
+([representing](guide/representing.md#let-a-delegation-be-an-agents-whole-authority)):
+
+```go
+person.Covers = delegation.Covers
+```
+
+Public reads: the guard is told the value the interceptor is given, and the
+server the guard, in `Server.Resources`. A `serve.go` written by `pd new` from
+now on keeps that value in `Server.Public`, which `Build` sets to
+`auth.PublicDefault` and the chain is given, and does this:
+
+```go
+guard := c.Server.Guard(s.Policy)
+guard.Public = s.Public // the value auth.InterceptorUnary and InterceptorStream are given
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard))
+```
+
+A type is then sent to nobody, or found for nobody, only where the set names
+its `Get` or `List` as well.
+
 ## An engine to name: OpenSearch
 
 **It applies to you** if your app keeps a search queue and wants an engine

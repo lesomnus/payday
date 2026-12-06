@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/resource"
@@ -79,12 +80,19 @@ func start(t *testing.T, s *resource.Server, filter string, stream *testStream) 
 // rather than leaving it open for the run's timeout to find.
 func refused(t *testing.T, s *resource.Server, filter string) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(subscriber(t.Context()), 3*time.Second)
 	t.Cleanup(cancel)
 	return s.Watch(pdpb.WatchRequest_builder{Filter: filter}.Build(), &testStream{ctx: ctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 256)})
 }
+
+// subscriber is `ctx` framed as somebody calling as themselves: a stream for
+// nobody is refused as it opens by a server told no guard, and these are
+// about filters, not about who is calling.
+func subscriber(ctx context.Context) context.Context {
+	return frame.Into(ctx, frame.New(pdid.New(1), pdid.New(1), frame.Whole()))
+}
 func newStream(t *testing.T) *testStream {
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(subscriber(t.Context()))
 	t.Cleanup(cancel)
 	return &testStream{ctx: ctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 256)}
 }

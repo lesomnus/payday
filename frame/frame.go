@@ -128,6 +128,32 @@ type Frame struct {
 	// set and no Caller is refused where its answer is first read (`auth`).
 	Delegated bool
 
+	// Covers is which methods the delegation a [Frame.Delegated] caller acts
+	// by covers, by the names gRPC knows them by: what the verifier held the
+	// dispatched method to, said so that a read made under another method's
+	// name can be held to it too. Nil covers nothing.
+	//
+	// It is asked only of such reads -- the per-type reads of
+	// `ResourceService/Watch` and `ResourceService/Search`, each held to the
+	// `Get` or `List` it stands for (`resource.Guard`). The method gRPC
+	// dispatched is not asked about here: the verifier refused it at
+	// authentication or it would not have run. Nor is it asked of a frame
+	// that is not delegated, whose two parties the gate asks for every read.
+	//
+	// Nil covers nothing: a verifier that said nothing has not said
+	// everything its person may do. The verifier sets it, from the delegation's own
+	// list; the composed frame is built from the verifier's (`auth.Represent`),
+	// so a value on the credential holder's frame is not carried onto it.
+	//
+	// A function and not a set, as what [OfAccount] is given is one: a frame
+	// is copied by value at every step that narrows it and kept by whoever
+	// caches one, and a function is copied as a reference to the delegation's
+	// own answer, where a map would be one more thing every copy shares and
+	// anybody holding one could write to. Frames are not compared by value
+	// anywhere -- one already holds a function -- so it costs nothing there.
+	// A delegation that lists patterns answers with [Covers], as a grant does.
+	Covers func(method string) bool
+
 	// Presence names the app-verified presence or delegation under which the
 	// call was made. It is a reference, never a bearer token or other secret.
 	// Queued calls keep their original reference across an operator change.

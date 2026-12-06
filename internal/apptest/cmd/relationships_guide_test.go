@@ -361,6 +361,11 @@ func TestRelationshipsGuideProjectorHidesAnEventTheEngineDenies(t *testing.T) {
 			if tc.represented {
 				f.Caller, f.Delegated = &frame.Principal{Actor: station, Tenant: b.Tenant}, tc.delegated
 			}
+			if tc.delegated {
+				// What the verifier says the delegation covers: a Robot's
+				// row is a read of its Get (docs/guide/representing.md).
+				f.Covers = func(m string) bool { return m == app.RobotService_Get_FullMethodName }
+			}
 			sctx, cancel := context.WithCancel(frame.Into(ctx, f))
 			defer cancel()
 			s := &subscribed{ctx: sctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 16)}
