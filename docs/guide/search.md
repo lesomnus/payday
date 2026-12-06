@@ -1346,7 +1346,7 @@ lands last:
 
 | write | version |
 | --- | --- |
-| a put | the row's own `date_updated`, which every write of it stamps: `Add`, `Patch`, `Apply`, a soft `Erase`, an RPC of the app's own through the sink. One state is one version wherever it is read, and a later state a later one |
+| a put | the row's own `date_updated`, which every write of it stamps: `Add`, `Patch`, `Apply`, a soft `Erase`, an RPC of the app's own through the sink. One state is one version wherever it is read, and a later state a later one where the row's writes are checked and its writers' clocks agree ([schema guide](schema.md#what-a-version-orders-and-what-it-does-not)) |
 | a put of an entity with no version field | when the row was read, on the clock of the process that read it |
 | the removal of a row erased softly | a microsecond past its `date_updated` or when it was erased, whichever is later -- the row's own state, and nothing else |
 | the removal of a row erased softly, of an entity with no version field | a microsecond past the latest of: when it was erased, when the latest line about it was written, and when it was read |
@@ -1380,10 +1380,21 @@ What that leaves, each in the package comment of `search` too:
   puts it right. A search reads every candidate back, so a stale
   document finds a row by what it used to hold and shows it as it is. Give an
   entity searched often a `date_updated` if that matters.
-- **Clocks of the writers.** `date_updated` is stamped by the process that
-  wrote; two writes of one row closer together than two processes' clocks are
-  apart can stamp the later state earlier, and its document waits for the next
-  write. It is the edge a row's compare-and-swap and a `Watch` have too.
+- **A version that goes back.** `date_updated` is the clock of the process
+  that wrote, read before its statement, so a later state can carry an earlier
+  version: two writes of one row closer together than two processes' clocks
+  are apart, checked or not, or two writes that check nothing racing ([schema
+  guide](schema.md#what-a-version-orders-and-what-it-does-not)). The later
+  state's put is older than the document the engine holds, and is dropped: the
+  document stays the earlier state until the row's next write stamps a later
+  time, or the index is made again (`search reindex`, section 14), which
+  writes each row as it is into an index that holds nothing of it. Nothing a
+  caller cannot read is shown meanwhile, since every candidate is read back:
+  in the three literal modes the row as read is matched again, so the stale
+  text finds nothing and the new text, which the engine does not hold, finds
+  nothing either; in the unspecified mode the engine's word stands, and the row
+  is found by what it used to say and shown as it is.
+  `TestIndexKeepsTheEarlierDocumentWhenAVersionGoesBack` holds it.
 - **A row put back** after its document was removed -- written again beneath
   the servers and recorded with `pd.Record` -- is put at the version it
   carries. If that is not past its removal -- put back with the `date_updated`

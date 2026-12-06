@@ -829,7 +829,11 @@ the microsecond, as every time the store writes is, on SQLite as on PostgreSQL,
 so the version an `Add` answers is the one a read gives, and two writes of one
 row within one microsecond leave the same version. A time is compared as it is
 sent, so look a row up by its key or by the time the store answered, not by a
-time you handed in with digits below the microsecond.
+time you handed in with digits below the microsecond. Only a time can be a
+version: `pd gen` refuses one on any other type (`currently, only the time
+type supports versioning`), so a counter is not one. And a time orders two
+states of a row only so far -- see
+[what a version orders](#what-a-version-orders-and-what-it-does-not).
 
 **A caller has to say which rows, and names them to say so.** A watch is a set
 of rows, resolved from the filters when the stream opens and compared identifier
@@ -865,6 +869,58 @@ about a row this stream has already carried — one that never matched is not
 news — and only when a write touches the row. A row that leaves a caller's
 sight because what they may see changed, with no write to it, is not said: the
 caller goes on holding it for as long as the stream is open.
+
+### What a version orders, and what it does not
+
+**A version is a time, and it orders two states of a row only as well as the
+writes were checked and the clocks that stamped them agree.** It is the clock
+of the process making the write, read before the write's statement is sent, so
+it can go back two ways:
+
+- **Writes that check nothing, racing.** A `Patch` with `date_updated_force`,
+  an `Apply` whose document tests nothing of the version, a soft `Erase`, a
+  write beneath the servers: one reads its time, a second reads a later one
+  and is executed first, and the first is executed last with the earlier time.
+  The row holds what the last write wrote, which is right; its version is
+  earlier than the one it held before.
+- **Clocks that disagree.** Two replicas whose clocks are further apart than
+  two writes of one row: the later write stamps the earlier time, checked or
+  not. A check does not prevent this one. It holds only that the write was
+  made against the state it named.
+
+What a version still tells is whether the row changed since it was read, which
+is all a checked write asks: a version the row held before is refused after
+the row was written, even by a write that stamped an earlier time. The one
+exception is a version that comes back to exactly one the row held before --
+a writer behind by exactly the time between two writes, or two writes in one
+microsecond, above -- and a write naming it is then taken, refused by nothing.
+
+So:
+
+- **Write with the check** wherever two writers can meet a row -- a `Patch`
+  with `date_updated`, an `Apply` whose document tests `date_updated`. Of two
+  checked writes of one state, one is applied and the other is
+  `FailedPrecondition`; `date_updated_force` gives that up.
+- **Keep the replicas' clocks together.** The second way is as large as their
+  difference, and nothing in payday corrects it.
+- **Do not order two states of a row by their versions** across writers that
+  do neither. Two things that do order by it are the search index, whose
+  document of the row stays the earlier state until the row's next write or
+  the index made again ([search](search.md#versions-1)), and a client that
+  keeps the newer of two answers about a row by comparing versions, which
+  takes the later state for the stale one until a write stamps a later time.
+
+Why it is not otherwise: the time is stamped by the generated `bare` server,
+which the upstream generator writes, in the process and before the statement.
+Stamping it inside the statement -- from the database's clock, or one past the
+value stored -- is the alternative, and that generator's to make (payday#386).
+
+The test app holds each of these with a clock handed in (`bare.WithClock`)
+rather than a race: `TestAVersionGoesBackByAWriteThatChecksNothing`,
+`TestAVersionGoesBackByACheckedWriteFromAClockBehind`,
+`TestAVersionThatComesBackToOneAReaderHoldsIsNoChange` and
+`TestIndexKeepsTheEarlierDocumentWhenAVersionGoesBack`; two checked writes of
+one state, `TestAPatchWhoseVersionMovedIsRefused`.
 
 ---
 
