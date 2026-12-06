@@ -85,7 +85,11 @@ jobs:
       # `proto/` is fetched: an app declares `buf.build/payday/payday:dev` and
       # buf resolves it, so what an app has is whatever was last pushed and not
       # whatever is on main. That is the contract, and the BSR is the only place
-      # that knows it.
+      # that knows it. `bsr.yaml` pushes main's `proto/` there whenever it
+      # moves, so the label is main after the last merge that touched the
+      # schema -- and, while a pull request is open, main without it. An
+      # addition breaks nothing, so this is no check that the label is not
+      # behind: that is `bsr.yaml`'s last step.
       #
       # The entities in `schema/payday` are **copied** -- `pd gen` writes them
       # into the app -- so they are in no module anyone depends on. What covers
@@ -98,9 +102,13 @@ jobs:
       #
       # A change that breaks the wire on purpose is a migration, and it fails
       # here. That is the point -- it should be argued for in a review rather
-      # than noticed by an app. Push the baseline first, or say so in
-      # buf.yaml's `breaking.ignore_only` for the one change, and take it out
-      # once both baselines have it.
+      # than noticed by an app. Say so in buf.yaml's `breaking.ignore_only`,
+      # for the one change, and take it out once both baselines have it: after
+      # the merge, when `bsr.yaml` has pushed it, in a pull request of its own.
+      # Pushing the baseline first is not the other way any more: the label
+      # follows main, and a push from a branch puts under it what main does
+      # not have, until the next run of `bsr.yaml` puts main's back or fails
+      # saying the label is not main.
       #
       # Each file is checked in the module it belongs to (`--exclude-imports`):
       # apptest imports payday's schema, and checked again there as an import

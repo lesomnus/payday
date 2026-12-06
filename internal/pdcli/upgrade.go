@@ -151,6 +151,18 @@ func (u Upgrade) payday(ctx context.Context) error {
 		}
 	}
 
+	// The buf modules that payday was built against, before its generator
+	// compiles the schema against them: a pin behind what the new generators
+	// write fails the first generation ([Upgrade.pins]). By the payday
+	// running, which reads the fetched one's buf.lock as a file -- it is the
+	// generation that would need them, so they cannot wait for the payday
+	// that runs it. One that failed puts go.mod back, as a retracted payday
+	// does: a module on the new payday with the old one's generated code is
+	// an app its runtime refuses, and nothing was generated yet.
+	if err := u.pins(ctx, dir); err != nil {
+		return errors.Join(fmt.Errorf("%w. go.mod and go.sum are as they were", err), was.restore())
+	}
+
 	// The rest is the payday `go get` fetched, which is not the one running:
 	// `go tool pd` is whatever go.mod now names. A dry run fetches nothing, so
 	// it can say what will be run but not what that payday will write or

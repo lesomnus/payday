@@ -101,10 +101,11 @@ exactly. They are two sections and one resolution.
 `--payday VERSION` runs, in order:
 
 1. `go get github.com/lesomnus/payday@VERSION`;
-2. `go tool pd gen`, the Go half;
-3. `go mod tidy`;
-4. `go tool pd upgrade`;
-5. `go tool pd gen --ts` when the app has a page (`ts/package.json`), which
+2. `buf dep update`, for `buf.lock` (below);
+3. `go tool pd gen`, the Go half;
+4. `go mod tidy`;
+5. `go tool pd upgrade`;
+6. `go tool pd gen --ts` when the app has a page (`ts/package.json`), which
    writes the Go half again with the page's.
 
 What the new payday asks of the app's own code, configuration and stored
@@ -112,7 +113,7 @@ rows -- what no step here writes -- is in [migrating](../migrating.md), newest
 first: read the entries between the payday the app is on and the one it moves
 to, each of which says how to tell whether it applies.
 
-Steps 2, 4 and 5 run the payday that step 1 fetched, not the one you started
+Steps 3, 5 and 6 run the payday that step 1 fetched, not the one you started
 with. Code that payday's generator writes is the only code its runtime accepts
 (`version.Same`), and its floors are the ones the page has to meet.
 
@@ -126,26 +127,67 @@ v0.1.0, which was `latest` until v0.1.1 published its retraction (below).
 What no generator writes is asked about instead:
 
 - **An import of a payday package the new payday does not have** refuses the
-  upgrade before step 3, naming each and who imports it (`ErrPaydayLacks`). It
+  upgrade before step 4, naming each and who imports it (`ErrPaydayLacks`). It
   may be the app's own code, or a dependency's: a roster generated with an
   older payday, in an app that links one. Change the app's code, move the
   dependency to its version generated with the new payday, and upgrade again.
 - **tidy moving payday anyway** puts `go.mod` and `go.sum` back as step 1 left
   them, and refuses (`ErrPaydayMoved`). The usual cause is a file behind a
   build constraint: tidy reads it whatever the platform, and the question
-  before step 3 does not.
+  before step 4 does not.
 - **A payday its module retracts** is refused as soon as step 1 lands on it,
   with `go.mod` and `go.sum` as they were (`ErrPaydayRetracted`): v0.1.0 or
   v0.1.1 (below).
 
 - **A dry run fetches nothing.** `--dry-run` with `--payday` lists the steps
-  and says that the rest after step 1 is the fetched payday's. What that would
-  write and move is that payday's to say, and it is not shown.
+  and says that the rest after step 2 is the fetched payday's. What that would
+  write and move is that payday's to say, and it is not shown -- nor are the
+  pins of step 2, which are read off the payday step 1 would fetch.
 - **The page comes from the page.** Whether `--ts` is passed depends on whether
   the app has a page, not on whether its generator is installed. A page whose
   generator is missing is refused before step 1, with the install to run,
   rather than left a payday behind its Go half: `npm ci` in `ts` first
   ([migrating](../migrating.md#pd-upgrade-needs-the-pages-generator-first)).
+
+### `buf.lock`
+
+The options an app's schema is written in come from buf modules, not from Go:
+`buf.build/payday/payday` for payday's, `buf.build/orm/orm` and
+`buf.build/patch/patch` for the generators', each pinned to a commit in the
+app's `buf.lock`. The generators a payday runs are written against the commits
+**it** was built with -- payday's own `buf.lock`, at the root of its module --
+so an app that moves payday and keeps its pins can fail its first generation on
+a file it never touched. One that moved onto the payday where `apply` is named
+kept a `buf.build/orm/orm` from before it, and `apply: {}` did not compile
+(`cannot resolve message field name for orm.RpcOptions`).
+
+So step 2 moves the app's `buf.lock`, run by the payday you started with
+against the payday step 1 fetched:
+
+- **every module payday's own `buf.lock` names** that the app reaches -- in its
+  `buf.yaml`, or in its lock through another module -- to the commit payday's
+  lock names;
+- **`buf.build/payday/payday`** to the newest commit under the label the app's
+  `buf.yaml` gives it, which for `dev` is `main` as it was after the last
+  merge that touched the schema (CI pushes it, `.github/workflows/bsr.yaml`);
+- **every other module** where it was.
+
+buf writes the lock, not `pd`: `buf dep update`, given a `buf.yaml` with the
+app's deps and each of payday's written as `name:commit`, in a directory of its
+own, so nothing of the app is compiled before its pins have moved. Each pin it
+moved is said (`pd: buf.lock: buf.build/orm/orm <was> -> <now>`). It needs the
+registry, as step 1 needs the module proxy; where it fails, `buf.lock` is as it
+was and `go.mod` and `go.sum` are put back as they were before step 1. An app
+that has pinned nothing yet is left to `pd gen`, which pins it the first time;
+a payday whose module has no `buf.lock`, or a `buf.yaml` or lock that is not
+v2, is left as it was, and said.
+
+`buf dep update` on its own is no substitute: it moves every pin to its label's
+newest, which may be ahead of what payday was built against as the old pin was
+behind it. Outside an upgrade a pin is the app's to move, and `pd gen` never
+moves one. If the first generation after an upgrade still says the pinned
+payday options lack something, the registry is behind the payday you moved to:
+`pd gen` says how to tell, and it is payday's to fix.
 
 `VERSION` is anything `go get` takes: a commit, a tag, or `latest`. It is
 `go get` without `-u`, so payday's own dependencies move to what payday
@@ -168,7 +210,8 @@ commit is still `v0.0.0-<time>-<hash>`.
 ## 5. What it does not do
 
 - **Commit.** What moved stays in the working tree: `go.mod`, `go.sum`,
-  `package.json`, the lockfile, and the regenerated code. `git diff` shows it.
+  `buf.lock`, `package.json`, the lockfile, and the regenerated code. `git diff`
+  shows it.
 - **Add a package the page does not have**, or guess at a version it cannot
   read. A range like `latest` with nothing installed is one it leaves alone.
 - **Move Node, a Dockerfile's base image, or the Node your CI runs.** Those are

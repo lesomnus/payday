@@ -151,16 +151,24 @@ $ go tool pd gen --check --ts internal/apptest
 
 ## The schema
 
-`buf.build/payday/payday`, pushed under the **`dev`** label while the option is
-still moving.
+`buf.build/payday/payday`, under the **`dev`** label while the option is still
+moving. CI pushes it (`.github/workflows/bsr.yaml`) whenever `main`'s `proto/`
+moves, and fails a push that did not leave the label equal to `main`:
 
 ```sh
 $ buf push --exclude-unnamed --label dev
 ```
 
+So `dev` is `main` after the last merge that touched the schema. Nothing is
+pushed by hand; a run of the workflow by hand (`gh workflow run bsr.yaml`)
+brings the label up to `main` whenever it is found behind.
+
 An app pins it in `buf.lock`, and `pd gen` only writes that lock when nothing
 has. So an app that has generated once stays where it was pinned until
 `buf dep update` is run — which is the app's decision to make and not payday's.
+`pd upgrade --payday` is the exception, since moving payday is that decision:
+it moves the pins to what the new payday was built against
+([upgrading](docs/guide/upgrading.md#4-upgrading-payday)).
 
 ## Licence
 
