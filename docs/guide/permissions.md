@@ -203,6 +203,12 @@ that question still; a layer of yours that sends the gate's read on changed has
 it asked of the relations like any other read of that row, and then their
 refusal is the write's answer.
 
+Each of these reads, of an edge and of a step, is a call of that row's `Get`
+through every layer of yours behind the gate, with the write as the RPC gRPC
+dispatched, for a row nobody is shown: a layer's `Get` answers the gate's
+question and does nothing else ([server
+guide](server.md#a-read-in-a-layer-answers-a-question)).
+
 A step the caller may see goes on as it was given. A name through a row the
 caller cannot see -- another tenant's, or one that is not there -- is a name of
 no row the caller can reach, and it is sent on as one: the step goes on as the

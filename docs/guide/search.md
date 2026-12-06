@@ -412,6 +412,74 @@ whose every type is refused is an empty answer, not an error. A type the
 request *named* is answered with the refusal itself, which is what its `List`
 answers the caller.
 
+### What a layer's read is called for
+
+**A search calls your layers' `List` and `Get` for rows the caller is never
+shown, so a read in a layer has no effect that says the caller saw the row** --
+no view counted, no last-read stamp, no notification, no charge per read.
+Step 6 above, and each type's `List` with no engine, are calls of the served
+stack's own methods, in process and as the caller, through every layer on it,
+above the gate or behind it; and they read more rows than are answered:
+
+- **with an engine**, every candidate it answers is read back before any is
+  dropped -- the limit, one and 64 at first, up to 1000 in all
+  ([limits](#limits)): one `List` filtered by reference to the candidates, for
+  a type whose `List` can be, and a `Get` for each otherwise. A row read back
+  is still dropped where a literal mode does not match it again
+  ([what is read on an engine's word](#what-is-read-on-an-engines-word)), and
+  of those that survive only the first `limit` are answered. Asked again, only
+  what was not read is read, by one `List` more;
+- **with no engine**, each type's `List`, page by page, every row the caller
+  may read, matched or not -- up to 1000 of a type and 5000 in all (section
+  8). A type with no `List` is not read at all.
+
+So in the test app a search of robots for "rd", limit 2, against six
+candidates -- one erased since it was indexed, one renamed -- answers two rows
+and has called a layer's `List` once, for five; with a slack of one instead of
+64, twice, for three and then two. With no engine it calls the `List` once a
+page, for every robot the caller may read. Of a type read by its `Get`, three
+candidates are three `Get`s for one row answered.
+`TestSearchReadsThroughALayerMoreRowsThanItAnswers` holds these counts.
+
+An effect that must follow the caller's own read alone checks what was
+dispatched. Inside a layer, `grpc.Method(ctx)` is the RPC gRPC dispatched for
+the whole call: the entity's own `Get` when the caller called it,
+`/payday.ResourceService/Search` for every read a search makes, and the write
+for each read the gate makes before one
+([server guide](server.md#a-read-in-a-layer-answers-a-question)):
+
+```go
+func (s viewingRobots) Get(ctx context.Context, req *api.RobotGetRequest) (*api.Robot, error) {
+	v, err := s.RobotServiceServer.Get(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	// payday calls this Get for rows nobody is shown -- a search's candidates,
+	// what the gate asks about before a write -- with what gRPC dispatched
+	// being that search, or that write. Only a caller's own Get is a view.
+	if m, _ := grpc.Method(ctx); m == api.RobotService_Get_FullMethodName {
+		s.views.Add(ctx, v.GetId())
+	}
+	return v, nil
+}
+```
+
+A call made in process -- a job of yours, a test -- dispatched nothing, and is
+no view by this check. The test app's
+`TestALayerTellsACallersOwnReadByWhatWasDispatched` runs this layer over the
+wire: a caller's `Get` is one view, and a search, the gate's read before a
+write, the resource stream and a `Get` in process are none. payday puts no
+mark of its own on the context of the reads it makes: what was dispatched
+already says which call a read is part of, in every layer, and a mark would be
+a second answer to keep in step with it.
+
+The other thing a layer owes a search is
+[section 9](#9-hiding-a-field-from-some-callers): a field a layer clears for
+some callers can still find a row for them, and is taken out of their searches
+in front of `Search`. What payday itself records of a search -- the access
+record of what it answered, one call charged for each type searched -- is in
+[what is recorded](#what-is-recorded) and [limits](#limits).
+
 ### Who a search answers
 
 Step 1 asks again, for each type's `List`, everything decided of a call --
