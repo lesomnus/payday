@@ -2,6 +2,7 @@ package cmd_test
 
 import (
 	"context"
+	"encoding/hex"
 	"slices"
 	"strings"
 	"testing"
@@ -317,7 +318,7 @@ func (refusing) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
 // two types at once; typed in full-width, a name stored in half-width; typed
 // composed (NFC), Hangul a Mac stored decomposed (NFD); two Hangul letters in
 // the middle of a word; a label's value under the key named and not under
-// another; and a row by the first 8 and the last 6 hex digits of its
+// another; and a row by the first 8 and the last 8 hex digits of its
 // identifier. The engine path is held to the same answers.
 func TestSearchFindsWhatAPersonTypes(t *testing.T) {
 	w := newSearched(t)
@@ -357,10 +358,66 @@ func TestSearchFindsWhatAPersonTypes(t *testing.T) {
 		x.Empty(ask(searchFor("housing", labels("cad/file"))), "a value under another key")
 
 		hex := search.ID(bolt)
-		for _, q := range []string{hex[:8], hex[len(hex)-6:], strings.ToUpper(hex[len(hex)-6:]), bolt.String()} {
+		for _, q := range []string{hex[:8], hex[len(hex)-8:], strings.ToUpper(hex[len(hex)-8:]), bolt.String()} {
 			x.Contains(ask(searchFor(q, ofTypes("shared.Thing"), inFields("id"))), "bolt", q)
 		}
-		x.Equal([]string{"bolt"}, ask(searchFor(hex[len(hex)-6:], ofTypes("shared.Thing"), inFields("id"))), "the last digits name one row")
+		x.Equal([]string{"bolt"}, ask(searchFor(hex[len(hex)-8:], ofTypes("shared.Thing"), inFields("id"))), "the last digits name one row")
+	})
+}
+
+// TestSearchForANumberFindsNoRowByItsIdentifier is payday#391: rows whose
+// identifiers hold `0057` -- at their start, inside them, across a byte --
+// and one whose alias holds it. A person typing the digits of a number finds
+// the alias alone, with no engine and with one, with no mode and CONTAINS,
+// whether or not the request names `id`; eight digits of an identifier still
+// find its row. An identifier's digits are not random -- its first eight are
+// the same in every row made in one minute -- so the rows here are made with
+// the digits where a test can count on them, through the key a request may
+// name.
+func TestSearchForANumberFindsNoRowByItsIdentifier(t *testing.T) {
+	w := newSearched(t)
+	thingAt := func(id pdid.Id, alias string) pdid.Id {
+		t.Helper()
+		return w.keep(t)(w.Ungated.Thing().Add(w.ctx, app.ThingAddRequest_builder{Id: id.Bytes(), Alias: alias}.Build()))
+	}
+	holding := func(at int) pdid.Id {
+		t.Helper()
+		h := []byte(search.ID(pdid.New(pd.Domains["shared.Thing"])))
+		copy(h[at:], "0057")
+		var id pdid.Id
+		_, err := hex.Decode(id[:], h)
+		require.NoError(t, err)
+		return id
+	}
+	start := thingAt(holding(0), "crane-a")
+	inside := thingAt(holding(24), "crane-b")
+	thingAt(holding(21), "crane-c")
+	motor := pdid.New(pd.Domains["shared.Thing"])
+	for strings.Contains(search.ID(motor), "0057") {
+		motor = pdid.New(pd.Domains["shared.Thing"])
+	}
+	thingAt(motor, "motor-0057")
+	w.tenants(t)
+
+	w.paths(t, func(t *testing.T, e *pdtest.SearchEngine) {
+		srv := w.server(t, w.stack, e, nil, resource.SearchLimits{})
+		ask := func(r *pdpb.SearchRequest) []string {
+			t.Helper()
+			res, err := srv.Search(w.as(w.ctx), r)
+			require.NoError(t, err)
+			return foundNames(t, res)
+		}
+		x := require.New(t)
+		for _, m := range []pdpb.SearchMatch{pdpb.SearchMatch_SEARCH_MATCH_UNSPECIFIED, pdpb.SearchMatch_SEARCH_MATCH_CONTAINS} {
+			x.Equal([]string{"motor-0057"}, ask(searchFor("0057", matching(m))), "%s: every type, every field", m)
+			x.Equal([]string{"motor-0057"}, ask(searchFor("0057", matching(m), ofTypes("shared.Thing"))), "%s", m)
+			x.Empty(ask(searchFor("0057", matching(m), ofTypes("shared.Thing"), inFields("id"))), "%s: the identifier named alone", m)
+			x.Empty(ask(searchFor(search.ID(inside)[22:29], matching(m), inFields("id"))), "%s: seven digits", m)
+
+			x.Equal([]string{"crane-b"}, ask(searchFor(search.ID(inside)[22:30], matching(m))), "%s: eight digits", m)
+			x.Equal([]string{"crane-b"}, ask(searchFor(search.ID(inside)[22:26]+"-"+search.ID(inside)[26:30], matching(m), inFields("id"))), "%s", m)
+			x.Equal([]string{"crane-a"}, ask(searchFor(start.String()[:8], matching(m), ofTypes("shared.Thing"))), "%s: the first eight", m)
+		}
 	})
 }
 

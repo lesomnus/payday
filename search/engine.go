@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lesomnus/payday/pdid"
 )
@@ -41,6 +42,14 @@ type Engine interface {
 	// shows anything. Still, a candidate it answers is one of its documents that `q`'s
 	// conditions let through: an engine that cannot hold a condition fails
 	// rather than ignore it.
+	//
+	// The line at [IDField] it compares as [Line.Match] does, and so not at
+	// all with a query that is fewer than [MinIDQuery] letters after
+	// [IDQuery], in every mode and whether or not the kind names only that
+	// field: a kind left with nothing to match matches no row, never every
+	// row. The unspecified mode is the engine's word, which a caller shows as
+	// it is, so an engine that matched a short run of an identifier's digits
+	// there would show the rows the rule keeps out.
 	//
 	// An error means it could not say, and is never "no candidates": the
 	// search fails, Unavailable, and nothing is answered from what came back.
@@ -94,10 +103,19 @@ type Line struct {
 }
 
 // Match is how well this line matches a folded `query` in `mode`: [Match], of
-// [IDQuery] of the query for the line at [IDField].
+// [IDQuery] of the query for the line at [IDField] -- and [Missed] there, in
+// every mode, when that is fewer than [MinIDQuery] letters.
+//
+// The one place the identifier's line is compared, so that what is said of it
+// is said once: a search with no engine, the read back of a literal mode and
+// `pdtest`'s engine all come here, and an engine compares the line as this
+// does.
 func (l Line) Match(mode Mode, query string) Degree {
 	if l.Field == IDField {
 		query = IDQuery(query)
+		if utf8.RuneCountInString(query) < MinIDQuery {
+			return Missed
+		}
 	}
 	return Match(mode, l.Text, query)
 }
@@ -196,7 +214,7 @@ type Kind struct {
 
 	// Fields are the numbers of the fields matched; a line of a field not
 	// here is not. None named, none is matched. [IDField] names the
-	// identifier.
+	// identifier, which a query shorter than [MinIDQuery] does not match.
 	Fields []int32
 
 	// Keys are the keys of a map field's entries that are matched, as

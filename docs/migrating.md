@@ -12,6 +12,32 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A query under eight letters finds no row by its identifier
+
+**It applies to you** if an entity of yours declares `id` in its
+`search.fields`, or if your app has a search engine adapter of its own.
+
+**Nothing to do.** A search compares a row's identifier only with a query of
+at least eight letters once its dashes and white space are out
+(`search.MinIDQuery`): a shorter one -- `0057`, typed to find `MOTOR-0057` --
+no longer finds rows whose identifiers happen to hold those digits, in any
+mode, and a request that names only `id` with one is answered with nothing of
+that type rather than refused. A fragment of eight digits or more finds a row
+by its identifier as before. The index is unchanged; nothing is made again.
+[The search guide](guide/search.md#3-the-identifier) says why eight.
+
+An app that took `id` out of its declaration to keep a number's digits from
+matching identifiers can put it back.
+
+An adapter of your own for another engine has one sentence more to keep, on
+`search.Engine.Find`: it compares the identifier's line as `search.Line.Match`
+does, and so not at all with a query under that length, in every mode -- the
+unspecified one most, where payday shows what the engine answers as it is --
+and a kind left with nothing to match matches no row. payday holds its own
+engines to it with `FindComparesNoIdentifierWithAShortQuery` in
+`internal/searchcontract`, which a module outside payday's repository cannot
+import; the case is the one to copy.
+
 ## `pd upgrade --payday` moves `buf.lock`
 
 **It applies to you** if your app has a `buf.lock` with entries in it -- every

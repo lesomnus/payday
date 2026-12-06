@@ -28,7 +28,9 @@ export type SearchRequest = Message<"payday.SearchRequest"> & {
   /**
    * What was typed. White space around it is not searched for, and a query
    * that is nothing else is refused. Compared with an identifier, its dashes
-   * and white space are taken out, so a fragment pasted from a log finds it.
+   * and white space are taken out, so a fragment pasted from a log finds it:
+   * one of eight letters or more once they are out. A shorter query is
+   * compared with no identifier, in any mode.
    *
    * @generated from field: string query = 1;
    */

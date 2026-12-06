@@ -47,7 +47,8 @@ import (
 // places: `alias` and `name` (4, 5) most, a field of the app's own next, and
 // `desc` and `labels` (6, 7) least -- and `desc`, long text, is matched by its
 // words alone, not by fragments, prefixes or a letter wrong. The identifier is
-// matched as [search.Match] matches it, after [search.IDQuery]. Not
+// matched as [search.Line.Match] matches it, after [search.IDQuery], and not at
+// all by a query of fewer than [search.MinIDQuery] letters. Not
 // configurable: what an app would tune is the order, which reads every
 // candidate back and could order them itself.
 //
@@ -217,7 +218,19 @@ const headUnits = 1024
 func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 	w := weight(f)
 	if f == search.IDField {
-		return literal("id", "id", "id.gram", search.IDQuery(q.Text), q.Mode, w)
+		// No clause at all for a query too short to be compared with an
+		// identifier, as [search.Line.Match] compares none: a kind that
+		// names only the identifier is then left out of the query
+		// ([clause]), and a query left with no kind is `match_none`. What
+		// stood in its place and matched every document would be the
+		// opposite of the rule; FindComparesNoIdentifierWithAShortQuery
+		// asks the cluster which it is. The index is as it was; only what
+		// is asked of it changed.
+		idq := search.IDQuery(q.Text)
+		if utf8.RuneCountInString(idq) < search.MinIDQuery {
+			return nil, nil
+		}
+		return literal("id", "id", "id.gram", idq, q.Mode, w)
 	}
 
 	str, err := textQueries(stringField(f), f, q, w)

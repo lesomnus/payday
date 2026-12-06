@@ -102,9 +102,33 @@ taken out first (`search.IDQuery`). A person pastes part of an identifier as a
 log wrote it, or as they remember it; where the dashes fell is not something
 they know.
 
+**The identifier is compared only with a query of at least eight letters once
+its dashes and white space are out (`search.MinIDQuery`).** A shorter one
+matches no identifier -- in every mode, and when the request names `id` too:
+a search that names only `id` with a short query finds nothing of that type,
+an empty answer and not an error.
+
+An identifier's digits are not random. Its first twelve are the millisecond it
+was made, so rows made in one stretch of 65 seconds share their first eight
+(17.5 minutes, seven; 4.7 hours, six); the thirteenth is always `8`; and the
+19th and 20th are the entity's domain, the same in every row of a type. So a
+short run of digits does not find one row in thousands by chance, as it would
+among random identifiers: it finds every row made in the same stretch of time,
+or every row of a type. And a short run of digits is what a person types to
+find a number -- `0057` of `MOTOR-0057`. A fragment copied from a log to find a
+row by its identifier is long; eight is where the two part. Eight digits away
+from the leading time match a given identifier by chance about six times in a
+thousand million.
+
+One rule whoever named the field, rather than a short query compared when a
+caller asked for `id` alone: what a query finds does not depend on how it was
+asked, an engine and the search with none cannot differ by who named what, and
+a short prefix of an identifier ordered by time is no way to name a row. It is
+not a setting, for the same reason.
+
 A document holds its identifier as the line at `search.IDField` -- field 1,
 where every payday entity keeps its key -- and `Line.Match` compares that line
-so:
+so; the last is seven letters:
 
 ```go
 id := pdid.MustParse("0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a")
@@ -113,10 +137,12 @@ line := search.Line{Field: search.IDField, Text: search.ID(id)}
 fmt.Println(line.Text)
 fmt.Println(line.Match(search.Contains, search.Fold("2A10-8ABC")))
 fmt.Println(line.Match(search.Contains, search.Fold("2a108-abc")))
+fmt.Println(line.Match(search.Contains, search.Fold("2a10-8ab")))
 // Output:
 // 0199c3f42a108abc8a039f2e1c4d5b6a
 // contained
 // contained
+// missed
 ```
 
 A line at any other field keeps the query's dashes: a tag `E2E-ABC12` is found
@@ -145,7 +171,7 @@ byte, and an entity that declares none is in no table and has no document.
 | --- | --- |
 | a string -- the header's `alias`, `name`, `desc`, or one of the app's own, with presence or in a `oneof` | its text, folded |
 | a `map<string, string>` -- `labels`, or another | each entry's value, folded, under the entry's key as written |
-| `id`, the key | its 32 hex digits (`search.ID`) |
+| `id`, the key | its 32 hex digits (`search.ID`), by a query of eight letters or more ([section 3](#3-the-identifier)) |
 
 Everything else is refused when `pd gen` reads the schema, and the refusal says
 what finds it instead:
@@ -304,6 +330,17 @@ key is not a permission: which fields are searched at all is `Fields`.
 
 A type the query does not name is not searched, and a query that names none
 matches nothing. A row two of its kinds let through is one candidate.
+
+The line at `search.IDField` is compared as `Line.Match` compares it: after
+`search.IDQuery`, and **not at all with a query of fewer than
+`search.MinIDQuery` letters**, in every mode and whether or not the kind names
+only that field ([section 3](#3-the-identifier)). A kind left with nothing to
+match matches no row, never every row. It matters most in the unspecified
+mode, where payday shows what an engine answers as it is: an engine that
+still matched a short run of an identifier's digits there would show the rows
+the rule keeps out. `FindComparesNoIdentifierWithAShortQuery`, in the suite
+payday holds its fake engine and its OpenSearch adapter to
+(`internal/searchcontract`), is the case to keep it by.
 
 An engine applies every condition as a filter -- not a score -- and **one that
 cannot hold a condition fails** rather than ignore it. Who may read what is
@@ -1841,11 +1878,16 @@ With no mode, a value is found by -- best first -- being the whole of what was
 typed, holding every word of it, beginning with it, having a word that begins
 with it, holding some of its words, every word with a letter wrong, and holding
 it anywhere. `alias` and `name` count most, a field of the app's own next, and
-`desc` and `labels` least; `desc` is found by its words alone. Each of these is
-a constant score, and rows of one score are in the order of their identifiers:
-a score made of OpenSearch's term statistics would be counted across every
-tenant's documents, and the order of a caller's own results would say something
-of the rest. What that costs is "a rarer word counts for more".
+`desc` and `labels` least; `desc` is found by its words alone. The identifier
+is found as section 3 says, in every mode: by `id` whole, its start, or a
+fragment, and by no query under eight letters, for which the adapter asks
+nothing of `id` at all -- a kind left with nothing to ask is left out, and a
+search left with no kind is `match_none`, never a query that matches every
+document. Each of these is a constant score, and rows of one score are in the
+order of their identifiers: a score made of OpenSearch's term statistics would
+be counted across every tenant's documents, and the order of a caller's own
+results would say something of the rest. What that costs is "a rarer word
+counts for more".
 
 A word with a letter wrong is matched against every term of the index near
 it, and not against the fifty OpenSearch keeps by default: those fifty are

@@ -17,6 +17,7 @@ package searchcontract
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -88,6 +89,7 @@ func Run(t *testing.T, s Subject) {
 		{"FindHoldsTheLimitAcrossKindsAndSaysWhetherThereWereMore", findHoldsTheLimitAcrossKindsAndSaysWhetherThereWereMore},
 		{"FindAnswersARowOnceHoweverManyKindsLetItThrough", findAnswersARowOnceHoweverManyKindsLetItThrough},
 		{"FindMatchesTheIdentifierAfterIDQuery", findMatchesTheIdentifierAfterIDQuery},
+		{"FindComparesNoIdentifierWithAShortQuery", findComparesNoIdentifierWithAShortQuery},
 		{"LiteralModesAnswerASupersetOfMatch", literalModesAnswerASupersetOfMatch},
 		{"CountCountsTheIndexThatAnswers", countCountsTheIndexThatAnswers},
 		{"RemoveIndexesRemovesThisDeploymentsAndNoOthers", removeIndexesRemovesThisDeploymentsAndNoOthers},
@@ -626,7 +628,7 @@ func findAnswersARowOnceHoweverManyKindsLetItThrough(t *testing.T, s Subject) {
 }
 
 // The identifier's line is matched after IDQuery: the first eight digits,
-// the last six, with the dashes a log writes.
+// the last eight, with the dashes a log writes.
 func findMatchesTheIdentifierAfterIDQuery(t *testing.T, s Subject) {
 	x := require.New(t)
 	e := fresh(t, s, "one", "s")
@@ -641,19 +643,97 @@ func findMatchesTheIdentifierAfterIDQuery(t *testing.T, s Subject) {
 	}{
 		{full[:8], search.Prefix},
 		{full[:8], search.Contains},
-		{full[len(full)-6:], search.Contains},
+		{full[len(full)-8:], search.Contains},
 		{full[4:13], search.Contains}, // across a dash
 		{full, search.Exact},
 		{search.ID(id), search.Exact},
-		{full[len(full)-6:], search.Unspecified},
+		{full[len(full)-8:], search.Unspecified},
 	} {
 		cs, _, err := e.Find(t.Context(), search.Query{Text: c.text, Mode: c.mode, Kinds: []search.Kind{k}, Limit: 10})
 		x.NoError(err)
 		x.Equal(sorted(id), ids(cs), "%s %q", c.mode, c.text)
 	}
-	cs, _, err := e.Find(t.Context(), search.Query{Text: full[len(full)-6:], Mode: search.Prefix, Kinds: []search.Kind{k}, Limit: 10})
+	cs, _, err := e.Find(t.Context(), search.Query{Text: full[len(full)-8:], Mode: search.Prefix, Kinds: []search.Kind{k}, Limit: 10})
 	x.NoError(err)
 	x.Empty(cs)
+}
+
+// Engine.Find: "The line at IDField it compares as Line.Match does, and so not
+// at all with a query that is fewer than MinIDQuery letters after IDQuery, in
+// every mode and whether or not the kind names only that field: a kind left
+// with nothing to match matches no row, never every row."
+//
+// Rows whose identifiers hold `0057` -- at their start, inside them, and
+// across a byte -- and one whose name does and whose identifier does not: a
+// person typing the digits of a number finds the named row alone. A kind that
+// names only the identifier is asked nothing an engine could answer, and
+// answers no row rather than every row.
+func findComparesNoIdentifierWithAShortQuery(t *testing.T, s Subject) {
+	x := require.New(t)
+	e := fresh(t, s, "one", "s")
+	tn := newTenant()
+
+	holding := func(at int) pdid.Id {
+		id := pdid.New(robotDomain)
+		h := []byte(search.ID(id))
+		copy(h[at:], "0057")
+		var v pdid.Id
+		_, err := hex.Decode(v[:], h)
+		x.NoError(err)
+		x.Equal(id.Domain(), v.Domain(), "the digits written are not the version, variant or domain")
+		return v
+	}
+	start, inside, across := holding(0), holding(24), holding(21)
+	named := pdid.New(robotDomain)
+	for strings.Contains(search.ID(named), "0057") {
+		named = pdid.New(robotDomain)
+	}
+	write(t, e,
+		search.Put(row("robot", start, tn, at(1), "crane")),
+		search.Put(row("robot", inside, tn, at(1), "crane")),
+		search.Put(row("robot", across, tn, at(1), "crane")),
+		search.Put(row("robot", named, tn, at(1), "0057-motor")),
+	)
+
+	both, idOnly, nameOnly := every("robot"), every("robot"), every("robot")
+	both.Fields = []int32{search.IDField, fieldName}
+	idOnly.Fields = []int32{search.IDField}
+	find := func(text string, mode search.Mode, kinds ...search.Kind) []pdid.Id {
+		t.Helper()
+		cs, more, err := e.Find(t.Context(), search.Query{Text: text, Mode: mode, Kinds: kinds, Limit: 10})
+		x.NoError(err, "%s %q", mode, text)
+		x.False(more)
+		return ids(cs)
+	}
+
+	for _, mode := range []search.Mode{search.Unspecified, search.Exact, search.Prefix, search.Contains} {
+		want := sorted(named)
+		if mode == search.Exact {
+			want = sorted()
+		}
+		x.Equal(want, find("0057", mode, both), "%s: the identifiers holding it are not found, the name is", mode)
+		x.Equal(want, find("0057", mode, nameOnly), "%s", mode)
+		x.Equal(want, find("0057", mode, idOnly, nameOnly), "%s: a kind with nothing to match beside one with", mode)
+		x.Empty(find("0057", mode, idOnly), "%s: a kind naming only the identifier, with a short query", mode)
+
+		// Seven letters of an identifier, and seven once a log's dashes and
+		// spaces are out: no more than four.
+		h := search.ID(inside)
+		for _, q := range []string{h[22:29], h[22:25] + "-" + h[25:27] + " " + h[27:29], search.ID(start)[:7]} {
+			x.Empty(find(q, mode, idOnly), "%s %q", mode, q)
+			x.Empty(find(q, mode, both), "%s %q", mode, q)
+		}
+	}
+
+	// Eight are compared, dashes and spaces aside, as before.
+	h := search.ID(inside)
+	for _, mode := range []search.Mode{search.Unspecified, search.Contains} {
+		x.Equal(sorted(inside), find(h[22:30], mode, idOnly), "%s", mode)
+		x.Equal(sorted(inside), find(h[22:26]+"-"+h[26:30], mode, idOnly), "%s", mode)
+	}
+	for _, mode := range []search.Mode{search.Prefix, search.Contains} {
+		x.Equal(sorted(start), find(search.ID(start)[:8], mode, idOnly), "%s", mode)
+	}
 }
 
 // Query.Mode: "Exact, Prefix and Contains are as Match answers them": every
