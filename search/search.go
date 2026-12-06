@@ -50,10 +50,16 @@
 // A row's identifier is compared as 32 hex digits with no dashes ([ID]), and a
 // query is compared with one after its dashes and white space are taken out
 // ([IDQuery]): a person pastes part of an identifier from a log, as it was
-// written there or as they remember it, and `0190-ab` finds an identifier
-// written `…019-0ab…` as well as one written `…0190ab…`. A document's
+// written there or as they remember it, and `0190-ab12` finds an identifier
+// written `…019-0ab12…` as well as one written `…0190ab12…`. A document's
 // identifier is its line at [IDField], the number every payday entity keeps
 // its key at, and [Line.Match] compares that line so.
+//
+// Only with a query of at least [MinIDQuery] letters once its dashes and white
+// space are out: a shorter one matches no identifier, in every mode and
+// whether or not the search named the field. A short run of digits is how a
+// person looks for a number -- `0057` of `MOTOR-0057` -- and an identifier's
+// digits are not random enough to miss it: see [MinIDQuery].
 //
 // # The engine
 //
@@ -332,9 +338,8 @@ func ID(id pdid.Id) string { return hex.EncodeToString(id[:]) }
 // IDQuery is a folded query as it is compared with an [ID]: its dashes and
 // white space taken out. Upper-case hex was made lower by [Fold] already.
 //
-// What is left is matched as any query is, so `0190-ab` finds an identifier
-// that holds `0190ab` anywhere, and a fragment of one letter only one that
-// starts with it.
+// What is left is matched as any query is, so `0190-ab12` finds an identifier
+// that holds `0190ab12` anywhere -- when it is [MinIDQuery] letters or more.
 func IDQuery(folded string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '-' || unicode.IsSpace(r) {
@@ -343,3 +348,33 @@ func IDQuery(folded string) string {
 		return r
 	}, folded)
 }
+
+// MinIDQuery is the fewest letters (runes) [IDQuery] of a query has for the
+// identifier's line to be compared with it at all. A shorter one matches no
+// identifier, in every mode -- [Exact] could not anyway, an identifier being
+// 32 -- and whether or not a search named [IDField].
+//
+// Eight, because an identifier's digits are not random. Its first twelve are
+// the millisecond it was made, so rows made in one stretch of 65 seconds share
+// their first eight digits (17.5 minutes, seven; 4.7 hours, six); the
+// thirteenth is always `8`, the version; and the 19th and 20th are the domain,
+// the same in every row of a type. A short run of digits does not find a row
+// in thousands by chance, as it would among random identifiers -- it finds
+// every row made in the same stretch of time, or every row of a type. What a
+// person copies from a log to find a row by its identifier is long; what they
+// type to find a number, `0057` of `MOTOR-0057`, is short; eight is where the
+// two part. Eight digits away from the leading time match a given identifier
+// by chance about six times in a thousand million (25 places, 16⁸ values).
+//
+// Counted after the dashes and white space are out, so `2a10-8abc` is eight
+// and ` 0057 - 26 ` is six. Counted in letters and not hex digits: a query
+// with a letter that is no hex digit matches no identifier already.
+//
+// The same rule whether or not the field was named, rather than comparing a
+// short query when a caller asked for `id` alone: what a query finds would
+// otherwise depend on how it was asked, an engine and the search with none
+// could differ by who named what, and a short prefix of a time-ordered
+// identifier is no way to name a row anyway. Not a setting, for the first of
+// those reasons: an engine holds to the number payday compares by, and two
+// numbers are two answers to one query.
+const MinIDQuery = 8

@@ -144,16 +144,14 @@ func TestAnIdentifierIsFoundByAFragmentAsItWasCopied(t *testing.T) {
 	}{
 		{"0199c3f4", search.Prefixed},                          // the first eight, as a log shows them
 		{"1c4d5b6a", search.Contained},                         // the last eight
-		{"4d5b6a", search.Contained},                           // the last six
 		{"2a10-8abc", search.Contained},                        // across a dash, as written
 		{"2a108-abc", search.Contained},                        // across a dash, where it is not
 		{"2a10 8abc", search.Contained},                        // with a space
 		{" 0199C3F4-2A10 ", search.Prefixed},                   // pasted, in upper case
 		{"0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a", search.Equal}, // whole
 		{"c3f4-2a11", search.Missed},
-		{"--", search.Missed},    // nothing left
-		{"9-", search.Missed},    // one letter left, not at the start
-		{"-0-", search.Prefixed}, // one letter left, at the start
+		{"--", search.Missed},  // nothing left
+		{"-0-", search.Missed}, // one letter left, at the start: under eight
 	} {
 		require.Equal(t, tt.want, line.Match(search.Contains, search.Fold(tt.typed)), "%q", tt.typed)
 	}
@@ -162,6 +160,50 @@ func TestAnIdentifierIsFoundByAFragmentAsItWasCopied(t *testing.T) {
 	tag := search.Line{Field: 8, Text: search.Fold("E2E-ABC12")}
 	require.Equal(t, search.Missed, tag.Match(search.Contains, "e2eabc"))
 	require.Equal(t, search.Prefixed, tag.Match(search.Contains, "e2e-abc"))
+}
+
+// TestAnIdentifierIsNotFoundByFewerThanEightLetters: a query of seven is no
+// match for the identifier's line in any mode, though the line holds it, and
+// one of eight is matched as before; the eight are counted once the dashes and
+// white space are out. A line at any other field is not held to it.
+func TestAnIdentifierIsNotFoundByFewerThanEightLetters(t *testing.T) {
+	require.Equal(t, 8, search.MinIDQuery)
+
+	id := pdid.MustParse("0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a")
+	line := search.Line{Field: search.IDField, Text: search.ID(id)}
+	modes := []search.Mode{search.Unspecified, search.Exact, search.Prefix, search.Contains}
+	for _, tt := range []struct {
+		typed string
+		want  [4]search.Degree // in the order of modes
+	}{
+		{"0199c3f", [4]search.Degree{}},      // seven, the line's start
+		{"c4d5b6a", [4]search.Degree{}},      // seven, inside it
+		{"2a108ab", [4]search.Degree{}},      // seven
+		{"0057", [4]search.Degree{}},         // four, nowhere in it: as before
+		{"0", [4]search.Degree{}},            // one, the line's start
+		{" 2a1-0 8a-b ", [4]search.Degree{}}, // seven once the dashes and spaces are out
+		{"0199c3f4", [4]search.Degree{search.Prefixed, search.Missed, search.Prefixed, search.Prefixed}},
+		{"c4d5b6a1", [4]search.Degree{}}, // eight the line does not hold
+		{"1c4d5b6a", [4]search.Degree{search.Contained, search.Missed, search.Missed, search.Contained}},
+		{"2A10-8ABC", [4]search.Degree{search.Contained, search.Missed, search.Missed, search.Contained}},
+		{"2a108-abc", [4]search.Degree{search.Contained, search.Missed, search.Missed, search.Contained}},
+		{"0199c3f42a108abc8a039f2e1c4d5b6a", [4]search.Degree{search.Equal, search.Equal, search.Equal, search.Equal}},
+	} {
+		for i, mode := range modes {
+			require.Equal(t, tt.want[i], line.Match(mode, search.Fold(tt.typed)), "%q in mode %s", tt.typed, mode)
+		}
+	}
+
+	// The rule is the identifier's: two letters still find an alias, and
+	// four digits a name that holds them, at any other field.
+	alias := search.Line{Field: 4, Text: search.Fold("MOTOR-0057")}
+	for _, mode := range []search.Mode{search.Unspecified, search.Contains} {
+		require.Equal(t, search.Contained, alias.Match(mode, "0057"), "%s", mode)
+		require.Equal(t, search.Contained, alias.Match(mode, "57"), "%s", mode)
+		require.Equal(t, search.Prefixed, alias.Match(mode, "mo"), "%s", mode)
+	}
+	// And Match itself, which knows no field, holds no query to a length.
+	require.Equal(t, search.Contained, search.Match(search.Contains, search.ID(id), "c3f4"))
 }
 
 // TestASetLetsThroughOnlyWhatItSays: the zero Set and an empty one let

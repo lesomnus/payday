@@ -246,7 +246,9 @@ type SearchRequest_builder struct {
 
 	// What was typed. White space around it is not searched for, and a query
 	// that is nothing else is refused. Compared with an identifier, its dashes
-	// and white space are taken out, so a fragment pasted from a log finds it.
+	// and white space are taken out, so a fragment pasted from a log finds it:
+	// one of eight letters or more once they are out. A shorter query is
+	// compared with no identifier, in any mode.
 	Query string
 	// How it is matched. The three literal modes mean the same with an engine
 	// and without one: each row answered is checked against them.
