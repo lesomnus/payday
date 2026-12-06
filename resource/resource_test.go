@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/watch"
@@ -76,12 +77,28 @@ func start(t *testing.T, s *Server, filter string, stream *testStream) <-chan er
 // rather than leaving it open for the run's timeout to find.
 func refused(t *testing.T, s *Server, filter string) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	return refusedAs(t, s, filter, subscriber(t.Context()))
+}
+
+// refusedAs is [refused] for the caller `ctx` frames, or nobody.
+func refusedAs(t *testing.T, s *Server, filter string, ctx context.Context) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	t.Cleanup(cancel)
 	return s.Watch(pdpb.WatchRequest_builder{Filter: filter}.Build(), &testStream{ctx: ctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 256)})
 }
+
+// subscriber is `ctx` framed as somebody calling as themselves: the caller
+// these tests are about when they are not about who is calling. A stream
+// for nobody is refused as it opens by a server that was told no guard.
+func subscriber(ctx context.Context) context.Context {
+	return frame.Into(ctx, frame.New(pdid.New(1), pdid.New(1), frame.Whole()))
+}
 func newStream(t *testing.T) *testStream {
-	ctx, cancel := context.WithCancel(t.Context())
+	return newStreamAs(t, subscriber(t.Context()))
+}
+func newStreamAs(t *testing.T, ctx context.Context) *testStream {
+	ctx, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
 	return &testStream{ctx: ctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 256)}
 }

@@ -171,3 +171,52 @@ func TestRepresentCarriesTheVerifiersMarkOfADelegationAndDoesNotInventIt(t *test
 	require.NoError(t, err)
 	require.False(t, got.Delegated)
 }
+
+// TestRepresentCarriesWhatTheVerifierSaysADelegationCovers: what a delegation
+// covers is the verifier's answer, carried onto the composed frame and
+// through the interceptor's copy of it; one on the credential holder's own
+// frame does not reach the composed one.
+func TestRepresentCarriesWhatTheVerifierSaysADelegationCovers(t *testing.T) {
+	agent, person, tenant := pdid.New(200), pdid.New(200), pdid.New(200)
+	h := auth.HandlerFunc(func(context.Context) (auth.Identity, error) {
+		return auth.Identity{Id: agent.String(), Grant: frame.Whole()}, nil
+	})
+	call := func(r auth.Resolver) *frame.Frame {
+		t.Helper()
+		var got *frame.Frame
+		md := metadata.Pairs(auth.PresenceHeader, "delegation-a", auth.SubjectHeader, person.String())
+		_, err := auth.InterceptorUnary(h, r, nil)(metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
+		require.NoError(t, err)
+		return got
+	}
+	covers := func(m string) bool { return m == getMethod }
+	everything := func(string) bool { return true }
+
+	base := auth.ResolverFunc(func(context.Context, auth.Identity) (*frame.Frame, error) {
+		return frame.New(agent, tenant, frame.Whole()), nil
+	})
+	got := call(auth.Represent(base, func(context.Context, auth.PresenceCall) (*frame.Frame, error) {
+		f := frame.New(person, tenant, frame.Whole())
+		f.Delegated = true
+		f.Covers = covers
+		return f, nil
+	}))
+	require.NotNil(t, got.Covers)
+	require.True(t, got.Covers(getMethod))
+	require.False(t, got.Covers("/app.RobotService/List"))
+
+	// The credential holder's frame says it covers everything; the verifier
+	// says nothing, and nothing is what the composed frame carries.
+	holder := auth.ResolverFunc(func(context.Context, auth.Identity) (*frame.Frame, error) {
+		f := frame.New(agent, tenant, frame.Whole())
+		f.Covers = everything
+		return f, nil
+	})
+	got = call(auth.Represent(holder, func(context.Context, auth.PresenceCall) (*frame.Frame, error) {
+		f := frame.New(person, tenant, frame.Whole())
+		f.Delegated = true
+		return f, nil
+	}))
+	require.True(t, got.Delegated)
+	require.Nil(t, got.Covers)
+}

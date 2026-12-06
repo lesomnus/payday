@@ -69,10 +69,10 @@ On each call, `gate.Call.Actor` and its row identify the party being checked;
 operation. The resulting tenant scope intersects both answers and the credential
 grant. Set membership is intersected the same way through `frame.NarrowSet`.
 The verifier cannot widen the device credential by returning a broader grant.
-A presence that is not delegated is verified for `ResourceService.Search` once,
-as the call arrives, and the reads the search makes inside it -- each
-searchable type's `List` -- are decided by the gate asking both parties, as a
-call to that `List` would be.
+A presence that is not delegated is verified for `ResourceService.Search` or
+`ResourceService.Watch` once, as the call arrives, and the reads made inside it
+-- each searchable type's `List`, each streamed row's `Get` -- are decided by
+the gate asking both parties, as a call to that method would be.
 
 Use the ordinary policy for a station's permitted line or operation and a
 person's qualification. Do not implement a policy that unconditionally allows
@@ -109,6 +109,9 @@ resolver := auth.Represent(holderResolver, func(ctx context.Context, c auth.Pres
         return nil, err
     }
     person.Delegated = true
+    // And what it covers, for the reads made inside a call under other
+    // methods' names: a resource stream's rows, a search's types.
+    person.Covers = delegation.Covers
     person.PresenceExpires = delegation.End()
     person.PresenceChanged = delegation.Revoked()
     return person, nil
@@ -129,10 +132,28 @@ verifier checked: issued to this agent, by this person, method by method, with a
 end and a revocation. **The verifier is then the only thing between the agent and
 everything the person may do**, so it holds the method against the delegation
 before it answers. A delegation that names no methods is a copy of the person's
-credential. It is asked about the method dispatched and no other, which is why
-`ResourceService.Search` -- whose reads are every searchable type's `List` --
-answers a delegated call nothing, whether the delegation covers `Search` or not
-([the search guide](search.md#who-a-search-answers)).
+credential.
+
+The verifier is asked about the method dispatched and no other. Two methods
+read under other names inside the one call: `ResourceService.Watch`, each row
+it sends a read of its type's `Get`, and `ResourceService.Search`, each type it
+searches a read of its `List`. For those reads payday asks `Covers`, the
+delegation's own answer the verifier set above, and not the verifier again --
+a proof it checks may be good once. So a delegation that covers
+`ResourceService.Watch` gives the agent a stream of the types whose `Get` it
+also covers, and nothing of any other type; one that covers
+`ResourceService.Search` finds the types whose `List` it also covers
+([the search guide](search.md#who-a-search-answers)). A verifier that sets no
+`Covers` covers none of those reads: such a `Watch` is refused as it opens,
+`PermissionDenied`, and such a `Search` finds nothing. An entity's own
+`Watch`, `Get` and `List` are the method dispatched, and the verifier's, as
+before.
+
+`Covers` is the verifier's to set. The frame the call is served with is built
+from the one the verifier answers, so a value on the credential holder's own
+frame is not carried onto it; and it is asked only of a delegated frame, since
+a call that is not delegated has both its parties asked by the gate for every
+read.
 
 A station is not this. What a device may do and what the person at it is
 qualified for remain two questions, and the advice above stands for it: do not

@@ -76,6 +76,24 @@ type Server struct {
 	// session handler needs a store, and a store is a table in this database.
 	Auth auth.Handler
 
+	// Public is which methods are served to a caller with no credential: the
+	// one value the authentication interceptor ([Server.Grpc], and the
+	// sandbox's chain) and the guard ([Server.Resources]) are both given.
+	// [Build] sets it to [auth.PublicDefault] -- health and reflection, which
+	// say nothing of what is in here -- and nil is no method at all.
+	//
+	// Both, because a method is dispatched and read under two names. The
+	// interceptor decides a caller with no credential of the method gRPC
+	// dispatched, and the guard of each read a cross-type RPC makes inside it
+	// -- each row a `ResourceService/Watch` sends, by its type's Get; each
+	// type a `ResourceService/Search` reads, by its List -- which no
+	// interceptor saw. Making `/payday.ResourceService/Watch` public says so
+	// of the stream; a row of a type is then sent to nobody only where its
+	// Get is named here too. Handed to each as a value of its own, the two
+	// would come to disagree: the stream answering nobody what no call would,
+	// or a stream opened to nobody and never sent anything.
+	Public auth.Public
+
 	// Accounts says which credentials name an **account** rather than a holder
 	// (payday#184): one of an identity provider's directory, which signs in
 	// once and is a member of every tenant it has a holder in. Such a call is
@@ -310,7 +328,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Contents: content, searchEngine: engine}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Contents: content, searchEngine: engine}
 
 	// What the queue says is stale, made again from the rows and written to
 	// the engine (payday#379), by a loop a lease runs in one process. With no
@@ -509,8 +527,8 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		fresh = append(fresh, s.Fresh.Unary())
 	}
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
-		WithUnary(auth.InterceptorUnary(h, r, auth.PublicDefault)).
-		WithStream(auth.InterceptorStream(h, r, auth.PublicDefault)).
+		WithUnary(auth.InterceptorUnary(h, r, s.Public)).
+		WithStream(auth.InterceptorStream(h, r, s.Public)).
 		WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).
@@ -582,8 +600,13 @@ func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, err
 		return nil, errors.New("the resource stream needs the walled sink, and Walled stands on a sink with no scope at all: build it with bare.WithScope(pd.Wall())")
 	}
 	// The guard each type a search reads is held to is the stream's: the
-	// method it is read by, as the chain would hold a call to it.
+	// method it is read by, as the chain would hold a call to it. Told the
+	// public set the chain's authentication is, from the same field, so that
+	// a read made for a caller with no credential is held to what a call
+	// would be; and handed to the server as well as the projector, so that a
+	// stream it could send nothing is refused as it opens.
 	guard := c.Server.Guard(s.Policy)
+	guard.Public = s.Public
 
 	// And a search, read through the very stack a caller reaches -- not the
 	// sink, and not a second stack made for it -- so that what a List hides,
@@ -598,7 +621,7 @@ func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, err
 	// logger rather than reading one off a request.
 	searching.Log = log.From(ctx)
 
-	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithSearch(searching))
+	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), resource.WithSearch(searching))
 }
 
 // accessed is what the access record's interceptor is told of this app: whose

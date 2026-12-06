@@ -104,7 +104,9 @@ installed on it:
 // stack, err := app.Build(walled.WithRelations(guard).WithWatch(w), …)
 walled, ok := app.Find[pd.Sink](stack)
 if !ok { return errors.New("no layer of the stack leads to the walled sink") }
-resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy)))
+guard := c.Server.Guard(policy)
+guard.Public = public // the value auth.Interceptor is given
+resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithGuard(guard))
 if err != nil { return err }
 pdpb.RegisterResourceServiceServer(grpcServer, resources)
 ```
@@ -127,16 +129,45 @@ sink's `Get` hides once relations are installed
 A row the stream sends
 is a read made on the subscriber's behalf, and gRPC dispatched the stream rather
 than that read, so none of the interceptors has seen it. The guard
-(`resource.Guard`, built from the same `ServerConfig` as the interceptors) holds it
-to what they would: for the resource's `Get`, the subscription credential's grant,
-the methods the deployment closed, that it is no download, and the current
-application method policy. The projector then
+(`resource.Guard`, built from the same `ServerConfig` as the interceptors, and
+told the same public set) holds it to what they would, for the resource's
+`Get`, in their order: who is calling -- a subscriber with no credential only
+where the public set names the `Get`, and an agent acting by a delegation
+([representing](representing.md#let-a-delegation-be-an-agents-whole-authority))
+only where its verifier said the delegation covers the `Get` -- then the
+subscription credential's grant, the methods the deployment closed, that it is
+no download, and the current application method policy, which asks both
+parties of a represented call that is not delegated. The projector then
 evaluates that scope against a derived SQL row containing the recorded image,
 and, with a relation Guard on the sink, asks it a read of the image's object by
 identifier. It does not depend on the current root row existing. Related-resource predicates
 use current related rows; removing a required parent denies access. Every included image must be readable. Default updates are authorized against
 the postimage only. With update preimages enabled, both sides must be readable,
 including a move between tenants. The stream never exposes an unreadable preimage.
+
+Who is calling is asked of the `Get` and not taken from the stream, because
+what authentication decided of `ResourceService/Watch` says nothing of a type:
+serving the stream to anybody says so of the stream, and a delegation that
+covers the stream says so of the stream. So:
+
+| subscriber | what it is sent |
+| --- | --- |
+| a holder, or a represented call that is not delegated | each row its policy and the wall let its `Get` read, as before |
+| a delegated agent | the rows of each type whose `Get` its delegation covers, as they are read for the person |
+| no credential at all | the rows of each type whose `Get` the public set names -- and of those, none behind the wall, since nobody is in no tenant |
+
+**A stream that could be sent nothing is refused as it opens**, with the code
+each of its rows would have been refused with, rather than left open and
+silent: a subscriber with no credential where the guard was told no public set
+(`Unauthenticated`), and a delegated one whose verifier said nothing of what
+its delegation covers (`PermissionDenied`: watch each entity by its own
+`Watch`, which its verifier is asked of, or have the delegation say what it
+covers). The server learns that of the guard it is handed with
+`resource.WithGuard` -- the same value the projector is made with -- and one
+handed none refuses a stream for nobody. A subscriber some type may be read
+for opens, and a type it may not read is not sent, as a type the policy refuses
+it is not. A row whose narrowing refuses its subscriber -- a type behind the
+wall, for nobody -- is not sent either, and does not end the stream.
 
 A projector that cannot answer ends the subscription rather than skipping the
 event, which the subscriber could not know it missed. What it cannot answer

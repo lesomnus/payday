@@ -1098,11 +1098,15 @@ func (s Sink) WithRelations(g *relation.Guard) Sink {
 // ResourceProjector is the projector of `pd.Resources`, made from this server:
 // each image a subscriber would be sent is held to `guard` -- the Get of its
 // kind, as the interceptors would hold a call to it; build it from their
-// configuration, `config.ServerConfig.Guard` -- to the scope installed on
+// configuration, `config.ServerConfig.Guard`, and tell it the public set
+// the authentication interceptor is given -- to the scope installed on
 // this server, and, with a relation.Guard installed (WithRelations), to a
 // read of its object asked of that Guard by identifier. A refused image is
-// not sent, as one the scope hides is not; an engine that cannot answer
-// ends the subscription rather than skip the event.
+// not sent, as one the scope hides is not, and so is one whose narrowing
+// refuses the caller; an engine that cannot answer ends the subscription
+// rather than skip the event. Hand `pd.Resources` the same guard
+// (`resource.WithGuard`), so a stream that could be sent nothing is refused
+// as it opens.
 //
 // Made from the walled server the served stack stands on, after
 // WithRelations: what it is told after this is not seen. Find it through the
@@ -1111,7 +1115,9 @@ func (s Sink) WithRelations(g *relation.Guard) Sink {
 // the relations, and with a scope the caller has to pass again.
 //
 //	walled, ok := app.Find[pd.Sink](stack)
-//	resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy)))
+//	guard := c.Server.Guard(policy)
+//	guard.Public = public // what auth.Interceptor is given
+//	resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithGuard(guard))
 func (s Sink) ResourceProjector(guard resource.Guard) resource.Project {
 	return resourceProjector(s.Server.Store.Db, s.Server.Store.Scope, guard, s.relations)
 }
@@ -21202,7 +21208,8 @@ func publicResource(v proto.Message) proto.Message { return resource.Redact(v, r
 // ResourceProjector applies current Get authorization and scope to the historical
 // root row. Related rows are read as they are now, failing closed if gone.
 // Scope must be the one installed on the serving stack, and the guard built from
-// the configuration the interceptors are (`config.ServerConfig.Guard`). Custom
+// the configuration the interceptors are (`config.ServerConfig.Guard`), told the
+// public set the authentication interceptor is (`Guard.Public`). Custom
 // Get layers must wrap this projector with their historical equivalent before
 // serving Resources.
 //
@@ -21232,6 +21239,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.AccessNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entAccess.Table, []resourcesql.Column{
@@ -21271,6 +21282,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.AuditNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entAudit.Table, []resourcesql.Column{
@@ -21310,6 +21325,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.CellNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entCell.Table, []resourcesql.Column{
@@ -21347,6 +21366,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.EventNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entEvent.Table, []resourcesql.Column{
@@ -21383,6 +21406,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.FactNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entFact.Table, []resourcesql.Column{
@@ -21422,6 +21449,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.FleetNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entFleet.Table, []resourcesql.Column{
@@ -21457,6 +21488,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.HolderNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entHolder.Table, []resourcesql.Column{
@@ -21500,6 +21535,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.JobNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entJob.Table, []resourcesql.Column{
@@ -21539,6 +21578,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.JointNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entJoint.Table, []resourcesql.Column{
@@ -21575,6 +21618,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.MachineNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entMachine.Table, []resourcesql.Column{
@@ -21625,6 +21672,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.PairingNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entPairing.Table, []resourcesql.Column{
@@ -21661,6 +21712,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.ReadingNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entReading.Table, []resourcesql.Column{
@@ -21698,6 +21753,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.RobotNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entRobot.Table, []resourcesql.Column{
@@ -21740,6 +21799,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.SealNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entSeal.Table, []resourcesql.Column{
@@ -21776,6 +21839,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.StintNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entStint.Table, []resourcesql.Column{
@@ -21815,6 +21882,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.TenantNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entTenant.Table, []resourcesql.Column{
@@ -21854,6 +21925,10 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 			}
 			pred, err := bare.ThingNarrow(ctx, scope, nil)
 			if err != nil {
+				switch status.Code(err) {
+				case codes.PermissionDenied, codes.Unauthenticated:
+					return nil, nil
+				}
 				return nil, err
 			}
 			row, err := resourcesql.Row(db.Dialect(), entThing.Table, []resourcesql.Column{
@@ -21888,10 +21963,14 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 
 // resourceReadable answers whether the image of `entity` with key `key` may be
 // sent, asked of `g` as a read by `by`, the entity's Get. An entity `g` does not
-// ask about, and a call its Skip says yes to, cost nothing.
+// ask about, and a call its Skip says yes to, cost nothing; one it does is not
+// sent to a subscriber with no frame, whom relations are not of.
 func resourceReadable(ctx context.Context, g *relation.Guard, by string, entity string, key []byte) (bool, error) {
 	if !g.Decides(ctx, by, entity) {
 		return true, nil
+	}
+	if _, ok := frame.From(ctx); !ok {
+		return false, nil
 	}
 	id, ok := g.Identifies(entity, key)
 	if !ok {
@@ -22838,7 +22917,8 @@ func SearchDoc(ctx context.Context, s bare.Server, m proto.Message) (search.Doc,
 // on it -- as the caller, by its List, or its Get where it has none. Each
 // type is held to `guard` first, the method it is read by, as the resource
 // stream holds a subscriber; build it from the configuration the
-// interceptors are built from, `config.ServerConfig.Guard`.
+// interceptors are built from, `config.ServerConfig.Guard`, told the
+// public set the authentication interceptor is given (`Guard.Public`).
 //
 // With `engine` nil a search reads each type's List and matches what it
 // answers. With one, the engine is asked for candidates, narrowed to the
@@ -22847,8 +22927,10 @@ func SearchDoc(ctx context.Context, s bare.Server, m proto.Message) (search.Doc,
 // `stack` must stand on a Sink: the relations installed on it
 // (WithRelations) are what an engine's query is narrowed by.
 //
-//	searching, err := pd.Search(stack, c.Server.Guard(policy), nil)
-//	resources, err := pd.Resources(w, projector, resource.WithSearch(searching))
+//	guard := c.Server.Guard(policy)
+//	guard.Public = public // what auth.Interceptor is given
+//	searching, err := pd.Search(stack, guard, nil)
+//	resources, err := pd.Resources(w, walled.ResourceProjector(guard), resource.WithGuard(guard), resource.WithSearch(searching))
 func Search(stack apptest.Server, guard resource.Guard, engine search.Engine) (resource.Searching, error) {
 	walled, ok := apptest.Find[Sink](stack)
 	if !ok {

@@ -342,6 +342,12 @@ func (c ServerConfig) GrpcOptions() ([]grpc.ServerOption, error) {
 //
 // The policy is a parameter because it is not configuration: it is a thing an
 // app builds, and the interceptor takes it the same way.
+//
+// The public set is not, for the same reason, and is not a parameter either:
+// set [resource.Guard.Public] on what this answers, to the value the
+// authentication interceptor is given. A second parameter would have broken
+// every app's `serve.go` on upgrade; left unset it names no method, so an app
+// that never sets it reads nothing for a caller with no credential.
 func (c ServerConfig) Guard(p gate.Policy) resource.Guard {
 	return resource.Guard{
 		Closed: c.Closed(),

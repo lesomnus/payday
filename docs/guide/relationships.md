@@ -769,7 +769,11 @@ say it was there. With `resource.RecorderOptions{Previous: true}` an update
 carries two images of the object, and both must be readable: the previous is
 asked about first, and when it is refused the event is not sent and the value
 is not asked about. A filter is matched only against what the projector let through, so
-it cannot ask anything of a refused image.
+it cannot ask anything of a refused image. A subscriber with no credential --
+a stream the deployment serves to anybody, of a type whose `Get` it made
+public too ([the resource API](resources.md#wire-the-server)) -- is sent no
+image of an entity the relations decide, and the engine is not asked: they
+are of somebody, and the entity's `Get` answers nobody `Unauthenticated`.
 
 An engine that cannot answer ends the subscription -- `Unavailable`, or
 `DeadlineExceeded` when it is slow -- rather than skip the event, which the

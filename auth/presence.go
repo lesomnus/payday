@@ -50,6 +50,13 @@ type PresenceCall struct {
 // frame it answers, and the gate and the wall then ask the person alone. It is
 // then the only check between the agent and all the person may do, so it holds
 // the method to the delegation before it answers. Left unset, both are asked.
+//
+// It is asked of the method gRPC dispatched and of no other, and a few methods
+// read under other names inside the one call -- `ResourceService/Watch` each
+// row by its type's Get, `ResourceService/Search` each type by its List. For
+// those it is not asked again: it says on the frame what the delegation
+// covers, [frame.Frame.Covers], and they are held to that. Saying nothing
+// covers none of them.
 type Presence func(context.Context, PresenceCall) (*frame.Frame, error)
 
 type authenticationCall struct {
@@ -62,9 +69,10 @@ type authenticationCallKey struct{}
 // verification. With no presence metadata it is exactly next. With metadata,
 // the effective Actor is the verified person and Caller keeps the credential
 // holder. The credential's grant still comes from authentication, not Presence.
-// Whether the caller is delegated is the verifier's answer and nothing else's:
-// the composed frame is built from the verifier's, so a mark on the credential
-// holder's own frame is not carried onto it.
+// Whether the caller is delegated, and what its delegation covers, are the
+// verifier's answer and nothing else's: the composed frame is built from the
+// verifier's, so a mark on the credential holder's own frame is not carried
+// onto it.
 func Represent(next Resolver, verify Presence) Resolver {
 	return ResolverFunc(func(ctx context.Context, identity Identity) (*frame.Frame, error) {
 		caller, err := next.Resolve(ctx, identity)

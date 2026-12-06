@@ -125,10 +125,12 @@ func main() {
 	//
 	// `Plain` believes what the caller writes, which is what a sandbox is --
 	// there is nobody else in the page to lie to. Replace it here and not in
-	// `cmd`: the two entry points are separate on purpose.
+	// `cmd`: the two entry points are separate on purpose. What is served to
+	// nobody is `s.Public`, the value `s.Resources` tells the guard, so the
+	// page's stream answers nobody what its chain does.
 	srv := drpc.NewServer(gw,
 		drpc.ChainUnaryInterceptor(
-			pdauth.InterceptorUnary(pdauth.Plain(), cmd.Resolver(s.Ungated), pdauth.PublicDefault),
+			pdauth.InterceptorUnary(pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
 			gate.Unary(s.Policy),
 
 			// What publishes a call's changes once it has answered. The
@@ -140,7 +142,7 @@ func main() {
 			s.Watch.Unary(),
 		),
 		drpc.ChainStreamInterceptor(
-			pdauth.InterceptorStream(pdauth.Plain(), cmd.Resolver(s.Ungated), pdauth.PublicDefault),
+			pdauth.InterceptorStream(pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
 			gate.Stream(s.Policy),
 		),
 	)

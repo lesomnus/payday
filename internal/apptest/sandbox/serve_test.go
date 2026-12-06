@@ -40,6 +40,13 @@ type page struct {
 // page has.
 func served(t *testing.T, p gate.Policy) *page {
 	t.Helper()
+	return servedWith(t, func(s *cmd.Server) { s.Policy = p })
+}
+
+// servedWith stands the page up with what `set` changes of the app's server
+// before the chain is built.
+func servedWith(t *testing.T, set func(*cmd.Server)) *page {
+	t.Helper()
 	x := require.New(t)
 	ctx := t.Context()
 
@@ -55,7 +62,7 @@ func served(t *testing.T, p gate.Policy) *page {
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
 	x.NoError(sandbox.Load(ctx, s.Db))
-	s.Policy = p
+	set(s)
 
 	g := grpc.NewServer(sandbox.Chain(s).ServerOptions()...)
 	x.NoError(sandbox.Register(ctx, g, s, c))
@@ -189,6 +196,39 @@ func TestThePageWatches(t *testing.T) {
 	x.NoError(err)
 	x.Equal("app.Robot", string(v.ProtoReflect().Descriptor().FullName()))
 	x.Equal(r.GetId(), v.(*app.Robot).GetId())
+}
+
+// TestThePageServesNobodyWhatItsPublicSetNames: the page's chain and the
+// guard of its stream are given one public set, [cmd.Server.Public], so a
+// method made public there reaches both: a caller with no credential opens
+// the stream, and is sent a Thing once the Thing's Get is named too.
+func TestThePageServesNobodyWhatItsPublicSetNames(t *testing.T) {
+	x := require.New(t)
+	w := servedWith(t, func(s *cmd.Server) {
+		s.Public = func(m string) bool {
+			return auth.PublicDefault(m) || m == pdpb.ResourceService_Watch_FullMethodName || m == app.ThingService_Get_FullMethodName
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	s, err := pdpb.NewResourceServiceClient(w.conn).Watch(ctx, pdpb.WatchRequest_builder{}.Build())
+	x.NoError(err)
+	_, err = s.Header()
+	x.NoError(err)
+
+	thing, err := app.NewThingServiceClient(w.conn).Add(admin(ctx), app.ThingAddRequest_builder{Alias: "page-thing"}.Build())
+	x.NoError(err)
+	for {
+		e, err := s.Recv()
+		x.NoError(err, "nothing was sent nobody for a Thing added in the page")
+		v, err := e.GetValue().UnmarshalNew()
+		x.NoError(err)
+		if got, ok := v.(*app.Thing); ok {
+			x.Equal(thing.GetId(), got.GetId())
+			return
+		}
+	}
 }
 
 // TestThePageIsGivenNoEngine: a server handed a search engine is refused,

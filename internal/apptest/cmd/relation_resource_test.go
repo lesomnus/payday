@@ -634,12 +634,16 @@ func TestAStreamServedAsksTheRelationsOfTheSinkItsStackStandsOn(t *testing.T) {
 // opaque is a layer that does not say what is behind it.
 type opaque struct{ app.Server }
 
-// TestAStreamWithNoFrameIsNotHidingItEnds: a check with nobody to ask about
-// is Unauthenticated from the Guard, and the subscription ends, Internal, with
-// the image unsent and the engine not asked -- it is a failure, not a
-// refusal. Behind the wall the wall refuses first, in the same words; here
-// the sink has relations and no wall, so the Guard is what answers.
-func TestAStreamWithNoFrameIsNotHidingItEnds(t *testing.T) {
+// TestAStreamForNobodyIsSentNothingTheRelationsDecide: relations are of
+// somebody, and a stream for nobody is sent no image of an entity they decide,
+// without asking -- the read the entity's Get would answer nobody
+// Unauthenticated -- and is not ended by one: a stream served to nobody never
+// ends `Internal`. Here the sink has relations and no wall, so it is the
+// relations and not the wall that would answer. A guard told no public set
+// refuses such a stream as it opens; one that names the Robot's Get and the
+// Thing's opens, is not sent the Robot, and is sent the Thing written after
+// it, which the relations do not decide.
+func TestAStreamForNobodyIsSentNothingTheRelationsDecide(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 
@@ -647,24 +651,44 @@ func TestAStreamWithNoFrameIsNotHidingItEnds(t *testing.T) {
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()))
 	x.NoError(err)
 	sink = sink.WithRelations(relations(t, d, relation.Options{}))
+
 	resources, err := pd.Resources(b.Watch, sink.ResourceProjector(cmd0.Server.Guard(b.Policy)))
 	x.NoError(err)
-
-	sctx, cancel := context.WithCancel(ctx)
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	s := &subscribed{ctx: sctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 4)}
+	err = resources.Watch(pdpb.WatchRequest_builder{}.Build(), s)
+	x.Equal(codes.Unauthenticated, status.Code(err), "a guard told nothing")
+
+	guard := cmd0.Server.Guard(b.Policy)
+	guard.Public = func(m string) bool {
+		return m == app.RobotService_Get_FullMethodName || m == app.ThingService_Get_FullMethodName
+	}
+	resources, err = pd.Resources(b.Watch, sink.ResourceProjector(guard), resource.WithGuard(guard))
+	x.NoError(err)
+	s = &subscribed{ctx: sctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 4)}
 	done := make(chan error, 1)
 	go func() { done <- resources.Watch(pdpb.WatchRequest_builder{}.Build(), s) }()
-	<-s.ready
+	select {
+	case <-s.ready:
+	case err := <-done:
+		t.Fatalf("watch ended before it was subscribed: %v", err)
+	}
 
 	b.added(t, ctx, pdid.New(pd.RobotDomain), "nobody")
+	var thing *app.Thing
+	x.NoError(b.Watch.Transaction(ctx, "/test/Add", func(ctx context.Context) (err error) {
+		thing, err = b.Ungated.Thing().Add(ctx, app.ThingAddRequest_builder{Alias: "nobody-thing"}.Build())
+		return err
+	}))
 	select {
+	case event := <-s.sent:
+		got := &app.Thing{}
+		x.NoError(event.GetValue().UnmarshalTo(got), "the first image sent is the Thing")
+		x.Equal(thing.GetId(), got.GetId())
 	case err := <-done:
-		x.Equal(codes.Internal, status.Code(err), "%v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("the subscription went on")
+		t.Fatalf("the subscription ended: %v", err)
 	}
-	x.Empty(s.sent)
 	x.Empty(d.Take())
 }
 

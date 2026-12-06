@@ -127,17 +127,43 @@ func registered() Language {
 
 // Guard is what a subscriber is held to before a row is projected for it, by
 // the method that reads a row of its kind (`<Entity>Service/Get`), as a call
-// to that method would be held to it on the way in: what the credential
-// allows, what the deployment closed, that it is no download, and what the
-// policy says -- whose answer is the scope the row is read in.
+// to that method would be held to it on the way in. A search holds each type
+// it reads to the same, by the type's `List`. In the order the interceptors
+// apply them:
+//
+//   - who is calling, as authentication decided it of the method gRPC
+//     dispatched and could not decide of this one: a caller with no frame is
+//     read for only by a method [Guard.Public] names, and a delegated caller
+//     only by a method its delegation covers ([frame.Frame.Covers]);
+//   - what the credential allows;
+//   - what the deployment closed;
+//   - that it is no download;
+//   - and what the policy says -- whose answer is the scope the row is read
+//     in -- with a represented call that is not delegated asked of both its
+//     parties, as `gate.Decide` asks them.
 //
 // A row a subscriber is sent is a read the stream makes on its behalf, and
 // gRPC dispatched the stream and not the read, so none of the interceptors
 // that hold a read to these has seen it. It is built from the configuration
-// they are built from, `config.ServerConfig.Guard`: written out a second
-// time, the two would come to disagree, and the stream would be the one that
-// allows more.
+// they are built from, `config.ServerConfig.Guard`, and told the public set
+// the authentication interceptor is given: written out a second time, the two
+// would come to disagree, and the stream would be the one that allows more.
 type Guard struct {
+	// Public is the deployment's public set -- the very value its
+	// authentication interceptor is given (`auth.Public`) -- and a read for a
+	// caller with no frame is made only by a method it names. Nil names none,
+	// so a guard told nothing reads nothing for nobody.
+	//
+	// The interceptor asks it of the method gRPC dispatched, and the answer
+	// says nothing of a read made under another name: a deployment that
+	// serves `ResourceService/Watch` to anybody has said so of the stream,
+	// and not of every type the stream could send. So a type is sent to
+	// nobody only where the deployment made the type's own read public too.
+	//
+	// A function and not `auth.Public`, which it is assigned from, so that
+	// this package does not import the one that reads credentials.
+	Public func(method string) bool
+
 	// Closed reports a method no caller may ask for -- what the deployment
 	// closed, `config.ServerConfig.Closed`. Nil closes nothing.
 	Closed func(method string) bool
@@ -151,9 +177,31 @@ type Guard struct {
 // Allow holds the read of `method` to every rule, in the order the
 // interceptors apply them, and answers with the context it is made in.
 func (g Guard) Allow(ctx context.Context, method string) (context.Context, error) {
-	// The credential first: a token attenuated to some methods says so
+	// Who is calling first, where the authentication interceptor stands. It
+	// decided this of the method gRPC dispatched alone, and is not asked
+	// again: what it was told -- the public set, and of a delegation, what
+	// the verifier said it covers -- is asked here instead. The verifier
+	// itself is not, since a proof it checks may be good for one use, and a
+	// stream reads a row per event.
+	f, ok := frame.From(ctx)
+	if ok && f == nil {
+		// A context made to hold a nil frame is no caller this can read for,
+		// public method or not: what follows reads the frame the context
+		// holds, and there is none to read. Only code in this process can
+		// make one; authentication refuses a resolver that answers nil.
+		return nil, status.Errorf(codes.Unauthenticated, "%s: the caller's frame is nil", method)
+	}
+	if !ok {
+		if g.Public == nil || !g.Public(method) {
+			return nil, status.Errorf(codes.Unauthenticated, "%s is not served to a caller with no credential", method)
+		}
+	} else if f.Delegated && (f.Covers == nil || !f.Covers(method)) {
+		return nil, status.Errorf(codes.PermissionDenied, "%s: a delegation is held to the methods it covers, and this one does not cover that", method)
+	}
+
+	// The credential next: a token attenuated to some methods says so
 	// without anything being looked up.
-	if f, ok := frame.From(ctx); ok && !f.Grant.Allows(method) {
+	if ok && !f.Grant.Allows(method) {
 		return nil, status.Errorf(codes.PermissionDenied, "%s: this credential is not for that", method)
 	}
 	if g.Closed != nil && g.Closed(method) {
@@ -170,10 +218,54 @@ func (g Guard) Allow(ctx context.Context, method string) (context.Context, error
 	return gate.Decide(ctx, g.Policy, method)
 }
 
+// opens answers why a stream would be refused every read [Guard.Allow] could
+// be asked to make for its caller, and nil when some read might be allowed:
+// the two callers that are refused by who they are, before any method is
+// named. A caller with no frame, when no method is public; a delegated
+// caller whose verifier said of no method that its delegation covers it.
+func (g Guard) opens(ctx context.Context) error {
+	f, ok := frame.From(ctx)
+	switch {
+	case ok && f == nil:
+		return status.Error(codes.Unauthenticated, "watch: the caller's frame is nil")
+	case !ok && g.Public == nil:
+		return status.Error(codes.Unauthenticated, "watch: this stream sends rows read as somebody, and nobody is calling")
+	case ok && f.Delegated && f.Covers == nil:
+		return status.Error(codes.PermissionDenied, "watch: a delegation is held to the methods it covers, and this one says of none that it covers it; watch each entity by its own Watch, or have the delegation say what it covers")
+	}
+	return nil
+}
+
+// WithGuard tells a [Server] the guard its projector was made with -- the same
+// value -- so that a `Watch` that could never be sent anything is refused as
+// it opens rather than left open and silent; see [Server.Watch].
+//
+// A server not told one takes the zero Guard, which allows no read to nobody,
+// and refuses a stream for nobody as it opens: what a projector made with a
+// guard told nothing makes of every row it is asked about. That is the
+// `serve.go` of an app that never mentions a public set, which is safe by
+// rebuilding. Its cost falls on an app that tells the projector's guard a
+// public set and not the server: its streams for nobody are refused, rather
+// than sent what the set names, until the server is told the same value. The
+// rejected way round -- a server that opens every stream it was told nothing
+// about -- would leave a stream for nobody open and silent in every app that
+// never said anything, which is most of them.
+func WithGuard(g Guard) Option {
+	return func(s *Server) error {
+		s.guard = g
+		return nil
+	}
+}
+
 type Server struct {
 	pdpb.UnimplementedResourceServiceServer
 	watch   *watch.Watch
 	project Project
+
+	// guard is the guard the projector was made with ([WithGuard]), asked
+	// only whether a stream's caller could be sent anything at all: each row
+	// is the projector's to hold to it.
+	guard Guard
 
 	// filters is nil in a binary that links no language: see the package
 	// comment.
@@ -228,7 +320,20 @@ func (s *Server) compile(filter string) (Filter, error) {
 	return f, err
 }
 
+// Watch sends each change the caller may read, each image held to the
+// projector -- and through it to the Guard -- as a read of its type.
+//
+// A caller the Guard would refuse every type is refused as the stream opens,
+// with the code each row would have been refused with: one with no frame
+// where no method is public, and a delegated one whose delegation says of no
+// method that it covers it. Left open, the stream would be silent for as long
+// as it ran, and a subscriber cannot tell silence from a quiet deployment. A
+// caller some type may be read for opens, and a type it may not read is not
+// sent, as a type the policy refuses it is not.
 func (s *Server) Watch(req *pdpb.WatchRequest, out grpc.ServerStreamingServer[pdpb.WatchEvent]) error {
+	if err := s.guard.opens(out.Context()); err != nil {
+		return err
+	}
 	f, err := s.compile(req.GetFilter())
 	if err != nil {
 		return err
