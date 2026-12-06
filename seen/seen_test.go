@@ -328,3 +328,37 @@ func TestForgettingOutsideATransactionIsNothing(t *testing.T) {
 	seen.Forget(nil, "Robot", byKey(pdid.New(7)))
 	seen.Forget(driver{}, "Robot", ref{})
 }
+
+// A read of the scope alone is a narrower question than a read through
+// everything the stack asks: a row the second found, the first finds, so it
+// is answered from it -- and not the other way round, or a read the relations
+// may refuse would be answered by one they were not asked.
+func TestAReadOfTheScopeAloneNeverAnswersAReadThroughEverything(t *testing.T) {
+	x := require.New(t)
+	ctx, drv := framed(t.Context()), begun(t, driver{})
+
+	tenant, other := pdid.New(1), pdid.New(1)
+	walled, visible := &asks{}, &asks{}
+
+	x.NoError(seen.Walled(ctx, drv, "Tenant", byKey(tenant), walled.visible))
+	x.NoError(seen.Walled(ctx, drv, "Tenant", byKey(tenant), walled.visible))
+	x.Equal(1, walled.n, "the scope alone, asked once")
+
+	x.NoError(seen.Visible(ctx, drv, "Tenant", byKey(tenant), visible.visible))
+	x.Equal(1, visible.n, "and a read through everything is asked, though the scope let the row be seen")
+
+	x.NoError(seen.Visible(ctx, drv, "Tenant", byKey(other), visible.visible))
+	x.NoError(seen.Walled(ctx, drv, "Tenant", byKey(other), walled.visible))
+	x.Equal(1, walled.n, "a row found through everything is found through the scope")
+
+	// And a write forgets what either found.
+	seen.Forget(drv, "Tenant", byKey(tenant))
+	x.NoError(seen.Walled(ctx, drv, "Tenant", byKey(tenant), walled.visible))
+	x.NoError(seen.Walled(ctx, drv, "Tenant", byKey(other), walled.visible))
+	x.Equal(2, walled.n, "the row written is asked again, and only that row")
+
+	seen.Forget(drv, "Tenant", ref{})
+	x.NoError(seen.Walled(ctx, drv, "Tenant", byKey(tenant), walled.visible))
+	x.NoError(seen.Walled(ctx, drv, "Tenant", byKey(other), walled.visible))
+	x.Equal(4, walled.n, "and every row of the entity, after a write by alias")
+}

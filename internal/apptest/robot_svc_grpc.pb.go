@@ -245,6 +245,374 @@ var CellService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	PlateService_Get_FullMethodName   = "/app.PlateService/Get"
+	PlateService_Patch_FullMethodName = "/app.PlateService/Patch"
+	PlateService_Apply_FullMethodName = "/app.PlateService/Apply"
+)
+
+// PlateServiceClient is the client API for PlateService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type PlateServiceClient interface {
+	// Get retrieves a Plate
+	Get(ctx context.Context, in *PlateGetRequest, opts ...grpc.CallOption) (*Plate, error)
+	// Patch updates an existing Plate
+	Patch(ctx context.Context, in *PlatePatchRequest, opts ...grpc.CallOption) (*Plate, error)
+	// Apply applies a patch document to an existing Plate
+	Apply(ctx context.Context, in *PlateApplyRequest, opts ...grpc.CallOption) (*Plate, error)
+}
+
+type plateServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPlateServiceClient(cc grpc.ClientConnInterface) PlateServiceClient {
+	return &plateServiceClient{cc}
+}
+
+func (c *plateServiceClient) Get(ctx context.Context, in *PlateGetRequest, opts ...grpc.CallOption) (*Plate, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Plate)
+	err := c.cc.Invoke(ctx, PlateService_Get_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plateServiceClient) Patch(ctx context.Context, in *PlatePatchRequest, opts ...grpc.CallOption) (*Plate, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Plate)
+	err := c.cc.Invoke(ctx, PlateService_Patch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plateServiceClient) Apply(ctx context.Context, in *PlateApplyRequest, opts ...grpc.CallOption) (*Plate, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Plate)
+	err := c.cc.Invoke(ctx, PlateService_Apply_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PlateServiceServer is the server API for PlateService service.
+// All implementations must embed UnimplementedPlateServiceServer
+// for forward compatibility.
+type PlateServiceServer interface {
+	// Get retrieves a Plate
+	Get(context.Context, *PlateGetRequest) (*Plate, error)
+	// Patch updates an existing Plate
+	Patch(context.Context, *PlatePatchRequest) (*Plate, error)
+	// Apply applies a patch document to an existing Plate
+	Apply(context.Context, *PlateApplyRequest) (*Plate, error)
+	mustEmbedUnimplementedPlateServiceServer()
+}
+
+// UnimplementedPlateServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPlateServiceServer struct{}
+
+func (UnimplementedPlateServiceServer) Get(context.Context, *PlateGetRequest) (*Plate, error) {
+	return nil, status.Error(codes.Unimplemented, "method Get not implemented")
+}
+func (UnimplementedPlateServiceServer) Patch(context.Context, *PlatePatchRequest) (*Plate, error) {
+	return nil, status.Error(codes.Unimplemented, "method Patch not implemented")
+}
+func (UnimplementedPlateServiceServer) Apply(context.Context, *PlateApplyRequest) (*Plate, error) {
+	return nil, status.Error(codes.Unimplemented, "method Apply not implemented")
+}
+func (UnimplementedPlateServiceServer) mustEmbedUnimplementedPlateServiceServer() {}
+func (UnimplementedPlateServiceServer) testEmbeddedByValue()                      {}
+
+// UnsafePlateServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PlateServiceServer will
+// result in compilation errors.
+type UnsafePlateServiceServer interface {
+	mustEmbedUnimplementedPlateServiceServer()
+}
+
+func RegisterPlateServiceServer(s grpc.ServiceRegistrar, srv PlateServiceServer) {
+	// If the following call panics, it indicates UnimplementedPlateServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&PlateService_ServiceDesc, srv)
+}
+
+func _PlateService_Get_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PlateGetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlateServiceServer).Get(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlateService_Get_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlateServiceServer).Get(ctx, req.(*PlateGetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlateService_Patch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PlatePatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlateServiceServer).Patch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlateService_Patch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlateServiceServer).Patch(ctx, req.(*PlatePatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlateService_Apply_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PlateApplyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlateServiceServer).Apply(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlateService_Apply_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlateServiceServer).Apply(ctx, req.(*PlateApplyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// PlateService_ServiceDesc is the grpc.ServiceDesc for PlateService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var PlateService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "app.PlateService",
+	HandlerType: (*PlateServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Get",
+			Handler:    _PlateService_Get_Handler,
+		},
+		{
+			MethodName: "Patch",
+			Handler:    _PlateService_Patch_Handler,
+		},
+		{
+			MethodName: "Apply",
+			Handler:    _PlateService_Apply_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "app/robot_svc.g.proto",
+}
+
+const (
+	PalletService_Add_FullMethodName     = "/app.PalletService/Add"
+	PalletService_AddMany_FullMethodName = "/app.PalletService/AddMany"
+	PalletService_Get_FullMethodName     = "/app.PalletService/Get"
+)
+
+// PalletServiceClient is the client API for PalletService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type PalletServiceClient interface {
+	// Add creates a new Pallet
+	Add(ctx context.Context, in *PalletAddRequest, opts ...grpc.CallOption) (*Pallet, error)
+	// AddMany creates up to 1000 new Pallet rows in one call, all of them or none
+	AddMany(ctx context.Context, in *PalletAddManyRequest, opts ...grpc.CallOption) (*PalletAddManyResponse, error)
+	// Get retrieves a Pallet
+	Get(ctx context.Context, in *PalletGetRequest, opts ...grpc.CallOption) (*Pallet, error)
+}
+
+type palletServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPalletServiceClient(cc grpc.ClientConnInterface) PalletServiceClient {
+	return &palletServiceClient{cc}
+}
+
+func (c *palletServiceClient) Add(ctx context.Context, in *PalletAddRequest, opts ...grpc.CallOption) (*Pallet, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Pallet)
+	err := c.cc.Invoke(ctx, PalletService_Add_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *palletServiceClient) AddMany(ctx context.Context, in *PalletAddManyRequest, opts ...grpc.CallOption) (*PalletAddManyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PalletAddManyResponse)
+	err := c.cc.Invoke(ctx, PalletService_AddMany_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *palletServiceClient) Get(ctx context.Context, in *PalletGetRequest, opts ...grpc.CallOption) (*Pallet, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Pallet)
+	err := c.cc.Invoke(ctx, PalletService_Get_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PalletServiceServer is the server API for PalletService service.
+// All implementations must embed UnimplementedPalletServiceServer
+// for forward compatibility.
+type PalletServiceServer interface {
+	// Add creates a new Pallet
+	Add(context.Context, *PalletAddRequest) (*Pallet, error)
+	// AddMany creates up to 1000 new Pallet rows in one call, all of them or none
+	AddMany(context.Context, *PalletAddManyRequest) (*PalletAddManyResponse, error)
+	// Get retrieves a Pallet
+	Get(context.Context, *PalletGetRequest) (*Pallet, error)
+	mustEmbedUnimplementedPalletServiceServer()
+}
+
+// UnimplementedPalletServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPalletServiceServer struct{}
+
+func (UnimplementedPalletServiceServer) Add(context.Context, *PalletAddRequest) (*Pallet, error) {
+	return nil, status.Error(codes.Unimplemented, "method Add not implemented")
+}
+func (UnimplementedPalletServiceServer) AddMany(context.Context, *PalletAddManyRequest) (*PalletAddManyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AddMany not implemented")
+}
+func (UnimplementedPalletServiceServer) Get(context.Context, *PalletGetRequest) (*Pallet, error) {
+	return nil, status.Error(codes.Unimplemented, "method Get not implemented")
+}
+func (UnimplementedPalletServiceServer) mustEmbedUnimplementedPalletServiceServer() {}
+func (UnimplementedPalletServiceServer) testEmbeddedByValue()                       {}
+
+// UnsafePalletServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PalletServiceServer will
+// result in compilation errors.
+type UnsafePalletServiceServer interface {
+	mustEmbedUnimplementedPalletServiceServer()
+}
+
+func RegisterPalletServiceServer(s grpc.ServiceRegistrar, srv PalletServiceServer) {
+	// If the following call panics, it indicates UnimplementedPalletServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&PalletService_ServiceDesc, srv)
+}
+
+func _PalletService_Add_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PalletAddRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PalletServiceServer).Add(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PalletService_Add_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PalletServiceServer).Add(ctx, req.(*PalletAddRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PalletService_AddMany_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PalletAddManyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PalletServiceServer).AddMany(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PalletService_AddMany_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PalletServiceServer).AddMany(ctx, req.(*PalletAddManyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PalletService_Get_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PalletGetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PalletServiceServer).Get(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PalletService_Get_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PalletServiceServer).Get(ctx, req.(*PalletGetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// PalletService_ServiceDesc is the grpc.ServiceDesc for PalletService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var PalletService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "app.PalletService",
+	HandlerType: (*PalletServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Add",
+			Handler:    _PalletService_Add_Handler,
+		},
+		{
+			MethodName: "AddMany",
+			Handler:    _PalletService_AddMany_Handler,
+		},
+		{
+			MethodName: "Get",
+			Handler:    _PalletService_Get_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "app/robot_svc.g.proto",
+}
+
+const (
 	RobotService_Add_FullMethodName        = "/app.RobotService/Add"
 	RobotService_AddMany_FullMethodName    = "/app.RobotService/AddMany"
 	RobotService_Get_FullMethodName        = "/app.RobotService/Get"

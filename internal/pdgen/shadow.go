@@ -153,7 +153,7 @@ func (s *Schema) layersAround(e *Entity) []string {
 	if s.Has(pdpb.Own_OWN_TENANT) && s.Has(pdpb.Own_OWN_HOLDER) {
 		if e.IsTenant || e.Own == pdpb.Own_OWN_HOLDER {
 			vs = append(vs, "Gate")
-		} else if _, _, _, ok := s.admitted(e); ok {
+		} else if s.gated(e) {
 			vs = append(vs, "Gate")
 		}
 	}

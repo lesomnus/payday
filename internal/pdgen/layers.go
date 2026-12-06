@@ -24,6 +24,7 @@ const (
 	pkgReflect = protogen.GoImportPath("google.golang.org/protobuf/reflect/protoreflect")
 
 	pkgOrmpatch = protogen.GoImportPath("github.com/protobuf-orm/protobuf-orm/ormpatch")
+	pkgAtomic   = protogen.GoImportPath("sync/atomic")
 )
 
 // Own is the entity payday ships under that marker, and nil for a schema that
@@ -235,6 +236,8 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 
 	emitAdmitPatch(g, holder, s, root)
 
+	emitThrough(g, s, root)
+
 	emitAdmit(g, s, p, root, wrap, served)
 
 	emitGateAccounts(g, s, root, served)
@@ -274,8 +277,9 @@ func ruled(g *protogen.GeneratedFile, p Paths, root protogen.GoImportPath, recv 
 	g.P("")
 }
 
-// emitAdmit writes, for every other entity behind the wall, the check
-// payday's own holder has always had (`gateHolder.admit`).
+// emitAdmit writes, for every other entity whose Add sets an edge onto a row
+// behind the wall, the check payday's own holder has always had
+// (`gateHolder.admit`).
 //
 // # The hole this closes
 //
@@ -336,10 +340,24 @@ func ruled(g *protogen.GeneratedFile, p Paths, root protogen.GoImportPath, recv 
 //
 // An edge to a **global** entity is not checked, because there is nothing to
 // see past: a global row belongs to no tenant and is readable by everybody.
+//
+// # Whatever entity holds the edge
+//
+// An entity that is not behind the wall -- a global one, one whose tenant is a
+// column -- has no hop to check and no second axis, and its edges onto rows
+// behind the wall are read as anyone's are: a Select of it walks them all the
+// same. So it has an `admit` when it has one such edge, stamp or no stamp.
+//
+// # And the entities with no Add
+//
+// The type is written for every entity the gate says something of
+// ([Schema.gated]), which is not only the ones it admits an Add of: what it
+// asks of a `Patch` and an `Apply` ([emitAdmitPatch]) it asks of every entity
+// that has one. An entity with no Add has no `admit`, and its accessor puts no
+// rule on the server behind.
 func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImportPath, wrap string, served map[string]bool) {
 	for _, v := range s.Sorted() {
-		walled, hop, to, ok := s.admitted(v)
-		if !ok {
+		if !s.gated(v) {
 			continue
 		}
 
@@ -351,6 +369,22 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		g.P("}")
 		g.P("")
 		shadowed(g, s, "Gate", "gate"+name, name)
+
+		walled, hop, to, ok := s.admitted(v)
+		if !ok {
+			// Nothing to admit, so nothing to put on the server behind as the
+			// rule of an Add: what is left is what this type overrides.
+			g.P("func (s Gate) ", name, "() ", root.Ident(name+"ServiceServer"), " {")
+			if wrap != "" {
+				g.P("	return ", wrap, name, "{gate", name, "{s, s.Next().", name, "()}}")
+			} else {
+				g.P("	return gate", name, "{s, s.Next().", name, "()}")
+			}
+			g.P("}")
+			g.P("")
+			emitAdmitPatch(g, v, s, root)
+			continue
+		}
 		ruled(g, p, root, "Gate", name, "s, s.Next()."+name+"()", wrap)
 
 		if walled {
@@ -365,6 +399,12 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 			g.P("// NotFound rather than a refusal, for the reason on `gateHolder.admit`:")
 			g.P("// that a row exists is itself something a caller who may not see it")
 			g.P("// should not be told.")
+		} else if s.edgesBehind(v) {
+			g.P("// admit refuses a ", name, " that sets an edge onto a row this caller")
+			g.P("// cannot see, or whose request asserts a stamp.")
+			g.P("//")
+			g.P("// A ", name, " is not behind the wall, and an edge it holds onto a row")
+			g.P("// that is is a read all the same: a Select walks it.")
 		} else {
 			g.P("// admit refuses a ", name, " whose request asserts a stamp.")
 		}
@@ -392,9 +432,13 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		}
 
 		// And every other edge, for the reason at the top of this function,
-		// skipping the two above rather than emitting them twice.
+		// skipping the two above rather than emitting them twice. Of an entity
+		// not behind the wall too: it has no hop and no second axis, and an
+		// edge it holds onto a row behind the wall is the same read.
 		if walled {
 			others(g, s, root, v, hop, v.Set)
+		} else {
+			others(g, s, root, v)
 		}
 
 		g.P("	return req, nil")
@@ -405,27 +449,48 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 	}
 }
 
-// admitted says whether [emitAdmit] writes a `gate<E>` for `v`, and what it
-// asks: whether the row is behind the wall, by which edge, and of what. It is
-// apart so that what refuses an RPC by the types around its service
-// ([Schema.layersAround]) reads the same conditions the gate is written under.
-func (s *Schema) admitted(v *Entity) (walled bool, hop string, to *Entity, ok bool) {
+// gated says whether [emitAdmit] writes a `gate<E>` for `v`: whether the gate
+// admits an Add of it ([Schema.admitted]) or asks something of its Patch or
+// its Apply ([Schema.patched]). It is apart so that what refuses an RPC by
+// the types around its service ([Schema.layersAround]) reads the same
+// conditions the gate is written under.
+//
+// They are two questions. Whether the gate admits an Add of an entity is the
+// Add's rule; whether it writes a type for the entity is whether it asks
+// anything of any write of it.
+func (s *Schema) gated(v *Entity) bool {
 	// The tenant is refused outright above and the holder's gate is written
 	// out there too, with whatever an overlay added to it: a gate here as
 	// well would be a second type of the same name (#29).
 	if v.IsTenant || v.Own == pdpb.Own_OWN_HOLDER {
+		return false
+	}
+	if _, _, _, ok := s.admitted(v); ok {
+		return true
+	}
+	_, ok := s.patched(v)
+	return ok
+}
+
+// admitted says whether the gate admits an Add of `v` (`gate<E>.admit`), and
+// what it asks: whether the row is behind the wall, by which edge, and of
+// what.
+func (s *Schema) admitted(v *Entity) (walled bool, hop string, to *Entity, ok bool) {
+	// Written out in [EmitGate]; see [Schema.gated].
+	if v.IsTenant || v.Own == pdpb.Own_OWN_HOLDER {
 		return false, "", nil, false
 	}
 
-	// No Add, nothing to admit: the gate is the Add's rule. An entity no
+	// No Add, nothing to admit: `admit` is the Add's rule. An entity no
 	// server writes is one of these.
 	if !v.Rpcs().HasAdd() && !v.Rpcs().HasAddMany() {
 		return false, "", nil, false
 	}
 
-	// An entity that is not behind the wall has nothing to check. An entity
+	// An entity that is not behind the wall has no hop to check. An entity
 	// that names its tenant with a column (`field:`) is refused a
-	// hand-written row by the audit layer.
+	// hand-written row by the audit layer. Either still has its edges onto
+	// rows behind the wall read ([Schema.edgesBehind]).
 	walled = !v.IsGlobal && len(v.Via) > 0
 	if walled {
 		hop = v.Via[0]
@@ -437,13 +502,25 @@ func (s *Schema) admitted(v *Entity) (walled bool, hop string, to *Entity, ok bo
 			walled = false
 		}
 	}
-	if !walled && len(v.Stamped) == 0 {
-		// Nothing to say about this entity at all: it is not behind the
-		// wall, and it declares no stamp a request must not assert.
+	if !walled && len(v.Stamped) == 0 && !s.edgesBehind(v) {
+		// Nothing to say about an Add of this entity at all: it is not behind
+		// the wall, it declares no stamp a request must not assert, and none
+		// of its edges is onto a row that is.
 		return false, "", nil, false
 	}
 
 	return walled, hop, to, true
+}
+
+// edgesBehind says whether `v` has an edge onto a row behind the wall: one
+// [others] reads at an Add whatever `v` is.
+func (s *Schema) edgesBehind(v *Entity) bool {
+	for e := range v.Edges() {
+		if to, ok := s.of(e.Target().FullName()); ok && !to.IsGlobal {
+			return true
+		}
+	}
+	return false
 }
 
 // emitAdmitPatch asks the same question of a `Patch` that moves an edge.
@@ -484,12 +561,42 @@ func (s *Schema) admitted(v *Entity) (walled bool, hop string, to *Entity, ok bo
 // `Patch` alone left the same edge movable through the other door, onto a row
 // of another tenant and read back through the caller's own. See
 // [emitAdmitApply].
+//
+// # And what its own name goes through
+//
+// A write that names its row by name -- a slug, another unique index over an
+// edge -- names it through other rows, and each is read through the wall
+// before the write goes on; see [emitNames]. So an entity with no edge that can
+// move has a Patch and an Apply here all the same when it can be named that way.
+//
+// # Whether or not there is an Add
+//
+// Every entity that has the RPC is asked it, with an Add or without one: an
+// edge moved onto a row behind the wall is the same read whatever wrote the
+// row first, and so is a name. See [Schema.gated].
 func emitAdmitPatch(g *protogen.GeneratedFile, v *Entity, s *Schema, root protogen.GoImportPath) {
+	w, ok := s.patched(v)
+	if !ok {
+		return
+	}
+
+	if v.Rpcs().HasPatch() {
+		emitAdmitPatchOf(g, v, s, w, root)
+	}
+	if v.Rpcs().HasApply() {
+		emitAdmitApply(g, v, s, w, root)
+	}
+}
+
+// patched is what [emitAdmitPatch] asks of `v`'s Patch and Apply, and false
+// when there is nothing to ask: no general write, or nothing it could move or
+// be named through.
+func (s *Schema) patched(v *Entity) (admitWrite, bool) {
 	// Nothing to override on a server that has no general write. Each is
 	// asked for on its own (`rpc.patch`, `rpc.apply`), so either may be there
 	// without the other, and each is overridden where it is.
 	if !v.Rpcs().HasPatch() && !v.Rpcs().HasApply() {
-		return
+		return admitWrite{}, false
 	}
 
 	// The holder of an app with accounts says which one it is a membership
@@ -509,42 +616,342 @@ func emitAdmitPatch(g *protogen.GeneratedFile, v *Entity, s *Schema, root protog
 
 		moves = append(moves, move{at: e.Name(), number: e.Number(), to: to})
 	}
-	if len(moves) == 0 && !refuse {
-		return
+	names := s.namedThrough(v)
+	if len(moves) == 0 && !refuse && len(names) == 0 {
+		return admitWrite{}, false
 	}
 
-	if v.Rpcs().HasPatch() {
-		emitAdmitPatchOf(g, v, s, moves, root, refuse)
+	return admitWrite{moves: moves, names: names, refuse: refuse}, true
+}
+
+// admitWrite is what [emitAdmitPatch] asks of a write: the edges it can move,
+// the rows its own reference can be named through, and whether it is a
+// holder's whose account no request moves.
+type admitWrite struct {
+	moves  []move
+	names  []namedPart
+	refuse bool
+}
+
+// namedPart is a row a reference to an entity can be named through: a
+// reference to another row held by a member of `<E>Ref` -- the slug's tenant,
+// the parent a unique index names.
+type namedPart struct {
+	member string // the member of `<E>Ref`, which is named after its index
+	msg    string // the suffix of the member's message, `RefBy<Index>`
+	at     string // the field of that message that holds the reference
+	to     *Entity
+}
+
+// namedThrough is every row a reference to `v` can be named through, which
+// the gate reads before a write by that reference goes on ([emitNames]): the
+// references to other rows held by each unique index that is a member of the
+// reference ([naming]), in the order the schema declares them.
+//
+// A member that holds no reference -- a table-wide unique alias, an index of
+// scalars -- names nothing it could be read through, and a reference by key
+// names nothing at all. An edge to a global entity, or to one this schema
+// does not describe, is not read, as an edge a write sets is not ([others]):
+// there is no wall for it to be on the wrong side of. So a name through rows
+// that are all global names nothing to read either: it is unique over the
+// whole table, as a table-wide alias is. Nor is an edge read to a row that is
+// not named by an identifier, which no entity behind the wall is ([byKey]):
+// what such a name is sent on as is an identifier.
+func (s *Schema) namedThrough(v *Entity) []namedPart {
+	vs := []namedPart{}
+	for idx := range v.Entity.Indexes() {
+		if !naming(idx) {
+			continue
+		}
+		for p := range idx.Props() {
+			ed, ok := p.(graph.Edge)
+			if !ok {
+				continue
+			}
+			to, ok := s.of(ed.Target().FullName())
+			if !ok || to.IsGlobal || !byKey(to) {
+				continue
+			}
+			vs = append(vs, namedPart{member: idx.Name(), msg: "RefBy" + camel(idx.Name()), at: ed.Name(), to: to})
+		}
 	}
-	if v.Rpcs().HasApply() {
-		emitAdmitApply(g, v, s, moves, root, refuse)
+
+	return vs
+}
+
+// emitNames writes, of a write whose own reference is `msg`'s `ref`, the read
+// of every row that reference is named through, before the write goes on;
+// each read is [emitThrough]'s.
+//
+// A name is a path. A slug names a robot through its tenant, and an index
+// over a parent through that parent, and the row at the end of it is found by
+// walking each step: every step is a read the caller makes. So each is asked
+// whether this caller's scope lets it see the row -- the wall's question, and
+// only that; see [emitThrough] -- once a transaction for a row named by key,
+// at the entrance, rather than left to whatever is behind it to walk.
+//
+// After the edges the write sets, and after a document is compiled, which is
+// the order the server behind finds a request's faults in before it looks
+// for the row; so a request with a second fault is answered for the one it
+// would be answered for with nothing in front.
+//
+// Of a Patch and an Apply, and not of a Get, an Erase, a List's filter or a
+// Watch: each of those matches the name and the wall in one query, so a name
+// through a row the caller cannot see already matches nothing there, and
+// reading its steps first would be a read for every call by name -- the most
+// common Get there is -- to answer what is answered anyway.
+func emitNames(g *protogen.GeneratedFile, root protogen.GoImportPath, v *Entity, msg string, names []namedPart) {
+	for i := 0; i < len(names); {
+		member := names[i].member
+		get := "req." + v.get(msg, "ref") + "()." + v.get("Ref", member) + "()"
+		g.P("	if n := ", get, "; n != nil {")
+		for ; i < len(names) && names[i].member == member; i++ {
+			at := names[i]
+			g.P("		if ref := n.", v.get(at.msg, at.at), "(); ref != nil {")
+			g.P("			to, err := s.Gate.through", at.to.GoName(), "(ctx, ref)")
+			g.P("			if err != nil {")
+			g.P("				return nil, err")
+			g.P("			}")
+			g.P("			if to != ref {")
+			g.P("				req = ", pkgProto.Ident("CloneOf"), "(req)")
+			g.P("				", get[:len(get)-len("()")], "().", v.set(at.msg, at.at), "(to)")
+			if i+1 < len(names) && names[i+1].member == member {
+				// The next step is read from the copy the write goes on with.
+				g.P("				n = ", get)
+			}
+			g.P("			}")
+			g.P("		}")
+		}
+		g.P("	}")
+		g.P("")
 	}
 }
 
+// steps is every entity a write's own name can go through, of the entities
+// the gate overrides a Patch or an Apply of: what [emitThrough] writes a read
+// of, and what the Sink's Get answers that read for ([emitSinkGet]). None in
+// a schema [EmitGate] writes no gate for.
+func (s *Schema) steps() []*Entity {
+	if !s.Has(pdpb.Own_OWN_TENANT) || !s.Has(pdpb.Own_OWN_HOLDER) {
+		return nil
+	}
+
+	tos := map[string]bool{}
+	for _, v := range s.Sorted() {
+		// The gate overrides no write of a tenant.
+		if v.IsTenant {
+			continue
+		}
+		w, ok := s.patched(v)
+		if !ok {
+			continue
+		}
+		for _, at := range w.names {
+			tos[at.to.GoName()] = true
+		}
+	}
+
+	vs := []*Entity{}
+	for _, v := range s.Sorted() {
+		if tos[v.GoName()] {
+			vs = append(vs, v)
+		}
+	}
+	return vs
+}
+
+// isStep is whether a write's own name can go through a row of `v`; see
+// [Schema.steps].
+func (s *Schema) isStep(v *Entity) bool {
+	return slices.Contains(s.steps(), v)
+}
+
+// emitThrough writes `Gate.through<E>`, the read of a row of `to` a name goes
+// through, and what the name is sent on with for it.
+//
+// # The scope, and nothing else
+//
+// What has to hold of a name is that it is followed inside what the caller
+// may see, because the server behind turns a name into a key with no scope
+// and only then works on that key with it. That is the scope's question --
+// the wall's, and the set's where the app declared one -- and it is the only
+// one this read asks. The relations decide the rows of the entity a call is
+// about, and what they do with the names a request carries is theirs, done
+// behind the gate as it is done with no gate in front (`pdNamed`). A step is
+// not a row the call reads or writes: asking an engine about it here would be
+// a Check for every write by name, about a row nobody is reading, and a
+// deployment that lets a caller write its robots and not read its tenant's
+// row would lose every write of a robot by name.
+//
+// So the read is marked as this read ([pdStep]), and the Sink's Get of the
+// step answers it from the server behind with the scope alone. And it is
+// remembered for the rest of a transaction apart from an edge's read of the
+// same row ([seen.Walled]): an edge a write sets is a read a `Select` walks,
+// and the relations are asked about it.
+//
+// # What the name is sent on with
+//
+// A step the caller may see is sent on as it was given, so that what is
+// behind does with the name what it does with no gate in front, and the
+// relations are asked what they are asked there. Sending the key it was read
+// as would spare what is behind the name's second resolving, and change what
+// a Guard that decides the step's entity is asked of a step given by name --
+// nothing, where it resolves the name and asks about the row.
+//
+// A step the caller may not see is sent on as the identifier of no row
+// (`pdid.None`), so the name names no row and is answered as one -- by each
+// verb in its own words and at its own point, a fault it finds first
+// included, by the relations as a name they resolve to no row is (`pdNamers`
+// sends such a step on the same way), and with nothing behind the wall
+// reached. Answering here instead was the alternative: it would have to say
+// each verb's answer for a name nobody has as the stack behind it says it --
+// an Erase answers otherwise with a recorder than without -- and it would
+// answer before the relations are asked about the call's own row, so a name
+// through such a row would cost the engine nothing where any other costs a
+// Check. Not the step's own NotFound either (`Tenant not found`), which would
+// say which step of the name could not be followed.
+//
+// A step that names nothing -- an empty reference, a key that is no key -- is
+// sent on as it is, and the server behind refuses it in its own words and
+// field path. Any other answer -- a refusal by a layer of the app's, a
+// failure -- is the write's, as it is of an edge's read.
+func emitThrough(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath) {
+	steps := s.steps()
+	if len(steps) == 0 {
+		return
+	}
+
+	emitStep(g)
+	for _, to := range steps {
+		e := to.GoName()
+		ref := root.Ident(e + "Ref")
+		g.P("// through", e, " is what a reference by name is sent on with for the ", e)
+		g.P("// `ref` it goes through: `ref` itself when this caller's scope lets it see")
+		g.P("// the row, and the identifier of no row when it does not. The scope is all")
+		g.P("// it asks; see [pdStep].")
+		g.P("func (s Gate) through", e, "(ctx ", pkgCtx.Ident("Context"), ", ref *", ref, ") (*", ref, ", error) {")
+		g.P("	err := ", pkgSeen.Ident("Walled"), "(ctx, s.drv, ", strconv.Quote(e), ", ref, func() error {")
+		g.P("		req := ", root.Ident(e+"GetRequest_builder"), "{Ref: ref}.Build()")
+		g.P("		_, err := s.Next().", e, "().Get(pdStep(ctx, req), req)")
+		g.P("		return err")
+		g.P("	})")
+		g.P("	switch ", pkgStatus.Ident("Code"), "(err) {")
+		g.P("	case ", pkgCodes.Ident("OK"), ", ", pkgCodes.Ident("InvalidArgument"), ":")
+		g.P("		// Seen, or naming nothing: what is behind does with it what it")
+		g.P("		// does with no gate in front.")
+		g.P("		return ref, nil")
+		g.P("	case ", pkgCodes.Ident("NotFound"), ":")
+		g.P("		return ", root.Ident(e+"Ref_builder"), "{Id: ", pkgPdid.Ident("None"), "(", e, "Domain).Bytes()}.Build(), nil")
+		g.P("	default:")
+		g.P("		return nil, err")
+		g.P("	}")
+		g.P("}")
+		g.P("")
+	}
+}
+
+// emitStep writes the mark the gate's read of a step of a name carries to the
+// Sink ([emitThrough]), once.
+//
+// A mark in the context rather than a server of its own, because the read has
+// to travel what any read of the gate's travels -- an app's layers, the
+// scopes installed on the Sink -- and leave out one thing at the very bottom.
+// Kept to that one read by the question it asks and by being answered once:
+// a read an app's layer makes while it is in flight that asks anything else
+// is another read, and so is anything the Sink reads for it; the write that
+// follows is made with the context the gate was called with, which carries
+// none.
+func emitStep(g *protogen.GeneratedFile) {
+	g.P("// pdStepKey is where [pdStep] keeps its mark: unexported, so that nothing")
+	g.P("// outside this package -- a request, an interceptor, an app's layer -- can")
+	g.P("// put one in a context.")
+	g.P("type pdStepKey struct{}")
+	g.P("")
+	g.P("// pdStepRead is the gate's read of a row a name goes through: the request it")
+	g.P("// sends, and whether the Sink has answered it.")
+	g.P("type pdStepRead struct {")
+	g.P("	req  ", pkgProto.Ident("Message"))
+	g.P("	done ", pkgAtomic.Ident("Bool"))
+	g.P("}")
+	g.P("")
+	g.P("// pdStep is `ctx` saying that `req` is the gate's read of a row a write's")
+	g.P("// own name goes through, which the Sink's Get of that row answers with the")
+	g.P("// scope alone, and asks the relations nothing about: a step of a name is")
+	g.P("// held to what the caller may see, and the relations decide the rows of the")
+	g.P("// entity a call is about.")
+	g.P("//")
+	g.P("// It is that one question, answered once ([pdStepOf]). A read an app's")
+	g.P("// layer makes while it is in flight that asks anything else is another")
+	g.P("// read, and so is anything the Sink reads for it; the write that follows is")
+	g.P("// made with the context the gate was called with. What the read answers")
+	g.P("// goes back to the gate, which takes from it whether the row was there and")
+	g.P("// nothing else.")
+	g.P("func pdStep(ctx ", pkgCtx.Ident("Context"), ", req ", pkgProto.Ident("Message"), ") ", pkgCtx.Ident("Context"), " {")
+	g.P("	return ", pkgCtx.Ident("WithValue"), "(ctx, pdStepKey{}, &pdStepRead{req: req})")
+	g.P("}")
+	g.P("")
+	g.P("// pdStepOf is whether `req` is the read [pdStep] marked, the first time it")
+	g.P("// is asked: that request, or one equal to it.")
+	g.P("//")
+	g.P("// Equal as well as the same, because a layer of an app's between the gate")
+	g.P("// and the Sink may send the read on as a copy, which is what Go does before")
+	g.P("// it changes a request, and a copy is still the gate's question. What")
+	g.P("// equality admits that identity did not is a read a layer makes itself")
+	g.P("// while the gate's is in flight, when it is the very same question -- the")
+	g.P("// same reference, no select: the scope's answer to it is the answer the")
+	g.P("// gate's own read would have had, and it goes back to that layer, inside a")
+	g.P("// call the gate takes only whether the row was there from. A read that asks")
+	g.P("// anything else of the row is another read, and the relations are asked")
+	g.P("// about it; so is a layer's that changes the gate's read before sending it")
+	g.P("// on. And once, so that a second read of the same question is one too.")
+	g.P("//")
+	g.P("// The pointer first: it is the common case, and costs nothing.")
+	g.P("func pdStepOf(ctx ", pkgCtx.Ident("Context"), ", req ", pkgProto.Ident("Message"), ") bool {")
+	g.P("	r, ok := ctx.Value(pdStepKey{}).(*pdStepRead)")
+	g.P("	return ok && (r.req == req || ", pkgProto.Ident("Equal"), "(r.req, req)) && r.done.CompareAndSwap(false, true)")
+	g.P("}")
+	g.P("")
+}
+
 // emitAdmitPatchOf is [emitAdmitPatch]'s `Patch`.
-func emitAdmitPatchOf(g *protogen.GeneratedFile, v *Entity, s *Schema, moves []move, root protogen.GoImportPath, refuse bool) {
+func emitAdmitPatchOf(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrite, root protogen.GoImportPath) {
 	name := v.GoName()
 
-	g.P("// Patch refuses an edge moved onto a row this caller cannot see.")
-	g.P("//")
-	g.P("// The wall narrows the row being written and says nothing about what the")
-	g.P("// write points **at**. An edge is a read -- a `Select` walks it -- so one")
-	g.P("// moved out of the caller's scope is a way through the wall one hop later,")
-	g.P("// exactly as it would have been at `Add`.")
-	if refuse {
+	if len(w.moves) > 0 || w.refuse {
+		g.P("// Patch refuses an edge moved onto a row this caller cannot see.")
 		g.P("//")
-		g.P("// And a request that moves which account a holder is a membership of,")
-		g.P("// which is what a call is resolved by: taking over another account's")
-		g.P("// membership is one Patch away otherwise.")
+		g.P("// The wall narrows the row being written and says nothing about what the")
+		g.P("// write points **at**. An edge is a read -- a `Select` walks it -- so one")
+		g.P("// moved out of the caller's scope is a way through the wall one hop later,")
+		g.P("// exactly as it would have been at `Add`.")
+		if w.refuse {
+			g.P("//")
+			g.P("// And a request that moves which account a holder is a membership of,")
+			g.P("// which is what a call is resolved by: taking over another account's")
+			g.P("// membership is one Patch away otherwise.")
+		}
+		if len(w.names) > 0 {
+			g.P("//")
+			g.P("// And it reads, through the wall, every row its own reference is named")
+			g.P("// through: a name is a path, followed only inside what this caller may")
+			g.P("// see. A name through a row this caller cannot see is a name of no row")
+			g.P("// it can reach, and is answered as one.")
+		}
+	} else {
+		g.P("// Patch reads, through the wall, every row its own reference is named")
+		g.P("// through: a name is a path, followed only inside what this caller may")
+		g.P("// see. A name through a row this caller cannot see is a name of no row")
+		g.P("// it can reach, and is answered as one.")
 	}
 	g.P("func (s gate", name, ") Patch(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(name+"PatchRequest"),
 		") (*", root.Ident(name), ", error) {")
-	if refuse {
+	if w.refuse {
 		accountRefused(g, s, v, "patch")
 	}
-	for _, m := range moves {
+	for _, m := range w.moves {
 		seen(g, root, v, "PatchRequest", m.at, m.to)
 	}
+	emitNames(g, root, v, "PatchRequest", w.names)
 	g.P("	return s.", name, "ServiceServer.Patch(ctx, req)")
 	g.P("}")
 	g.P("")
@@ -573,17 +980,29 @@ type move struct {
 // server behind answers the same document with, rather than passed on: one
 // this layer cannot read is one it can say nothing about. Clearing an edge
 // points it at nothing, which there is nothing to ask about.
-func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, moves []move, root protogen.GoImportPath, refuse bool) {
+func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrite, root protogen.GoImportPath) {
 	name := v.GoName()
 	entity := "gate" + name + "Entity"
+	moves, refuse := w.moves, w.refuse
 
-	g.P("// Apply refuses a document that moves an edge onto a row this caller cannot")
-	g.P("// see, as Patch refuses a request that does.")
-	g.P("//")
-	g.P("// A document names the row an edge points at by its key, and the server")
-	g.P("// behind writes that key into the column as it is -- compiling a document")
-	g.P("// reads nothing. So the read Patch is asked is asked here of the key the")
-	g.P("// document lands in the column, compiled the way the server behind will.")
+	if len(moves) > 0 || refuse {
+		g.P("// Apply refuses a document that moves an edge onto a row this caller cannot")
+		g.P("// see, as Patch refuses a request that does.")
+		g.P("//")
+		g.P("// A document names the row an edge points at by its key, and the server")
+		g.P("// behind writes that key into the column as it is -- compiling a document")
+		g.P("// reads nothing. So the read Patch is asked is asked here of the key the")
+		g.P("// document lands in the column, compiled the way the server behind will.")
+		if len(w.names) > 0 {
+			g.P("//")
+			g.P("// And it reads every row its own reference is named through, as Patch")
+			g.P("// does.")
+		}
+	} else {
+		g.P("// Apply reads, through the wall, every row its own reference is named")
+		g.P("// through, as Patch does: a name is a path, followed only inside what")
+		g.P("// this caller may see.")
+	}
 	g.P("func (s gate", name, ") Apply(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(name+"ApplyRequest"),
 		") (*", root.Ident(name), ", error) {")
 	g.P("	if !req.HasPatch() {")
@@ -624,6 +1043,7 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, moves []mov
 		g.P("	}")
 	}
 	g.P("")
+	emitNames(g, root, v, "ApplyRequest", w.names)
 	g.P("	return s.", name, "ServiceServer.Apply(ctx, req)")
 	g.P("}")
 	g.P("")

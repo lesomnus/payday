@@ -1030,7 +1030,11 @@ What it does not hide, or does not decide:
 - **That a name names a row the caller may not read**, in its own tenant: such
   a name is `PermissionDenied`, where a name nobody has -- or only another
   tenant has -- is `NotFound`. A unique name is told taken by `AlreadyExists`
-  anyway. By key nothing of the kind is told.
+  anyway. By key nothing of the kind is told. And the gate's read of a row a
+  write's own name goes through -- a slug's tenant -- asks the relations
+  nothing: that is the wall's question
+  ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)), and
+  the name itself is decided here, in the sink, as with no gate in front.
 - **What the engine says of a key, before the request is validated.** A
   `Get`, `Patch`, `Apply` or `Erase` naming a key the engine refuses is
   `PermissionDenied` where it would be `InvalidArgument`. The same for any

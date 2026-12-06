@@ -49,6 +49,114 @@ func CellGetById(v []byte) *CellGetRequest {
 	return CellGetRequest_builder{Ref: CellById(v)}.Build()
 }
 
+func (x *PlateRef) Pick() *PlateGetRequest {
+	return PlateGetRequest_builder{Ref: x}.Build()
+}
+
+func (x *Plate) Ref() *PlateRef {
+	if v := x.GetId(); len(v) > 0 {
+		return PlateById(v)
+	}
+	{
+		v1 := x.GetAlias()
+		v2 := x.GetTenant()
+		if len(v1) > 0 && v2 != nil {
+			return PlateBySlug(v1, v2.Ref())
+		}
+	}
+
+	return nil
+}
+
+func (x *Plate) Pick() *PlateGetRequest {
+	return x.Ref().Pick()
+}
+
+func (x *PlateRef) Picks(v *Plate) bool {
+	switch x.WhichKey() {
+	case PlateRef_Id_case:
+		return bytes.Equal(x.GetId(), v.GetId())
+	case PlateRef_Slug_case:
+		x := x.GetSlug()
+		return (x.GetAlias() == v.GetAlias()) &&
+			(x.GetTenant().Picks(v.GetTenant()))
+	default:
+		return false
+	}
+}
+
+func (x *PlateGetRequest) WithSelect(f func(s *PlateSelect)) *PlateGetRequest {
+	if !x.HasSelect() {
+		x.SetSelect(&PlateSelect{})
+	}
+	f(x.GetSelect())
+	return x
+}
+
+func PlateById(v []byte) *PlateRef {
+	x := &PlateRef{}
+	x.SetId(v)
+	return x
+}
+
+func PlateGetById(v []byte) *PlateGetRequest {
+	return PlateGetRequest_builder{Ref: PlateById(v)}.Build()
+}
+
+func PlateBySlug(alias string, tenant *TenantRef) *PlateRef {
+	x := &PlateRefBySlug{}
+	x.SetAlias(alias)
+	x.SetTenant(tenant)
+	return PlateRef_builder{Slug: x}.Build()
+}
+
+func PlateGetBySlug(alias string, tenant *TenantRef) *PlateGetRequest {
+	return PlateGetRequest_builder{Ref: PlateBySlug(alias, tenant)}.Build()
+}
+
+func (x *PalletRef) Pick() *PalletGetRequest {
+	return PalletGetRequest_builder{Ref: x}.Build()
+}
+
+func (x *Pallet) Ref() *PalletRef {
+	if v := x.GetId(); len(v) > 0 {
+		return PalletById(v)
+	}
+
+	return nil
+}
+
+func (x *Pallet) Pick() *PalletGetRequest {
+	return x.Ref().Pick()
+}
+
+func (x *PalletRef) Picks(v *Pallet) bool {
+	switch x.WhichKey() {
+	case PalletRef_Id_case:
+		return bytes.Equal(x.GetId(), v.GetId())
+	default:
+		return false
+	}
+}
+
+func (x *PalletGetRequest) WithSelect(f func(s *PalletSelect)) *PalletGetRequest {
+	if !x.HasSelect() {
+		x.SetSelect(&PalletSelect{})
+	}
+	f(x.GetSelect())
+	return x
+}
+
+func PalletById(v []byte) *PalletRef {
+	x := &PalletRef{}
+	x.SetId(v)
+	return x
+}
+
+func PalletGetById(v []byte) *PalletGetRequest {
+	return PalletGetRequest_builder{Ref: PalletById(v)}.Build()
+}
+
 func (x *RobotRef) Pick() *RobotGetRequest {
 	return RobotGetRequest_builder{Ref: x}.Build()
 }

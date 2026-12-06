@@ -178,6 +178,69 @@ message Cell {
   };
 }
 
+// Plate is a row no request adds: the app cuts one itself, and a caller only
+// changes it -- which robot it is fixed to, by a Patch or an Apply.
+//
+// It is here for the gate, whose rule for an Add is not its rule for a write:
+// an edge a Patch or an Apply moves onto a row behind the wall is read through
+// the wall, and so is every row the write's own name goes through, whether or
+// not the entity has an Add. `robot` is the edge that moves, and the slug names
+// a plate through its tenant.
+message Plate {
+  bytes id = 1 [(orm.field) = {
+    type: TYPE_UUID
+    key: true
+    default: ""
+  }];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  string alias = 4;
+
+  Robot robot = 8 [(orm.edge) = {nullable: true}];
+
+  option (orm.message) = {
+    rpc: {get: {}, patch: {}, apply: {}}
+    indexes: [{
+      name: "slug"
+      refs: [
+        {name: "alias", number: 4},
+        {name: "tenant", number: 2}
+      ]
+      unique: true
+    }]
+  };
+  option (payday.entity) = {
+    domain: 23
+    erase: {hard: {}}
+  };
+}
+
+// Pallet is in no tenant, and may be put under a robot, which is in one.
+//
+// It is here for the gate: every edge a write sets onto a row behind the wall
+// is read through the wall, whatever entity holds the edge -- one that is not
+// behind the wall too, at an Add and at every item of an AddMany.
+message Pallet {
+  bytes id = 1 [(orm.field) = {
+    type: TYPE_UUID
+    key: true
+    default: ""
+  }];
+
+  Robot robot = 8 [(orm.edge) = {nullable: true}];
+
+  option (orm.message) = {
+    rpc: {
+      add: {many: {}}
+      get: {}
+    }
+  };
+  option (payday.entity) = {
+    domain: 24
+    global: {}
+    erase: {hard: {}}
+  };
+}
+
 // Robot is an ordinary entity: it belongs to a tenant, and is read only by
 // callers who may see that tenant.
 message Robot {

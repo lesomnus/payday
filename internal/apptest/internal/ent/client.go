@@ -28,6 +28,8 @@ import (
 	entoutbox "github.com/lesomnus/payday/internal/apptest/internal/ent/outbox"
 	entowed "github.com/lesomnus/payday/internal/apptest/internal/ent/owed"
 	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entpallet "github.com/lesomnus/payday/internal/apptest/internal/ent/pallet"
+	entplate "github.com/lesomnus/payday/internal/apptest/internal/ent/plate"
 	entpulse "github.com/lesomnus/payday/internal/apptest/internal/ent/pulse"
 	entreading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
@@ -81,6 +83,10 @@ type Client struct {
 	Owed *OwedClient
 	// Pairing is the client for interacting with the Pairing builders.
 	Pairing *PairingClient
+	// Pallet is the client for interacting with the Pallet builders.
+	Pallet *PalletClient
+	// Plate is the client for interacting with the Plate builders.
+	Plate *PlateClient
 	// Pulse is the client for interacting with the Pulse builders.
 	Pulse *PulseClient
 	// Reading is the client for interacting with the Reading builders.
@@ -128,6 +134,8 @@ func (c *Client) init() {
 	c.Outbox = NewOutboxClient(c.config)
 	c.Owed = NewOwedClient(c.config)
 	c.Pairing = NewPairingClient(c.config)
+	c.Pallet = NewPalletClient(c.config)
+	c.Plate = NewPlateClient(c.config)
 	c.Pulse = NewPulseClient(c.config)
 	c.Reading = NewReadingClient(c.config)
 	c.Robot = NewRobotClient(c.config)
@@ -247,6 +255,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Outbox:                    NewOutboxClient(cfg),
 		Owed:                      NewOwedClient(cfg),
 		Pairing:                   NewPairingClient(cfg),
+		Pallet:                    NewPalletClient(cfg),
+		Plate:                     NewPlateClient(cfg),
 		Pulse:                     NewPulseClient(cfg),
 		Reading:                   NewReadingClient(cfg),
 		Robot:                     NewRobotClient(cfg),
@@ -293,6 +303,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Outbox:                    NewOutboxClient(cfg),
 		Owed:                      NewOwedClient(cfg),
 		Pairing:                   NewPairingClient(cfg),
+		Pallet:                    NewPalletClient(cfg),
+		Plate:                     NewPlateClient(cfg),
 		Pulse:                     NewPulseClient(cfg),
 		Reading:                   NewReadingClient(cfg),
 		Robot:                     NewRobotClient(cfg),
@@ -380,8 +392,9 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.Access, c.Archived, c.Audit, c.Cell, c.Entitlement, c.Event, c.Fact, c.Fleet,
 		c.Holder, c.Job, c.Joint, c.Machine, c.NotificationReceiptRecord,
-		c.NotificationRecord, c.Outbox, c.Owed, c.Pairing, c.Pulse, c.Reading, c.Robot,
-		c.RowSeal, c.Seal, c.SearchStale, c.Stint, c.Tally, c.Tenant, c.Thing,
+		c.NotificationRecord, c.Outbox, c.Owed, c.Pairing, c.Pallet, c.Plate, c.Pulse,
+		c.Reading, c.Robot, c.RowSeal, c.Seal, c.SearchStale, c.Stint, c.Tally,
+		c.Tenant, c.Thing,
 	} {
 		n.Use(hooks...)
 	}
@@ -393,8 +406,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.Access, c.Archived, c.Audit, c.Cell, c.Entitlement, c.Event, c.Fact, c.Fleet,
 		c.Holder, c.Job, c.Joint, c.Machine, c.NotificationReceiptRecord,
-		c.NotificationRecord, c.Outbox, c.Owed, c.Pairing, c.Pulse, c.Reading, c.Robot,
-		c.RowSeal, c.Seal, c.SearchStale, c.Stint, c.Tally, c.Tenant, c.Thing,
+		c.NotificationRecord, c.Outbox, c.Owed, c.Pairing, c.Pallet, c.Plate, c.Pulse,
+		c.Reading, c.Robot, c.RowSeal, c.Seal, c.SearchStale, c.Stint, c.Tally,
+		c.Tenant, c.Thing,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -437,6 +451,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Owed.mutate(ctx, m)
 	case *PairingMutation:
 		return c.Pairing.mutate(ctx, m)
+	case *PalletMutation:
+		return c.Pallet.mutate(ctx, m)
+	case *PlateMutation:
+		return c.Plate.mutate(ctx, m)
 	case *PulseMutation:
 		return c.Pulse.mutate(ctx, m)
 	case *ReadingMutation:
@@ -2947,6 +2965,320 @@ func (c *PairingClient) mutate(ctx context.Context, m *PairingMutation) (Value, 
 	}
 }
 
+// PalletClient is a client for the Pallet schema.
+type PalletClient struct {
+	config
+}
+
+// NewPalletClient returns a client for the Pallet from the given config.
+func NewPalletClient(c config) *PalletClient {
+	return &PalletClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `pallet.Hooks(f(g(h())))`.
+func (c *PalletClient) Use(hooks ...Hook) {
+	c.hooks.Pallet = append(c.hooks.Pallet, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `pallet.Intercept(f(g(h())))`.
+func (c *PalletClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Pallet = append(c.inters.Pallet, interceptors...)
+}
+
+// Create returns a builder for creating a Pallet entity.
+func (c *PalletClient) Create() *PalletCreate {
+	mutation := newPalletMutation(c.config, OpCreate)
+	return &PalletCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Pallet entities.
+func (c *PalletClient) CreateBulk(builders ...*PalletCreate) *PalletCreateBulk {
+	return &PalletCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PalletClient) MapCreateBulk(slice any, setFunc func(*PalletCreate, int)) *PalletCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PalletCreateBulk{err: fmt.Errorf("calling to PalletClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PalletCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PalletCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Pallet.
+func (c *PalletClient) Update() *PalletUpdate {
+	mutation := newPalletMutation(c.config, OpUpdate)
+	return &PalletUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PalletClient) UpdateOne(_m *Pallet) *PalletUpdateOne {
+	mutation := newPalletMutation(c.config, OpUpdateOne, withPallet(_m))
+	return &PalletUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneId returns an update builder for the given id.
+func (c *PalletClient) UpdateOneId(id uuid.UUID) *PalletUpdateOne {
+	mutation := newPalletMutation(c.config, OpUpdateOne, withPalletId(id))
+	return &PalletUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Pallet.
+func (c *PalletClient) Delete() *PalletDelete {
+	mutation := newPalletMutation(c.config, OpDelete)
+	return &PalletDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PalletClient) DeleteOne(_m *Pallet) *PalletDeleteOne {
+	return c.DeleteOneId(_m.Id)
+}
+
+// DeleteOneId returns a builder for deleting the given entity by its id.
+func (c *PalletClient) DeleteOneId(id uuid.UUID) *PalletDeleteOne {
+	builder := c.Delete().Where(entpallet.Id(id))
+	builder.mutation.id = &id
+	builder.mutation.SetOp(OpDeleteOne)
+	return &PalletDeleteOne{builder}
+}
+
+// Query returns a query builder for Pallet.
+func (c *PalletClient) Query() *PalletQuery {
+	return &PalletQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePallet},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Pallet entity by its id.
+func (c *PalletClient) Get(ctx context.Context, id uuid.UUID) (*Pallet, error) {
+	return c.Query().Where(entpallet.Id(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PalletClient) GetX(ctx context.Context, id uuid.UUID) *Pallet {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryRobot queries the robot edge of a Pallet.
+func (c *PalletClient) QueryRobot(_m *Pallet) *RobotQuery {
+	query := (&RobotClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.Id
+		step := sqlgraph.NewStep(
+			sqlgraph.From(entpallet.Table, entpallet.FieldId, id),
+			sqlgraph.To(entrobot.Table, entrobot.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entpallet.RobotTable, entpallet.RobotColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *PalletClient) Hooks() []Hook {
+	return c.hooks.Pallet
+}
+
+// Interceptors returns the client interceptors.
+func (c *PalletClient) Interceptors() []Interceptor {
+	return c.inters.Pallet
+}
+
+func (c *PalletClient) mutate(ctx context.Context, m *PalletMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PalletCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PalletUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PalletUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PalletDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Pallet mutation op: %q", m.Op())
+	}
+}
+
+// PlateClient is a client for the Plate schema.
+type PlateClient struct {
+	config
+}
+
+// NewPlateClient returns a client for the Plate from the given config.
+func NewPlateClient(c config) *PlateClient {
+	return &PlateClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `plate.Hooks(f(g(h())))`.
+func (c *PlateClient) Use(hooks ...Hook) {
+	c.hooks.Plate = append(c.hooks.Plate, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `plate.Intercept(f(g(h())))`.
+func (c *PlateClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Plate = append(c.inters.Plate, interceptors...)
+}
+
+// Create returns a builder for creating a Plate entity.
+func (c *PlateClient) Create() *PlateCreate {
+	mutation := newPlateMutation(c.config, OpCreate)
+	return &PlateCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Plate entities.
+func (c *PlateClient) CreateBulk(builders ...*PlateCreate) *PlateCreateBulk {
+	return &PlateCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PlateClient) MapCreateBulk(slice any, setFunc func(*PlateCreate, int)) *PlateCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PlateCreateBulk{err: fmt.Errorf("calling to PlateClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PlateCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PlateCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Plate.
+func (c *PlateClient) Update() *PlateUpdate {
+	mutation := newPlateMutation(c.config, OpUpdate)
+	return &PlateUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PlateClient) UpdateOne(_m *Plate) *PlateUpdateOne {
+	mutation := newPlateMutation(c.config, OpUpdateOne, withPlate(_m))
+	return &PlateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneId returns an update builder for the given id.
+func (c *PlateClient) UpdateOneId(id uuid.UUID) *PlateUpdateOne {
+	mutation := newPlateMutation(c.config, OpUpdateOne, withPlateId(id))
+	return &PlateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Plate.
+func (c *PlateClient) Delete() *PlateDelete {
+	mutation := newPlateMutation(c.config, OpDelete)
+	return &PlateDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PlateClient) DeleteOne(_m *Plate) *PlateDeleteOne {
+	return c.DeleteOneId(_m.Id)
+}
+
+// DeleteOneId returns a builder for deleting the given entity by its id.
+func (c *PlateClient) DeleteOneId(id uuid.UUID) *PlateDeleteOne {
+	builder := c.Delete().Where(entplate.Id(id))
+	builder.mutation.id = &id
+	builder.mutation.SetOp(OpDeleteOne)
+	return &PlateDeleteOne{builder}
+}
+
+// Query returns a query builder for Plate.
+func (c *PlateClient) Query() *PlateQuery {
+	return &PlateQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePlate},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Plate entity by its id.
+func (c *PlateClient) Get(ctx context.Context, id uuid.UUID) (*Plate, error) {
+	return c.Query().Where(entplate.Id(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PlateClient) GetX(ctx context.Context, id uuid.UUID) *Plate {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTenant queries the tenant edge of a Plate.
+func (c *PlateClient) QueryTenant(_m *Plate) *TenantQuery {
+	query := (&TenantClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.Id
+		step := sqlgraph.NewStep(
+			sqlgraph.From(entplate.Table, entplate.FieldId, id),
+			sqlgraph.To(enttenant.Table, enttenant.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entplate.TenantTable, entplate.TenantColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryRobot queries the robot edge of a Plate.
+func (c *PlateClient) QueryRobot(_m *Plate) *RobotQuery {
+	query := (&RobotClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.Id
+		step := sqlgraph.NewStep(
+			sqlgraph.From(entplate.Table, entplate.FieldId, id),
+			sqlgraph.To(entrobot.Table, entrobot.FieldId),
+			sqlgraph.Edge(sqlgraph.M2O, false, entplate.RobotTable, entplate.RobotColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *PlateClient) Hooks() []Hook {
+	return c.hooks.Plate
+}
+
+// Interceptors returns the client interceptors.
+func (c *PlateClient) Interceptors() []Interceptor {
+	return c.inters.Plate
+}
+
+func (c *PlateClient) mutate(ctx context.Context, m *PlateMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PlateCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PlateUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PlateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PlateDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Plate mutation op: %q", m.Op())
+	}
+}
+
 // PulseClient is a client for the Pulse schema.
 type PulseClient struct {
 	config
@@ -4378,13 +4710,13 @@ type (
 	hooks struct {
 		Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job,
 		Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed,
-		Pairing, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally,
-		Tenant, Thing []ent.Hook
+		Pairing, Pallet, Plate, Pulse, Reading, Robot, RowSeal, Seal, SearchStale,
+		Stint, Tally, Tenant, Thing []ent.Hook
 	}
 	inters struct {
 		Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job,
 		Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed,
-		Pairing, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally,
-		Tenant, Thing []ent.Interceptor
+		Pairing, Pallet, Plate, Pulse, Reading, Robot, RowSeal, Seal, SearchStale,
+		Stint, Tally, Tenant, Thing []ent.Interceptor
 	}
 )

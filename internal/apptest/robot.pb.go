@@ -180,6 +180,228 @@ func (b0 Cell_builder) Build() *Cell {
 	return m0
 }
 
+// Plate is a row no request adds: the app cuts one itself, and a caller only
+// changes it -- which robot it is fixed to, by a Patch or an Apply.
+//
+// It is here for the gate, whose rule for an Add is not its rule for a write:
+// an edge a Patch or an Apply moves onto a row behind the wall is read through
+// the wall, and so is every row the write's own name goes through, whether or
+// not the entity has an Add. `robot` is the edge that moves, and the slug names
+// a plate through its tenant.
+type Plate struct {
+	state             protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id     []byte                 `protobuf:"bytes,1,opt,name=id"`
+	xxx_hidden_Tenant *Tenant                `protobuf:"bytes,2,opt,name=tenant"`
+	xxx_hidden_Alias  string                 `protobuf:"bytes,4,opt,name=alias"`
+	xxx_hidden_Robot  *Robot                 `protobuf:"bytes,8,opt,name=robot"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *Plate) Reset() {
+	*x = Plate{}
+	mi := &file_app_robot_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Plate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Plate) ProtoMessage() {}
+
+func (x *Plate) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *Plate) GetId() []byte {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return nil
+}
+
+func (x *Plate) GetTenant() *Tenant {
+	if x != nil {
+		return x.xxx_hidden_Tenant
+	}
+	return nil
+}
+
+func (x *Plate) GetAlias() string {
+	if x != nil {
+		return x.xxx_hidden_Alias
+	}
+	return ""
+}
+
+func (x *Plate) GetRobot() *Robot {
+	if x != nil {
+		return x.xxx_hidden_Robot
+	}
+	return nil
+}
+
+func (x *Plate) SetId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Id = v
+}
+
+func (x *Plate) SetTenant(v *Tenant) {
+	x.xxx_hidden_Tenant = v
+}
+
+func (x *Plate) SetAlias(v string) {
+	x.xxx_hidden_Alias = v
+}
+
+func (x *Plate) SetRobot(v *Robot) {
+	x.xxx_hidden_Robot = v
+}
+
+func (x *Plate) HasTenant() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Tenant != nil
+}
+
+func (x *Plate) HasRobot() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Robot != nil
+}
+
+func (x *Plate) ClearTenant() {
+	x.xxx_hidden_Tenant = nil
+}
+
+func (x *Plate) ClearRobot() {
+	x.xxx_hidden_Robot = nil
+}
+
+type Plate_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id     []byte
+	Tenant *Tenant
+	Alias  string
+	Robot  *Robot
+}
+
+func (b0 Plate_builder) Build() *Plate {
+	m0 := &Plate{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Id = b.Id
+	x.xxx_hidden_Tenant = b.Tenant
+	x.xxx_hidden_Alias = b.Alias
+	x.xxx_hidden_Robot = b.Robot
+	return m0
+}
+
+// Pallet is in no tenant, and may be put under a robot, which is in one.
+//
+// It is here for the gate: every edge a write sets onto a row behind the wall
+// is read through the wall, whatever entity holds the edge -- one that is not
+// behind the wall too, at an Add and at every item of an AddMany.
+type Pallet struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id    []byte                 `protobuf:"bytes,1,opt,name=id"`
+	xxx_hidden_Robot *Robot                 `protobuf:"bytes,8,opt,name=robot"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Pallet) Reset() {
+	*x = Pallet{}
+	mi := &file_app_robot_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Pallet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Pallet) ProtoMessage() {}
+
+func (x *Pallet) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *Pallet) GetId() []byte {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return nil
+}
+
+func (x *Pallet) GetRobot() *Robot {
+	if x != nil {
+		return x.xxx_hidden_Robot
+	}
+	return nil
+}
+
+func (x *Pallet) SetId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Id = v
+}
+
+func (x *Pallet) SetRobot(v *Robot) {
+	x.xxx_hidden_Robot = v
+}
+
+func (x *Pallet) HasRobot() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Robot != nil
+}
+
+func (x *Pallet) ClearRobot() {
+	x.xxx_hidden_Robot = nil
+}
+
+type Pallet_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id    []byte
+	Robot *Robot
+}
+
+func (b0 Pallet_builder) Build() *Pallet {
+	m0 := &Pallet{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Id = b.Id
+	x.xxx_hidden_Robot = b.Robot
+	return m0
+}
+
 // Robot is an ordinary entity: it belongs to a tenant, and is read only by
 // callers who may see that tenant.
 type Robot struct {
@@ -202,7 +424,7 @@ type Robot struct {
 
 func (x *Robot) Reset() {
 	*x = Robot{}
-	mi := &file_app_robot_proto_msgTypes[1]
+	mi := &file_app_robot_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -214,7 +436,7 @@ func (x *Robot) String() string {
 func (*Robot) ProtoMessage() {}
 
 func (x *Robot) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_proto_msgTypes[1]
+	mi := &file_app_robot_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -551,7 +773,7 @@ type RobotMoved struct {
 
 func (x *RobotMoved) Reset() {
 	*x = RobotMoved{}
-	mi := &file_app_robot_proto_msgTypes[2]
+	mi := &file_app_robot_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -563,7 +785,7 @@ func (x *RobotMoved) String() string {
 func (*RobotMoved) ProtoMessage() {}
 
 func (x *RobotMoved) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_proto_msgTypes[2]
+	mi := &file_app_robot_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -666,7 +888,7 @@ type Pairing struct {
 
 func (x *Pairing) Reset() {
 	*x = Pairing{}
-	mi := &file_app_robot_proto_msgTypes[3]
+	mi := &file_app_robot_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -678,7 +900,7 @@ func (x *Pairing) String() string {
 func (*Pairing) ProtoMessage() {}
 
 func (x *Pairing) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_proto_msgTypes[3]
+	mi := &file_app_robot_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -801,7 +1023,7 @@ type Joint struct {
 
 func (x *Joint) Reset() {
 	*x = Joint{}
-	mi := &file_app_robot_proto_msgTypes[4]
+	mi := &file_app_robot_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -813,7 +1035,7 @@ func (x *Joint) String() string {
 func (*Joint) ProtoMessage() {}
 
 func (x *Joint) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_proto_msgTypes[4]
+	mi := &file_app_robot_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -937,7 +1159,7 @@ type Fleet struct {
 
 func (x *Fleet) Reset() {
 	*x = Fleet{}
-	mi := &file_app_robot_proto_msgTypes[5]
+	mi := &file_app_robot_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -949,7 +1171,7 @@ func (x *Fleet) String() string {
 func (*Fleet) ProtoMessage() {}
 
 func (x *Fleet) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_proto_msgTypes[5]
+	mi := &file_app_robot_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1270,7 @@ type Reading struct {
 
 func (x *Reading) Reset() {
 	*x = Reading{}
-	mi := &file_app_robot_proto_msgTypes[6]
+	mi := &file_app_robot_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1060,7 +1282,7 @@ func (x *Reading) String() string {
 func (*Reading) ProtoMessage() {}
 
 func (x *Reading) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_proto_msgTypes[6]
+	mi := &file_app_robot_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1199,7 +1421,23 @@ const file_app_robot_proto_rawDesc = "" +
 	"\x06within\x18\x14 \x01(\v2\t.app.CellB\x06\xf2\x82\x16\x028\x01R\x06within\x12D\n" +
 	"\vdate_erased\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x92\x01\x00R\n" +
 	"dateErased:\x18\xca\xfc\x15\x0e\x12\f\x82\x01\x00\x8a\x01\x00\x9a\x01\x00\xa2\x01\x00\x8a\xbb\x16\x02\b\n" +
-	"\"\x92\a\n" +
+	"\"\xcd\x01\n" +
+	"\x05Plate\x12\x1b\n" +
+	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
+	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12\x14\n" +
+	"\x05alias\x18\x04 \x01(\tR\x05alias\x12(\n" +
+	"\x05robot\x18\b \x01(\v2\n" +
+	".app.RobotB\x06\xf2\x82\x16\x028\x01R\x05robot::\xca\xfc\x15,\x12\t\x8a\x01\x00\x92\x01\x00\xa2\x01\x00\x1a\x1f\x12\x04slug\x1a\t\n" +
+	"\x05alias\x10\x04\x1a\n" +
+	"\n" +
+	"\x06tenant\x10\x020\x01\x8a\xbb\x16\x06\b\x17B\x02\n" +
+	"\x00\"k\n" +
+	"\x06Pallet\x12\x1b\n" +
+	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12(\n" +
+	"\x05robot\x18\b \x01(\v2\n" +
+	".app.RobotB\x06\xf2\x82\x16\x028\x01R\x05robot:\x1a\xca\xfc\x15\n" +
+	"\x12\b\x82\x01\x02\x12\x00\x8a\x01\x00\x8a\xbb\x16\b\b\x18B\x02\n" +
+	"\x00*\x00\"\x92\a\n" +
 	"\x05Robot\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12+\n" +
@@ -1329,43 +1567,48 @@ const file_app_robot_proto_rawDesc = "" +
 	"\v\n" +
 	"\aaccount\x10\f:\x02\b,Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
-var file_app_robot_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_app_robot_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_app_robot_proto_goTypes = []any{
 	(*Cell)(nil),                  // 0: app.Cell
-	(*Robot)(nil),                 // 1: app.Robot
-	(*RobotMoved)(nil),            // 2: app.RobotMoved
-	(*Pairing)(nil),               // 3: app.Pairing
-	(*Joint)(nil),                 // 4: app.Joint
-	(*Fleet)(nil),                 // 5: app.Fleet
-	(*Reading)(nil),               // 6: app.Reading
-	(*Tenant)(nil),                // 7: app.Tenant
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
-	(*Thing)(nil),                 // 9: shared.Thing
+	(*Plate)(nil),                 // 1: app.Plate
+	(*Pallet)(nil),                // 2: app.Pallet
+	(*Robot)(nil),                 // 3: app.Robot
+	(*RobotMoved)(nil),            // 4: app.RobotMoved
+	(*Pairing)(nil),               // 5: app.Pairing
+	(*Joint)(nil),                 // 6: app.Joint
+	(*Fleet)(nil),                 // 7: app.Fleet
+	(*Reading)(nil),               // 8: app.Reading
+	(*Tenant)(nil),                // 9: app.Tenant
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*Thing)(nil),                 // 11: shared.Thing
 }
 var file_app_robot_proto_depIdxs = []int32{
-	7,  // 0: app.Cell.tenant:type_name -> app.Tenant
+	9,  // 0: app.Cell.tenant:type_name -> app.Tenant
 	0,  // 1: app.Cell.within:type_name -> app.Cell
-	8,  // 2: app.Cell.date_erased:type_name -> google.protobuf.Timestamp
-	7,  // 3: app.Robot.tenant:type_name -> app.Tenant
-	9,  // 4: app.Robot.thing:type_name -> shared.Thing
-	0,  // 5: app.Robot.cell:type_name -> app.Cell
-	8,  // 6: app.Robot.date_attested:type_name -> google.protobuf.Timestamp
-	8,  // 7: app.Robot.date_updated:type_name -> google.protobuf.Timestamp
-	8,  // 8: app.Robot.date_created:type_name -> google.protobuf.Timestamp
-	8,  // 9: app.Robot.date_erased:type_name -> google.protobuf.Timestamp
-	1,  // 10: app.Pairing.lead:type_name -> app.Robot
-	1,  // 11: app.Pairing.follow:type_name -> app.Robot
-	8,  // 12: app.Pairing.date_created:type_name -> google.protobuf.Timestamp
-	1,  // 13: app.Joint.robot:type_name -> app.Robot
-	8,  // 14: app.Joint.date_erased:type_name -> google.protobuf.Timestamp
-	8,  // 15: app.Fleet.date_erased:type_name -> google.protobuf.Timestamp
-	1,  // 16: app.Reading.robot:type_name -> app.Robot
-	8,  // 17: app.Reading.date_created:type_name -> google.protobuf.Timestamp
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	10, // 2: app.Cell.date_erased:type_name -> google.protobuf.Timestamp
+	9,  // 3: app.Plate.tenant:type_name -> app.Tenant
+	3,  // 4: app.Plate.robot:type_name -> app.Robot
+	3,  // 5: app.Pallet.robot:type_name -> app.Robot
+	9,  // 6: app.Robot.tenant:type_name -> app.Tenant
+	11, // 7: app.Robot.thing:type_name -> shared.Thing
+	0,  // 8: app.Robot.cell:type_name -> app.Cell
+	10, // 9: app.Robot.date_attested:type_name -> google.protobuf.Timestamp
+	10, // 10: app.Robot.date_updated:type_name -> google.protobuf.Timestamp
+	10, // 11: app.Robot.date_created:type_name -> google.protobuf.Timestamp
+	10, // 12: app.Robot.date_erased:type_name -> google.protobuf.Timestamp
+	3,  // 13: app.Pairing.lead:type_name -> app.Robot
+	3,  // 14: app.Pairing.follow:type_name -> app.Robot
+	10, // 15: app.Pairing.date_created:type_name -> google.protobuf.Timestamp
+	3,  // 16: app.Joint.robot:type_name -> app.Robot
+	10, // 17: app.Joint.date_erased:type_name -> google.protobuf.Timestamp
+	10, // 18: app.Fleet.date_erased:type_name -> google.protobuf.Timestamp
+	3,  // 19: app.Reading.robot:type_name -> app.Robot
+	10, // 20: app.Reading.date_created:type_name -> google.protobuf.Timestamp
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_app_robot_proto_init() }
@@ -1381,7 +1624,7 @@ func file_app_robot_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_robot_proto_rawDesc), len(file_app_robot_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

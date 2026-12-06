@@ -213,6 +213,30 @@ func (f PairingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, err
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PairingMutation", m)
 }
 
+// The PalletFunc type is an adapter to allow the use of ordinary
+// function as Pallet mutator.
+type PalletFunc func(context.Context, *ent.PalletMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PalletFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PalletMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PalletMutation", m)
+}
+
+// The PlateFunc type is an adapter to allow the use of ordinary
+// function as Plate mutator.
+type PlateFunc func(context.Context, *ent.PlateMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PlateFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PlateMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PlateMutation", m)
+}
+
 // The PulseFunc type is an adapter to allow the use of ordinary
 // function as Pulse mutator.
 type PulseFunc func(context.Context, *ent.PulseMutation) (ent.Value, error)

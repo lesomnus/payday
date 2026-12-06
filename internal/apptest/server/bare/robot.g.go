@@ -29,6 +29,8 @@ import (
 	entFleet "github.com/lesomnus/payday/internal/apptest/internal/ent/fleet"
 	entJoint "github.com/lesomnus/payday/internal/apptest/internal/ent/joint"
 	entPairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entPallet "github.com/lesomnus/payday/internal/apptest/internal/ent/pallet"
+	entPlate "github.com/lesomnus/payday/internal/apptest/internal/ent/plate"
 	entReading "github.com/lesomnus/payday/internal/apptest/internal/ent/reading"
 	entRobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 )
@@ -648,6 +650,862 @@ func pickCell(req *apptest.CellRef) (predicate.Cell, error) {
 		}
 	case apptest.CellRef_Key_not_set_case:
 		return nil, status.Errorf(codes.InvalidArgument, "key not set: Cell")
+	default:
+		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
+	}
+}
+
+type PlateServiceServer struct {
+	Store
+
+	apptest.UnimplementedPlateServiceServer
+}
+
+// NewPlateServiceServer answers with a server that runs its queries with `db`.
+//
+// It takes the options of [Server] so that what is built here can be told
+// where to report its writes and what it may see. Built without them, it
+// reports nowhere and sees everything. An invalid option panics; use NewServer
+// to handle configuration errors before constructing individual services.
+func NewPlateServiceServer(db *ent.Client, opts ...Option) apptest.PlateServiceServer {
+	s := Server{Store: Store{Db: db}}
+	for _, opt := range opts {
+		if err := opt(&s); err != nil {
+			panic(err)
+		}
+	}
+	return PlateServiceServer{Store: s.Store}
+}
+
+// PlateNarrow answers with `p` and everything else that narrows a
+// read of a Plate, which is whatever `scope` says.
+//
+// Every read this package makes goes through it, and a read written by
+// hand should too -- a List is the one read nothing generates, and so the
+// one that would otherwise answer with rows nobody should be given.
+func PlateNarrow(ctx context.Context, scope Scope, p predicate.Plate) (predicate.Plate, error) {
+	ps := make([]predicate.Plate, 0, 2)
+	if p != nil {
+		ps = append(ps, p)
+	}
+	if scope != nil {
+		q, err := scope.PlateScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if q != nil {
+			ps = append(ps, q)
+		}
+	}
+
+	switch len(ps) {
+	case 0:
+		return nil, nil
+	case 1:
+		return ps[0], nil
+	default:
+		return entPlate.And(ps...), nil
+	}
+}
+
+// narrow is [PlateNarrow] with this server's own scope.
+func (s PlateServiceServer) narrow(ctx context.Context, p predicate.Plate) (predicate.Plate, error) {
+	return PlateNarrow(ctx, s.Scope, p)
+}
+
+func (s PlateServiceServer) snapshot(ctx context.Context, p predicate.Plate, lock bool) (*ent.Plate, error) {
+	q := s.Db.Plate.Query().Where(p)
+	q.Modify(func(q *sql.Selector) {
+		if lock && s.Db.Dialect() != dialect.SQLite {
+			q.ForUpdate()
+		}
+	})
+	return q.Only(ctx)
+}
+func (s PlateServiceServer) image(v *apptest.Plate) *apptest.Plate {
+	if v == nil {
+		return nil
+	}
+	out := proto.Clone(v).(*apptest.Plate)
+	m := out.ProtoReflect()
+	{
+		f := m.Descriptor().Fields().ByNumber(2)
+		if m.Has(f) {
+			trim := func(r protoreflect.Message) {
+				r.Range(func(f protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+					if f.Number() != 1 {
+						r.Clear(f)
+					}
+					return true
+				})
+			}
+			trim(m.Get(f).Message())
+		}
+	}
+	{
+		f := m.Descriptor().Fields().ByNumber(8)
+		if m.Has(f) {
+			trim := func(r protoreflect.Message) {
+				r.Range(func(f protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+					if f.Number() != 1 {
+						r.Clear(f)
+					}
+					return true
+				})
+			}
+			trim(m.Get(f).Message())
+		}
+	}
+	return out
+}
+func (s PlateServiceServer) Get(ctx context.Context, req *apptest.PlateGetRequest) (*apptest.Plate, error) {
+	p, err := PlatePick(req.GetRef())
+	if err != nil {
+		return nil, err
+	}
+	p, err = s.narrow(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+
+	q := s.Db.Plate.Query().Where(p)
+	if err := PlateSelectInit(ctx, s.Scope, q, req.GetSelect()); err != nil {
+		return nil, err
+	}
+
+	v, err := q.Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, status.Error(codes.NotFound, "Plate not found")
+		}
+		return nil, err
+	}
+	return v.Proto(), nil
+}
+
+func selectPlateKey(q *ent.PlateQuery) {
+	q.Select(entPlate.FieldId)
+}
+
+func PlateSelectedFields(m *apptest.PlateSelect) []string {
+	if m.GetAll() {
+		return entPlate.Columns
+	}
+
+	vs := make([]string, 0, len(entPlate.Columns))
+	{
+		vs = append(vs, entPlate.FieldId)
+	}
+	if m.GetAlias() {
+		vs = append(vs, entPlate.FieldAlias)
+	}
+
+	return vs
+}
+
+// PlateSelect loads what `m` asks for, each edge through the Narrow
+// of the entity it reaches: an edge whose target `scope` keeps from this
+// caller is answered as its reference alone, as an edge nobody asked for
+// is. A nil scope narrows by nothing but whether the row is still there.
+func PlateSelect(ctx context.Context, scope Scope, q *ent.PlateQuery, m *apptest.PlateSelect) error {
+	if !m.GetAll() {
+		fields := PlateSelectedFields(m)
+		q.Select(fields...)
+	}
+	if m.HasTenant() {
+		p, err := TenantNarrow(ctx, scope, nil)
+		if err != nil {
+			return err
+		}
+		q.WithTenant(func(q *ent.TenantQuery) {
+			if p != nil {
+				q.Where(p)
+			}
+			err = TenantSelect(ctx, scope, q, m.GetTenant())
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if m.HasRobot() {
+		p, err := RobotNarrow(ctx, scope, nil)
+		if err != nil {
+			return err
+		}
+		q.WithRobot(func(q *ent.RobotQuery) {
+			if p != nil {
+				q.Where(p)
+			}
+			err = RobotSelect(ctx, scope, q, m.GetRobot())
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PlateSelectInit is [PlateSelect] for a select that may be
+// nil, which loads the keys of a list edge and nothing else.
+func PlateSelectInit(ctx context.Context, scope Scope, q *ent.PlateQuery, m *apptest.PlateSelect) error {
+	if m != nil {
+		return PlateSelect(ctx, scope, q, m)
+	}
+	return nil
+}
+
+func (s PlateServiceServer) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	if s.admission != nil {
+		ctx = request(ctx, req)
+	}
+	doc, err := ormpatch.FromPatchRequest(plateOrmEntity, req.ProtoReflect(), func(ed graph.Edge, ref protoreflect.Message) (protoreflect.Value, error) {
+		switch ed.Number() {
+		case 8:
+			k, err := RobotGetKey(ctx, s.Db, ref.Interface().(*apptest.RobotRef))
+			if err != nil {
+				return protoreflect.Value{}, err
+			}
+			return protoreflect.ValueOfBytes(k[:]), nil
+		}
+		return protoreflect.Value{}, status.Errorf(codes.Internal, "no key resolver for edge: %s", ed.Name())
+	})
+	if err != nil {
+		if _, ok := status.FromError(err); ok {
+			return nil, err
+		}
+		if errors.Is(err, ormpatch.ErrRequestLayout) {
+			return nil, status.Errorf(codes.Internal, "%s", err)
+		}
+		if errors.Is(err, ormpatch.ErrUnsupported) {
+			return nil, status.Errorf(codes.Unimplemented, "%s", err)
+		}
+		return nil, status.Errorf(codes.InvalidArgument, "%s", err)
+	}
+
+	return s.apply(ctx, req.GetRef(), doc, apptest.PlateService_Patch_FullMethodName)
+}
+
+func PlateGetKey(ctx context.Context, db *ent.Client, ref *apptest.PlateRef) (uuid.UUID, error) {
+	var z uuid.UUID
+	if ref.HasId() {
+		if v, err := entuuid.FromBytes(ref.GetId()); err != nil {
+			return z, status.Errorf(codes.InvalidArgument, "id: %s", err)
+		} else {
+			return v, nil
+		}
+	}
+
+	p, err := PlatePick(ref)
+	if err != nil {
+		return z, err
+	}
+
+	v, err := db.Plate.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Plate not found")
+		}
+		return z, err
+	}
+
+	return v, nil
+}
+
+var plateOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Plate")
+
+var platePatchColumns = entpatch.Columns{
+	1: entPlate.FieldId, 2: entPlate.TenantColumn, 4: entPlate.FieldAlias, 8: entPlate.RobotColumn}
+
+func (s PlateServiceServer) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	if s.admission != nil {
+		ctx = request(ctx, req)
+	}
+	if !req.HasPatch() {
+		return nil, status.Errorf(codes.InvalidArgument, "%s", ormpatch.ErrNoPatch)
+	}
+	return s.apply(ctx, req.GetRef(), req.GetPatch(), apptest.PlateService_Apply_FullMethodName)
+}
+
+func (s PlateServiceServer) apply(ctx context.Context, ref *apptest.PlateRef, doc *patchpb.Patch, by string) (*apptest.Plate, error) {
+	plan := &ormpatch.Plan{Entity: plateOrmEntity}
+	if doc != nil {
+		v, err := ormpatch.Compile(plateOrmEntity, doc)
+		if err != nil {
+			if errors.Is(err, ormpatch.ErrUnsupported) {
+				return nil, status.Errorf(codes.Unimplemented, "%s", err)
+			}
+			return nil, status.Errorf(codes.InvalidArgument, "%s", err)
+		}
+		plan = v
+	}
+
+	pred, mod, err := entpatch.Build(plan, platePatchColumns, s.Db.Dialect())
+	if err != nil {
+		if errors.Is(err, entpatch.ErrValue) {
+			return nil, status.Errorf(codes.InvalidArgument, "%s", err)
+		}
+		return nil, status.Errorf(codes.Internal, "%s", err)
+	}
+
+	tx, err := join(ctx, s.Db, true, s.admission != nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Close()
+
+	st := s
+	st.Db = tx.Db
+
+	k, err := PlateGetKey(ctx, st.Db, ref)
+	if err != nil {
+		return nil, err
+	}
+	at := &apptest.PlateRef{}
+	at.SetId(k[:])
+	p, err := s.narrow(ctx, entPlate.IdEQ(k))
+	if err != nil {
+		return nil, err
+	}
+
+	var previous *apptest.Plate
+	images := s.images(by)
+	if images.Previous && mod != nil {
+		u, err := st.snapshot(ctx, p, true)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return nil, status.Error(codes.NotFound, "resource not found")
+			}
+			return nil, err
+		}
+		previous = s.image(u.Proto())
+	}
+	if mod == nil {
+		q := st.Db.Plate.Query().Where(p)
+		if pred != nil {
+			q.Where(predicate.Plate(pred))
+		}
+		if ok, err := q.Exist(ctx); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, func() error {
+				if ok, err := st.Db.Plate.Query().Where(p).Exist(ctx); err != nil {
+					return err
+				} else if !ok {
+					return status.Error(codes.NotFound, "Plate not found")
+				}
+				return status.Error(codes.FailedPrecondition, "a test in the patch did not hold")
+			}()
+		}
+	} else {
+		q := st.Db.Plate.Update().Where(p)
+		if pred != nil {
+			q.Where(predicate.Plate(pred))
+		}
+		q.Modify(mod)
+		tx.Writing()
+		if n, err := q.Save(ctx); err != nil {
+			if err, ok := err.(*ent.ConstraintError); ok {
+				if sqlgraph.IsUniqueConstraintError(err) {
+					return nil, status.Error(codes.AlreadyExists, "Plate already exists")
+				}
+				if sqlgraph.IsForeignKeyConstraintError(err) {
+					return nil, status.Error(codes.NotFound, "Plate: referenced entity not found")
+				}
+			}
+			return nil, err
+		} else if n == 0 {
+			return nil, func() error {
+				if ok, err := st.Db.Plate.Query().Where(p).Exist(ctx); err != nil {
+					return err
+				} else if !ok {
+					return status.Error(codes.NotFound, "Plate not found")
+				}
+				return status.Error(codes.FailedPrecondition, "a test in the patch did not hold")
+			}()
+		}
+	}
+
+	out, err := st.Get(ctx, at.Pick())
+	if err != nil {
+		return nil, err
+	}
+	if mod != nil {
+		var value *apptest.Plate
+		if images.Value {
+			value = s.image(out)
+		}
+		if err := record(ctx, s.Rec, s.admission, st.Db, Change{
+			Entity:   "app.Plate",
+			By:       by,
+			Key:      k,
+			Patch:    doc,
+			Previous: previous, Value: value,
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func PlatePick(req *apptest.PlateRef) (predicate.Plate, error) {
+	switch req.WhichKey() {
+	case apptest.PlateRef_Id_case:
+		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
+		} else {
+			return entPlate.IdEQ(v), nil
+		}
+	case apptest.PlateRef_Slug_case:
+		k := req.GetSlug()
+		ps := make([]predicate.Plate, 0, 2)
+		ps = append(ps, entPlate.AliasEQ(k.GetAlias()))
+		if p, err := TenantPick(k.GetTenant()); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "slug.tenant: %s", err)
+		} else {
+			ps = append(ps, entPlate.HasTenantWith(p))
+		}
+		return entPlate.And(ps...), nil
+	case apptest.PlateRef_Key_not_set_case:
+		return nil, status.Errorf(codes.InvalidArgument, "key not set: Plate")
+	default:
+		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
+	}
+}
+
+type PalletServiceServer struct {
+	Store
+
+	apptest.UnimplementedPalletServiceServer
+}
+
+// NewPalletServiceServer answers with a server that runs its queries with `db`.
+//
+// It takes the options of [Server] so that what is built here can be told
+// where to report its writes and what it may see. Built without them, it
+// reports nowhere and sees everything. An invalid option panics; use NewServer
+// to handle configuration errors before constructing individual services.
+func NewPalletServiceServer(db *ent.Client, opts ...Option) apptest.PalletServiceServer {
+	s := Server{Store: Store{Db: db}}
+	for _, opt := range opts {
+		if err := opt(&s); err != nil {
+			panic(err)
+		}
+	}
+	return PalletServiceServer{Store: s.Store}
+}
+
+// PalletNarrow answers with `p` and everything else that narrows a
+// read of a Pallet, which is whatever `scope` says.
+//
+// Every read this package makes goes through it, and a read written by
+// hand should too -- a List is the one read nothing generates, and so the
+// one that would otherwise answer with rows nobody should be given.
+func PalletNarrow(ctx context.Context, scope Scope, p predicate.Pallet) (predicate.Pallet, error) {
+	ps := make([]predicate.Pallet, 0, 2)
+	if p != nil {
+		ps = append(ps, p)
+	}
+	if scope != nil {
+		q, err := scope.PalletScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if q != nil {
+			ps = append(ps, q)
+		}
+	}
+
+	switch len(ps) {
+	case 0:
+		return nil, nil
+	case 1:
+		return ps[0], nil
+	default:
+		return entPallet.And(ps...), nil
+	}
+}
+
+// narrow is [PalletNarrow] with this server's own scope.
+func (s PalletServiceServer) narrow(ctx context.Context, p predicate.Pallet) (predicate.Pallet, error) {
+	return PalletNarrow(ctx, s.Scope, p)
+}
+
+func (s PalletServiceServer) snapshot(ctx context.Context, p predicate.Pallet, lock bool) (*ent.Pallet, error) {
+	q := s.Db.Pallet.Query().Where(p)
+	q.Modify(func(q *sql.Selector) {
+		if lock && s.Db.Dialect() != dialect.SQLite {
+			q.ForUpdate()
+		}
+	})
+	return q.Only(ctx)
+}
+func (s PalletServiceServer) image(v *apptest.Pallet) *apptest.Pallet {
+	if v == nil {
+		return nil
+	}
+	out := proto.Clone(v).(*apptest.Pallet)
+	m := out.ProtoReflect()
+	{
+		f := m.Descriptor().Fields().ByNumber(8)
+		if m.Has(f) {
+			trim := func(r protoreflect.Message) {
+				r.Range(func(f protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+					if f.Number() != 1 {
+						r.Clear(f)
+					}
+					return true
+				})
+			}
+			trim(m.Get(f).Message())
+		}
+	}
+	return out
+}
+
+// create is the row an Add of `req` writes, as a builder not yet saved,
+// and what the answer says about its edges. Add and AddMany both write
+// with it, so that an item of an AddMany is the row an Add of it would be.
+func (st PalletServiceServer) create(ctx context.Context, req *apptest.PalletAddRequest) (*ent.PalletCreate, []func(v *apptest.Pallet), error) {
+	ds := make([]func(v *apptest.Pallet), 0, 1)
+	q := st.Db.Pallet.Create()
+	var k uuid.UUID
+	if req.HasId() {
+		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
+			return nil, nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
+		} else {
+			k = v
+		}
+	}
+	if v, err := mint(ctx, st.Mint, "app.Pallet", k, req.HasId()); err != nil {
+		return nil, nil, err
+	} else {
+		q.SetId(v)
+	}
+	if req.HasRobot() {
+		if k, err := RobotGetKey(ctx, st.Db, req.GetRobot()); err != nil {
+			return nil, nil, err
+		} else {
+			q.SetRobotId(k)
+			ds = append(ds, func(v *apptest.Pallet) {
+				v.SetRobot(apptest.Robot_builder{Id: k[:]}.Build())
+			})
+		}
+	}
+	return q, ds, nil
+}
+
+func (s PalletServiceServer) Add(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.Pallet, error) {
+	if s.admission != nil {
+		ctx = request(ctx, req)
+	}
+	tx, err := join(ctx, s.Db, s.Rec != nil || s.admission != nil, s.admission != nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Close()
+
+	st := s
+	st.Db = tx.Db
+
+	q, ds, err := st.create(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	var stored *ent.Pallet
+	if s.images(apptest.PalletService_Add_FullMethodName).Value {
+		q.Stored(&stored)
+	}
+
+	tx.Writing()
+	u, err := q.Save(ctx)
+	if err != nil {
+		if err, ok := err.(*ent.ConstraintError); ok {
+			if sqlgraph.IsUniqueConstraintError(err) {
+				return nil, status.Error(codes.AlreadyExists, "Pallet already exists")
+			}
+			if sqlgraph.IsForeignKeyConstraintError(err) {
+				return nil, status.Error(codes.NotFound, "Pallet: referenced entity not found")
+			}
+		}
+		return nil, err
+	}
+
+	v := u.Proto()
+	for _, d := range ds {
+		d(v)
+	}
+	var value *apptest.Pallet
+	if stored != nil {
+		value = s.image(stored.Proto())
+	}
+	if err := record(ctx, s.Rec, s.admission, st.Db, Change{
+		Entity: "app.Pallet",
+		By:     apptest.PalletService_Add_FullMethodName,
+		Key:    u.Id,
+		Value:  value,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return v, nil
+}
+
+// PalletAddManyMax is the most items one AddMany of Pallet carries.
+const PalletAddManyMax = 1000
+
+// palletAddManyRows is how many rows one INSERT of an AddMany
+// writes: as many as fit in what a statement binds on every engine, and
+// no more than a few hundred.
+const palletAddManyRows = 500
+
+// AddMany adds every item as Add would add it, in one transaction: all of
+// the rows or none of them -- in a transaction this joined, by that one's
+// commit being refused when this fails partway. The rows come back in the
+// order of the items, each recorded as soon as its statement holds.
+//
+// An item that cannot be a row is refused naming the item, before anything
+// is written. A refusal by the database is the whole statement's, and does
+// not say which row it was about.
+func (s PalletServiceServer) AddMany(ctx context.Context, req *apptest.PalletAddManyRequest) (*apptest.PalletAddManyResponse, error) {
+	if s.admission != nil {
+		ctx = request(ctx, req)
+	}
+	items := req.GetItems()
+	if len(items) > PalletAddManyMax {
+		return nil, status.Errorf(codes.InvalidArgument, "items: at most %d in one call, and there are %d", PalletAddManyMax, len(items))
+	}
+	if len(items) == 0 {
+		return apptest.PalletAddManyResponse_builder{}.Build(), nil
+	}
+
+	tx, err := join(ctx, s.Db, true, s.admission != nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Close()
+
+	st := s
+	st.Db = tx.Db
+
+	images := s.images(apptest.PalletService_AddMany_FullMethodName).Value
+	qs := make([]*ent.PalletCreate, len(items))
+	dss := make([][]func(v *apptest.Pallet), len(items))
+	stored := make([]*ent.Pallet, len(items))
+	for i, item := range items {
+		q, ds, err := st.create(ctx, item)
+		if err != nil {
+			return nil, ItemError(i, err)
+		}
+		if images {
+			q.Stored(&stored[i])
+		}
+		qs[i], dss[i] = q, ds
+	}
+
+	tx.Writing()
+	out := make([]*apptest.Pallet, 0, len(qs))
+	for lo := 0; lo < len(qs); lo += palletAddManyRows {
+		hi := min(lo+palletAddManyRows, len(qs))
+		vs, err := st.Db.Pallet.CreateBulk(qs[lo:hi]...).Save(ctx)
+		if err != nil {
+			if err, ok := err.(*ent.ConstraintError); ok {
+				if sqlgraph.IsUniqueConstraintError(err) {
+					return nil, status.Error(codes.AlreadyExists, "Pallet already exists")
+				}
+				if sqlgraph.IsForeignKeyConstraintError(err) {
+					return nil, status.Error(codes.NotFound, "Pallet: referenced entity not found")
+				}
+			}
+			return nil, err
+		}
+
+		for j, u := range vs {
+			i := lo + j
+			v := u.Proto()
+			for _, d := range dss[i] {
+				d(v)
+			}
+			out = append(out, v)
+
+			var value *apptest.Pallet
+			if stored[i] != nil {
+				value = s.image(stored[i].Proto())
+			}
+			if err := record(ctx, s.Rec, s.admission, st.Db, Change{
+				Entity: "app.Pallet",
+				By:     apptest.PalletService_AddMany_FullMethodName,
+				Key:    u.Id,
+				Value:  value,
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return apptest.PalletAddManyResponse_builder{Items: out}.Build(), nil
+}
+
+// PalletAddRule is what a layer in front says about one row an Add of Pallet
+// would write: the request to write it with -- the one it was handed, or a
+// copy it changed -- or a refusal. Nil is the request it was handed.
+type PalletAddRule func(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.PalletAddRequest, error)
+
+// PalletWithAddRule answers with `next` behind `rule` for the RPCs that add.
+// An Add is asked about, and every item of an AddMany in order, and the
+// call is refused for the first one that is -- an AddMany naming the item.
+// What reaches `next` is one call either way: an AddMany stays one AddMany.
+//
+// A layer that overrides Add itself, for something an Add does that a rule
+// cannot say, still has its AddMany asked through this.
+func PalletWithAddRule(next apptest.PalletServiceServer, rule PalletAddRule) apptest.PalletServiceServer {
+	return palletAddRuled{next, rule}
+}
+
+type palletAddRuled struct {
+	apptest.PalletServiceServer
+	rule PalletAddRule
+}
+
+func (s palletAddRuled) Add(ctx context.Context, req *apptest.PalletAddRequest) (*apptest.Pallet, error) {
+	r, err := s.rule(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		r = req
+	}
+	return s.PalletServiceServer.Add(ctx, r)
+}
+
+func (s palletAddRuled) AddMany(ctx context.Context, req *apptest.PalletAddManyRequest) (*apptest.PalletAddManyResponse, error) {
+	items := req.GetItems()
+	if len(items) > PalletAddManyMax {
+		return nil, status.Errorf(codes.InvalidArgument, "items: at most %d in one call, and there are %d", PalletAddManyMax, len(items))
+	}
+
+	rs := make([]*apptest.PalletAddRequest, len(items))
+	for i, item := range items {
+		r, err := s.rule(ctx, item)
+		if err != nil {
+			return nil, ItemError(i, err)
+		}
+		if r == nil {
+			r = item
+		}
+		rs[i] = r
+	}
+	out := &apptest.PalletAddManyRequest{}
+	req.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Name() != "items" {
+			out.ProtoReflect().Set(fd, v)
+		}
+		return true
+	})
+	out.ProtoReflect().SetUnknown(req.ProtoReflect().GetUnknown())
+	out.SetItems(rs)
+
+	return s.PalletServiceServer.AddMany(ctx, out)
+}
+
+func (s PalletServiceServer) Get(ctx context.Context, req *apptest.PalletGetRequest) (*apptest.Pallet, error) {
+	p, err := PalletPick(req.GetRef())
+	if err != nil {
+		return nil, err
+	}
+	p, err = s.narrow(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+
+	q := s.Db.Pallet.Query().Where(p)
+	if err := PalletSelectInit(ctx, s.Scope, q, req.GetSelect()); err != nil {
+		return nil, err
+	}
+
+	v, err := q.Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, status.Error(codes.NotFound, "Pallet not found")
+		}
+		return nil, err
+	}
+	return v.Proto(), nil
+}
+
+func selectPalletKey(q *ent.PalletQuery) {
+	q.Select(entPallet.FieldId)
+}
+
+func PalletSelectedFields(m *apptest.PalletSelect) []string {
+	if m.GetAll() {
+		return entPallet.Columns
+	}
+
+	vs := make([]string, 0, len(entPallet.Columns))
+	{
+		vs = append(vs, entPallet.FieldId)
+	}
+
+	return vs
+}
+
+// PalletSelect loads what `m` asks for, each edge through the Narrow
+// of the entity it reaches: an edge whose target `scope` keeps from this
+// caller is answered as its reference alone, as an edge nobody asked for
+// is. A nil scope narrows by nothing but whether the row is still there.
+func PalletSelect(ctx context.Context, scope Scope, q *ent.PalletQuery, m *apptest.PalletSelect) error {
+	if !m.GetAll() {
+		fields := PalletSelectedFields(m)
+		q.Select(fields...)
+	}
+	if m.HasRobot() {
+		p, err := RobotNarrow(ctx, scope, nil)
+		if err != nil {
+			return err
+		}
+		q.WithRobot(func(q *ent.RobotQuery) {
+			if p != nil {
+				q.Where(p)
+			}
+			err = RobotSelect(ctx, scope, q, m.GetRobot())
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PalletSelectInit is [PalletSelect] for a select that may be
+// nil, which loads the keys of a list edge and nothing else.
+func PalletSelectInit(ctx context.Context, scope Scope, q *ent.PalletQuery, m *apptest.PalletSelect) error {
+	if m != nil {
+		return PalletSelect(ctx, scope, q, m)
+	}
+	return nil
+}
+
+func PalletPick(req *apptest.PalletRef) (predicate.Pallet, error) {
+	switch req.WhichKey() {
+	case apptest.PalletRef_Id_case:
+		if v, err := entuuid.FromBytes(req.GetId()); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "id: %s", err)
+		} else {
+			return entPallet.IdEQ(v), nil
+		}
+	case apptest.PalletRef_Key_not_set_case:
+		return nil, status.Errorf(codes.InvalidArgument, "key not set: Pallet")
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}

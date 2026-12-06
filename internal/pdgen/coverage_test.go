@@ -223,6 +223,17 @@ func TestNoGeneratedPathOfADecidedEntityGetsRoundTheRelations(t *testing.T) {
 				walked++
 				body := method(e, verb)
 				x.NotEmpty(body, "the sink writes no %s of %s: the server behind answers it, asking nothing", verb, full)
+				if verb == "Get" && strings.Contains(body, "pdStepOf(") {
+					// The one read that goes round them, by design: the
+					// gate's of a row a write's name goes through, which is
+					// the scope's question alone (`pdStep`). Exactly that
+					// request, answered by the server behind and nothing
+					// else; every other Get is held to what follows.
+					step := "if pdStepOf(ctx, req) { return " + behind(verb) + " } "
+					x.Equal(1, strings.Count(body, "pdStepOf("), "the Get of %s:\n%s", full, body)
+					x.Contains(body, step, "the Get of %s answers the gate's read of a step otherwise than from the server behind:\n%s", full, body)
+					body = strings.Replace(body, step, "", 1)
+				}
 				switch verb {
 				case "Get", "Patch", "Apply", "Erase":
 					// Asked by its own method, with the write it makes beside

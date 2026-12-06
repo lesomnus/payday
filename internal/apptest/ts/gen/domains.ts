@@ -63,6 +63,12 @@ export const OwedDomain = 254
 /** The domain identifiers of app.Pairing carry. */
 export const PairingDomain = 12
 
+/** The domain identifiers of app.Pallet carry. */
+export const PalletDomain = 24
+
+/** The domain identifiers of app.Plate carry. */
+export const PlateDomain = 23
+
 /** The domain identifiers of app.Pulse carry. */
 export const PulseDomain = 16
 
@@ -112,6 +118,8 @@ pdid.register("app.NotificationRecord", NotificationRecordDomain, "notification"
 pdid.register("app.Outbox", OutboxDomain, "outbox")
 pdid.register("app.Owed", OwedDomain, "owed")
 pdid.register("app.Pairing", PairingDomain, "pairing")
+pdid.register("app.Pallet", PalletDomain, "pallet")
+pdid.register("app.Plate", PlateDomain, "plate")
 pdid.register("app.Pulse", PulseDomain, "pulse")
 pdid.register("app.Reading", ReadingDomain, "reading")
 pdid.register("app.Robot", RobotDomain, "robot")

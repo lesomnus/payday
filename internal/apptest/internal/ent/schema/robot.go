@@ -53,6 +53,78 @@ func (Cell) Annotations() []schema.Annotation {
 	}
 }
 
+type Plate struct {
+	ent.Schema
+}
+
+func (Plate) Fields() []ent.Field {
+	return []ent.Field{
+		field.Uuid("id").
+			Unique().
+			Immutable(),
+		field.String("alias"),
+		field.Uuid("tenant_id").
+			Immutable(),
+		field.Uuid("robot_id").
+			Optional(),
+	}
+}
+
+func (Plate) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.To("tenant", Tenant.Type).
+			Unique().
+			Field("tenant_id").
+			Required().
+			Immutable(),
+		edge.To("robot", Robot.Type).
+			Unique().
+			Field("robot_id"),
+	}
+}
+
+func (Plate) Indexes() []ent.Index {
+	return []ent.Index{
+		index.Fields("alias", "tenant_id").
+			StorageKey("plate_slug").
+			Unique(),
+	}
+}
+
+func (Plate) Annotations() []schema.Annotation {
+	return []schema.Annotation{
+		entsql.Annotation{Table: "plate"},
+	}
+}
+
+type Pallet struct {
+	ent.Schema
+}
+
+func (Pallet) Fields() []ent.Field {
+	return []ent.Field{
+		field.Uuid("id").
+			Unique().
+			Immutable(),
+		field.Uuid("robot_id").
+			Optional(),
+	}
+}
+
+func (Pallet) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.To("robot", Robot.Type).
+			Unique().
+			Field("robot_id"),
+	}
+}
+
+func (Pallet) Annotations() []schema.Annotation {
+	return []schema.Annotation{
+		entsql.Annotation{Table: "pallet"},
+	}
+}
+
 type Robot struct {
 	ent.Schema
 }
