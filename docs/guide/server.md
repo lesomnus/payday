@@ -433,10 +433,33 @@ drifts later into a compile error rather than another refusal at run time.
 | "a Robot is only visible inside its tenant" | **not yours** — declare `tenanted:` and it is generated |
 | "who is calling" | **not yours** — `auth`, in the interceptors |
 | "this write is on the trail" | **not yours** — the recorder, inside the transaction |
+| "a robot shown to somebody is counted as viewed" | your layer, on the caller's own `Get` only -- see [a read in a layer answers a question](#a-read-in-a-layer-answers-a-question) |
 
 Do not edit the generated `Gate`. It holds payday's own rule — the wall, and the
 rules about Tenant and Holder — and it is rewritten on every `pd gen`. Your
 authorization goes in front of it or into the `gate.Policy` you inject.
+
+### A read in a layer answers a question
+
+**A `Get` or a `List` in a layer answers a question and does nothing else.**
+payday calls them itself, as the caller, through the stack you serve, for rows
+the caller is never shown -- so an effect that means "this caller saw this
+row", a view counted, a last-read stamp, a notification, a charge per read,
+put in one happens for those too. What calls them, and what
+`grpc.Method(ctx)` -- the RPC gRPC dispatched -- answers inside them:
+
+| what reads | through | `grpc.Method(ctx)` in your layer |
+| --- | --- | --- |
+| a caller, by the entity's own `Get` or `List` | every layer | that RPC: `/app.RobotService/Get` |
+| the gate, before a write: the row each edge it sets points at, and each row its name goes through ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)) | the layers behind the gate | the write: `/app.JointService/Add` |
+| a search: each candidate an engine answered, or each type's `List` page by page, every row the caller may read ([search](search.md#what-a-layers-read-is-called-for)) | every layer | `/payday.ResourceService/Search` |
+| the resource stream, and an entity's own `Watch` | none: each reads at the sink | |
+| your own code, in process: a job, a test | the stack it is handed | nothing; `ok` is false |
+
+So an effect of the caller's own read is kept to that read: the layer checks
+that what was dispatched is its own method, as [the search
+guide](search.md#what-a-layers-read-is-called-for) writes out, and a read made
+in process, with nothing dispatched, is none of them.
 
 ### A verb only your own operations call
 
@@ -669,15 +692,18 @@ the stack is what it would have been.
 
 **What it sees is every call that crosses that seam**, and that is not the same
 as every call that arrived on the wire. Layers call each other: the gate reads
-a tenant through the wall before it admits an `Add`, and the recorder reads
-back the row it just wrote. Stacked beneath either, this sees those reads too,
-under the method name of the read rather than of the call that provoked it.
+a tenant through the wall before it admits an `Add`. Stacked beneath the gate,
+this sees those reads too, under the method name of the read rather than of
+the call that provoked it. And a search calls the stack from outside it,
+reading its rows through every layer
+([a read in a layer answers a question](#a-read-in-a-layer-answers-a-question)),
+so wherever this is stacked it sees those, as the `List` or the `Get` each is.
 
 So where it goes is the decision:
 
 | | what it sees |
 | --- | --- |
-| in front of `GateBuild()` | what the caller asked for |
+| in front of `GateBuild()` | what the caller asked for, and the rows a search reads |
 | behind it | that, and what the app did about it |
 
 Which is why authorization is not what this is for — it would be asked again
