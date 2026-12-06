@@ -34,3 +34,11 @@ explanation rather than a patch, and explanations are welcome.
 
 Report privately rather than in an issue: use GitHub's security advisory form on
 this repository, or email the address on the commits.
+
+Before reporting that the tenant wall or a relationship engine tells a caller
+something about a row it may not read, read what each is written down to tell
+anyway: [what the wall tells anyway](docs/guide/permissions.md#what-the-wall-tells-anyway-a-key-or-a-name-that-is-taken)
+(an `Add` with an identifier or a table-wide unique value another tenant holds
+is `AlreadyExists`, by design) and
+[what relations do not cover](docs/guide/relationships.md#what-relations-do-not-cover).
+Something on those lists is a decision, not a finding.
