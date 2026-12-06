@@ -12,6 +12,29 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## `pd upgrade --payday` moves `buf.lock`
+
+**It applies to you** if your app has a `buf.lock` with entries in it -- every
+app that has generated once -- and moves payday with `go tool pd upgrade
+--payday`, or has a pin it moved ahead of payday's on purpose.
+
+After `go get`, and before the new payday generates, the upgrade moves the
+app's pins: each module payday's own `buf.lock` names (`buf.build/orm/orm`,
+`buf.build/patch/patch`, ...) to the commit it names there,
+`buf.build/payday/payday` to the newest commit of the label your `buf.yaml`
+gives it, and every other module where it was. Each one it moved is said, and
+`buf.lock` is in what `git diff` shows; nothing is committed. It needs the
+registry, as `go get` needs the module proxy.
+
+**Nothing to do** but read the diff of `buf.lock` with the rest. A pin you had
+moved ahead of payday's -- `buf dep update` moves every pin to its label's
+newest -- is moved back to payday's, which is the commit its generators are
+written against; one that is ahead for a reason of your own is yours to move
+again after the upgrade, and `pd gen` leaves it there. Before this, the upgrade
+left `buf.lock` as it was, and an app whose `orm` pin was older than payday's
+failed its first generation on an option the new generators write; see
+[upgrading payday](guide/upgrading.md#buflock).
+
 ## The gate reads what a write's name goes through, and every edge it sets onto a row behind the wall
 
 **It applies to you** if a caller writes by name -- a `Patch` or an `Apply`

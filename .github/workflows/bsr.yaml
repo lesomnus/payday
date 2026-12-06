@@ -1,0 +1,131 @@
+# payday's options, pushed to the Buf Schema Registry under `dev` whenever
+# main's schema moves.
+#
+# An app does not read `proto/` from this repository: its buf.yaml names
+# `buf.build/payday/payday:dev` and buf fetches whatever was last pushed under
+# that label. The push was made by hand, and after search landed it was not
+# made: an app moved onto the payday that has `search:` could not declare it,
+# and `buf dep update` moved its pin to the label's newest commit, which did not
+# have it either (payday#390). So `dev` follows main here, which is the owner's
+# decision for as long as the API is not stable: there is nothing to decide at a
+# push, so there is nobody to forget it.
+#
+# # Registering it
+#
+# Once, by the owner: a Buf Schema Registry token that may push
+# `buf.build/payday/payday` -- a bot user's, made a writer of the module, rather
+# than a person's, whose token reaches every module that person can write --
+# saved as the repository secret `BUF_TOKEN` (Settings -> Secrets and variables
+# -> Actions). Then run this by hand once (`gh workflow run bsr.yaml`), which
+# brings `dev` up to main whether or not a merge has touched the schema since.
+#
+# Without the secret it fails, saying so, rather than skipping: a run that
+# passes having pushed nothing is the state #390 was.
+name: bsr
+
+on:
+  # Not `pull_request`, ever: a pull request's schema is not main's, and the
+  # secret is not a thing a branch from a fork may reach.
+  push:
+    branches: [main]
+    # What decides what is pushed: the module's files, and the commits of the
+    # modules it depends on, which a registry commit records (buf.lock). And
+    # this file, so that a change to how it pushes is tried at once -- the
+    # merge that adds it among them, which fails until the secret is saved.
+    paths:
+      - proto/**
+      - buf.yaml
+      - buf.lock
+      - .github/workflows/bsr.yaml
+
+  # By hand: the first run after the secret is added, and any time the label
+  # is found behind -- the check at the end of a run that failed says so.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One push at a time, and the newest one wins. Two merges in a row start two
+# runs; GitHub lets one run in a group and holds one more pending, and a third
+# replaces the pending one. Not `cancel-in-progress`: a push cancelled half way
+# through is one nobody can say the state of, and the check after it never ran.
+#
+# What makes the order safe is the checkout below, not the queue: each run
+# pushes main as it is when that run starts, not the commit that started it.
+# So the last run to start pushes the newest main whichever commits started
+# the runs, and a run re-run from a week ago pushes today's main rather than
+# winding `dev` back to that week.
+concurrency:
+  group: bsr
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-26.04
+    steps:
+      # main's tip, for the reason above. A dispatch from another branch runs
+      # that branch's copy of this file, but what it pushes is still main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      # Go only for what `.github/actions/buf` does when its cache has no buf:
+      # fetch it with `pd`'s own test, and so its digest checked as `pd` checks
+      # it. Without setup-go's module cache: this job builds nothing else, and
+      # a cache it saved would be the one package's modules that every other
+      # job sharing the key would then restore (`.github/actions/modules`).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The buf `pd` pins, at `pd`'s version, set up as the `go` job in
+      # `ci.yml` sets it up and for its reasons: this is the buf the checks of
+      # a pull request ran, and the one every app generates with.
+      - id: buf
+        uses: ./.github/actions/buf
+      - name: pd's buf, on the PATH
+        env:
+          DIR: ${{ steps.buf.outputs.dir }}
+        run: echo "${DIR}" >> "${GITHUB_PATH}"
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          version: 1.72.0
+          setup_only: true
+
+      # What the README says, and what was run by hand before this. The
+      # workspace is two modules and only `proto/` has a name; the other is
+      # the test app's (`internal/apptest/proto`), which nobody depends on, and
+      # `--exclude-unnamed` leaves it out.
+      #
+      # Pushing what the label's head already has is no new commit -- the
+      # registry calls it a no-op -- so a run with nothing to push, a dispatch,
+      # or two runs on one main, change nothing.
+      #
+      # The token is this step's alone, read by buf from the environment.
+      - name: push
+        env:
+          BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
+        run: |
+          if [ -z "${BUF_TOKEN}" ]; then
+            echo "::error title=no BUF_TOKEN::Nothing was pushed. Save a Buf Schema Registry token that may push buf.build/payday/payday as the repository secret BUF_TOKEN, then run this workflow by hand (gh workflow run bsr.yaml)."
+            exit 1
+          fi
+          buf push --exclude-unnamed --label dev
+
+      # That it took: the label's files are this main's, compared as #390
+      # compared them by hand. A push that succeeds is not yet a label that
+      # moved: the registry says that content equal to the label's head is no
+      # new commit, and that a label's head advances to a new commit, and
+      # nothing of content equal to an older commit of the module -- main
+      # reverted, or a branch pushed under the label by hand. Whatever it does
+      # then, this is the step that says where the label is, in the run that
+      # would otherwise pass. Read without the token, as an app reads it.
+      - name: dev is this main
+        run: |
+          buf export buf.build/payday/payday:dev --exclude-imports -o "${RUNNER_TEMP}/dev"
+          buf export proto --exclude-imports -o "${RUNNER_TEMP}/main"
+          if ! diff -r "${RUNNER_TEMP}/main" "${RUNNER_TEMP}/dev"; then
+            echo "::error title=dev is not main::buf.build/payday/payday:dev differs from proto/ at $(git rev-parse HEAD) (above, main first). An app that runs buf dep update gets the label's files, not these."
+            exit 1
+          fi

@@ -115,9 +115,32 @@ func whyStale(work string, b []byte) string {
 			"written against that one, while the options are the `buf.build/payday/payday` buf.lock "+
 			"names.\n\n"+
 			"    buf dep update\n\n"+
-			"`pd gen` writes buf.lock only when nothing has, because a pin is yours to move.",
-		strings.Join(names, ", "))
+			"`pd gen` writes buf.lock only when nothing has, because a pin is yours to move.\n\n"+
+			"If buf.yaml names it by `:dev` and this same error comes back -- from `buf dep update` "+
+			"itself, or from the next `pd gen` -- the label's newest commit does not have it either: the registry is behind "+
+			"the payday you are running, whose options were not pushed. That is payday's to fix and not "+
+			"yours. The label against this payday's own, where a file differs:\n\n"+
+			"    go tool pd buf export buf.build/payday/payday:dev --exclude-imports -o /tmp/payday-dev\n"+
+			"    diff -r \"$(go list -m -f '{{.Dir}}' github.com/lesomnus/payday)/proto\" /tmp/payday-dev\n\n"+
+			"and say so at %s.",
+		strings.Join(names, ", "), paydayIssues)
 }
+
+// paydayIssues is where a registry that is behind is said. Only payday can
+// push its options (payday#390), so a message that ended at `buf dep update`
+// sent somebody round in a circle: they ran it, the pin moved to the newest
+// commit under `dev`, and that commit did not have the option either.
+//
+// The message says how to tell rather than telling: `pd gen` makes no call to
+// the registry, and one made only to explain a failure would be a generation
+// that needs the network to say why it failed. The person has just run the
+// command above it, and that is the tell: the same error back. buf 1.72
+// compiles the schema against the commits it resolved before it writes the
+// lock, so where the label's newest commit lacks the option `buf dep update`
+// itself fails with it, and buf.lock is as it was; the reporter of #390 saw
+// the pin move and the next `pd gen` fail, and either way it is the same
+// error a second time.
+const paydayIssues = "https://github.com/lesomnus/payday/issues"
 
 // has reports whether the payday this is has a field of that name on that
 // message of its options.

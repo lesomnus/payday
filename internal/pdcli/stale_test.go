@@ -32,6 +32,24 @@ proto/payday/tenant.proto:65:5:message app.Tenant: option (payday.entity): field
 		t.Errorf("names the same field %d times", n)
 	}
 
+	// And what is left when `buf dep update` moved nothing: the registry is
+	// behind, which no pin of the app's fixes (payday#390). The reporter ran
+	// the command it gave and got the same message back. Said after it, as
+	// what to do if it changed nothing, with how to tell and where to say so
+	// -- and no call made to find out.
+	after := v[strings.Index(v, "buf dep update"):]
+	for _, want := range []string{
+		"the registry is behind the payday you are running",
+		"payday's to fix",
+		"go tool pd buf export buf.build/payday/payday:dev --exclude-imports",
+		"go list -m -f '{{.Dir}}' github.com/lesomnus/payday",
+		"https://github.com/lesomnus/payday/issues",
+	} {
+		if !strings.Contains(after, want) {
+			t.Errorf("does not say %q after the command:\n%s", want, v)
+		}
+	}
+
 	// And it says nothing about anything else, so an ordinary compile error is
 	// not decorated with advice that does not apply.
 	if v := whyStale("", []byte(`proto/app/thing.proto:12:3: field "alias" already defined`)); v != "" {
