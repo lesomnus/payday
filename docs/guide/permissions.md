@@ -197,6 +197,66 @@ not asked at all. A row with a **second** path to a tenant that must reach the
 same one says so with `agrees:`, which is written up in
 [the schema guide](schema.md#agrees--when-a-second-edge-also-reaches-a-tenant).
 
+### What the wall tells anyway: a key or a name that is taken
+
+The wall narrows what a call **matches**. A row outside it is not matched by a
+`Get`, a `List`, a `Patch`, an `Apply` or an `Erase`, and that is all `NotFound`
+ever means. An insert matches nothing; it meets the table's constraints, and a
+constraint does not stop at the wall:
+
+| a caller in one tenant sends | and a row of **another** tenant holds it | answer |
+| --- | --- | --- |
+| an `Add` (or an item of an `AddMany`) carrying an identifier | that identifier, erased softly or not | `AlreadyExists` |
+| a `Get` of that identifier | | `NotFound` |
+| an `Add` setting a name unique **within its tenant** (the slug's index, with the tenant in it) | that name | written: another tenant's names are not in its way |
+
+A field declared unique over the whole table (`unique: true` on the field
+itself) is the first row again, for a value: the constraint is the table's.
+
+**This is intended, and it is not a hole in the wall.** It has been reported as
+one more than once, so here is why it stays.
+
+- **A caller may choose a row's identifier, and payday has no reason to forbid
+  it.** A client mints the identifier before it sends, so that a write which
+  arrives twice is the same write: the second is `AlreadyExists`, and the client
+  reads the row it made ([the page](client.md) does exactly this). An import
+  keeps the identifiers of the system it came from. Whether an app's callers may
+  choose identifiers is the app's protocol.
+- **`AlreadyExists` is the truth, and the caller needs it.** The retry above
+  depends on being told. Any other answer is a false one about a row the caller
+  is adding -- `NotFound` and `PermissionDenied` describe a row it asked for,
+  and it asked for none -- and an answer that differed by whether the caller
+  may read the row in the way would take a read after the collision to give,
+  and would still tell, by what it is not.
+- **It tells very little.** The caller has to hold the identifier already: one
+  carries about 66 random bits, so this confirms an identifier and never finds
+  one. What is confirmed is that some row holds it -- not whose, not in which
+  tenant, nothing in it. Knowing an identifier grants nothing: every read and
+  write of it is narrowed as before, which is the third row of the table.
+- **An identifier is not a secret**, and nothing in payday treats it as one: it
+  is in a URL, a log line, the trail, the edge of another row. Hiding that one
+  is taken would protect a secret that is not kept anywhere else.
+- **Hiding it here would not hide it.** The fact is in the constraint, not in
+  the message: an insert that fails where another succeeds says so by failing,
+  whatever code it is given, and by how long it took.
+- **A field unique over the whole table is a namespace every tenant shares**,
+  and a shared namespace says when a name in it is taken -- that is what the
+  app declared. A value that must not be told taken across tenants is declared
+  unique *within* a tenant, by an index that has the tenant in it
+  ([the schema guide](schema.md)), and then the last row of the table is all
+  another tenant ever sees of it.
+- **An app that wants otherwise says so in its own layer**, where it knows why:
+  a layer in front of `Add` that refuses a caller's `id` for an entity, so its
+  identifiers are the server's alone; or one that answers a taken key its own
+  way ([writing a layer](server.md)). payday leaves the seam and takes no
+  position, because either choice is wrong for somebody else's app.
+
+The same is said of names inside one tenant where a relationship engine hides
+rows ([relationships](relationships.md#what-relations-do-not-cover): "a unique
+name is told taken by `AlreadyExists` anyway"). `TestAKeyTakenBehindTheWallIsToldTaken`
+holds the table; no walled entity of the test app has a field unique over the
+whole table, so that sentence is the constraint's and no test's.
+
 ---
 
 ## 4. Who is asking
