@@ -897,6 +897,31 @@ Who is calling comes first, because everything after it reads the frame.
 | `Watch.Interceptor` | publishes what the call changed, **after** it answered without error |
 | `grpcx.ClosedUnary` | what is closed to callers entirely — `Patch` and `Apply` by default |
 
+### What a file request goes through
+
+An upload and a download of a [file](files.md) are HTTP requests and not
+calls, and they go through the **unary** half of this chain all the same: the
+same instances, kept by `Grpc` as `s.unary` and handed to the file handler by
+`Server.Http`. Each is a call of `/payday.AssetService/Upload` or `/Download`
+-- a method no `.proto` declares -- with its headers as the incoming metadata
+and its connection as the peer, so authentication, the limiter and its
+buckets, the access record, the gate and the closed methods treat it as they
+treat a call, and what an interceptor sets with `grpc.SetHeader` reaches the
+HTTP response.
+
+The chain admits and nothing more. Not run for a file request:
+
+- **the stream interceptors**, which no request here is;
+- **the stats handlers** `grpcx.Serving` puts first -- the trace and the line
+  of the call log are gRPC's to make, and gRPC does not serve these;
+- **the call's deadline, on the bytes.** `server.timeout` bounds the chain; the
+  file moves after it has answered, until the request ends, so a large upload
+  is not cut by a timeout meant for a call.
+
+A panic in the chain is recovered by it, as for a call; one while the bytes
+move is logged in the same words and answered `Internal`, or cuts the
+response if some of it had left.
+
 ### What a handler's error becomes
 
 A handler, a layer or an interceptor that returns a gRPC status has said what
@@ -1178,7 +1203,9 @@ once, so a loop is still written to be safe run twice; see
 [one process of many](../runtime.md#one-process-of-many-54).
 
 payday's own loops go on the same list: the outbox's `pd.Drain`, the trail's
-`trail.Sweep`, for an app that declares meters, the `meter.Reader` that
+`trail.Sweep`, for a deployment that keeps files, the sweep of what was
+uploaded and never claimed, `asset.Sweeping` ([files](files.md)), for an app
+that declares meters, the `meter.Reader` that
 measures them ([meters](meters.md#4-reading-them)), and for one that declares
 entitlements, the `entitle.Follower` that keeps the copy
 ([entitlements](entitlements.md#4-keeping-it-the-follower)).

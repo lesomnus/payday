@@ -15,9 +15,9 @@ import (
 	"github.com/lesomnus/payday/auth/authsession"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/frame"
-	"github.com/lesomnus/payday/web"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/cmd"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 	"github.com/lesomnus/payday/pdid"
 )
@@ -46,7 +46,7 @@ func (b *built) browsing(t *testing.T) (*httptest.Server, *http.Client) {
 	// Installed before the chain is built, since that is what reads it.
 	b.Auth = sessions.Handler()
 
-	h, err := web.New(config.HttpConfig{AllowWeb: true}, b.grpc(t))
+	h, err := b.Http(t.Context(), cmd.Config{Server: config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}}, b.grpc(t))
 	x.NoError(err)
 
 	// The app's half: what a form contains and what checking it means. Here it

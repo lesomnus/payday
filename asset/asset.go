@@ -43,11 +43,20 @@
 // it under its own with [At] rather than `pderr.At`, which leaves the
 // FailedPrecondition of a digest nothing was uploaded under where it was.
 //
+// # Over HTTP
+//
+// [Handler] is the door the bytes come in and go out by: an upload and a
+// download, each a call of a method of its own ([MethodUpload],
+// [MethodDownload]) through the app's own interceptors, which admit it, with
+// the bytes moved once they have. It is the one part of this package that
+// knows who is calling, and it asks only which tenants the call may see.
+//
 // # What it does not know
 //
-// Frames, configuration and HTTP. The tenant is an argument here because who
-// may name which tenant is a question for the layers in front, which know who
-// is calling; this knows where the bytes are.
+// Configuration, and anything of who is calling outside its handler. The
+// tenant is an argument to the store because who may name which tenant is a
+// question for the layers in front, which know who is calling; the store
+// knows where the bytes are.
 package asset
 
 import (
@@ -335,6 +344,28 @@ func (s *Store) Open(ctx context.Context, tenant pdid.Id, digest string) (io.Rea
 	added, _ := info.Added(ctx)
 
 	return r, size, added, nil
+}
+
+// held is the size of the file `digest` of `tenant`, refused in the words
+// [Store.Open] refuses in: what a download asks inside the chain, which opens
+// nothing it would have to keep open past the call.
+func (s *Store) held(ctx context.Context, tenant pdid.Id, digest string) (int64, error) {
+	if tenant.IsZero() {
+		return 0, errNoTenant
+	}
+	if checkDigest(digest) != "" {
+		return 0, errNotFound
+	}
+
+	size, err := sizeIn(ctx, s.stores.Use(tenantNamespace(tenant)), flob.Digest(digest))
+	switch {
+	case errors.Is(err, flob.ErrNotExist):
+		return 0, errNotFound
+	case err != nil:
+		return 0, failed(ctx, err)
+	}
+
+	return size, nil
 }
 
 var errNotFound = status.Error(codes.NotFound, "no file of this tenant has this digest")

@@ -1,0 +1,442 @@
+package cmd_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lesomnus/flob"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/lesomnus/payday/asset"
+	"github.com/lesomnus/payday/auth"
+	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/gate"
+	"github.com/lesomnus/payday/pdid"
+	"github.com/lesomnus/payday/pdpb"
+	"github.com/lesomnus/payday/spin"
+
+	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/cmd"
+)
+
+// Files, through the app as it is served (payday#411): uploaded over HTTP,
+// claimed as an app's own RPC would claim one -- this app has none, and step 2
+// of payday#410 makes it a field the generated write claims -- and downloaded
+// over HTTP, all of it through the chain the gRPC server runs.
+
+// filing is [build] with files kept, in a directory of the test's own, and
+// `with` written over the block first.
+func filing(t *testing.T, with ...func(*config.AssetsConfig)) (*built, context.Context) {
+	t.Helper()
+
+	c := config.AssetsConfig{Dir: t.TempDir()}
+	for _, f := range with {
+		f(&c)
+	}
+
+	return buildFrom(t, cmd.Config{
+		Db:     dbOf(t),
+		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+		Assets: c,
+	})
+}
+
+// servingAs is [built.serving] with a gRPC server built from `c`: a limit, a
+// timeout.
+func (b *built) servingAs(t *testing.T, c cmd.Config) *httptest.Server {
+	t.Helper()
+	x := require.New(t)
+
+	g, err := b.Grpc(t.Context(), c)
+	x.NoError(err)
+	h, err := b.Http(t.Context(), cmd.Config{Server: config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}}, g)
+	x.NoError(err)
+
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+
+	return srv
+}
+
+// send is one request, as `as` when that names somebody: a POST of
+// `application/octet-stream`, and `h` as pairs of a header and its value.
+func send(t *testing.T, srv *httptest.Server, method, path string, body io.Reader, as string, h ...string) (*http.Response, string) {
+	t.Helper()
+
+	return sendBy(t, http.DefaultClient, srv, method, path, body, as, h...)
+}
+
+func sendBy(t *testing.T, c *http.Client, srv *httptest.Server, method, path string, body io.Reader, as string, h ...string) (*http.Response, string) {
+	t.Helper()
+	x := require.New(t)
+
+	req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, body)
+	x.NoError(err)
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
+	if as != "" {
+		req.Header.Set(auth.Header, auth.PlainScheme+" "+as)
+	}
+	for i := 0; i+1 < len(h); i += 2 {
+		req.Header.Set(h[i], h[i+1])
+	}
+
+	res, err := c.Do(req)
+	x.NoError(err)
+	defer res.Body.Close()
+	out, err := io.ReadAll(res.Body)
+	x.NoError(err)
+
+	return res, string(out)
+}
+
+// uploaded is what an upload answered, read as a client reads it.
+func uploaded(t *testing.T, body string) *pdpb.Asset {
+	t.Helper()
+	var v struct {
+		Ref struct {
+			Digest string `json:"digest"`
+			Size   string `json:"size"`
+			Url    string `json:"url"`
+		} `json:"ref"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &v), body)
+	require.Empty(t, v.Ref.Url, "nothing can download an upload until a row claims it")
+
+	return pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: v.Ref.Digest}.Build()}.Build()
+}
+
+func codeOf(t *testing.T, body string) string {
+	t.Helper()
+	var e struct {
+		Code string `json:"code"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &e), body)
+
+	return e.Code
+}
+
+// TestAFileGoesUpIsToldAndComesDown: the whole of it, round once.
+func TestAFileGoesUpIsToldAndComesDown(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+	srv := b.serving(t)
+
+	content := []byte("a file a row refers to")
+	res, body := send(t, srv, http.MethodPost, "/assets/", bytes.NewReader(content), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	a := uploaded(t, body)
+	x.Equal(`"`+a.GetRef().GetDigest()+`"`, res.Header.Get("ETag"))
+
+	// Before a row has it: nobody's.
+	path := "/assets/" + b.Tenant.String() + "/" + a.GetRef().GetDigest()
+	res, body = send(t, srv, http.MethodGet, path, nil, "@acme/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+
+	// What a write of the app's own does with the request's asset.
+	kept, err := b.Assets.Claim(ctx, b.Tenant, a)
+	x.NoError(err)
+	x.Equal(path, kept.GetRef().GetUrl())
+	x.EqualValues(len(content), kept.GetRef().GetSize())
+
+	res, body = send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "@acme/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	x.Equal(string(content), body)
+	x.Equal("application/octet-stream", res.Header.Get("Content-Type"))
+	x.Equal("attachment", res.Header.Get("Content-Disposition"))
+	x.Equal("nosniff", res.Header.Get("X-Content-Type-Options"))
+
+	res, body = send(t, srv, http.MethodGet, path, nil, "@acme/admin", "Range", "bytes=2-5")
+	x.Equal(http.StatusPartialContent, res.StatusCode)
+	x.Equal("file", body)
+
+	res, body = send(t, srv, http.MethodGet, path, nil, "@acme/admin", "If-None-Match", res.Header.Get("ETag"))
+	x.Equal(http.StatusNotModified, res.StatusCode)
+	x.Empty(body)
+
+	res, body = send(t, srv, http.MethodHead, path, nil, "@acme/admin")
+	x.Equal(http.StatusOK, res.StatusCode)
+	x.Empty(body)
+	x.EqualValues(len(content), res.ContentLength)
+}
+
+// TestAFileIsForWhoeverSeesItsTenant: no credential is nobody, and a tenant
+// out of sight is a tenant with no such file, to the byte.
+func TestAFileIsForWhoeverSeesItsTenant(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+
+	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
+	x.NoError(err)
+	_, err = b.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: other.GetId()}.Build(),
+		Alias:  "admin",
+	}.Build())
+	x.NoError(err)
+	ot, err := pdid.From(other.GetId())
+	x.NoError(err)
+
+	srv := b.serving(t)
+	res, body := send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("acme's"), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
+	x.NoError(err)
+
+	res, _ = send(t, srv, http.MethodPost, "/assets/", strings.NewReader("anybody's"), "")
+	x.Equal(http.StatusUnauthorized, res.StatusCode)
+	res, _ = send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "")
+	x.Equal(http.StatusUnauthorized, res.StatusCode)
+
+	theirs, theirsBody := send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "@other/admin")
+	missing := string(flob.DigestFromBytes([]byte("never uploaded")))
+	none, noneBody := send(t, srv, http.MethodGet, "/assets/"+ot.String()+"/"+missing, nil, "@other/admin")
+	x.Equal(http.StatusNotFound, theirs.StatusCode, theirsBody)
+	x.Equal(none.StatusCode, theirs.StatusCode)
+	x.Equal(noneBody, theirsBody)
+
+	// Nor does a caller put a file in a tenant it does not see.
+	res, _ = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode)
+}
+
+// refusesOne is a policy that refuses one method and allows every other, and
+// says which it was asked of.
+type refusesOne struct {
+	method string
+
+	mu    sync.Mutex
+	asked []string
+}
+
+func (p *refusesOne) May(_ context.Context, c gate.Call) error {
+	p.mu.Lock()
+	p.asked = append(p.asked, c.Action)
+	p.mu.Unlock()
+
+	if c.Action == p.method {
+		return status.Errorf(codes.PermissionDenied, "%s: not here", c.Action)
+	}
+
+	return nil
+}
+
+func (p *refusesOne) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
+	return frame.Only(c.Tenant), nil
+}
+
+// TestAPolicyDecidesTheFileMethods: an upload and a download are asked of a
+// policy by their names, as any call is.
+func TestAPolicyDecidesTheFileMethods(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+
+	digest := upload(t, b, ctx, "already here")
+
+	p := &refusesOne{method: asset.MethodUpload}
+	b.Policy = p
+	srv := b.serving(t)
+
+	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin")
+	x.Equal(http.StatusForbidden, res.StatusCode, body)
+	x.Equal("permission_denied", codeOf(t, body))
+
+	// And the other is allowed, which is what this app's own policy -- none
+	// -- does for both.
+	res, body = send(t, srv, http.MethodGet, "/assets/"+b.Tenant.String()+"/"+digest, nil, "@acme/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+
+	x.Equal([]string{asset.MethodUpload, asset.MethodDownload}, p.asked)
+}
+
+// upload puts `content` in the tenant's inbox and claims it, as an app's
+// write would, and answers with its digest.
+func upload(t *testing.T, b *built, ctx context.Context, content string) string {
+	t.Helper()
+	a, _, err := b.Assets.Upload(ctx, b.Tenant, strings.NewReader(content))
+	require.NoError(t, err)
+	_, err = b.Assets.Claim(ctx, b.Tenant, a)
+	require.NoError(t, err)
+
+	return a.GetRef().GetDigest()
+}
+
+// TestTheFileMethodsDrawOnTheCallersBucket: one limiter, the gRPC server's,
+// and an upload is a call of it as an RPC is.
+func TestTheFileMethodsDrawOnTheCallersBucket(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+	digest := upload(t, b, ctx, "here")
+
+	srv := b.servingAs(t, cmd.Config{Server: config.ServerConfig{
+		AllowGeneralWrites: true,
+		Limit:              config.LimitConfig{Rate: 0.001, Burst: 2},
+	}})
+
+	code, body := call(t, srv, "/app.RobotService/List", `{}`, "@acme/admin")
+	x.Equal(http.StatusOK, code, body)
+	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+
+	// Two of two: the upload took the second, so the RPC has none.
+	code, body = call(t, srv, "/app.RobotService/List", `{}`, "@acme/admin")
+	x.Equal(http.StatusTooManyRequests, code, body)
+	res, body = send(t, srv, http.MethodGet, "/assets/"+b.Tenant.String()+"/"+digest, nil, "@acme/admin")
+	x.Equal(http.StatusTooManyRequests, res.StatusCode, body)
+	x.Equal("resource_exhausted", codeOf(t, body))
+}
+
+// TestAFileTooLargeOrOfAnotherTypeIsNotKept.
+func TestAFileTooLargeOrOfAnotherTypeIsNotKept(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t, func(c *config.AssetsConfig) { c.MaxUploadSize = 8 })
+	srv := b.serving(t)
+
+	content := "nine byte"
+	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader(content), "@acme/admin")
+	x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, body)
+	x.Equal("resource_exhausted", codeOf(t, body))
+
+	// Streamed, with no length to refuse it by: found out by reading.
+	res, body = send(t, srv, http.MethodPost, "/assets/", io.MultiReader(strings.NewReader(content)), "@acme/admin")
+	x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, body)
+
+	_, err := b.Assets.Claim(ctx, b.Tenant, pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{
+		Digest: string(flob.DigestFromBytes([]byte(content))),
+	}.Build()}.Build())
+	x.Equal(codes.FailedPrecondition, status.Code(err), "nothing of it was kept")
+
+	res, body = send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin", "Content-Type", "multipart/form-data; boundary=x")
+	x.Equal(http.StatusUnsupportedMediaType, res.StatusCode, body)
+}
+
+// TestAnUploadOutlastsTheCallTimeout: the chain's deadline is the admission's,
+// and a file that takes longer to arrive is not cut by it.
+func TestAnUploadOutlastsTheCallTimeout(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+	srv := b.servingAs(t, cmd.Config{Server: config.ServerConfig{AllowGeneralWrites: true, Timeout: 100 * time.Millisecond}})
+
+	r, w := io.Pipe()
+	go func() {
+		for range 6 {
+			time.Sleep(60 * time.Millisecond)
+			_, _ = w.Write([]byte("slow "))
+		}
+		w.Close()
+	}()
+
+	res, body := send(t, srv, http.MethodPost, "/assets/", r, "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+
+	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
+	x.NoError(err)
+	x.EqualValues(len("slow ")*6, kept.GetRef().GetSize())
+}
+
+// TestASessionCookieIsAnsweredOnAFileRequest: what the chain says back -- a
+// dead session's cookie cleared, on the way to a 401 -- reaches the browser
+// from a file request as it does from a call.
+func TestASessionCookieIsAnsweredOnAFileRequest(t *testing.T) {
+	x := require.New(t)
+	b, _ := filing(t)
+	srv, c := b.browsing(t)
+
+	x.Equal(http.StatusNoContent, signedIn(t, c, srv, b.Holder.String()))
+	res, body := sendBy(t, c, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+
+	// Signed out by somebody else holding the same cookie, so that this
+	// browser still has it, and the server no longer does.
+	u, err := url.Parse(srv.URL)
+	x.NoError(err)
+	cookies := c.Jar.Cookies(u)
+	x.Len(cookies, 1)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, srv.URL+"/session", nil)
+	x.NoError(err)
+	req.AddCookie(cookies[0])
+	out, err := http.DefaultClient.Do(req)
+	x.NoError(err)
+	out.Body.Close()
+
+	res, body = sendBy(t, c, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "")
+	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
+	x.Contains(res.Header.Get("Set-Cookie"), cookies[0].Name+"=")
+	x.Empty(c.Jar.Cookies(u), "the browser was told to drop it")
+}
+
+// TestAPageOnAnotherOriginReadsTheDigest: the preflight allows what a page
+// asks a download with, and the answer shows it the ETag.
+func TestAPageOnAnotherOriginReadsTheDigest(t *testing.T) {
+	x := require.New(t)
+	b, _ := filing(t)
+	srv := b.serving(t)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, srv.URL+"/assets/", nil)
+	x.NoError(err)
+	req.Header.Set("Origin", "http://localhost:5173")
+	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	req.Header.Set("Access-Control-Request-Headers", "range, if-none-match")
+	res, err := http.DefaultClient.Do(req)
+	x.NoError(err)
+	res.Body.Close()
+	x.Equal(http.StatusNoContent, res.StatusCode)
+	allowed := strings.Split(strings.ToLower(res.Header.Get("Access-Control-Allow-Headers")), ", ")
+	x.Contains(allowed, "range")
+	x.Contains(allowed, "if-none-match")
+
+	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin", "Origin", "http://localhost:5173")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	x.Equal("http://localhost:5173", res.Header.Get("Access-Control-Allow-Origin"))
+	exposed := strings.Split(res.Header.Get("Access-Control-Expose-Headers"), ", ")
+	x.Contains(exposed, "ETag")
+	x.Contains(exposed, "Content-Range")
+	x.Contains(exposed, "Accept-Ranges")
+	x.NotEmpty(res.Header.Get("ETag"))
+}
+
+// TestNoDirectoryIsNoRoute: an app that keeps no files serves nothing at the
+// path, sweeps nothing, and refuses to serve them with no listener for them.
+func TestNoDirectoryIsNoRoute(t *testing.T) {
+	x := require.New(t)
+
+	b, _ := build(t)
+	x.Nil(b.Assets)
+	x.False(sweeps(b.Spin))
+
+	res, body := send(t, b.serving(t), http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+
+	b, _ = filing(t)
+	x.True(sweeps(b.Spin))
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	x.NoError(err)
+	defer l.Close()
+	err = b.Serve(t.Context(), cmd.Config{}, l)
+	x.ErrorContains(err, "server.http.addr")
+}
+
+// sweeps is whether the loops hold the files' sweep.
+func sweeps(vs []any) bool {
+	for _, v := range vs {
+		if n, ok := v.(spin.Named); ok && n.SpinName() == "payday.asset" {
+			return true
+		}
+	}
+
+	return false
+}

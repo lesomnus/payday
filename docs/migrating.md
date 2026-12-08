@@ -12,6 +12,78 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A deployment may keep files
+
+**It applies to you** if your app will keep files its rows refer to -- an
+upload, a picture, a report -- or if it is to serve `pd new`'s `cmd/serve.go`
+as it now is.
+
+**Nothing changes until you name a directory.** The files are served by an
+HTTP handler that runs your gRPC server's unary interceptors (payday#411), so
+`cmd/serve.go` keeps the chain it built and mounts the handler on the second
+listener. In `cmd/config.go`:
+
+```go
+Assets config.AssetsConfig `yaml:"assets"`
+```
+
+In `cmd/serve.go`, a field for the store and one for the chain on `Server`,
+the store opened at the end of `Build`, and the chain kept in `Grpc`:
+
+```go
+Assets *asset.Store             // on Server
+unary  grpc.UnaryServerInterceptor
+
+// at the end of Build, before `ready = true`
+if s.Assets, err = c.Assets.Store(); err != nil {
+	db.Close()
+	return nil, err
+}
+if s.Assets != nil {
+	s.Spin = append(s.Spin, asset.Sweeping(s.Assets, c.Assets.Every))
+}
+
+// in Grpc, once `chain` is built
+s.unary = grpcx.ChainUnary(chain.Unary)
+```
+
+And the second listener's mux made by a method of its own, `Server.Http`, which
+`serveHttp` calls in place of `web.New`, and which refuses a store with no
+listener to serve it on:
+
+```go
+func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, error) {
+	h, err := web.New(c.Server.Http, g)
+	if err != nil {
+		return nil, err
+	}
+	if s.Assets != nil {
+		asset.NewHandler(ctx, s.Assets, s.unary).Mount(h.ServeMux)
+	}
+	// ... your own routes, which were in serveHttp
+	return h, nil
+}
+
+// at the top of serveHttp
+if !c.Server.Http.Serves() {
+	if s.Assets != nil {
+		return nil, errors.New("assets.dir keeps files, and server.http.addr names no listener to upload or download them on")
+	}
+	return func() {}, nil
+}
+h, err := s.Http(ctx, c, g)
+```
+
+`Server.Http` is what a test serves, so a test of a page goes through the
+routes a deployment has; one that built a mux with `web.New` builds it with
+this. One chain, kept rather than built again: `c.Server.Limiter()` is a new
+limiter each call, and a chain made twice would give an upload buckets of its
+own. A policy that names methods allows `asset.MethodUpload` and
+`asset.MethodDownload` to whoever may; with none, a caller may within the
+tenants it sees. `web.Cors` allows `Range` and `If-None-Match` and exposes
+`ETag`, `Content-Range` and `Accept-Ranges` with nothing to write. See
+[files](guide/files.md).
+
 ## The page package's floor is 0.1.7
 
 **It applies to you** if the app has a page (`ts/package.json`) and its

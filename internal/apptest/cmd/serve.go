@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/lesomnus/payday/access"
+	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
@@ -179,6 +180,12 @@ type Server struct {
 	// after a pass sets it to nil before building that.
 	Fresh *search.Fresh
 
+	// Assets is where the files rows refer to are kept (payday#410), and nil
+	// when `assets.dir` names no directory. A write of the app's own that
+	// takes a file hands the request's `payday.Asset` to its Claim, with the
+	// tenant of the row; [Server.Http] serves the uploads and downloads.
+	Assets *asset.Store
+
 	// Spin is whatever this deployment has to run besides answering requests.
 	// It is a slice rather than a method because a server with nothing to run
 	// should write nothing at all; see `payday/spin`.
@@ -187,6 +194,12 @@ type Server struct {
 	// grants is the connection to the source of grants, closed with the
 	// server.
 	grants *grpc.ClientConn
+
+	// unary is the unary half of the chain [Server.Grpc] built last, which
+	// [Server.Http] runs an upload and a download through: the same
+	// interceptors and not a second chain made of the same parts, which would
+	// be a second limiter with buckets of its own.
+	unary grpc.UnaryServerInterceptor
 }
 
 // Build opens the database and stacks the servers.
@@ -459,6 +472,17 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		s.Spin = append(s.Spin, trail.Sweep(pd.TrailStore(client), p))
 	}
 
+	// The files rows refer to (payday#410), and the loop that erases what was
+	// uploaded and never claimed, in one process of the deployment.
+	if s.Assets, err = c.Assets.Store(); err != nil {
+		db.Close()
+
+		return nil, err
+	}
+	if s.Assets != nil {
+		s.Spin = append(s.Spin, asset.Sweeping(s.Assets, c.Assets.Every))
+	}
+
 	ready = true
 	return s, nil
 }
@@ -535,6 +559,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		With(s.Watch.Interceptor()).
 		WithUnary(fresh...).
 		WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+	s.unary = grpcx.ChainUnary(chain.Unary)
 
 	// A certificate that cannot be read is a server that must not start, which
 	// is why this answers with an error at all: `GrpcOptions` reads the files
@@ -624,6 +649,36 @@ func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, err
 	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), resource.WithSearch(searching))
 }
 
+// Http is what the second listener serves: `g` to a browser, the files at
+// `assets.path` when there are any, and the app's own routes.
+//
+// A method of its own, apart from [Server.serveHttp], so that a test serves
+// what a deployment serves rather than a mux of its own. Called after
+// [Server.Grpc] made `g`, whose chain the files are served through.
+func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, error) {
+	h, err := web.New(c.Server.Http, g)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.Assets != nil {
+		asset.NewHandler(ctx, s.Assets, s.unary).Mount(h.ServeMux)
+	}
+
+	// Whatever this app serves over HTTP goes here, on the same mux and behind
+	// the same cross-origin answer. A login endpoint is the case payday left a
+	// seam for and cannot fill: `auth` reads a credential and does not issue
+	// one, and issuing is an HTTP endpoint.
+	//
+	//	h.Handle("/login", login(s.Ungated))
+	//
+	// A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide
+	// with one -- and `ServeMux` panics rather than shadowing if one somehow
+	// does.
+
+	return h, nil
+}
+
 // accessed is what the access record's interceptor is told of this app: whose
 // data a message carries, read off what its schema declared `personal`; where a
 // call came from, which is the connection's here, since nothing stands in front
@@ -685,24 +740,18 @@ func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
 // There is no second stack here for a rule to be missing from.
 func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(), error) {
 	if !c.Server.Http.Serves() {
+		if s.Assets != nil {
+			// Files kept and nowhere to send one or fetch one: every URL a
+			// claim writes would be a dead link.
+			return nil, errors.New("assets.dir keeps files, and server.http.addr names no listener to upload or download them on")
+		}
 		return func() {}, nil
 	}
 
-	h, err := web.New(c.Server.Http, g)
+	h, err := s.Http(ctx, c, g)
 	if err != nil {
 		return nil, err
 	}
-
-	// Whatever this app serves over HTTP goes here, on the same mux and behind
-	// the same cross-origin answer. A login endpoint is the case payday left a
-	// seam for and cannot fill: `auth` reads a credential and does not issue
-	// one, and issuing is an HTTP endpoint.
-	//
-	//	h.Handle("/login", login(s.Ungated))
-	//
-	// A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide
-	// with one -- and `ServeMux` panics rather than shadowing if one somehow
-	// does.
 
 	// Resolve before opening the port: a broken certificate must fail startup,
 	// and the browser port must enforce the same client CA as the gRPC port.

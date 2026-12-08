@@ -52,6 +52,12 @@ type Config struct {
 	// `searchtest.Named`; the sandbox names none, and links no adapter that
 	// it could.
 	Search config.SearchConfig `yaml:"search"`
+
+	// Assets is where the files rows refer to are kept (payday#410). Empty
+	// is none, which is what a deployment of this app is until it names a
+	// directory: nothing in its schema holds a file yet, and a test that is
+	// about files names one of its own.
+	Assets config.AssetsConfig `yaml:"assets"`
 }
 
 // GrantsConfig is where the source of grants is, and how it is reached.
