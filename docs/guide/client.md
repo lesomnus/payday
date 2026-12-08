@@ -194,6 +194,11 @@ A list that did not ask for the tenant answers with its identifier and nothing
 else. This reads the row a `Get` elsewhere on the page already put in the store
 — one copy, two components, nothing joining them up.
 
+What one query did not ask for, it leaves alone. A list that selects only
+`alias` writes the alias of each row and nothing else of it, so the name another
+component is drawing stays; a field a query did ask for and was answered without
+— an edge the server cleared, a moment that is null — is cleared.
+
 `undefined` means nothing has it, which is the cue to go and ask.
 
 ---

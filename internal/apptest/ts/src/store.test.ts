@@ -7,17 +7,18 @@
  * runtime against a fixture somebody chose to suit it.
  */
 
-import { create } from '@bufbuild/protobuf'
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { pdid } from '@lesomnus/payday'
-import { Store } from '@lesomnus/payday/store'
+import { key, Store, type Selected } from '@lesomnus/payday/store'
 
-import { entities, Audit, Robot, Tenant } from '../gen/entities.js'
-import { RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
+import { entities, Audit, Cell, Robot, Tenant } from '../gen/entities.js'
+import { CellSchema, RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
+import { RobotSelectSchema } from '../gen/app/robot_svc_pb.js'
 import { TenantSchema } from '../gen/app/payday/tenant_pb.js'
-import { RobotDomain, TenantDomain } from '../gen/domains.js'
+import { CellDomain, RobotDomain, TenantDomain } from '../gen/domains.js'
 
 let store: Store
 let n = 0
@@ -36,6 +37,11 @@ function robot(alias: string, at: Date, tenant?: { id: Uint8Array; alias: string
 		dateUpdated: timestampFromDate(at),
 		tenant: create(TenantSchema, { id: t.id, alias: t.alias }),
 	})
+}
+
+/** selected is a robot's select, as a request carries one. */
+function selected(v: MessageInitShape<typeof RobotSelectSchema>): Selected {
+	return { schema: RobotSelectSchema, select: create(RobotSelectSchema, v) }
 }
 
 describe('a store holds rows and not replies', () => {
@@ -115,7 +121,7 @@ describe('two answers about one row are put in order', () => {
 		expect(got?.alias).toBe('renamed')
 	})
 
-	it('a partial answer does not erase what it did not carry', () => {
+	it('a partial answer does not erase what it was not asked for', () => {
 		const v = robot('arm-01', new Date('2026-01-01T00:00:00Z'))
 		store.put(Robot.typeName, v)
 
@@ -125,7 +131,7 @@ describe('two answers about one row are put in order', () => {
 			alias: 'renamed',
 			dateUpdated: timestampFromDate(new Date('2026-01-02T00:00:00Z')),
 		})
-		store.put(Robot.typeName, thin)
+		store.answer(Robot.typeName, selected({ alias: true, dateUpdated: true }), thin)
 
 		const row = store.row(Robot.typeName, v.id)
 		expect(row?.alias).toBe('renamed')
@@ -151,6 +157,167 @@ describe('two answers about one row are put in order', () => {
 		const tenants = store.all(Tenant.typeName)
 		expect(tenants).toHaveLength(1)
 		expect(tenants[0]?.alias).toBe('acme')
+	})
+})
+
+describe('a reply says what it was asked', () => {
+	const t1 = new Date('2026-01-01T00:00:00Z')
+	const t2 = new Date('2026-01-02T00:00:00Z')
+
+	/** whole is a robot as a read with no select answers it: every field, and each edge. */
+	function whole(at: Date): RobotMsg {
+		return create(RobotSchema, {
+			...robot('arm-01', at),
+			keeper: 'ops@example.com',
+			dateAttested: timestampFromDate(t1),
+			cell: create(CellSchema, { id: pdid.newId(CellDomain).bytes }),
+		})
+	}
+
+	/** thin is the same robot carrying only what is given, at `at`. */
+	function thin(v: RobotMsg, at: Date, more: { alias?: string } = {}): RobotMsg {
+		return create(RobotSchema, { id: v.id, dateUpdated: timestampFromDate(at), ...more })
+	}
+
+	for (const [said, at] of [
+		['newer', t2],
+		['at the same version', t1],
+	] as const) {
+		it(`keeps what a narrower select did not ask for, ${said}`, () => {
+			const v = whole(t1)
+			store.put(Robot.typeName, v)
+
+			store.answer(Robot.typeName, selected({ alias: true, dateUpdated: true }), thin(v, at, { alias: 'renamed' }))
+
+			const row = store.row(Robot.typeName, v.id)
+			expect(row?.alias).toBe('renamed')
+
+			// A scalar, an edge and a moment, none of which it asked for: what
+			// the message reads there is its default, and the store does not
+			// take that for an answer.
+			expect(row?.keeper).toBe('ops@example.com')
+			expect(row?.['cellId']).toBe(key(v.cell!.id))
+			expect(row?.['tenantId']).toBe(key(v.tenant!.id))
+			expect(store.get<RobotMsg>(Robot.typeName, v.id)?.dateAttested?.seconds).toBe(v.dateAttested?.seconds)
+		})
+	}
+
+	it('clears an edge and a moment it asked for and did not get', () => {
+		const v = whole(t1)
+		store.put(Robot.typeName, v)
+
+		store.answer(Robot.typeName, selected({ cell: {}, dateAttested: true, dateUpdated: true }), thin(v, t2))
+
+		const row = store.row(Robot.typeName, v.id)
+		expect(row).not.toHaveProperty('cellId')
+		expect(row).not.toHaveProperty('dateAttested')
+
+		// Read back as the message, they are unset rather than empty.
+		const got = store.get<RobotMsg>(Robot.typeName, v.id)
+		expect(got?.cell).toBeUndefined()
+		expect(got?.dateAttested).toBeUndefined()
+
+		// And what it did not ask for is what it was.
+		expect(row?.keeper).toBe('ops@example.com')
+		expect(row?.['tenantId']).toBe(key(v.tenant!.id))
+	})
+
+	it('asks for every column with `all`, and for an edge only as its reference', () => {
+		const v = whole(t1)
+		store.put(Robot.typeName, v)
+
+		// `all` with no select of its own for an edge reads the edge's key,
+		// which is the reference: so an edge that came back with none is
+		// cleared, as a column is.
+		store.answer(Robot.typeName, selected({ all: true }), thin(v, t2, { alias: 'renamed' }))
+
+		const row = store.row(Robot.typeName, v.id)
+		expect(row?.alias).toBe('renamed')
+		expect(row?.keeper).toBe('')
+		expect(row).not.toHaveProperty('cellId')
+		expect(row).not.toHaveProperty('dateAttested')
+	})
+
+	it('reads a message with nothing said of it as the whole row', () => {
+		const v = whole(t1)
+		store.put(Robot.typeName, v)
+
+		// `put` is what a reply to a request with no select is, and such a
+		// reply is every field: one that did not come is one that is not there.
+		store.put(Robot.typeName, thin(v, t2, { alias: 'renamed' }))
+
+		const row = store.row(Robot.typeName, v.id)
+		expect(row?.alias).toBe('renamed')
+		expect(row?.keeper).toBe('')
+		expect(row).not.toHaveProperty('cellId')
+		expect(row).not.toHaveProperty('tenantId')
+		expect(row).not.toHaveProperty('dateAttested')
+	})
+
+	it('clears what a watch item carries no more of', () => {
+		const v = whole(t1)
+		store.put(Robot.typeName, v)
+
+		const w = create(RobotSchema, { ...v, dateUpdated: timestampFromDate(t2) })
+		w.dateAttested = undefined
+		w.cell = undefined
+		store.apply(Robot.typeName, [{ id: v.id, value: w }])
+
+		const row = store.row(Robot.typeName, v.id)
+		expect(row).not.toHaveProperty('dateAttested')
+		expect(row).not.toHaveProperty('cellId')
+		expect(row?.keeper).toBe('ops@example.com')
+	})
+
+	it('writes a neighbour by what its edge asked of it', () => {
+		const tenant = pdid.newId(TenantDomain).bytes
+		const outer = pdid.newId(CellDomain).bytes
+		const c = create(CellSchema, {
+			id: pdid.newId(CellDomain).bytes,
+			alias: 'bay-1',
+			tenant: create(TenantSchema, { id: tenant }),
+			within: create(CellSchema, { id: outer }),
+		})
+		store.put(Cell.typeName, c)
+
+		const v = whole(t1)
+		v.cell = create(CellSchema, { id: c.id, alias: 'bay-2' })
+		store.answer(Robot.typeName, selected({ alias: true, dateUpdated: true, cell: { alias: true } }), v)
+
+		// The cell is a row of its own, and its edge's select asked it for its
+		// alias and nothing else.
+		const row = store.row(Cell.typeName, c.id)
+		expect(row?.alias).toBe('bay-2')
+		expect(row?.['tenantId']).toBe(key(tenant))
+		expect(row?.['withinId']).toBe(key(outer))
+	})
+
+	it('does not write a neighbour that came back as its key alone', () => {
+		const c = create(CellSchema, { id: pdid.newId(CellDomain).bytes, alias: 'bay-1' })
+		store.put(Cell.typeName, c)
+
+		// An edge asked for whose row the caller may not see: the server
+		// answers it as the reference, and the neighbour is not a row that
+		// lost its alias.
+		const v = whole(t1)
+		v.cell = create(CellSchema, { id: c.id })
+		store.answer(Robot.typeName, selected({ dateUpdated: true, cell: { alias: true } }), v)
+
+		expect(store.row(Robot.typeName, v.id)?.['cellId']).toBe(key(c.id))
+		expect(store.row(Cell.typeName, c.id)?.alias).toBe('bay-1')
+	})
+
+	it('writes nothing from an older reply, nor from one with no version over one with', () => {
+		const v = whole(t2)
+		store.put(Robot.typeName, v)
+
+		store.answer(Robot.typeName, selected({ alias: true, cell: {}, dateUpdated: true }), thin(v, t1, { alias: 'old' }))
+		store.answer(Robot.typeName, selected({ alias: true, cell: {} }), create(RobotSchema, { id: v.id, alias: 'none' }))
+		store.put(Robot.typeName, create(RobotSchema, { id: v.id, alias: 'none' }))
+
+		const row = store.row(Robot.typeName, v.id)
+		expect(row?.alias).toBe('arm-01')
+		expect(row?.['cellId']).toBe(key(v.cell!.id))
 	})
 })
 

@@ -12,20 +12,22 @@
  * the server actually sends and the moment a subscriber is called.
  */
 
+import type { DescMessage, DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf'
+import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { createGrpcTransport } from '@connectrpc/connect-node'
 import { createClient, type Transport } from '@connectrpc/connect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { pdid } from '@lesomnus/payday'
 import { Queries } from '@lesomnus/payday/query'
-import { Store } from '@lesomnus/payday/store'
+import { key, Store } from '@lesomnus/payday/store'
 
-import { entities, Robot, Tenant } from '../gen/entities.js'
-import { RobotService } from '../gen/app/robot_svc_pb.js'
+import { Cell, entities, Robot, Tenant } from '../gen/entities.js'
+import { CellService, RobotPatchRequestSchema, RobotService } from '../gen/app/robot_svc_pb.js'
 import { TenantService } from '../gen/app/payday/tenant_svc_pb.js'
 import { RobotDomain } from '../gen/domains.js'
 import { start, type Server } from './testsrv.js'
-import type { Robot as RobotMsg } from '../gen/app/robot_pb.js'
+import type { Cell as CellMsg, Robot as RobotMsg } from '../gen/app/robot_pb.js'
 
 let srv: Server
 let transport: Transport
@@ -462,6 +464,148 @@ describe('a select a query sends for the store', () => {
 		})
 		await new Promise<void>((ok) => queries.subscribe(one.key, () => ok()))
 		expect(seconds(store.get(Robot.typeName, made.id))).toBeGreaterThan(0)
+	})
+})
+
+describe('the store writes what a reply was asked', () => {
+	/**
+	 * slug is an alias a slug is made of -- lowercase letters, digits and single
+	 * hyphens, which an identifier's written form is not -- unique enough for a
+	 * test.
+	 */
+	const slug = (prefix: string) => `${prefix}-${key(pdid.newId(RobotDomain).bytes).slice(-12)}`
+
+	/** cell adds a cell past the query layer, inside `within` when it is given. */
+	async function cell(within?: Uint8Array): Promise<CellMsg> {
+		const c = createClient(CellService, transport)
+
+		return c.add({
+			tenant: { key: { case: 'id', value: await tenantId() } },
+			alias: slug('cell'),
+			...(within === undefined ? {} : { within: { key: { case: 'id' as const, value: within } } }),
+		})
+	}
+
+	/** kept is a robot in a cell, attested and kept by somebody: an edge, a moment and a scalar. */
+	async function kept(): Promise<{ robot: RobotMsg; cell: CellMsg }> {
+		const at = await cell()
+		const c = createClient(RobotService, transport)
+		const made = await c.add({
+			tenant: { key: { case: 'id', value: await tenantId() } },
+			cell: { key: { case: 'id', value: at.id } },
+			alias: slug('kept'),
+			keeper: 'ops@example.com',
+		})
+		const robot = await patch(made.id, { dateAttested: timestampFromDate(new Date('2026-01-01T00:00:00Z')) })
+
+		return { robot, cell: at }
+	}
+
+	/** patch writes past the query layer, at the version the row is at now. */
+	async function patch(id: Uint8Array, more: Omit<MessageInitShape<typeof RobotPatchRequestSchema>, 'ref'>): Promise<RobotMsg> {
+		const c = createClient(RobotService, transport)
+		const now = await c.get({ ref: ref(id) })
+
+		return c.patch({ ...more, ref: ref(id), dateUpdated: now.dateUpdated } as MessageInitShape<typeof RobotPatchRequestSchema>)
+	}
+
+	/** read asks through the query layer, with no watch, and waits for the answer. */
+	async function read<I extends DescMessage, O extends DescMessage>(
+		method: DescMethodUnary<I, O>,
+		input: MessageInitShape<I>,
+	): Promise<void> {
+		queries.get(method, input, { watch: false })
+		await until(() => queries.get(method, input, { watch: false }).state === 'ok')
+	}
+
+	const ref = (id: Uint8Array) => ({ key: { case: 'id' as const, value: id } })
+	const row = (id: Uint8Array) => store.row(Robot.typeName, id)
+
+	it('keeps what a narrower select did not ask for', { timeout: 30_000 }, async () => {
+		const { robot, cell } = await kept()
+		await read(RobotService.method.get, { ref: ref(robot.id) })
+		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+
+		// The list of the console in roster: the alias and nothing else. A
+		// scalar, an edge and a moment it did not ask for are as they were.
+		await read(RobotService.method.list, { filters: [{ ref: ref(robot.id) }], select: { alias: true } })
+		expect(row(robot.id)?.alias).toBe(robot.alias)
+		expect(row(robot.id)?.keeper).toBe('ops@example.com')
+		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)).toHaveProperty('dateAttested')
+
+		// And newer: somebody renamed it, and the page reads the new name.
+		await patch(robot.id, { alias: slug('renamed') })
+		await read(RobotService.method.get, { ref: ref(robot.id), select: { alias: true } })
+		expect(row(robot.id)?.alias).not.toBe(robot.alias)
+		expect(row(robot.id)?.keeper).toBe('ops@example.com')
+		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)).toHaveProperty('dateAttested')
+	})
+
+	it('clears what it asked for and was answered without, and only that', { timeout: 30_000 }, async () => {
+		const { robot, cell } = await kept()
+		await read(RobotService.method.get, { ref: ref(robot.id) })
+
+		await patch(robot.id, { cellNull: true, dateAttestedNull: true })
+
+		// Not asked: the store cannot know, and keeps what it held.
+		await read(RobotService.method.get, { ref: ref(robot.id), select: { alias: true } })
+		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)).toHaveProperty('dateAttested')
+
+		// Asked: the server answered with neither, and that is the answer.
+		await read(RobotService.method.get, { ref: ref(robot.id), select: { cell: {}, dateAttested: true } })
+		expect(row(robot.id)).not.toHaveProperty('cellId')
+		expect(row(robot.id)).not.toHaveProperty('dateAttested')
+		expect(row(robot.id)?.keeper).toBe('ops@example.com')
+	})
+
+	it('clears an edge a write cleared, from its answer alone', { timeout: 30_000 }, async () => {
+		const { robot, cell } = await kept()
+		await read(RobotService.method.get, { ref: ref(robot.id) })
+		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+
+		// No select, and nothing done after it by the caller: the answer is
+		// the row, and the row has no cell.
+		const now = await createClient(RobotService, transport).get({ ref: ref(robot.id) })
+		await queries.call(RobotService.method.patch, { ref: ref(robot.id), cellNull: true, dateUpdated: now.dateUpdated })
+		expect(row(robot.id)).not.toHaveProperty('cellId')
+		expect(row(robot.id)?.keeper).toBe('ops@example.com')
+	})
+
+	it('clears what a watch item came without', { timeout: 30_000 }, async () => {
+		const { robot } = await kept()
+		const req = { filters: [{ ref: ref(robot.id) }] }
+		const e = queries.get(RobotService.method.list, req)
+		await settled(e.key)
+		expect(row(robot.id)).toHaveProperty('dateAttested')
+
+		// Past the query layer, so only the watch can say it.
+		await patch(robot.id, { dateAttestedNull: true })
+
+		await until(() => row(robot.id) !== undefined && !('dateAttested' in row(robot.id)!))
+		expect(row(robot.id)?.keeper).toBe('ops@example.com')
+	})
+
+	it('writes a neighbour by what its edge asked of it', { timeout: 30_000 }, async () => {
+		const outer = await cell()
+		const inner = await cell(outer.id)
+		const c = createClient(RobotService, transport)
+		const robot = await c.add({
+			tenant: { key: { case: 'id', value: await tenantId() } },
+			cell: { key: { case: 'id', value: inner.id } },
+			alias: slug('nb'),
+		})
+
+		await read(CellService.method.get, { ref: ref(inner.id) })
+		expect(store.row(Cell.typeName, inner.id)?.['withinId']).toBe(key(outer.id))
+
+		await read(RobotService.method.get, { ref: ref(robot.id), select: { cell: { alias: true } } })
+		const got = store.row(Cell.typeName, inner.id)
+		expect(got?.alias).toBe(inner.alias)
+		expect(got?.['withinId']).toBe(key(outer.id))
+		expect(got?.['tenantId']).toBe(key(await tenantId()))
 	})
 })
 

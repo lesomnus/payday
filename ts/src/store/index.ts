@@ -12,6 +12,13 @@
  *   const store = Store.open(entities, { name: 'acme', identity: await identityOf(token) })
  *   store.put(Robot.typeName, await client.robot.get({ ref }))
  *
+ * A `Get` with no select answers the whole row, which is what `put` writes. One
+ * that carried a select goes in by `answer`, told what it asked -- the version
+ * among it, or the row replaces none the store holds (see [newer]):
+ *
+ *   const select = create(RobotSelectSchema, { alias: true, dateUpdated: true })
+ *   store.answer(Robot.typeName, { schema: RobotSelectSchema, select }, await client.robot.get({ ref, select }))
+ *
  * @module
  */
 
@@ -22,6 +29,7 @@ export { identityOf } from './identity.js'
 export { key, bytes } from './desc.js'
 export type { EntityDesc, RefDesc, Row } from './desc.js'
 export { flatten, newer } from './flat.js'
+export type { Selected } from './flat.js'
 export type { Changes, Disk, Held, Queue, Queued, Refusal } from './disk.js'
 
 export { DeviceQueue } from './device.js'

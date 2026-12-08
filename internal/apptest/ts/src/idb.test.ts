@@ -15,7 +15,7 @@
  * them is a reason to leave the logic untested.
  */
 
-import { create } from '@bufbuild/protobuf'
+import { create, toBinary } from '@bufbuild/protobuf'
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import type { Transport } from '@connectrpc/connect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,14 +24,14 @@ import 'fake-indexeddb/auto'
 
 import { pdid } from '@lesomnus/payday'
 import { Queries } from '@lesomnus/payday/query'
-import { Store, type Disk } from '@lesomnus/payday/store'
+import { key, Store, type Disk } from '@lesomnus/payday/store'
 import { deleteDisk, deleteOtherDisks, openDisk } from '@lesomnus/payday/store/idb'
 
 import { entities, Robot, Tenant } from '../gen/entities.js'
-import { RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
-import { RobotService, RobotListResponseSchema } from '../gen/app/robot_svc_pb.js'
+import { CellSchema, RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
+import { RobotService, RobotListResponseSchema, RobotSelectSchema } from '../gen/app/robot_svc_pb.js'
 import { TenantSchema } from '../gen/app/payday/tenant_pb.js'
-import { RobotDomain, TenantDomain } from '../gen/domains.js'
+import { CellDomain, RobotDomain, TenantDomain } from '../gen/domains.js'
 
 let at: { name: string; identity: string }
 let n = 0
@@ -108,6 +108,29 @@ describe('a reload draws what the last one had', () => {
 		b.close()
 	})
 
+	it('comes back without a field the server cleared', async () => {
+		const a = await opened()
+		const v = robot('arm-01', new Date('2026-01-01T00:00:00Z'))
+		v.dateAttested = timestampFromDate(new Date('2026-01-01T00:00:00Z'))
+		a.put(Robot.typeName, v)
+		await a.flushed()
+
+		// The same row a day later with no attestation, which is the row whole:
+		// the field is cleared, in memory and then on disk.
+		const w = create(RobotSchema, { ...v, dateUpdated: timestampFromDate(new Date('2026-01-02T00:00:00Z')) })
+		w.dateAttested = undefined
+		a.put(Robot.typeName, w)
+		expect(a.row(Robot.typeName, v.id)).not.toHaveProperty('dateAttested')
+		await a.flushed()
+		a.close()
+
+		const b = await opened()
+		expect(b.row(Robot.typeName, v.id)).not.toHaveProperty('dateAttested')
+		expect(b.get<RobotMsg>(Robot.typeName, v.id)?.dateAttested).toBeUndefined()
+		expect(b.row(Robot.typeName, v.id)?.alias).toBe('arm-01')
+		b.close()
+	})
+
 	it('forgets a removal too', async () => {
 		const a = await opened()
 		const v = robot('arm-01', new Date('2026-01-01T00:00:00Z'))
@@ -121,6 +144,132 @@ describe('a reload draws what the last one had', () => {
 		const b = await opened()
 		expect(b.row(Robot.typeName, v.id)).toBeUndefined()
 		b.close()
+	})
+})
+
+describe('a mirror read after a reply ends as though it had been read first', () => {
+	const t1 = new Date('2026-01-01T00:00:00Z')
+	const t2 = new Date('2026-01-02T00:00:00Z')
+
+	/** kept writes a robot to the mirror, at `at`, with a keeper, an attestation and a cell. */
+	async function kept(at: Date): Promise<RobotMsg> {
+		const a = await opened()
+		const v = create(RobotSchema, {
+			...robot('arm-01', at),
+			keeper: 'ops@example.com',
+			dateAttested: timestampFromDate(t1),
+			cell: create(CellSchema, { id: pdid.newId(CellDomain).bytes }),
+		})
+		a.put(Robot.typeName, v)
+		await a.flushed()
+		a.close()
+
+		return v
+	}
+
+	/** unread is the next page's store, its mirror not read yet. */
+	async function unread(): Promise<Store> {
+		return Store.open(entities, { ...at, disk: await openDisk(entities, at) })
+	}
+
+	/** reply is what a read asking for the alias, the cell and the attestation answered: renamed, neither of the others. */
+	function reply(b: Store, v: RobotMsg, when: Date): void {
+		const select = create(RobotSelectSchema, { alias: true, cell: {}, dateAttested: true, dateUpdated: true })
+		b.answer(
+			Robot.typeName,
+			{ schema: RobotSelectSchema, select },
+			create(RobotSchema, { id: v.id, alias: 'renamed', dateUpdated: timestampFromDate(when) }),
+		)
+	}
+
+	for (const [said, when] of [
+		['at the same version', t1],
+		['newer', t2],
+	] as const) {
+		it(`keeps what a reply ${said} said, and fills the rest from the mirror`, async () => {
+			const v = await kept(t1)
+
+			const b = await unread()
+			reply(b, v, when)
+			await b.hydrate()
+
+			const check = (s: Store) => {
+				const row = s.row(Robot.typeName, v.id)
+
+				// What the reply spoke for: changed, and cleared.
+				expect(row?.alias).toBe('renamed')
+				expect(row).not.toHaveProperty('cellId')
+				expect(row).not.toHaveProperty('dateAttested')
+
+				// What it did not: the mirror's.
+				expect(row?.keeper).toBe('ops@example.com')
+				expect(row?.['tenantId']).toBe(key(v.tenant!.id))
+			}
+			check(b)
+
+			// And that is the row on disk now, for the page after.
+			await b.flushed()
+			b.close()
+			const c = await opened()
+			check(c)
+			c.close()
+		})
+	}
+
+	it('takes the mirror whole where it is newer than every reply', async () => {
+		const v = await kept(t2)
+
+		const b = await unread()
+		reply(b, v, t1)
+		await b.hydrate()
+
+		const row = b.row(Robot.typeName, v.id)
+		expect(row?.alias).toBe('arm-01')
+		expect(row?.['cellId']).toBe(key(v.cell!.id))
+		expect(row).toHaveProperty('dateAttested')
+		b.close()
+	})
+
+	it('leaves gone a row a reply said is gone', async () => {
+		const v = await kept(t1)
+
+		const b = await unread()
+		b.apply(Robot.typeName, [{ id: v.id }])
+		await b.hydrate()
+
+		expect(b.row(Robot.typeName, v.id)).toBeUndefined()
+		b.close()
+	})
+
+	it('keeps the list a query answered here, and not one it dropped', async () => {
+		// Two answers on disk: the list as the last page had it, and one this
+		// page will drop.
+		const list = (...vs: RobotMsg[]) => toBinary(RobotListResponseSchema, create(RobotListResponseSchema, { items: vs }))
+		const old = robot('arm-01', t1)
+		const a = await opened()
+		a.setBlob('list', list(old))
+		a.setBlob('dropped', list(old))
+		await a.flushed()
+		a.close()
+
+		// The list answered again before the mirror was read, with a robot
+		// more, and the other let go.
+		const now = list(old, robot('arm-02', t2))
+		const b = await unread()
+		b.setBlob('list', now)
+		b.setBlob('dropped', undefined)
+		await b.hydrate()
+
+		expect(b.blob('list')).toEqual(now)
+		expect(b.blob('dropped')).toBeUndefined()
+
+		// And so on disk, for the page after.
+		await b.flushed()
+		b.close()
+		const c = await opened()
+		expect(c.blob('list')).toEqual(now)
+		expect(c.blob('dropped')).toBeUndefined()
+		c.close()
 	})
 })
 

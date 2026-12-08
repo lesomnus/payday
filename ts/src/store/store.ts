@@ -18,6 +18,15 @@
  * is a thing a person writing it by hand gets right four times and wrong the
  * fifth, which is exactly what is worth generating a caller for.
  *
+ * # A reply says what it was asked
+ *
+ * A row here is the sum of the replies that carried it, and each is written as
+ * what its request asked: a field asked for takes what arrived, or is cleared
+ * when nothing did, and a field not asked for stays as it is held. The store
+ * cannot read that off a message -- an unselected name reads as an empty
+ * string, and a cleared edge as one nobody asked for -- so it is told: see
+ * [Store.answer], and [Store.put] for a reply asked for everything.
+ *
  * # It is in memory, and that is not a shortcut
  *
  * Reading has to be **synchronous**. A screen that re-renders when a row
@@ -56,7 +65,7 @@ import { create, fromBinary, toBinary, type Message } from '@bufbuild/protobuf'
 
 import { bytes, key, type EntityDesc, type Row } from './desc.js'
 import type { Disk } from './disk.js'
-import { flatten, newer } from './flat.js'
+import { flatten, newer, type Selected } from './flat.js'
 import { Writes } from './writes.js'
 
 // In a page, in a worker and in Node, and the only thing outside the language
@@ -148,6 +157,24 @@ export class Store {
 	/** Whether the mirror has been closed, after which nothing reaches it. */
 	private shut = false
 
+	/**
+	 * heard is, for each row written before the mirror was read, the keys the
+	 * replies spoke for -- or [GONE] for a row one said is gone -- so that
+	 * [Store.hydrate] lands the mirror's row under them rather than over them.
+	 * Kept only by a store with a mirror, and only until it has been read.
+	 */
+	private heard: Map<Key, Set<string> | typeof GONE> | undefined
+
+	/**
+	 * heardBlobs is every answer kept or dropped here before the mirror was
+	 * read, which [Store.hydrate] does not take the mirror's in place of. Kept
+	 * as [Store.heard] is.
+	 */
+	private heardBlobs: Set<string> | undefined
+
+	/** Whether [Store.hydrate] is reading the mirror, which nothing is written to meanwhile. */
+	private reading = false
+
 	/** What the last [Store.forget] did to the mirror, for [Store.close]. */
 	private forgotten: Promise<void> = Promise.resolve()
 
@@ -156,6 +183,8 @@ export class Store {
 		this.identity = identity
 		this.by = by
 		this.disk = disk
+		this.heard = disk === undefined ? undefined : new Map()
+		this.heardBlobs = disk === undefined ? undefined : new Set()
 		this.writes = new Writes(disk?.queue, () => this.touch(WRITES))
 		for (const typeName of by.keys()) this.rows.set(typeName, new Map())
 	}
@@ -171,11 +200,34 @@ export class Store {
 	/**
 	 * hydrate fills this store from its mirror, once.
 	 *
-	 * Await it before the first render and the page draws what it had; call it
-	 * later and it is still safe, because a row from disk only lands where it
-	 * is not older than what is already held -- the same rule two answers from
-	 * the server are ordered by. So a mirror that is behind cannot undo a read
-	 * that already came back.
+	 * Await it before the first render and the page draws what it had. Call it
+	 * later and it is still safe: a store that reads its mirror after a reply
+	 * landed ends with the row it would hold had the mirror been read first.
+	 * Until it has, the store remembers which keys of each row the replies
+	 * spoke for ([Store.heard]), and a row the mirror holds lands by them:
+	 *
+	 *   - one memory does not hold is the mirror's row;
+	 *   - one the mirror holds at a later version than memory is the mirror's
+	 *     row, since every reply here was older than it and would have written
+	 *     nothing over it;
+	 *   - otherwise it is memory's row over the mirror's, less the keys the
+	 *     replies spoke for: a field no reply here asked for comes from the
+	 *     mirror, and one a reply spoke for is as the reply left it, cleared
+	 *     included. That row goes back to the mirror.
+	 *
+	 * And a row a reply here said is gone stays gone.
+	 *
+	 * An answer a query kept here ([Store.setBlob]) before this is done is
+	 * that query's, and the mirror's for the same key is not taken; nor is one
+	 * this page dropped. The mirror's answer for a key nothing here kept is.
+	 *
+	 * Nothing reaches the mirror while this reads it, so that what a reply
+	 * lands meanwhile does not replace the copy being read; it is written out
+	 * once this is done. A reply written out before this was called has
+	 * replaced the mirror's copy of its row already, and costs the fields only
+	 * the mirror had of it until something asks for them again -- nothing
+	 * stale comes back. So this is called first, as the page opens, awaited or
+	 * not.
 	 *
 	 * What it does **not** do is make anything current. The rows are as old as
 	 * the tab that wrote them, and what makes them true again is the reads a
@@ -188,32 +240,58 @@ export class Store {
 	async hydrate(): Promise<void> {
 		if (this.disk === undefined) return
 
-		await this.writes.reload()
+		this.reading = true
+		try {
+			await this.writes.reload()
 
-		const held = await this.disk.load()
-		for (const [k, v] of held.blobs) this.blobs.set(k, v)
+			const held = await this.disk.load()
+			const kept = this.heardBlobs
+			for (const [k, v] of held.blobs) if (!kept?.has(k)) this.blobs.set(k, v)
 
-		this.batch(() => {
-			for (const [k, row] of held.rows) {
-				const at = k.indexOf('/')
-				if (at < 0) continue
+			const heard = this.heard
+			this.batch(() => {
+				for (const [k, row] of held.rows) {
+					const at = k.indexOf('/')
+					if (at < 0) continue
 
-				const typeName = k.slice(0, at)
-				const rows = this.rows.get(typeName)
+					const typeName = k.slice(0, at)
+					const rows = this.rows.get(typeName)
 
-				// An entity this app no longer has. The stamp catches a schema
-				// that moved, so this is the narrow case of a mirror written by
-				// something that shared the name -- and dropping it is right.
-				if (rows === undefined) continue
+					// An entity this app no longer has. The stamp catches a schema
+					// that moved, so this is the narrow case of a mirror written by
+					// something that shared the name -- and dropping it is right.
+					if (rows === undefined) continue
 
-				const id = k.slice(at + 1)
-				const was = rows.get(id)
-				if (!newer(this.desc(typeName), row, was)) continue
+					const said = heard?.get(k)
+					if (said === GONE) continue
 
-				rows.set(id, { ...was, ...row })
-				this.dirty(k)
-			}
-		})
+					const id = k.slice(at + 1)
+					const was = rows.get(id)
+					if (was === undefined || !newer(this.desc(typeName), was, row)) {
+						rows.set(id, row)
+						this.dirty(k)
+						continue
+					}
+
+					// Memory's is as new as the mirror's or newer. The mirror
+					// holds the row as a store last held it, whole -- a field
+					// cleared is a key it went to disk without -- and what a
+					// reply here spoke for is the reply's, whether it arrived or
+					// not. Spoken for by nothing remembered, which is a second
+					// hydrate, it is what memory holds.
+					const next: Record<string, unknown> = { ...row }
+					for (const name of said ?? Object.keys(was)) delete next[name]
+					rows.set(id, { ...next, ...was } as Row)
+					this.dirty(k)
+					this.mirror(k)
+				}
+			})
+		} finally {
+			this.heard = undefined
+			this.heardBlobs = undefined
+			this.reading = false
+			if (this.queued.size > 0 || this.queuedBlobs.size > 0) this.schedule()
+		}
 	}
 
 	/**
@@ -326,6 +404,7 @@ export class Store {
 
 	/** setBlob keeps one, or drops it when given nothing. */
 	setBlob(key: string, v: Uint8Array | undefined): void {
+		this.heardBlobs?.add(key)
 		if (v === undefined) this.blobs.delete(key)
 		else this.blobs.set(key, v)
 
@@ -455,10 +534,37 @@ export class Store {
 		return create(desc.schema, init) as T
 	}
 
-	/** put writes a message and everything it was carrying. */
+	/**
+	 * put writes a message and everything it was carrying, each as the whole of
+	 * its row.
+	 *
+	 * Whole, because nothing says otherwise: it is what the server answers a
+	 * request with no select -- a `Get` by `ref` alone, an `Add`, a method of
+	 * the app's own -- so every field is taken from the message, and one with
+	 * presence that is not there is cleared. A reply to a request that carried a
+	 * select goes in by [Store.answer], which is told what it asked.
+	 */
 	put(typeName: string, ...vs: Message[]): void {
+		this.answer(typeName, undefined, ...vs)
+	}
+
+	/**
+	 * answer writes the rows a reply carried, told what its request asked of
+	 * them: the select it carried, or undefined for none.
+	 *
+	 * A field the select asked for takes what arrived, and is cleared when
+	 * nothing did. A field it did not ask for stays as it is held, whatever the
+	 * message reads there -- an unselected name reads as an empty string, and
+	 * is not one. A neighbour is written by what its edge's own select asked of
+	 * it. See [flatten], and `askedOf` beside it for which function on the
+	 * server this mirrors.
+	 *
+	 * [Queries] calls this for every reply it takes in, with the select the
+	 * request was sent with.
+	 */
+	answer(typeName: string, asked: Selected | undefined, ...vs: Message[]): void {
 		this.batch(() => {
-			for (const v of vs) this.write(typeName, v)
+			for (const v of vs) this.write(typeName, v, asked)
 		})
 	}
 
@@ -469,6 +575,10 @@ export class Store {
 	 * is now or carries nothing, which is how a removal is said. So this is two
 	 * cases and no third -- there is no tombstone to recognise and no ordering
 	 * of deltas to preserve.
+	 *
+	 * What an item carries is the row whole: the server reads it as a `Get`
+	 * with no select reads one, so it is written as [Store.put] writes, and a
+	 * field the row no longer has is cleared.
 	 *
 	 * `action` is the RPC that made the change and is not read here. It is for
 	 * whoever is watching to show something about, which is a decision no
@@ -482,12 +592,13 @@ export class Store {
 					// Absence is how a removal is said. Nothing else says it,
 					// and nothing needs to.
 					this.rows.get(typeName)?.delete(key(item.id))
+					this.heard?.set(this.rowKey(typeName, item.id), GONE)
 					this.dirty(this.rowKey(typeName, item.id))
 					this.mirror(this.rowKey(typeName, item.id))
 					continue
 				}
 
-				this.write(typeName, item.value)
+				this.write(typeName, item.value, undefined)
 			}
 		})
 	}
@@ -566,9 +677,9 @@ export class Store {
 	 * and there is no such graph, since an edge is a foreign key and a cycle of
 	 * foreign keys cannot be written in the first place.
 	 */
-	private write(typeName: string, v: Message): void {
+	private write(typeName: string, v: Message, asked: Selected | undefined): void {
 		const desc = this.desc(typeName)
-		const { row, nested } = flatten(desc, v)
+		const { row, said, nested } = flatten(desc, v, asked)
 		if (row.id === '') return
 
 		const rows = this.rows.get(typeName)
@@ -576,16 +687,35 @@ export class Store {
 
 		const was = rows.get(row.id)
 		if (newer(desc, row, was)) {
-			// Merged rather than replaced. A response carries what the request
-			// selected, so a row that arrived with three of its eight fields is
-			// not a row whose other five are now empty -- and treating it as one
-			// is how a page loses a name it was showing a moment ago.
-			rows.set(row.id, { ...was, ...row })
+			// What the reply speaks for is replaced, and the rest is kept. A
+			// reply carries what the request asked, so a row that arrived with
+			// three of its eight fields is not a row whose other five are now
+			// empty -- and treating it as one is how a page loses a name it was
+			// showing a moment ago. But of the three it was asked for, one that
+			// did not come is one the server cleared, and keeping the old one
+			// is a page showing what is no longer so.
+			const next: Record<string, unknown> = { ...was }
+			for (const k of said) delete next[k]
+			rows.set(row.id, { ...next, ...row } as Row)
+			this.hear(`${typeName}/${row.id}`, said)
 			this.dirty(`${typeName}/${row.id}`)
 			this.mirror(`${typeName}/${row.id}`)
 		}
 
-		for (const n of nested) this.write(n.to, n.value)
+		for (const n of nested) this.write(n.to, n.value, n.asked)
+	}
+
+	/** hear remembers what a reply spoke for, while the mirror is still to be read; see [Store.heard]. */
+	private hear(k: Key, said: readonly string[]): void {
+		const heard = this.heard
+		if (heard === undefined) return
+
+		let got = heard.get(k)
+		if (got === undefined || got === GONE) {
+			got = new Set()
+			heard.set(k, got)
+		}
+		for (const name of said) got.add(name)
 	}
 
 	/**
@@ -649,6 +779,12 @@ export class Store {
 		queueMicrotask(() => {
 			this.scheduled = false
 
+			// Held while the mirror is being read. Written now, a row a reply
+			// put here would replace the mirror's copy before the read reached
+			// it, and what no reply here asked for would be lost with it.
+			// Hydrate sends what was held.
+			if (this.reading) return
+
 			const keys = this.queued
 			const blobs = this.queuedBlobs
 			if (keys.size === 0 && blobs.size === 0) return
@@ -709,6 +845,9 @@ export class Store {
 		for (const cb of [...set]) cb()
 	}
 }
+
+/** GONE is a row a reply said is gone, in [Store.heard]. */
+const GONE = Symbol('gone')
 
 /** roundtrip is a message copied through the wire form, for a test. */
 export function roundtrip<T extends Message>(desc: EntityDesc, v: T): T {

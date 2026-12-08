@@ -373,6 +373,27 @@ mismatch throws the whole mirror away rather than reinterpreting it: an old
 shape read back as the current one is a screen that is wrong with nothing having
 failed.
 
+### A reply says what it was asked
+
+A row in the store is the sum of the replies that carried it, and a reply
+carries what its request asked: a `Get` or a `List` with a `select` answers the
+fields it names, and one with none answers every field, each edge as its
+reference. So the store is told what each reply was asked, and writes that: a
+field asked for takes what arrived, and is cleared when nothing did; a field
+not asked for stays as it is held, whatever the message reads there.
+
+The second half is not a nicety. A scalar of an entity has implicit presence, so
+a name nobody selected reads as an empty string, and a list that selects only
+aliases would otherwise blank the names another page is showing. The first half
+is what makes an edge or a moment the server cleared go away: it is absent from
+the reply, and absence is an answer only where the field was asked for.
+
+The query layer says it for every reply it takes in -- the select the request was
+sent with, and an edge's own select for the neighbour it fills, as deep as it
+goes. A `Watch` item and a write's answer were asked for nothing in particular,
+and are the row whole. An app writing a reply itself says the same with
+`store.answer`; `store.put` is a reply to a request with no select.
+
 ### Writes go the other way for the same reason
 
 A write's **answer is the row**, so it goes into the store and everything drawing

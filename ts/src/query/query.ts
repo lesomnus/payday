@@ -62,7 +62,7 @@ import {
 import { Code, ConnectError, createClient, type CallOptions, type Transport } from '@connectrpc/connect'
 
 import { random } from '../random.js'
-import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type Representation, type Presence, type Store, type Writes } from '../store/index.js'
+import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
 
 /**
  * IDENTITY_HEADER is what every call made here says its store's identity in,
@@ -594,7 +594,7 @@ export class Queries {
 
 			// Into the store first, so the rows exist before anything reads
 			// them, and the entry names them afterwards.
-			v.refs = this.absorb(v.method.output, res)
+			v.refs = this.absorb(v.method.output, res, this.asked(v.method, v.input))
 			v.res = res
 
 			this.settle(v, 'ok', undefined)
@@ -615,7 +615,7 @@ export class Queries {
 	 */
 	private landed(method: DescMethod, req: Message, res: Message): Set<string> {
 		const touched = new Set<string>()
-		for (const r of this.absorb(method.output, res)) touched.add(r.typeName)
+		for (const r of this.absorb(method.output, res, this.asked(method, req))) touched.add(r.typeName)
 
 		const gone = this.erased(method, req)
 		if (gone !== undefined) {
@@ -909,14 +909,35 @@ export class Queries {
 	}
 
 	/**
-	 * absorb writes every entity a response carried into the store, and answers
-	 * with what it named.
+	 * asked is what a request asked of the rows its reply carries: the select
+	 * it was sent with -- by [versioned], so with the version too -- or
+	 * undefined for a request that carried none, which the server answers
+	 * with everything.
+	 */
+	private asked(method: DescMethod, req: Message): Selected | undefined {
+		const f = method.input.fields.find((v) => v.localName === 'select')
+		if (f?.fieldKind !== 'message') return undefined
+
+		const sent = versioned(method.input, req, this.entities)
+		if (!isFieldSet(sent, f)) return undefined
+
+		return { schema: f.message, select: (sent as unknown as Record<string, Message>)['select']! }
+	}
+
+	/**
+	 * absorb writes every entity a response carried into the store, told what
+	 * the request asked of it, and answers with what it named.
 	 *
 	 * The order is the response's, because that is the order the server chose
 	 * and it is the only one that means anything -- a page shows a list in the
 	 * order a `List` answered, sorted by a key the server has an index for.
+	 *
+	 * A select is about the entity it is named for, `<Entity>Select`, which is
+	 * how the generator writes it and how [versioned] reads it. A row of any
+	 * other entity in the reply is written as everything: a select says
+	 * nothing of it.
 	 */
-	private absorb(desc: DescMessage, v: Message): { typeName: string; id: string }[] {
+	private absorb(desc: DescMessage, v: Message, asked: Selected | undefined): { typeName: string; id: string }[] {
 		const refs: { typeName: string; id: string }[] = []
 
 		const walk = (d: DescMessage, m: Message): void => {
@@ -924,7 +945,8 @@ export class Queries {
 			if (entity !== undefined) {
 				const id = key((m as unknown as { id?: Uint8Array }).id)
 				if (id !== '') {
-					this.store.put(d.typeName, m)
+					const of = asked?.schema.typeName === `${d.typeName}Select` ? asked : undefined
+					this.store.answer(d.typeName, of, m)
 					refs.push({ typeName: d.typeName, id })
 				}
 
@@ -1022,7 +1044,7 @@ export class Queries {
 
 		try {
 			const res = fromBinary(v.method.output, held) as Message
-			v.refs = this.absorb(v.method.output, res)
+			v.refs = this.absorb(v.method.output, res, this.asked(v.method, v.input))
 			v.res = res
 		} catch {
 			// Bytes that no longer decode, which is a response message whose
