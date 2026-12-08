@@ -97,6 +97,15 @@ func TestTheGateReadsWhatAWritesNameGoesThrough(t *testing.T) {
 		x.NotContains(out, "func (s gateDock) "+verb+"(", "a name that goes through nothing is not read")
 	}
 
+	// Neither moves an edge, so the plan the document compiles to is asked
+	// nothing: it is compiled for the refusal alone, and a name for it would
+	// be a variable declared and not used, which does not build.
+	for _, e := range []string{"Robot", "Bay"} {
+		apply := body("func (s gate" + e + ") Apply(")
+		x.Contains(apply, "_, err := ormpatch.Compile(gate"+e+"Entity, req.GetPatch())", e)
+		x.NotContains(apply, "plan", e)
+	}
+
 	for _, e := range []string{"Tenant", "Robot"} {
 		through := body("func (s Gate) through" + e + "(")
 		x.Equal(1, strings.Count(out, "func (s Gate) through"+e+"("), e)
