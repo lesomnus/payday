@@ -1428,6 +1428,7 @@ only test for whether it belongs on this list.
 | `stamp:` through a mutable or nullable step | a column that goes on saying where the row used to belong |
 | `personal` beside `secret`, on an edge, or on the key | one thing said twice, or a declaration on what the trail names a row by |
 | `(payday.field)` on a field of a message that is not an entity, or one the ORM maps to no column | a declaration nothing reads, kept as if it were |
+| a field of an entity that is a `payday.Asset`, or holds one anywhere in it -- a message, a list, a map's values -- `stamped` or not; until generation claims one (payday#410) | a file kept as the request named it, never claimed: another tenant's upload, or nothing, behind a URL its writer chose |
 | `agrees:` through a mutable step | an agreement true only until somebody repoints it |
 | `list:` with no `max` | an answer with no cap |
 | `list:` order not ending in the key | a cursor that repeats or skips a row |

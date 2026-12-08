@@ -532,6 +532,90 @@ func mapped(e graph.Entity, fd protoreflect.FieldDescriptor) bool {
 	return false
 }
 
+// assetName is the message a file a row refers to is written as.
+var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
+
+// checkAssets refuses a field of an entity that is a `payday.Asset`, or that
+// holds one anywhere inside it -- in a message, a list, a map's values --
+// whatever else the field says, `stamped` included.
+//
+// Until generation writes the claim (payday#410, step 2), a generated write
+// stores a message field as the request wrote it. An asset kept that way was
+// never claimed: its digest names whatever the writer liked -- a file another
+// tenant uploaded, or nothing -- and its `url` is wherever the writer pointed
+// it, for every reader of the row to follow. So it is refused rather than
+// stored, and an app that wants a file now claims it in an RPC of its own
+// (`asset.Store.Claim`), on a message that is not an entity.
+//
+// An edge is passed over: it holds the key of a row of its own kind, and that
+// entity is refused for its own fields.
+func checkAssets(e graph.Entity, m *protogen.Message) error {
+	edges := map[protoreflect.FieldNumber]bool{}
+	for p := range e.Props() {
+		if _, ok := p.(graph.Edge); ok {
+			edges[p.Descriptor().Number()] = true
+		}
+	}
+
+	// Shared by every field: a message once walked without meeting an asset
+	// holds none however it is reached again, and a message that holds itself
+	// is walked once.
+	seen := map[protoreflect.FullName]bool{}
+	fs := m.Desc.Fields()
+	for i := range fs.Len() {
+		fd := fs.Get(i)
+		if edges[fd.Number()] {
+			continue
+		}
+
+		at, ok := assetIn(fd, seen)
+		if !ok {
+			continue
+		}
+		where := "is a payday.Asset"
+		if len(at) > 0 {
+			where = "holds a payday.Asset, at " + strings.Join(append([]string{string(fd.Name())}, at...), ".")
+		}
+
+		return fmt.Errorf(
+			"%s: %s, and a generated write would keep it as the request wrote it, never claimed: "+
+				"a digest of anything, a url to anywhere. An entity holds no asset until generation "+
+				"claims one (payday#410); claim it in an RPC of your own with asset.Store.Claim",
+			fd.FullName(), where)
+	}
+
+	return nil
+}
+
+// assetIn is the path from `fd` to a `payday.Asset` its value holds -- empty
+// when it is one -- and whether there is one.
+func assetIn(fd protoreflect.FieldDescriptor, seen map[protoreflect.FullName]bool) ([]string, bool) {
+	md := fd.Message()
+	if fd.IsMap() {
+		md = fd.MapValue().Message()
+	}
+	if md == nil {
+		return nil, false
+	}
+	if md.FullName() == assetName {
+		return nil, true
+	}
+	if seen[md.FullName()] {
+		return nil, false
+	}
+	seen[md.FullName()] = true
+
+	fs := md.Fields()
+	for i := range fs.Len() {
+		f := fs.Get(i)
+		if at, ok := assetIn(f, seen); ok {
+			return append([]string{string(f.Name())}, at...), true
+		}
+	}
+
+	return nil, false
+}
+
 func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 	opts, _ := proto.GetExtension(m.Desc.Options(), pdpb.E_Entity).(*pdpb.Entity)
 	if opts == nil {
@@ -552,6 +636,10 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		return nil, fmt.Errorf("domain: 0 is what an identifier nothing registered reads as, so nothing may hold it")
 	case d > 255:
 		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; it must be 1..255", d)
+	}
+
+	if err := checkAssets(e, m); err != nil {
+		return nil, err
 	}
 
 	// The fields this entity says are written and never answered with. See
