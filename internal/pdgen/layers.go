@@ -1010,7 +1010,13 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrit
 	g.P("		return s.", name, "ServiceServer.Apply(ctx, req)")
 	g.P("	}")
 	g.P("")
-	g.P("	plan, err := ", pkgOrmpatch.Ident("Compile"), "(", entity, ", req.GetPatch())")
+	// A write that moves no edge and is no holder's is here for its name
+	// alone: the plan is asked nothing, and is compiled for the refusal.
+	plan := "plan"
+	if len(moves) == 0 && !refuse {
+		plan = "_"
+	}
+	g.P("	", plan, ", err := ", pkgOrmpatch.Ident("Compile"), "(", entity, ", req.GetPatch())")
 	g.P("	if err != nil {")
 	g.P("		// Refused here rather than passed on, in the codes the server behind")
 	g.P("		// gives the same document: one this layer cannot read is one it can")
