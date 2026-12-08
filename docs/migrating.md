@@ -12,6 +12,43 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The page package's floor is 0.1.7
+
+**It applies to you** if the app has a page (`ts/package.json`) and its
+`@lesomnus/payday` is older than 0.1.7. Until 0.1.7 was out, the caret of
+`^0.1.6` that the last floor set installed 0.1.6. `go tool pd doctor` says so:
+
+```
+ts has @lesomnus/payday 0.1.6, older than 0.1.7 -- payday's half of the page: on an older one the store empties the fields a reply did not ask for and keeps a field the server cleared
+
+    go tool pd upgrade
+```
+
+Below 0.1.7, a page can show what is not so, in two ways:
+
+- **A field another view shows goes empty.** A list that selects part of a
+  row, `alias` say, empties the `name` another view of the same row is
+  showing.
+- **A field the server cleared stays.** An edge or a moment set to nothing
+  on the server is still shown as it was.
+
+From 0.1.7, the store writes what each reply was asked for: a field asked for
+takes what arrived, or is cleared when nothing did, and a field not asked for
+stays as it is held.
+
+`go tool pd upgrade` moves the page to `^0.1.7`, installs it, and says why as
+it does:
+
+```
+pd: @lesomnus/payday 0.1.6 -> ^0.1.7: below 0.1.7, payday's half of the page: on an older one the store empties the fields a reply did not ask for and keeps a field the server cleared
+```
+
+**Nothing to write.** The query layer tells the store what each reply was
+asked. `store.put` and `store.apply` with nothing said still mean the whole
+row. An app that writes a reply to a request with a select itself can say what
+was asked with `store.answer`. An app that worked around a cleared field by
+erasing the row and writing it again can stop.
+
 ## A query under eight letters finds no row by its identifier
 
 **It applies to you** if an entity of yours declares `id` in its
