@@ -471,6 +471,41 @@ If you do need to reach inside from SQL, ent's `sqljson` predicates work on the
 column — and the path is protojson's spelling, so `Path("displayName")` and
 `Path("howMany")` find the row while `Path("how_many")` finds nothing.
 
+#### A file the row refers to: `payday.Asset`
+
+An archive, an image, a document is a message of this kind too, and payday has
+one for it: `payday.Asset` (`payday/asset.proto`), the bytes or a ref to fetch
+them -- URL, digest, size, media type.
+
+```proto
+import "payday/asset.proto";
+
+message Manual {
+  ...
+  payday.Asset file = 9;
+}
+```
+
+A request's asset says how to get the bytes; what the row keeps and every read
+answers with is a ref to the server's own copy. The handler is what turns one
+into the other, and the checking in between -- the digest held to, the size
+bounded before anything is read, a relative URL opened only as the server's
+own, a URL somebody else chose fetched only from a public address -- is
+`asset.Resolver`'s:
+
+```go
+r := asset.Resolver{Limit: 32 << 20, Own: myFiles, Fetch: asset.HTTPS{}}
+b, err := r.Bytes(ctx, req.GetFile())
+if err != nil {
+	return nil, pderr.At("file", err)
+}
+// keep b wherever this app keeps files, then answer with
+// asset.RefTo("files/"+id, b, mediaType)
+```
+
+Where the copy is kept is the app's. The package comment of `payday/asset` has
+why there is no fetcher for every scheme.
+
 ### A field about a person
 
 A name, an address, a phone number — a value that is somebody's, on a row that
