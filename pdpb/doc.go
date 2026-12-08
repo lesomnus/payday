@@ -17,6 +17,8 @@
 //	                  its subscriber may read it; see payday/resource.
 //	TokenService      what a token stands for, asked of whoever issued it; see
 //	                  auth.Remote.
+//	Asset             a body of bytes an entity refers to, given by URL or
+//	                  inline; a server resolves it and answers with its own.
 //
 // # Why an app imports it
 //
