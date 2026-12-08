@@ -165,6 +165,13 @@ export class Store {
 	 */
 	private heard: Map<Key, Set<string> | typeof GONE> | undefined
 
+	/**
+	 * heardBlobs is every answer kept or dropped here before the mirror was
+	 * read, which [Store.hydrate] does not take the mirror's in place of. Kept
+	 * as [Store.heard] is.
+	 */
+	private heardBlobs: Set<string> | undefined
+
 	/** Whether [Store.hydrate] is reading the mirror, which nothing is written to meanwhile. */
 	private reading = false
 
@@ -177,6 +184,7 @@ export class Store {
 		this.by = by
 		this.disk = disk
 		this.heard = disk === undefined ? undefined : new Map()
+		this.heardBlobs = disk === undefined ? undefined : new Set()
 		this.writes = new Writes(disk?.queue, () => this.touch(WRITES))
 		for (const typeName of by.keys()) this.rows.set(typeName, new Map())
 	}
@@ -209,11 +217,17 @@ export class Store {
 	 *
 	 * And a row a reply here said is gone stays gone.
 	 *
+	 * An answer a query kept here ([Store.setBlob]) before this is done is
+	 * that query's, and the mirror's for the same key is not taken; nor is one
+	 * this page dropped. The mirror's answer for a key nothing here kept is.
+	 *
 	 * Nothing reaches the mirror while this reads it, so that what a reply
 	 * lands meanwhile does not replace the copy being read; it is written out
-	 * once this is done. A row written out before this was called has
-	 * replaced its copy already, and what only the mirror held of it is gone:
-	 * so this is called first, as the page opens, and awaited or not.
+	 * once this is done. A reply written out before this was called has
+	 * replaced the mirror's copy of its row already, and costs the fields only
+	 * the mirror had of it until something asks for them again -- nothing
+	 * stale comes back. So this is called first, as the page opens, awaited or
+	 * not.
 	 *
 	 * What it does **not** do is make anything current. The rows are as old as
 	 * the tab that wrote them, and what makes them true again is the reads a
@@ -231,7 +245,8 @@ export class Store {
 			await this.writes.reload()
 
 			const held = await this.disk.load()
-			for (const [k, v] of held.blobs) this.blobs.set(k, v)
+			const kept = this.heardBlobs
+			for (const [k, v] of held.blobs) if (!kept?.has(k)) this.blobs.set(k, v)
 
 			const heard = this.heard
 			this.batch(() => {
@@ -273,6 +288,7 @@ export class Store {
 			})
 		} finally {
 			this.heard = undefined
+			this.heardBlobs = undefined
 			this.reading = false
 			if (this.queued.size > 0 || this.queuedBlobs.size > 0) this.schedule()
 		}
@@ -388,6 +404,7 @@ export class Store {
 
 	/** setBlob keeps one, or drops it when given nothing. */
 	setBlob(key: string, v: Uint8Array | undefined): void {
+		this.heardBlobs?.add(key)
 		if (v === undefined) this.blobs.delete(key)
 		else this.blobs.set(key, v)
 

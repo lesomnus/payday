@@ -15,7 +15,7 @@
  * them is a reason to leave the logic untested.
  */
 
-import { create } from '@bufbuild/protobuf'
+import { create, toBinary } from '@bufbuild/protobuf'
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import type { Transport } from '@connectrpc/connect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -239,6 +239,37 @@ describe('a mirror read after a reply ends as though it had been read first', ()
 
 		expect(b.row(Robot.typeName, v.id)).toBeUndefined()
 		b.close()
+	})
+
+	it('keeps the list a query answered here, and not one it dropped', async () => {
+		// Two answers on disk: the list as the last page had it, and one this
+		// page will drop.
+		const list = (...vs: RobotMsg[]) => toBinary(RobotListResponseSchema, create(RobotListResponseSchema, { items: vs }))
+		const old = robot('arm-01', t1)
+		const a = await opened()
+		a.setBlob('list', list(old))
+		a.setBlob('dropped', list(old))
+		await a.flushed()
+		a.close()
+
+		// The list answered again before the mirror was read, with a robot
+		// more, and the other let go.
+		const now = list(old, robot('arm-02', t2))
+		const b = await unread()
+		b.setBlob('list', now)
+		b.setBlob('dropped', undefined)
+		await b.hydrate()
+
+		expect(b.blob('list')).toEqual(now)
+		expect(b.blob('dropped')).toBeUndefined()
+
+		// And so on disk, for the page after.
+		await b.flushed()
+		b.close()
+		const c = await opened()
+		expect(c.blob('list')).toEqual(now)
+		expect(c.blob('dropped')).toBeUndefined()
+		c.close()
 	})
 })
 
