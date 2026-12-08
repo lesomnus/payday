@@ -24,14 +24,14 @@ import 'fake-indexeddb/auto'
 
 import { pdid } from '@lesomnus/payday'
 import { Queries } from '@lesomnus/payday/query'
-import { Store, type Disk } from '@lesomnus/payday/store'
+import { key, Store, type Disk } from '@lesomnus/payday/store'
 import { deleteDisk, deleteOtherDisks, openDisk } from '@lesomnus/payday/store/idb'
 
 import { entities, Robot, Tenant } from '../gen/entities.js'
-import { RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
-import { RobotService, RobotListResponseSchema } from '../gen/app/robot_svc_pb.js'
+import { CellSchema, RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
+import { RobotService, RobotListResponseSchema, RobotSelectSchema } from '../gen/app/robot_svc_pb.js'
 import { TenantSchema } from '../gen/app/payday/tenant_pb.js'
-import { RobotDomain, TenantDomain } from '../gen/domains.js'
+import { CellDomain, RobotDomain, TenantDomain } from '../gen/domains.js'
 
 let at: { name: string; identity: string }
 let n = 0
@@ -142,6 +142,101 @@ describe('a reload draws what the last one had', () => {
 		a.close()
 
 		const b = await opened()
+		expect(b.row(Robot.typeName, v.id)).toBeUndefined()
+		b.close()
+	})
+})
+
+describe('a mirror read after a reply ends as though it had been read first', () => {
+	const t1 = new Date('2026-01-01T00:00:00Z')
+	const t2 = new Date('2026-01-02T00:00:00Z')
+
+	/** kept writes a robot to the mirror, at `at`, with a keeper, an attestation and a cell. */
+	async function kept(at: Date): Promise<RobotMsg> {
+		const a = await opened()
+		const v = create(RobotSchema, {
+			...robot('arm-01', at),
+			keeper: 'ops@example.com',
+			dateAttested: timestampFromDate(t1),
+			cell: create(CellSchema, { id: pdid.newId(CellDomain).bytes }),
+		})
+		a.put(Robot.typeName, v)
+		await a.flushed()
+		a.close()
+
+		return v
+	}
+
+	/** unread is the next page's store, its mirror not read yet. */
+	async function unread(): Promise<Store> {
+		return Store.open(entities, { ...at, disk: await openDisk(entities, at) })
+	}
+
+	/** reply is what a read asking for the alias, the cell and the attestation answered: renamed, neither of the others. */
+	function reply(b: Store, v: RobotMsg, when: Date): void {
+		const select = create(RobotSelectSchema, { alias: true, cell: {}, dateAttested: true, dateUpdated: true })
+		b.answer(
+			Robot.typeName,
+			{ schema: RobotSelectSchema, select },
+			create(RobotSchema, { id: v.id, alias: 'renamed', dateUpdated: timestampFromDate(when) }),
+		)
+	}
+
+	for (const [said, when] of [
+		['at the same version', t1],
+		['newer', t2],
+	] as const) {
+		it(`keeps what a reply ${said} said, and fills the rest from the mirror`, async () => {
+			const v = await kept(t1)
+
+			const b = await unread()
+			reply(b, v, when)
+			await b.hydrate()
+
+			const check = (s: Store) => {
+				const row = s.row(Robot.typeName, v.id)
+
+				// What the reply spoke for: changed, and cleared.
+				expect(row?.alias).toBe('renamed')
+				expect(row).not.toHaveProperty('cellId')
+				expect(row).not.toHaveProperty('dateAttested')
+
+				// What it did not: the mirror's.
+				expect(row?.keeper).toBe('ops@example.com')
+				expect(row?.['tenantId']).toBe(key(v.tenant!.id))
+			}
+			check(b)
+
+			// And that is the row on disk now, for the page after.
+			await b.flushed()
+			b.close()
+			const c = await opened()
+			check(c)
+			c.close()
+		})
+	}
+
+	it('takes the mirror whole where it is newer than every reply', async () => {
+		const v = await kept(t2)
+
+		const b = await unread()
+		reply(b, v, t1)
+		await b.hydrate()
+
+		const row = b.row(Robot.typeName, v.id)
+		expect(row?.alias).toBe('arm-01')
+		expect(row?.['cellId']).toBe(key(v.cell!.id))
+		expect(row).toHaveProperty('dateAttested')
+		b.close()
+	})
+
+	it('leaves gone a row a reply said is gone', async () => {
+		const v = await kept(t1)
+
+		const b = await unread()
+		b.apply(Robot.typeName, [{ id: v.id }])
+		await b.hydrate()
+
 		expect(b.row(Robot.typeName, v.id)).toBeUndefined()
 		b.close()
 	})
