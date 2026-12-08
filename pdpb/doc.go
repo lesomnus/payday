@@ -17,6 +17,8 @@
 //	                  its subscriber may read it; see payday/resource.
 //	TokenService      what a token stands for, asked of whoever issued it; see
 //	                  auth.Remote.
+//	Asset             a file a row refers to, by the digest of what was
+//	                  uploaded; see payday/asset.
 //
 // # Why an app imports it
 //

@@ -2142,3 +2142,127 @@ enum Mood {
 		}
 	}
 }
+
+// TestAnAssetOnAnEntityIsRefused: a generated write keeps a message field as
+// the request wrote it, so until generation claims a `payday.Asset` one on an
+// entity is a file nobody checked, and generation refuses it however it is
+// held (payday#410).
+func TestAnAssetOnAnEntityIsRefused(t *testing.T) {
+	const asset = "import \"payday/asset.proto\";\n"
+	robot := func(fields ...string) string {
+		return entity("Robot", `domain: 7, tenanted: {via: "tenant"}`,
+			append([]string{`Tenant tenant = 2 [(orm.edge) = {}];`}, fields...)...)
+	}
+
+	for _, tt := range []struct {
+		what string
+		src  string
+		says string
+	}{{
+		what: "a field that is one",
+		src:  robot(`payday.Asset manual = 8;`),
+		says: "test.Robot.manual: is a payday.Asset",
+	}, {
+		what: "a field that is one and stamped",
+		src:  robot(`payday.Asset manual = 8 [(payday.field) = {stamped: true}];`),
+		says: "test.Robot.manual: is a payday.Asset",
+	}, {
+		what: "a list of them",
+		src:  robot(`repeated payday.Asset manuals = 8;`),
+		says: "test.Robot.manuals: is a payday.Asset",
+	}, {
+		what: "a map of them",
+		src:  robot(`map<string, payday.Asset> manuals = 8;`),
+		says: "test.Robot.manuals: is a payday.Asset",
+	}, {
+		what: "one in a message the column holds",
+		src: `
+message Doc {
+  string title = 1;
+  payday.Asset file = 2;
+}
+` + robot(`Doc doc = 8;`),
+		says: "test.Robot.doc: holds a payday.Asset, at doc.file",
+	}, {
+		what: "one in a list of messages inside a map of messages",
+		src: `
+message Shelf {
+  repeated Doc docs = 1;
+}
+message Doc {
+  payday.Asset file = 1;
+}
+` + robot(`map<string, Shelf> shelves = 8;`),
+		says: "test.Robot.shelves: holds a payday.Asset, at shelves.docs.file",
+	}, {
+		what: "one in a message that holds itself",
+		src: `
+message Node {
+  repeated Node children = 1;
+  payday.Asset file = 2;
+}
+` + robot(`Node tree = 8;`),
+		says: "test.Robot.tree: holds a payday.Asset, at tree.file",
+	}, {
+		what: "one reached only through a message that holds itself",
+		src: `
+message Node {
+  Node next = 1;
+  Leaf leaf = 2;
+}
+message Leaf {
+  payday.Asset file = 1;
+}
+` + robot(`Node tree = 8;`),
+		says: "test.Robot.tree: holds a payday.Asset, at tree.leaf.file",
+	}, {
+		what: "one on a message nested in the entity",
+		src: tenant + `
+message Robot {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  message Part {
+    payday.Asset drawing = 1;
+  }
+  repeated Part parts = 8;
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}, erase: {}}};
+  option (payday.entity) = {domain: 7, global: {}, erase: {hard: {}}};
+}`,
+		says: "test.Robot.parts: holds a payday.Asset, at parts.drawing",
+	}} {
+		t.Run(tt.what, func(t *testing.T) {
+			src := asset + tt.src
+			if !strings.Contains(tt.src, "message Tenant") {
+				src = asset + tenant + tt.src
+			}
+			_, err := read(t, src)
+			if err == nil {
+				t.Fatal("generated anyway")
+			}
+			if !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("the refusal does not say %q:\n%s", tt.says, err)
+			}
+			t.Log(err)
+		})
+	}
+
+	// What is not an entity is not refused: a request of an RPC of the app's
+	// own is where a file is claimed until generation does it. Nor is an
+	// entity whose messages hold themselves and no asset, which a walk that
+	// did not stop at what it had seen would never finish.
+	t.Run("a message that is not an entity, beside one that holds itself", func(t *testing.T) {
+		_, err := read(t, asset+tenant+`
+message AttachRequest {
+  bytes robot = 1;
+  payday.Asset file = 2;
+}
+message Node {
+  repeated Node children = 1;
+  map<string, Node> named = 2;
+  string label = 3;
+}
+`+robot(`Node tree = 8;`))
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+}
