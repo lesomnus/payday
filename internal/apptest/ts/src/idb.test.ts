@@ -108,6 +108,29 @@ describe('a reload draws what the last one had', () => {
 		b.close()
 	})
 
+	it('comes back without a field the server cleared', async () => {
+		const a = await opened()
+		const v = robot('arm-01', new Date('2026-01-01T00:00:00Z'))
+		v.dateAttested = timestampFromDate(new Date('2026-01-01T00:00:00Z'))
+		a.put(Robot.typeName, v)
+		await a.flushed()
+
+		// The same row a day later with no attestation, which is the row whole:
+		// the field is cleared, in memory and then on disk.
+		const w = create(RobotSchema, { ...v, dateUpdated: timestampFromDate(new Date('2026-01-02T00:00:00Z')) })
+		w.dateAttested = undefined
+		a.put(Robot.typeName, w)
+		expect(a.row(Robot.typeName, v.id)).not.toHaveProperty('dateAttested')
+		await a.flushed()
+		a.close()
+
+		const b = await opened()
+		expect(b.row(Robot.typeName, v.id)).not.toHaveProperty('dateAttested')
+		expect(b.get<RobotMsg>(Robot.typeName, v.id)?.dateAttested).toBeUndefined()
+		expect(b.row(Robot.typeName, v.id)?.alias).toBe('arm-01')
+		b.close()
+	})
+
 	it('forgets a removal too', async () => {
 		const a = await opened()
 		const v = robot('arm-01', new Date('2026-01-01T00:00:00Z'))

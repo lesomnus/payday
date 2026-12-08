@@ -131,6 +131,12 @@ A few things it is worth knowing before reaching for it:
   draws what it had instead of a spinner for it. It expires after a week by
   default (`openDisk(entities, at, { keep })`), which bounds both how large it
   gets and how old a restored answer may be.
+- **A reply says what it was asked.** The store is told the select each reply
+  was asked with and writes that: a field asked for takes what arrived, or is
+  cleared when nothing did, and a field not asked for stays as it is held. A
+  reply to a request with no select, a write's answer and a `Watch` item are
+  the row whole. The query layer says it for you; `store.answer` is how an app
+  that writes a reply itself says it, and `store.put` means the whole row.
 - **Order and membership are the server's answers.** The store holds rows by
   identifier and never sorts or filters a partial copy, which would answer a
   different question confidently.
