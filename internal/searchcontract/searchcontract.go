@@ -668,22 +668,39 @@ func findMatchesTheIdentifierAfterIDQuery(t *testing.T, s Subject) {
 // person typing the digits of a number finds the named row alone. A kind that
 // names only the identifier is asked nothing an engine could answer, and
 // answers no row rather than every row.
+//
+// Seven letters of an identifier are compared with no identifier; with the
+// name they are, and what the name answers is the engine's in the unspecified
+// mode, which is whatever it thinks best. OpenSearch reads `cd0057e` as the
+// words `c`, `d`, `0057` and `e` -- nori cuts where letters turn to digits --
+// and one of them is the name's first, so it answers the named row; pdtest's
+// engine reads the mode as Contains and does not. Both keep the contract, so
+// what is held with the name beside the identifier is that the identifier
+// adds nothing to what the name alone answers, and no row at all only in the
+// literal modes, which Match defines. Held as "no row" in every mode, this
+// failed one OpenSearch run in seven (payday#407): the letters beside `0057`
+// were the random part of the identifier, and a run failed when both were
+// letters. They are written here, `d0057e` and `0057e`, so that every run asks
+// what that one did. `0057e` at the start was not luck's but the calendar's:
+// the fifth digit is the clock's, one value for three days, a letter for
+// eighteen days in every fifty -- from 2026-12-22 23:04 UTC to 2027-01-10,
+// the next time -- and every run in those days would have failed.
 func findComparesNoIdentifierWithAShortQuery(t *testing.T, s Subject) {
 	x := require.New(t)
 	e := fresh(t, s, "one", "s")
 	tn := newTenant()
 
-	holding := func(at int) pdid.Id {
+	holding := func(at int, digits string) pdid.Id {
 		id := pdid.New(robotDomain)
 		h := []byte(search.ID(id))
-		copy(h[at:], "0057")
+		copy(h[at:], digits)
 		var v pdid.Id
 		_, err := hex.Decode(v[:], h)
 		x.NoError(err)
 		x.Equal(id.Domain(), v.Domain(), "the digits written are not the version, variant or domain")
 		return v
 	}
-	start, inside, across := holding(0), holding(24), holding(21)
+	start, inside, across := holding(0, "0057e"), holding(23, "d0057e"), holding(21, "0057")
 	named := pdid.New(robotDomain)
 	for strings.Contains(search.ID(named), "0057") {
 		named = pdid.New(robotDomain)
@@ -721,7 +738,10 @@ func findComparesNoIdentifierWithAShortQuery(t *testing.T, s Subject) {
 		h := search.ID(inside)
 		for _, q := range []string{h[22:29], h[22:25] + "-" + h[25:27] + " " + h[27:29], search.ID(start)[:7]} {
 			x.Empty(find(q, mode, idOnly), "%s %q", mode, q)
-			x.Empty(find(q, mode, both), "%s %q", mode, q)
+			x.Equal(find(q, mode, nameOnly), find(q, mode, both), "%s %q: the identifier beside the name adds nothing", mode, q)
+			if mode != search.Unspecified {
+				x.Empty(find(q, mode, both), "%s %q", mode, q)
+			}
 		}
 	}
 
