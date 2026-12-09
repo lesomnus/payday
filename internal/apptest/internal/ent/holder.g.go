@@ -43,5 +43,8 @@ func (e *Holder) Proto() *apptest.Holder {
 	if e.Account != nil {
 		x.SetAccount(e.Account[:])
 	}
+	if e.Portrait != nil {
+		x.SetPortrait(e.Portrait)
+	}
 	return x
 }

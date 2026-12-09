@@ -9,6 +9,7 @@ import (
 
 	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -25,6 +26,18 @@ type PairingUpdate struct {
 // Where appends a list predicates to the PairingUpdate builder.
 func (_u *PairingUpdate) Where(ps ...predicate.Pairing) *PairingUpdate {
 	_u.mutation.Where(ps...)
+	return _u
+}
+
+// SetPlan sets the "plan" field.
+func (_u *PairingUpdate) SetPlan(v *pdpb.Asset) *PairingUpdate {
+	_u.mutation.SetPlan(v)
+	return _u
+}
+
+// ClearPlan clears the value of the "plan" field.
+func (_u *PairingUpdate) ClearPlan() *PairingUpdate {
+	_u.mutation.ClearPlan()
 	return _u
 }
 
@@ -89,6 +102,22 @@ func (_u *PairingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			}
 		}
 	}
+	if value, ok := _u.mutation.Plan(); ok {
+		vv, err := entpairing.ValueScanner.Plan.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entpairing.FieldPlan, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entpairing.FieldPlan); ok {
+		_spec.SetField(entpairing.FieldPlan, field.TypeJson, e)
+	}
+	if _u.mutation.PlanCleared() {
+		_spec.ClearField(entpairing.FieldPlan, field.TypeJson)
+	}
 	if _u.mutation.DateCreatedCleared() {
 		_spec.ClearField(entpairing.FieldDateCreated, field.TypeTime)
 	}
@@ -112,6 +141,18 @@ type PairingUpdateOne struct {
 	hooks     []Hook
 	mutation  *PairingMutation
 	modifiers []func(*sql.UpdateBuilder)
+}
+
+// SetPlan sets the "plan" field.
+func (_u *PairingUpdateOne) SetPlan(v *pdpb.Asset) *PairingUpdateOne {
+	_u.mutation.SetPlan(v)
+	return _u
+}
+
+// ClearPlan clears the value of the "plan" field.
+func (_u *PairingUpdateOne) ClearPlan() *PairingUpdateOne {
+	_u.mutation.ClearPlan()
+	return _u
 }
 
 // Mutation returns the PairingMutation object of the builder.
@@ -204,6 +245,22 @@ func (_u *PairingUpdateOne) sqlSave(ctx context.Context) (_node *Pairing, err er
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.Plan(); ok {
+		vv, err := entpairing.ValueScanner.Plan.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entpairing.FieldPlan, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entpairing.FieldPlan); ok {
+		_spec.SetField(entpairing.FieldPlan, field.TypeJson, e)
+	}
+	if _u.mutation.PlanCleared() {
+		_spec.ClearField(entpairing.FieldPlan, field.TypeJson)
 	}
 	if _u.mutation.DateCreatedCleared() {
 		_spec.ClearField(entpairing.FieldDateCreated, field.TypeTime)

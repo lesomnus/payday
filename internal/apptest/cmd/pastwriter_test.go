@@ -236,7 +236,7 @@ func (b *built) aboveTheGate(t *testing.T) app.Server {
 	s, err := app.Build(walled.WithWatch(b.Watch),
 		pd.AuditBuild(),
 		pd.SecretBuild(),
-		pd.GateBuild(),
+		gateBuild(),
 		core.Build(b.Drv, b.Contents),
 	)
 	require.NoError(t, err)

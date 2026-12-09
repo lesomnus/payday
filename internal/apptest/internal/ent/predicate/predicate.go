@@ -90,6 +90,17 @@ type Owed func(*sql.Selector)
 // Pairing is the predicate function for pairing builders.
 type Pairing func(*sql.Selector)
 
+// PairingOrErr calls the predicate only if the error is not nit.
+func PairingOrErr(p Pairing, err error) Pairing {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
+
 // Pallet is the predicate function for pallet builders.
 type Pallet func(*sql.Selector)
 
@@ -104,6 +115,17 @@ type Reading func(*sql.Selector)
 
 // Robot is the predicate function for robot builders.
 type Robot func(*sql.Selector)
+
+// RobotOrErr calls the predicate only if the error is not nit.
+func RobotOrErr(p Robot, err error) Robot {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
 
 // RowSeal is the predicate function for rowseal builders.
 type RowSeal func(*sql.Selector)
@@ -122,6 +144,17 @@ type Tally func(*sql.Selector)
 
 // Tenant is the predicate function for tenant builders.
 type Tenant func(*sql.Selector)
+
+// TenantOrErr calls the predicate only if the error is not nit.
+func TenantOrErr(p Tenant, err error) Tenant {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
 
 // Thing is the predicate function for thing builders.
 type Thing func(*sql.Selector)

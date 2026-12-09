@@ -164,8 +164,14 @@ cd ts && npm install && npm run dev
 
 No `bytes` field on a request for a file, and no RPC that takes one. A file is
 `POST`ed over HTTP to `assets.path` (`/assets/`), which answers its digest; the
-row is written with that digest in a `payday.Asset`, and the RPC that writes it
-hands it to `s.Assets.Claim` with the tenant **of the row**. A message is held
+row is written with that digest in a `payday.Asset` field of the entity, and
+the generated gate claims it, for the tenant **of the row**, on the Add, Patch
+or Apply that sets it. A write that does not pass the gate -- through
+`Ungated`, or a layer of yours -- hands it to `s.Assets.Claim` itself, with the
+tenant of the row. A schema with such a field does not start without
+`assets.dir`; a test or the sandbox sets `AssetStores: flob.NewMemStores()`,
+and the sandbox, having no listener, takes a file `embedded` -- and cannot
+serve it back: the row's `url` is served by nothing in a page. A message is held
 whole in memory, capped at the server's size, a third larger as a page's JSON,
 and cut by the call's deadline; the upload is none of those. `embedded` is for
 a file of a few KiB and no more. payday's `docs/guide/files.md` has the flow,

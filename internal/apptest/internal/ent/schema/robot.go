@@ -4,12 +4,14 @@
 package schema
 
 import (
+	pdpb "github.com/lesomnus/payday/pdpb"
 	ent "github.com/protobuf-orm/ent"
 	entsql "github.com/protobuf-orm/ent/dialect/entsql"
 	schema "github.com/protobuf-orm/ent/schema"
 	edge "github.com/protobuf-orm/ent/schema/edge"
 	field "github.com/protobuf-orm/ent/schema/field"
 	index "github.com/protobuf-orm/ent/schema/index"
+	entpb "github.com/protobuf-orm/protoc-gen-orm-ent/runtime/entpb"
 )
 
 type Cell struct {
@@ -144,6 +146,8 @@ func (Robot) Fields() []ent.Field {
 		field.Uuid("owner_id").
 			Nillable().
 			Optional(),
+		field.Json("manual", &pdpb.Asset{}).ValueScanner(entpb.ValueScanner[*pdpb.Asset]{}).
+			Optional(),
 		field.Time("date_updated"),
 		field.Time("date_created").
 			Immutable().
@@ -204,6 +208,8 @@ func (Pairing) Fields() []ent.Field {
 		field.Uuid("id").
 			Unique().
 			Immutable(),
+		field.Json("plan", &pdpb.Asset{}).ValueScanner(entpb.ValueScanner[*pdpb.Asset]{}).
+			Optional(),
 		field.Time("date_created").
 			Immutable().
 			Optional(),

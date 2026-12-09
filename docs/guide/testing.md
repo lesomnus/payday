@@ -489,7 +489,7 @@ func TestNoGeneratedPathGetsRoundTheRelations(t *testing.T) {
 			a := NewApp(t)
 			guard, err := pd.NewRelations(engine, relation.Options{Entities: []string{"*.*"}})
 			require.NoError(t, err)
-			stack, err := app.Build(a.WalledSink.WithRelations(guard) /* your layers, as serve.go stacks them */, pd.GateBuild())
+			stack, err := app.Build(a.WalledSink.WithRelations(guard) /* your layers, as serve.go stacks them */, pd.GateBuild(pd.GateAssets(a.Assets)))
 			require.NoError(t, err)
 			return pdtest.Served{
 				Server: a.Grpc(t, stack), // the *grpc.Server serve.go builds, interceptors and all
@@ -510,7 +510,12 @@ names:
 
 - `Serve` is called once a walk, on a fresh database, with the engine the
   walk asks; it builds the Guard from that engine for `*.*` and installs it on
-  the walled sink the way `serve.go` does.
+  the walled sink the way `serve.go` does. `a.Assets` is the file store your
+  harness built, in memory (`AssetStores: flob.NewMemStores()`): a gate whose
+  schema has a `payday.Asset` field does not build without one. A test process
+  that serves such an app -- `Serve`, not only `Build` -- names
+  `server.http.addr` too (`127.0.0.1:0` will do), since a server that keeps
+  files is refused without the listener that serves them.
 - `Server` is the `*grpc.Server` your app serves -- its interceptors and every
   service registered, since what is registered is what is walked.
 - `Guard` is the one installed: the walk asks it which entities it decides.

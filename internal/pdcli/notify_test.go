@@ -107,6 +107,7 @@ import (
     "sync"
     "time"
     "sync/atomic"
+    "github.com/lesomnus/flob"
     "github.com/lesomnus/payday/internal/apptest/cli"
     "github.com/lesomnus/payday/config"
     "github.com/lesomnus/payday/config/brokerpg"
@@ -145,7 +146,7 @@ func TestGeneratedGlobalNotification(t *testing.T){
     driver,dsn:=pdtest.DB(t)
     broker:=config.BrokerMemory
     if driver=="postgres"{broker=brokerpg.Name}
-    server,err:=cmd.Build(t.Context(),cmd.Config{Db:config.DbConfig{Driver:driver,Dsn:dsn},Watch:config.WatchConfig{Broker:broker}})
+    server,err:=cmd.Build(t.Context(),cmd.Config{Db:config.DbConfig{Driver:driver,Dsn:dsn},Watch:config.WatchConfig{Broker:broker},AssetStores:flob.NewMemStores()})
     require.NoError(t,err);defer server.Close()
     require.NoError(t,cli.Migrate(t.Context(),server))
     require.Zero(t,server.Ent.Tenant.Query().CountX(t.Context()))

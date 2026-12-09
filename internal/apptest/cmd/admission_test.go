@@ -32,7 +32,7 @@ func admitted(t *testing.T, b *built, policy admission.Policy, o admission.Optio
 	}
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(audit.Contents{})), bare.WithScope(pd.Wall()), pd.Admission(policy, o))
 	require.NoError(t, err)
-	stack, err := app.Build(sink, pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+	stack, err := app.Build(sink, pd.AuditBuild(), pd.SecretBuild(), gateBuild())
 	require.NoError(t, err)
 	return stack
 }

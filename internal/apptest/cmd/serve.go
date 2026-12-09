@@ -181,9 +181,12 @@ type Server struct {
 	Fresh *search.Fresh
 
 	// Assets is where the files rows refer to are kept (payday#410), and nil
-	// when `assets.dir` names no directory. A write of the app's own that
-	// takes a file hands the request's `payday.Asset` to its Claim, with the
-	// tenant of the row; [Server.Http] serves the uploads and downloads.
+	// when `assets.dir` names no directory -- which this app's schema, with
+	// files in it, does not build without. The gate claims each file a write
+	// through [Server.Walled] sets (payday#413); a write of the app's own that
+	// does not pass the gate -- through [Server.Ungated], or a layer's through
+	// `s.Next()` -- hands the request's `payday.Asset` to its Claim, with the
+	// tenant of the row. [Server.Http] serves the uploads and downloads.
 	Assets *asset.Store
 
 	// Spin is whatever this deployment has to run besides answering requests.
@@ -302,6 +305,21 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
+	// The files rows refer to (payday#410), before the stack: the gate claims
+	// each a write sets, and does not build without somewhere to claim it --
+	// this app's schema has files. A test and the sandbox keep them in
+	// memory, which only code says.
+	var assets *asset.Store
+	if c.AssetStores != nil {
+		assets, err = c.Assets.On(c.AssetStores)
+	} else {
+		assets, err = c.Assets.Store()
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+
 	// The stack a caller reaches. `pd.Gate` is outermost, so nothing behind it
 	// asks again.
 	//
@@ -324,7 +342,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		pd.AuditBuild(),
 		pd.SecretBuild(),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{Slow(slowCall)}, nil),
-		pd.GateBuild())
+		pd.GateBuild(pd.GateAssets(assets)))
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -341,7 +359,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Contents: content, searchEngine: engine}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Contents: content, Assets: assets, searchEngine: engine}
 
 	// What the queue says is stale, made again from the rows and written to
 	// the engine (payday#379), by a loop a lease runs in one process. With no
@@ -472,13 +490,8 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		s.Spin = append(s.Spin, trail.Sweep(pd.TrailStore(client), p))
 	}
 
-	// The files rows refer to (payday#410), and the loop that erases what was
-	// uploaded and never claimed, in one process of the deployment.
-	if s.Assets, err = c.Assets.Store(); err != nil {
-		db.Close()
-
-		return nil, err
-	}
+	// The loop that erases what was uploaded for a row and never claimed by
+	// one, in one process of the deployment.
 	if s.Assets != nil {
 		s.Spin = append(s.Spin, asset.Sweeping(s.Assets, c.Assets.Every))
 	}
@@ -743,7 +756,7 @@ func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(
 		if s.Assets != nil {
 			// Files kept and nowhere to send one or fetch one: every URL a
 			// claim writes would be a dead link.
-			return nil, errors.New("assets.dir keeps files, and server.http.addr names no listener to upload or download them on")
+			return nil, errors.New("files are kept (`assets.dir`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
 		}
 		return func() {}, nil
 	}

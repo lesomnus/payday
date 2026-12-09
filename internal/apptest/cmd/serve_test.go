@@ -3,6 +3,7 @@ package cmd_test
 import (
 	"testing"
 
+	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 
@@ -32,6 +33,9 @@ func TestTheAppIsWhatTheAppWrote(t *testing.T) {
 		// configuration is refused for saying nothing about; see
 		// `config.WatchConfig`.
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		// Files kept in memory, which only code says; see `cmd.Config`.
+		AssetStores: flob.NewMemStores(),
 	}
 
 	s, err := cmd.Build(ctx, c)
@@ -63,6 +67,9 @@ func TestServes(t *testing.T) {
 		// configuration is refused for saying nothing about; see
 		// `config.WatchConfig`.
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		// Files kept in memory, which only code says; see `cmd.Config`.
+		AssetStores: flob.NewMemStores(),
 	}
 
 	s, err := cmd.Build(ctx, c)

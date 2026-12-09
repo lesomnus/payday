@@ -4,6 +4,7 @@ package holder
 
 import (
 	"github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -36,6 +37,8 @@ const (
 	FieldDirectory = "directory"
 	// FieldAccount holds the string denoting the account field in the database.
 	FieldAccount = "account"
+	// FieldPortrait holds the string denoting the portrait field in the database.
+	FieldPortrait = "portrait"
 	// FieldTenantId holds the string denoting the tenant_id field in the database.
 	FieldTenantId = "tenant_id"
 	// FieldRobotId holds the string denoting the robot_id field in the database.
@@ -76,6 +79,7 @@ var Columns = []string{
 	FieldProfile,
 	FieldDirectory,
 	FieldAccount,
+	FieldPortrait,
 	FieldTenantId,
 	FieldRobotId,
 }
@@ -93,7 +97,8 @@ func ValidColumn(column string) bool {
 var (
 	// ValueScanner of all Holder fields.
 	ValueScanner struct {
-		Profile field.TypeValueScanner[*apptest.Profile]
+		Profile  field.TypeValueScanner[*apptest.Profile]
+		Portrait field.TypeValueScanner[*pdpb.Asset]
 	}
 )
 

@@ -9,6 +9,8 @@
 package cmd
 
 import (
+	"github.com/lesomnus/flob"
+
 	"github.com/lesomnus/payday/config"
 )
 
@@ -42,6 +44,15 @@ type Config struct {
 
 	// Where the files rows refer to are kept, and how much of one is taken.
 	// Empty is none: nothing is served at `assets.path`, and a claim has
-	// nowhere to look. See `docs/guide/files.md`.
+	// nowhere to look -- which a schema with a `payday.Asset` field refuses,
+	// since its gate claims each file a write sets. See
+	// `docs/guide/files.md`.
 	Assets config.AssetsConfig `yaml:"assets"`
+
+	// AssetStores is where the files are kept in place of `assets.dir`, the
+	// rest of the block applying: memory, for the sandbox and for a test.
+	// Handed in by code and never written in a file: a store in memory is one
+	// whose files are gone with the process, and a deployment that wrote it by
+	// mistake would find out from its first restart. Not configuration.
+	AssetStores flob.Stores `yaml:"-"`
 }

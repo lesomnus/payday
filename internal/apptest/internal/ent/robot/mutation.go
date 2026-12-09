@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -22,6 +23,7 @@ type Mutation struct {
 	date_attested *time.Time
 	keeper        *string
 	owner_id      *uuid.UUID
+	manual        **pdpb.Asset
 	date_updated  *time.Time
 	date_created  *time.Time
 	date_erased   *time.Time
@@ -198,6 +200,42 @@ func (m *Mutation) ResetOwnerId() {
 	m.owner_id = nil
 	delete(m.clearedFields, FieldOwnerId)
 	delete(m.exprs, FieldOwnerId)
+}
+
+// SetManual sets the "manual" field.
+func (m *Mutation) SetManual(p *pdpb.Asset) {
+	m.manual = &p
+	delete(m.clearedFields, FieldManual)
+	delete(m.exprs, FieldManual)
+}
+
+// Manual returns the value of the "manual" field in the mutation.
+func (m *Mutation) Manual() (r *pdpb.Asset, exists bool) {
+	v := m.manual
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearManual clears the value of the "manual" field.
+func (m *Mutation) ClearManual() {
+	m.manual = nil
+	delete(m.exprs, FieldManual)
+	m.clearedFields[FieldManual] = struct{}{}
+}
+
+// ManualCleared returns if the "manual" field was cleared in this mutation.
+func (m *Mutation) ManualCleared() bool {
+	_, ok := m.clearedFields[FieldManual]
+	return ok
+}
+
+// ResetManual resets all changes to the "manual" field.
+func (m *Mutation) ResetManual() {
+	m.manual = nil
+	delete(m.clearedFields, FieldManual)
+	delete(m.exprs, FieldManual)
 }
 
 // SetDateUpdated sets the "date_updated" field.
@@ -490,7 +528,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.alias != nil || m.exprs[FieldAlias] != nil {
 		fields = append(fields, FieldAlias)
 	}
@@ -505,6 +543,9 @@ func (m *Mutation) Fields() []string {
 	}
 	if m.owner_id != nil || m.exprs[FieldOwnerId] != nil {
 		fields = append(fields, FieldOwnerId)
+	}
+	if m.manual != nil || m.exprs[FieldManual] != nil {
+		fields = append(fields, FieldManual)
 	}
 	if m.date_updated != nil || m.exprs[FieldDateUpdated] != nil {
 		fields = append(fields, FieldDateUpdated)
@@ -548,6 +589,8 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.Keeper()
 	case FieldOwnerId:
 		return m.OwnerId()
+	case FieldManual:
+		return m.Manual()
 	case FieldDateUpdated:
 		return m.DateUpdated()
 	case FieldDateCreated:
@@ -628,6 +671,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetOwnerId(v)
+		return nil
+	case FieldManual:
+		v, ok := value.(*pdpb.Asset)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetManual(v)
 		return nil
 	case FieldDateUpdated:
 		v, ok := value.(time.Time)
@@ -721,6 +774,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		m.ResetKeeper()
 	case FieldOwnerId:
 		m.ResetOwnerId()
+	case FieldManual:
+		m.ResetManual()
 	case FieldDateUpdated:
 		m.ResetDateUpdated()
 	case FieldDateCreated:
@@ -769,6 +824,9 @@ func (m *Mutation) ExprFields() []string {
 	if _, ok := m.exprs[FieldOwnerId]; ok {
 		fields = append(fields, FieldOwnerId)
 	}
+	if _, ok := m.exprs[FieldManual]; ok {
+		fields = append(fields, FieldManual)
+	}
 	if _, ok := m.exprs[FieldDateUpdated]; ok {
 		fields = append(fields, FieldDateUpdated)
 	}
@@ -813,6 +871,9 @@ func (m *Mutation) ClearedFields() []string {
 	if m.FieldCleared(FieldOwnerId) {
 		fields = append(fields, FieldOwnerId)
 	}
+	if m.FieldCleared(FieldManual) {
+		fields = append(fields, FieldManual)
+	}
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
 	}
@@ -848,6 +909,9 @@ func (m *Mutation) ClearField(name string) error {
 	case FieldOwnerId:
 		m.ClearOwnerId()
 		return nil
+	case FieldManual:
+		m.ClearManual()
+		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
 		return nil
@@ -882,6 +946,9 @@ func (m *Mutation) ResetField(name string) error {
 		return nil
 	case FieldOwnerId:
 		m.ResetOwnerId()
+		return nil
+	case FieldManual:
+		m.ResetManual()
 		return nil
 	case FieldDateUpdated:
 		m.ResetDateUpdated()

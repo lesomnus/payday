@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lesomnus/flob"
 	"github.com/protobuf-orm/ent/dialect"
 	entschema "github.com/protobuf-orm/ent/dialect/sql/schema"
 	"github.com/stretchr/testify/require"
@@ -326,7 +327,7 @@ func TestAStoreOfARenamedEntityIsMovedWhole(t *testing.T) {
 
 	// And a store an earlier build made of them: its own migration, on a store
 	// of nothing, and each row where it kept it.
-	s, err := cmd.Build(ctx, cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}})
+	s, err := cmd.Build(ctx, cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}, AssetStores: flob.NewMemStores()})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
 	earlier := asEarlier(entmigrate.Tables, droid)

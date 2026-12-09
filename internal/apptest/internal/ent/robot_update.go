@@ -13,6 +13,7 @@ import (
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -109,6 +110,18 @@ func (_u *RobotUpdate) SetNillableOwnerId(v *uuid.UUID) *RobotUpdate {
 // ClearOwnerId clears the value of the "owner_id" field.
 func (_u *RobotUpdate) ClearOwnerId() *RobotUpdate {
 	_u.mutation.ClearOwnerId()
+	return _u
+}
+
+// SetManual sets the "manual" field.
+func (_u *RobotUpdate) SetManual(v *pdpb.Asset) *RobotUpdate {
+	_u.mutation.SetManual(v)
+	return _u
+}
+
+// ClearManual clears the value of the "manual" field.
+func (_u *RobotUpdate) ClearManual() *RobotUpdate {
+	_u.mutation.ClearManual()
 	return _u
 }
 
@@ -305,6 +318,22 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.OwnerIdCleared() {
 		_spec.ClearField(entrobot.FieldOwnerId, field.TypeUuid)
 	}
+	if value, ok := _u.mutation.Manual(); ok {
+		vv, err := entrobot.ValueScanner.Manual.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entrobot.FieldManual, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldManual); ok {
+		_spec.SetField(entrobot.FieldManual, field.TypeJson, e)
+	}
+	if _u.mutation.ManualCleared() {
+		_spec.ClearField(entrobot.FieldManual, field.TypeJson)
+	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
 	}
@@ -480,6 +509,18 @@ func (_u *RobotUpdateOne) SetNillableOwnerId(v *uuid.UUID) *RobotUpdateOne {
 // ClearOwnerId clears the value of the "owner_id" field.
 func (_u *RobotUpdateOne) ClearOwnerId() *RobotUpdateOne {
 	_u.mutation.ClearOwnerId()
+	return _u
+}
+
+// SetManual sets the "manual" field.
+func (_u *RobotUpdateOne) SetManual(v *pdpb.Asset) *RobotUpdateOne {
+	_u.mutation.SetManual(v)
+	return _u
+}
+
+// ClearManual clears the value of the "manual" field.
+func (_u *RobotUpdateOne) ClearManual() *RobotUpdateOne {
+	_u.mutation.ClearManual()
 	return _u
 }
 
@@ -705,6 +746,22 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 	}
 	if _u.mutation.OwnerIdCleared() {
 		_spec.ClearField(entrobot.FieldOwnerId, field.TypeUuid)
+	}
+	if value, ok := _u.mutation.Manual(); ok {
+		vv, err := entrobot.ValueScanner.Manual.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entrobot.FieldManual, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldManual); ok {
+		_spec.SetField(entrobot.FieldManual, field.TypeJson, e)
+	}
+	if _u.mutation.ManualCleared() {
+		_spec.ClearField(entrobot.FieldManual, field.TypeJson)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)

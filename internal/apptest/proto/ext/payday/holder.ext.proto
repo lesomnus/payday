@@ -3,6 +3,7 @@
 // a file of its own is reachable from a field added here.
 import "app/profile.proto";
 import "app/robot.proto";
+import "payday/asset.proto";
 
 // What this app adds to payday's Holder.
 //
@@ -47,6 +48,15 @@ message Holder {
     type: TYPE_UUID
     nullable: true
   }];
+
+  // A picture of the person, a file (payday#413), and personal: the trail
+  // keeps it at no content level, its digest and its name included. Claimed
+  // for the holder's tenant by the holder's own gate, which an overlay's
+  // fields are asked of as an app's entity's are.
+  payday.Asset portrait = 17 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: true}
+  ];
 
   // A page of people larger than payday's twenty, and a cap above its hundred:
   // how many of its people a page holds is the app's to say of its Holder, as

@@ -53,7 +53,7 @@ func clocked(t *testing.T) (app.Server, *built, context.Context) {
 		pd.AuditBuild(),
 		pd.SecretBuild(),
 		pd.InterceptBuild(nil, nil),
-		pd.GateBuild())
+		gateBuild())
 	require.NoError(t, err)
 
 	return s, b, b.as(ctx)

@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -70,6 +71,12 @@ func (_c *TenantCreate) SetNillableDateCreated(v *time.Time) *TenantCreate {
 // SetRegion sets the "region" field.
 func (_c *TenantCreate) SetRegion(v string) *TenantCreate {
 	_c.mutation.SetRegion(v)
+	return _c
+}
+
+// SetLogo sets the "logo" field.
+func (_c *TenantCreate) SetLogo(v *pdpb.Asset) *TenantCreate {
+	_c.mutation.SetLogo(v)
 	return _c
 }
 
@@ -138,7 +145,10 @@ func (_c *TenantCreate) sqlSave(ctx context.Context) (*Tenant, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
-	_node, _spec := _c.createSpec()
+	_node, _spec, err := _c.createSpec()
+	if err != nil {
+		return nil, err
+	}
 	if err := sqlgraph.CreateNode(ctx, _c.driver, _spec); err != nil {
 		if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
@@ -161,7 +171,7 @@ func (_c *TenantCreate) sqlSave(ctx context.Context) (*Tenant, error) {
 	return _node, nil
 }
 
-func (_c *TenantCreate) createSpec() (*Tenant, *sqlgraph.CreateSpec) {
+func (_c *TenantCreate) createSpec() (*Tenant, *sqlgraph.CreateSpec, error) {
 	var (
 		_node = &Tenant{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(enttenant.Table, sqlgraph.NewFieldSpec(enttenant.FieldId, field.TypeUuid))
@@ -210,7 +220,18 @@ func (_c *TenantCreate) createSpec() (*Tenant, *sqlgraph.CreateSpec) {
 		_spec.SetField(enttenant.FieldRegion, field.TypeString, value)
 		_node.Region = value
 	}
-	return _node, _spec
+	if value, ok := _c.mutation.Logo(); ok {
+		vv, err := enttenant.ValueScanner.Logo.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(enttenant.FieldLogo, field.TypeJson, vv)
+		_node.Logo = value
+	}
+	return _node, _spec, nil
 }
 
 // Stored has Save read the Tenant back, into `v`, as the database stored
@@ -267,7 +288,10 @@ func (_c *TenantCreateBulk) Save(ctx context.Context) ([]*Tenant, error) {
 				}
 				builder.mutation = mutation
 				var err error
-				nodes[i], specs[i] = builder.createSpec()
+				nodes[i], specs[i], err = builder.createSpec()
+				if err != nil {
+					return nil, err
+				}
 				if i < len(mutators)-1 {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {

@@ -40,6 +40,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/lesomnus/flob"
 	drpc "github.com/lesomnus/grpc-dgram"
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
 
@@ -120,6 +121,14 @@ func main() {
 		// nothing in CI reached -- `GOOS=js GOARCH=wasm go build` compiles a
 		// main that is never run.
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		// The files rows refer to, in memory as the database is, and handed in
+		// here because no file could say it: a deployment that wrote `memory`
+		// would lose its files at its first restart. This app's schema has
+		// files, and its gate does not build without a store to claim them
+		// in (payday#413). There is no listener in a page, so nothing is
+		// uploaded to it: a file is written `embedded`, inside the call.
+		AssetStores: flob.NewMemStores(),
 	}
 	s, err := cmd.Build(ctx, c)
 	if err != nil {

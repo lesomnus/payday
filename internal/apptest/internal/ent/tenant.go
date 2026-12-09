@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -32,7 +33,9 @@ type Tenant struct {
 	// DateCreated holds the value of the "date_created" field.
 	DateCreated time.Time `json:"date_created,omitempty"`
 	// Region holds the value of the "region" field.
-	Region       string `json:"region,omitempty"`
+	Region string `json:"region,omitempty"`
+	// Logo holds the value of the "logo" field.
+	Logo         *pdpb.Asset `json:"logo,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -49,6 +52,8 @@ func (*Tenant) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case enttenant.FieldId:
 			values[i] = new(uuid.UUID)
+		case enttenant.FieldLogo:
+			values[i] = enttenant.ValueScanner.Logo.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -114,6 +119,12 @@ func (_m *Tenant) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Region = value.String
 			}
+		case enttenant.FieldLogo:
+			if value, err := enttenant.ValueScanner.Logo.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Logo = value
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -170,6 +181,9 @@ func (_m *Tenant) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("region=")
 	builder.WriteString(_m.Region)
+	builder.WriteString(", ")
+	builder.WriteString("logo=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Logo))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -3,7 +3,9 @@
 package tenant
 
 import (
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
+	"github.com/protobuf-orm/ent/schema/field"
 )
 
 const (
@@ -25,6 +27,8 @@ const (
 	FieldDateCreated = "date_created"
 	// FieldRegion holds the string denoting the region field in the database.
 	FieldRegion = "region"
+	// FieldLogo holds the string denoting the logo field in the database.
+	FieldLogo = "logo"
 	// Table holds the table name of the tenant in the database.
 	Table = "tenant"
 )
@@ -39,6 +43,7 @@ var Columns = []string{
 	FieldDateUpdated,
 	FieldDateCreated,
 	FieldRegion,
+	FieldLogo,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -50,6 +55,13 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// ValueScanner of all Tenant fields.
+	ValueScanner struct {
+		Logo field.TypeValueScanner[*pdpb.Asset]
+	}
+)
 
 // OrderOption defines the ordering options for the Tenant queries.
 type OrderOption func(*sql.Selector)

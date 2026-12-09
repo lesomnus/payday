@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
 // Gen is one run of the generator.
@@ -270,11 +272,43 @@ func (g Gen) copyEntity(ctx context.Context, v string, dst string, edit func([]b
 	// And what they import of each other, since they have moved with them.
 	// `payday.proto` is deliberately not matched: it is the options file and
 	// stays where it is, which is what keeps `payday.entity` one name in
-	// every app rather than one per app.
-	b = pdImport.ReplaceAll(b, []byte(
-		fmt.Sprintf(`import "%s/payday/$1";`, filepath.ToSlash(g.Layout.ProtoPkg))))
+	// every app rather than one per app. Nor is a file of payday's that is
+	// not an entity -- `payday/asset.proto`, which an overlay imports to give
+	// payday's entity a file (payday#413) -- for the same reason: it is
+	// reached where `payday.proto` is, and there is no copy of it to point at.
+	b = pdImport.ReplaceAllFunc(b, func(m []byte) []byte {
+		name := string(pdImport.FindSubmatch(m)[1])
+		if !movesWith(v, name) {
+			return m
+		}
+
+		return []byte(fmt.Sprintf(`import "%s/payday/%s";`, filepath.ToSlash(g.Layout.ProtoPkg), name))
+	})
 
 	return os.WriteFile(filepath.Join(dst, name), b, 0o644)
+}
+
+// movesWith is whether `payday/<name>`, imported by the file of payday's at
+// `from`, is one of payday's entities, which are copied into the app beside
+// it: any name that is not a file of payday's own proto module, which the
+// options and `payday.Asset` are in, and one that is both -- `access.proto`
+// is an option and an entity -- when it is an entity beside `from` or in
+// [SchemaDir]. An entity imports another; what it imports of the options
+// module it imports from where every app does.
+func movesWith(from string, name string) bool {
+	if _, err := protoregistry.GlobalFiles.FindFileByPath("payday/" + name); err != nil {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(from), name)); err == nil {
+		return true
+	}
+	if d, err := SchemaDir(); err == nil {
+		if _, err := os.Stat(filepath.Join(d, name)); err == nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // past copies payday's `Event` and `Fact` into an app that declares a past,

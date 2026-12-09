@@ -194,7 +194,7 @@ func servedWith(t *testing.T, engine relation.Checker) pdtest.Served {
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(rec), bare.WithScope(pd.Wall()))
 	x.NoError(err)
 	b.Walled, err = app.Build(sink.WithRelations(g).WithWatch(b.Watch),
-		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), gateBuild())
 	x.NoError(err)
 
 	return pdtest.Served{

@@ -89,6 +89,16 @@ type Entity struct {
 	// names it (payday#151). By name, which is the column's.
 	Pointers []string
 
+	// Assets are the fields that are a `payday.Asset` and that a request
+	// writes -- all but a stamped one -- which the gate claims, with the
+	// tenant of the row, as a write sets them (payday#413). By name. See
+	// [readAssets].
+	Assets []string
+
+	// assets are every field that is a `payday.Asset`, stamped ones too:
+	// what [Schema.checkAssets] holds the entity's tenancy to.
+	assets []string
+
 	// Domain is what identifiers of this entity carry.
 	Domain uint8
 
@@ -535,21 +545,33 @@ func mapped(e graph.Entity, fd protoreflect.FieldDescriptor) bool {
 // assetName is the message a file a row refers to is written as.
 var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 
-// checkAssets refuses a field of an entity that is a `payday.Asset`, or that
-// holds one anywhere inside it -- in a message, a list, a map's values --
-// whatever else the field says, `stamped` included.
+// readAssets is the fields of `e` that are a `payday.Asset`, by name, and the
+// ones of them a request writes -- every one but a stamped one -- which the
+// gate claims as it writes them ([emitClaims]). It refuses an asset held any
+// way but as the whole of a field of its own.
 //
-// Until generation writes the claim (payday#410, step 2), a generated write
-// stores a message field as the request wrote it. An asset kept that way was
-// never claimed: its digest names whatever the writer liked -- a file another
-// tenant uploaded, or nothing -- and its `url` is wherever the writer pointed
-// it, for every reader of the row to follow. So it is refused rather than
-// stored, and an app that wants a file now claims it in an RPC of its own
-// (`asset.Store.Claim`), on a message that is not an entity.
+// A generated write stores a message field as the request wrote it. So an
+// asset is accepted where generation can claim it on the way in -- its digest
+// found among what the row's tenant holds or uploaded, its `url` written by
+// the server -- and refused everywhere else, since what is not claimed is a
+// digest of anything and a url to anywhere (payday#410, #413):
+//
+//   - In a list, a map, or a message the column holds: each is a column of
+//     one JSON document, and a claim of it would be a walk of documents the
+//     gate does not read. Not yet asked for; refused until it is.
+//   - Secret: a field nobody reads back, kept by a store whose reads are
+//     narrowed by tenant alone, is a promise that store cannot keep.
+//
+// What the row's tenant is, and whether it can change, is the schema's to say
+// and not the field's: see [Schema.checkAssets].
+//
+// A stamped one is accepted and not claimed. A request may not write it --
+// the gate refuses one that does ([stamps]) -- and whatever does, an app's
+// layer behind the gate, claims it there.
 //
 // An edge is passed over: it holds the key of a row of its own kind, and that
-// entity is refused for its own fields.
-func checkAssets(e graph.Entity, m *protogen.Message) error {
+// entity is read for its own fields.
+func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []string, err error) {
 	edges := map[protoreflect.FieldNumber]bool{}
 	for p := range e.Props() {
 		if _, ok := p.(graph.Edge); ok {
@@ -572,19 +594,86 @@ func checkAssets(e graph.Entity, m *protogen.Message) error {
 		if !ok {
 			continue
 		}
-		where := "is a payday.Asset"
-		if len(at) > 0 {
-			where = "holds a payday.Asset, at " + strings.Join(append([]string{string(fd.Name())}, at...), ".")
+
+		var why string
+		switch {
+		case len(at) > 0:
+			why = "holds a payday.Asset, at " + strings.Join(append([]string{string(fd.Name())}, at...), ".") +
+				", and only a field that is one is claimed as it is written: a file inside a document " +
+				"of the column is one the gate would have to find in the document. Make it a field of " +
+				"the entity of its own"
+		case fd.IsList() || fd.IsMap():
+			why = "is a payday.Asset in a list or a map, and only a field that is one is claimed as it " +
+				"is written. Make each a field of the entity of its own, or a row of an entity of its own"
+		}
+		f, _ := proto.GetExtension(fd.Options(), pdpb.E_Field).(*pdpb.Field)
+		if why == "" && f.GetSecret() {
+			why = "is a payday.Asset declared secret, and a file is downloaded by whoever sees its " +
+				"tenant and knows its digest: the store cannot keep a field from every read"
+		}
+		if why != "" {
+			return nil, nil, fmt.Errorf(
+				"%s: %s; a write of it would keep it as the request wrote it, never claimed: a digest "+
+					"of anything, a url to anywhere (payday#410)",
+				fd.FullName(), why)
 		}
 
-		return fmt.Errorf(
-			"%s: %s, and a generated write would keep it as the request wrote it, never claimed: "+
-				"a digest of anything, a url to anywhere. An entity holds no asset until generation "+
-				"claims one (payday#410); claim it in an RPC of your own with asset.Store.Claim",
-			fd.FullName(), where)
+		all = append(all, string(fd.Name()))
+		if !f.GetStamped() {
+			claimed = append(claimed, string(fd.Name()))
+		}
 	}
 
-	return nil
+	return all, claimed, nil
+}
+
+// checkAssets refuses an entity with a `payday.Asset` field whose rows are not
+// each of one tenant for good: a file belongs to the tenant of the row that
+// refers to it, and is claimed into that tenant's namespace when the row is
+// written.
+//
+// The tenant itself is its own. A global entity has no tenant for a file to
+// be in, and one that names its tenants by column may name several, or one
+// that is gone. And an entity whose path to its tenant can be left -- a step
+// that may be empty, or repointed -- would leave the file in the tenant the
+// row was in when it was written: the condition a stamp is held to, by the
+// same walk ([unfixed]).
+//
+// A stamped field is held to this too. The gate claims none, and the app's
+// layer that writes one claims it into the same tenant of the same row.
+func (s *Schema) checkAssets(v *Entity) error {
+	if len(v.assets) == 0 || v.IsTenant {
+		return nil
+	}
+
+	field := v.FullName().Append(protoreflect.Name(v.assets[0]))
+	switch {
+	case v.IsGlobal:
+		return fmt.Errorf(
+			"%s: is a payday.Asset on an entity that is not behind the wall, and a file is "+
+				"kept in the namespace of the tenant of its row: there is none here to keep it in",
+			field)
+	case len(v.Columns) > 0:
+		return fmt.Errorf(
+			"%s: is a payday.Asset on an entity that names its tenant by column, which may name "+
+				"several or one that is gone; a file is kept in the namespace of the one tenant of "+
+				"its row. Reach the tenant by `via:`",
+			field)
+	}
+
+	at, step, nullable, ok := unfixed(v)
+	if !ok {
+		return nil
+	}
+	what := "not immutable -- a row moved to another tenant would leave its file in the one it was " +
+		"written in. Mark it `[(orm.edge) = {immutable: true}]`"
+	if nullable {
+		what = "nullable -- a row with no edge has no tenant for its file to be in"
+	}
+
+	return fmt.Errorf(
+		"%s: is a payday.Asset, and %s reaches its tenant through %s.%s, which is %s",
+		field, v.FullName(), at.FullName(), step, what)
 }
 
 // assetIn is the path from `fd` to a `payday.Asset` its value holds -- empty
@@ -638,7 +727,8 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; it must be 1..255", d)
 	}
 
-	if err := checkAssets(e, m); err != nil {
+	assets, claimed, err := readAssets(e, m)
+	if err != nil {
 		return nil, err
 	}
 
@@ -702,6 +792,8 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		NotPersonal:     notPersonal,
 		Stamped:         stamped,
 		Pointers:        pointers,
+		Assets:          claimed,
+		assets:          assets,
 		Domain:          uint8(d),
 		Name:            pdid.Name(opts.GetName(), string(e.FullName().Name())),
 		Own:             opts.GetOwn(),
@@ -934,6 +1026,9 @@ func (s *Schema) check() error {
 	}
 
 	for _, v := range s.Entities {
+		if err := s.checkAssets(v); err != nil {
+			return err
+		}
 		if len(v.Via) == 0 && len(v.Columns) == 0 {
 			continue
 		}
@@ -1164,38 +1259,59 @@ func (s *Schema) checkStamp(v *Entity) error {
 			v.Stamp, v.Stamp)
 	}
 
-	at := v.Entity
+	if at, step, nullable, ok := unfixed(v); ok && nullable {
+		// A row with no edge has no tenant to stamp, and an empty stamp is
+		// a row the wall hides from everybody. Today that entity is
+		// invisible anyway -- `HasRobotWith(...)` matches nothing when
+		// there is no robot -- so this refuses a declaration rather than
+		// changing what a row does.
+		return fmt.Errorf(
+			"tenanted: `stamp: %q` reaches the tenant through %s.%s, which is nullable -- "+
+				"a row with no edge has no tenant to stamp, and an empty stamp is a row "+
+				"nobody can read",
+			v.Stamp, at.FullName(), step)
+	} else if ok {
+		return fmt.Errorf(
+			"tenanted: `stamp: %q` reaches the tenant through %s.%s, which is not immutable -- "+
+				"a stamp is written once and the wall reads it, so a step that can be repointed "+
+				"leaves the column saying where the row used to belong. Mark it "+
+				"`[(orm.edge) = {immutable: true}]` or drop the stamp",
+			v.Stamp, at.FullName(), step)
+	}
+
+	return nil
+}
+
+// unfixed is the first step of `v`'s path to its tenant by which a row can be
+// in no tenant or come to be in another -- an edge that is nullable, or one
+// that is not immutable -- the entity it is on, and whether it is nullable;
+// and whether there is one.
+//
+// What a stamp asks of the path ([Schema.checkStamp]), and a file
+// ([Schema.checkAssets]): each is decided once, from the tenant the row is in
+// when it is written, and is wrong for ever after if the row can leave it.
+// One walk, so that the two cannot come to disagree about which paths hold.
+//
+// A step that is not there is not reported: [Schema.checkVia] says that
+// better, and runs first.
+func unfixed(v *Entity) (at graph.Entity, step string, nullable bool, ok bool) {
+	at = v.Entity
 	for _, step := range v.Via {
-		e, ok := edge(at, step)
-		if !ok {
-			// checkVia says this better; it runs first.
-			return nil
+		e, found := edge(at, step)
+		if !found {
+			return nil, "", false, false
 		}
 		if e.IsNullable() {
-			// A row with no edge has no tenant to stamp, and an empty stamp is
-			// a row the wall hides from everybody. Today that entity is
-			// invisible anyway -- `HasRobotWith(...)` matches nothing when
-			// there is no robot -- so this refuses a declaration rather than
-			// changing what a row does.
-			return fmt.Errorf(
-				"tenanted: `stamp: %q` reaches the tenant through %s.%s, which is nullable -- "+
-					"a row with no edge has no tenant to stamp, and an empty stamp is a row "+
-					"nobody can read",
-				v.Stamp, at.FullName(), step)
+			return at, step, true, true
 		}
 		if !e.IsImmutable() {
-			return fmt.Errorf(
-				"tenanted: `stamp: %q` reaches the tenant through %s.%s, which is not immutable -- "+
-					"a stamp is written once and the wall reads it, so a step that can be repointed "+
-					"leaves the column saying where the row used to belong. Mark it "+
-					"`[(orm.edge) = {immutable: true}]` or drop the stamp",
-				v.Stamp, at.FullName(), step)
+			return at, step, false, true
 		}
 
 		at = e.Target()
 	}
 
-	return nil
+	return nil, "", false, false
 }
 
 // checkAgrees refuses a path that does not arrive at the tenant.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lesomnus/flob"
 	"github.com/lesomnus/otx/log"
 	"github.com/protobuf-orm/ent/dialect"
 	entschema "github.com/protobuf-orm/ent/dialect/sql/schema"
@@ -35,7 +36,7 @@ func TestAnIndexWhoseBuildDidNotFinishIsRefused(t *testing.T) {
 	x := require.New(t)
 	ctx := t.Context()
 
-	s, err := cmd.Build(ctx, cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}})
+	s, err := cmd.Build(ctx, cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}, AssetStores: flob.NewMemStores()})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
 	x.NoError(cli.Migrate(ctx, s))
@@ -148,7 +149,7 @@ func TestAColumnAnEarlierBuildDeclaredThatTakesNoRowWithoutOneIsRefused(t *testi
 
 	// The store as the earlier build made it: this build's tables, and the
 	// column beside the event's.
-	s, err := cmd.Build(ctx, cmd.Config{Db: db, Watch: config.WatchConfig{Broker: config.BrokerMemory}})
+	s, err := cmd.Build(ctx, cmd.Config{Db: db, Watch: config.WatchConfig{Broker: config.BrokerMemory}, AssetStores: flob.NewMemStores()})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
 	earlier := asEarlier(entmigrate.Tables, rename.Table{From: "none", To: "none"})

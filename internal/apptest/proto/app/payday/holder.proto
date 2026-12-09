@@ -6,6 +6,7 @@ import "app/robot.proto";
 import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "payday.proto";
+import "payday/asset.proto";
 import "app/payday/tenant.proto";
 
 option features.field_presence = IMPLICIT;
@@ -223,4 +224,12 @@ message Holder {
     type: TYPE_UUID
     nullable: true
   }];
+  // A picture of the person, a file (payday#413), and personal: the trail
+  // keeps it at no content level, its digest and its name included. Claimed
+  // for the holder's tenant by the holder's own gate, which an overlay's
+  // fields are asked of as an app's entity's are.
+  payday.Asset portrait = 17 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: true}
+  ];
 }

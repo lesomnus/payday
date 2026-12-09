@@ -10,6 +10,7 @@ import (
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -111,6 +112,18 @@ func (_u *TenantUpdate) SetNillableRegion(v *string) *TenantUpdate {
 	return _u
 }
 
+// SetLogo sets the "logo" field.
+func (_u *TenantUpdate) SetLogo(v *pdpb.Asset) *TenantUpdate {
+	_u.mutation.SetLogo(v)
+	return _u
+}
+
+// ClearLogo clears the value of the "logo" field.
+func (_u *TenantUpdate) ClearLogo() *TenantUpdate {
+	_u.mutation.ClearLogo()
+	return _u
+}
+
 // Mutation returns the TenantMutation object of the builder.
 func (_u *TenantUpdate) Mutation() *TenantMutation {
 	return _u.mutation
@@ -199,6 +212,22 @@ func (_u *TenantUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if e, ok := _u.mutation.FieldExpr(enttenant.FieldRegion); ok {
 		_spec.SetField(enttenant.FieldRegion, field.TypeString, e)
+	}
+	if value, ok := _u.mutation.Logo(); ok {
+		vv, err := enttenant.ValueScanner.Logo.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(enttenant.FieldLogo, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(enttenant.FieldLogo); ok {
+		_spec.SetField(enttenant.FieldLogo, field.TypeJson, e)
+	}
+	if _u.mutation.LogoCleared() {
+		_spec.ClearField(enttenant.FieldLogo, field.TypeJson)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -301,6 +330,18 @@ func (_u *TenantUpdateOne) SetNillableRegion(v *string) *TenantUpdateOne {
 	if v != nil {
 		_u.SetRegion(*v)
 	}
+	return _u
+}
+
+// SetLogo sets the "logo" field.
+func (_u *TenantUpdateOne) SetLogo(v *pdpb.Asset) *TenantUpdateOne {
+	_u.mutation.SetLogo(v)
+	return _u
+}
+
+// ClearLogo clears the value of the "logo" field.
+func (_u *TenantUpdateOne) ClearLogo() *TenantUpdateOne {
+	_u.mutation.ClearLogo()
 	return _u
 }
 
@@ -422,6 +463,22 @@ func (_u *TenantUpdateOne) sqlSave(ctx context.Context) (_node *Tenant, err erro
 	}
 	if e, ok := _u.mutation.FieldExpr(enttenant.FieldRegion); ok {
 		_spec.SetField(enttenant.FieldRegion, field.TypeString, e)
+	}
+	if value, ok := _u.mutation.Logo(); ok {
+		vv, err := enttenant.ValueScanner.Logo.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(enttenant.FieldLogo, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(enttenant.FieldLogo); ok {
+		_spec.SetField(enttenant.FieldLogo, field.TypeJson, e)
+	}
+	if _u.mutation.LogoCleared() {
+		_spec.ClearField(enttenant.FieldLogo, field.TypeJson)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &Tenant{config: _u.config}

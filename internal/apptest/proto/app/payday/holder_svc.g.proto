@@ -9,6 +9,7 @@ import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "patch/patch.proto";
 import "payday.proto";
+import "payday/asset.proto";
 
 option go_package = "github.com/lesomnus/payday/internal/apptest";
 
@@ -73,6 +74,7 @@ message HolderAddRequest {
   string directory = 10 [features.field_presence = IMPLICIT];
   RobotRef robot = 11;
   bytes account = 12 [(orm.field) = {type: TYPE_UUID}];
+  payday.Asset portrait = 17;
 }
 
 message HolderGetRequest {
@@ -107,6 +109,7 @@ message HolderSelect {
   bool directory = 10;
   RobotSelect robot = 11;
   bool account = 12;
+  bool portrait = 17;
 }
 
 message HolderPatchRequest {
@@ -149,6 +152,12 @@ message HolderPatchRequest {
   // "leave it alone", so no value could have meant NULL. It wins
   // outright: setting both this and account clears.
   bool account_null = 25;
+  payday.Asset portrait = 34;
+  // Clear portrait instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and portrait clears.
+  bool portrait_null = 35;
 }
 
 message HolderApplyRequest {

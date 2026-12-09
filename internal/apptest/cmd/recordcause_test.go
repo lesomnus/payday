@@ -93,7 +93,7 @@ func serveRecording(t *testing.T, rec bare.Recorder) (c app.RobotServiceClient, 
 		pd.AuditBuild(),
 		pd.SecretBuild(),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{inner.interceptor()}, nil),
-		pd.GateBuild())
+		gateBuild())
 	require.NoError(t, err)
 	b.Walled = stacked
 

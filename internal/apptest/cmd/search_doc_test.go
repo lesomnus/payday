@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -43,6 +44,8 @@ func TestTheDocumentOfEachSearchedRow(t *testing.T) {
 	s, err := cmd.Build(ctx, cmd.Config{
 		Db:    dbOf(t),
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		AssetStores: flob.NewMemStores(),
 	})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })

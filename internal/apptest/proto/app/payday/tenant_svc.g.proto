@@ -4,6 +4,7 @@ package app;
 import "app/payday/tenant.proto";
 import "google/protobuf/timestamp.proto";
 import "orm.proto";
+import "payday/asset.proto";
 
 option go_package = "github.com/lesomnus/payday/internal/apptest";
 
@@ -26,6 +27,7 @@ message TenantAddRequest {
   map<string, string> labels = 7;
   google.protobuf.Timestamp date_created = 15;
   string region = 8 [features.field_presence = IMPLICIT];
+  payday.Asset logo = 9;
 }
 
 message TenantGetRequest {
@@ -49,6 +51,7 @@ message TenantSelect {
   bool date_updated = 13;
   bool date_created = 15;
   bool region = 8;
+  bool logo = 9;
 }
 
 message TenantPatchRequest {
@@ -72,6 +75,12 @@ message TenantPatchRequest {
   // apart from a caller who never considered locking at all.
   bool date_updated_force = 27;
   string region = 16;
+  payday.Asset logo = 18;
+  // Clear logo instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and logo clears.
+  bool logo_null = 19;
 }
 
 message TenantListRequest {

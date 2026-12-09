@@ -10,6 +10,8 @@
 package cmd
 
 import (
+	"github.com/lesomnus/flob"
+
 	"github.com/lesomnus/payday/config"
 )
 
@@ -53,11 +55,20 @@ type Config struct {
 	// it could.
 	Search config.SearchConfig `yaml:"search"`
 
-	// Assets is where the files rows refer to are kept (payday#410). Empty
-	// is none, which is what a deployment of this app is until it names a
-	// directory: nothing in its schema holds a file yet, and a test that is
-	// about files names one of its own.
+	// Assets is where the files rows refer to are kept (payday#410). This
+	// app's schema has fields that are files, which the gate claims as a
+	// write sets them (payday#413), so a deployment of it names a directory:
+	// one that names none does not start, and is told to.
 	Assets config.AssetsConfig `yaml:"assets"`
+
+	// AssetStores is where the files are kept in place of `assets.dir`, the
+	// rest of the block applying: memory, for the sandbox, which is the whole
+	// server inside a page, and for a test. Handed in by code and never
+	// written in a file, as the sandbox's database and broker are said in
+	// code: a store in memory is one whose files are gone with the process,
+	// and a deployment that wrote it by mistake would find out from its first
+	// restart. Not configuration.
+	AssetStores flob.Stores `yaml:"-"`
 }
 
 // GrantsConfig is where the source of grants is, and how it is reached.

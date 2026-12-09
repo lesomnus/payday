@@ -71,6 +71,16 @@ func FollowId(v uuid.UUID) predicate.Pairing {
 	return predicate.Pairing(sql.FieldEQ(FieldFollowId, v))
 }
 
+// PlanIsNil applies the IsNil predicate on the "plan" field.
+func PlanIsNil() predicate.Pairing {
+	return predicate.Pairing(sql.FieldIsNull(FieldPlan))
+}
+
+// PlanNotNil applies the NotNil predicate on the "plan" field.
+func PlanNotNil() predicate.Pairing {
+	return predicate.Pairing(sql.FieldNotNull(FieldPlan))
+}
+
 // DateCreatedEQ applies the EQ predicate on the "date_created" field.
 func DateCreatedEQ(v time.Time) predicate.Pairing {
 	return predicate.Pairing(sql.FieldEQ(FieldDateCreated, v))

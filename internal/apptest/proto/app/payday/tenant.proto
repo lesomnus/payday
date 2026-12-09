@@ -4,6 +4,7 @@ package app;
 import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "payday.proto";
+import "payday/asset.proto";
 
 option features.field_presence = IMPLICIT;
 option go_package = "github.com/lesomnus/payday/internal/apptest";
@@ -148,4 +149,12 @@ message Tenant {
   // Where the deployment keeps this tenant's rows. The deployment's to say,
   // and never a request's.
   string region = 8 [(payday.field) = {stamped: true}];
+  // The tenant's logo, a file of its own (payday#413): claimed for the
+  // tenant whose row it is, by a Patch -- an Add of a tenant that sets one
+  // is refused, since there is no tenant yet for it to have been uploaded
+  // to. Not personal: a tenant is an organisation, and its logo is its own.
+  payday.Asset logo = 9 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: false}
+  ];
 }

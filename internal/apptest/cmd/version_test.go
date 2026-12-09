@@ -50,7 +50,7 @@ func replica(t *testing.T, b *built, clock func() time.Time) app.Server {
 		core.Build(b.Drv, b.Contents),
 		pd.AuditBuild(),
 		pd.SecretBuild(),
-		pd.GateBuild())
+		gateBuild())
 	require.NoError(t, err)
 	return s
 }

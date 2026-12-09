@@ -13,6 +13,7 @@ import (
 	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -177,6 +178,18 @@ func (_u *HolderUpdate) SetNillableAccount(v *uuid.UUID) *HolderUpdate {
 // ClearAccount clears the value of the "account" field.
 func (_u *HolderUpdate) ClearAccount() *HolderUpdate {
 	_u.mutation.ClearAccount()
+	return _u
+}
+
+// SetPortrait sets the "portrait" field.
+func (_u *HolderUpdate) SetPortrait(v *pdpb.Asset) *HolderUpdate {
+	_u.mutation.SetPortrait(v)
+	return _u
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (_u *HolderUpdate) ClearPortrait() *HolderUpdate {
+	_u.mutation.ClearPortrait()
 	return _u
 }
 
@@ -350,6 +363,22 @@ func (_u *HolderUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.AccountCleared() {
 		_spec.ClearField(entholder.FieldAccount, field.TypeUuid)
+	}
+	if value, ok := _u.mutation.Portrait(); ok {
+		vv, err := entholder.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entholder.FieldPortrait, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entholder.FieldPortrait); ok {
+		_spec.SetField(entholder.FieldPortrait, field.TypeJson, e)
+	}
+	if _u.mutation.PortraitCleared() {
+		_spec.ClearField(entholder.FieldPortrait, field.TypeJson)
 	}
 	if _u.mutation.RobotCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -547,6 +576,18 @@ func (_u *HolderUpdateOne) SetNillableAccount(v *uuid.UUID) *HolderUpdateOne {
 // ClearAccount clears the value of the "account" field.
 func (_u *HolderUpdateOne) ClearAccount() *HolderUpdateOne {
 	_u.mutation.ClearAccount()
+	return _u
+}
+
+// SetPortrait sets the "portrait" field.
+func (_u *HolderUpdateOne) SetPortrait(v *pdpb.Asset) *HolderUpdateOne {
+	_u.mutation.SetPortrait(v)
+	return _u
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (_u *HolderUpdateOne) ClearPortrait() *HolderUpdateOne {
+	_u.mutation.ClearPortrait()
 	return _u
 }
 
@@ -750,6 +791,22 @@ func (_u *HolderUpdateOne) sqlSave(ctx context.Context) (_node *Holder, err erro
 	}
 	if _u.mutation.AccountCleared() {
 		_spec.ClearField(entholder.FieldAccount, field.TypeUuid)
+	}
+	if value, ok := _u.mutation.Portrait(); ok {
+		vv, err := entholder.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entholder.FieldPortrait, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entholder.FieldPortrait); ok {
+		_spec.SetField(entholder.FieldPortrait, field.TypeJson, e)
+	}
+	if _u.mutation.PortraitCleared() {
+		_spec.ClearField(entholder.FieldPortrait, field.TypeJson)
 	}
 	if _u.mutation.RobotCleared() {
 		edge := &sqlgraph.EdgeSpec{
