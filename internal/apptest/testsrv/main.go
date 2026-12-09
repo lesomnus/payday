@@ -56,7 +56,14 @@ func run() error {
 		// RPC, and a test that could not change a row could not say what a
 		// `Watch` does when one changes, nor what a store does when a row it is
 		// drawing moves under it. The Go tests open them for the same reason.
-		Server: config.ServerConfig{AllowGeneralWrites: true},
+		//
+		// And the second listener, on a port of its own: a server that keeps
+		// files serves them, and `serveHttp` refusing one that has nowhere to
+		// is the deployment's guard, kept whole rather than bent for a test.
+		Server: config.ServerConfig{
+			AllowGeneralWrites: true,
+			Http:               config.HttpConfig{Addr: "127.0.0.1:0"},
+		},
 
 		Db: config.DbConfig{
 			Driver: "sqlite3",

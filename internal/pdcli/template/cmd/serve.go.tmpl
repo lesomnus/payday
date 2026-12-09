@@ -533,7 +533,7 @@ func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(
 		if s.Assets != nil {
 			// Files kept and nowhere to send one or fetch one: every URL a
 			// claim writes would be a dead link.
-			return nil, errors.New("assets.dir keeps files, and server.http.addr names no listener to upload or download them on")
+			return nil, errors.New("files are kept (`assets.dir`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
 		}
 		return func() {}, nil
 	}

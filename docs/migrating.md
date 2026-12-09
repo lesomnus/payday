@@ -52,7 +52,10 @@ refuses to build, naming the fields and `assets.dir`. So a test that builds the
 app with no directory sets `AssetStores: flob.NewMemStores()`, a test that
 stacks its own gate passes `pd.GateBuild(pd.GateAssets(store))`, and the
 sandbox's `wasm/main.go` sets `AssetStores: flob.NewMemStores()` -- a file
-reaches a page `embedded`. A claim an app's own RPC made of a file the gate now
+reaches a page `embedded`. A process that serves such an app, and not only
+builds it -- a test server a page's tests talk to, say -- names
+`server.http.addr` too, since a server that keeps files is refused without the
+listener that serves them. A claim an app's own RPC made of a file the gate now
 claims is a second claim of the same file, which answers the same; it can go.
 See [files](guide/files.md#4-a-file-on-an-entity).
 
@@ -111,7 +114,7 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 // at the top of serveHttp
 if !c.Server.Http.Serves() {
 	if s.Assets != nil {
-		return nil, errors.New("assets.dir keeps files, and server.http.addr names no listener to upload or download them on")
+		return nil, errors.New("files are kept (`assets.dir`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
 	}
 	return func() {}, nil
 }
