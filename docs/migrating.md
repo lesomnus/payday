@@ -12,6 +12,27 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The OpenSearch adapter may find by every word, and answers a limit past its window
+
+**It applies to you** if your app names the `opensearch` engine
+(`search/searchopensearch`).
+
+**Nothing to do.** Two things are new in the adapter module alone; an app
+takes them by moving that module, and its payday stays where it is.
+
+- `every_word` (`Config.EveryWord`), `false` unless said, leaves "holding some
+  of its words" out of what the unspecified mode finds: nori makes pieces of
+  one typed word, and without it `kb-1` finds the row tagged `KB-2`, after
+  `KB-1`. An app that puts what a search finds into a list of its own, rather
+  than a ranked handful to pick from, sets it for every deployment of itself,
+  in code, before it builds the engine. Nothing of the index changes; nothing
+  is made again. [The guide](guide/search.md#how-it-finds) says what is found
+  either way.
+- A `Limit` of OpenSearch's result window (`index.max_result_window`, 10,000)
+  or more was refused by the cluster, every search with it `Unavailable`. It
+  is answered: at most 10,000 candidates, and `more` when more than that
+  matched.
+
 ## The page package's floor is 0.1.7
 
 **It applies to you** if the app has a page (`ts/package.json`) and its
