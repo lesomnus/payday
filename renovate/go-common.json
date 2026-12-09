@@ -10,7 +10,7 @@
         "ariga.io/atlas",
         "cel.dev/cel-go",
         "cel.dev/expr",
-        "connectrpc.com/connect",
+        "connectrpc.com/connect/v2",
         "connectrpc.com/cors",
         "connectrpc.com/vanguard",
         "filippo.io/age",

@@ -20,9 +20,13 @@ import (
 // is a server failing, in a sentence of its own around the codec's error, and
 // that sentence is one release's: "grpc: error unmarshalling request:" in 1.83,
 // "grpc: failed to unmarshal the received message:" in 1.84. What wraps the
-// codec's error changes; the codec's error is ours. So the transcoder payday
-// serves HTTP through (`web`) finds this, wherever it is in the message, and
-// answers 400 `invalid_argument`, the caller's.
+// codec's error changes; the codec's error is ours, so a caller -- or a log --
+// finds this wherever it is in the message.
+//
+// A call that comes through `web` does not get here: the transcoder reads the
+// request into its message before it hands the call on, and refuses a body it
+// cannot read itself, 400 `invalid_argument`, so what reaches this server from
+// there has already been parsed once.
 const Unparsed = "payday: not a protobuf of "
 
 // codec is grpc-go's own protobuf codec, with what it cannot unmarshal said

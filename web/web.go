@@ -7,10 +7,11 @@
 // answering Connect and gRPC-Web as well.
 //
 // It is a translation and not a second implementation of anything. A call
-// arrives as JSON over POST, is re-encoded as protobuf, and is handed to the
-// handler that a gRPC client would have reached; what comes back goes the other
-// way. So a screen and a `grpcurl` are talking to one server, and there is no
-// second door for a rule to be missing from.
+// arrives as Connect or gRPC-Web, is read into the request message, and is made
+// again as a gRPC call to the server's own `ServeHTTP` in this process; what
+// comes back goes the other way. So a screen and a `grpcurl` are talking to one
+// server, and there is no second door for a rule to be missing from. See
+// [Transcode] for how, and for the arrangement that would have been a door.
 //
 // # A second listener, and why
 //
@@ -21,7 +22,8 @@
 //
 // **Under TLS this listener carries native gRPC as well**, and that is worth
 // knowing rather than guessing at: HTTP/2 arrives by ALPN, the transcoder takes
-// gRPC as an incoming protocol like any other, and a `grpcurl` reaches it. So
+// gRPC as an incoming protocol like any other -- and hands it on as gRPC, the
+// same way it hands on the rest -- and a `grpcurl` reaches it. So
 // the two listeners are a decision about the transport gRPC brings -- Go's
 // HTTP/2 server is not grpc-go's, and grpc-go says so about its own
 // `ServeHTTP` -- and not about what is reachable where.
@@ -41,9 +43,14 @@ import (
 	"slices"
 	"strings"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"connectrpc.com/cors"
 	"connectrpc.com/vanguard"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/auth/authsession"
@@ -144,7 +151,7 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.h.ServeHTTP(
 // method a route does not take, a body too long or not JSON -- is the JSON every
 // other failure is; see [answered].
 func dispatch(rpc http.Handler, app *http.ServeMux, at map[string]grpc.ServiceInfo) http.Handler {
-	rpc = answered(rpc, at)
+	rpc = answered(rpc)
 	other := routed(app)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -181,21 +188,6 @@ func routed(mux *http.ServeMux) http.Handler {
 // A gRPC address is `/<package>.<Service>/<Method>`, so the first segment is
 // the whole of the question and the names are known exactly. This is a lookup
 // and not a guess about shape.
-// method is whether the path names a method of a service this server has.
-func method(at map[string]grpc.ServiceInfo, path string) bool {
-	name, m, ok := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	if !ok {
-		return false
-	}
-	for _, v := range at[name].Methods {
-		if v.Name == m {
-			return true
-		}
-	}
-
-	return false
-}
-
 func addressed(at map[string]grpc.ServiceInfo, path string) bool {
 	name, _, ok := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 	if !ok {
@@ -246,43 +238,108 @@ func Rpc(r *http.Request) bool {
 // Transcode is every service registered on `s`, answering the protocols a
 // browser can speak.
 //
-// The two options are the whole of what makes this work against a gRPC server
-// rather than a Connect one, and each of them fails in its own way when it is
-// left out:
+// It is two halves of connect-go, back to back. In front, a [connect.Server]
+// that answers Connect, gRPC-Web and gRPC, on which every method of every
+// service is registered as a **forward** (vanguard's [vanguard.ForwardService]):
+// read the request message, call the same method through a [connect.Client],
+// send back what that answers. Behind, that client speaks gRPC, and its HTTP is
+// [hop] -- the request handed to `s.ServeHTTP` in this process. So a call from a
+// page is a gRPC call to `s`, and goes through whatever a gRPC call goes
+// through: its interceptors, its stats handlers, its message limits.
 //
-//   - the target protocol is gRPC, because that is the only one grpc-go knows.
-//     Without it the transcoder hands a Connect request to a handler that reads
-//     it as gRPC, and the frames do not line up.
-//   - the target codec is protobuf, for the same reason. Without it a JSON body
-//     is passed through to a handler that unmarshals it as protobuf, and the
-//     error says the wire format is invalid -- which is true, and says nothing
-//     about the option that caused it.
+// Registering grpc-go's handlers on the connect server directly is what
+// vanguard offers instead (`vanguardgrpc.NewServiceRegistrar`), and it was
+// turned down: it calls a handler with no interceptor, so a page would reach the
+// handlers past the wall, and the interceptors are not something that can be
+// read back off a `*grpc.Server` to install twice.
+//
+// Each half is told one thing that is not its default, and each is about whose
+// limit a message meets. Neither reads a message larger than some size of its
+// own: the server's is the one that says, as it says to a gRPC client, and a
+// page told 413 about a body `s` would take -- or a response cut off at
+// connect's 4 MiB that `s` sent whole -- is told about a limit nobody set. See
+// [answered] for how the server's refusal is told from the rate limit's.
 //
 // The services are read off the server rather than listed, so an entity added
 // to the schema is reachable from a page without anybody remembering this file.
+// Their schemas are the ones the generated code registers; a service whose
+// schema is not registered cannot be forwarded and is an error here, rather
+// than a path that answers 404 later.
 func Transcode(s *grpc.Server) (http.Handler, error) {
 	names := slices.Sorted(maps.Keys(s.GetServiceInfo()))
 	if len(names) == 0 {
 		return nil, fmt.Errorf("this server has no services on it")
 	}
 
-	vs := make([]*vanguard.Service, 0, len(names))
+	client := connect.NewClient(connecthttp.NewTransport(hop{s}, inProcess,
+		connecthttp.WithGRPC(),
+		connecthttp.WithReadMaxBytes(0),
+	))
+
+	front := connect.NewServer(readably)
 	for _, name := range names {
-		vs = append(vs, vanguard.NewService(name, s,
-			vanguard.WithTargetProtocols(vanguard.ProtocolGRPC),
-			vanguard.WithTargetCodecs(vanguard.CodecProto),
-		))
+		d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
+		if err != nil {
+			return nil, fmt.Errorf("transcode: service %s: %w", name, err)
+		}
+		sd, ok := d.(protoreflect.ServiceDescriptor)
+		if !ok {
+			return nil, fmt.Errorf("transcode: %s is not a service", name)
+		}
+
+		front.Register(vanguard.ForwardService(client, sd)...)
 	}
 
-	// A third option, and it is about whose a failure is: a body that is not
-	// JSON, or JSON that is not the request, is the caller's (400), where the
-	// transcoder's own codec says `unknown` (500). See [readable].
-	t, err := vanguard.NewTranscoder(vs, vanguard.WithCodec(readable))
-	if err != nil {
-		return nil, fmt.Errorf("transcode: %w", err)
+	h := procedures{}
+	connecthttp.Mount(h, front,
+		connecthttp.WithReadMaxBytes(0),
+
+		// None, as there was none before: connect-go would gzip every answer
+		// to a client that accepts it, and take a gzipped request, where the
+		// entrance has answered as it was asked and refused a compressed body.
+		// Whether a page's answers are compressed is a decision about the
+		// listener -- a proxy in front of it makes it for every route at once --
+		// and not one to arrive with a library.
+		connecthttp.WithCompressors(),
+
+		// What it cannot read is said to be the caller's in payday's words.
+		// See [readable].
+		connecthttp.WithCodecs(
+			readable{connectproto.NewBinaryCodec(), "a protobuf"},
+			readable{jsonCodec(), "JSON"},
+		),
+	)
+
+	return h, nil
+}
+
+// procedures is what [connecthttp.Mount] mounts on: a method by its exact path,
+// and nothing for any other.
+//
+// Mount also puts a catch-all under every service, which answers a method the
+// service does not have `unimplemented` -- 501, a method a server has not
+// written -- where a path that is no method is 404, as a path that is no route
+// is everywhere else on this listener ([answered]). And an [http.ServeMux]
+// would answer a path it does not like the look of, `//`, with a redirect: a
+// call is not a page and does not follow one. A lookup does neither.
+type procedures map[string]http.Handler
+
+func (p procedures) Handle(pattern string, h http.Handler) {
+	if strings.HasSuffix(pattern, "/") {
+		return
 	}
 
-	return t, nil
+	p[pattern] = h
+}
+
+func (p procedures) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h, ok := p[r.URL.Path]; ok {
+		h.ServeHTTP(w, r)
+
+		return
+	}
+
+	http.NotFound(w, r)
 }
 
 // Cors answers the preflight and says what a page may send and read.

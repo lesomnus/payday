@@ -12,6 +12,45 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The browser listener answers through connect-go v2
+
+**It applies to you** if your app serves a page or anything else over Connect
+or gRPC-Web (`server.http.allow_web`), and reads more of an answer than a
+generated client does -- its raw headers, the frames of a stream, the words of
+a refusal.
+
+**Nothing to do.** `web` now runs on connect-go v2 and vanguard v0.6, and still
+hands every call to the same `*grpc.Server` as a gRPC call. The answers a page
+reads are the same: the JSON of a message, every code and status, the
+`details`, the headers and trailers a handler sets, the 400, 404, 405, 413 and
+415 `web` writes itself. What moved is what connect-go says around them:
+
+- Some refusals are better coded. An empty JSON body is 400
+  `invalid_argument` (it was 500 `unknown`, "EOF"); a `Connect-Timeout-Ms` that
+  is not a number is `invalid_argument` (it was `unknown`); a
+  `Connect-Protocol-Version` other than 1 is 400 (it was 415); a body of the
+  other Connect shape -- a stream's to a unary method, or the reverse -- is 415
+  `invalid_argument` in `web`'s sentence (it was 415 `unknown`). A protobuf
+  body that does not parse is refused before the gRPC server sees it, as a
+  JSON one always was: 400 over Connect, `invalid_argument` and not `internal`
+  over gRPC-Web, and no interceptor, log line or stats handler of the server
+  sees the call.
+- Headers: a 415 carries `Accept-Post`, and answers carry an empty
+  `Accept-Encoding` (`Connect-Accept-Encoding`, `Grpc-Accept-Encoding`) --
+  nothing is compressed either way, as before.
+- gRPC-Web: the trailer frame is in lower case and leaves out an empty
+  `grpc-message`; the `Content-Type` of an answer is the request's, so
+  `application/grpc-web` is answered as itself and not as `+proto`; and a call
+  that fails after its handler set a header carries its status in the trailer
+  frame rather than in the headers.
+- A Connect stream's last frame has no newline after its JSON, and its
+  `metadata` names are in canonical case (`X-Tail`, not `x-tail`).
+- gRPC over cleartext HTTP/1.1 on this listener is served where it was refused
+  with 505. A gRPC client never sends it.
+
+A generated client -- connect-es or anything else that follows the protocols --
+reads all of these as it read the old ones.
+
 ## The page package's floor is 0.1.8
 
 **It applies to you** if the app has a page (`ts/package.json`) and its
