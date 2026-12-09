@@ -148,6 +148,12 @@ func TestTheAnswerIsTheSameWhateverTheConditionsExcludeFindingByEveryWord(t *tes
 	theAnswerIsTheSame(t, findingByEveryWord)
 }
 
+// TestTheAnswerIsTheSameWhateverTheConditionsExcludeRefreshingAtOnce: the
+// same, with [searchopensearch.Config.ForceRefresh] set.
+func TestTheAnswerIsTheSameWhateverTheConditionsExcludeRefreshingAtOnce(t *testing.T) {
+	theAnswerIsTheSame(t, refreshingAtOnce)
+}
+
 func theAnswerIsTheSame(t *testing.T, opts ...func(*searchopensearch.Config)) {
 	x := require.New(t)
 	ctx := t.Context()

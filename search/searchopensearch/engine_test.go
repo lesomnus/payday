@@ -46,6 +46,13 @@ func TestContractFindingByEveryWord(t *testing.T) {
 
 func findingByEveryWord(c *searchopensearch.Config) { c.EveryWord = true }
 
+// TestContractRefreshingAtOnce is the contract with
+// [searchopensearch.Config.ForceRefresh] set: a Write that refreshes at once
+// keeps every promise one that waits for a refresh does.
+func TestContractRefreshingAtOnce(t *testing.T) {
+	contract(t, refreshingAtOnce)
+}
+
 func contract(t *testing.T, opts ...func(*searchopensearch.Config)) {
 	opensearchtest.Config(t) // skips without a cluster, before any subtest is named
 	searchcontract.Run(t, searchcontract.Subject{
@@ -285,8 +292,8 @@ type recorder struct {
 }
 
 type recorded struct {
-	Method, Path string
-	Body         []byte
+	Method, Path, Query string
+	Body                []byte
 }
 
 func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -296,7 +303,7 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Body = io.NopCloser(bytes.NewReader(b))
 	}
 	r.mu.Lock()
-	r.reqs = append(r.reqs, recorded{req.Method, req.URL.Path, b})
+	r.reqs = append(r.reqs, recorded{req.Method, req.URL.Path, req.URL.RawQuery, b})
 	r.mu.Unlock()
 	return r.rt.RoundTrip(req)
 }
