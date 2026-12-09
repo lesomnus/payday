@@ -30,7 +30,10 @@ takes them by moving that module, and its payday stays where it is.
   `${env:NAME}` is read in `options` as before.
 - `force_refresh`, `false` unless said, makes a write refresh the shards it
   wrote to at once rather than wait for the index's next refresh, up to a
-  second: an app whose calls a person waits on sets it, in code. [The
+  second. An app whose calls a person waits on sets it in code, on the
+  options before it builds the engine -- as `every_word` is set -- for a
+  deployment that does not say it; a deployment that writes searched rows
+  many times a second says `false`. [The
   guide](guide/search.md#a-write-and-when-it-is-found) says what each costs.
 
 ## The gate claims a file a row refers to

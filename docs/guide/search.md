@@ -1971,14 +1971,18 @@ writes are in the index before it answers). How it waits is `force_refresh`:
 | `false`, unless said | `refresh=wait_for`: answer at the index's next scheduled refresh | the call: up to `index.refresh_interval`, one second; nothing more of the cluster | median 1.007 s, slowest 1.020 s -- each began just after the refresh the one before waited for |
 | `true` | `refresh=true`: refresh the shards written to now, and answer then | the cluster: a refresh for every write, which OpenSearch's documentation of indexing a document says to use sparingly, "as frequent refreshes can significantly impact performance" | median 18 ms, slowest 30 ms |
 
-An app whose calls a person waits on -- save, and go on -- sets it, in code,
-for every deployment of itself, as it sets `every_word`; a call that writes a
-searched row otherwise answers up to a second later. A deployment that writes
-searched rows many times a second leaves it. It is a write's alone: a
+`every_word` is how an app searches, and so the app's alone; this is how the
+cluster is loaded, which a deployment knows something of too. An app whose
+calls a person waits on -- save, and go on -- sets it in code, on the options
+before it builds the engine, as it sets `every_word`, for a deployment that
+does not say it; a call that writes a searched row otherwise answers up to a
+second later. A deployment that writes searched rows many times a second says
+`false`. It is a write's alone: a
 reindex's fill waits for no refresh and refreshes its indexes once, before
 they are swapped in, and taking a tenant out refreshes as it did. Nothing of
 the index changes with it.
 
+### What a row cannot be
 
 OpenSearch refuses some documents, and the adapter refuses the row whole,
 with an error that names it and the limit, rather than index part of it and

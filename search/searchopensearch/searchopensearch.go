@@ -158,9 +158,13 @@ type Config struct {
 	// refresh of the shards written to for every Write, which OpenSearch's
 	// documentation of indexing a document says of `refresh=true`: "Use
 	// sparingly, as frequent refreshes can significantly impact
-	// performance." So an app whose calls a person waits on -- save, and go
-	// on -- sets it, in code, as [Config.EveryWord] is set; a deployment that
-	// writes searched rows many times a second leaves it.
+	// performance." Unlike [Config.EveryWord], which is how an app searches
+	// and so the app's alone, this is how the cluster is loaded, which a
+	// deployment knows something of too. So an app whose calls a person
+	// waits on -- save, and go on -- sets it in code, on the options before
+	// it builds the engine, as EveryWord is set, for a deployment that does
+	// not say it; a deployment that writes searched rows many times a second
+	// says `false`.
 	//
 	// It is Write's alone: a fill's puts wait for no refresh
 	// (`refresh=false`), and its indexes are refreshed once, before the
