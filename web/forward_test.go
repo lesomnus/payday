@@ -211,7 +211,8 @@ func (s *sample) count(req proto.Message, ss grpc.ServerStream) error {
 }
 
 // enough is Gather and Talk: the call is over after the first message, though
-// the client has more to send.
+// the client has more to send -- unless the first says "more", when the call
+// waits for the next and ends with whatever receiving it ends with.
 func (s *sample) enough(ss grpc.ServerStream) error {
 	req := dynamicpb.NewMessage(sampleSchema().Messages().ByName("Sample"))
 	if err := ss.RecvMsg(req); err != nil {
@@ -219,6 +220,15 @@ func (s *sample) enough(ss grpc.ServerStream) error {
 	}
 
 	s.done <- struct{}{}
+
+	text := req.ProtoReflect().Get(req.Descriptor().Fields().ByName("text")).String()
+	if text == "more" {
+		if err := ss.RecvMsg(req); err != nil {
+			return err
+		}
+
+		return status.Error(codes.FailedPrecondition, "a second message")
+	}
 
 	return status.Error(codes.FailedPrecondition, "enough")
 }

@@ -39,7 +39,11 @@ whose JSON is larger than the limit is refused though its message would fit.
 The refusal is the one a page is told for a message the server refuses: 413
 and `{"code":"resource_exhausted","message":"the request is larger than this
 server takes, 4194304 bytes"}` over Connect unary, and `resource_exhausted`
-with that sentence in every other protocol.
+with that sentence in every other protocol. No more of a refused call is read
+than the limit: over HTTP/1.1, where more of it is left than `net/http` reads
+past a handler (256 KiB), the answer says `Connection: close` and the next
+request opens a new connection; over HTTP/2 the stream is ended after the
+answer.
 
 The number comes from the field the gRPC server is built from
 (`ServerConfig.GrpcOptions`), which is why `web.New` takes the configuration:
