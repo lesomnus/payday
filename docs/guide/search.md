@@ -1161,7 +1161,7 @@ search:
   options:
     addrs: [https://search-0:9200]
     username: app
-    password: ${file:/run/secrets/search}
+    password: ${env:SEARCH_PASSWORD}
 ```
 
 **Nothing named is no engine**: a search reads each type's `List` (section 8),
@@ -1177,9 +1177,23 @@ block: under a key that is `token`, `password`, `secret`, `secrets`, `seal`,
 `key`, `keys`, `credential` or `credentials`, or that ends in `_token`,
 `_password`, `_secret`, `_key` or `_keys`, in any case, a value is redacted,
 and everything beneath it at any depth; under `dsn` or a key ending in `_dsn`,
-the password in a URL or a `password=` is. One written as `${env:NAME}` or
-`${file:/path}` prints as the reference. A value read through a reference is
-read once, as the process starts.
+the password in a URL or a `password=` is. One written as `${env:NAME}`
+prints as the reference. A value read through a reference is read once, as the
+process starts.
+
+**A file is not read inside `options`.** `${env:NAME}` is resolved there, and
+`${file:/path}` is refused as the process starts:
+
+```
+search.options.password: ${file:/run/secrets/search}: a file is only read into a ref.String or a cfg.Secret field, which read it again when it changes
+```
+
+The configuration reads a file only into a field declared for one, and
+`options` is a map, whose fields are the adapter's. So an adapter that takes a
+secret gives it an option that names its file beside it -- `password_file`
+beside `password`, as the OpenSearch adapter does (section 15) -- reads the
+file itself as the engine is built, and reads it as the configuration would:
+without one trailing newline. `config/search_test.go` pins the refusal.
 
 The options are the adapter's, so the rule sees only the names the adapter
 chose, and two shapes it does not see are printed as written: a secret under a
@@ -1187,8 +1201,9 @@ name in camel case (`apiKey`, `accessToken`), and a password inside an address
 (`addrs: [https://app:hunter2@search-0:9200]`). **Whoever writes an adapter**
 names each secret it reads so the rule sees it (`password`, `token`,
 `api_key`, a `credentials:` block), tells a deployment to write them as
-references, and refuses an address that carries credentials, naming the
-option they go in. `config/search_test.go` pins both sides of the rule.
+`${env:NAME}` or name their files by an option of its own (`password_file`),
+and refuses an address that carries credentials, naming the option they go
+in. `config/search_test.go` pins both sides of the rule.
 
 The browser sandbox names none and can name none: it links no adapter, and
 `sandbox.Register` refuses a server that has an engine.
@@ -1766,29 +1781,36 @@ search:
   options:
     addrs: [https://search-0:9200, https://search-1:9200]
     username: app
-    password: ${file:/run/secrets/search}
-    ca: ${file:/etc/app/search-ca.pem}
+    password_file: /run/secrets/search
+    ca_file: /etc/app/search-ca.pem
     index: app
     timeout: 1m
     every_word: false
+    force_refresh: false
 ```
 
 | option | |
 | --- | --- |
 | `addrs` | the nodes; a request one does not answer goes to the next. Required |
 | `username`, `password` | the security plugin's basic authentication. `password` is printed redacted; written as a reference, as the reference. Refused with a node at `http://` that is not on this host's loopback (`localhost`, `127.0.0.0/8`, `::1`): basic authentication sends it with every request, in the clear over plain HTTP |
-| `ca` | the PEM bundle the nodes' certificates chain to, written out or as `${file:...}`. Empty is the system's |
+| `password_file` | the path of a file whose content is the password, for secrets kept in files (Docker's, a Kubernetes volume): `${file:}` is not read inside `options` (section 13). Read once, as the engine is built, without one trailing newline (`\n` or `\r\n`) and nothing else trimmed, as the configuration reads a file into a `ref.String`; a file that is not there, not a regular file, empty or over 1 MiB is refused as the process starts, naming the option and the path. Not with `password`, and held to everything `password` is. Printed as written: a path |
+| `ca` | the PEM bundle the nodes' certificates chain to, written out or as `${env:NAME}`. Empty is the system's |
+| `ca_file` | the path of a file holding that bundle, read as `password_file` is. Not with `ca` |
 | `index` | what this deployment's index names begin with: lower-case letters, digits, `-` and `.`, from a letter and not ending in `-` or `.`. Required, with no default: every index under it is this deployment's to write, swap and remove, and two deployments on one cluster under one default would remove each other's. See the account below for two deployments on one cluster |
 | `timeout` | how long a call to the cluster may take, every request of it, when its context sets no deadline -- payday's own calls all set one: the loop's a minute, a search three seconds, a call's own writes two. `1m` unless said, and no more than `1m`: a write lands within a minute of when it began or not at all (section 14), and a longer one is refused as the process starts |
+| `force_refresh` | `true` makes a write refresh the shards it wrote to at once (`refresh=true`) instead of waiting for the index's next refresh (`refresh=wait_for`). `false` unless said. See [a write, and when it is found](#a-write-and-when-it-is-found) |
 | `every_word` | `true` leaves "holding some of its words" out of what the unspecified mode finds ([how it finds](#how-it-finds)). `false` unless said. For an app that puts what a search finds into a list of its own rather than a ranked handful to pick from: such an app sets it for every deployment of itself, in code, on the options before it builds the engine. It changes what is asked and nothing of what is indexed, so an index made before answers either way |
 
 A key the adapter does not know is refused as the process starts. So is an
 address with a password in it -- the secret goes under `password`, which is
 the name `config.SearchConfig` hides when configuration is printed -- a
 password to a node over plain `http://` on another host, an `index` ending in
-a dash, a CA with no certificate, a `timeout` over a minute, and a cluster that
-refuses the account: the adapter asks for this deployment's indexes as it is
-built, so a wrong password stops the process rather than its first search.
+a dash, a CA with no certificate, a password or a CA said both written out
+and by its file, a file that cannot be read or holds nothing -- named by
+option and path, never by what it holds -- a `timeout` over a minute, and a
+cluster that refuses the account: the adapter asks for this deployment's
+indexes as it is built, so a wrong password stops the process rather than its
+first search.
 
 ### The image
 
@@ -1938,6 +1960,27 @@ makes U+FDFA, three bytes, eighteen letters -- so payday refuses a query that
 folds to more than 1,024 bytes (`resource.MaxFoldedQuery`) before any engine
 is asked, and a UTF-16 unit is at least a byte. Only a caller of the engine
 that is not payday meets the adapter's own refusal.
+
+### A write, and when it is found
+
+A write answers once what it wrote can be found (section 14: a call's own
+writes are in the index before it answers). How it waits is `force_refresh`:
+
+| | the bulk says | what a write costs | measured, one node, one document, 20 writes one after another |
+| --- | --- | --- | --- |
+| `false`, unless said | `refresh=wait_for`: answer at the index's next scheduled refresh | the call: up to `index.refresh_interval`, one second; nothing more of the cluster | median 1.007 s, slowest 1.020 s -- each began just after the refresh the one before waited for |
+| `true` | `refresh=true`: refresh the shards written to now, and answer then | the cluster: a refresh for every write, which OpenSearch's documentation of indexing a document says to use sparingly, "as frequent refreshes can significantly impact performance" | median 18 ms, slowest 30 ms |
+
+`every_word` is how an app searches, and so the app's alone; this is how the
+cluster is loaded, which a deployment knows something of too. An app whose
+calls a person waits on -- save, and go on -- sets it in code, on the options
+before it builds the engine, as it sets `every_word`, for a deployment that
+does not say it; a call that writes a searched row otherwise answers up to a
+second later. A deployment that writes searched rows many times a second says
+`false`. It is a write's alone: a
+reindex's fill waits for no refresh and refreshes its indexes once, before
+they are swapped in, and taking a tenant out refreshes as it did. Nothing of
+the index changes with it.
 
 ### What a row cannot be
 

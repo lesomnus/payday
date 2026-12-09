@@ -21,7 +21,7 @@ import (
 //	  options:                    # the adapter's own; see its package
 //	    addrs: [https://search-0:9200]
 //	    username: app
-//	    password: ${file:/run/secrets/search}
+//	    password: ${env:SEARCH_PASSWORD}
 //	    index: app
 //
 // # Nothing named is no engine
@@ -45,8 +45,13 @@ import (
 // or that ends in `_token`, `_password`, `_secret`, `_key` or `_keys` -- in
 // any case -- a value is printed redacted, and so is everything beneath it, at
 // any depth; and under `dsn`, or a key ending in `_dsn`, the password in a URL
-// or a `password=` is. A value read through `${env:NAME}` or `${file:/path}`
-// is printed as the reference, which says where it is and not what it is.
+// or a `password=` is. A value read through `${env:NAME}` is printed as the
+// reference, which says where it is and not what it is.
+//
+// A file is not read inside the options: `${file:/path}` there is refused as
+// the process starts. The configuration library reads a file only into a
+// field declared for one (a `ref.String`, which reads it again when it
+// changes), and Options is a map, whose fields are the adapter's.
 //
 // The options are the adapter's own, so the rule sees only the names it
 // gives them, and two shapes it does not see are printed in the clear: a
@@ -57,12 +62,16 @@ import (
 //   - names each secret it reads so that the rule sees it: `password`,
 //     `token`, `api_key`, `credentials: {...}`;
 //   - says in its documentation that a deployment writes them as
-//     references, `${env:SEARCH_PASSWORD}` or `${file:/run/secrets/search}`;
+//     `${env:SEARCH_PASSWORD}`, and gives each an option that names its file
+//     beside it -- `password_file` beside `password` -- which it reads
+//     itself as the engine is built, as the library reads a file into a
+//     `ref.String`: without one trailing newline;
 //   - and refuses an address that carries credentials, naming the option
 //     they go in instead.
 //
-// A value read through a reference is read once, when the process starts: an
-// engine's password rotated in its file is read by the next process.
+// A value read through a reference, or from a file an adapter names, is read
+// once, when the process starts: an engine's password rotated in its file is
+// read by the next process.
 type SearchConfig struct {
 	// Engine is a name an adapter registered with [RegisterSearch], or
 	// nothing, which is no engine.

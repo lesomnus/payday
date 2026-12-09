@@ -54,16 +54,20 @@ const DefaultTimeout = time.Minute
 //	  options:
 //	    addrs: [https://search-0:9200, https://search-1:9200]
 //	    username: app
-//	    password: ${file:/run/secrets/search}
-//	    ca: ${file:/etc/app/search-ca.pem}
+//	    password_file: /run/secrets/search
+//	    ca_file: /etc/app/search-ca.pem
 //	    index: app
 //
-// The password and the CA are read through payday's references, `${env:NAME}`
-// and `${file:/path}`, which the configuration resolves before this is told
-// them. The secret is under `password`, the name `config.SearchConfig` says an
-// adapter keeps a secret under, so that it is printed redacted -- and one read
-// through a reference as the reference; an address is printed as it is, and
-// one with an account in it is refused.
+// The password and the CA are written out, read from the environment through
+// `${env:NAME}`, which the configuration resolves before this is told them, or
+// named by a file: `password_file` and `ca_file`, which this adapter reads. A
+// `${file:/path}` written in `search.options` is refused as the process
+// starts: the configuration reads a file only into a field declared for it,
+// and the options are a map. The secret is under `password`, the name
+// `config.SearchConfig` says an adapter keeps a secret under, so that it is
+// printed redacted -- and one read through `${env:}` as the reference; a
+// file's path is printed as it is, and so is an address, one with an account
+// in it being refused.
 type Config struct {
 	// Addrs are the cluster's nodes, each as `https://host:9200`. A request
 	// that one does not answer goes to the next.
@@ -78,9 +82,27 @@ type Config struct {
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
 
-	// CA is the PEM bundle the nodes' certificates chain to: the bundle
-	// itself, or `${file:/path}`. Empty is the system's.
+	// PasswordFile is the path of a file whose content is the password, for
+	// a deployment that keeps its secrets in files -- Docker's, a Kubernetes
+	// volume: `${file:}` is not read inside `search.options` (see [Config]).
+	// It is read once, as the engine is built ([New]), so a password rotated
+	// in its file is read by the next process, as a value read through a
+	// reference is. What is read is as the configuration reads a file into a
+	// `ref.String`: without one trailing newline, "\n" or "\r\n", which `echo`
+	// and editors leave, and nothing else trimmed; a file of nothing, one
+	// that is not a regular file, or one over 1 MiB is refused, naming the
+	// option and the path and never what the file holds. Not with
+	// `password`; a password read from it is held to everything `password`
+	// is. Printed as written: it is a path.
+	PasswordFile string `yaml:"password_file"`
+
+	// CA is the PEM bundle the nodes' certificates chain to, written out.
+	// Empty is the system's.
 	CA string `yaml:"ca"`
+
+	// CAFile is the path of a file holding the PEM bundle, read as
+	// [Config.PasswordFile] is, once, as the engine is built. Not with `ca`.
+	CAFile string `yaml:"ca_file"`
 
 	// Index is what this deployment's index names begin with, and what makes
 	// them this deployment's: every index under it is one this deployment may
@@ -120,6 +142,37 @@ type Config struct {
 	// what is indexed: an index made either way answers both.
 	EveryWord bool `yaml:"every_word"`
 
+	// ForceRefresh makes [Engine.Write] refresh the shards it wrote to at
+	// once (`refresh=true`) and answer when they are, rather than wait for
+	// the index's next scheduled refresh (`refresh=wait_for`). False unless
+	// said. Either way what a Write wrote is found when it answers
+	// ([search.Fresh]); what differs is who pays.
+	//
+	// Waiting asks nothing more of the cluster and costs the call up to
+	// `index.refresh_interval`, one second unless an index says otherwise:
+	// on one node, one document written twenty times, one Write after
+	// another, was answered in a median of 1.007 s and at most 1.020 s --
+	// each began just after the refresh the one before waited for, and
+	// waited out the whole of the next. Refreshing at once answered the same
+	// in a median of 18 ms and at most 30 ms, and costs the cluster a
+	// refresh of the shards written to for every Write, which OpenSearch's
+	// documentation of indexing a document says of `refresh=true`: "Use
+	// sparingly, as frequent refreshes can significantly impact
+	// performance." Unlike [Config.EveryWord], which is how an app searches
+	// and so the app's alone, this is how the cluster is loaded, which a
+	// deployment knows something of too. So an app whose calls a person
+	// waits on -- save, and go on -- sets it in code, on the options before
+	// it builds the engine, as EveryWord is set, for a deployment that does
+	// not say it; a deployment that writes searched rows many times a second
+	// says `false`.
+	//
+	// It is Write's alone: a fill's puts wait for no refresh
+	// (`refresh=false`), and its indexes are refreshed once, before the
+	// swap; a tenant's removal refreshes its indexes and its deletes as it
+	// did. It changes nothing of what is indexed, and `index.json` and
+	// [mappingVersion] do not move for it.
+	ForceRefresh bool `yaml:"force_refresh"`
+
 	// Wrap, when set, wraps the HTTP transport every request goes through:
 	// a test's way to see what the cluster was asked. Not configuration.
 	Wrap func(http.RoundTripper) http.RoundTripper `yaml:"-"`
@@ -152,6 +205,10 @@ type Engine struct {
 	// engines in one process may each say it differently.
 	everyWord bool
 
+	// refresh is what [Engine.Write]'s bulk says of a refresh:
+	// `wait_for`, or `true` with [Config.ForceRefresh].
+	refresh string
+
 	// window is the most hits one search asks for: [resultWindow] but in a
 	// test, which makes it shorter with the index's own setting below.
 	window int
@@ -173,6 +230,10 @@ func New(c Config) (*Engine, error) {
 	if !prefixName.MatchString(c.Index) || len(c.Index) > 100 || strings.HasSuffix(c.Index, "-") || strings.HasSuffix(c.Index, ".") {
 		return nil, fmt.Errorf("index: %q is not the start of an index name: lower-case letters, digits, `-` and `.`, from a letter and not ending in `-` or `.`", c.Index)
 	}
+	c, err := c.readFiles()
+	if err != nil {
+		return nil, err
+	}
 	cl, err := newClient(c)
 	if err != nil {
 		return nil, err
@@ -181,7 +242,11 @@ func New(c Config) (*Engine, error) {
 	if l == nil {
 		l = slog.Default()
 	}
-	return &Engine{c: cl, prefix: c.Index, log: l, everyWord: c.EveryWord, window: resultWindow}, nil
+	refresh := "wait_for"
+	if c.ForceRefresh {
+		refresh = "true"
+	}
+	return &Engine{c: cl, prefix: c.Index, log: l, everyWord: c.EveryWord, refresh: refresh, window: resultWindow}, nil
 }
 
 // Open is [New], and the first contact: the cluster is asked who this account

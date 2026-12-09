@@ -22,8 +22,8 @@
 //	  options:
 //	    addrs: [https://search-0:9200, https://search-1:9200]
 //	    username: app
-//	    password: ${file:/run/secrets/search}
-//	    ca: ${file:/etc/app/search-ca.pem}
+//	    password_file: /run/secrets/search
+//	    ca_file: /etc/app/search-ca.pem
 //	    index: app
 //
 // See [Config] for each: among what is refused as the process starts, a

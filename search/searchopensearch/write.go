@@ -19,7 +19,8 @@ import (
 // Write applies `ops` to every live generation -- the one that answers, and
 // one being filled beside it ([state.live]) -- as the cluster lists them when
 // it begins, in one bulk request, and answers once what it wrote can be found
-// (`refresh=wait_for`, a second at most): a call's own writes are put in the
+// (`refresh=wait_for`, a second at most; or `refresh=true`, at once, with
+// [Config.ForceRefresh]): a call's own writes are put in the
 // index before the call answers ([search.Fresh]), and a search right after
 // must find them. With no generation it writes nothing, and that is not an
 // error.
@@ -87,7 +88,7 @@ func (e *Engine) Write(ctx context.Context, ops []search.Op) error {
 	if err != nil {
 		return err
 	}
-	return e.write(ctx, s, s.live(), ops, "wait_for", true)
+	return e.write(ctx, s, s.live(), ops, e.refresh, true)
 }
 
 // check refuses what no caller hands an engine: a document with no type or no

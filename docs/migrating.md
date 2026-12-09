@@ -12,6 +12,30 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The OpenSearch adapter reads a secret's file, and may refresh a write at once
+
+**It applies to you** if your app names the `opensearch` engine
+(`search/searchopensearch`).
+
+**Nothing to do.** Two things are new in the adapter module alone; an app
+takes them by moving that module, and its payday stays where it is.
+
+- `password_file` and `ca_file` name the files the password and the CA bundle
+  are in. The guide showed `password: ${file:/run/secrets/search}` in
+  `search.options`, which the configuration refuses as the process starts
+  (`a file is only read into a ref.String or a cfg.Secret field`): `options`
+  is a map, and a file is read only into a field declared for one. A
+  deployment that wrote it never started; it writes `password_file:
+  /run/secrets/search` and `ca_file: /etc/app/search-ca.pem` instead.
+  `${env:NAME}` is read in `options` as before.
+- `force_refresh`, `false` unless said, makes a write refresh the shards it
+  wrote to at once rather than wait for the index's next refresh, up to a
+  second. An app whose calls a person waits on sets it in code, on the
+  options before it builds the engine -- as `every_word` is set -- for a
+  deployment that does not say it; a deployment that writes searched rows
+  many times a second says `false`. [The
+  guide](guide/search.md#a-write-and-when-it-is-found) says what each costs.
+
 ## A page, Go and the command line have file clients
 
 **It applies to you** if your app's page, Go code or command line uploads or
@@ -407,7 +431,7 @@ import _ "github.com/lesomnus/payday/search/searchopensearch"
 ```yaml
 search:
   engine: opensearch
-  options: {addrs: [https://search-0:9200], username: app, password: ${file:/run/secrets/search}, index: app}
+  options: {addrs: [https://search-0:9200], username: app, password_file: /run/secrets/search, index: app}
 ```
 
 `index` is required. The first process to start makes the index from the rows,
