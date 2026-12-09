@@ -12,6 +12,43 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A page, Go and the command line have file clients
+
+**It applies to you** if your app's page, Go code or command line uploads or
+downloads files with a `fetch` or an `http.Client` of its own. Nothing breaks
+if not.
+
+`@lesomnus/payday/asset` is the page's file client (payday#415), in the release
+of `@lesomnus/payday` after 0.1.7; the page `pd new` writes does not make one
+yet. Make it next to the transport, from the same address and credential. In a
+page that holds a token (`main.tsx`):
+
+```ts
+import { AssetClient } from '@lesomnus/payday/asset'
+
+const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
+```
+
+In a page signed in by cookie (`session.tsx`), with its cookie-including
+`fetch` and the store's identity, which the server holds a file request to as
+it holds a call -- leave the header out and an upload made under another
+tab's sign-in lands in that person's tenant:
+
+```ts
+import { IDENTITY_HEADER } from '@lesomnus/payday/query'
+
+const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY_HEADER]: identity } })
+```
+
+A page's own upload code can become `files.upload(file)` and
+`files.download(asset)`; one that put a file's URL in an `<img src>` shows a
+`blob:` URL of the download instead.
+
+Go has `asset/assetclient`, and a command line that mounts `pdcmd`'s tree
+writes a file as `"@path"`, uploaded when `pdcmd.Options.Files` hands it a
+client -- for the tenant `--files-for` names, or the caller's own -- and sent
+`embedded` when not. See [files](guide/files.md#10-from-a-page).
+
 ## A file no row refers to is taken away
 
 **It applies to you** if your app keeps files (`assets.dir`, or a store it

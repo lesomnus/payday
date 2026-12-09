@@ -75,7 +75,10 @@ export interface Server {
 	/** Where its services answer gRPC. */
 	addr: string
 
-	/** Where a page signs in: `GET`, `POST` and `DELETE /session`. */
+	/**
+	 * Its HTTP address: where a page signs in -- `GET`, `POST` and `DELETE
+	 * /session` -- and uploads and downloads files, at `/assets/`.
+	 */
 	http: string
 
 	stop: () => void

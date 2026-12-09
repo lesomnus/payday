@@ -117,7 +117,7 @@ func cmdSearch(t *Tree, md protoreflect.MethodDescriptor, a *after) *xli.Command
 				}
 				req.SetLimit(uint32(v))
 			}
-			if err := fillRaw(cmd, req); err != nil {
+			if err := fillRaw(ctx, cmd, req, nil); err != nil {
 				return err
 			}
 

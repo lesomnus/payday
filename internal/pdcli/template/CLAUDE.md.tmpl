@@ -162,6 +162,21 @@ cd ts && npm install && npm run dev
 
 ## Files are not uploaded through an RPC
 
+What to do instead, first. Declare the field as a `payday.Asset` on the entity.
+The page uploads with an `AssetClient` (`@lesomnus/payday/asset`, after 0.1.7)
+made next to the transport in `main.tsx` or `session.tsx` -- the same address,
+the same `fetch`, and under a cookie session the `payday-identity` header the
+query layer sends (`IDENTITY_HEADER`, with the store's identity) -- calls
+`files.upload(file)`, writes the row with what the upload answered, and shows
+the file by a `blob:` URL of `files.download(asset)`
+-- typed by the row's `media_type`, never the URL in an `<img src>`. Go uploads
+with `asset/assetclient`, and a command line writes `"@path"` where the field
+is expected. A small file (a few KiB) may go inside the call with `embed`,
+which is also the only way under the sandbox. Do not add a `bytes` field to an
+entity, an RPC that streams a file in chunks, or an upload route of your own on
+the mux: each is a second door the chain, the limit and the gate's claim are
+not on. payday's `docs/guide/files.md` sections 10 to 13 say why for each.
+
 No `bytes` field on a request for a file, and no RPC that takes one. A file is
 `POST`ed over HTTP to `assets.path` (`/assets/`), which answers its digest; the
 row is written with that digest in a `payday.Asset` field of the entity, and

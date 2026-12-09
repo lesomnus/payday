@@ -374,6 +374,45 @@ protobuf form is `{"ref":{"number":{"number":"MOTOR-0042"}}}`. Composite
 indices keep their object shape. Ordinary messages and free-form `Struct`
 values keep their own JSON contract. `--in protojson` disables these shortcuts.
 
+### A file where a `payday.Asset` is expected
+
+```sh
+$ app robot patch @acme/arm-01 '{"manual": "@./manual.pdf"}'
+```
+
+A string beginning with `@` where the schema has a `payday.Asset` is that file
+(payday#415): its `name` is the file's base name and its `media_type` what the
+extension says -- nothing, for an extension the table does not know. A file
+that cannot be read is refused before anything is uploaded or called, whatever
+else the request names.
+
+How it reaches the server is the app's to say, as the connection is.
+`pdcmd.Options.Files` is asked for a file client -- an `assetclient.Client` on
+the server's **HTTP** address, with the commands' credential -- when a command
+has a file to send. With one, the file is uploaded first and written as the
+`ref` the upload answered. With none, or none handed over, its bytes go inside
+the call as `embedded`, which a server takes only of a small file (64 KiB
+unless `assets.max_embedded_size` says otherwise); a larger one is refused by
+the server at `manual.embedded`, and the command says the server's HTTP address
+is what it is missing. `pdcmd.StaticFiles(c)` is the one for a client already
+made. [Files](files.md#12-from-the-command-line) has an app's wiring of it.
+
+An upload goes to the inbox of the caller's own tenant, and a row takes only a
+file of its own tenant's. A caller who sees several tenants and writes a row of
+another one -- or who is of no tenant -- says which with `--files-for`, the
+tenant's identifier, on `add`, `patch` and an app's methods:
+
+```sh
+$ app robot add --files-for 01a0011c-5078-8018-ad01-940b1f868ded @other/arm-01 '{"manual": "@./manual.pdf"}'
+```
+
+Without it the write is refused at `manual.ref.digest`, and the command says
+`--files-for`. An identifier and not `@alias`: the upload is not a call the
+server resolves a reference in. One of something other than a tenant is
+refused as a wrong flag is, before anything is uploaded.
+
+`--in protojson` reads no `@path`, as it reads no reference.
+
 ### Identifiers can be written as uuids
 
 ```sh
