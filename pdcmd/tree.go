@@ -40,6 +40,11 @@ type Options struct {
 	// its typed print handlers shape the human-readable table and never the
 	// serialisations.
 	Renderers map[protoreflect.FullName]Printer
+
+	// Files is how a file named on the command line -- `"@path"` where a
+	// `payday.Asset` is expected -- is uploaded; nil writes it inside the
+	// call. See [Files].
+	Files Files
 }
 
 func (o Options) def() string {

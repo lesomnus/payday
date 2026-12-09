@@ -174,6 +174,12 @@ describe.runIf(enabled)("the sandbox", () => {
     // caller may not see is a row the query did not match.
     expect(say).toContain("wall: not_found");
 
+    // A file written inside the call reads back as the file the page's gate
+    // claimed, and its bytes are not downloaded here: nothing in a page
+    // serves its URL.
+    expect(say, said.join("\n")).toContain("file: ref manual.txt text/plain 19");
+    expect(say).toContain("file download: unimplemented");
+
     // A search, typed into the box as a person types one, through
     // `ResourceService/Search` in the page -- the search with no engine,
     // reading each type's List as this caller. `arm-01` is the robot the

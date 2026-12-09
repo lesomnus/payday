@@ -6,8 +6,9 @@
 // knowing is whether the descriptors protobuf-es generated and the descriptors
 // protoc-gen-go generated are descriptions of the same thing.
 //
-// It prints the address it serves gRPC on, then the one a page signs in at, and
-// then serves until it is killed.
+// It prints the address it serves gRPC on, then its HTTP address -- where a
+// page signs in, and uploads and downloads files -- and then serves until it is
+// killed.
 package main
 
 import (
@@ -23,6 +24,7 @@ import (
 
 	"github.com/lesomnus/flob"
 	"github.com/ncruces/go-sqlite3/vfs/memdb"
+	"google.golang.org/grpc"
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/auth/authsession"
@@ -64,7 +66,11 @@ func run() error {
 		},
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
 
-		// Files in memory, as the database is: nothing left behind.
+		// Files in memory, as the database is: nothing left behind. Served on
+		// the HTTP listener below. A megabyte at most, so that the refusal of
+		// an upload too large is a test of a megabyte and not of the 64 a
+		// deployment takes.
+		Assets:      config.AssetsConfig{MaxUploadSize: 1 << 20},
 		AssetStores: flob.NewMemStores(),
 	}
 
@@ -102,7 +108,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	h, err := signingIn(ctx, sessions)
+	g, err := s.Grpc(ctx, c)
+	if err != nil {
+		return err
+	}
+	h, err := serveHttp(ctx, s, c, g, sessions)
 	if err != nil {
 		return err
 	}
@@ -112,15 +122,28 @@ func run() error {
 	fmt.Println(h)
 	os.Stdout.Sync()
 
-	return s.Serve(ctx, c, l)
+	go func() {
+		<-ctx.Done()
+		g.Stop()
+	}()
+
+	return g.Serve(l)
 }
 
-// signingIn serves the session endpoint, and answers with where.
+// serveHttp serves what the app serves on its second listener -- the files,
+// at `/assets/` -- and the session endpoint beside them, as a deployment's
+// `serve.go` mounts its sign-in, and answers with where.
+//
+// The listener is this file's rather than the one [cmd.Server.Serve] opens,
+// because that one is opened at the address the configuration names and says
+// where only in its log, and the other side has to be told an address it can
+// reach. What it serves is what a deployment's serves: [cmd.Server.Http], the
+// files through the same chain as the calls.
 //
 // What a form contains is the app's, and here it is the holder's identifier,
 // believed -- `auth.Plain` in the shape of a sign-in, which is what a test
 // needs and nothing should be served with.
-func signingIn(ctx context.Context, sessions *authsession.Sessions) (string, error) {
+func serveHttp(ctx context.Context, s *cmd.Server, c cmd.Config, g *grpc.Server, sessions *authsession.Sessions) (string, error) {
 	login := func(_ context.Context, r *http.Request) (authsession.Session, error) {
 		var body struct{ Id string }
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -130,7 +153,10 @@ func signingIn(ctx context.Context, sessions *authsession.Sessions) (string, err
 		return authsession.Session{Id: body.Id, Grant: frame.Whole()}, nil
 	}
 
-	mux := http.NewServeMux()
+	mux, err := s.Http(ctx, c, g)
+	if err != nil {
+		return "", err
+	}
 	mux.Handle("/session", sessions.Serve(login))
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")

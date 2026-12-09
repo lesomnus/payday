@@ -681,6 +681,39 @@ the same thing for a form of your own.
 
 ---
 
+## 9. Files
+
+A file goes up and comes down over HTTP and never inside a call, so the page has
+one more client beside its transport: `AssetClient` from
+`@lesomnus/payday/asset`, in the release of `@lesomnus/payday` after 0.1.7. The
+`main.tsx` and `session.tsx` `pd new` writes do not make one yet; a page makes
+it next to its transport, from the same address and the same credential, since
+a transport says neither back:
+
+```ts
+// main.tsx, holding a token:
+const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
+
+// session.tsx, signed in by a cookie: the same `fetch`, and the store's identity,
+// which the query layer says on every call and the transport does not.
+const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY_HEADER]: identity } })
+
+const manual = await files.upload(file)                 // its digest, the File's name and type
+await robots.patch({ ref, manual })                      // the row claims it
+const src = URL.createObjectURL(await files.download(row.manual))
+```
+
+A row's file is shown by a `blob:` URL of what `download` answers, typed by the
+row's `media_type` -- never by its URL in an `<img src>`, which carries no
+header and is served as bytes no page renders. A refusal is a `ConnectError`
+like a call's, and `pderr` reads it the same. Left without the identity
+header, a cookie page's upload made for one person's store under the next
+person's cookie goes into the wrong tenant; with it, it is refused as the call
+is. Under the sandbox the client is made with no address and a file is written
+with `embed`. [Files](files.md#10-from-a-page) has all of it.
+
+---
+
 ## Where to go next
 
 | | |
@@ -688,6 +721,7 @@ the same thing for a form of your own.
 | [schema.md](schema.md) | declaring the entity all of this is generated from |
 | [permissions.md](permissions.md) | what the server does with these calls |
 | [errors.md](errors.md) | putting a refusal under the right form field |
+| [files.md](files.md) | the files a row refers to, uploaded and shown |
 | [client.md](../client.md) | why the store is in memory, and why Connect over drpc |
 
 For a shared station or agent that represents a person, use the separate device
