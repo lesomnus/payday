@@ -298,10 +298,17 @@ func WithMaxRecvMsgSize(n int) Option {
 // **No more than `s` takes.** The front reads each message of a call -- the
 // body of a Connect unary call, each envelope of a stream, in every protocol it
 // answers -- up to the largest message `s` takes ([WithMaxRecvMsgSize]) and
-// refuses one larger as it arrives, with what it has read discarded rather
-// than held. The rule is the server's, as it says it to a gRPC client; the
-// front holds it where the message is still bytes, because the server meets a
-// message only once the front has read it whole.
+// refuses one larger as it arrives. Once a message is known to be larger --
+// a body or an envelope that declares a larger length, or a body that has gone
+// past the limit -- no more of the call is read: the refusal is answered, and
+// what is left of the body is `net/http`'s to end, as it ends any request a
+// handler did not read ([stopped]). The rule is the server's, as it says it to
+// a gRPC client; the front holds it where the message is still bytes, because
+// the server meets a message only once the front has read it whole.
+//
+// It is a bound on each message, and not on how many a stream sends or on
+// their total: that is the handler's and its interceptors' to say, as it is for
+// a gRPC client, and a stream the server has ended is read no further.
 //
 // A JSON body is measured as it arrives, not as the protobuf it spells: one
 // number and one rule, "a body larger than `max_recv_msg_size` is refused". A
@@ -377,7 +384,7 @@ func Transcode(s *grpc.Server, opts ...Option) (http.Handler, error) {
 		),
 	)
 
-	return h, nil
+	return stopped(h, limit), nil
 }
 
 // procedures is what [connecthttp.Mount] mounts on: a method by its exact path,

@@ -127,7 +127,14 @@ func (s *receiving) Receive(msg any) error {
 	// message over the limit it was mounted with. It takes no compressed body,
 	// and so has no other limit to meet. connect-go's sentence for it names
 	// connect's option ("configured max"); a page is told the server's.
-	if connect.CodeOf(err) == connect.CodeResourceExhausted {
+	//
+	// A body [stopped] ended is the same refusal wherever connect-go meets the
+	// end. Reading a message it is `resource_exhausted`; reading on past a
+	// frame that ends the stream, to see that nothing follows, it is an
+	// `internal` error in connect-go's words around `net/http`'s, and a page
+	// would be told neither.
+	_, ended := errors.AsType[*http.MaxBytesError](err)
+	if ended || connect.CodeOf(err) == connect.CodeResourceExhausted {
 		err = larger(strconv.Itoa(s.limit))
 	}
 
