@@ -22,7 +22,7 @@ require (
 	cel.dev/cel-go v0.33.4
 	connectrpc.com/connect v1.19.1
 	connectrpc.com/cors v0.1.0
-	connectrpc.com/vanguard v0.4.0
+	connectrpc.com/vanguard v0.6.0
 	filippo.io/age v1.3.2
 	github.com/bufbuild/protocompile v0.14.2-0.20260716165721-bb5762d29672
 	github.com/coreos/go-oidc/v3 v3.20.0
@@ -71,6 +71,7 @@ require (
 require (
 	ariga.io/atlas v1.3.0 // indirect
 	cel.dev/expr v0.26.0 // indirect
+	connectrpc.com/connect/v2 v2.0.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/agext/levenshtein v1.2.3 // indirect
 	github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op // indirect
