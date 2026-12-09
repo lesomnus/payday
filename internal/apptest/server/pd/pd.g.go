@@ -96,6 +96,7 @@ import (
 	anypb "google.golang.org/protobuf/types/known/anypb"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
+	iter "iter"
 	slog "log/slog"
 	maps "maps"
 	regexp "regexp"
@@ -14309,6 +14310,290 @@ func (s guardedStint) Erase(ctx context.Context, req *apptest.StintRef) (*apptes
 	}
 
 	return s.StintServiceServer.Erase(ctx, req)
+}
+
+// assetPage is how many rows a read of a column of files takes at a time.
+const assetPage = 1000
+
+// assetColumn is a column of this app's that holds a file a row refers to: a
+// field of an entity that is a `payday.Asset`, claimed by the gate as a write
+// sets it or stamped by the app's own layer. `read` yields what each row of
+// it refers to ([asset.RefOf]), or answers false once `yield` has.
+type assetColumn struct {
+	Table, Column string
+
+	read func(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool
+}
+
+// assetColumns is every column of this app's that holds a file: what the
+// files' pass reads to know what the rows refer to ([AssetRefs]).
+var assetColumns = []assetColumn{
+	{Table: entHolder.Table, Column: entHolder.FieldPortrait, read: assetRefsHolderPortrait},
+	{Table: entPairing.Table, Column: entPairing.FieldPlan, read: assetRefsPairingPlan},
+	{Table: entRobot.Table, Column: entRobot.FieldManual, read: assetRefsRobotManual},
+	{Table: entTenant.Table, Column: entTenant.FieldLogo, read: assetRefsTenantLogo},
+}
+
+// assetRefsHolderPortrait yields the file each row of holder refers to
+// by `portrait`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsHolderPortrait(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Holder.Query().
+			Where(entHolder.IdGT(after)).
+			Order(entHolder.ById()).
+			Limit(assetPage).
+			Select(entHolder.FieldId, entHolder.FieldPortrait).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entHolder.Table, entHolder.FieldPortrait, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefOf(v.Portrait, yield) {
+				return false
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefsPairingPlan yields the file each row of pairing refers to
+// by `plan`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsPairingPlan(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Pairing.Query().
+			Where(entPairing.IdGT(after)).
+			Order(entPairing.ById()).
+			Limit(assetPage).
+			Select(entPairing.FieldId, entPairing.FieldPlan).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entPairing.Table, entPairing.FieldPlan, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefOf(v.Plan, yield) {
+				return false
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefsRobotManual yields the file each row of robot refers to
+// by `manual`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsRobotManual(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Robot.Query().
+			Where(entRobot.IdGT(after)).
+			Order(entRobot.ById()).
+			Limit(assetPage).
+			Select(entRobot.FieldId, entRobot.FieldManual).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entRobot.Table, entRobot.FieldManual, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefOf(v.Manual, yield) {
+				return false
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefsTenantLogo yields the file each row of tenant refers to
+// by `logo`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsTenantLogo(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Tenant.Query().
+			Where(entTenant.IdGT(after)).
+			Order(entTenant.ById()).
+			Limit(assetPage).
+			Select(entTenant.FieldId, entTenant.FieldLogo).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entTenant.Table, entTenant.FieldLogo, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefOf(v.Logo, yield) {
+				return false
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefOf yields what the stored `a` refers to, if anything. A `ref` this
+// server did not write is yielded with no tenant, and the comparison keeps
+// its digest in every tenant ([asset.Ref]).
+func assetRefOf(a *pdpb.Asset, yield func(asset.Ref, error) bool) bool {
+	r, ok, err := asset.RefOf(a)
+	if !ok && err == nil {
+		return true
+	}
+
+	return yield(r, nil)
+}
+
+// AssetRefs is every file a row of this app refers to, by the columns that
+// are a `payday.Asset` ([assetColumns]): a tenant and a digest for each row
+// that holds one, as often as rows hold it. Read on `db` below the wall --
+// every tenant's rows, and a row erased by a stamp with them -- a column at a
+// time, a page at a time. A read that fails is yielded, and is the end.
+//
+// What the history of a row (`past`) and the trail hold is not here: a file
+// is the rows' while a row holds it, and what a row was is no reason to keep
+// what it was.
+func AssetRefs(ctx context.Context, db *ent.Client) iter.Seq2[asset.Ref, error] {
+	return func(yield func(asset.Ref, error) bool) {
+		for _, c := range assetColumns {
+			if !c.read(ctx, db, yield) {
+				return
+			}
+		}
+	}
+}
+
+// AssetOption is what [AssetSweeping] and [AssetErase] are told.
+type AssetOption func(*assetOptions)
+
+type assetOptions struct {
+	also []func(context.Context) iter.Seq2[asset.Ref, error]
+}
+
+// AssetsReferredBy is files referred to from somewhere the schema's columns
+// do not say: a digest an app keeps in a column of its own, claimed by an
+// RPC of its own. What `refs` yields is held as a row's file is. A sequence
+// that fails is a pass that moves nothing.
+//
+// Said, it makes the loop compare even for a schema with no column that is a
+// file: what it yields is then all there is.
+func AssetsReferredBy(refs func(context.Context) iter.Seq2[asset.Ref, error]) AssetOption {
+	return func(o *assetOptions) { o.also = append(o.also, refs) }
+}
+
+// refs is what a pass reads of what the rows refer to, and nil when there is
+// nothing to read: no column of the schema's, and nothing the app said.
+func (o assetOptions) refs(db *ent.Client) func(context.Context) iter.Seq2[asset.Ref, error] {
+	if len(assetColumns) == 0 && len(o.also) == 0 {
+		return nil
+	}
+
+	return func(ctx context.Context) iter.Seq2[asset.Ref, error] {
+		return func(yield func(asset.Ref, error) bool) {
+			for r, err := range AssetRefs(ctx, db) {
+				if !yield(r, err) || err != nil {
+					return
+				}
+			}
+			for _, also := range o.also {
+				for r, err := range also(ctx) {
+					if !yield(r, err) || err != nil {
+						return
+					}
+				}
+			}
+		}
+	}
+}
+
+func assetOptionsOf(opts []AssetOption) assetOptions {
+	var o assetOptions
+	for _, f := range opts {
+		f(&o)
+	}
+
+	return o
+}
+
+// AssetSweeping is the loop that keeps the files of `store` to what the rows
+// refer to (payday#416), every `every`, as `payday.asset` under the lease:
+// each pass reads what the rows refer to ([AssetRefs]), moves what a tenant
+// holds and nothing refers to into its inbox once it was last claimed a hold
+// ago, links back what a row refers to that it finds there, and sweeps the
+// inboxes ([asset.Store.Tidy]). It takes the place of `asset.Sweeping`.
+//
+// With no column that is a file and nothing said by [AssetsReferredBy], it
+// only sweeps the inboxes: what such an app's own RPCs claimed is referred to
+// from where this cannot read.
+func AssetSweeping(db *ent.Client, store *asset.Store, every time.Duration, opts ...AssetOption) spin.Spinner {
+	return asset.Tidying(store, every, assetOptionsOf(opts).refs(db))
+}
+
+// AssetTidy is one pass of [AssetSweeping]'s loop, now, and what it did: for
+// a test, or a command an operator runs.
+func AssetTidy(ctx context.Context, db *ent.Client, store *asset.Store, opts ...AssetOption) (asset.Tidied, error) {
+	var refs iter.Seq2[asset.Ref, error]
+	if read := assetOptionsOf(opts).refs(db); read != nil {
+		refs = read(ctx)
+	}
+
+	return store.Tidy(ctx, refs)
+}
+
+// AssetErase erases the files `digests` of `tenant` now, from its namespace
+// and its inbox ([asset.Store.Erase]), except those a row still refers to
+// -- a row of `tenant`'s, or a `ref` whose tenant cannot be read, or what
+// [AssetsReferredBy] says -- which it passes over. It answers which it
+// erased and which it kept. What an app that forgets a person calls, after
+// erasing or emptying the rows that held the person's files.
+//
+// It reads every row's file to know ([AssetRefs]), as a pass does. A row
+// written while it runs that refers to one of `digests` may be left
+// referring to a file it erased: a forgetting is for files nobody is about
+// to write again.
+func AssetErase(ctx context.Context, db *ent.Client, store *asset.Store, tenant pdid.Id, digests []string, opts ...AssetOption) (erased, kept []string, err error) {
+	if store == nil {
+		return nil, nil, errors.New("this server keeps no files: it was given no store")
+	}
+
+	held := map[string]bool{}
+	if refs := assetOptionsOf(opts).refs(db); refs != nil {
+		for r, err := range refs(ctx) {
+			if err != nil {
+				return nil, nil, err
+			}
+			if r.Tenant == tenant || r.Tenant.IsZero() {
+				held[r.Digest] = true
+			}
+		}
+	}
+
+	for _, d := range digests {
+		if held[d] {
+			kept = append(kept, d)
+		} else {
+			erased = append(erased, d)
+		}
+	}
+	if err := store.Erase(ctx, tenant, erased...); err != nil {
+		return nil, nil, err
+	}
+
+	return erased, kept, nil
 }
 
 // Audit is the layer that refuses a trail row written by hand.
