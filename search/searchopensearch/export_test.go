@@ -86,3 +86,11 @@ func (e *Engine) IndexWindow(n int) {
 	}
 	e.settings["max_result_window"] = n
 }
+
+// IndexSetting makes the indexes `e` makes hold `index.<k>` as `v`.
+func (e *Engine) IndexSetting(k string, v any) {
+	if e.settings == nil {
+		e.settings = map[string]any{}
+	}
+	e.settings[k] = v
+}

@@ -210,3 +210,43 @@ func TestWhatPrintingTheSearchBlockHides(t *testing.T) {
 		})
 	}
 }
+
+// TestAFileIsNotReadInsideAnEnginesOptions: the limit SearchConfig documents,
+// pinned as the printing rule is. A `${file:...}` inside `search.options` is
+// refused when the configuration is loaded, in the library's sentence -- it
+// reads a file only into a field declared for one, and the options are a map
+// -- while `${env:...}` is read; and an option that names a secret's file,
+// as an adapter is told to give one, is printed as written, a path, since the
+// printing rule does not take `password_file` for a secret.
+func TestAFileIsNotReadInsideAnEnginesOptions(t *testing.T) {
+	x := require.New(t)
+	type App struct {
+		Search config.SearchConfig `yaml:"search"`
+	}
+	dir := t.TempDir()
+	secret := write(t, dir, "secret", "hunter2\n")
+	load := func(options string, env ...string) (*cfg.Snapshot[App], App, error) {
+		t.Helper()
+		p := write(t, dir, "acme.yaml", "search:\n  engine: opensearch\n  options:\n"+options)
+		var c App
+		s, err := cfg.New("acme", &c).Load(p, env)
+		return s, c, err
+	}
+
+	_, _, err := load("    password: ${file:" + secret + "}\n")
+	x.ErrorContains(err, "search.options.password: ${file:"+secret+"}: a file is only read into a ref.String or a cfg.Secret field")
+	x.NotContains(err.Error(), "hunter2")
+
+	_, c, err := load("    password: ${env:SEARCH_PASSWORD}\n", "SEARCH_PASSWORD=hunter2")
+	x.NoError(err)
+	x.Equal("hunter2", c.Search.Options["password"])
+
+	s, c, err := load("    password_file: " + secret + "\n    ca_file: /etc/app/search-ca.pem\n")
+	x.NoError(err)
+	x.Equal(secret, c.Search.Options["password_file"])
+	b := &strings.Builder{}
+	x.NoError(s.Print(b))
+	x.Contains(b.String(), secret, "a file's path is printed as written")
+	x.Contains(b.String(), "/etc/app/search-ca.pem")
+	x.NotContains(b.String(), "<redacted>")
+}
