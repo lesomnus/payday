@@ -19,6 +19,7 @@ import { createConnectTransport } from '@connectrpc/connect-web'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import { AssetClient } from '@lesomnus/payday/asset'
 import { Provider } from '@lesomnus/payday/react'
 import { identityOf } from '@lesomnus/payday/store'
 
@@ -28,7 +29,9 @@ import { Page } from './page.js'
 import './style.css'
 
 /**
- * Where the app answers.
+ * Where the app answers: `server.http`, the one address a page has. The calls
+ * reach it through its transcoder and the files at `assets.path` on it, so the
+ * transport and the file client below are both given this.
  *
  * `npm run dev` is a different origin from the server, so the server has to say
  * this page may call it -- `origins:` under `server.http`. A build served by
@@ -107,6 +110,13 @@ async function boot(): Promise<void> {
 		],
 	})
 
+	// The files, uploaded and downloaded over HTTP and never inside a call:
+	// the same address and the same credential as the transport, given again,
+	// since a transport says neither back. A row's file is written with what
+	// `files.upload` answers -- or `embed` for a small one -- and shown by a
+	// `blob:` URL of what `files.download` answers. See docs/guide/files.md.
+	const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
+
 	const app = await open(transport, await identityOf(who))
 
 	/**
@@ -138,7 +148,7 @@ async function boot(): Promise<void> {
 	root.render(
 		<StrictMode>
 			<Provider app={app}>
-				<Page who={who} onSignOut={out} />
+				<Page who={who} files={files} onSignOut={out} />
 			</Provider>
 		</StrictMode>,
 	)

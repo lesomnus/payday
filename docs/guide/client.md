@@ -27,7 +27,7 @@ whose `src/` holds four TypeScript files, and only the last of them is yours:
 | `gen/` | messages, service descriptors, `domains.ts`, one `entities.ts` declaration per entity, and `events.ts`, the registry of what the app's events hold |
 | `src/client.ts` | `createClient` per service — for a script, or a one-off call |
 | `src/store.ts` | the store and the queries a page reads through — §2 |
-| `src/main.tsx` | the transport, the credential, and the `Provider` around the page — §2 |
+| `src/main.tsx` | the transport, the credential, the file client beside the transport (§9), and the `Provider` around the page — §2 |
 | `src/session.tsx` | the same, signed in by a session cookie instead of holding a credential — §2 |
 | `src/page.tsx` | yours |
 
@@ -685,10 +685,10 @@ the same thing for a form of your own.
 
 A file goes up and comes down over HTTP and never inside a call, so the page has
 one more client beside its transport: `AssetClient` from
-`@lesomnus/payday/asset`, in the release of `@lesomnus/payday` after 0.1.7. The
-`main.tsx` and `session.tsx` `pd new` writes do not make one yet; a page makes
-it next to its transport, from the same address and the same credential, since
-a transport says neither back:
+`@lesomnus/payday/asset`, in `@lesomnus/payday` 0.1.8. The `main.tsx` and
+`session.tsx` `pd new` writes make it next to their transport, from the same
+address and the same credential, since a transport says neither back, and hand
+it to `Page` as `files`; a page made before them adds these lines:
 
 ```ts
 // main.tsx, holding a token:

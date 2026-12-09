@@ -12,16 +12,46 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The page package's floor is 0.1.8
+
+**It applies to you** if the app has a page (`ts/package.json`) and its
+`@lesomnus/payday` is older than 0.1.8. Until 0.1.8 was out, the caret of
+`^0.1.7` that the last floor set installed 0.1.7. `go tool pd doctor` says so:
+
+```
+ts has @lesomnus/payday 0.1.7, older than 0.1.8 -- payday's half of the page: on an older one there is no `@lesomnus/payday/asset`, the file client the page `pd new` writes imports
+
+    go tool pd upgrade
+```
+
+0.1.8 is the release of the page's file client, `@lesomnus/payday/asset`
+([the next entry](#a-page-go-and-the-command-line-have-file-clients)), and the
+page `pd new` writes makes one beside its transport and hands it to `Page`.
+Below 0.1.8 that page does not build. Nothing else in the package changed and
+nothing was taken away, so a page on 0.1.7 builds on 0.1.8 as it is.
+
+`go tool pd upgrade` moves the page to `^0.1.8`, installs it, and says why as
+it does:
+
+```
+pd: @lesomnus/payday 0.1.7 -> ^0.1.8: below 0.1.8, payday's half of the page: on an older one there is no `@lesomnus/payday/asset`, the file client the page `pd new` writes imports
+```
+
+**Nothing to write**, unless the page is to upload or show a file. A page made
+before this one makes no file client; it adds one where it makes its
+transport, as the next entry shows -- the import, the client, and the prop
+that hands it to what draws a file.
+
 ## A page, Go and the command line have file clients
 
 **It applies to you** if your app's page, Go code or command line uploads or
 downloads files with a `fetch` or an `http.Client` of its own. Nothing breaks
 if not.
 
-`@lesomnus/payday/asset` is the page's file client (payday#415), in the release
-of `@lesomnus/payday` after 0.1.7; the page `pd new` writes does not make one
-yet. Make it next to the transport, from the same address and credential. In a
-page that holds a token (`main.tsx`):
+`@lesomnus/payday/asset` is the page's file client (payday#415), in
+`@lesomnus/payday` 0.1.8; the page `pd new` writes makes one from then on, and
+a page made before it makes its own. Make it next to the transport, from the
+same address and credential. In a page that holds a token (`main.tsx`):
 
 ```ts
 import { AssetClient } from '@lesomnus/payday/asset'

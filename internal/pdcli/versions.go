@@ -74,14 +74,16 @@ var Floors = []Floor{{
 	Why:     "the browser's transport for that client, of connect's release",
 }, {
 	Name:    "@lesomnus/payday",
-	Minimum: "0.1.7",
+	Minimum: "0.1.8",
 	// One reason is said, and it is the newest. The earlier ones are still so
-	// of a page below them, and the same move covers them: 0.1.6's -- on an
-	// older one a list opens a Watch the server refuses for every list over a
-	// tenant, an edge or a field, and reads each such list twice -- and
-	// 0.1.2's -- the template's store.ts deletes other callers' mirrors with
+	// of a page below them, and the same move covers them: 0.1.7's -- on an
+	// older one the store empties the fields a reply did not ask for and
+	// keeps a field the server cleared -- 0.1.6's -- on an older one a list
+	// opens a Watch the server refuses for every list over a tenant, an edge
+	// or a field, and reads each such list twice -- and 0.1.2's -- the
+	// template's store.ts deletes other callers' mirrors with
 	// deleteOtherDisks, which 0.1.2 brought.
-	Why: "payday's half of the page: on an older one the store empties the fields a reply did not ask for and keeps a field the server cleared",
+	Why: "payday's half of the page: on an older one there is no `@lesomnus/payday/asset`, the file client the page `pd new` writes imports",
 }, {
 	Name:    "typescript",
 	Minimum: "5.9.3",
