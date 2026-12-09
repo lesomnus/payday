@@ -1770,6 +1770,7 @@ search:
     ca: ${file:/etc/app/search-ca.pem}
     index: app
     timeout: 1m
+    every_word: false
 ```
 
 | option | |
@@ -1779,6 +1780,7 @@ search:
 | `ca` | the PEM bundle the nodes' certificates chain to, written out or as `${file:...}`. Empty is the system's |
 | `index` | what this deployment's index names begin with: lower-case letters, digits, `-` and `.`, from a letter and not ending in `-` or `.`. Required, with no default: every index under it is this deployment's to write, swap and remove, and two deployments on one cluster under one default would remove each other's. See the account below for two deployments on one cluster |
 | `timeout` | how long a call to the cluster may take, every request of it, when its context sets no deadline -- payday's own calls all set one: the loop's a minute, a search three seconds, a call's own writes two. `1m` unless said, and no more than `1m`: a write lands within a minute of when it began or not at all (section 14), and a longer one is refused as the process starts |
+| `every_word` | `true` leaves "holding some of its words" out of what the unspecified mode finds ([how it finds](#how-it-finds)). `false` unless said. For an app that puts what a search finds into a list of its own rather than a ranked handful to pick from: such an app sets it for every deployment of itself, in code, on the options before it builds the engine. It changes what is asked and nothing of what is indexed, so an index made before answers either way |
 
 A key the adapter does not know is refused as the process starts. So is an
 address with a password in it -- the secret goes under `password`, which is
@@ -1888,6 +1890,30 @@ order of their identifiers: a score made of OpenSearch's term statistics would
 be counted across every tenant's documents, and the order of a caller's own
 results would say something of the rest. What that costs is "a rarer word
 counts for more".
+
+"Holding some of its words" is a piece of one typed word, often: nori makes
+`e`, `2`, `e`, `abc` and `12` of `E2E-ABC12`, `kb` and `1` of `kb-1`, `개발`
+and `팀` of `개발팀`, so without more each finds a row holding one of those --
+`웹 서버 2`, `KB-2`, `플랫폼팀` -- after the rows it was typed for. In a ranked
+handful a person picks one from (`ResourceService.Search`) that is where it
+belongs, last. An app that puts what is found into a list of its own --
+filtered, ordered and counted by its database -- has no tier to leave such a
+row out by, and sets `every_word: true`: a value is then found by being the
+whole of what was typed, holding every word of it, beginning with it, having a
+word that begins with it, every word with a letter wrong, or holding it
+anywhere, and `desc` by every word or the whole. The literal modes never had
+the tier.
+
+A search answers at most what OpenSearch answers one search,
+`index.max_result_window` -- 10,000, the default the adapter makes its indexes
+with. A `Limit` of that or more is not refused: the adapter asks for 10,000,
+counts to 10,001 to say whether there were more, and answers what came, with
+`more` when more than 10,000 matched; payday's own searches ask far fewer
+([limits](#limits)). An operator who lowers the window on an index makes every
+search past it the cluster's error -- `400 search_phase_execution_exception:
+all shards failed`, whose cause in the cluster's answer is `Result window is
+too large` -- and the search `Unavailable`; the adapter does not read the
+setting.
 
 A word with a letter wrong is matched against every term of the index near
 it, and not against the fifty OpenSearch keeps by default: those fifty are

@@ -12,6 +12,7 @@ import (
 
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/search"
+	"github.com/lesomnus/payday/search/searchopensearch"
 )
 
 // What a caller is answered says nothing of the documents its query excludes:
@@ -138,10 +139,20 @@ func TestATypoOfTenThousandNearTermsIsAnAnswer(t *testing.T) {
 // query in every mode with the same candidates, in the same order, and say
 // the same of whether there were more.
 func TestTheAnswerIsTheSameWhateverTheConditionsExclude(t *testing.T) {
+	theAnswerIsTheSame(t)
+}
+
+// TestTheAnswerIsTheSameWhateverTheConditionsExcludeFindingByEveryWord: the
+// same, with [searchopensearch.Config.EveryWord] set.
+func TestTheAnswerIsTheSameWhateverTheConditionsExcludeFindingByEveryWord(t *testing.T) {
+	theAnswerIsTheSame(t, findingByEveryWord)
+}
+
+func theAnswerIsTheSame(t *testing.T, opts ...func(*searchopensearch.Config)) {
 	x := require.New(t)
 	ctx := t.Context()
-	alone := made(t, deployment(t, "alone"), "s")
-	crowded := made(t, deployment(t, "crowded"), "s")
+	alone := made(t, deployment(t, "alone", opts...), "s")
+	crowded := made(t, deployment(t, "crowded", opts...), "s")
 	mine, theirs := pdid.New(tenantDomain), pdid.New(tenantDomain)
 	r := rand.New(rand.NewPCG(380, 1))
 
