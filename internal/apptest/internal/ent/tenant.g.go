@@ -18,5 +18,8 @@ func (e *Tenant) Proto() *apptest.Tenant {
 	x.SetDateUpdated(timestamppb.New(e.DateUpdated))
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
 	x.SetRegion(e.Region)
+	if e.Logo != nil {
+		x.SetLogo(e.Logo)
+	}
 	return x
 }

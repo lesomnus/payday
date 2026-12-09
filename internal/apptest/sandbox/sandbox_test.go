@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lesomnus/payday/config"
@@ -159,6 +160,9 @@ func built(t *testing.T, x *require.Assertions) (*cmd.Server, *sql.DB) {
 			MaxOpenConns: 1,
 		},
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		// In memory, as the page keeps them; see `wasm/main.go`.
+		AssetStores: flob.NewMemStores(),
 	}
 
 	s, err := cmd.Build(t.Context(), c)

@@ -59,7 +59,7 @@ func TestAppLayerFillsStampedAddFieldsBehindTheGate(t *testing.T) {
 	fill := app.BuilderFunc(func(next app.Server) (app.Server, error) {
 		return stampedLayer{app.NewOverlay(next), &calls}, nil
 	})
-	b.Walled, err = app.Build(sink, fill, pd.GateBuild())
+	b.Walled, err = app.Build(sink, fill, gateBuild())
 	require.NoError(t, err)
 	conn := b.dialed(t, ctx)
 	as := b.travels(ctx)

@@ -13,6 +13,7 @@ import (
 	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -113,6 +114,12 @@ func (_c *HolderCreate) SetNillableAccount(v *uuid.UUID) *HolderCreate {
 	if v != nil {
 		_c.SetAccount(*v)
 	}
+	return _c
+}
+
+// SetPortrait sets the "portrait" field.
+func (_c *HolderCreate) SetPortrait(v *pdpb.Asset) *HolderCreate {
+	_c.mutation.SetPortrait(v)
 	return _c
 }
 
@@ -317,6 +324,17 @@ func (_c *HolderCreate) createSpec() (*Holder, *sqlgraph.CreateSpec, error) {
 	if value, ok := _c.mutation.Account(); ok {
 		_spec.SetField(entholder.FieldAccount, field.TypeUuid, value)
 		_node.Account = &value
+	}
+	if value, ok := _c.mutation.Portrait(); ok {
+		vv, err := entholder.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entholder.FieldPortrait, field.TypeJson, vv)
+		_node.Portrait = value
 	}
 	if nodes := _c.mutation.TenantIds(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

@@ -121,9 +121,11 @@ type Server struct {
 	Downloads []string
 
 	// Assets is where the files rows refer to are kept, and nil when
-	// `assets.dir` names no directory. A write of this app's own that takes a
-	// file hands the request's `payday.Asset` to its Claim, with the tenant of
-	// the row; [Server.Http] serves the uploads and downloads. See
+	// `assets.dir` names no directory. The gate claims a file a request sets
+	// on an entity's `payday.Asset` field; a write of this app's own that does
+	// not pass the gate -- through `Ungated`, or a layer of its own -- hands
+	// the `payday.Asset` to its Claim, with the tenant of the row.
+	// [Server.Http] serves the uploads and downloads. See
 	// `docs/guide/files.md`.
 	Assets *asset.Store
 
@@ -217,9 +219,25 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
+	// The files rows refer to, before the stack: the gate claims each file a
+	// write sets, for the tenant of the row, and does not build without
+	// somewhere to claim it once the schema has a `payday.Asset` field. With
+	// none, `assets.dir` may name nothing and the store is nil. A test or a
+	// sandbox keeps them in memory, which only code says.
+	var assets *asset.Store
+	if c.AssetStores != nil {
+		assets, err = c.Assets.On(c.AssetStores)
+	} else {
+		assets, err = c.Assets.Store()
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+
 	// The stack a caller reaches. `pd.Gate` is outermost, so nothing behind it
 	// asks again.
-	stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild())
+	stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -236,7 +254,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Assets: assets}
 
 	// The access record's reads are written a second at a time, by a loop of
 	// each process's own that writes what it holds once more as it stops.
@@ -289,13 +307,8 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		s.Spin = append(s.Spin, trail.Sweep(pd.TrailStore(client), p))
 	}
 
-	// The files rows refer to, and the loop that erases what was uploaded and
-	// never claimed, in one process of the deployment.
-	if s.Assets, err = c.Assets.Store(); err != nil {
-		db.Close()
-
-		return nil, err
-	}
+	// The loop that erases what was uploaded for a row and never claimed by
+	// one, in one process of the deployment.
 	if s.Assets != nil {
 		s.Spin = append(s.Spin, asset.Sweeping(s.Assets, c.Assets.Every))
 	}

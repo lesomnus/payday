@@ -380,7 +380,7 @@ func TestALayerTellsACallersOwnReadByWhatWasDispatched(t *testing.T) {
 			// with the layers this test watches through.
 			walled, ok := app.Find[pd.Sink](w.Walled)
 			x.True(ok)
-			stack, err := app.Build(walled, core.Build(w.Drv, w.Contents), pd.AuditBuild(), pd.SecretBuild(), behind.layer(), viewed, pd.GateBuild(), above.layer())
+			stack, err := app.Build(walled, core.Build(w.Drv, w.Contents), pd.AuditBuild(), pd.SecretBuild(), behind.layer(), viewed, gateBuild(), above.layer())
 			x.NoError(err)
 			w.Walled = stack
 			conn := pdtest.Serve(t, w.grpc(t))

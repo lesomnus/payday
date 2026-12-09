@@ -489,7 +489,7 @@ func TestNoGeneratedPathGetsRoundTheRelations(t *testing.T) {
 			a := NewApp(t)
 			guard, err := pd.NewRelations(engine, relation.Options{Entities: []string{"*.*"}})
 			require.NoError(t, err)
-			stack, err := app.Build(a.WalledSink.WithRelations(guard) /* your layers, as serve.go stacks them */, pd.GateBuild())
+			stack, err := app.Build(a.WalledSink.WithRelations(guard) /* your layers, as serve.go stacks them */, pd.GateBuild(pd.GateAssets(a.Assets)))
 			require.NoError(t, err)
 			return pdtest.Served{
 				Server: a.Grpc(t, stack), // the *grpc.Server serve.go builds, interceptors and all

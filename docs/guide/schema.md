@@ -471,6 +471,19 @@ If you do need to reach inside from SQL, ent's `sqljson` predicates work on the
 column — and the path is protojson's spelling, so `Path("displayName")` and
 `Path("howMany")` find the row while `Path("how_many")` finds nothing.
 
+**A file is `payday.Asset`**, a message like any other here, which the gate
+claims as a write sets it: the request's digest is held to what was uploaded
+for the tenant of the row, and the row keeps the size and the URL the server
+writes ([files](files.md#4-a-file-on-an-entity)). It is a field of the entity
+itself, never inside another message, a list or a map, and the entity is
+behind the wall by a path that cannot change ([section 8](#8-what-generation-refuses)).
+
+```proto
+import "payday/asset.proto";
+
+payday.Asset manual = 34 [(orm.field) = {nullable: true}];
+```
+
 ### A field about a person
 
 A name, an address, a phone number — a value that is somebody's, on a row that
@@ -1428,7 +1441,8 @@ only test for whether it belongs on this list.
 | `stamp:` through a mutable or nullable step | a column that goes on saying where the row used to belong |
 | `personal` beside `secret`, on an edge, or on the key | one thing said twice, or a declaration on what the trail names a row by |
 | `(payday.field)` on a field of a message that is not an entity, or one the ORM maps to no column | a declaration nothing reads, kept as if it were |
-| a field of an entity that is a `payday.Asset`, or holds one anywhere in it -- a message, a list, a map's values -- `stamped` or not; until generation claims one (payday#410) | a file kept as the request named it, never claimed: another tenant's upload, or nothing, behind a URL its writer chose |
+| a `payday.Asset` inside a message a column holds, in a list or a map's values, or `secret` | a file kept as the request named it, never claimed: another tenant's upload, or nothing, behind a URL its writer chose |
+| a `payday.Asset` field, `stamped` or not, on an entity behind no wall, one that names its tenant by a column, or one whose path to the tenant has a nullable or mutable step | a file claimed for a tenant the row no longer belongs to, or for none |
 | `agrees:` through a mutable step | an agreement true only until somebody repoints it |
 | `list:` with no `max` | an answer with no cap |
 | `list:` order not ending in the key | a cursor that repeats or skips a row |

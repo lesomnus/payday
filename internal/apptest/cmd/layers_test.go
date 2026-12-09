@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/lesomnus/flob"
 	"github.com/lesomnus/protobuf-patch/patch"
 	"github.com/lesomnus/protobuf-patch/patchpb"
 	"github.com/lesomnus/protobuf-patch/patchproto"
@@ -98,11 +99,17 @@ func keeping(t *testing.T, content string) (*built, context.Context) {
 	})
 }
 
-// buildFrom is [buildOn] from a whole configuration.
+// buildFrom is [buildOn] from a whole configuration, with its files in memory
+// when it names nowhere to keep them: this app's schema has files, and its
+// gate does not build without a store to claim them in.
 func buildFrom(t *testing.T, c cmd.Config) (*built, context.Context) {
 	t.Helper()
 	x := require.New(t)
 	ctx := t.Context()
+
+	if c.Assets.Dir == "" && c.AssetStores == nil {
+		c.AssetStores = flob.NewMemStores()
+	}
 
 	s, err := cmd.Build(ctx, c)
 	x.NoError(err)
@@ -1627,4 +1634,18 @@ func TestAnEdgeAnOverlayGivesTheHolderIsARead(t *testing.T) {
 		x.NoError(err, "the check refuses what it should allow")
 		x.Equal(other.GetId(), got.GetRobot().GetId())
 	})
+}
+
+// gateBuild is the gate as `serve.go` stacks it, claiming files in a store in
+// memory of its own: this app's schema has files, and the gate does not build
+// without somewhere to claim them. A test about files hands it the built
+// server's, `pd.GateAssets(b.Assets)`, so that a file it claims is one the
+// server's handler serves.
+func gateBuild() app.Builder {
+	store, err := config.AssetsConfig{}.On(flob.NewMemStores())
+	if err != nil {
+		panic(err)
+	}
+
+	return pd.GateBuild(pd.GateAssets(store))
 }

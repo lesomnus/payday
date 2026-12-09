@@ -3,8 +3,10 @@
 package robot
 
 import (
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
+	"github.com/protobuf-orm/ent/schema/field"
 )
 
 const (
@@ -22,6 +24,8 @@ const (
 	FieldKeeper = "keeper"
 	// FieldOwnerId holds the string denoting the owner_id field in the database.
 	FieldOwnerId = "owner_id"
+	// FieldManual holds the string denoting the manual field in the database.
+	FieldManual = "manual"
 	// FieldDateUpdated holds the string denoting the date_updated field in the database.
 	FieldDateUpdated = "date_updated"
 	// FieldDateCreated holds the string denoting the date_created field in the database.
@@ -73,6 +77,7 @@ var Columns = []string{
 	FieldDateAttested,
 	FieldKeeper,
 	FieldOwnerId,
+	FieldManual,
 	FieldDateUpdated,
 	FieldDateCreated,
 	FieldDateErased,
@@ -90,6 +95,13 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// ValueScanner of all Robot fields.
+	ValueScanner struct {
+		Manual field.TypeValueScanner[*pdpb.Asset]
+	}
+)
 
 // OrderOption defines the ordering options for the Robot queries.
 type OrderOption func(*sql.Selector)

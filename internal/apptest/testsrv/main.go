@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/lesomnus/flob"
 	"github.com/ncruces/go-sqlite3/vfs/memdb"
 
 	"github.com/lesomnus/payday/auth"
@@ -62,6 +63,9 @@ func run() error {
 			Dsn:    "file:/ts.db?vfs=memdb&" + url.Values{"_pragma": {"foreign_keys(1)"}}.Encode(),
 		},
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		// Files in memory, as the database is: nothing left behind.
+		AssetStores: flob.NewMemStores(),
 	}
 
 	s, err := cmd.Build(ctx, c)

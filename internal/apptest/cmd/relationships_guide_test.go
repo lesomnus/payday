@@ -193,7 +193,7 @@ func TestRelationshipsGuideSetsHideARowOutsideTheEnginesCells(t *testing.T) {
 
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(bare.Scopes{pd.Wall(), pd.Grouped(cellsOf(e))}))
 	x.NoError(err)
-	served, err := app.Build(sink, pd.GateBuild())
+	served, err := app.Build(sink, gateBuild())
 	x.NoError(err)
 
 	as := b.as(remember(ctx))

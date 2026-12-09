@@ -7,6 +7,7 @@ import "shared/thing.proto";
 import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "payday.proto";
+import "payday/asset.proto";
 
 option features.field_presence = IMPLICIT;
 option go_package = "github.com/lesomnus/payday/internal/apptest";
@@ -323,6 +324,18 @@ message Robot {
     nullable: true
   }];
 
+  // The robot's manual, a file (payday#413): uploaded over HTTP and named
+  // here by its digest, which the gate claims for the robot's tenant as an
+  // Add, an AddMany, a Patch or an Apply sets it. One hop from the tenant,
+  // and the entity with every write, which is what the claim is tried on
+  // first; `Pairing.plan` is the path of two steps, `Tenant.logo` the
+  // tenant's own and `Holder.portrait` a personal one. About no one: a
+  // manual is the robot's.
+  payday.Asset manual = 34 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: false}
+  ];
+
   // Stamped on every write and refused to a patch document, so it is a version
   // and not a field. It is here because this entity declares a `watch:`, and
   // the generator refuses one without it: a watch sends state, so a client
@@ -493,6 +506,15 @@ message Pairing {
 
   Robot lead = 2 [(orm.edge) = {immutable: true}];
   Robot follow = 8 [(orm.edge) = {immutable: true}];
+
+  // How the two work together, as a file (payday#413): the asset two steps
+  // from the tenant, claimed for the tenant `lead.tenant` reaches -- which
+  // a file is allowed because both steps are immutable and neither may be
+  // empty. Joint's path has an empty first step, and could not hold one.
+  payday.Asset plan = 9 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: false}
+  ];
 
   google.protobuf.Timestamp date_created = 15 [(orm.field) = {
     immutable: true

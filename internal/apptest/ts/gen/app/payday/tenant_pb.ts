@@ -9,13 +9,15 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import { file_orm } from "../../orm_pb.js";
 import { file_payday } from "../../payday_pb.js";
+import type { Asset } from "../../payday/asset_pb.js";
+import { file_payday_asset } from "../../payday/asset_pb.js";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file app/payday/tenant.proto.
  */
 export const file_app_payday_tenant: GenFile = /*@__PURE__*/
-  fileDesc("ChdhcHAvcGF5ZGF5L3RlbmFudC5wcm90bxIDYXBwIuUDCgZUZW5hbnQSFwoCaWQYASABKAxCC+qCFgcQQCgBggEAEhsKBWFsaWFzGAQgASgJQgzqghYCMAGqwRYCGAASFAoEbmFtZRgFIAEoCUIGqsEWAhgAEhQKBGRlc2MYBiABKAlCBqrBFgIYABIvCgZsYWJlbHMYByADKAsyFy5hcHAuVGVuYW50LkxhYmVsc0VudHJ5QgaqwRYCGAASOQoMZGF0ZV91cGRhdGVkGA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIH6oIWA4oBABI7CgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgnqghYFQAGCAQASFgoGcmVnaW9uGAggASgJQgaqwRYCEAEaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ATqIAcr8FTISDoIBAIoBAJIBAJoBAggBGiASBHBhZ2UaEAoMZGF0ZV9jcmVhdGVkEA8aBgoCaWQQAYq7Fk4IATIlChAKDgoMZGF0ZV9jcmVhdGVkCgYKBAoCaWQaBQoDcmVmIBQoZEICCgBIAWobCgVhbGlhcwoEbmFtZQoEZGVzYwoGbGFiZWxzGgBCMlorZ2l0aHViLmNvbS9sZXNvbW51cy9wYXlkYXkvaW50ZXJuYWwvYXBwdGVzdJIDAggCYghlZGl0aW9uc3DoBw", [file_google_protobuf_timestamp, file_orm, file_payday]);
+  fileDesc("ChdhcHAvcGF5ZGF5L3RlbmFudC5wcm90bxIDYXBwIpAECgZUZW5hbnQSFwoCaWQYASABKAxCC+qCFgcQQCgBggEAEhsKBWFsaWFzGAQgASgJQgzqghYCMAGqwRYCGAASFAoEbmFtZRgFIAEoCUIGqsEWAhgAEhQKBGRlc2MYBiABKAlCBqrBFgIYABIvCgZsYWJlbHMYByADKAsyFy5hcHAuVGVuYW50LkxhYmVsc0VudHJ5QgaqwRYCGAASOQoMZGF0ZV91cGRhdGVkGA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIH6oIWA4oBABI7CgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgnqghYFQAGCAQASFgoGcmVnaW9uGAggASgJQgaqwRYCEAESKQoEbG9nbxgJIAEoCzINLnBheWRheS5Bc3NldEIM6oIWAjgBqsEWAhgAGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAE6iAHK/BUyEg6CAQCKAQCSAQCaAQIIARogEgRwYWdlGhAKDGRhdGVfY3JlYXRlZBAPGgYKAmlkEAGKuxZOCAEyJQoQCg4KDGRhdGVfY3JlYXRlZAoGCgQKAmlkGgUKA3JlZiAUKGRCAgoASAFqGwoFYWxpYXMKBG5hbWUKBGRlc2MKBmxhYmVscxoAQjJaK2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L2ludGVybmFsL2FwcHRlc3SSAwIIAmIIZWRpdGlvbnNw6Ac", [file_google_protobuf_timestamp, file_orm, file_payday, file_payday_asset]);
 
 /**
  * Tenant is the wall an app is divided by.
@@ -102,6 +104,16 @@ export type Tenant = Message<"app.Tenant"> & {
    * @generated from field: string region = 8;
    */
   region: string;
+
+  /**
+   * The tenant's logo, a file of its own (payday#413): claimed for the
+   * tenant whose row it is, by a Patch -- an Add of a tenant that sets one
+   * is refused, since there is no tenant yet for it to have been uploaded
+   * to. Not personal: a tenant is an organisation, and its logo is its own.
+   *
+   * @generated from field: payday.Asset logo = 9;
+   */
+  logo?: Asset | undefined;
 };
 
 /**

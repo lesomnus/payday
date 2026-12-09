@@ -363,6 +363,7 @@ var (
 		{Name: "profile", Type: field.TypeJson, Nullable: true},
 		{Name: "directory", Type: field.TypeString},
 		{Name: "account", Type: field.TypeUuid, Nullable: true},
+		{Name: "portrait", Type: field.TypeJson, Nullable: true},
 		{Name: "tenant_id", Type: field.TypeUuid},
 		{Name: "robot_id", Type: field.TypeUuid, Nullable: true},
 	}
@@ -374,13 +375,13 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "holder_tenant_tenant",
-				Columns:    []*schema.Column{HolderColumns[12]},
+				Columns:    []*schema.Column{HolderColumns[13]},
 				RefColumns: []*schema.Column{TenantColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "holder_robot_robot",
-				Columns:    []*schema.Column{HolderColumns[13]},
+				Columns:    []*schema.Column{HolderColumns[14]},
 				RefColumns: []*schema.Column{RobotColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -389,7 +390,7 @@ var (
 			{
 				Name:    "holder_slug",
 				Unique:  true,
-				Columns: []*schema.Column{HolderColumns[1], HolderColumns[12]},
+				Columns: []*schema.Column{HolderColumns[1], HolderColumns[13]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "date_erased IS NULL",
 				},
@@ -397,12 +398,12 @@ var (
 			{
 				Name:    "holder_page",
 				Unique:  false,
-				Columns: []*schema.Column{HolderColumns[12], HolderColumns[7], HolderColumns[0]},
+				Columns: []*schema.Column{HolderColumns[13], HolderColumns[7], HolderColumns[0]},
 			},
 			{
 				Name:    "holder_by_account",
 				Unique:  false,
-				Columns: []*schema.Column{HolderColumns[11], HolderColumns[12]},
+				Columns: []*schema.Column{HolderColumns[11], HolderColumns[13]},
 			},
 		},
 	}
@@ -617,6 +618,7 @@ var (
 	// PairingColumns holds the columns for the "pairing" table.
 	PairingColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUuid, Unique: true},
+		{Name: "plan", Type: field.TypeJson, Nullable: true},
 		{Name: "date_created", Type: field.TypeTime, Nullable: true},
 		{Name: "lead_id", Type: field.TypeUuid},
 		{Name: "follow_id", Type: field.TypeUuid},
@@ -629,13 +631,13 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "pairing_robot_lead",
-				Columns:    []*schema.Column{PairingColumns[2]},
+				Columns:    []*schema.Column{PairingColumns[3]},
 				RefColumns: []*schema.Column{RobotColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "pairing_robot_follow",
-				Columns:    []*schema.Column{PairingColumns[3]},
+				Columns:    []*schema.Column{PairingColumns[4]},
 				RefColumns: []*schema.Column{RobotColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -744,6 +746,7 @@ var (
 		{Name: "date_attested", Type: field.TypeTime, Nullable: true},
 		{Name: "keeper", Type: field.TypeString},
 		{Name: "owner_id", Type: field.TypeUuid, Nullable: true},
+		{Name: "manual", Type: field.TypeJson, Nullable: true},
 		{Name: "date_updated", Type: field.TypeTime},
 		{Name: "date_created", Type: field.TypeTime, Nullable: true},
 		{Name: "date_erased", Type: field.TypeTime, Nullable: true},
@@ -759,19 +762,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "robot_tenant_tenant",
-				Columns:    []*schema.Column{RobotColumns[9]},
+				Columns:    []*schema.Column{RobotColumns[10]},
 				RefColumns: []*schema.Column{TenantColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "robot_thing_thing",
-				Columns:    []*schema.Column{RobotColumns[10]},
+				Columns:    []*schema.Column{RobotColumns[11]},
 				RefColumns: []*schema.Column{ThingColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "robot_cell_cell",
-				Columns:    []*schema.Column{RobotColumns[11]},
+				Columns:    []*schema.Column{RobotColumns[12]},
 				RefColumns: []*schema.Column{CellColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -780,12 +783,12 @@ var (
 			{
 				Name:    "robot_page",
 				Unique:  false,
-				Columns: []*schema.Column{RobotColumns[9], RobotColumns[7], RobotColumns[0]},
+				Columns: []*schema.Column{RobotColumns[10], RobotColumns[8], RobotColumns[0]},
 			},
 			{
 				Name:    "robot_slug",
 				Unique:  true,
-				Columns: []*schema.Column{RobotColumns[1], RobotColumns[9]},
+				Columns: []*schema.Column{RobotColumns[1], RobotColumns[10]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "date_erased IS NULL",
 				},
@@ -793,7 +796,7 @@ var (
 			{
 				Name:    "robot_by_alias",
 				Unique:  false,
-				Columns: []*schema.Column{RobotColumns[9], RobotColumns[1], RobotColumns[0]},
+				Columns: []*schema.Column{RobotColumns[10], RobotColumns[1], RobotColumns[0]},
 			},
 		},
 	}
@@ -912,6 +915,7 @@ var (
 		{Name: "date_updated", Type: field.TypeTime},
 		{Name: "date_created", Type: field.TypeTime, Nullable: true},
 		{Name: "region", Type: field.TypeString},
+		{Name: "logo", Type: field.TypeJson, Nullable: true},
 	}
 	// TenantTable holds the schema information for the "tenant" table.
 	TenantTable = &schema.Table{

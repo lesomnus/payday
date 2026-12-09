@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lesomnus/payday/config"
@@ -31,6 +32,8 @@ func deployed(t *testing.T, e search.Engine) cmd.Config {
 	c := cmd.Config{
 		Db:    config.DbConfig{Driver: drv, Dsn: dsn},
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		AssetStores: flob.NewMemStores(),
 	}
 	if e != nil {
 		c.Search = searchtest.Named(t, e)

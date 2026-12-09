@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/lesomnus/flob"
 	"google.golang.org/grpc/metadata"
 
 	"github.com/lesomnus/payday/auth"
@@ -36,7 +37,7 @@ func TestCallsAtOnceAllSayWhoIsCalling(t *testing.T) {
 	x := pdtest.NewX(t)
 	ctx := t.Context()
 
-	c := cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}}
+	c := cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}, AssetStores: flob.NewMemStores()}
 
 	s, err := cmd.Build(ctx, c)
 	x.NoError(err)

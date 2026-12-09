@@ -12,6 +12,50 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The gate claims a file a row refers to
+
+**It applies to you** if an entity of your schema has a `payday.Asset` field --
+which `pd gen` refused until now -- or if your app is to match `pd new`'s
+`cmd/serve.go` as it now is. An app with no such field builds and runs as it
+did: `pd.GateBuild()` with nothing given still builds its gate.
+
+The generated gate claims each file a write sets, for the tenant of the row
+(payday#413), so it is handed the store, and the store is opened **before** the
+stack rather than at the end of `Build`. In `cmd/serve.go`:
+
+```go
+var assets *asset.Store
+if c.AssetStores != nil {
+	assets, err = c.Assets.On(c.AssetStores)
+} else {
+	assets, err = c.Assets.Store()
+}
+if err != nil {
+	db.Close()
+	return nil, err
+}
+
+stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
+```
+
+with `Assets: assets` on the `Server` it returns, and the old
+`s.Assets, err = c.Assets.Store()` at the end of `Build` gone; the sweep stays
+where it was. In `cmd/config.go`, the field a test and the sandbox keep their
+files in memory with, which is never read from the file:
+
+```go
+AssetStores flob.Stores `yaml:"-"`
+```
+
+A schema with a `payday.Asset` field does not start without a store: the gate
+refuses to build, naming the fields and `assets.dir`. So a test that builds the
+app with no directory sets `AssetStores: flob.NewMemStores()`, a test that
+stacks its own gate passes `pd.GateBuild(pd.GateAssets(store))`, and the
+sandbox's `wasm/main.go` sets `AssetStores: flob.NewMemStores()` -- a file
+reaches a page `embedded`. A claim an app's own RPC made of a file the gate now
+claims is a second claim of the same file, which answers the same; it can go.
+See [files](guide/files.md#4-a-file-on-an-entity).
+
 ## A deployment may keep files
 
 **It applies to you** if your app will keep files its rows refer to -- an

@@ -10,6 +10,7 @@ import (
 
 	"github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -29,6 +30,7 @@ type Mutation struct {
 	profile       **apptest.Profile
 	directory     *string
 	account       *uuid.UUID
+	portrait      **pdpb.Asset
 	clearedFields map[string]struct{}
 	exprs         map[string]sql.Querier
 	tenant        *uuid.UUID
@@ -355,6 +357,42 @@ func (m *Mutation) ResetAccount() {
 	delete(m.exprs, FieldAccount)
 }
 
+// SetPortrait sets the "portrait" field.
+func (m *Mutation) SetPortrait(p *pdpb.Asset) {
+	m.portrait = &p
+	delete(m.clearedFields, FieldPortrait)
+	delete(m.exprs, FieldPortrait)
+}
+
+// Portrait returns the value of the "portrait" field in the mutation.
+func (m *Mutation) Portrait() (r *pdpb.Asset, exists bool) {
+	v := m.portrait
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (m *Mutation) ClearPortrait() {
+	m.portrait = nil
+	delete(m.exprs, FieldPortrait)
+	m.clearedFields[FieldPortrait] = struct{}{}
+}
+
+// PortraitCleared returns if the "portrait" field was cleared in this mutation.
+func (m *Mutation) PortraitCleared() bool {
+	_, ok := m.clearedFields[FieldPortrait]
+	return ok
+}
+
+// ResetPortrait resets all changes to the "portrait" field.
+func (m *Mutation) ResetPortrait() {
+	m.portrait = nil
+	delete(m.clearedFields, FieldPortrait)
+	delete(m.exprs, FieldPortrait)
+}
+
 // SetTenantId sets the "tenant_id" field.
 func (m *Mutation) SetTenantId(u uuid.UUID) {
 	m.tenant = &u
@@ -495,7 +533,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 14)
 	if m.alias != nil || m.exprs[FieldAlias] != nil {
 		fields = append(fields, FieldAlias)
 	}
@@ -528,6 +566,9 @@ func (m *Mutation) Fields() []string {
 	}
 	if m.account != nil || m.exprs[FieldAccount] != nil {
 		fields = append(fields, FieldAccount)
+	}
+	if m.portrait != nil || m.exprs[FieldPortrait] != nil {
+		fields = append(fields, FieldPortrait)
 	}
 	if m.tenant != nil {
 		fields = append(fields, FieldTenantId)
@@ -571,6 +612,8 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.Directory()
 	case FieldAccount:
 		return m.Account()
+	case FieldPortrait:
+		return m.Portrait()
 	case FieldTenantId:
 		return m.TenantId()
 	case FieldRobotId:
@@ -704,6 +747,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAccount(v)
 		return nil
+	case FieldPortrait:
+		v, ok := value.(*pdpb.Asset)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPortrait(v)
+		return nil
 	case FieldTenantId:
 		v, ok := value.(uuid.UUID)
 		if !ok {
@@ -768,6 +821,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		m.ResetDirectory()
 	case FieldAccount:
 		m.ResetAccount()
+	case FieldPortrait:
+		m.ResetPortrait()
 	case FieldTenantId:
 		return fmt.Errorf("field %s cannot be assigned an expression: it holds an edge, which is set through the edge", name)
 	case FieldRobotId:
@@ -823,6 +878,9 @@ func (m *Mutation) ExprFields() []string {
 	if _, ok := m.exprs[FieldAccount]; ok {
 		fields = append(fields, FieldAccount)
 	}
+	if _, ok := m.exprs[FieldPortrait]; ok {
+		fields = append(fields, FieldPortrait)
+	}
 	return fields
 }
 
@@ -867,6 +925,9 @@ func (m *Mutation) ClearedFields() []string {
 	if m.FieldCleared(FieldAccount) {
 		fields = append(fields, FieldAccount)
 	}
+	if m.FieldCleared(FieldPortrait) {
+		fields = append(fields, FieldPortrait)
+	}
 	if m.FieldCleared(FieldRobotId) {
 		fields = append(fields, FieldRobotId)
 	}
@@ -898,6 +959,9 @@ func (m *Mutation) ClearField(name string) error {
 		return nil
 	case FieldAccount:
 		m.ClearAccount()
+		return nil
+	case FieldPortrait:
+		m.ClearPortrait()
 		return nil
 	case FieldRobotId:
 		m.ClearRobotId()
@@ -942,6 +1006,9 @@ func (m *Mutation) ResetField(name string) error {
 		return nil
 	case FieldAccount:
 		m.ResetAccount()
+		return nil
+	case FieldPortrait:
+		m.ResetPortrait()
 		return nil
 	case FieldTenantId:
 		m.ResetTenantId()

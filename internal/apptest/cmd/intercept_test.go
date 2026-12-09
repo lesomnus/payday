@@ -54,7 +54,7 @@ func TestAnInterceptorRunsBetweenLayers(t *testing.T) {
 				saw = append(saw, info.FullMethod)
 				return next(ctx, req)
 			},
-		}, nil), pd.GateBuild())
+		}, nil), gateBuild())
 
 		v, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
 			Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
@@ -81,7 +81,7 @@ func TestAnInterceptorRunsBetweenLayers(t *testing.T) {
 
 				return next(ctx, req)
 			},
-		}, nil), pd.GateBuild())
+		}, nil), gateBuild())
 
 		_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
 			Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
@@ -189,7 +189,7 @@ func TestAStreamInterceptorMayPutItselfInTheWay(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 
-	s := b.stack(t, core.Build(b.Drv, b.Contents), pd.InterceptBuild(nil, nil), pd.GateBuild())
+	s := b.stack(t, core.Build(b.Drv, b.Contents), pd.InterceptBuild(nil, nil), gateBuild())
 
 	v, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
 		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
@@ -213,7 +213,7 @@ func TestAStreamInterceptorMayPutItselfInTheWay(t *testing.T) {
 			// Not `ss`: the handler must end up sending into this one.
 			return next(srv, mine)
 		},
-	}), pd.GateBuild())
+	}), gateBuild())
 
 	// The snapshot is one send, and then there is nothing more to wait for --
 	// the stream would sit on the broker until somebody wrote, and what is

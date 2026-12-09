@@ -3,6 +3,7 @@ package cmd_test
 import (
 	"testing"
 
+	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -45,6 +46,8 @@ func TestARowThatNamesNoNextHopCanStillBeWritten(t *testing.T) {
 	s, err := cmd.Build(ctx, cmd.Config{
 		Db:    dbOf(t),
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		AssetStores: flob.NewMemStores(),
 	})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
@@ -75,6 +78,8 @@ func TestTheWallStillHoldsForARowWithNoNextHop(t *testing.T) {
 	s, err := cmd.Build(ctx, cmd.Config{
 		Db:    dbOf(t),
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		AssetStores: flob.NewMemStores(),
 	})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })

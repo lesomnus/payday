@@ -197,6 +197,9 @@ func (st HolderServiceServer) create(ctx context.Context, req *apptest.HolderAdd
 			q.SetAccount(v)
 		}
 	}
+	if req.HasPortrait() {
+		q.SetPortrait(req.GetPortrait())
+	}
 	return q, ds, nil
 }
 
@@ -363,6 +366,9 @@ func HolderSelectedFields(m *apptest.HolderSelect) []string {
 	if m.GetAccount() {
 		vs = append(vs, entHolder.FieldAccount)
 	}
+	if m.GetPortrait() {
+		vs = append(vs, entHolder.FieldPortrait)
+	}
 
 	return vs
 }
@@ -478,7 +484,7 @@ func HolderGetKey(ctx context.Context, db *ent.Client, ref *apptest.HolderRef) (
 var holderOrmEntity = ormpatch.MustEntityOf(apptest.File_app_payday_holder_proto, "Holder")
 
 var holderPatchColumns = entpatch.Columns{
-	1: entHolder.FieldId, 2: entHolder.TenantColumn, 4: entHolder.FieldAlias, 5: entHolder.FieldName, 6: entHolder.FieldDesc, 7: entHolder.FieldLabels, 13: entHolder.FieldDateUpdated, 14: entHolder.FieldDateErased, 15: entHolder.FieldDateCreated, 8: entHolder.FieldIdpSubject, 9: entHolder.FieldProfile, 10: entHolder.FieldDirectory, 11: entHolder.RobotColumn, 12: entHolder.FieldAccount}
+	1: entHolder.FieldId, 2: entHolder.TenantColumn, 4: entHolder.FieldAlias, 5: entHolder.FieldName, 6: entHolder.FieldDesc, 7: entHolder.FieldLabels, 13: entHolder.FieldDateUpdated, 14: entHolder.FieldDateErased, 15: entHolder.FieldDateCreated, 8: entHolder.FieldIdpSubject, 9: entHolder.FieldProfile, 10: entHolder.FieldDirectory, 11: entHolder.RobotColumn, 12: entHolder.FieldAccount, 17: entHolder.FieldPortrait}
 
 func (s HolderServiceServer) Apply(ctx context.Context, req *apptest.HolderApplyRequest) (*apptest.Holder, error) {
 	if s.admission != nil {

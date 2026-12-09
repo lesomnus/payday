@@ -201,3 +201,54 @@ func TestAnAddOfAnEntityNotBehindTheWallReadsItsEdgesOntoRowsBehindIt(t *testing
 		})
 	}
 }
+
+// TestTheGateBuildsWithoutAStoreWhereThereIsNothingToClaim: a gate whose
+// schema has files it claims refuses to build without a store, naming them,
+// and one whose schema has none builds as it did -- an app with no file is
+// not made to configure where files are kept.
+func TestTheGateBuildsWithoutAStoreWhereThereIsNothingToClaim(t *testing.T) {
+	const box = `
+import "payday/asset.proto";
+message Box {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  payday.Asset label = 8 [(orm.field) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}}};
+  option (payday.entity) = {domain: 13, erase: {hard: {}}};
+}
+`
+	build := func(t *testing.T, src string) string {
+		t.Helper()
+		x := require.New(t)
+
+		s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", ownAll(t)+src)})
+		x.NoError(err)
+
+		g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+		g.P("package pd")
+		g.P()
+		pdgen.EmitGate(g, s, pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}, protogen.GoImportPath("example.com/app"))
+		b, err := g.Content()
+		x.NoError(err)
+
+		at := strings.Index(string(b), "func (b gateBuilder) Build(")
+		x.GreaterOrEqual(at, 0, "no Build in what the gate wrote")
+		v := string(b)[at:]
+		if end := strings.Index(v[1:], "\nfunc "); end >= 0 {
+			v = v[:end+1]
+		}
+		return v
+	}
+
+	t.Run("none", func(t *testing.T) {
+		x := require.New(t)
+		v := build(t, written)
+		x.NotContains(v, "given no store")
+	})
+	t.Run("one", func(t *testing.T) {
+		x := require.New(t)
+		v := build(t, written+box)
+		x.Contains(v, "if b.assets == nil {")
+		x.Contains(v, "fleet.Box.label is a file the gate claims")
+	})
+}

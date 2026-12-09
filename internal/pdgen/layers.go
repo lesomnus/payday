@@ -25,6 +25,7 @@ const (
 
 	pkgOrmpatch = protogen.GoImportPath("github.com/protobuf-orm/protobuf-orm/ormpatch")
 	pkgAtomic   = protogen.GoImportPath("sync/atomic")
+	pkgAsset    = protogen.GoImportPath("github.com/lesomnus/payday/asset")
 )
 
 // Own is the entity payday ships under that marker, and nil for a schema that
@@ -94,6 +95,10 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("	// a transaction it runs in keeps what the gate has asked, for the rest")
 	g.P("	// of it. See [seen].")
 	g.P("	drv ", pkgDialect.Ident("Driver"))
+	g.P("")
+	g.P("	// assets is where the files a write sets are claimed, and nil for a")
+	g.P("	// gate given none ([GateAssets]); see [Gate.claim].")
+	g.P("	assets *", pkgAsset.Ident("Store"))
 	g.P("}")
 	g.P("")
 	g.P("func NewGate(next ", root.Ident("Server"), ") Gate {")
@@ -124,18 +129,10 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("		return nil, err")
 	g.P("	}")
 	g.P("")
-	g.P("	return Gate{Overlay: ", root.Ident("NewOverlay"), "(next), drv: drv}, nil")
+	g.P("	return Gate{Overlay: ", root.Ident("NewOverlay"), "(next), drv: drv, assets: s.assets}, nil")
 	g.P("}")
 	g.P("")
-	g.P("// GateBuild makes a builder of this layer so that it can be stacked.")
-	g.P("func GateBuild() ", root.Ident("Builder"), " { return gateBuilder{} }")
-	g.P("")
-	g.P("type gateBuilder struct{}")
-	g.P("")
-	g.P("func (gateBuilder) Build(next ", root.Ident("Server"), ") (", root.Ident("Server"), ", error) {")
-	g.P("	return NewGate(next), nil")
-	g.P("}")
-	g.P("")
+	emitGateBuild(g, s, root)
 
 	// Method declarations also guard in-process calls through every accessor.
 	// Keeping this outside the app layers prevents an overlay from bypassing it.
@@ -156,6 +153,7 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("// deployment, through a server this layer is not in front of.")
 	g.P("func (s gateTenant) admit(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident("TenantAddRequest"),
 		") (*", root.Ident("TenantAddRequest"), ", error) {")
+	emitTenantRefusal(g, s)
 	g.P("	return nil, ", pkgGate.Ident("ErrDeployment"), "(\"put up\")")
 	g.P("}")
 	g.P("")
@@ -170,6 +168,9 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 		g.P("}")
 		g.P("")
 	}
+	// And a file a Patch or an Apply of one attaches, claimed as any row's
+	// is; a tenant's own is the tenant's (payday#413).
+	emitAdmitPatch(g, s.Own(pdpb.Own_OWN_TENANT), s, root)
 
 	// Holder: the one rule about a holder that is not a predicate.
 	g.P("type gateHolder struct {")
@@ -230,6 +231,9 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	// a promise about what an app adds to it.
 	others(g, s, root, holder, "tenant")
 
+	// And the files an overlay gave it, as of the app's own entities.
+	emitAddClaims(g, s, root, holder)
+
 	g.P("	return req, nil")
 	g.P("}")
 	g.P("")
@@ -237,6 +241,8 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	emitAdmitPatch(g, holder, s, root)
 
 	emitThrough(g, s, root)
+
+	emitTenantOf(g, s, root)
 
 	emitAdmit(g, s, p, root, wrap, served)
 
@@ -408,6 +414,11 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		} else {
 			g.P("// admit refuses a ", name, " whose request asserts a stamp.")
 		}
+		if len(claimable(v, "AddRequest")) > 0 {
+			g.P("//")
+			g.P("// And it claims every file the request sets, for the tenant of the row,")
+			g.P("// and sends on a copy of the request with what each claim answered.")
+		}
 		g.P("//")
 		g.P("// It is what an Add is asked, and an AddMany of every item it carries;")
 		g.P("// see [Gate.", name, "].")
@@ -440,6 +451,11 @@ func emitAdmit(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 		} else {
 			others(g, s, root, v)
 		}
+
+		// And the files it sets, once every row it names has been read: a
+		// claim links a file into a tenant, and a request refused for an
+		// edge should have linked nothing.
+		emitAddClaims(g, s, root, v)
 
 		g.P("	return req, nil")
 		g.P("}")
@@ -599,6 +615,19 @@ func (s *Schema) patched(v *Entity) (admitWrite, bool) {
 		return admitWrite{}, false
 	}
 
+	// The files a write sets, which are claimed whatever else is asked
+	// (payday#413).
+	assets := claimable(v, "PatchRequest")
+
+	// The gate overrides no other write of a tenant: what it is named
+	// through and what it points at are the deployment's.
+	if v.IsTenant {
+		if len(assets) == 0 {
+			return admitWrite{}, false
+		}
+		return admitWrite{assets: assets}, true
+	}
+
 	// The holder of an app with accounts says which one it is a membership
 	// of, and no request moves that; see [accountRefused].
 	refuse := s.Accounts != nil && v.Own == pdpb.Own_OWN_HOLDER
@@ -617,11 +646,11 @@ func (s *Schema) patched(v *Entity) (admitWrite, bool) {
 		moves = append(moves, move{at: e.Name(), number: e.Number(), to: to})
 	}
 	names := s.namedThrough(v)
-	if len(moves) == 0 && !refuse && len(names) == 0 {
+	if len(moves) == 0 && !refuse && len(names) == 0 && len(assets) == 0 {
 		return admitWrite{}, false
 	}
 
-	return admitWrite{moves: moves, names: names, refuse: refuse}, true
+	return admitWrite{moves: moves, names: names, refuse: refuse, assets: assets}, true
 }
 
 // admitWrite is what [emitAdmitPatch] asks of a write: the edges it can move,
@@ -631,6 +660,9 @@ type admitWrite struct {
 	moves  []move
 	names  []namedPart
 	refuse bool
+
+	// assets are the files it claims ([emitClaims]).
+	assets []string
 }
 
 // namedPart is a row a reference to an entity can be named through: a
@@ -917,32 +949,41 @@ func emitStep(g *protogen.GeneratedFile) {
 func emitAdmitPatchOf(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrite, root protogen.GoImportPath) {
 	name := v.GoName()
 
+	// The sentences of what it asks, in the order it asks them.
+	var says [][]string
 	if len(w.moves) > 0 || w.refuse {
-		g.P("// Patch refuses an edge moved onto a row this caller cannot see.")
-		g.P("//")
-		g.P("// The wall narrows the row being written and says nothing about what the")
-		g.P("// write points **at**. An edge is a read -- a `Select` walks it -- so one")
-		g.P("// moved out of the caller's scope is a way through the wall one hop later,")
-		g.P("// exactly as it would have been at `Add`.")
-		if w.refuse {
-			g.P("//")
-			g.P("// And a request that moves which account a holder is a membership of,")
-			g.P("// which is what a call is resolved by: taking over another account's")
-			g.P("// membership is one Patch away otherwise.")
-		}
-		if len(w.names) > 0 {
-			g.P("//")
-			g.P("// And it reads, through the wall, every row its own reference is named")
-			g.P("// through: a name is a path, followed only inside what this caller may")
-			g.P("// see. A name through a row this caller cannot see is a name of no row")
-			g.P("// it can reach, and is answered as one.")
-		}
-	} else {
-		g.P("// Patch reads, through the wall, every row its own reference is named")
-		g.P("// through: a name is a path, followed only inside what this caller may")
-		g.P("// see. A name through a row this caller cannot see is a name of no row")
-		g.P("// it can reach, and is answered as one.")
+		says = append(says, []string{
+			"refuses an edge moved onto a row this caller cannot see.",
+			"",
+			"The wall narrows the row being written and says nothing about what the",
+			"write points **at**. An edge is a read -- a `Select` walks it -- so one",
+			"moved out of the caller's scope is a way through the wall one hop later,",
+			"exactly as it would have been at `Add`.",
+		})
 	}
+	if w.refuse {
+		says = append(says, []string{
+			"refuses a request that moves which account a holder is a",
+			"membership of, which is what a call is resolved by: taking over",
+			"another account's membership is one Patch away otherwise.",
+		})
+	}
+	if len(w.names) > 0 {
+		says = append(says, []string{
+			"reads, through the wall, every row its own reference is named",
+			"through: a name is a path, followed only inside what this caller may",
+			"see. A name through a row this caller cannot see is a name of no row",
+			"it can reach, and is answered as one.",
+		})
+	}
+	if len(w.assets) > 0 {
+		says = append(says, []string{
+			"claims every file the request sets, for the tenant of the row, and",
+			"sends on a copy of the request with what each claim answered. A file",
+			"cleared, or not mentioned, is passed as it is.",
+		})
+	}
+	commentSays(g, "Patch", says)
 	g.P("func (s gate", name, ") Patch(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(name+"PatchRequest"),
 		") (*", root.Ident(name), ", error) {")
 	if w.refuse {
@@ -952,9 +993,32 @@ func emitAdmitPatchOf(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWr
 		seen(g, root, v, "PatchRequest", m.at, m.to)
 	}
 	emitNames(g, root, v, "PatchRequest", w.names)
+	emitPatchClaims(g, s, root, v, w.assets)
 	g.P("	return s.", name, "ServiceServer.Patch(ctx, req)")
 	g.P("}")
 	g.P("")
+}
+
+// commentSays writes the comment of a method that asks several things: the
+// first said after the method's name, each after it begun "And it".
+func commentSays(g *protogen.GeneratedFile, method string, says [][]string) {
+	for i, lines := range says {
+		if i > 0 {
+			g.P("//")
+		}
+		for j, line := range lines {
+			switch {
+			case line == "":
+				g.P("//")
+			case j > 0:
+				g.P("// ", line)
+			case i == 0:
+				g.P("// ", method, " ", line)
+			default:
+				g.P("// And it ", line)
+			}
+		}
+	}
 }
 
 // move is an edge a write can point somewhere else, and what it points at.
@@ -985,24 +1049,34 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrit
 	entity := "gate" + name + "Entity"
 	moves, refuse := w.moves, w.refuse
 
+	var says [][]string
 	if len(moves) > 0 || refuse {
-		g.P("// Apply refuses a document that moves an edge onto a row this caller cannot")
-		g.P("// see, as Patch refuses a request that does.")
-		g.P("//")
-		g.P("// A document names the row an edge points at by its key, and the server")
-		g.P("// behind writes that key into the column as it is -- compiling a document")
-		g.P("// reads nothing. So the read Patch is asked is asked here of the key the")
-		g.P("// document lands in the column, compiled the way the server behind will.")
-		if len(w.names) > 0 {
-			g.P("//")
-			g.P("// And it reads every row its own reference is named through, as Patch")
-			g.P("// does.")
-		}
-	} else {
-		g.P("// Apply reads, through the wall, every row its own reference is named")
-		g.P("// through, as Patch does: a name is a path, followed only inside what")
-		g.P("// this caller may see.")
+		says = append(says, []string{
+			"refuses a document that moves an edge onto a row this caller cannot",
+			"see, as Patch refuses a request that does.",
+			"",
+			"A document names the row an edge points at by its key, and the server",
+			"behind writes that key into the column as it is -- compiling a document",
+			"reads nothing. So the read Patch is asked is asked here of the key the",
+			"document lands in the column, compiled the way the server behind will.",
+		})
 	}
+	if len(w.names) > 0 {
+		says = append(says, []string{
+			"reads, through the wall, every row its own reference is named",
+			"through, as Patch does: a name is a path, followed only inside what",
+			"this caller may see.",
+		})
+	}
+	if len(w.assets) > 0 {
+		says = append(says, []string{
+			"claims every file the document writes, for the tenant of the row,",
+			"and sends on a copy of the document that writes what each claim",
+			"answered in its place: the document is what the server behind",
+			"stores and what the trail records. A file cleared is passed as it is.",
+		})
+	}
+	commentSays(g, "Apply", says)
 	g.P("func (s gate", name, ") Apply(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(name+"ApplyRequest"),
 		") (*", root.Ident(name), ", error) {")
 	g.P("	if !req.HasPatch() {")
@@ -1013,7 +1087,7 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrit
 	// A write that moves no edge and is no holder's is here for its name
 	// alone: the plan is asked nothing, and is compiled for the refusal.
 	plan := "plan"
-	if len(moves) == 0 && !refuse {
+	if len(moves) == 0 && !refuse && len(w.assets) == 0 {
 		plan = "_"
 	}
 	g.P("	", plan, ", err := ", pkgOrmpatch.Ident("Compile"), "(", entity, ", req.GetPatch())")
@@ -1050,6 +1124,7 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrit
 	}
 	g.P("")
 	emitNames(g, root, v, "ApplyRequest", w.names)
+	emitApplyClaims(g, v, w.assets)
 	g.P("	return s.", name, "ServiceServer.Apply(ctx, req)")
 	g.P("}")
 	g.P("")

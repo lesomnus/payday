@@ -11,6 +11,7 @@ import (
 
 	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -22,6 +23,12 @@ type PairingCreate struct {
 	mutation *PairingMutation
 	hooks    []Hook
 	stored   **Pairing
+}
+
+// SetPlan sets the "plan" field.
+func (_c *PairingCreate) SetPlan(v *pdpb.Asset) *PairingCreate {
+	_c.mutation.SetPlan(v)
+	return _c
 }
 
 // SetDateCreated sets the "date_created" field.
@@ -100,6 +107,9 @@ func (_c *PairingCreate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *PairingCreate) check() error {
+	if fs := _c.mutation.ExprFields(); len(fs) > 0 {
+		return &ValidationError{Name: fs[0], err: fmt.Errorf(`ent: field "Pairing.%s" was assigned an expression, which only an update writes`, fs[0])}
+	}
 	if _, ok := _c.mutation.LeadId(); !ok {
 		return &ValidationError{Name: "lead_id", err: errors.New(`ent: missing required field "Pairing.lead_id"`)}
 	}
@@ -119,7 +129,10 @@ func (_c *PairingCreate) sqlSave(ctx context.Context) (*Pairing, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
-	_node, _spec := _c.createSpec()
+	_node, _spec, err := _c.createSpec()
+	if err != nil {
+		return nil, err
+	}
 	if err := sqlgraph.CreateNode(ctx, _c.driver, _spec); err != nil {
 		if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
@@ -142,7 +155,7 @@ func (_c *PairingCreate) sqlSave(ctx context.Context) (*Pairing, error) {
 	return _node, nil
 }
 
-func (_c *PairingCreate) createSpec() (*Pairing, *sqlgraph.CreateSpec) {
+func (_c *PairingCreate) createSpec() (*Pairing, *sqlgraph.CreateSpec, error) {
 	var (
 		_node = &Pairing{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(entpairing.Table, sqlgraph.NewFieldSpec(entpairing.FieldId, field.TypeUuid))
@@ -162,6 +175,17 @@ func (_c *PairingCreate) createSpec() (*Pairing, *sqlgraph.CreateSpec) {
 	if id, ok := _c.mutation.Id(); ok {
 		_node.Id = id
 		_spec.Id.Value = &id
+	}
+	if value, ok := _c.mutation.Plan(); ok {
+		vv, err := entpairing.ValueScanner.Plan.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entpairing.FieldPlan, field.TypeJson, vv)
+		_node.Plan = value
 	}
 	if value, ok := _c.mutation.DateCreated(); ok {
 		_spec.SetField(entpairing.FieldDateCreated, field.TypeTime, value)
@@ -201,7 +225,7 @@ func (_c *PairingCreate) createSpec() (*Pairing, *sqlgraph.CreateSpec) {
 		_node.FollowId = nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
-	return _node, _spec
+	return _node, _spec, nil
 }
 
 // Stored has Save read the Pairing back, into `v`, as the database stored
@@ -258,7 +282,10 @@ func (_c *PairingCreateBulk) Save(ctx context.Context) ([]*Pairing, error) {
 				}
 				builder.mutation = mutation
 				var err error
-				nodes[i], specs[i] = builder.createSpec()
+				nodes[i], specs[i], err = builder.createSpec()
+				if err != nil {
+					return nil, err
+				}
 				if i < len(mutators)-1 {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {

@@ -2,10 +2,12 @@ package sandbox_test
 
 import (
 	"context"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -17,6 +19,7 @@ import (
 	"github.com/lesomnus/payday/config/searchtest"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/gate"
+	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/pdtest"
 
@@ -57,6 +60,9 @@ func servedWith(t *testing.T, set func(*cmd.Server)) *page {
 			MaxOpenConns: 1,
 		},
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		// In memory, as the page keeps them; see `wasm/main.go`.
+		AssetStores: flob.NewMemStores(),
 	}
 	s, err := cmd.Build(ctx, c)
 	x.NoError(err)
@@ -245,6 +251,8 @@ func TestThePageIsGivenNoEngine(t *testing.T) {
 		},
 		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
 		Search: searchtest.Named(t, pdtest.NewSearchEngine(t)),
+
+		AssetStores: flob.NewMemStores(),
 	}
 	s, err := cmd.Build(ctx, c)
 	x.NoError(err)
@@ -270,4 +278,38 @@ func (refusing) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
 		return frame.Only(), nil
 	}
 	return frame.Only(c.Tenant), nil
+}
+
+// TestThePageKeepsAFileWrittenInTheCall: the page has no HTTP to upload over,
+// so a file reaches it `embedded` -- claimed by the page's gate as the
+// server's is, kept in the page's memory, and read back from there by the
+// digest the row keeps.
+func TestThePageKeepsAFileWrittenInTheCall(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	w := served(t, nil)
+	content := []byte("a manual, embedded")
+
+	robots := app.NewRobotServiceClient(w.conn)
+	v, err := robots.Add(admin(ctx), app.RobotAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: w.acme}.Build(),
+		Alias:  "arm-01",
+		Manual: pdpb.Asset_builder{Embedded: content, Name: "manual.txt"}.Build(),
+	}.Build())
+	x.NoError(err)
+
+	got, err := robots.Get(admin(ctx), app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: v.GetId()}.Build()}.Build())
+	x.NoError(err)
+	x.False(got.GetManual().HasEmbedded())
+	x.Equal("manual.txt", got.GetManual().GetName())
+	x.EqualValues(len(content), got.GetManual().GetRef().GetSize())
+
+	tenant, err := pdid.From(w.acme)
+	x.NoError(err)
+	r, _, _, err := w.Assets.Open(ctx, tenant, got.GetManual().GetRef().GetDigest())
+	x.NoError(err)
+	defer r.Close()
+	b, err := io.ReadAll(r)
+	x.NoError(err)
+	x.Equal(content, b)
 }

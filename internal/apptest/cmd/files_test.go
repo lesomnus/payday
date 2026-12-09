@@ -33,9 +33,9 @@ import (
 )
 
 // Files, through the app as it is served (payday#411): uploaded over HTTP,
-// claimed as an app's own RPC would claim one -- this app has none, and step 2
-// of payday#410 makes it a field the generated write claims -- and downloaded
-// over HTTP, all of it through the chain the gRPC server runs.
+// claimed as an app's own write that does not pass the gate claims one, and
+// downloaded over HTTP, all of it through the chain the gRPC server runs. What
+// the gate claims of a row's file is in `asset_test.go` (payday#413).
 
 // filing is [build] with files kept, in a directory of the test's own, and
 // `with` written over the block first.
@@ -408,19 +408,21 @@ func TestAPageOnAnotherOriginReadsTheDigest(t *testing.T) {
 	x.NotEmpty(res.Header.Get("ETag"))
 }
 
-// TestNoDirectoryIsNoRoute: an app that keeps no files serves nothing at the
-// path, sweeps nothing, and refuses to serve them with no listener for them.
-func TestNoDirectoryIsNoRoute(t *testing.T) {
+// TestNoDirectoryIsNoStart: this app's schema has files, which its gate
+// claims as a write sets them (payday#413), so a deployment that names
+// nowhere to keep them is refused as it starts, told what to write -- and one
+// that keeps them and has no listener to serve them on is refused too.
+func TestNoDirectoryIsNoStart(t *testing.T) {
 	x := require.New(t)
 
-	b, _ := build(t)
-	x.Nil(b.Assets)
-	x.False(sweeps(b.Spin))
+	_, err := cmd.Build(t.Context(), cmd.Config{
+		Db:    dbOf(t),
+		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+	})
+	x.ErrorContains(err, "app.Robot.manual")
+	x.ErrorContains(err, "name a directory in `assets.dir`")
 
-	res, body := send(t, b.serving(t), http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin")
-	x.Equal(http.StatusNotFound, res.StatusCode, body)
-
-	b, _ = filing(t)
+	b, _ := filing(t)
 	x.True(sweeps(b.Spin))
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")

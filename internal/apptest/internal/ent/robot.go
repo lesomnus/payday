@@ -12,6 +12,7 @@ import (
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -31,6 +32,8 @@ type Robot struct {
 	Keeper string `json:"keeper,omitempty"`
 	// OwnerId holds the value of the "owner_id" field.
 	OwnerId *uuid.UUID `json:"owner_id,omitempty"`
+	// Manual holds the value of the "manual" field.
+	Manual *pdpb.Asset `json:"manual,omitempty"`
 	// DateUpdated holds the value of the "date_updated" field.
 	DateUpdated time.Time `json:"date_updated,omitempty"`
 	// DateCreated holds the value of the "date_created" field.
@@ -110,6 +113,8 @@ func (*Robot) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.Null[uuid.UUID])
 		case entrobot.FieldId, entrobot.FieldTenantId:
 			values[i] = new(uuid.UUID)
+		case entrobot.FieldManual:
+			values[i] = entrobot.ValueScanner.Manual.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -162,6 +167,12 @@ func (_m *Robot) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.OwnerId = new(uuid.UUID)
 				*_m.OwnerId = value.V
+			}
+		case entrobot.FieldManual:
+			if value, err := entrobot.ValueScanner.Manual.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Manual = value
 			}
 		case entrobot.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -269,6 +280,9 @@ func (_m *Robot) String() string {
 		builder.WriteString("owner_id=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("manual=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Manual))
 	builder.WriteString(", ")
 	builder.WriteString("date_updated=")
 	builder.WriteString(_m.DateUpdated.Format(time.ANSIC))

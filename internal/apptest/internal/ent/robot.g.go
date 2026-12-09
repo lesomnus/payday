@@ -97,6 +97,9 @@ func (e *Robot) Proto() *apptest.Robot {
 	if e.OwnerId != nil {
 		x.SetOwnerId(e.OwnerId[:])
 	}
+	if e.Manual != nil {
+		x.SetManual(e.Manual)
+	}
 	x.SetDateUpdated(timestamppb.New(e.DateUpdated))
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
 	if e.DateErased != nil {
@@ -120,6 +123,9 @@ func (e *Pairing) Proto() *apptest.Pairing {
 		r := &apptest.Robot{}
 		r.SetId(v[:])
 		x.SetFollow(r)
+	}
+	if e.Plan != nil {
+		x.SetPlan(e.Plan)
 	}
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
 	return x

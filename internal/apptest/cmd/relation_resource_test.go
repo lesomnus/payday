@@ -589,7 +589,7 @@ func TestAStreamServedAsksTheRelationsOfTheSinkItsStackStandsOn(t *testing.T) {
 	d.Refuse(hidden)
 	walled, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
 	x.NoError(err)
-	b.Walled, err = app.Build(walled.WithRelations(relations(t, d, relation.Options{})).WithWatch(b.Watch), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+	b.Walled, err = app.Build(walled.WithRelations(relations(t, d, relation.Options{})).WithWatch(b.Watch), pd.AuditBuild(), pd.SecretBuild(), gateBuild())
 	x.NoError(err)
 
 	conn := pdtest.Serve(t, b.grpc(t))
@@ -625,7 +625,7 @@ func TestAStreamServedAsksTheRelationsOfTheSinkItsStackStandsOn(t *testing.T) {
 	// would send every tenant's rows.
 	unwalled, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()))
 	x.NoError(err)
-	b.Walled, err = app.Build(unwalled.WithWatch(b.Watch), pd.AuditBuild(), pd.GateBuild())
+	b.Walled, err = app.Build(unwalled.WithWatch(b.Watch), pd.AuditBuild(), gateBuild())
 	x.NoError(err)
 	_, err = b.Grpc(t.Context(), cmd0)
 	x.ErrorContains(err, "no scope")

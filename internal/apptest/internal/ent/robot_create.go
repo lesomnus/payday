@@ -13,6 +13,7 @@ import (
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -69,6 +70,12 @@ func (_c *RobotCreate) SetNillableOwnerId(v *uuid.UUID) *RobotCreate {
 	if v != nil {
 		_c.SetOwnerId(*v)
 	}
+	return _c
+}
+
+// SetManual sets the "manual" field.
+func (_c *RobotCreate) SetManual(v *pdpb.Asset) *RobotCreate {
+	_c.mutation.SetManual(v)
 	return _c
 }
 
@@ -220,7 +227,10 @@ func (_c *RobotCreate) sqlSave(ctx context.Context) (*Robot, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
-	_node, _spec := _c.createSpec()
+	_node, _spec, err := _c.createSpec()
+	if err != nil {
+		return nil, err
+	}
 	if err := sqlgraph.CreateNode(ctx, _c.driver, _spec); err != nil {
 		if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
@@ -243,7 +253,7 @@ func (_c *RobotCreate) sqlSave(ctx context.Context) (*Robot, error) {
 	return _node, nil
 }
 
-func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec) {
+func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec, error) {
 	var (
 		_node = &Robot{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(entrobot.Table, sqlgraph.NewFieldSpec(entrobot.FieldId, field.TypeUuid))
@@ -283,6 +293,17 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.OwnerId(); ok {
 		_spec.SetField(entrobot.FieldOwnerId, field.TypeUuid, value)
 		_node.OwnerId = &value
+	}
+	if value, ok := _c.mutation.Manual(); ok {
+		vv, err := entrobot.ValueScanner.Manual.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entrobot.FieldManual, field.TypeJson, vv)
+		_node.Manual = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
@@ -347,7 +368,7 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec) {
 		_node.CellId = nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
-	return _node, _spec
+	return _node, _spec, nil
 }
 
 // Stored has Save read the Robot back, into `v`, as the database stored
@@ -404,7 +425,10 @@ func (_c *RobotCreateBulk) Save(ctx context.Context) ([]*Robot, error) {
 				}
 				builder.mutation = mutation
 				var err error
-				nodes[i], specs[i] = builder.createSpec()
+				nodes[i], specs[i], err = builder.createSpec()
+				if err != nil {
+					return nil, err
+				}
 				if i < len(mutators)-1 {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
