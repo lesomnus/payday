@@ -57,12 +57,11 @@ func TestTheDoctorSaysWhatIsBelowAFloor(t *testing.T) {
 	require.Contains(t, named[0].What, "typescript 5.8.3, older than 5.9.3")
 	require.Equal(t, "go tool pd upgrade", named[0].Fix)
 
-	// A page whose store writes over what a reply did not ask for, and keeps
-	// what the server cleared, is told so, and why, and how to move -- not
-	// stopped.
+	// A page whose package has no file client for the page `pd new` writes to
+	// import is told so, and why, and how to move -- not stopped.
 	require.Len(t, payday, 1, "%+v", payday)
-	require.Equal(t, "ts has @lesomnus/payday 0.1.1, older than 0.1.7 -- payday's half of the page: "+
-		"on an older one the store empties the fields a reply did not ask for and keeps a field the server cleared",
+	require.Equal(t, "ts has @lesomnus/payday 0.1.1, older than 0.1.8 -- payday's half of the page: "+
+		"on an older one there is no `@lesomnus/payday/asset`, the file client the page `pd new` writes imports",
 		payday[0].What)
 	require.Equal(t, "go tool pd upgrade", payday[0].Fix)
 }

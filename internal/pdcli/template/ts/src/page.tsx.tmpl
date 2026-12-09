@@ -12,6 +12,7 @@
 
 import { useState } from 'react'
 
+import type { AssetClient } from '@lesomnus/payday/asset'
 import { useCall, useQuery, useRow } from '@lesomnus/payday/react'
 import { key } from '@lesomnus/payday/store'
 
@@ -24,7 +25,14 @@ import type { Tenant as TenantMsg } from '../gen/app/payday/tenant_pb.js'
 import { ThingService } from '../gen/app/thing_svc_pb.js'
 import { TenantService } from '../gen/app/payday/tenant_svc_pb.js'
 
-export function Page(props: { who: string; onSignOut: () => void }): React.ReactNode {
+/**
+ * `files` is how a file goes up and comes down, made beside the transport in
+ * `main.tsx`, or `session.tsx`. Nothing here has a file yet: a field of `payday.Asset` on an
+ * entity is written with what `files.upload` answers, and shown by a `blob:`
+ * URL of what `files.download` answers -- never by its URL in an `<img src>`,
+ * which carries no credential. See docs/guide/files.md.
+ */
+export function Page(props: { who: string; files: AssetClient; onSignOut: () => void }): React.ReactNode {
 	// `@acme/admin` -- the tenant this credential is inside.
 	const alias = props.who.replace(/^@/, '').split('/')[0] ?? ''
 

@@ -42,7 +42,9 @@ import { createConnectTransport } from '@connectrpc/connect-web'
 import { StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import { AssetClient } from '@lesomnus/payday/asset'
 import { parse } from '@lesomnus/payday/pdid'
+import { IDENTITY_HEADER } from '@lesomnus/payday/query'
 import { Provider } from '@lesomnus/payday/react'
 
 import { HolderService } from '../gen/app/payday/holder_svc_pb.js'
@@ -201,6 +203,15 @@ async function boot(): Promise<void> {
 
 	const app = await open(transport, identity)
 
+	// The files, by the same address and the same cookie as the calls -- the
+	// `fetch` that includes it -- and saying the store they are for, as the
+	// query layer says it on every call: the server then serves them only to
+	// the session that store is of, as it does a call. Without it a page left
+	// holding one person's store would upload into the next person's tenant,
+	// and find the file missing when it writes the row as the first. See
+	// `main.tsx`, and docs/guide/files.md.
+	const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY_HEADER]: identity } })
+
 	/**
 	 * Letting go of the store: forgetting it first when its person signed out,
 	 * and in any case asking again who is signed in. Once, however many calls
@@ -256,7 +267,7 @@ async function boot(): Promise<void> {
 	root.render(
 		<StrictMode>
 			<Provider app={app}>
-				<Page who={who} onSignOut={out} />
+				<Page who={who} files={files} onSignOut={out} />
 			</Provider>
 		</StrictMode>,
 	)

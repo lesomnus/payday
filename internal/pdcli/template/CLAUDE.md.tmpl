@@ -163,12 +163,15 @@ cd ts && npm install && npm run dev
 ## Files are not uploaded through an RPC
 
 What to do instead, first. Declare the field as a `payday.Asset` on the entity.
-The page uploads with an `AssetClient` (`@lesomnus/payday/asset`, after 0.1.7)
-made next to the transport in `main.tsx` or `session.tsx` -- the same address,
-the same `fetch`, and under a cookie session the `payday-identity` header the
-query layer sends (`IDENTITY_HEADER`, with the store's identity) -- calls
-`files.upload(file)`, writes the row with what the upload answered, and shows
-the file by a `blob:` URL of `files.download(asset)`
+The page uploads with an `AssetClient` (`@lesomnus/payday/asset`, 0.1.8)
+that `main.tsx` and `session.tsx` make next to the transport and hand to
+`Page` as `files` -- the same address, the same `fetch`, and under a cookie
+session the `payday-identity` header the query layer sends (`IDENTITY_HEADER`,
+with the store's identity); keep the three together if you change one. A page
+made before `pd new` wrote this makes none, and adds the import, the client
+and the prop as payday's `docs/guide/files.md` section 10 shows. The page
+calls `files.upload(file)`, writes the row with what the upload answered, and
+shows the file by a `blob:` URL of `files.download(asset)`
 -- typed by the row's `media_type`, never the URL in an `<img src>`. Go uploads
 with `asset/assetclient`, and a command line writes `"@path"` where the field
 is expected. A small file (a few KiB) may go inside the call with `embed`,

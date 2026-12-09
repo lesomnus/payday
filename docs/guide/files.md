@@ -460,13 +460,13 @@ download.
 
 ## 10. From a page
 
-`@lesomnus/payday/asset` is the page's half (payday#415), in the release of
-`@lesomnus/payday` after 0.1.7: an `AssetClient` that uploads and downloads,
-and `embed` for a file written inside the call. The page `pd new` writes does
-not make one yet -- it is held to a package floor that has no such entry --
-so a page makes it itself, where it makes its transport, from the same
-address and the same credential: a transport says neither back, so the client
-is handed them again.
+`@lesomnus/payday/asset` is the page's half (payday#415), in
+`@lesomnus/payday` 0.1.8: an `AssetClient` that uploads and downloads, and
+`embed` for a file written inside the call. The page `pd new` writes makes one
+where it makes its transport, from the same address and the same credential
+-- a transport says neither back, so the client is handed them again -- and
+hands it to `Page` as a prop beside `who`. A page made before that adds the
+same lines; here they are.
 
 In `main.tsx`, which holds a token, the client gets the header the transport's
 interceptor sets:
@@ -490,7 +490,7 @@ const app = await open(transport, identity)
 const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY_HEADER]: identity } })
 ```
 
-and hands it to whatever draws a file -- `Page`, as a prop beside `who`.
+and each hands it to whatever draws a file: `<Page who={who} files={files} ... />`.
 
 `baseUrl` is `server.http` -- the address a page's Connect transport is given,
 which serves the calls and the files both -- and a file's path is appended to
@@ -663,10 +663,10 @@ can change, are refused by `pd gen` until a claim of them is written. Which row
 a downloaded file belongs to is not asked: a download is narrowed by tenant,
 and there is no index from a digest to the rows that hold it.
 
-The page `pd new` writes makes no file client yet: it waits for the release
-of `@lesomnus/payday` after 0.1.7 ([section 10](#10-from-a-page) shows a page
-making one). An upload is not resumed and reports no progress, and nothing
-serves a file to a page under the sandbox.
+The page `pd new` writes makes a file client and draws no file with it: its
+`Thing` has no `payday.Asset` field until the app declares one. An upload is
+not resumed and reports no progress, and nothing serves a file to a page under
+the sandbox.
 
 ## Where to go next
 

@@ -195,11 +195,11 @@ func TestAnUpgradeMovesWhatIsBelowItsFloorToItsFloor(t *testing.T) {
 	x.Equal("^5.9.3", got["typescript"].To, "the floor, in TypeScript 5")
 	x.False(got["typescript"].Partner)
 
-	// The store of a page from before 0.1.7 shows what is not so, so such a
-	// page moves there: to the floor, in its major.
+	// A page from before 0.1.8 has no file client to import, so such a page
+	// moves there: to the floor, in its major.
 	x.Equal("dependencies", got["@lesomnus/payday"].Section)
 	x.Equal("0.1.1", got["@lesomnus/payday"].From)
-	x.Equal("^0.1.7", got["@lesomnus/payday"].To)
+	x.Equal("^0.1.8", got["@lesomnus/payday"].To)
 	x.False(got["@lesomnus/payday"].Partner)
 
 	_, moved := got["@bufbuild/protoc-gen-es"]
@@ -244,7 +244,7 @@ func TestAnUpgradeCrossesAMajorOnlyToTheTemplates(t *testing.T) {
 	x.Equal(targets["vite"].Range, got["vite"].To, "Vite 6 is below 7.2.0, a later major")
 	x.Equal(targets["@vitejs/plugin-react"].Range, got["@vitejs/plugin-react"].To, "with Vite")
 	x.True(got["@vitejs/plugin-react"].Partner, "5.2.0 is above its own floor, and moves only because Vite does")
-	x.Equal("^0.1.7", got["@lesomnus/payday"].To, "0.0.5 is below 0.1.7, in the same major")
+	x.Equal("^0.1.8", got["@lesomnus/payday"].To, "0.0.5 is below 0.1.8, in the same major")
 }
 
 // TestAnUpgradeIsOneResolution: what moves is set in package.json by npm, each
@@ -282,20 +282,20 @@ func TestAnUpgradeIsOneResolution(t *testing.T) {
 		x.Contains(log.String(), "npm install")
 	})
 
-	// payday#404: a page on 0.1.6, which every app's caret took until 0.1.7,
+	// payday#415: a page on 0.1.7, which every app's caret took until 0.1.8,
 	// is told why it moves, in a sentence.
-	t.Run("and a page whose store shows what is not so is moved", func(t *testing.T) {
+	t.Run("and a page with no file client to import is moved", func(t *testing.T) {
 		x := require.New(t)
 		npm := fake(t, "npm")
 
 		l := page(t, app(t, "github.com/acme/thing"),
-			map[string]string{"@lesomnus/payday": "^0.1.6"}, nil, map[string]string{"@lesomnus/payday": "0.1.6"})
+			map[string]string{"@lesomnus/payday": "^0.1.7"}, nil, map[string]string{"@lesomnus/payday": "0.1.7"})
 		var log bytes.Buffer
 		x.NoError(pdcli.Upgrade{Layout: l, Log: &log}.Run(context.Background()))
 		dir := filepath.Join(l.Root, "ts")
-		x.Equal([]string{dir + " pkg set dependencies[@lesomnus/payday]=^0.1.7", dir + " install"}, npm())
-		x.Contains(log.String(), "pd: @lesomnus/payday 0.1.6 -> ^0.1.7: below 0.1.7, payday's half of the page: "+
-			"on an older one the store empties the fields a reply did not ask for and keeps a field the server cleared\n")
+		x.Equal([]string{dir + " pkg set dependencies[@lesomnus/payday]=^0.1.8", dir + " install"}, npm())
+		x.Contains(log.String(), "pd: @lesomnus/payday 0.1.7 -> ^0.1.8: below 0.1.8, payday's half of the page: "+
+			"on an older one there is no `@lesomnus/payday/asset`, the file client the page `pd new` writes imports\n")
 	})
 
 	t.Run("and a page at its floors is left alone", func(t *testing.T) {
