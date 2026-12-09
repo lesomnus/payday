@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "patch/patch.proto";
 import "payday.proto";
+import "payday/asset.proto";
 import "shared/thing_svc.g.proto";
 
 option go_package = "github.com/lesomnus/payday/internal/apptest";
@@ -276,6 +277,7 @@ message RobotSelect {
   bool date_attested = 31;
   bool keeper = 32;
   bool owner_id = 33;
+  bool manual = 34;
   bool date_updated = 13;
   bool date_created = 15;
   bool date_erased = 14;
@@ -348,6 +350,7 @@ message RobotAddRequest {
   google.protobuf.Timestamp date_attested = 31;
   string keeper = 32 [features.field_presence = IMPLICIT];
   bytes owner_id = 33 [(orm.field) = {type: TYPE_UUID}];
+  payday.Asset manual = 34;
   google.protobuf.Timestamp date_created = 15;
 }
 
@@ -393,6 +396,12 @@ message RobotPatchRequest {
   // "leave it alone", so no value could have meant NULL. It wins
   // outright: setting both this and owner_id clears.
   bool owner_id_null = 67;
+  payday.Asset manual = 68;
+  // Clear manual instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and manual clears.
+  bool manual_null = 69;
   // The version this update requires the stored date_updated to be.
   // It is a precondition, not a write: the update applies only if the row
   // still holds this value, and the server stamps the new version itself.
@@ -587,6 +596,7 @@ message PairingAddRequest {
   bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
   RobotRef lead = 2;
   RobotRef follow = 8;
+  payday.Asset plan = 9;
   google.protobuf.Timestamp date_created = 15;
 }
 
@@ -605,11 +615,18 @@ message PairingSelect {
   bool all = 1;
   RobotSelect lead = 2;
   RobotSelect follow = 8;
+  bool plan = 9;
   bool date_created = 15;
 }
 
 message PairingPatchRequest {
   PairingRef ref = 1;
+  payday.Asset plan = 18;
+  // Clear plan instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and plan clears.
+  bool plan_null = 19;
 }
 
 message PairingEraseResponse {

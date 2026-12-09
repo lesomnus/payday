@@ -445,6 +445,16 @@ func RegionContainsFold(v string) predicate.Tenant {
 	return predicate.Tenant(sql.FieldContainsFold(FieldRegion, v))
 }
 
+// LogoIsNil applies the IsNil predicate on the "logo" field.
+func LogoIsNil() predicate.Tenant {
+	return predicate.Tenant(sql.FieldIsNull(FieldLogo))
+}
+
+// LogoNotNil applies the NotNil predicate on the "logo" field.
+func LogoNotNil() predicate.Tenant {
+	return predicate.Tenant(sql.FieldNotNull(FieldLogo))
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.Tenant) predicate.Tenant {
 	return predicate.Tenant(sql.AndPredicates(predicates...))

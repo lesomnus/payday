@@ -391,6 +391,16 @@ func OwnerIdNotNil() predicate.Robot {
 	return predicate.Robot(sql.FieldNotNull(FieldOwnerId))
 }
 
+// ManualIsNil applies the IsNil predicate on the "manual" field.
+func ManualIsNil() predicate.Robot {
+	return predicate.Robot(sql.FieldIsNull(FieldManual))
+}
+
+// ManualNotNil applies the NotNil predicate on the "manual" field.
+func ManualNotNil() predicate.Robot {
+	return predicate.Robot(sql.FieldNotNull(FieldManual))
+}
+
 // DateUpdatedEQ applies the EQ predicate on the "date_updated" field.
 func DateUpdatedEQ(v time.Time) predicate.Robot {
 	return predicate.Robot(sql.FieldEQ(FieldDateUpdated, v))

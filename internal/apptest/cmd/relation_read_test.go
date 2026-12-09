@@ -97,7 +97,7 @@ func walledRecording(t *testing.T, b *built, g *relation.Guard, rec bare.Recorde
 	if g != nil {
 		sink = sink.WithRelations(g)
 	}
-	stack, err := app.Build(sink, pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+	stack, err := app.Build(sink, pd.AuditBuild(), pd.SecretBuild(), gateBuild())
 	require.NoError(t, err)
 	return stack
 }
@@ -1755,7 +1755,7 @@ func TestAnRPCOfTheAppsReadsAsTheGetItReadsThrough(t *testing.T) {
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(b.Contents)), bare.WithScope(pd.Wall()))
 	x.NoError(err)
 	b.Walled, err = app.Build(sink.WithWatch(b.Watch).WithRelations(relations(t, d, relation.Options{})),
-		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), gateBuild())
 	x.NoError(err)
 	c := app.NewClient(pdtest.Serve(t, b.grpc(t, pdtest.Logging(t))))
 	events := b.Ent.Event.Query().CountX(ctx)
@@ -2128,7 +2128,7 @@ func namesNothingStacks(t *testing.T, b *built, drv dialect.Driver) map[string]f
 		return s
 	}
 	gated := func(g *relation.Guard, opts ...bare.Option) app.Server {
-		stack, err := app.Build(sink(g, opts...).WithWatch(b.Watch), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+		stack, err := app.Build(sink(g, opts...).WithWatch(b.Watch), pd.AuditBuild(), pd.SecretBuild(), gateBuild())
 		require.NoError(t, err)
 		return stack
 	}

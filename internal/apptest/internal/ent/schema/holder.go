@@ -5,6 +5,7 @@ package schema
 
 import (
 	apptest "github.com/lesomnus/payday/internal/apptest"
+	pdpb "github.com/lesomnus/payday/pdpb"
 	ent "github.com/protobuf-orm/ent"
 	entsql "github.com/protobuf-orm/ent/dialect/entsql"
 	schema "github.com/protobuf-orm/ent/schema"
@@ -41,6 +42,8 @@ func (Holder) Fields() []ent.Field {
 		field.String("directory"),
 		field.Uuid("account").
 			Nillable().
+			Optional(),
+		field.Json("portrait", &pdpb.Asset{}).ValueScanner(entpb.ValueScanner[*pdpb.Asset]{}).
 			Optional(),
 		field.Uuid("tenant_id").
 			Immutable(),

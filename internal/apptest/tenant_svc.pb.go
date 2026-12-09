@@ -7,6 +7,7 @@
 package apptest
 
 import (
+	pdpb "github.com/lesomnus/payday/pdpb"
 	_ "github.com/protobuf-orm/protobuf-orm/ormpb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -31,6 +32,7 @@ type TenantAddRequest struct {
 	xxx_hidden_Labels      map[string]string      `protobuf:"bytes,7,rep,name=labels" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	xxx_hidden_Region      string                 `protobuf:"bytes,8,opt,name=region"`
+	xxx_hidden_Logo        *pdpb.Asset            `protobuf:"bytes,9,opt,name=logo"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -111,12 +113,19 @@ func (x *TenantAddRequest) GetRegion() string {
 	return ""
 }
 
+func (x *TenantAddRequest) GetLogo() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Logo
+	}
+	return nil
+}
+
 func (x *TenantAddRequest) SetId(v []byte) {
 	if v == nil {
 		v = []byte{}
 	}
 	x.xxx_hidden_Id = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 7)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 8)
 }
 
 func (x *TenantAddRequest) SetAlias(v string) {
@@ -143,6 +152,10 @@ func (x *TenantAddRequest) SetRegion(v string) {
 	x.xxx_hidden_Region = v
 }
 
+func (x *TenantAddRequest) SetLogo(v *pdpb.Asset) {
+	x.xxx_hidden_Logo = v
+}
+
 func (x *TenantAddRequest) HasId() bool {
 	if x == nil {
 		return false
@@ -157,6 +170,13 @@ func (x *TenantAddRequest) HasDateCreated() bool {
 	return x.xxx_hidden_DateCreated != nil
 }
 
+func (x *TenantAddRequest) HasLogo() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Logo != nil
+}
+
 func (x *TenantAddRequest) ClearId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_Id = nil
@@ -164,6 +184,10 @@ func (x *TenantAddRequest) ClearId() {
 
 func (x *TenantAddRequest) ClearDateCreated() {
 	x.xxx_hidden_DateCreated = nil
+}
+
+func (x *TenantAddRequest) ClearLogo() {
+	x.xxx_hidden_Logo = nil
 }
 
 type TenantAddRequest_builder struct {
@@ -176,6 +200,7 @@ type TenantAddRequest_builder struct {
 	Labels      map[string]string
 	DateCreated *timestamppb.Timestamp
 	Region      string
+	Logo        *pdpb.Asset
 }
 
 func (b0 TenantAddRequest_builder) Build() *TenantAddRequest {
@@ -183,7 +208,7 @@ func (b0 TenantAddRequest_builder) Build() *TenantAddRequest {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Id != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 7)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 8)
 		x.xxx_hidden_Id = b.Id
 	}
 	x.xxx_hidden_Alias = b.Alias
@@ -192,6 +217,7 @@ func (b0 TenantAddRequest_builder) Build() *TenantAddRequest {
 	x.xxx_hidden_Labels = b.Labels
 	x.xxx_hidden_DateCreated = b.DateCreated
 	x.xxx_hidden_Region = b.Region
+	x.xxx_hidden_Logo = b.Logo
 	return m0
 }
 
@@ -464,6 +490,7 @@ type TenantSelect struct {
 	xxx_hidden_DateUpdated bool                   `protobuf:"varint,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated bool                   `protobuf:"varint,15,opt,name=date_created,json=dateCreated"`
 	xxx_hidden_Region      bool                   `protobuf:"varint,8,opt,name=region"`
+	xxx_hidden_Logo        bool                   `protobuf:"varint,9,opt,name=logo"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -551,44 +578,56 @@ func (x *TenantSelect) GetRegion() bool {
 	return false
 }
 
+func (x *TenantSelect) GetLogo() bool {
+	if x != nil {
+		return x.xxx_hidden_Logo
+	}
+	return false
+}
+
 func (x *TenantSelect) SetAll(v bool) {
 	x.xxx_hidden_All = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 9)
 }
 
 func (x *TenantSelect) SetAlias(v bool) {
 	x.xxx_hidden_Alias = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 9)
 }
 
 func (x *TenantSelect) SetName(v bool) {
 	x.xxx_hidden_Name = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 9)
 }
 
 func (x *TenantSelect) SetDesc(v bool) {
 	x.xxx_hidden_Desc = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 9)
 }
 
 func (x *TenantSelect) SetLabels(v bool) {
 	x.xxx_hidden_Labels = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 9)
 }
 
 func (x *TenantSelect) SetDateUpdated(v bool) {
 	x.xxx_hidden_DateUpdated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 9)
 }
 
 func (x *TenantSelect) SetDateCreated(v bool) {
 	x.xxx_hidden_DateCreated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 9)
 }
 
 func (x *TenantSelect) SetRegion(v bool) {
 	x.xxx_hidden_Region = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 9)
+}
+
+func (x *TenantSelect) SetLogo(v bool) {
+	x.xxx_hidden_Logo = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 9)
 }
 
 func (x *TenantSelect) HasAll() bool {
@@ -647,6 +686,13 @@ func (x *TenantSelect) HasRegion() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 7)
 }
 
+func (x *TenantSelect) HasLogo() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 8)
+}
+
 func (x *TenantSelect) ClearAll() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_All = false
@@ -687,6 +733,11 @@ func (x *TenantSelect) ClearRegion() {
 	x.xxx_hidden_Region = false
 }
 
+func (x *TenantSelect) ClearLogo() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 8)
+	x.xxx_hidden_Logo = false
+}
+
 type TenantSelect_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -698,6 +749,7 @@ type TenantSelect_builder struct {
 	DateUpdated *bool
 	DateCreated *bool
 	Region      *bool
+	Logo        *bool
 }
 
 func (b0 TenantSelect_builder) Build() *TenantSelect {
@@ -705,36 +757,40 @@ func (b0 TenantSelect_builder) Build() *TenantSelect {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.All != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 9)
 		x.xxx_hidden_All = *b.All
 	}
 	if b.Alias != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 9)
 		x.xxx_hidden_Alias = *b.Alias
 	}
 	if b.Name != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 9)
 		x.xxx_hidden_Name = *b.Name
 	}
 	if b.Desc != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 9)
 		x.xxx_hidden_Desc = *b.Desc
 	}
 	if b.Labels != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 9)
 		x.xxx_hidden_Labels = *b.Labels
 	}
 	if b.DateUpdated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 9)
 		x.xxx_hidden_DateUpdated = *b.DateUpdated
 	}
 	if b.DateCreated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 9)
 		x.xxx_hidden_DateCreated = *b.DateCreated
 	}
 	if b.Region != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 9)
 		x.xxx_hidden_Region = *b.Region
+	}
+	if b.Logo != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 9)
+		x.xxx_hidden_Logo = *b.Logo
 	}
 	return m0
 }
@@ -749,6 +805,8 @@ type TenantPatchRequest struct {
 	xxx_hidden_DateUpdated      *timestamppb.Timestamp `protobuf:"bytes,26,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateUpdatedForce bool                   `protobuf:"varint,27,opt,name=date_updated_force,json=dateUpdatedForce"`
 	xxx_hidden_Region           *string                `protobuf:"bytes,16,opt,name=region"`
+	xxx_hidden_Logo             *pdpb.Asset            `protobuf:"bytes,18,opt,name=logo"`
+	xxx_hidden_LogoNull         bool                   `protobuf:"varint,19,opt,name=logo_null,json=logoNull"`
 	XXX_raceDetectHookData      protoimpl.RaceDetectHookData
 	XXX_presence                [1]uint32
 	unknownFields               protoimpl.UnknownFields
@@ -848,23 +906,37 @@ func (x *TenantPatchRequest) GetRegion() string {
 	return ""
 }
 
+func (x *TenantPatchRequest) GetLogo() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Logo
+	}
+	return nil
+}
+
+func (x *TenantPatchRequest) GetLogoNull() bool {
+	if x != nil {
+		return x.xxx_hidden_LogoNull
+	}
+	return false
+}
+
 func (x *TenantPatchRequest) SetRef(v *TenantRef) {
 	x.xxx_hidden_Ref = v
 }
 
 func (x *TenantPatchRequest) SetAlias(v string) {
 	x.xxx_hidden_Alias = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 10)
 }
 
 func (x *TenantPatchRequest) SetName(v string) {
 	x.xxx_hidden_Name = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 10)
 }
 
 func (x *TenantPatchRequest) SetDesc(v string) {
 	x.xxx_hidden_Desc = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 10)
 }
 
 func (x *TenantPatchRequest) SetLabels(v map[string]string) {
@@ -877,12 +949,21 @@ func (x *TenantPatchRequest) SetDateUpdated(v *timestamppb.Timestamp) {
 
 func (x *TenantPatchRequest) SetDateUpdatedForce(v bool) {
 	x.xxx_hidden_DateUpdatedForce = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 10)
 }
 
 func (x *TenantPatchRequest) SetRegion(v string) {
 	x.xxx_hidden_Region = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 10)
+}
+
+func (x *TenantPatchRequest) SetLogo(v *pdpb.Asset) {
+	x.xxx_hidden_Logo = v
+}
+
+func (x *TenantPatchRequest) SetLogoNull(v bool) {
+	x.xxx_hidden_LogoNull = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 10)
 }
 
 func (x *TenantPatchRequest) HasRef() bool {
@@ -934,6 +1015,20 @@ func (x *TenantPatchRequest) HasRegion() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 7)
 }
 
+func (x *TenantPatchRequest) HasLogo() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Logo != nil
+}
+
+func (x *TenantPatchRequest) HasLogoNull() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 9)
+}
+
 func (x *TenantPatchRequest) ClearRef() {
 	x.xxx_hidden_Ref = nil
 }
@@ -967,6 +1062,15 @@ func (x *TenantPatchRequest) ClearRegion() {
 	x.xxx_hidden_Region = nil
 }
 
+func (x *TenantPatchRequest) ClearLogo() {
+	x.xxx_hidden_Logo = nil
+}
+
+func (x *TenantPatchRequest) ClearLogoNull() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 9)
+	x.xxx_hidden_LogoNull = false
+}
+
 type TenantPatchRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -990,6 +1094,12 @@ type TenantPatchRequest_builder struct {
 	// apart from a caller who never considered locking at all.
 	DateUpdatedForce *bool
 	Region           *string
+	Logo             *pdpb.Asset
+	// Clear logo instead of writing it.
+	// It takes a field of its own because an unset value already means
+	// "leave it alone", so no value could have meant NULL. It wins
+	// outright: setting both this and logo clears.
+	LogoNull *bool
 }
 
 func (b0 TenantPatchRequest_builder) Build() *TenantPatchRequest {
@@ -998,26 +1108,31 @@ func (b0 TenantPatchRequest_builder) Build() *TenantPatchRequest {
 	_, _ = b, x
 	x.xxx_hidden_Ref = b.Ref
 	if b.Alias != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 10)
 		x.xxx_hidden_Alias = b.Alias
 	}
 	if b.Name != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 10)
 		x.xxx_hidden_Name = b.Name
 	}
 	if b.Desc != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 10)
 		x.xxx_hidden_Desc = b.Desc
 	}
 	x.xxx_hidden_Labels = b.Labels
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	if b.DateUpdatedForce != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 10)
 		x.xxx_hidden_DateUpdatedForce = *b.DateUpdatedForce
 	}
 	if b.Region != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 10)
 		x.xxx_hidden_Region = b.Region
+	}
+	x.xxx_hidden_Logo = b.Logo
+	if b.LogoNull != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 10)
+		x.xxx_hidden_LogoNull = *b.LogoNull
 	}
 	return m0
 }
@@ -1321,7 +1436,7 @@ var File_app_payday_tenant_svc_g_proto protoreflect.FileDescriptor
 
 const file_app_payday_tenant_svc_g_proto_rawDesc = "" +
 	"\n" +
-	"\x1dapp/payday/tenant_svc.g.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\"\xd1\x02\n" +
+	"\x1dapp/payday/tenant_svc.g.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\x12payday/asset.proto\"\xf4\x02\n" +
 	"\x10TenantAddRequest\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\x02id\x12\x1b\n" +
 	"\x05alias\x18\x04 \x01(\tB\x05\xaa\x01\x02\b\x02R\x05alias\x12\x19\n" +
@@ -1329,7 +1444,8 @@ const file_app_payday_tenant_svc_g_proto_rawDesc = "" +
 	"\x04desc\x18\x06 \x01(\tB\x05\xaa\x01\x02\b\x02R\x04desc\x129\n" +
 	"\x06labels\x18\a \x03(\v2!.app.TenantAddRequest.LabelsEntryR\x06labels\x12=\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vdateCreated\x12\x1d\n" +
-	"\x06region\x18\b \x01(\tB\x05\xaa\x01\x02\b\x02R\x06region\x1a9\n" +
+	"\x06region\x18\b \x01(\tB\x05\xaa\x01\x02\b\x02R\x06region\x12!\n" +
+	"\x04logo\x18\t \x01(\v2\r.payday.AssetR\x04logo\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"_\n" +
@@ -1339,7 +1455,7 @@ const file_app_payday_tenant_svc_g_proto_rawDesc = "" +
 	"\tTenantRef\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@H\x00R\x02id\x12\x16\n" +
 	"\x05alias\x18\x04 \x01(\tH\x00R\x05aliasB\x05\n" +
-	"\x03key\"\xd4\x01\n" +
+	"\x03key\"\xe8\x01\n" +
 	"\fTenantSelect\x12\x10\n" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12\x14\n" +
 	"\x05alias\x18\x04 \x01(\bR\x05alias\x12\x12\n" +
@@ -1348,7 +1464,8 @@ const file_app_payday_tenant_svc_g_proto_rawDesc = "" +
 	"\x06labels\x18\a \x01(\bR\x06labels\x12!\n" +
 	"\fdate_updated\x18\r \x01(\bR\vdateUpdated\x12!\n" +
 	"\fdate_created\x18\x0f \x01(\bR\vdateCreated\x12\x16\n" +
-	"\x06region\x18\b \x01(\bR\x06region\"\xf1\x02\n" +
+	"\x06region\x18\b \x01(\bR\x06region\x12\x12\n" +
+	"\x04logo\x18\t \x01(\bR\x04logo\"\xb1\x03\n" +
 	"\x12TenantPatchRequest\x12 \n" +
 	"\x03ref\x18\x01 \x01(\v2\x0e.app.TenantRefR\x03ref\x12\x14\n" +
 	"\x05alias\x18\b \x01(\tR\x05alias\x12\x12\n" +
@@ -1358,7 +1475,9 @@ const file_app_payday_tenant_svc_g_proto_rawDesc = "" +
 	"\x06labels\x18\x0e \x03(\v2#.app.TenantPatchRequest.LabelsEntryR\x06labels\x12=\n" +
 	"\fdate_updated\x18\x1a \x01(\v2\x1a.google.protobuf.TimestampR\vdateUpdated\x12,\n" +
 	"\x12date_updated_force\x18\x1b \x01(\bR\x10dateUpdatedForce\x12\x16\n" +
-	"\x06region\x18\x10 \x01(\tR\x06region\x1a9\n" +
+	"\x06region\x18\x10 \x01(\tR\x06region\x12!\n" +
+	"\x04logo\x18\x12 \x01(\v2\r.payday.AssetR\x04logo\x12\x1b\n" +
+	"\tlogo_null\x18\x13 \x01(\bR\blogoNull\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc4\x01\n" +
@@ -1392,33 +1511,36 @@ var file_app_payday_tenant_svc_g_proto_goTypes = []any{
 	nil,                           // 8: app.TenantAddRequest.LabelsEntry
 	nil,                           // 9: app.TenantPatchRequest.LabelsEntry
 	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
-	(*Tenant)(nil),                // 11: app.Tenant
+	(*pdpb.Asset)(nil),            // 11: payday.Asset
+	(*Tenant)(nil),                // 12: app.Tenant
 }
 var file_app_payday_tenant_svc_g_proto_depIdxs = []int32{
 	8,  // 0: app.TenantAddRequest.labels:type_name -> app.TenantAddRequest.LabelsEntry
 	10, // 1: app.TenantAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	2,  // 2: app.TenantGetRequest.ref:type_name -> app.TenantRef
-	3,  // 3: app.TenantGetRequest.select:type_name -> app.TenantSelect
-	2,  // 4: app.TenantPatchRequest.ref:type_name -> app.TenantRef
-	9,  // 5: app.TenantPatchRequest.labels:type_name -> app.TenantPatchRequest.LabelsEntry
-	10, // 6: app.TenantPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
-	7,  // 7: app.TenantListRequest.filters:type_name -> app.TenantFilter
-	3,  // 8: app.TenantListRequest.select:type_name -> app.TenantSelect
-	11, // 9: app.TenantListResponse.items:type_name -> app.Tenant
-	2,  // 10: app.TenantFilter.ref:type_name -> app.TenantRef
-	0,  // 11: app.TenantService.Add:input_type -> app.TenantAddRequest
-	1,  // 12: app.TenantService.Get:input_type -> app.TenantGetRequest
-	4,  // 13: app.TenantService.Patch:input_type -> app.TenantPatchRequest
-	5,  // 14: app.TenantService.List:input_type -> app.TenantListRequest
-	11, // 15: app.TenantService.Add:output_type -> app.Tenant
-	11, // 16: app.TenantService.Get:output_type -> app.Tenant
-	11, // 17: app.TenantService.Patch:output_type -> app.Tenant
-	6,  // 18: app.TenantService.List:output_type -> app.TenantListResponse
-	15, // [15:19] is the sub-list for method output_type
-	11, // [11:15] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	11, // 2: app.TenantAddRequest.logo:type_name -> payday.Asset
+	2,  // 3: app.TenantGetRequest.ref:type_name -> app.TenantRef
+	3,  // 4: app.TenantGetRequest.select:type_name -> app.TenantSelect
+	2,  // 5: app.TenantPatchRequest.ref:type_name -> app.TenantRef
+	9,  // 6: app.TenantPatchRequest.labels:type_name -> app.TenantPatchRequest.LabelsEntry
+	10, // 7: app.TenantPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
+	11, // 8: app.TenantPatchRequest.logo:type_name -> payday.Asset
+	7,  // 9: app.TenantListRequest.filters:type_name -> app.TenantFilter
+	3,  // 10: app.TenantListRequest.select:type_name -> app.TenantSelect
+	12, // 11: app.TenantListResponse.items:type_name -> app.Tenant
+	2,  // 12: app.TenantFilter.ref:type_name -> app.TenantRef
+	0,  // 13: app.TenantService.Add:input_type -> app.TenantAddRequest
+	1,  // 14: app.TenantService.Get:input_type -> app.TenantGetRequest
+	4,  // 15: app.TenantService.Patch:input_type -> app.TenantPatchRequest
+	5,  // 16: app.TenantService.List:input_type -> app.TenantListRequest
+	12, // 17: app.TenantService.Add:output_type -> app.Tenant
+	12, // 18: app.TenantService.Get:output_type -> app.Tenant
+	12, // 19: app.TenantService.Patch:output_type -> app.Tenant
+	6,  // 20: app.TenantService.List:output_type -> app.TenantListResponse
+	17, // [17:21] is the sub-list for method output_type
+	13, // [13:17] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_app_payday_tenant_svc_g_proto_init() }

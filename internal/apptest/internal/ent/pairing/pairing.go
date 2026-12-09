@@ -3,8 +3,10 @@
 package pairing
 
 import (
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
+	"github.com/protobuf-orm/ent/schema/field"
 )
 
 const (
@@ -12,6 +14,8 @@ const (
 	Label = "pairing"
 	// FieldId holds the string denoting the id field in the database.
 	FieldId = "id"
+	// FieldPlan holds the string denoting the plan field in the database.
+	FieldPlan = "plan"
 	// FieldDateCreated holds the string denoting the date_created field in the database.
 	FieldDateCreated = "date_created"
 	// FieldLeadId holds the string denoting the lead_id field in the database.
@@ -43,6 +47,7 @@ const (
 // Columns holds all SQL columns for pairing fields.
 var Columns = []string{
 	FieldId,
+	FieldPlan,
 	FieldDateCreated,
 	FieldLeadId,
 	FieldFollowId,
@@ -57,6 +62,13 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// ValueScanner of all Pairing fields.
+	ValueScanner struct {
+		Plan field.TypeValueScanner[*pdpb.Asset]
+	}
+)
 
 // OrderOption defines the ordering options for the Pairing queries.
 type OrderOption func(*sql.Selector)

@@ -20,6 +20,7 @@ import (
 	access "github.com/lesomnus/payday/access"
 	account "github.com/lesomnus/payday/account"
 	admission "github.com/lesomnus/payday/admission"
+	asset "github.com/lesomnus/payday/asset"
 	audit "github.com/lesomnus/payday/audit"
 	auth "github.com/lesomnus/payday/auth"
 	entitle "github.com/lesomnus/payday/entitle"
@@ -11563,6 +11564,10 @@ type Gate struct {
 	// a transaction it runs in keeps what the gate has asked, for the rest
 	// of it. See [seen].
 	drv dialect.Driver
+
+	// assets is where the files a write sets are claimed, and nil for a
+	// gate given none ([GateAssets]); see [Gate.claim].
+	assets *asset.Store
 }
 
 func NewGate(next apptest.Server) Gate {
@@ -11586,16 +11591,68 @@ func (s Gate) WithDriver(drv dialect.Driver) (apptest.Server, error) {
 		return nil, err
 	}
 
-	return Gate{Overlay: apptest.NewOverlay(next), drv: drv}, nil
+	return Gate{Overlay: apptest.NewOverlay(next), drv: drv, assets: s.assets}, nil
+}
+
+// GateOption is what [GateBuild] is told.
+type GateOption func(*gateBuilder)
+
+// GateAssets is the store the gate claims the files a write sets in: the
+// server's, which `assets.dir` makes (`config.AssetsConfig`). A schema with
+// a field that is a `payday.Asset` refuses to build without one, and one with
+// none is told it to no effect, so that one wiring serves both.
+func GateAssets(store *asset.Store) GateOption {
+	return func(b *gateBuilder) { b.assets = store }
 }
 
 // GateBuild makes a builder of this layer so that it can be stacked.
-func GateBuild() apptest.Builder { return gateBuilder{} }
+func GateBuild(opts ...GateOption) apptest.Builder {
+	b := gateBuilder{}
+	for _, o := range opts {
+		o(&b)
+	}
 
-type gateBuilder struct{}
+	return b
+}
 
-func (gateBuilder) Build(next apptest.Server) (apptest.Server, error) {
-	return NewGate(next), nil
+type gateBuilder struct {
+	assets *asset.Store
+}
+
+func (b gateBuilder) Build(next apptest.Server) (apptest.Server, error) {
+	if b.assets == nil {
+		// Refused here, as the server starts, rather than at the first
+		// write of a file: a gate with nowhere to claim one could only
+		// refuse it, or store it unclaimed.
+		return nil, errors.New("gate: app.Holder.portrait, app.Pairing.plan, app.Robot.manual, app.Tenant.logo are files the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or hand the store in with GateAssets")
+	}
+
+	v := NewGate(next)
+	v.assets = b.assets
+
+	return v, nil
+}
+
+// claim is the store's claim of `a` for `tenant`: what a row of that tenant
+// keeps of the file a request set. A gate made with [NewGate] and never
+// given a store has nowhere to claim it, which [GateBuild] refuses to
+// build and this answers as the server's fault.
+func (s Gate) claim(ctx context.Context, tenant pdid.Id, a *pdpb.Asset) (*pdpb.Asset, error) {
+	if s.assets == nil {
+		return nil, status.Error(codes.Internal, "this server keeps no files: its gate was given no store to claim them in")
+	}
+
+	return s.assets.Claim(ctx, tenant, a)
+}
+
+// claimPatch is [asset.Store.ClaimPatch] on this gate's store, refused as
+// [Gate.claim] refuses.
+func (s Gate) claimPatch(ctx context.Context, doc *patchpb.Patch, plan *ormpatch.Plan, field protoreflect.FieldNumber, tenant func(context.Context) (pdid.Id, error)) (*patchpb.Patch, error) {
+	if s.assets == nil {
+		return nil, status.Error(codes.Internal, "this server keeps no files: its gate was given no store to claim them in")
+	}
+
+	return s.assets.ClaimPatch(ctx, doc, plan, field, tenant)
 }
 
 type gateTenant struct {
@@ -11613,7 +11670,45 @@ func (s Gate) Tenant() apptest.TenantServiceServer {
 // AddMany if the entity had one. A tenant is put up by whoever runs the
 // deployment, through a server this layer is not in front of.
 func (s gateTenant) admit(ctx context.Context, req *apptest.TenantAddRequest) (*apptest.TenantAddRequest, error) {
+	if req.HasLogo() {
+		return nil, pderr.Invalidf("logo", "a tenant is put up with no file: there is no tenant yet for it to have been uploaded to. Attach it with a Patch once the tenant is there")
+	}
+
 	return nil, gate.ErrDeployment("put up")
+}
+
+// Patch claims every file the request sets, for the tenant of the row, and
+// sends on a copy of the request with what each claim answered. A file
+// cleared, or not mentioned, is passed as it is.
+func (s gateTenant) Patch(ctx context.Context, req *apptest.TenantPatchRequest) (*apptest.Tenant, error) {
+	{
+		var (
+			tenant pdid.Id
+			out    *apptest.TenantPatchRequest
+		)
+		if a := req.GetLogo(); a != nil && !req.GetLogoNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("logo", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetLogo(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
+	return s.TenantServiceServer.Patch(ctx, req)
 }
 
 type gateHolder struct {
@@ -11691,6 +11786,44 @@ func (s gateHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 		}
 	}
 
+	{
+		var (
+			tenant pdid.Id
+			out    *apptest.HolderAddRequest
+		)
+		if a := req.GetPortrait(); a != nil {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("portrait", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetPortrait(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
 	return req, nil
 }
 
@@ -11701,14 +11834,18 @@ func (s gateHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 // moved out of the caller's scope is a way through the wall one hop later,
 // exactly as it would have been at `Add`.
 //
-// And a request that moves which account a holder is a membership of,
-// which is what a call is resolved by: taking over another account's
-// membership is one Patch away otherwise.
+// And it refuses a request that moves which account a holder is a
+// membership of, which is what a call is resolved by: taking over
+// another account's membership is one Patch away otherwise.
 //
 // And it reads, through the wall, every row its own reference is named
 // through: a name is a path, followed only inside what this caller may
 // see. A name through a row this caller cannot see is a name of no row
 // it can reach, and is answered as one.
+//
+// And it claims every file the request sets, for the tenant of the row, and
+// sends on a copy of the request with what each claim answered. A file
+// cleared, or not mentioned, is passed as it is.
 func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) (*apptest.Holder, error) {
 	if req.HasAccount() || req.GetAccountNull() {
 		return nil, pderr.Invalidf("account", "is the account this membership is of, and is written by the deployment through the server it holds, never by a request")
@@ -11742,6 +11879,33 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 		}
 	}
 
+	{
+		var (
+			tenant pdid.Id
+			out    *apptest.HolderPatchRequest
+		)
+		if a := req.GetPortrait(); a != nil && !req.GetPortraitNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfHolderViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("portrait", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetPortrait(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
 	return s.HolderServiceServer.Patch(ctx, req)
 }
 
@@ -11753,8 +11917,14 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
 //
-// And it reads every row its own reference is named through, as Patch
-// does.
+// And it reads, through the wall, every row its own reference is named
+// through, as Patch does: a name is a path, followed only inside what
+// this caller may see.
+//
+// And it claims every file the document writes, for the tenant of the row,
+// and sends on a copy of the document that writes what each claim
+// answered in its place: the document is what the server behind
+// stores and what the trail records. A file cleared is passed as it is.
 func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) (*apptest.Holder, error) {
 	if !req.HasPatch() {
 		// Nothing written, and the server behind refuses it in its own words.
@@ -11805,6 +11975,32 @@ func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 				req = proto.CloneOf(req)
 				req.GetRef().GetSlug().SetTenant(to)
 			}
+		}
+	}
+
+	{
+		var tenant pdid.Id
+		of := func(ctx context.Context) (pdid.Id, error) {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfHolderViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return pdid.Nil, err
+				}
+				tenant = t
+			}
+
+			return tenant, nil
+		}
+
+		doc := req.GetPatch()
+		if plan.WritesTo(17) {
+			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 17, of); err != nil {
+				return nil, err
+			}
+		}
+		if doc != req.GetPatch() {
+			req = proto.CloneOf(req)
+			req.SetPatch(doc)
 		}
 	}
 
@@ -11884,6 +12080,79 @@ func (s Gate) throughTenant(ctx context.Context, ref *apptest.TenantRef) (*appte
 	default:
 		return nil, err
 	}
+}
+
+// tenantOfHolderViaTenant is the tenant of the Holder `ref` names,
+// reached by `tenant` and read through the wall: what a
+// file the row refers to is claimed for.
+func (s Gate) tenantOfHolderViaTenant(ctx context.Context, ref *apptest.HolderRef) (pdid.Id, error) {
+	v0, err := s.Next().Holder().Get(ctx, apptest.HolderGetRequest_builder{Ref: ref}.Build())
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return pdid.Nil, gate.ErrNotFound("Holder")
+		}
+
+		return pdid.Nil, err
+	}
+
+	return pdid.From(v0.GetTenant().GetId())
+}
+
+// tenantOfPairingViaLeadTenant is the tenant of the Pairing `ref` names,
+// reached by `lead.tenant` and read through the wall: what a
+// file the row refers to is claimed for.
+func (s Gate) tenantOfPairingViaLeadTenant(ctx context.Context, ref *apptest.PairingRef) (pdid.Id, error) {
+	v0, err := s.Next().Pairing().Get(ctx, apptest.PairingGetRequest_builder{Ref: ref}.Build())
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return pdid.Nil, gate.ErrNotFound("Pairing")
+		}
+
+		return pdid.Nil, err
+	}
+
+	v1, err := s.Next().Robot().Get(ctx, apptest.RobotGetRequest_builder{Ref: apptest.RobotRef_builder{Id: v0.GetLead().GetId()}.Build()}.Build())
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return pdid.Nil, gate.ErrNotFound("Robot")
+		}
+
+		return pdid.Nil, err
+	}
+
+	return pdid.From(v1.GetTenant().GetId())
+}
+
+// tenantOfRobotViaTenant is the tenant of the Robot `ref` names,
+// reached by `tenant` and read through the wall: what a
+// file the row refers to is claimed for.
+func (s Gate) tenantOfRobotViaTenant(ctx context.Context, ref *apptest.RobotRef) (pdid.Id, error) {
+	v0, err := s.Next().Robot().Get(ctx, apptest.RobotGetRequest_builder{Ref: ref}.Build())
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return pdid.Nil, gate.ErrNotFound("Robot")
+		}
+
+		return pdid.Nil, err
+	}
+
+	return pdid.From(v0.GetTenant().GetId())
+}
+
+// tenantOfTenant is the tenant of the Tenant `ref` names,
+// its own, read through the wall: what a
+// file the row refers to is claimed for.
+func (s Gate) tenantOfTenant(ctx context.Context, ref *apptest.TenantRef) (pdid.Id, error) {
+	v0, err := s.Next().Tenant().Get(ctx, apptest.TenantGetRequest_builder{Ref: ref}.Build())
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return pdid.Nil, gate.ErrNotFound("Tenant")
+		}
+
+		return pdid.Nil, err
+	}
+
+	return pdid.From(v0.GetId())
 }
 
 type gateCell struct {
@@ -12281,6 +12550,9 @@ func (s Gate) Pairing() apptest.PairingServiceServer {
 // that a row exists is itself something a caller who may not see it
 // should not be told.
 //
+// And it claims every file the request sets, for the tenant of the row,
+// and sends on a copy of the request with what each claim answered.
+//
 // It is what an Add is asked, and an AddMany of every item it carries;
 // see [Gate.Pairing].
 func (s gatePairing) admit(ctx context.Context, req *apptest.PairingAddRequest) (*apptest.PairingAddRequest, error) {
@@ -12314,7 +12586,75 @@ func (s gatePairing) admit(ctx context.Context, req *apptest.PairingAddRequest) 
 		}
 	}
 
+	{
+		var (
+			tenant pdid.Id
+			out    *apptest.PairingAddRequest
+		)
+		if a := req.GetPlan(); a != nil {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetLead(); {
+				case ref != nil:
+					t, err = s.Gate.tenantOfRobotViaTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("lead", "names no Robot, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("plan", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetPlan(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
 	return req, nil
+}
+
+// Patch claims every file the request sets, for the tenant of the row, and
+// sends on a copy of the request with what each claim answered. A file
+// cleared, or not mentioned, is passed as it is.
+func (s gatePairing) Patch(ctx context.Context, req *apptest.PairingPatchRequest) (*apptest.Pairing, error) {
+	{
+		var (
+			tenant pdid.Id
+			out    *apptest.PairingPatchRequest
+		)
+		if a := req.GetPlan(); a != nil && !req.GetPlanNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfPairingViaLeadTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("plan", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetPlan(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
+	return s.PairingServiceServer.Patch(ctx, req)
 }
 
 type gatePallet struct {
@@ -12415,8 +12755,9 @@ func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
 //
-// And it reads every row its own reference is named through, as Patch
-// does.
+// And it reads, through the wall, every row its own reference is named
+// through, as Patch does: a name is a path, followed only inside what
+// this caller may see.
 func (s gatePlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
 	if !req.HasPatch() {
 		// Nothing written, and the server behind refuses it in its own words.
@@ -12567,6 +12908,9 @@ func (s Gate) Robot() apptest.RobotServiceServer {
 // that a row exists is itself something a caller who may not see it
 // should not be told.
 //
+// And it claims every file the request sets, for the tenant of the row,
+// and sends on a copy of the request with what each claim answered.
+//
 // It is what an Add is asked, and an AddMany of every item it carries;
 // see [Gate.Robot].
 func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*apptest.RobotAddRequest, error) {
@@ -12604,6 +12948,44 @@ func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 		}
 	}
 
+	{
+		var (
+			tenant pdid.Id
+			out    *apptest.RobotAddRequest
+		)
+		if a := req.GetManual(); a != nil {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("manual", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetManual(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
 	return req, nil
 }
 
@@ -12618,6 +13000,10 @@ func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 // through: a name is a path, followed only inside what this caller may
 // see. A name through a row this caller cannot see is a name of no row
 // it can reach, and is answered as one.
+//
+// And it claims every file the request sets, for the tenant of the row, and
+// sends on a copy of the request with what each claim answered. A file
+// cleared, or not mentioned, is passed as it is.
 func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*apptest.Robot, error) {
 	if ref := req.GetCell(); ref != nil {
 		if err := seen.Visible(ctx, s.Gate.drv, "Cell", ref, func() error {
@@ -12647,6 +13033,33 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 		}
 	}
 
+	{
+		var (
+			tenant pdid.Id
+			out    *apptest.RobotPatchRequest
+		)
+		if a := req.GetManual(); a != nil && !req.GetManualNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfRobotViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("manual", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetManual(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
 	return s.RobotServiceServer.Patch(ctx, req)
 }
 
@@ -12658,8 +13071,14 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
 //
-// And it reads every row its own reference is named through, as Patch
-// does.
+// And it reads, through the wall, every row its own reference is named
+// through, as Patch does: a name is a path, followed only inside what
+// this caller may see.
+//
+// And it claims every file the document writes, for the tenant of the row,
+// and sends on a copy of the document that writes what each claim
+// answered in its place: the document is what the server behind
+// stores and what the trail records. A file cleared is passed as it is.
 func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
 	if !req.HasPatch() {
 		// Nothing written, and the server behind refuses it in its own words.
@@ -12705,6 +13124,32 @@ func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 				req = proto.CloneOf(req)
 				req.GetRef().GetSlug().SetTenant(to)
 			}
+		}
+	}
+
+	{
+		var tenant pdid.Id
+		of := func(ctx context.Context) (pdid.Id, error) {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfRobotViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return pdid.Nil, err
+				}
+				tenant = t
+			}
+
+			return tenant, nil
+		}
+
+		doc := req.GetPatch()
+		if plan.WritesTo(34) {
+			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 34, of); err != nil {
+				return nil, err
+			}
+		}
+		if doc != req.GetPatch() {
+			req = proto.CloneOf(req)
+			req.SetPatch(doc)
 		}
 	}
 
@@ -14359,7 +14804,7 @@ var (
 		[]protoreflect.FieldNumber{})
 	describedHolder = describe((*apptest.Holder)(nil),
 		[]protoreflect.FieldNumber{},
-		[]protoreflect.FieldNumber{4, 5, 6, 7, 8, 9})
+		[]protoreflect.FieldNumber{4, 5, 6, 7, 8, 9, 17})
 	describedJob = describe((*apptest.Job)(nil),
 		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
@@ -22157,6 +22602,7 @@ func init() {
 				fs.ByNumber(7),
 				fs.ByNumber(8),
 				fs.ByNumber(9),
+				fs.ByNumber(17),
 			},
 			tenant: func(m protoreflect.Message) pdid.Id {
 				return accessKeyOf(m.Get(fs.ByName("tenant")).Message())

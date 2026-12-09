@@ -4,7 +4,9 @@ A row that refers to a file keeps the file's **digest**, and the bytes go
 over HTTP: a client uploads the file, writes the row with the digest the upload
 answered, and downloads it again by the URL the row then holds
 (payday#410, #411). payday keeps the bytes, a namespace per tenant, and serves
-the two requests through the same interceptors every call goes through.
+the two requests through the same interceptors every call goes through. A
+field of an entity that is a `payday.Asset` is claimed by the generated gate as
+a write sets it (payday#413).
 
 The runtime is the [`asset`](../../asset) package; its comments are the detail.
 The snippets use `pd` for your generated `server/pd` package and `acme` for
@@ -13,11 +15,12 @@ your app, as the [server guide](server.md) does.
 - [1. Why a file is not uploaded through an RPC](#1-why-a-file-is-not-uploaded-through-an-rpc)
 - [2. Turning it on](#2-turning-it-on)
 - [3. Up, told, read, down](#3-up-told-read-down)
-- [4. Claiming a file in an RPC of your own](#4-claiming-a-file-in-an-rpc-of-your-own)
-- [5. Who may: the two methods](#5-who-may-the-two-methods)
-- [6. What the requests go through](#6-what-the-requests-go-through)
-- [7. The limits, which are decisions](#7-the-limits-which-are-decisions)
-- [8. What is not here yet](#8-what-is-not-here-yet)
+- [4. A file on an entity](#4-a-file-on-an-entity)
+- [5. A write that does not pass the gate](#5-a-write-that-does-not-pass-the-gate)
+- [6. Who may: the two methods](#6-who-may-the-two-methods)
+- [7. What the requests go through](#7-what-the-requests-go-through)
+- [8. The limits, which are decisions](#8-the-limits-which-are-decisions)
+- [9. What is not here yet](#9-what-is-not-here-yet)
 
 ## 1. Why a file is not uploaded through an RPC
 
@@ -57,16 +60,27 @@ assets:
 ```
 
 Only `dir` has to be written; the rest are the defaults. `cmd.Build` opens the
-store, `s.Assets`, and puts the sweep on the spin list as `payday.asset`, which
-runs in one process of the deployment under the lease. The files are served on
+store, `s.Assets`, hands it to the gate (`pd.GateBuild(pd.GateAssets(assets))`),
+and puts the sweep on the spin list as `payday.asset`, which runs in one process
+of the deployment under the lease. A schema with a `payday.Asset` field does not
+start without a store: the gate says which fields it would have claimed, and
+that `assets.dir` names none. The files are served on
 the second listener, so a `dir` with no `server.http.addr` is refused as the
 server starts: every URL a claim wrote would be a dead link.
 
 The files are a flob store in the directory. Files anywhere else -- S3, or
 memory for a page that is the whole server -- are handed in by the app,
-`c.Assets.On(stores)` in place of `c.Assets.Store()`. There is no `memory` to
-write in the file: a deployment that wrote it by mistake would find out at the
-first restart.
+`c.Assets.On(stores)` in place of `c.Assets.Store()`; `pd new` writes
+`cmd.Config.AssetStores` for it, a field set by code and never read from the
+file, which the sandbox and a test set to `flob.NewMemStores()`. There is no
+`memory` to write in the file: a deployment that wrote it by mistake would find
+out at the first restart.
+
+The sandbox -- the server inside a page -- has no listener, so nothing is
+uploaded to it: a file there is written `embedded`, inside the call, and the
+gate claims it into the page's memory as the server's would. The row then
+answers a `ref` whose `url` nothing in a page serves, so **the bytes cannot be
+read back under the sandbox**.
 
 ## 3. Up, told, read, down
 
@@ -91,7 +105,7 @@ whoever has the digest. A caller of no tenant -- an account calling as itself --
 names the tenant: `POST /assets/<tenant>`.
 
 **Told.** The row is written with the digest, by a call like any other, and the
-server *claims* the file for the row's tenant ([section 4](#4-claiming-a-file-in-an-rpc-of-your-own)):
+server *claims* the file for the row's tenant ([section 4](#4-a-file-on-an-entity)):
 
 ```json
 {"report": {"ref": {"digest": "sha256:9f86…"}, "name": "report.pdf", "media_type": "application/pdf"}}
@@ -120,7 +134,7 @@ curl http://localhost:8080/assets/01a257fa-…/sha256:9f86… \
 
 `Range` is answered 206, an `If-None-Match` of the ETag 304, and `HEAD` with the
 length and no body. The headers are the handler's own; see
-[section 7](#7-the-limits-which-are-decisions).
+[section 8](#8-the-limits-which-are-decisions).
 
 A refusal of either is the JSON a transcoded call's is, `{"code": ..., "message":
 ...}`, at the status that code is answered with, so a page reads both alike. An
@@ -130,12 +144,72 @@ again -- and a body that is not `application/octet-stream` is 415. A page on
 another origin may send `Range` and `If-None-Match` and read `ETag`,
 `Content-Range` and `Accept-Ranges`; `web.Cors` says so for every route.
 
-## 4. Claiming a file in an RPC of your own
+## 4. A file on an entity
 
-Today the claim is the app's code, in an RPC of its own -- an
-[overlay](schema.md#an-rpc-of-your-own) of the entity the file belongs to --
-with the tenant **of the row**, which is not always the caller's: one call may
-see several tenants and write in any of them.
+Declare the field, and the generated gate claims what a write sets on it:
+
+```proto
+import "payday/asset.proto";
+
+message Report {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  payday.Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  payday.Asset file = 8 [(orm.field) = {nullable: true}];
+  ...
+}
+```
+
+On an `Add`, on each item of an `AddMany`, on a `Patch` and on an `Apply` that
+writes the field, the gate hands the request's `payday.Asset` to the store's
+claim **for the tenant of the row** -- not the caller's: one call may see
+several tenants and write in any of them -- and passes on a copy of the request
+with what the claim answered, before the row is stored. The caller's message is
+not changed. What the row keeps, and what the trail records the write as, is
+the claimed file: its digest, the size the store has and the URL the server
+writes. A URL or a size the request said is never kept; a size that is not the
+store's is refused. An `embedded` file is stored and kept as a `ref`, so its
+bytes are in the store and never on the row or the trail.
+
+The tenant of the row is the request's for an `Add` -- the tenant it names, or
+the row the first step of the entity's `tenanted.via` path names, read through
+the wall -- and the row's own for a `Patch` and an `Apply`, read through the
+wall step by step to the tenant. The tenant entity's own file is its own, on a
+`Patch` and an `Apply`; on an `Add` it is refused, since there is no tenant yet
+to have uploaded it for. A `Patch` that clears the field (`file_null`) or does
+not mention it, and an `Apply` that does not write it, ask the store nothing.
+
+A refusal is at the field: a digest uploaded for another tenant, or never, or
+swept, is `FailedPrecondition` at `file.ref.digest`, and in an `AddMany` at
+`items[1].file.ref.digest`. An `Apply` is claimed where the document writes the
+field once, in an entry of its own; a document that writes it twice, or with
+other columns in one entry, is refused `Unimplemented`, since the document is
+what the trail records and the other writes would stay in it unclaimed.
+
+A file field may be `personal`, which keeps its value off the trail as any
+personal field's is, and `stamped`, which a request does not set and the
+gate does not claim (section 5). An immutable one is claimed by the `Add`
+alone, which is the one write that sets it.
+
+`pd gen` refuses a file field the gate could not claim safely
+([schema](schema.md#8-what-generation-refuses)): in a list or a map, inside
+another message, `secret`, on an entity behind no wall or one that names its
+tenant by a column, or on one whose path to the tenant has a step that may be
+empty or repointed -- a row moved to another tenant would keep a file the new
+one never held.
+
+**A write that fails after the claim** -- refused behind the gate, or by the
+database -- leaves the file claimed for the tenant with no row referring to it.
+Nothing erases it: a claimed file is the tenant's until the erasure of files is
+written ([section 9](#9-what-is-not-here-yet)), and the same digest written
+again is answered from it.
+
+## 5. A write that does not pass the gate
+
+The gate claims what a caller's request sets. A write that does not pass it --
+the deployment's own, through `Ungated`, or one an app's layer behind the gate
+makes, an [overlay](schema.md#an-rpc-of-your-own) RPC's or a stamped field's --
+is stored as it was written, so it claims its file itself, with the tenant
+**of the row**:
 
 ```go
 func (s *reports) Attach(ctx context.Context, req *acme.ReportAttachRequest) (*acme.ReportAttachResponse, error) {
@@ -164,9 +238,11 @@ tenant's uploads -- reading and copying nothing, so a gigabyte costs what a
 byte does -- and answers with a `ref` of its own writing. A digest uploaded for
 another tenant, or never, or swept, is `FailedPrecondition` at `ref.digest`.
 `asset.At` puts the refusal under your field, `file.ref.digest`, where
-`pderr.At` would leave the `FailedPrecondition` where it was.
+`pderr.At` would leave the `FailedPrecondition` where it was. A row written
+with an unclaimed `payday.Asset` keeps what the request said, a URL that
+downloads nothing among it.
 
-## 5. Who may: the two methods
+## 6. Who may: the two methods
 
 An upload and a download are each a call of a method of no declared service:
 
@@ -230,7 +306,7 @@ A cost is charged at once, so one above the deployment's `server.limit.burst`
 is an upload refused for ever ([the interceptors](server.md#4-the-interceptors);
 `grpcx.Cost`).
 
-## 6. What the requests go through
+## 7. What the requests go through
 
 The unary interceptors of the app's chain, the same instances the gRPC server
 runs: one limiter, so an upload draws on the bucket a caller's RPCs draw on;
@@ -251,7 +327,7 @@ a download. A panic while the bytes move is logged as a call's is and answered
 `Internal`, or cuts the response where some of it had left. See
 [the interceptors](server.md#4-the-interceptors).
 
-## 7. The limits, which are decisions
+## 8. The limits, which are decisions
 
 - **Who can read a file is whoever sees its tenant and knows its digest.** A
   digest is learnt by reading a row that has it, so the row's wall is the first
@@ -281,19 +357,23 @@ a download. A panic while the bytes move is logged as a call's is and answered
 - **An abandoned upload lingers.** Its bytes are kept for `hold` from the last
   time they were uploaded, then until the sweep after that, and then on a
   directory store until the store's reclaim lets the bytes go, whose grace is
-  the hold again. A file a row claimed is not touched by any of it.
+  the hold again. A file a row claimed is not touched by any of it, and
+  neither is one claimed by a write that then failed.
 - **One limit for every upload.** `max_upload_size` is the deployment's; there
   is no per-tenant quota, and no resumable upload.
 - **No fetching.** The server never downloads a file from a URL a client names.
+- **No download in the sandbox.** A page that is the whole server has no
+  listener: a file written there `embedded` is claimed and kept in the page's
+  memory, and its row's `url` is served by nothing, so the bytes cannot be read
+  back.
 
-## 8. What is not here yet
+## 9. What is not here yet
 
-A field of an entity that is a `payday.Asset` -- written by the generated
-`Add` and `Patch`, claimed as they write it -- is refused by `pd gen` today
-([schema](schema.md#8-what-generation-refuses)); it is step 2 of payday#410.
-Until then a file is claimed by an RPC of your own, as above, and kept in what
-your row has for it. What happens to the bytes when the row that referred to
-them is erased is a later step too: today they stay in the tenant's namespace.
+What happens to the bytes when the row that referred to them is erased, or
+when the write that claimed them failed, is a later step of payday#410: today
+they stay in the tenant's namespace. A file in a list, a map or a nested
+message, and one on an entity whose tenant can change, are refused by `pd gen`
+until a claim of them is written.
 
 ## Where to go next
 

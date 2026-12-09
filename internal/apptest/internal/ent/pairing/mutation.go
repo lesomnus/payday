@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -17,8 +18,10 @@ import (
 type Mutation struct {
 	op            ent.Op
 	typ           string
+	plan          **pdpb.Asset
 	date_created  *time.Time
 	clearedFields map[string]struct{}
+	exprs         map[string]sql.Querier
 	lead          *uuid.UUID
 	clearedlead   bool
 	follow        *uuid.UUID
@@ -38,6 +41,42 @@ func NewMutation(op ent.Op) *Mutation {
 // Predicates returns the list of predicates set on the mutation.
 func (m *Mutation) Predicates() []predicate.Pairing {
 	return m.predicates
+}
+
+// SetPlan sets the "plan" field.
+func (m *Mutation) SetPlan(p *pdpb.Asset) {
+	m.plan = &p
+	delete(m.clearedFields, FieldPlan)
+	delete(m.exprs, FieldPlan)
+}
+
+// Plan returns the value of the "plan" field in the mutation.
+func (m *Mutation) Plan() (r *pdpb.Asset, exists bool) {
+	v := m.plan
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearPlan clears the value of the "plan" field.
+func (m *Mutation) ClearPlan() {
+	m.plan = nil
+	delete(m.exprs, FieldPlan)
+	m.clearedFields[FieldPlan] = struct{}{}
+}
+
+// PlanCleared returns if the "plan" field was cleared in this mutation.
+func (m *Mutation) PlanCleared() bool {
+	_, ok := m.clearedFields[FieldPlan]
+	return ok
+}
+
+// ResetPlan resets all changes to the "plan" field.
+func (m *Mutation) ResetPlan() {
+	m.plan = nil
+	delete(m.clearedFields, FieldPlan)
+	delete(m.exprs, FieldPlan)
 }
 
 // SetDateCreated sets the "date_created" field.
@@ -199,7 +238,10 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 3)
+	fields := make([]string, 0, 4)
+	if m.plan != nil || m.exprs[FieldPlan] != nil {
+		fields = append(fields, FieldPlan)
+	}
 	if m.date_created != nil {
 		fields = append(fields, FieldDateCreated)
 	}
@@ -219,7 +261,12 @@ func (m *Mutation) Fields() []string {
 // A field assigned an expression with SetFieldExpr returns that expression, a
 // sql.Querier, since the value it stands for is the database's to compute.
 func (m *Mutation) Field(name string) (ent.Value, bool) {
+	if e, ok := m.exprs[name]; ok {
+		return e, true
+	}
 	switch name {
+	case FieldPlan:
+		return m.Plan()
 	case FieldDateCreated:
 		return m.DateCreated()
 	case FieldLeadId:
@@ -245,6 +292,16 @@ func (m *Mutation) OldField(ctx context.Context, name string) (ent.Value, error)
 // that what Field returns for a field can be set back on it.
 func (m *Mutation) SetField(name string, value ent.Value) error {
 	switch name {
+	case FieldPlan:
+		v, ok := value.(*pdpb.Asset)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlan(v)
+		return nil
 	case FieldDateCreated:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -297,6 +354,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		return fmt.Errorf("field %s cannot be assigned an expression: a create writes values, and an expression is written only by an update", name)
 	}
 	switch name {
+	case FieldPlan:
+		m.ResetPlan()
 	case FieldDateCreated:
 		return fmt.Errorf("field %s cannot be assigned an expression: it is immutable, and an expression is written only by an update", name)
 	case FieldLeadId:
@@ -306,18 +365,28 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 	default:
 		return fmt.Errorf("unknown Pairing field %s", name)
 	}
+	if m.exprs == nil {
+		m.exprs = make(map[string]sql.Querier)
+	}
+	m.exprs[name] = expr
+	return nil
 }
 
 // FieldExpr returns the expression the field with the given name was assigned
 // by SetFieldExpr. The second return value reports whether it was.
 func (m *Mutation) FieldExpr(name string) (sql.Querier, bool) {
-	return nil, false
+	e, ok := m.exprs[name]
+	return e, ok
 }
 
 // ExprFields returns the fields that were assigned an expression by
 // SetFieldExpr.
 func (m *Mutation) ExprFields() []string {
-	return nil
+	var fields []string
+	if _, ok := m.exprs[FieldPlan]; ok {
+		fields = append(fields, FieldPlan)
+	}
+	return fields
 }
 
 // AddedFields returns all numeric fields that were incremented/decremented during
@@ -346,6 +415,9 @@ func (m *Mutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *Mutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(FieldPlan) {
+		fields = append(fields, FieldPlan)
+	}
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
 	}
@@ -363,6 +435,9 @@ func (m *Mutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *Mutation) ClearField(name string) error {
 	switch name {
+	case FieldPlan:
+		m.ClearPlan()
+		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
 		return nil
@@ -374,6 +449,9 @@ func (m *Mutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *Mutation) ResetField(name string) error {
 	switch name {
+	case FieldPlan:
+		m.ResetPlan()
+		return nil
 	case FieldDateCreated:
 		m.ResetDateCreated()
 		return nil

@@ -198,7 +198,7 @@ func spiceStack(t *testing.T, b *built, g *relation.Guard) app.Server {
 		core.Build(b.Drv, b.Contents),
 		pd.AuditBuild(),
 		pd.SecretBuild(),
-		pd.GateBuild())
+		gateBuild())
 	require.NoError(t, err)
 	return stack
 }

@@ -4,11 +4,13 @@
 package schema
 
 import (
+	pdpb "github.com/lesomnus/payday/pdpb"
 	ent "github.com/protobuf-orm/ent"
 	entsql "github.com/protobuf-orm/ent/dialect/entsql"
 	schema "github.com/protobuf-orm/ent/schema"
 	field "github.com/protobuf-orm/ent/schema/field"
 	index "github.com/protobuf-orm/ent/schema/index"
+	entpb "github.com/protobuf-orm/protoc-gen-orm-ent/runtime/entpb"
 )
 
 type Tenant struct {
@@ -31,6 +33,8 @@ func (Tenant) Fields() []ent.Field {
 			Immutable().
 			Optional(),
 		field.String("region"),
+		field.Json("logo", &pdpb.Asset{}).ValueScanner(entpb.ValueScanner[*pdpb.Asset]{}).
+			Optional(),
 	}
 }
 

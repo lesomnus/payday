@@ -265,7 +265,7 @@ func TestARowWrittenInTheTransactionIsAskedAboutAgain(t *testing.T) {
 		// Both axes: the wall, and the set beside it.
 		sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(bare.Scopes{pd.Wall(), pd.Grouped(nil)}))
 		x.NoError(err)
-		grouped, err := app.Build(sink, pd.GateBuild())
+		grouped, err := app.Build(sink, gateBuild())
 		x.NoError(err)
 
 		drv, tx, err := dialect.BeginTx(ctx, b.Drv)

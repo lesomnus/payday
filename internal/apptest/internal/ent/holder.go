@@ -13,6 +13,7 @@ import (
 	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -44,6 +45,8 @@ type Holder struct {
 	Directory string `json:"directory,omitempty"`
 	// Account holds the value of the "account" field.
 	Account *uuid.UUID `json:"account,omitempty"`
+	// Portrait holds the value of the "portrait" field.
+	Portrait *pdpb.Asset `json:"portrait,omitempty"`
 	// TenantId holds the value of the "tenant_id" field.
 	TenantId uuid.UUID `json:"tenant_id,omitempty"`
 	// RobotId holds the value of the "robot_id" field.
@@ -104,6 +107,8 @@ func (*Holder) scanValues(columns []string) ([]any, error) {
 			values[i] = new(uuid.UUID)
 		case entholder.FieldProfile:
 			values[i] = entholder.ValueScanner.Profile.ScanValue()
+		case entholder.FieldPortrait:
+			values[i] = entholder.ValueScanner.Portrait.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -194,6 +199,12 @@ func (_m *Holder) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Account = new(uuid.UUID)
 				*_m.Account = value.V
+			}
+		case entholder.FieldPortrait:
+			if value, err := entholder.ValueScanner.Portrait.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Portrait = value
 			}
 		case entholder.FieldTenantId:
 			if value, ok := values[i].(*uuid.UUID); !ok {
@@ -289,6 +300,9 @@ func (_m *Holder) String() string {
 		builder.WriteString("account=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("portrait=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Portrait))
 	builder.WriteString(", ")
 	builder.WriteString("tenant_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TenantId))

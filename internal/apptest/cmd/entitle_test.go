@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lesomnus/flob"
 	"github.com/protobuf-orm/ent/dialect"
 	"github.com/protobuf-orm/protoc-gen-orm-ent/runtime/enttx"
 	"github.com/stretchr/testify/require"
@@ -491,6 +492,8 @@ func TestTheServerFollowsTheSourceItIsNamed(t *testing.T) {
 		Db:     dbOf(t),
 		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
 		Grants: cmd.GrantsConfig{Addr: l.Addr().String()},
+
+		AssetStores: flob.NewMemStores(),
 	})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })

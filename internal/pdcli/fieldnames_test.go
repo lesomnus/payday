@@ -157,7 +157,7 @@ func TestASpoolOfKeywordsIsNamedByThem(t *testing.T) {
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(b.Contents)), bare.WithScope(pd.Wall()))
 	x.NoError(err)
 	guarded, err := app.Build(sink.WithWatch(b.Watch).WithRelations(relations(t, d, relation.Options{Entities: []string{"app.Spool", "app.Cog"}})),
-		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild(pd.GateAssets(b.Assets)))
 	x.NoError(err)
 
 	for i, s := range []app.Server{plain, guarded} {

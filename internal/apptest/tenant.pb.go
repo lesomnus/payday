@@ -7,7 +7,7 @@
 package apptest
 
 import (
-	_ "github.com/lesomnus/payday/pdpb"
+	pdpb "github.com/lesomnus/payday/pdpb"
 	_ "github.com/protobuf-orm/protobuf-orm/ormpb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -45,6 +45,7 @@ type Tenant struct {
 	xxx_hidden_DateUpdated *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	xxx_hidden_Region      string                 `protobuf:"bytes,8,opt,name=region"`
+	xxx_hidden_Logo        *pdpb.Asset            `protobuf:"bytes,9,opt,name=logo"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -130,6 +131,13 @@ func (x *Tenant) GetRegion() string {
 	return ""
 }
 
+func (x *Tenant) GetLogo() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Logo
+	}
+	return nil
+}
+
 func (x *Tenant) SetId(v []byte) {
 	if v == nil {
 		v = []byte{}
@@ -165,6 +173,10 @@ func (x *Tenant) SetRegion(v string) {
 	x.xxx_hidden_Region = v
 }
 
+func (x *Tenant) SetLogo(v *pdpb.Asset) {
+	x.xxx_hidden_Logo = v
+}
+
 func (x *Tenant) HasDateUpdated() bool {
 	if x == nil {
 		return false
@@ -179,12 +191,23 @@ func (x *Tenant) HasDateCreated() bool {
 	return x.xxx_hidden_DateCreated != nil
 }
 
+func (x *Tenant) HasLogo() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Logo != nil
+}
+
 func (x *Tenant) ClearDateUpdated() {
 	x.xxx_hidden_DateUpdated = nil
 }
 
 func (x *Tenant) ClearDateCreated() {
 	x.xxx_hidden_DateCreated = nil
+}
+
+func (x *Tenant) ClearLogo() {
+	x.xxx_hidden_Logo = nil
 }
 
 type Tenant_builder struct {
@@ -224,6 +247,11 @@ type Tenant_builder struct {
 	// Where the deployment keeps this tenant's rows. The deployment's to say,
 	// and never a request's.
 	Region string
+	// The tenant's logo, a file of its own (payday#413): claimed for the
+	// tenant whose row it is, by a Patch -- an Add of a tenant that sets one
+	// is refused, since there is no tenant yet for it to have been uploaded
+	// to. Not personal: a tenant is an organisation, and its logo is its own.
+	Logo *pdpb.Asset
 }
 
 func (b0 Tenant_builder) Build() *Tenant {
@@ -238,6 +266,7 @@ func (b0 Tenant_builder) Build() *Tenant {
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	x.xxx_hidden_DateCreated = b.DateCreated
 	x.xxx_hidden_Region = b.Region
+	x.xxx_hidden_Logo = b.Logo
 	return m0
 }
 
@@ -245,7 +274,7 @@ var File_app_payday_tenant_proto protoreflect.FileDescriptor
 
 const file_app_payday_tenant_proto_rawDesc = "" +
 	"\n" +
-	"\x17app/payday/tenant.proto\x12\x03app\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\xb2\x04\n" +
+	"\x17app/payday/tenant.proto\x12\x03app\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x12payday/asset.proto\"\xe3\x04\n" +
 	"\x06Tenant\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12\"\n" +
 	"\x05alias\x18\x04 \x01(\tB\f\xea\x82\x16\x020\x01\xaa\xc1\x16\x02\x18\x00R\x05alias\x12\x1a\n" +
@@ -254,7 +283,8 @@ const file_app_payday_tenant_proto_rawDesc = "" +
 	"\x06labels\x18\a \x03(\v2\x17.app.Tenant.LabelsEntryB\x06\xaa\xc1\x16\x02\x18\x00R\x06labels\x12F\n" +
 	"\fdate_updated\x18\r \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x8a\x01\x00R\vdateUpdated\x12H\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated\x12\x1e\n" +
-	"\x06region\x18\b \x01(\tB\x06\xaa\xc1\x16\x02\x10\x01R\x06region\x1a9\n" +
+	"\x06region\x18\b \x01(\tB\x06\xaa\xc1\x16\x02\x10\x01R\x06region\x12/\n" +
+	"\x04logo\x18\t \x01(\v2\r.payday.AssetB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x00R\x04logo\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x88\x01\xca\xfc\x152\x12\x0e\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x02\b\x01\x1a \x12\x04page\x1a\x10\n" +
@@ -278,16 +308,18 @@ var file_app_payday_tenant_proto_goTypes = []any{
 	(*Tenant)(nil),                // 0: app.Tenant
 	nil,                           // 1: app.Tenant.LabelsEntry
 	(*timestamppb.Timestamp)(nil), // 2: google.protobuf.Timestamp
+	(*pdpb.Asset)(nil),            // 3: payday.Asset
 }
 var file_app_payday_tenant_proto_depIdxs = []int32{
 	1, // 0: app.Tenant.labels:type_name -> app.Tenant.LabelsEntry
 	2, // 1: app.Tenant.date_updated:type_name -> google.protobuf.Timestamp
 	2, // 2: app.Tenant.date_created:type_name -> google.protobuf.Timestamp
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	3, // 3: app.Tenant.logo:type_name -> payday.Asset
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_app_payday_tenant_proto_init() }

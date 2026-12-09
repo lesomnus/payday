@@ -701,7 +701,7 @@ func TestAnRPCOfTheAppsWritesThroughWhatItAsks(t *testing.T) {
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(b.Contents)), bare.WithScope(pd.Wall()))
 	x.NoError(err)
 	b.Walled, err = app.Build(sink.WithWatch(b.Watch).WithRelations(relations(t, d, relation.Options{})),
-		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+		core.Build(b.Drv, b.Contents), pd.AuditBuild(), pd.SecretBuild(), gateBuild())
 	x.NoError(err)
 	c := app.NewClient(pdtest.Serve(t, b.grpc(t, pdtest.Logging(t))))
 	events := b.Ent.Event.Query().CountX(ctx)

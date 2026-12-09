@@ -13,6 +13,8 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import { file_orm } from "../../orm_pb.js";
 import { file_payday } from "../../payday_pb.js";
+import type { Asset } from "../../payday/asset_pb.js";
+import { file_payday_asset } from "../../payday/asset_pb.js";
 import type { Tenant } from "./tenant_pb.js";
 import { file_app_payday_tenant } from "./tenant_pb.js";
 import type { Message } from "@bufbuild/protobuf";
@@ -21,7 +23,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file app/payday/holder.proto.
  */
 export const file_app_payday_holder: GenFile = /*@__PURE__*/
-  fileDesc("ChdhcHAvcGF5ZGF5L2hvbGRlci5wcm90bxIDYXBwIo4GCgZIb2xkZXISFwoCaWQYASABKAxCC+qCFgcQQCgBggEAEiMKBnRlbmFudBgCIAEoCzILLmFwcC5UZW5hbnRCBvKCFgJAARIVCgVhbGlhcxgEIAEoCUIGqsEWAhgBEhQKBG5hbWUYBSABKAlCBqrBFgIYARIUCgRkZXNjGAYgASgJQgaqwRYCGAESLwoGbGFiZWxzGAcgAygLMhcuYXBwLkhvbGRlci5MYWJlbHNFbnRyeUIGqsEWAhgBEjkKDGRhdGVfdXBkYXRlZBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCB+qCFgOKAQASOAoLZGF0ZV9lcmFzZWQYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgfqghYDkgEAEjsKDGRhdGVfY3JlYXRlZBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCCeqCFgVAAYIBABIbCgtpZHBfc3ViamVjdBgIIAEoCUIGqsEWAhgBEiUKB3Byb2ZpbGUYCSABKAsyDC5hcHAuUHJvZmlsZUIGqsEWAhgBEhsKCWRpcmVjdG9yeRgKIAEoCUIIqsEWBBABGAASIQoFcm9ib3QYCyABKAsyCi5hcHAuUm9ib3RCBvKCFgI4ARIZCgdhY2NvdW50GAwgASgMQgjqghYEEEA4ARotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBOtEByvwVhwESD4IBAIoBAJIBAJoBAKIBABofEgRzbHVnGgkKBWFsaWFzEAQaCgoGdGVuYW50EAIwARosEgRwYWdlGgoKBnRlbmFudBACGhAKDGRhdGVfY3JlYXRlZBAPGgYKAmlkEAEaJRIKYnlfYWNjb3VudBoLCgdhY2NvdW50EAwaCgoGdGVuYW50EAKKuxZBCAIyOQoQCg4KDGRhdGVfY3JlYXRlZAoGCgQKAmlkGgUKA3JlZhoICgZ0ZW5hbnQaCAoGbGFiZWxzICgoeDoASAJCMlorZ2l0aHViLmNvbS9sZXNvbW51cy9wYXlkYXkvaW50ZXJuYWwvYXBwdGVzdJIDAggCYghlZGl0aW9uc3DoBw", [file_app_profile, file_app_robot, file_google_protobuf_timestamp, file_orm, file_payday, file_app_payday_tenant]);
+  fileDesc("ChdhcHAvcGF5ZGF5L2hvbGRlci5wcm90bxIDYXBwIr0GCgZIb2xkZXISFwoCaWQYASABKAxCC+qCFgcQQCgBggEAEiMKBnRlbmFudBgCIAEoCzILLmFwcC5UZW5hbnRCBvKCFgJAARIVCgVhbGlhcxgEIAEoCUIGqsEWAhgBEhQKBG5hbWUYBSABKAlCBqrBFgIYARIUCgRkZXNjGAYgASgJQgaqwRYCGAESLwoGbGFiZWxzGAcgAygLMhcuYXBwLkhvbGRlci5MYWJlbHNFbnRyeUIGqsEWAhgBEjkKDGRhdGVfdXBkYXRlZBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCB+qCFgOKAQASOAoLZGF0ZV9lcmFzZWQYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgfqghYDkgEAEjsKDGRhdGVfY3JlYXRlZBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCCeqCFgVAAYIBABIbCgtpZHBfc3ViamVjdBgIIAEoCUIGqsEWAhgBEiUKB3Byb2ZpbGUYCSABKAsyDC5hcHAuUHJvZmlsZUIGqsEWAhgBEhsKCWRpcmVjdG9yeRgKIAEoCUIIqsEWBBABGAASIQoFcm9ib3QYCyABKAsyCi5hcHAuUm9ib3RCBvKCFgI4ARIZCgdhY2NvdW50GAwgASgMQgjqghYEEEA4ARItCghwb3J0cmFpdBgRIAEoCzINLnBheWRheS5Bc3NldEIM6oIWAjgBqsEWAhgBGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAE60QHK/BWHARIPggEAigEAkgEAmgEAogEAGh8SBHNsdWcaCQoFYWxpYXMQBBoKCgZ0ZW5hbnQQAjABGiwSBHBhZ2UaCgoGdGVuYW50EAIaEAoMZGF0ZV9jcmVhdGVkEA8aBgoCaWQQARolEgpieV9hY2NvdW50GgsKB2FjY291bnQQDBoKCgZ0ZW5hbnQQAoq7FkEIAjI5ChAKDgoMZGF0ZV9jcmVhdGVkCgYKBAoCaWQaBQoDcmVmGggKBnRlbmFudBoICgZsYWJlbHMgKCh4OgBIAkIyWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0kgMCCAJiCGVkaXRpb25zcOgH", [file_app_profile, file_app_robot, file_google_protobuf_timestamp, file_orm, file_payday, file_payday_asset, file_app_payday_tenant]);
 
 /**
  * Holder is who a request is from.
@@ -167,6 +169,16 @@ export type Holder = Message<"app.Holder"> & {
    * @generated from field: bytes account = 12;
    */
   account: Uint8Array;
+
+  /**
+   * A picture of the person, a file (payday#413), and personal: the trail
+   * keeps it at no content level, its digest and its name included. Claimed
+   * for the holder's tenant by the holder's own gate, which an overlay's
+   * fields are asked of as an app's entity's are.
+   *
+   * @generated from field: payday.Asset portrait = 17;
+   */
+  portrait?: Asset | undefined;
 };
 
 /**

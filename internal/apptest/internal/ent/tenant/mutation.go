@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -23,6 +24,7 @@ type Mutation struct {
 	date_updated  *time.Time
 	date_created  *time.Time
 	region        *string
+	logo          **pdpb.Asset
 	clearedFields map[string]struct{}
 	exprs         map[string]sql.Querier
 	predicates    []predicate.Tenant
@@ -216,6 +218,42 @@ func (m *Mutation) ResetRegion() {
 	delete(m.exprs, FieldRegion)
 }
 
+// SetLogo sets the "logo" field.
+func (m *Mutation) SetLogo(p *pdpb.Asset) {
+	m.logo = &p
+	delete(m.clearedFields, FieldLogo)
+	delete(m.exprs, FieldLogo)
+}
+
+// Logo returns the value of the "logo" field in the mutation.
+func (m *Mutation) Logo() (r *pdpb.Asset, exists bool) {
+	v := m.logo
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearLogo clears the value of the "logo" field.
+func (m *Mutation) ClearLogo() {
+	m.logo = nil
+	delete(m.exprs, FieldLogo)
+	m.clearedFields[FieldLogo] = struct{}{}
+}
+
+// LogoCleared returns if the "logo" field was cleared in this mutation.
+func (m *Mutation) LogoCleared() bool {
+	_, ok := m.clearedFields[FieldLogo]
+	return ok
+}
+
+// ResetLogo resets all changes to the "logo" field.
+func (m *Mutation) ResetLogo() {
+	m.logo = nil
+	delete(m.clearedFields, FieldLogo)
+	delete(m.exprs, FieldLogo)
+}
+
 // Where appends a list predicates to the Mutation builder.
 func (m *Mutation) Where(ps ...predicate.Tenant) {
 	m.predicates = append(m.predicates, ps...)
@@ -250,7 +288,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 8)
 	if m.alias != nil || m.exprs[FieldAlias] != nil {
 		fields = append(fields, FieldAlias)
 	}
@@ -271,6 +309,9 @@ func (m *Mutation) Fields() []string {
 	}
 	if m.region != nil || m.exprs[FieldRegion] != nil {
 		fields = append(fields, FieldRegion)
+	}
+	if m.logo != nil || m.exprs[FieldLogo] != nil {
+		fields = append(fields, FieldLogo)
 	}
 	return fields
 }
@@ -300,6 +341,8 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.DateCreated()
 	case FieldRegion:
 		return m.Region()
+	case FieldLogo:
+		return m.Logo()
 	}
 	return nil, false
 }
@@ -389,6 +432,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetRegion(v)
 		return nil
+	case FieldLogo:
+		v, ok := value.(*pdpb.Asset)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLogo(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Tenant field %s", name)
 }
@@ -425,6 +478,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		return fmt.Errorf("field %s cannot be assigned an expression: it is immutable, and an expression is written only by an update", name)
 	case FieldRegion:
 		m.ResetRegion()
+	case FieldLogo:
+		m.ResetLogo()
 	default:
 		return fmt.Errorf("unknown Tenant field %s", name)
 	}
@@ -464,6 +519,9 @@ func (m *Mutation) ExprFields() []string {
 	if _, ok := m.exprs[FieldRegion]; ok {
 		fields = append(fields, FieldRegion)
 	}
+	if _, ok := m.exprs[FieldLogo]; ok {
+		fields = append(fields, FieldLogo)
+	}
 	return fields
 }
 
@@ -499,6 +557,9 @@ func (m *Mutation) ClearedFields() []string {
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
 	}
+	if m.FieldCleared(FieldLogo) {
+		fields = append(fields, FieldLogo)
+	}
 	return fields
 }
 
@@ -518,6 +579,9 @@ func (m *Mutation) ClearField(name string) error {
 		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
+		return nil
+	case FieldLogo:
+		m.ClearLogo()
 		return nil
 	}
 	return fmt.Errorf("unknown Tenant nullable field %s", name)
@@ -547,6 +611,9 @@ func (m *Mutation) ResetField(name string) error {
 		return nil
 	case FieldRegion:
 		m.ResetRegion()
+		return nil
+	case FieldLogo:
+		m.ResetLogo()
 		return nil
 	}
 	return fmt.Errorf("unknown Tenant field %s", name)

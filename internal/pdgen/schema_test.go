@@ -2143,15 +2143,15 @@ enum Mood {
 	}
 }
 
-// TestAnAssetOnAnEntityIsRefused: a generated write keeps a message field as
-// the request wrote it, so until generation claims a `payday.Asset` one on an
-// entity is a file nobody checked, and generation refuses it however it is
-// held (payday#410).
-func TestAnAssetOnAnEntityIsRefused(t *testing.T) {
+// TestAnAssetOnAnEntityIsRefusedWhereItCannotBeClaimed: the gate claims a
+// `payday.Asset` field as a write sets it, for the tenant of the row
+// (payday#413), and generation refuses an asset held where that claim cannot
+// be made or would not stay true -- each line of the issue's table.
+func TestAnAssetOnAnEntityIsRefusedWhereItCannotBeClaimed(t *testing.T) {
 	const asset = "import \"payday/asset.proto\";\n"
 	robot := func(fields ...string) string {
 		return entity("Robot", `domain: 7, tenanted: {via: "tenant"}`,
-			append([]string{`Tenant tenant = 2 [(orm.edge) = {}];`}, fields...)...)
+			append([]string{`Tenant tenant = 2 [(orm.edge) = {immutable: true}];`}, fields...)...)
 	}
 
 	for _, tt := range []struct {
@@ -2159,21 +2159,13 @@ func TestAnAssetOnAnEntityIsRefused(t *testing.T) {
 		src  string
 		says string
 	}{{
-		what: "a field that is one",
-		src:  robot(`payday.Asset manual = 8;`),
-		says: "test.Robot.manual: is a payday.Asset",
-	}, {
-		what: "a field that is one and stamped",
-		src:  robot(`payday.Asset manual = 8 [(payday.field) = {stamped: true}];`),
-		says: "test.Robot.manual: is a payday.Asset",
-	}, {
 		what: "a list of them",
 		src:  robot(`repeated payday.Asset manuals = 8;`),
-		says: "test.Robot.manuals: is a payday.Asset",
+		says: "test.Robot.manuals: is a payday.Asset in a list or a map",
 	}, {
 		what: "a map of them",
 		src:  robot(`map<string, payday.Asset> manuals = 8;`),
-		says: "test.Robot.manuals: is a payday.Asset",
+		says: "test.Robot.manuals: is a payday.Asset in a list or a map",
 	}, {
 		what: "one in a message the column holds",
 		src: `
@@ -2217,24 +2209,52 @@ message Leaf {
 		says: "test.Robot.tree: holds a payday.Asset, at tree.leaf.file",
 	}, {
 		what: "one on a message nested in the entity",
-		src: tenant + `
-message Robot {
-  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
-  message Part {
+		src: robot(`message Part {
     payday.Asset drawing = 1;
   }
-  repeated Part parts = 8;
-  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}, erase: {}}};
-  option (payday.entity) = {domain: 7, global: {}, erase: {hard: {}}};
-}`,
+  repeated Part parts = 8;`),
 		says: "test.Robot.parts: holds a payday.Asset, at parts.drawing",
+	}, {
+		what: "a secret one",
+		src:  robot(`payday.Asset manual = 8 [(payday.field) = {secret: true}];`),
+		says: "test.Robot.manual: is a payday.Asset declared secret",
+	}, {
+		what: "one on an entity behind no wall",
+		src:  entity("Robot", `domain: 7, global: {}`, `payday.Asset manual = 8;`),
+		says: "test.Robot.manual: is a payday.Asset on an entity that is not behind the wall",
+	}, {
+		what: "a stamped one on an entity behind no wall",
+		src:  entity("Robot", `domain: 7, global: {}`, `payday.Asset manual = 8 [(payday.field) = {stamped: true}];`),
+		says: "test.Robot.manual: is a payday.Asset on an entity that is not behind the wall",
+	}, {
+		what: "one on an entity that names its tenant by column",
+		src: entity("Robot", `domain: 7, tenanted: {field: "tenant_id"}`,
+			`bytes tenant_id = 9 [(orm.field) = {type: TYPE_UUID}];`, `payday.Asset manual = 8;`),
+		says: "test.Robot.manual: is a payday.Asset on an entity that names its tenant by column",
+	}, {
+		what: "one whose path to the tenant can be repointed",
+		src: entity("Robot", `domain: 7, tenanted: {via: "tenant"}`,
+			`Tenant tenant = 2 [(orm.edge) = {}];`, `payday.Asset manual = 8;`),
+		says: "test.Robot.manual: is a payday.Asset, and test.Robot reaches its tenant through test.Robot.tenant, which is not immutable",
+	}, {
+		what: "one whose path to the tenant may be empty",
+		src: robot() + entity("Joint", `domain: 8, tenanted: {via: "robot.tenant"}`,
+			`Robot robot = 2 [(orm.edge) = {immutable: true, nullable: true}];`, `payday.Asset manual = 8;`),
+		says: "test.Joint.manual: is a payday.Asset, and test.Joint reaches its tenant through test.Joint.robot, which is nullable",
+	}, {
+		what: "one whose path is fixed at the first step and not the second",
+		src: entity("Robot", `domain: 7, tenanted: {via: "tenant"}`, `Tenant tenant = 2 [(orm.edge) = {}];`) +
+			entity("Joint", `domain: 8, tenanted: {via: "robot.tenant"}`,
+				`Robot robot = 2 [(orm.edge) = {immutable: true}];`, `payday.Asset manual = 8;`),
+		says: "test.Joint.manual: is a payday.Asset, and test.Joint reaches its tenant through test.Robot.tenant, which is not immutable",
+	}, {
+		what: "a stamped one whose path can be repointed",
+		src: entity("Robot", `domain: 7, tenanted: {via: "tenant"}`,
+			`Tenant tenant = 2 [(orm.edge) = {}];`, `payday.Asset manual = 8 [(payday.field) = {stamped: true}];`),
+		says: "test.Robot.manual: is a payday.Asset, and test.Robot reaches its tenant through test.Robot.tenant, which is not immutable",
 	}} {
 		t.Run(tt.what, func(t *testing.T) {
-			src := asset + tt.src
-			if !strings.Contains(tt.src, "message Tenant") {
-				src = asset + tenant + tt.src
-			}
-			_, err := read(t, src)
+			_, err := read(t, asset+tenant+tt.src)
 			if err == nil {
 				t.Fatal("generated anyway")
 			}
@@ -2244,13 +2264,29 @@ message Robot {
 			t.Log(err)
 		})
 	}
+}
 
-	// What is not an entity is not refused: a request of an RPC of the app's
-	// own is where a file is claimed until generation does it. Nor is an
-	// entity whose messages hold themselves and no asset, which a walk that
-	// did not stop at what it had seen would never finish.
-	t.Run("a message that is not an entity, beside one that holds itself", func(t *testing.T) {
-		_, err := read(t, asset+tenant+`
+// TestAnAssetOnAnEntityIsClaimedWhereItStays: the declarations the gate
+// claims a file of, and the one it does not.
+func TestAnAssetOnAnEntityIsClaimedWhereItStays(t *testing.T) {
+	const asset = "import \"payday/asset.proto\";\n"
+	s, err := read(t, asset+`
+message Tenant {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  string alias = 4 [(orm.field) = {unique: true}];
+  payday.Asset logo = 8 [(orm.field) = {nullable: true}];
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}, erase: {}}};
+  option (payday.entity) = {domain: 1, tenant: {}, erase: {hard: {}}};
+}
+`+entity("Robot", `domain: 7, tenanted: {via: "tenant"}`,
+		`Tenant tenant = 2 [(orm.edge) = {immutable: true}];`,
+		`payday.Asset manual = 8 [(orm.field) = {nullable: true}];`,
+		`payday.Asset seal = 9 [(orm.field) = {nullable: true}, (payday.field) = {stamped: true}];`,
+		`payday.Asset portrait = 10 [(orm.field) = {nullable: true}, (payday.field) = {personal: true}];`,
+		`Node tree = 11;`)+
+		entity("Joint", `domain: 8, tenanted: {via: "robot.tenant"}`,
+			`Robot robot = 2 [(orm.edge) = {immutable: true}];`,
+			`payday.Asset drawing = 8 [(orm.field) = {nullable: true}];`)+`
 message AttachRequest {
   bytes robot = 1;
   payday.Asset file = 2;
@@ -2260,9 +2296,24 @@ message Node {
   map<string, Node> named = 2;
   string label = 3;
 }
-`+robot(`Node tree = 8;`))
-		if err != nil {
-			t.Fatal(err)
+`)
+	// Neither a message that is not an entity, nor one that holds itself and
+	// no asset, which a walk that did not stop at what it had seen would
+	// never finish.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string][]string{
+		"Tenant": {"logo"},
+		// Not `seal`: a request may not set it, and the app's layer that
+		// does claims it.
+		"Robot": {"manual", "portrait"},
+		"Joint": {"drawing"},
+	}
+	for _, v := range s.Entities {
+		if got := v.Assets; !slices.Equal(got, want[v.GoName()]) {
+			t.Errorf("%s claims %q, and should %q", v.GoName(), got, want[v.GoName()])
 		}
-	})
+	}
 }

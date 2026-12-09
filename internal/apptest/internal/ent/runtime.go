@@ -9,9 +9,13 @@ import (
 	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
 	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
 	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
+	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
+	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/schema"
 	entsearchstale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
+	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	"github.com/lesomnus/payday/pdpb"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/protobuf-orm/ent/schema/field"
@@ -43,17 +47,35 @@ func init() {
 	// holderDescProfile is the schema descriptor for profile field.
 	holderDescProfile := holderFields[9].Descriptor()
 	entholder.ValueScanner.Profile = holderDescProfile.ValueScanner.(field.TypeValueScanner[*apptest.Profile])
+	// holderDescPortrait is the schema descriptor for portrait field.
+	holderDescPortrait := holderFields[12].Descriptor()
+	entholder.ValueScanner.Portrait = holderDescPortrait.ValueScanner.(field.TypeValueScanner[*pdpb.Asset])
 	machineFields := schema.Machine{}.Fields()
 	_ = machineFields
 	// machineDescSpec is the schema descriptor for spec field.
 	machineDescSpec := machineFields[11].Descriptor()
 	entmachine.ValueScanner.Spec = machineDescSpec.ValueScanner.(field.TypeValueScanner[*apptest.Machine_Spec])
+	pairingFields := schema.Pairing{}.Fields()
+	_ = pairingFields
+	// pairingDescPlan is the schema descriptor for plan field.
+	pairingDescPlan := pairingFields[1].Descriptor()
+	entpairing.ValueScanner.Plan = pairingDescPlan.ValueScanner.(field.TypeValueScanner[*pdpb.Asset])
+	robotFields := schema.Robot{}.Fields()
+	_ = robotFields
+	// robotDescManual is the schema descriptor for manual field.
+	robotDescManual := robotFields[6].Descriptor()
+	entrobot.ValueScanner.Manual = robotDescManual.ValueScanner.(field.TypeValueScanner[*pdpb.Asset])
 	searchstaleFields := schema.SearchStale{}.Fields()
 	_ = searchstaleFields
 	// searchstaleDescFailed is the schema descriptor for failed field.
 	searchstaleDescFailed := searchstaleFields[4].Descriptor()
 	// entsearchstale.DefaultFailed holds the default value on creation for the failed field.
 	entsearchstale.DefaultFailed = searchstaleDescFailed.Default.(int32)
+	tenantFields := schema.Tenant{}.Fields()
+	_ = tenantFields
+	// tenantDescLogo is the schema descriptor for logo field.
+	tenantDescLogo := tenantFields[8].Descriptor()
+	enttenant.ValueScanner.Logo = tenantDescLogo.ValueScanner.(field.TypeValueScanner[*pdpb.Asset])
 	thingFields := schema.Thing{}.Fields()
 	_ = thingFields
 	// thingDescDescription is the schema descriptor for description field.

@@ -336,12 +336,12 @@ func (_q *PairingQuery) WithFollow(opts ...func(*RobotQuery)) *PairingQuery {
 // Example:
 //
 //	var v []struct {
-//		DateCreated time.Time `json:"date_created,omitempty"`
+//		Plan *pdpb.Asset `json:"plan,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Pairing.Query().
-//		GroupBy(entpairing.FieldDateCreated).
+//		GroupBy(entpairing.FieldPlan).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *PairingQuery) GroupBy(field string, fields ...string) *PairingGroupBy {
@@ -359,11 +359,11 @@ func (_q *PairingQuery) GroupBy(field string, fields ...string) *PairingGroupBy 
 // Example:
 //
 //	var v []struct {
-//		DateCreated time.Time `json:"date_created,omitempty"`
+//		Plan *pdpb.Asset `json:"plan,omitempty"`
 //	}
 //
 //	client.Pairing.Query().
-//		Select(entpairing.FieldDateCreated).
+//		Select(entpairing.FieldPlan).
 //		Scan(ctx, &v)
 func (_q *PairingQuery) Select(fields ...string) *PairingSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

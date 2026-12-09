@@ -40,6 +40,7 @@ import (
 	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	entthing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"google.golang.org/protobuf/types/known/anypb"
 )
@@ -2862,6 +2863,23 @@ func (m *HolderMutation) OldAccount(ctx context.Context) (v *uuid.UUID, err erro
 	return oldValue.Account, nil
 }
 
+// OldPortrait returns the old "portrait" field's value of the Holder entity.
+// If the Holder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HolderMutation) OldPortrait(ctx context.Context) (v *pdpb.Asset, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldPortrait is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldPortrait requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPortrait: %w", err)
+	}
+	return oldValue.Portrait, nil
+}
+
 // OldTenantId returns the old "tenant_id" field's value of the Holder entity.
 // If the Holder object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -2923,6 +2941,8 @@ func (m *HolderMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldDirectory(ctx)
 	case entholder.FieldAccount:
 		return m.OldAccount(ctx)
+	case entholder.FieldPortrait:
+		return m.OldPortrait(ctx)
 	case entholder.FieldTenantId:
 		return m.OldTenantId(ctx)
 	case entholder.FieldRobotId:
@@ -4984,6 +5004,23 @@ func (m *PairingMutation) Ids(ctx context.Context) ([]uuid.UUID, error) {
 	}
 }
 
+// OldPlan returns the old "plan" field's value of the Pairing entity.
+// If the Pairing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PairingMutation) OldPlan(ctx context.Context) (v *pdpb.Asset, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldPlan is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldPlan requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlan: %w", err)
+	}
+	return oldValue.Plan, nil
+}
+
 // OldDateCreated returns the old "date_created" field's value of the Pairing entity.
 // If the Pairing object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -5040,6 +5077,8 @@ func (m *PairingMutation) OldFollowId(ctx context.Context) (v uuid.UUID, err err
 // database failed.
 func (m *PairingMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
+	case entpairing.FieldPlan:
+		return m.OldPlan(ctx)
 	case entpairing.FieldDateCreated:
 		return m.OldDateCreated(ctx)
 	case entpairing.FieldLeadId:
@@ -5935,6 +5974,23 @@ func (m *RobotMutation) OldOwnerId(ctx context.Context) (v *uuid.UUID, err error
 	return oldValue.OwnerId, nil
 }
 
+// OldManual returns the old "manual" field's value of the Robot entity.
+// If the Robot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RobotMutation) OldManual(ctx context.Context) (v *pdpb.Asset, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldManual is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldManual requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldManual: %w", err)
+	}
+	return oldValue.Manual, nil
+}
+
 // OldDateUpdated returns the old "date_updated" field's value of the Robot entity.
 // If the Robot object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -6052,6 +6108,8 @@ func (m *RobotMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldKeeper(ctx)
 	case entrobot.FieldOwnerId:
 		return m.OldOwnerId(ctx)
+	case entrobot.FieldManual:
+		return m.OldManual(ctx)
 	case entrobot.FieldDateUpdated:
 		return m.OldDateUpdated(ctx)
 	case entrobot.FieldDateCreated:
@@ -7373,6 +7431,23 @@ func (m *TenantMutation) OldRegion(ctx context.Context) (v string, err error) {
 	return oldValue.Region, nil
 }
 
+// OldLogo returns the old "logo" field's value of the Tenant entity.
+// If the Tenant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TenantMutation) OldLogo(ctx context.Context) (v *pdpb.Asset, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldLogo is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldLogo requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLogo: %w", err)
+	}
+	return oldValue.Logo, nil
+}
+
 // OldField returns the old value of the field from the database. An error is
 // returned if the mutation operation is not UpdateOne, or the query to the
 // database failed.
@@ -7392,6 +7467,8 @@ func (m *TenantMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldDateCreated(ctx)
 	case enttenant.FieldRegion:
 		return m.OldRegion(ctx)
+	case enttenant.FieldLogo:
+		return m.OldLogo(ctx)
 	}
 	return nil, fmt.Errorf("unknown Tenant field %s", name)
 }

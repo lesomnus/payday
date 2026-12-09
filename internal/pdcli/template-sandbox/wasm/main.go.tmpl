@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/lesomnus/flob"
 	drpc "github.com/lesomnus/grpc-dgram"
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
 
@@ -88,6 +89,12 @@ func main() {
 		// construction: there is exactly one of this server and it is inside
 		// the page.
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+		// Files in memory, gone with the page as its database is. There is no
+		// listener in a page, so nothing is uploaded to it: a file is written
+		// `embedded`, inside the call, and the gate claims it as the server's
+		// does.
+		AssetStores: flob.NewMemStores(),
 	}
 	s, err := cmd.Build(ctx, c)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lesomnus/flob"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/config/brokernats"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
@@ -30,7 +31,7 @@ func TestBuiltServerReleasesNATSOnCloseAndConstructionFailure(t *testing.T) {
 	go s.Start()
 	require.True(t, s.ReadyForConnections(5*time.Second))
 	t.Cleanup(func() { s.Shutdown(); s.WaitForShutdown() })
-	c := cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: brokernats.Name, Dsn: s.ClientURL(), Namespace: "lifecycle"}}
+	c := cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: brokernats.Name, Dsn: s.ClientURL(), Namespace: "lifecycle"}, AssetStores: flob.NewMemStores()}
 	built, err := cmd.Build(t.Context(), c)
 	require.NoError(t, err)
 	require.Positive(t, s.NumClients())

@@ -1697,6 +1697,9 @@ func (st RobotServiceServer) create(ctx context.Context, req *apptest.RobotAddRe
 			q.SetOwnerId(v)
 		}
 	}
+	if req.HasManual() {
+		q.SetManual(req.GetManual())
+	}
 	q.SetDateUpdated(st.now())
 	if req.HasDateCreated() {
 		q.SetDateCreated(written(req.GetDateCreated().AsTime()))
@@ -1979,6 +1982,9 @@ func RobotSelectedFields(m *apptest.RobotSelect) []string {
 	if m.GetOwnerId() {
 		vs = append(vs, entRobot.FieldOwnerId)
 	}
+	if m.GetManual() {
+		vs = append(vs, entRobot.FieldManual)
+	}
 	if m.GetDateUpdated() {
 		vs = append(vs, entRobot.FieldDateUpdated)
 	}
@@ -2124,7 +2130,7 @@ func RobotGetKey(ctx context.Context, db *ent.Client, ref *apptest.RobotRef) (uu
 var robotOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Robot")
 
 var robotPatchColumns = entpatch.Columns{
-	1: entRobot.FieldId, 2: entRobot.TenantColumn, 30: entRobot.ThingColumn, 3: entRobot.CellColumn, 4: entRobot.FieldAlias, 8: entRobot.FieldSecret, 31: entRobot.FieldDateAttested, 32: entRobot.FieldKeeper, 33: entRobot.FieldOwnerId, 13: entRobot.FieldDateUpdated, 15: entRobot.FieldDateCreated, 14: entRobot.FieldDateErased}
+	1: entRobot.FieldId, 2: entRobot.TenantColumn, 30: entRobot.ThingColumn, 3: entRobot.CellColumn, 4: entRobot.FieldAlias, 8: entRobot.FieldSecret, 31: entRobot.FieldDateAttested, 32: entRobot.FieldKeeper, 33: entRobot.FieldOwnerId, 34: entRobot.FieldManual, 13: entRobot.FieldDateUpdated, 15: entRobot.FieldDateCreated, 14: entRobot.FieldDateErased}
 
 func (s RobotServiceServer) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
 	if s.admission != nil {
@@ -2528,6 +2534,9 @@ func (st PairingServiceServer) create(ctx context.Context, req *apptest.PairingA
 			v.SetFollow(apptest.Robot_builder{Id: k[:]}.Build())
 		})
 	}
+	if req.HasPlan() {
+		q.SetPlan(req.GetPlan())
+	}
 	if req.HasDateCreated() {
 		q.SetDateCreated(written(req.GetDateCreated().AsTime()))
 	} else {
@@ -2666,6 +2675,9 @@ func PairingSelectedFields(m *apptest.PairingSelect) []string {
 	{
 		vs = append(vs, entPairing.FieldId)
 	}
+	if m.GetPlan() {
+		vs = append(vs, entPairing.FieldPlan)
+	}
 	if m.GetDateCreated() {
 		vs = append(vs, entPairing.FieldDateCreated)
 	}
@@ -2774,7 +2786,7 @@ func PairingGetKey(ctx context.Context, db *ent.Client, ref *apptest.PairingRef)
 var pairingOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Pairing")
 
 var pairingPatchColumns = entpatch.Columns{
-	1: entPairing.FieldId, 2: entPairing.LeadColumn, 8: entPairing.FollowColumn, 15: entPairing.FieldDateCreated}
+	1: entPairing.FieldId, 2: entPairing.LeadColumn, 8: entPairing.FollowColumn, 9: entPairing.FieldPlan, 15: entPairing.FieldDateCreated}
 
 func (s PairingServiceServer) apply(ctx context.Context, ref *apptest.PairingRef, doc *patchpb.Patch, by string) (*apptest.Pairing, error) {
 	plan := &ormpatch.Plan{Entity: pairingOrmEntity}

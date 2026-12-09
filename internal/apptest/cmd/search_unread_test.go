@@ -65,7 +65,7 @@ func (w *searched) scopedStack(t *testing.T, g *relation.Guard, s bare.Scope, la
 		sink = sink.WithRelations(g)
 	}
 	bs := append([]app.Builder{core.Build(w.Drv, w.Contents), pd.AuditBuild(), pd.SecretBuild()}, layers...)
-	stack, err := app.Build(sink, append(bs, pd.GateBuild())...)
+	stack, err := app.Build(sink, append(bs, gateBuild())...)
 	x.NoError(err)
 	return stack
 }

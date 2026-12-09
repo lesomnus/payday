@@ -7,7 +7,7 @@
 package apptest
 
 import (
-	_ "github.com/lesomnus/payday/pdpb"
+	pdpb "github.com/lesomnus/payday/pdpb"
 	_ "github.com/protobuf-orm/protobuf-orm/ormpb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -415,6 +415,7 @@ type Robot struct {
 	xxx_hidden_DateAttested *timestamppb.Timestamp `protobuf:"bytes,31,opt,name=date_attested,json=dateAttested"`
 	xxx_hidden_Keeper       string                 `protobuf:"bytes,32,opt,name=keeper"`
 	xxx_hidden_OwnerId      []byte                 `protobuf:"bytes,33,opt,name=owner_id,json=ownerId"`
+	xxx_hidden_Manual       *pdpb.Asset            `protobuf:"bytes,34,opt,name=manual"`
 	xxx_hidden_DateUpdated  *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	xxx_hidden_DateErased   *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=date_erased,json=dateErased"`
@@ -510,6 +511,13 @@ func (x *Robot) GetOwnerId() []byte {
 	return nil
 }
 
+func (x *Robot) GetManual() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Manual
+	}
+	return nil
+}
+
 func (x *Robot) GetDateUpdated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -576,6 +584,10 @@ func (x *Robot) SetOwnerId(v []byte) {
 	x.xxx_hidden_OwnerId = v
 }
 
+func (x *Robot) SetManual(v *pdpb.Asset) {
+	x.xxx_hidden_Manual = v
+}
+
 func (x *Robot) SetDateUpdated(v *timestamppb.Timestamp) {
 	x.xxx_hidden_DateUpdated = v
 }
@@ -616,6 +628,13 @@ func (x *Robot) HasDateAttested() bool {
 	return x.xxx_hidden_DateAttested != nil
 }
 
+func (x *Robot) HasManual() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Manual != nil
+}
+
 func (x *Robot) HasDateUpdated() bool {
 	if x == nil {
 		return false
@@ -651,6 +670,10 @@ func (x *Robot) ClearCell() {
 
 func (x *Robot) ClearDateAttested() {
 	x.xxx_hidden_DateAttested = nil
+}
+
+func (x *Robot) ClearManual() {
+	x.xxx_hidden_Manual = nil
 }
 
 func (x *Robot) ClearDateUpdated() {
@@ -726,6 +749,14 @@ type Robot_builder struct {
 	// A stable Holder identity for the notification policy. An identifier avoids
 	// a cycle: this app's Holder already points to Robot through its overlay.
 	OwnerId []byte
+	// The robot's manual, a file (payday#413): uploaded over HTTP and named
+	// here by its digest, which the gate claims for the robot's tenant as an
+	// Add, an AddMany, a Patch or an Apply sets it. One hop from the tenant,
+	// and the entity with every write, which is what the claim is tried on
+	// first; `Pairing.plan` is the path of two steps, `Tenant.logo` the
+	// tenant's own and `Holder.portrait` a personal one. About no one: a
+	// manual is the robot's.
+	Manual *pdpb.Asset
 	// Stamped on every write and refused to a patch document, so it is a version
 	// and not a field. It is here because this entity declares a `watch:`, and
 	// the generator refuses one without it: a watch sends state, so a client
@@ -752,6 +783,7 @@ func (b0 Robot_builder) Build() *Robot {
 	x.xxx_hidden_DateAttested = b.DateAttested
 	x.xxx_hidden_Keeper = b.Keeper
 	x.xxx_hidden_OwnerId = b.OwnerId
+	x.xxx_hidden_Manual = b.Manual
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	x.xxx_hidden_DateCreated = b.DateCreated
 	x.xxx_hidden_DateErased = b.DateErased
@@ -881,6 +913,7 @@ type Pairing struct {
 	xxx_hidden_Id          []byte                 `protobuf:"bytes,1,opt,name=id"`
 	xxx_hidden_Lead        *Robot                 `protobuf:"bytes,2,opt,name=lead"`
 	xxx_hidden_Follow      *Robot                 `protobuf:"bytes,8,opt,name=follow"`
+	xxx_hidden_Plan        *pdpb.Asset            `protobuf:"bytes,9,opt,name=plan"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
@@ -932,6 +965,13 @@ func (x *Pairing) GetFollow() *Robot {
 	return nil
 }
 
+func (x *Pairing) GetPlan() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Plan
+	}
+	return nil
+}
+
 func (x *Pairing) GetDateCreated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateCreated
@@ -954,6 +994,10 @@ func (x *Pairing) SetFollow(v *Robot) {
 	x.xxx_hidden_Follow = v
 }
 
+func (x *Pairing) SetPlan(v *pdpb.Asset) {
+	x.xxx_hidden_Plan = v
+}
+
 func (x *Pairing) SetDateCreated(v *timestamppb.Timestamp) {
 	x.xxx_hidden_DateCreated = v
 }
@@ -972,6 +1016,13 @@ func (x *Pairing) HasFollow() bool {
 	return x.xxx_hidden_Follow != nil
 }
 
+func (x *Pairing) HasPlan() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Plan != nil
+}
+
 func (x *Pairing) HasDateCreated() bool {
 	if x == nil {
 		return false
@@ -987,6 +1038,10 @@ func (x *Pairing) ClearFollow() {
 	x.xxx_hidden_Follow = nil
 }
 
+func (x *Pairing) ClearPlan() {
+	x.xxx_hidden_Plan = nil
+}
+
 func (x *Pairing) ClearDateCreated() {
 	x.xxx_hidden_DateCreated = nil
 }
@@ -994,9 +1049,14 @@ func (x *Pairing) ClearDateCreated() {
 type Pairing_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Id          []byte
-	Lead        *Robot
-	Follow      *Robot
+	Id     []byte
+	Lead   *Robot
+	Follow *Robot
+	// How the two work together, as a file (payday#413): the asset two steps
+	// from the tenant, claimed for the tenant `lead.tenant` reaches -- which
+	// a file is allowed because both steps are immutable and neither may be
+	// empty. Joint's path has an empty first step, and could not hold one.
+	Plan        *pdpb.Asset
 	DateCreated *timestamppb.Timestamp
 }
 
@@ -1007,6 +1067,7 @@ func (b0 Pairing_builder) Build() *Pairing {
 	x.xxx_hidden_Id = b.Id
 	x.xxx_hidden_Lead = b.Lead
 	x.xxx_hidden_Follow = b.Follow
+	x.xxx_hidden_Plan = b.Plan
 	x.xxx_hidden_DateCreated = b.DateCreated
 	return m0
 }
@@ -1413,7 +1474,7 @@ var File_app_robot_proto protoreflect.FileDescriptor
 
 const file_app_robot_proto_rawDesc = "" +
 	"\n" +
-	"\x0fapp/robot.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x12shared/thing.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\xf1\x01\n" +
+	"\x0fapp/robot.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x12shared/thing.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x12payday/asset.proto\"\xf1\x01\n" +
 	"\x04Cell\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12\x14\n" +
@@ -1437,7 +1498,7 @@ const file_app_robot_proto_rawDesc = "" +
 	"\x05robot\x18\b \x01(\v2\n" +
 	".app.RobotB\x06\xf2\x82\x16\x028\x01R\x05robot:\x1a\xca\xfc\x15\n" +
 	"\x12\b\x82\x01\x02\x12\x00\x8a\x01\x00\x8a\xbb\x16\b\b\x18B\x02\n" +
-	"\x00*\x00\"\x92\a\n" +
+	"\x00*\x00\"\xc7\a\n" +
 	"\x05Robot\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12+\n" +
@@ -1447,7 +1508,8 @@ const file_app_robot_proto_rawDesc = "" +
 	"\x06secret\x18\b \x01(\fB\r\xea\x82\x16\x03\x82\x01\x00\xaa\xc1\x16\x02\b\x01R\x06secret\x12M\n" +
 	"\rdate_attested\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x10\x01R\fdateAttested\x12\x1e\n" +
 	"\x06keeper\x18  \x01(\tB\x06\xaa\xc1\x16\x02\x18\x01R\x06keeper\x12#\n" +
-	"\bowner_id\x18! \x01(\fB\b\xea\x82\x16\x04\x10@8\x01R\aownerId\x12F\n" +
+	"\bowner_id\x18! \x01(\fB\b\xea\x82\x16\x04\x10@8\x01R\aownerId\x123\n" +
+	"\x06manual\x18\" \x01(\v2\r.payday.AssetB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x00R\x06manual\x12F\n" +
 	"\fdate_updated\x18\r \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x8a\x01\x00R\vdateUpdated\x12H\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated\x12D\n" +
 	"\vdate_erased\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x92\x01\x00R\n" +
@@ -1493,13 +1555,14 @@ const file_app_robot_proto_rawDesc = "" +
 	"\x04from\x18\x02 \x01(\fR\x04from\x12\x0e\n" +
 	"\x02to\x18\x03 \x01(\fR\x02to:\x10\x92\xbb\x16\f\n" +
 	"\n" +
-	"robot.move\"\x80\x02\n" +
+	"robot.move\"\xb1\x02\n" +
 	"\aPairing\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12&\n" +
 	"\x04lead\x18\x02 \x01(\v2\n" +
 	".app.RobotB\x06\xf2\x82\x16\x02@\x01R\x04lead\x12*\n" +
 	"\x06follow\x18\b \x01(\v2\n" +
-	".app.RobotB\x06\xf2\x82\x16\x02@\x01R\x06follow\x12H\n" +
+	".app.RobotB\x06\xf2\x82\x16\x02@\x01R\x06follow\x12/\n" +
+	"\x04plan\x18\t \x01(\v2\r.payday.AssetB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x00R\x04plan\x12H\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated::\xca\xfc\x15\x0e\x12\f\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x00\x8a\xbb\x16$\b\fB\x02\n" +
 	"\x00\"\x1c\n" +
 	"\vlead.tenant\"\rfollow.tenant\"\xdf\x01\n" +
@@ -1581,6 +1644,7 @@ var file_app_robot_proto_goTypes = []any{
 	(*Tenant)(nil),                // 9: app.Tenant
 	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
 	(*Thing)(nil),                 // 11: shared.Thing
+	(*pdpb.Asset)(nil),            // 12: payday.Asset
 }
 var file_app_robot_proto_depIdxs = []int32{
 	9,  // 0: app.Cell.tenant:type_name -> app.Tenant
@@ -1593,22 +1657,24 @@ var file_app_robot_proto_depIdxs = []int32{
 	11, // 7: app.Robot.thing:type_name -> shared.Thing
 	0,  // 8: app.Robot.cell:type_name -> app.Cell
 	10, // 9: app.Robot.date_attested:type_name -> google.protobuf.Timestamp
-	10, // 10: app.Robot.date_updated:type_name -> google.protobuf.Timestamp
-	10, // 11: app.Robot.date_created:type_name -> google.protobuf.Timestamp
-	10, // 12: app.Robot.date_erased:type_name -> google.protobuf.Timestamp
-	3,  // 13: app.Pairing.lead:type_name -> app.Robot
-	3,  // 14: app.Pairing.follow:type_name -> app.Robot
-	10, // 15: app.Pairing.date_created:type_name -> google.protobuf.Timestamp
-	3,  // 16: app.Joint.robot:type_name -> app.Robot
-	10, // 17: app.Joint.date_erased:type_name -> google.protobuf.Timestamp
-	10, // 18: app.Fleet.date_erased:type_name -> google.protobuf.Timestamp
-	3,  // 19: app.Reading.robot:type_name -> app.Robot
-	10, // 20: app.Reading.date_created:type_name -> google.protobuf.Timestamp
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	12, // 10: app.Robot.manual:type_name -> payday.Asset
+	10, // 11: app.Robot.date_updated:type_name -> google.protobuf.Timestamp
+	10, // 12: app.Robot.date_created:type_name -> google.protobuf.Timestamp
+	10, // 13: app.Robot.date_erased:type_name -> google.protobuf.Timestamp
+	3,  // 14: app.Pairing.lead:type_name -> app.Robot
+	3,  // 15: app.Pairing.follow:type_name -> app.Robot
+	12, // 16: app.Pairing.plan:type_name -> payday.Asset
+	10, // 17: app.Pairing.date_created:type_name -> google.protobuf.Timestamp
+	3,  // 18: app.Joint.robot:type_name -> app.Robot
+	10, // 19: app.Joint.date_erased:type_name -> google.protobuf.Timestamp
+	10, // 20: app.Fleet.date_erased:type_name -> google.protobuf.Timestamp
+	3,  // 21: app.Reading.robot:type_name -> app.Robot
+	10, // 22: app.Reading.date_created:type_name -> google.protobuf.Timestamp
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_app_robot_proto_init() }

@@ -10,6 +10,7 @@ import (
 
 	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -19,6 +20,8 @@ type Pairing struct {
 	config `json:"-"`
 	// Id of the ent.
 	Id uuid.UUID `json:"id,omitempty"`
+	// Plan holds the value of the "plan" field.
+	Plan *pdpb.Asset `json:"plan,omitempty"`
 	// DateCreated holds the value of the "date_created" field.
 	DateCreated time.Time `json:"date_created,omitempty"`
 	// LeadId holds the value of the "lead_id" field.
@@ -73,6 +76,8 @@ func (*Pairing) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case entpairing.FieldId, entpairing.FieldLeadId, entpairing.FieldFollowId:
 			values[i] = new(uuid.UUID)
+		case entpairing.FieldPlan:
+			values[i] = entpairing.ValueScanner.Plan.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -93,6 +98,12 @@ func (_m *Pairing) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value != nil {
 				_m.Id = *value
+			}
+		case entpairing.FieldPlan:
+			if value, err := entpairing.ValueScanner.Plan.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Plan = value
 			}
 		case entpairing.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -158,6 +169,9 @@ func (_m *Pairing) String() string {
 	var builder strings.Builder
 	builder.WriteString("Pairing(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.Id))
+	builder.WriteString("plan=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Plan))
+	builder.WriteString(", ")
 	builder.WriteString("date_created=")
 	builder.WriteString(_m.DateCreated.Format(time.ANSIC))
 	builder.WriteString(", ")

@@ -374,7 +374,7 @@ func TestASinkWithNoGateInFrontDoesNotReadWhatANameGoesThrough(t *testing.T) {
 	x.NoError(err)
 	ungated, err := enttx.Rebind[app.Server](sink, r.on(b.Drv))
 	x.NoError(err)
-	gated, err := app.Build(sink, pd.GateBuild())
+	gated, err := app.Build(sink, gateBuild())
 	x.NoError(err)
 	gated, err = enttx.Rebind(gated, r.on(b.Drv))
 	x.NoError(err)
@@ -412,7 +412,7 @@ func TestAStepThatNamesNothingIsRefusedAsTheServerRefusesIt(t *testing.T) {
 
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(audit.Contents{})), bare.WithScope(pd.Wall()))
 	x.NoError(err)
-	gated, err := app.Build(sink, pd.GateBuild())
+	gated, err := app.Build(sink, gateBuild())
 	x.NoError(err)
 
 	for _, tenant := range []*app.TenantRef{
@@ -443,7 +443,7 @@ func guardedAlone(t *testing.T, b *built, d relation.Checker, entities ...string
 	s, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(audit.Contents{})), bare.WithScope(pd.Wall()))
 	require.NoError(t, err)
 	s = s.WithRelations(g)
-	gated, err = app.Build(s, pd.GateBuild())
+	gated, err = app.Build(s, gateBuild())
 	require.NoError(t, err)
 	return s, gated
 }
@@ -697,7 +697,7 @@ func withLayer(t *testing.T, b *built, d relation.Checker, layer func(next app.S
 	require.NoError(t, err)
 	s, err := app.Build(sink.WithRelations(g), pd.SecretBuild(), app.BuilderFunc(func(next app.Server) (app.Server, error) {
 		return layer(next), nil
-	}), pd.GateBuild())
+	}), gateBuild())
 	require.NoError(t, err)
 	return s
 }

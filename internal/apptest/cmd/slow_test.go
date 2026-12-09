@@ -39,7 +39,7 @@ func TestTheSlowLogNamesTheCallThatWasSlow(t *testing.T) {
 		core.Build(b.Drv, b.Contents),
 		pd.AuditBuild(),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{cmd.Slow(0)}, nil),
-		pd.GateBuild())
+		gateBuild())
 
 	_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
 		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
@@ -76,7 +76,7 @@ func TestASlowLogSaysNothingAboutACallThatWasNot(t *testing.T) {
 		core.Build(b.Drv, b.Contents),
 		pd.AuditBuild(),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{cmd.Slow(time.Hour)}, nil),
-		pd.GateBuild())
+		gateBuild())
 
 	_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
 		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
@@ -95,7 +95,7 @@ func TestASlowLogChangesNothingAboutTheAnswer(t *testing.T) {
 	s := b.stack(t,
 		core.Build(b.Drv, b.Contents),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{cmd.Slow(0)}, nil),
-		pd.GateBuild())
+		gateBuild())
 
 	// A tenant this caller cannot see, which the gate refuses.
 	_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{

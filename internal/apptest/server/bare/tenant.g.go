@@ -133,6 +133,9 @@ func (st TenantServiceServer) create(ctx context.Context, req *apptest.TenantAdd
 		q.SetDateCreated(st.now())
 	}
 	q.SetRegion(req.GetRegion())
+	if req.HasLogo() {
+		q.SetLogo(req.GetLogo())
+	}
 	return q, ds, nil
 }
 
@@ -287,6 +290,9 @@ func TenantSelectedFields(m *apptest.TenantSelect) []string {
 	if m.GetRegion() {
 		vs = append(vs, entTenant.FieldRegion)
 	}
+	if m.GetLogo() {
+		vs = append(vs, entTenant.FieldLogo)
+	}
 
 	return vs
 }
@@ -362,7 +368,7 @@ func TenantGetKey(ctx context.Context, db *ent.Client, ref *apptest.TenantRef) (
 var tenantOrmEntity = ormpatch.MustEntityOf(apptest.File_app_payday_tenant_proto, "Tenant")
 
 var tenantPatchColumns = entpatch.Columns{
-	1: entTenant.FieldId, 4: entTenant.FieldAlias, 5: entTenant.FieldName, 6: entTenant.FieldDesc, 7: entTenant.FieldLabels, 13: entTenant.FieldDateUpdated, 15: entTenant.FieldDateCreated, 8: entTenant.FieldRegion}
+	1: entTenant.FieldId, 4: entTenant.FieldAlias, 5: entTenant.FieldName, 6: entTenant.FieldDesc, 7: entTenant.FieldLabels, 13: entTenant.FieldDateUpdated, 15: entTenant.FieldDateCreated, 8: entTenant.FieldRegion, 9: entTenant.FieldLogo}
 
 func (s TenantServiceServer) apply(ctx context.Context, ref *apptest.TenantRef, doc *patchpb.Patch, by string) (*apptest.Tenant, error) {
 	plan := &ormpatch.Plan{Entity: tenantOrmEntity}

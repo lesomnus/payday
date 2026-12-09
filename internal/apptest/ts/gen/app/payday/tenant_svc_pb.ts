@@ -9,13 +9,15 @@ import { file_app_payday_tenant } from "./tenant_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import { file_orm } from "../../orm_pb.js";
+import type { Asset } from "../../payday/asset_pb.js";
+import { file_payday_asset } from "../../payday/asset_pb.js";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file app/payday/tenant_svc.g.proto.
  */
 export const file_app_payday_tenant_svc_g: GenFile = /*@__PURE__*/
-  fileDesc("Ch1hcHAvcGF5ZGF5L3RlbmFudF9zdmMuZy5wcm90bxIDYXBwIpECChBUZW5hbnRBZGRSZXF1ZXN0EhIKAmlkGAEgASgMQgbqghYCEEASFAoFYWxpYXMYBCABKAlCBaoBAggCEhMKBG5hbWUYBSABKAlCBaoBAggCEhMKBGRlc2MYBiABKAlCBaoBAggCEjEKBmxhYmVscxgHIAMoCzIhLmFwcC5UZW5hbnRBZGRSZXF1ZXN0LkxhYmVsc0VudHJ5EjAKDGRhdGVfY3JlYXRlZBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoGcmVnaW9uGAggASgJQgWqAQIIAhotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIlIKEFRlbmFudEdldFJlcXVlc3QSGwoDcmVmGAEgASgLMg4uYXBwLlRlbmFudFJlZhIhCgZzZWxlY3QYAiABKAsyES5hcHAuVGVuYW50U2VsZWN0IjkKCVRlbmFudFJlZhIUCgJpZBgBIAEoDEIG6oIWAhBASAASDwoFYWxpYXMYBCABKAlIAEIFCgNrZXkikgEKDFRlbmFudFNlbGVjdBILCgNhbGwYASABKAgSDQoFYWxpYXMYBCABKAgSDAoEbmFtZRgFIAEoCBIMCgRkZXNjGAYgASgIEg4KBmxhYmVscxgHIAEoCBIUCgxkYXRlX3VwZGF0ZWQYDSABKAgSFAoMZGF0ZV9jcmVhdGVkGA8gASgIEg4KBnJlZ2lvbhgIIAEoCCKeAgoSVGVuYW50UGF0Y2hSZXF1ZXN0EhsKA3JlZhgBIAEoCzIOLmFwcC5UZW5hbnRSZWYSDQoFYWxpYXMYCCABKAkSDAoEbmFtZRgKIAEoCRIMCgRkZXNjGAwgASgJEjMKBmxhYmVscxgOIAMoCzIjLmFwcC5UZW5hbnRQYXRjaFJlcXVlc3QuTGFiZWxzRW50cnkSMAoMZGF0ZV91cGRhdGVkGBogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJkYXRlX3VwZGF0ZWRfZm9yY2UYGyABKAgSDgoGcmVnaW9uGBAgASgJGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEinQEKEVRlbmFudExpc3RSZXF1ZXN0EiIKB2ZpbHRlcnMYASADKAsyES5hcHAuVGVuYW50RmlsdGVyEhMKBHNpemUYAiABKAVCBaoBAggCEhQKBWFmdGVyGAMgASgJQgWqAQIIAhIWCgdyZXZlcnNlGAQgASgIQgWqAQIIAhIhCgZzZWxlY3QYBiABKAsyES5hcHAuVGVuYW50U2VsZWN0IkUKElRlbmFudExpc3RSZXNwb25zZRIaCgVpdGVtcxgBIAMoCzILLmFwcC5UZW5hbnQSEwoEbmV4dBgCIAEoCUIFqgECCAIiKwoMVGVuYW50RmlsdGVyEhsKA3JlZhgBIAEoCzIOLmFwcC5UZW5hbnRSZWYyzQEKDVRlbmFudFNlcnZpY2USKQoDQWRkEhUuYXBwLlRlbmFudEFkZFJlcXVlc3QaCy5hcHAuVGVuYW50EikKA0dldBIVLmFwcC5UZW5hbnRHZXRSZXF1ZXN0GgsuYXBwLlRlbmFudBItCgVQYXRjaBIXLmFwcC5UZW5hbnRQYXRjaFJlcXVlc3QaCy5hcHAuVGVuYW50EjcKBExpc3QSFi5hcHAuVGVuYW50TGlzdFJlcXVlc3QaFy5hcHAuVGVuYW50TGlzdFJlc3BvbnNlQi1aK2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L2ludGVybmFsL2FwcHRlc3RiCGVkaXRpb25zcOgH", [file_app_payday_tenant, file_google_protobuf_timestamp, file_orm]);
+  fileDesc("Ch1hcHAvcGF5ZGF5L3RlbmFudF9zdmMuZy5wcm90bxIDYXBwIq4CChBUZW5hbnRBZGRSZXF1ZXN0EhIKAmlkGAEgASgMQgbqghYCEEASFAoFYWxpYXMYBCABKAlCBaoBAggCEhMKBG5hbWUYBSABKAlCBaoBAggCEhMKBGRlc2MYBiABKAlCBaoBAggCEjEKBmxhYmVscxgHIAMoCzIhLmFwcC5UZW5hbnRBZGRSZXF1ZXN0LkxhYmVsc0VudHJ5EjAKDGRhdGVfY3JlYXRlZBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoGcmVnaW9uGAggASgJQgWqAQIIAhIbCgRsb2dvGAkgASgLMg0ucGF5ZGF5LkFzc2V0Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiUgoQVGVuYW50R2V0UmVxdWVzdBIbCgNyZWYYASABKAsyDi5hcHAuVGVuYW50UmVmEiEKBnNlbGVjdBgCIAEoCzIRLmFwcC5UZW5hbnRTZWxlY3QiOQoJVGVuYW50UmVmEhQKAmlkGAEgASgMQgbqghYCEEBIABIPCgVhbGlhcxgEIAEoCUgAQgUKA2tleSKgAQoMVGVuYW50U2VsZWN0EgsKA2FsbBgBIAEoCBINCgVhbGlhcxgEIAEoCBIMCgRuYW1lGAUgASgIEgwKBGRlc2MYBiABKAgSDgoGbGFiZWxzGAcgASgIEhQKDGRhdGVfdXBkYXRlZBgNIAEoCBIUCgxkYXRlX2NyZWF0ZWQYDyABKAgSDgoGcmVnaW9uGAggASgIEgwKBGxvZ28YCSABKAgizgIKElRlbmFudFBhdGNoUmVxdWVzdBIbCgNyZWYYASABKAsyDi5hcHAuVGVuYW50UmVmEg0KBWFsaWFzGAggASgJEgwKBG5hbWUYCiABKAkSDAoEZGVzYxgMIAEoCRIzCgZsYWJlbHMYDiADKAsyIy5hcHAuVGVuYW50UGF0Y2hSZXF1ZXN0LkxhYmVsc0VudHJ5EjAKDGRhdGVfdXBkYXRlZBgaIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSZGF0ZV91cGRhdGVkX2ZvcmNlGBsgASgIEg4KBnJlZ2lvbhgQIAEoCRIbCgRsb2dvGBIgASgLMg0ucGF5ZGF5LkFzc2V0EhEKCWxvZ29fbnVsbBgTIAEoCBotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIp0BChFUZW5hbnRMaXN0UmVxdWVzdBIiCgdmaWx0ZXJzGAEgAygLMhEuYXBwLlRlbmFudEZpbHRlchITCgRzaXplGAIgASgFQgWqAQIIAhIUCgVhZnRlchgDIAEoCUIFqgECCAISFgoHcmV2ZXJzZRgEIAEoCEIFqgECCAISIQoGc2VsZWN0GAYgASgLMhEuYXBwLlRlbmFudFNlbGVjdCJFChJUZW5hbnRMaXN0UmVzcG9uc2USGgoFaXRlbXMYASADKAsyCy5hcHAuVGVuYW50EhMKBG5leHQYAiABKAlCBaoBAggCIisKDFRlbmFudEZpbHRlchIbCgNyZWYYASABKAsyDi5hcHAuVGVuYW50UmVmMs0BCg1UZW5hbnRTZXJ2aWNlEikKA0FkZBIVLmFwcC5UZW5hbnRBZGRSZXF1ZXN0GgsuYXBwLlRlbmFudBIpCgNHZXQSFS5hcHAuVGVuYW50R2V0UmVxdWVzdBoLLmFwcC5UZW5hbnQSLQoFUGF0Y2gSFy5hcHAuVGVuYW50UGF0Y2hSZXF1ZXN0GgsuYXBwLlRlbmFudBI3CgRMaXN0EhYuYXBwLlRlbmFudExpc3RSZXF1ZXN0GhcuYXBwLlRlbmFudExpc3RSZXNwb25zZUItWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0YghlZGl0aW9uc3DoBw", [file_app_payday_tenant, file_google_protobuf_timestamp, file_orm, file_payday_asset]);
 
 /**
  * @generated from message app.TenantAddRequest
@@ -55,6 +57,11 @@ export type TenantAddRequest = Message<"app.TenantAddRequest"> & {
    * @generated from field: string region = 8 [features.field_presence = IMPLICIT];
    */
   region: string;
+
+  /**
+   * @generated from field: payday.Asset logo = 9;
+   */
+  logo?: Asset | undefined;
 };
 
 /**
@@ -158,6 +165,11 @@ export type TenantSelect = Message<"app.TenantSelect"> & {
    * @generated from field: bool region = 8;
    */
   region: boolean;
+
+  /**
+   * @generated from field: bool logo = 9;
+   */
+  logo: boolean;
 };
 
 /**
@@ -224,6 +236,21 @@ export type TenantPatchRequest = Message<"app.TenantPatchRequest"> & {
    * @generated from field: string region = 16;
    */
   region: string;
+
+  /**
+   * @generated from field: payday.Asset logo = 18;
+   */
+  logo?: Asset | undefined;
+
+  /**
+   * Clear logo instead of writing it.
+   * It takes a field of its own because an unset value already means
+   * "leave it alone", so no value could have meant NULL. It wins
+   * outright: setting both this and logo clears.
+   *
+   * @generated from field: bool logo_null = 19;
+   */
+  logoNull: boolean;
 };
 
 /**

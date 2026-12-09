@@ -7,7 +7,7 @@
 package apptest
 
 import (
-	_ "github.com/lesomnus/payday/pdpb"
+	pdpb "github.com/lesomnus/payday/pdpb"
 	_ "github.com/protobuf-orm/protobuf-orm/ormpb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -49,6 +49,7 @@ type Holder struct {
 	xxx_hidden_Directory   string                 `protobuf:"bytes,10,opt,name=directory"`
 	xxx_hidden_Robot       *Robot                 `protobuf:"bytes,11,opt,name=robot"`
 	xxx_hidden_Account     []byte                 `protobuf:"bytes,12,opt,name=account"`
+	xxx_hidden_Portrait    *pdpb.Asset            `protobuf:"bytes,17,opt,name=portrait"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -176,6 +177,13 @@ func (x *Holder) GetAccount() []byte {
 	return nil
 }
 
+func (x *Holder) GetPortrait() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Portrait
+	}
+	return nil
+}
+
 func (x *Holder) SetId(v []byte) {
 	if v == nil {
 		v = []byte{}
@@ -238,6 +246,10 @@ func (x *Holder) SetAccount(v []byte) {
 	x.xxx_hidden_Account = v
 }
 
+func (x *Holder) SetPortrait(v *pdpb.Asset) {
+	x.xxx_hidden_Portrait = v
+}
+
 func (x *Holder) HasTenant() bool {
 	if x == nil {
 		return false
@@ -280,6 +292,13 @@ func (x *Holder) HasRobot() bool {
 	return x.xxx_hidden_Robot != nil
 }
 
+func (x *Holder) HasPortrait() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Portrait != nil
+}
+
 func (x *Holder) ClearTenant() {
 	x.xxx_hidden_Tenant = nil
 }
@@ -302,6 +321,10 @@ func (x *Holder) ClearProfile() {
 
 func (x *Holder) ClearRobot() {
 	x.xxx_hidden_Robot = nil
+}
+
+func (x *Holder) ClearPortrait() {
+	x.xxx_hidden_Portrait = nil
 }
 
 type Holder_builder struct {
@@ -372,6 +395,11 @@ type Holder_builder struct {
 	// says which account a membership is of. Null on a holder that is no
 	// account's -- the seed's admin, which signs in as itself.
 	Account []byte
+	// A picture of the person, a file (payday#413), and personal: the trail
+	// keeps it at no content level, its digest and its name included. Claimed
+	// for the holder's tenant by the holder's own gate, which an overlay's
+	// fields are asked of as an app's entity's are.
+	Portrait *pdpb.Asset
 }
 
 func (b0 Holder_builder) Build() *Holder {
@@ -392,6 +420,7 @@ func (b0 Holder_builder) Build() *Holder {
 	x.xxx_hidden_Directory = b.Directory
 	x.xxx_hidden_Robot = b.Robot
 	x.xxx_hidden_Account = b.Account
+	x.xxx_hidden_Portrait = b.Portrait
 	return m0
 }
 
@@ -399,7 +428,7 @@ var File_app_payday_holder_proto protoreflect.FileDescriptor
 
 const file_app_payday_holder_proto_rawDesc = "" +
 	"\n" +
-	"\x17app/payday/holder.proto\x12\x03app\x1a\x11app/profile.proto\x1a\x0fapp/robot.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x17app/payday/tenant.proto\"\x97\a\n" +
+	"\x17app/payday/holder.proto\x12\x03app\x1a\x11app/profile.proto\x1a\x0fapp/robot.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x12payday/asset.proto\x1a\x17app/payday/tenant.proto\"\xd0\a\n" +
 	"\x06Holder\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12\x1c\n" +
@@ -418,7 +447,8 @@ const file_app_payday_holder_proto_rawDesc = "" +
 	" \x01(\tB\b\xaa\xc1\x16\x04\x10\x01\x18\x00R\tdirectory\x12(\n" +
 	"\x05robot\x18\v \x01(\v2\n" +
 	".app.RobotB\x06\xf2\x82\x16\x028\x01R\x05robot\x12\"\n" +
-	"\aaccount\x18\f \x01(\fB\b\xea\x82\x16\x04\x10@8\x01R\aaccount\x1a9\n" +
+	"\aaccount\x18\f \x01(\fB\b\xea\x82\x16\x04\x10@8\x01R\aaccount\x127\n" +
+	"\bportrait\x18\x11 \x01(\v2\r.payday.AssetB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x01R\bportrait\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\xd1\x01\xca\xfc\x15\x87\x01\x12\x0f\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x00\xa2\x01\x00\x1a\x1f\x12\x04slug\x1a\t\n" +
@@ -451,6 +481,7 @@ var file_app_payday_holder_proto_goTypes = []any{
 	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
 	(*Profile)(nil),               // 4: app.Profile
 	(*Robot)(nil),                 // 5: app.Robot
+	(*pdpb.Asset)(nil),            // 6: payday.Asset
 }
 var file_app_payday_holder_proto_depIdxs = []int32{
 	2, // 0: app.Holder.tenant:type_name -> app.Tenant
@@ -460,11 +491,12 @@ var file_app_payday_holder_proto_depIdxs = []int32{
 	3, // 4: app.Holder.date_created:type_name -> google.protobuf.Timestamp
 	4, // 5: app.Holder.profile:type_name -> app.Profile
 	5, // 6: app.Holder.robot:type_name -> app.Robot
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	6, // 7: app.Holder.portrait:type_name -> payday.Asset
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_app_payday_holder_proto_init() }

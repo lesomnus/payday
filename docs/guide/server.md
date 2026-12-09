@@ -48,12 +48,20 @@ layer of its own and adds one when it has a rule to put there.
 The stacking itself is in `cmd/serve.go`, in your repository:
 
 ```go
-stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild())
+stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
 ```
 
 `app.Build` takes the innermost server and then each builder in turn, so **the
 last one given handles the request first**. `pd.GateBuild()` is last, which puts
 the gate outermost: nothing behind it has to ask again.
+
+`pd.GateAssets` is the store the gate claims files in: an entity's
+`payday.Asset` field is claimed by the gate, for the tenant of the row, on every
+Add, AddMany item, Patch and Apply that sets it ([files](files.md)). `assets` is
+`c.Assets.Store()`, made before the stack. A schema with such a field refuses to
+build the gate without a store, naming the fields and `assets.dir`; a schema
+with none takes the option and ignores it, so the line `pd new` writes is the
+same for both.
 
 That line is ten lines of wiring rather than `pd.Serve(cfg)` because the order of
 the stack and the existence of an ungated instance are the two most load-bearing
