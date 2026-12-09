@@ -69,3 +69,20 @@ func (e *Engine) Unaliased(ctx context.Context, typ string) error {
 		map[string]any{"remove": map[string]any{"index": ix, "alias": e.typeAlias(typ)}},
 	}}, nil)
 }
+
+// Window makes the indexes `e` makes hold a result window of `n`
+// (`index.max_result_window`) and `e` ask no more of one search than that: the
+// window a deployment has at ten thousand, made short enough to fill.
+func (e *Engine) Window(n int) {
+	e.IndexWindow(n)
+	e.window = n
+}
+
+// IndexWindow makes the indexes `e` makes hold a result window of `n`, and
+// leaves what `e` asks as it is: an index whose window an operator lowered.
+func (e *Engine) IndexWindow(n int) {
+	if e.settings == nil {
+		e.settings = map[string]any{}
+	}
+	e.settings["max_result_window"] = n
+}

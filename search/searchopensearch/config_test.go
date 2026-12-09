@@ -112,3 +112,32 @@ func TestItIsBuiltFromConfiguration(t *testing.T) {
 	defer e.(*searchopensearch.Engine).Close()
 	x.NoError(e.(*searchopensearch.Engine).Ping(t.Context()))
 }
+
+// TestEveryWordIsAnOption: `every_word` is read as a boolean, false unless
+// said, and a value that is not one is refused, by the field it is for, as
+// any option's is.
+func TestEveryWordIsAnOption(t *testing.T) {
+	x := require.New(t)
+	for _, c := range []struct {
+		options map[string]any
+		want    bool
+	}{
+		{map[string]any{"addrs": []any{"https://search-0:9200"}, "index": "app"}, false},
+		{map[string]any{"addrs": []any{"https://search-0:9200"}, "index": "app", "every_word": false}, false},
+		{map[string]any{"addrs": []any{"https://search-0:9200"}, "index": "app", "every_word": true}, true},
+	} {
+		var v searchopensearch.Config
+		x.NoError(config.SearchConfig{Engine: searchopensearch.Name, Options: c.options}.Decode(&v), "%v", c.options)
+		x.Equal(c.want, v.EveryWord, "%v", c.options)
+	}
+
+	var v searchopensearch.Config
+	err := config.SearchConfig{Engine: searchopensearch.Name, Options: map[string]any{
+		"addrs": []any{"https://search-0:9200"}, "index": "app", "every_word": "yes-please",
+	}}.Decode(&v)
+	x.ErrorContains(err, "Config.EveryWord of type bool")
+	_, err = config.SearchConfig{Engine: searchopensearch.Name, Options: map[string]any{
+		"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "every_word": "yes-please",
+	}}.Build(t.Context())
+	x.ErrorContains(err, "Config.EveryWord of type bool")
+}
