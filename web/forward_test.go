@@ -767,6 +767,93 @@ func TestWhatCannotBeReadIsSaidAsBefore(t *testing.T) {
 	}
 }
 
+// TestARefusalBeforeAnyWriteIsTheServers: a call the gRPC server refuses
+// before it writes anything -- an interceptor's refusal, a message larger than
+// it takes -- is answered with the server's code and words, over gRPC-Web and
+// Connect, with many calls at once.
+//
+// Such an answer is trailers only, so the call can be over before the hop
+// waits for it, and the hop once took that end, now and then, for a caller
+// that had gone away: `canceled`. Many calls at once because that is what
+// gives the end its head start, and even so this caught it in about one run in
+// four; the hop's own test (TestACallThatHasEndedIsAnswered) is what holds it
+// every time.
+func TestARefusalBeforeAnyWriteIsTheServers(t *testing.T) {
+	refuse := grpc.ChainUnaryInterceptor(func(context.Context, any, *grpc.UnaryServerInfo, grpc.UnaryHandler) (any, error) {
+		return nil, status.Error(codes.PermissionDenied, "not this one")
+	})
+
+	for _, tc := range []struct {
+		name string
+		e    *entrance
+		msg  []byte
+
+		code, message string
+	}{
+		{"by an interceptor", enter2(t, config.ServerConfig{}, refuse), ofSize(t, 16), "permission_denied", "not this one"},
+		{"as too large", enter2(t, config.ServerConfig{}, grpc.MaxRecvMsgSize(1024)), ofSize(t, 2048), "resource_exhausted", sentence(1024)},
+	} {
+		for _, p := range []struct {
+			ct   string
+			body []byte
+		}{
+			{"application/grpc-web+proto", framed(0, tc.msg)},
+			{"application/proto", tc.msg},
+		} {
+			t.Run(tc.name+"/"+p.ct, func(t *testing.T) {
+				// Read whole on the goroutine that asked, and looked at here,
+				// where a failure may stop the test.
+				answers := make(chan *http.Response, 32*25)
+				failures := make(chan error, 32*25)
+
+				var wg sync.WaitGroup
+				for range 32 {
+					wg.Go(func() {
+						for range 25 {
+							r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, tc.e.url+"/payday.webtest.Samples/Echo", bytes.NewReader(p.body))
+							if err != nil {
+								failures <- err
+								continue
+							}
+							r.Header.Set("Content-Type", p.ct)
+							if p.ct == "application/proto" {
+								r.Header.Set("Connect-Protocol-Version", "1")
+							}
+
+							res, err := tc.e.client.Do(r)
+							if err != nil {
+								failures <- err
+								continue
+							}
+
+							b, err := io.ReadAll(res.Body)
+							_ = res.Body.Close()
+							if err != nil {
+								failures <- err
+								continue
+							}
+							res.Body = io.NopCloser(bytes.NewReader(b))
+							answers <- res
+						}
+					})
+				}
+				wg.Wait()
+				close(answers)
+				close(failures)
+
+				for err := range failures {
+					require.NoError(t, err)
+				}
+				for res := range answers {
+					got := refusalOf(t, p.ct, res)
+					require.Equal(t, tc.code, got.code, "%+v", got)
+					require.Equal(t, tc.message, got.message)
+				}
+			})
+		}
+	}
+}
+
 // TestAnAnswerIsAsItWasAsked: nothing is compressed on the way out, whatever
 // the client accepts, and a compressed request is refused rather than read --
 // as the entrance always answered.

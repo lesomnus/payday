@@ -109,14 +109,39 @@ func (h hop) Do(req *http.Request) (*http.Response, error) {
 		w.finish()
 	}()
 
+	res, err := w.made(ctx)
+	if err != nil {
+		// grpc-go may still be reading it; a closed pipe is an error to that
+		// reader, not a race.
+		closeBody()
+	}
+
+	return res, err
+}
+
+// made is the response once its head is ready, or the error of a call that
+// ended with none: a caller that went away first.
+//
+// The call's own end cancels `ctx` too, after `finish` has made the head. A
+// response with a body cannot get there before `Do` waits, its first write
+// waiting on the pipe for a reader; one with none can -- every refusal made
+// before anything is written, which gRPC answers in trailers only -- and both
+// are then ready, and a `select` takes either of two ready cases at random. So
+// a done context is not yet a call with no answer: the head is looked at once
+// more, and a call that was answered is answered however fast it ended. Waiting
+// on the head alone and leaving the context out would wait for good on a
+// caller that went away before a stream wrote anything.
+func (w *sink) made(ctx context.Context) (*http.Response, error) {
 	select {
 	case <-w.ready:
 		return w.res, nil
 	case <-ctx.Done():
-		// grpc-go may still be reading it; a closed pipe is an error to that
-		// reader, not a race.
-		closeBody()
+	}
 
+	select {
+	case <-w.ready:
+		return w.res, nil
+	default:
 		return nil, ctx.Err()
 	}
 }
