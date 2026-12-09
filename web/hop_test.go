@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -68,4 +69,33 @@ func TestTheHopClosesTheBodyItWasGiven(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestACallThatHasEndedIsAnswered: a response whose head is ready is what the
+// hop answers, though the call's context is done as well -- which is how a call
+// the server refused before writing anything is found, if it ran to its end
+// before the hop began to wait. Only a call with no head is the context's
+// error.
+//
+// Asked a thousand times because a `select` on the two takes either at
+// random: such a wait passes this once in 2^1000, where a call needs the hop's
+// goroutine to lose the processor at the wrong moment to meet it at all.
+func TestACallThatHasEndedIsAnswered(t *testing.T) {
+	x := require.New(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	w := &sink{ready: make(chan struct{}), res: &http.Response{StatusCode: http.StatusOK}}
+	close(w.ready)
+	for range 1000 {
+		res, err := w.made(ctx)
+		x.NoError(err)
+		x.Same(w.res, res)
+	}
+
+	w = &sink{ready: make(chan struct{}), res: &http.Response{}}
+	res, err := w.made(ctx)
+	x.ErrorIs(err, context.Canceled)
+	x.Nil(res)
 }
