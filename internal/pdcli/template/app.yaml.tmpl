@@ -116,3 +116,19 @@ spin:
 #   by:
 #     holder:
 #       profile: gdpr
+
+# Where the files rows refer to are kept: a directory, a namespace per tenant.
+# Left out, none are -- nothing is served at `path`, and a write that claims a
+# file has nowhere to find it. A file is uploaded over `server.http` and a row
+# is written with its digest; it is never sent through an RPC.
+#
+# `max_upload_size` and `max_embedded_size` are bytes; `hold` is how long an
+# upload waits for a row to claim it before `every`'s sweep erases it.
+#
+# assets:
+#   dir: /var/lib/{{.Name}}/assets
+#   path: /assets/
+#   max_upload_size: 67108864
+#   max_embedded_size: 65536
+#   hold: 24h
+#   every: 1h

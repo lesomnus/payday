@@ -22,6 +22,7 @@ import (
 	"github.com/lesomnus/payday/web"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/cmd"
 )
 
 // The browser half, checked the way the TypeScript half is: against the server
@@ -34,15 +35,16 @@ import (
 // the wall, the credential and the errors are the ones a gRPC client gets.
 
 // serving is the app on an Http handler, the way a deployment with an address
-// in `server.http` serves it.
+// in `server.http` serves it: what [cmd.Server.Http] mounts, the files among
+// it when the app keeps any.
 func (b *built) serving(t *testing.T) *httptest.Server {
 	t.Helper()
 	x := require.New(t)
 
-	h, err := web.New(config.HttpConfig{
+	h, err := b.Http(t.Context(), cmd.Config{Server: config.ServerConfig{Http: config.HttpConfig{
 		AllowWeb: true,
 		Origins:  []string{"http://localhost:5173"},
-	}, b.grpc(t))
+	}}}, b.grpc(t))
 	x.NoError(err)
 
 	// The app's own, which is the half payday cannot fill: `auth` reads a

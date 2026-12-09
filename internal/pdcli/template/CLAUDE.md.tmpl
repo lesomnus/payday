@@ -160,6 +160,17 @@ go run ./cmd/{{.Name}} config env    # every variable this can be told through
 cd ts && npm install && npm run dev
 ```
 
+## Files are not uploaded through an RPC
+
+No `bytes` field on a request for a file, and no RPC that takes one. A file is
+`POST`ed over HTTP to `assets.path` (`/assets/`), which answers its digest; the
+row is written with that digest in a `payday.Asset`, and the RPC that writes it
+hands it to `s.Assets.Claim` with the tenant **of the row**. A message is held
+whole in memory, capped at the server's size, a third larger as a page's JSON,
+and cut by the call's deadline; the upload is none of those. `embedded` is for
+a file of a few KiB and no more. payday's `docs/guide/files.md` has the flow,
+the config and the two methods a policy is asked about.
+
 ## `auth.Plain` is not for production
 
 It believes what the caller writes. It is right for tests and a sandbox, and

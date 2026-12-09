@@ -39,4 +39,9 @@ type Config struct {
 	// What the values are is what this app is regulated as, which payday cannot
 	// know. `trail.Profiles` carries the sentence each number comes from.
 	Audit config.AuditConfig `yaml:"audit"`
+
+	// Where the files rows refer to are kept, and how much of one is taken.
+	// Empty is none: nothing is served at `assets.path`, and a claim has
+	// nowhere to look. See `docs/guide/files.md`.
+	Assets config.AssetsConfig `yaml:"assets"`
 }

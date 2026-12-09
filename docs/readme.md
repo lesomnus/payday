@@ -20,6 +20,7 @@ comments, which are where the detail actually lives.
 | [Resource events](guide/resources.md) | the shared Watch API, CEL filters and mutation images, and where Search is wired |
 | [More than one proto package](guide/packages.md) | `option (payday.app)`, and two apps linked into one process |
 | [Refusals](guide/errors.md) | a field-level error, from the server to a form field |
+| [Files](guide/files.md) | a file a row refers to: uploaded over HTTP and never through an RPC, claimed by digest for the row's tenant, downloaded by the URL the row keeps; the config, the two methods a policy is asked about, what the requests go through, and the limits that are decisions |
 | [Putting a login in front of an app](guide/signing-in.md) | a session cookie, where it lives, and whether you need an identity provider at all |
 | [Accepting an SSO access token](guide/access-tokens.md) | RFC 9068 verification, scopes and external directory subjects |
 | [Requiring a recent sign-in](guide/fresh-authentication.md) | authentication facts, approval freshness and separate person/device evidence |
