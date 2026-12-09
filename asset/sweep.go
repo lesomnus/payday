@@ -4,10 +4,49 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/lesomnus/flob"
+	"github.com/lesomnus/otx/log"
+
+	"github.com/lesomnus/payday/spin"
 )
+
+// DefaultEvery is how often [Sweeping] sweeps when it is told nothing: an
+// hour, which against a hold of a day keeps an upload at most an hour past it.
+const DefaultEvery = time.Hour
+
+// Sweeping is [Store.Sweep] every `every` -- [DefaultEvery] for a duration
+// that is not positive -- as a loop for `spin.Run`. It is `payday.asset`, and
+// under a lease one process of a deployment runs it.
+//
+// A pass that fails is logged, at ERROR with what it erased before it failed,
+// and the loop goes on: a store that failed once may not the next time, and
+// what a failed sweep costs is room, an hour at a time, where ending the
+// process for it would cost every request it was answering. The log is what
+// says it has gone on failing, and the reason [Store.Sweep] refuses rather
+// than passes over a store it cannot sweep.
+func Sweeping(s *Store, every time.Duration) spin.Spinner {
+	if every <= 0 {
+		every = DefaultEvery
+	}
+
+	return spin.Called("payday.asset", spin.Every(every, func(ctx context.Context) error {
+		n, err := s.Sweep(ctx)
+		switch {
+		case err != nil && ctx.Err() != nil:
+			// The process stopping in the middle of a pass, which is not
+			// the store failing.
+		case err != nil:
+			log.From(ctx).ErrorContext(ctx, "asset: sweep", slog.Int("erased", n), slog.Any("err", err))
+		case n > 0:
+			log.From(ctx).InfoContext(ctx, "asset: sweep", slog.Int("erased", n))
+		}
+
+		return nil
+	}))
+}
 
 // Sweep erases every upload that has waited longer than [Options.Hold] for a
 // claim, in every tenant's inbox, and then has the store give back the bytes
