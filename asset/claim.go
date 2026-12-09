@@ -21,10 +21,11 @@ import (
 // caller's; see the package comment.
 //
 //   - Nil is nil: a request that did not set the field.
-//   - A `ref` is found by its digest in the tenant's namespace, or else in
-//     its inbox, and linked from there. One that is in neither -- including
-//     one uploaded for another tenant -- is FailedPrecondition, at
-//     `ref.digest`: the request is well written and names nothing.
+//   - A `ref` is found by its digest in the tenant's namespace, and taken
+//     again there, or else in its inbox, and linked from there. One that is
+//     in neither -- including one uploaded for another tenant -- is
+//     FailedPrecondition, at `ref.digest`: the request is well written and
+//     names nothing.
 //   - `embedded` is stored in the tenant's namespace, up to the limit.
 //
 // What it answers with has `ref.size` from the store and `ref.url` from
@@ -102,10 +103,28 @@ func (s *Store) Claim(ctx context.Context, tenant pdid.Id, a *pdpb.Asset) (*pdpb
 // The size is held to what the request said before the link, so that a
 // refused claim leaves the tenant's namespace as it was rather than holding a
 // file no row refers to.
+//
+// A file the tenant holds already is taken again ([refresh]): a comparison
+// moves what nothing refers to once the namespace took it longer than a hold
+// ago ([Store.Compare]), and the write this claim is for has not committed
+// yet, so no row refers to the file until it does. Without it, a row written
+// today that refers to a file last claimed a year ago could find the file
+// moved between the claim and its commit. Found and then gone -- moved in the
+// moment between the look and the refresh -- it is in the inbox, and linked
+// back from there as an upload is.
 func (s *Store) link(ctx context.Context, tenant pdid.Id, d flob.Digest, said int64) (int64, error) {
 	held := s.stores.Use(tenantNamespace(tenant))
 	if size, err := sizeIn(ctx, held, d); err == nil {
-		return size, checkSize(said, size)
+		if err := checkSize(said, size); err != nil {
+			return 0, err
+		}
+		switch err := refresh(ctx, held, d); {
+		case err == nil:
+			return size, nil
+		case errors.Is(err, flob.ErrNotExist):
+		default:
+			return 0, failed(ctx, err)
+		}
 	} else if !errors.Is(err, flob.ErrNotExist) {
 		return 0, failed(ctx, err)
 	}
@@ -143,14 +162,32 @@ func (s *Store) link(ctx context.Context, tenant pdid.Id, d flob.Digest, said in
 }
 
 // embed stores `b` in the tenant's namespace and answers with its digest and
-// size. The same bytes held already are the same answer.
+// size. The same bytes held already are the same answer, and are taken again
+// as [Store.link] takes a file the tenant holds.
 func (s *Store) embed(ctx context.Context, tenant pdid.Id, b []byte) (flob.Digest, int64, error) {
-	m, err := s.stores.Use(tenantNamespace(tenant)).Add(ctx, flob.Meta{}, bytes.NewReader(b))
-	if err != nil && !errors.Is(err, flob.ErrAlreadyExists) {
-		return "", 0, failed(ctx, err)
+	held := s.stores.Use(tenantNamespace(tenant))
+
+	// Twice at most: the second Add is for bytes a comparison moved out in
+	// the moment between the first and the refresh, and a moment is not
+	// going to come twice.
+	for range 2 {
+		m, err := held.Add(ctx, flob.Meta{}, bytes.NewReader(b))
+		switch {
+		case err == nil:
+			return m.Digest, int64(len(b)), nil
+		case !errors.Is(err, flob.ErrAlreadyExists):
+			return "", 0, failed(ctx, err)
+		}
+
+		switch err := refresh(ctx, held, m.Digest); {
+		case err == nil:
+			return m.Digest, int64(len(b)), nil
+		case !errors.Is(err, flob.ErrNotExist):
+			return "", 0, failed(ctx, err)
+		}
 	}
 
-	return m.Digest, int64(len(b)), nil
+	return "", 0, failed(ctx, errors.New("the file was erased each time it was found held"))
 }
 
 func sizeIn(ctx context.Context, st flob.Store, d flob.Digest) (int64, error) {

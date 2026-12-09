@@ -69,6 +69,9 @@ func TestTheReferenceAppIsWell(t *testing.T) {
 	// resolves a call by them.
 	x.NotContains(v, "declare nothing they read")
 	x.NotContains(v, "no resolver serves a call as one")
+
+	// And it has files (payday#416), which its loop compares with the rows.
+	x.NotContains(v, "nothing compares them")
 }
 
 // TestDoctorAsksWhatAFieldOfAnEntityThatHoldsPeopleIs: an entity with a

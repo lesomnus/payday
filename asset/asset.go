@@ -37,6 +37,31 @@
 // nothing was uploaded under -- even when that tenant holds the same bytes from
 // an upload of its own.
 //
+// # A file nothing refers to
+//
+// A row lets go of a file when it is erased for good, or its field is changed
+// or cleared, and a claim whose write then failed leaves a file no row ever
+// referred to. Nothing on the write path knows: rows of one tenant share a
+// file, so no row's letting go is the file's end, and nothing that runs after
+// a write commits could be trusted to see every write. So a pass compares
+// instead ([Store.Compare]): it is handed what the rows refer to, `(tenant,
+// digest)`, read by the caller -- the generated `pd.AssetRefs`, from every
+// column that is a `payday.Asset` -- and moves what a tenant holds and nothing
+// refers to into the tenant's inbox, once the tenant last took it longer than
+// a hold ago. The inbox's sweep erases it a hold later. A file a row refers to
+// that is found in the inbox is linked back on the way.
+//
+// What it costs is the files the rows refer to, held in memory for the pass:
+// about 150 bytes for each distinct `(tenant, digest)`, and nothing more for
+// a row that shares one, so 15 MB for a hundred thousand rows of a file each.
+// Read again from the rows on every pass rather than kept as a table beside
+// them, which every write -- an app's own and the generated ones -- would have
+// to keep in the same transaction to be believed.
+//
+// An app that has to be rid of files now and not a hold from now erases them
+// ([Store.Erase], through the generated `pd.AssetErase`), or empties a tenant
+// that leaves ([Store.Empty]).
+//
 // # Placing a refusal
 //
 // A refusal of Claim names its field relative to the asset, and a caller puts
@@ -109,10 +134,16 @@ type Options struct {
 	EmbeddedLimit int64
 
 	// Hold is how long an upload waits to be claimed, counted from the last
-	// time it was uploaded.
+	// time it was uploaded; how long a file of a tenant's that no row refers
+	// to is kept, counted from the last time it was claimed; and the grace a
+	// reclaim gives bytes nothing refers to. One for the three, so that what
+	// keeps a file is one length to hold longer than anything that could
+	// race it -- a write between its claim and its commit, two builds side
+	// by side.
 	Hold time.Duration
 
-	// Now is the clock [Store.Sweep] reads; nil is the wall's.
+	// Now is the clock [Store.Sweep] and [Store.Compare] read; nil is the
+	// wall's. What a store says it took a file at is the store's own.
 	Now func() time.Time
 }
 
@@ -203,12 +234,23 @@ func inboxNamespace(tenant pdid.Id) string  { return inboxPrefix + tenant.String
 // namespace that does not read back as exactly what [inboxNamespace] writes is
 // somebody else's, and nothing here erases it.
 func inboxOf(ns string) (pdid.Id, bool) {
-	rest, ok := strings.CutPrefix(ns, inboxPrefix)
+	return namespaceOf(ns, inboxPrefix)
+}
+
+// tenantOf is the tenant whose own namespace `ns` is, and whether it is one,
+// by the rule [inboxOf] reads an inbox by: a comparison moves nothing out of
+// a namespace that is not exactly one this package writes.
+func tenantOf(ns string) (pdid.Id, bool) {
+	return namespaceOf(ns, tenantPrefix)
+}
+
+func namespaceOf(ns string, prefix string) (pdid.Id, bool) {
+	rest, ok := strings.CutPrefix(ns, prefix)
 	if !ok {
 		return pdid.Nil, false
 	}
 	id, err := pdid.Parse(rest)
-	if err != nil || inboxNamespace(id) != ns {
+	if err != nil || id.IsZero() || prefix+id.String() != ns {
 		return pdid.Nil, false
 	}
 
@@ -246,8 +288,8 @@ func (s *Store) Upload(ctx context.Context, tenant pdid.Id, r io.Reader) (*pdpb.
 
 	case errors.Is(err, flob.ErrAlreadyExists):
 		// flob does not move `Added` for a digest it already holds, and a
-		// label does; the labels are none, as they were.
-		if err := inbox.Label(ctx, m.Digest, nil); err != nil {
+		// label does.
+		if err := refresh(ctx, inbox, m.Digest); err != nil {
 			if errors.Is(err, flob.ErrNotExist) {
 				// Swept between the two, which takes an upload a whole hold
 				// old being sent again at the moment of the sweep. Answering

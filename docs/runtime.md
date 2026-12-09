@@ -74,6 +74,7 @@ table is for finding the right one.
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
 | [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is |
 | [`spin`](../spin) | background work a layer has, found rather than declared |
+| [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's inbox, claimed into the tenant by digest as a write refers to one, downloaded through the app's own interceptors, and kept to what the rows refer to by `pd.AssetSweeping`'s pass |
 | [`meter`](../meter) | what each tenant holds, measured on a schedule and on request, and handed to the app's sink: the readings of `pd.Meters` and of the app's own meters, and the convention for flows |
 | [`entitle`](../entitle) | what each tenant is entitled to: a copy of a source's grants, read in the transaction of the write it decides -- a limit locked there -- and the follower that keeps it, through the `pd.Entitlements` and `pd.EntitlementCopy` an app that declares one is generated |
 | [`watch`](../watch) | publishes what a call changed, once its transaction committed |
@@ -1653,6 +1654,62 @@ half of lines put off, so neither waits on the other.
 
 See [the search guide](guide/search.md#13-the-engine-and-the-index-it-keeps).
 
+### The files' pass is one of them (payday#416)
+
+The files rows refer to (`asset`, [the guide](guide/files.md)) are kept to what
+the rows refer to by a loop, `pd.AssetSweeping`, under the lease as
+`payday.asset`. Nothing on the write path erases a file: rows of one tenant
+share one, so no row's letting go is the file's end, and nothing that runs
+after a write commits can be made to see every write -- an app's own RPC
+writes rows the generated ones never see. So each pass compares instead:
+
+1. **It reads what the rows refer to.** Every column that is a `payday.Asset`,
+   one at a time, below the wall, in pages by key (`pd.AssetRefs`): a tenant
+   and a digest for each row that holds a file, read off the URL the claim
+   wrote. A row erased by a stamp holds its file; the history of a row
+   (`past`) and the trail hold nothing. What an app keeps elsewhere it says
+   with `pd.AssetsReferredBy`. Read whole before anything else, and a read that
+   fails is a pass that does nothing.
+2. **It moves what nothing refers to.** A file of a tenant's that no row refers
+   to and that the tenant last claimed more than a hold ago is linked into the
+   tenant's inbox and taken out of its namespace -- not erased.
+3. **It heals.** A file a row refers to that is in the inbox and not in the
+   namespace is linked back, and said at WARN; one in neither is said too.
+4. **It sweeps the inboxes and reclaims**, as `asset.Sweeping` did: what has
+   waited a hold in an inbox is erased, a moved file among it.
+
+A move and not an erasure because two things make a file a row refers to look
+like one nothing does, and both are undone within the hold: a claim is made
+before the write that refers to it commits -- and refreshes the time the file
+was last claimed, so the pass passes over it -- and while a deployment rolls, a
+process of the build before may run the pass knowing nothing of a column the
+new one added. A schema with no column that is a file, and nothing said by the
+app, compares nothing and only sweeps: what such an app claimed is referred to
+from where generated code cannot read.
+
+The cost is the files referred to, held in memory for a pass -- about 150 bytes
+for each distinct tenant and digest -- and a read of one column of every row
+that has one, each pass. That is the decision payday#410 made against a table
+of references kept in each write's transaction, which every write path, an
+app's own among them, would have to keep to be believed; if the rows outgrow a
+pass, that is when to look at it again.
+
+**Forgetting a person, and a tenant leaving.** Both are the app's to start, as
+`trail.Policy.Forget` and `Policy.PurgeTenant` are, and neither has to wait for
+the pass. Forgetting a person is, in order: the rows that held the person's
+files erased for good or emptied, in the app's transaction; once that has
+committed, `pd.AssetErase` with the digests -- never before, since a rollback
+brings rows back and no file -- which passes over a digest a row still refers
+to and says so; and the trail's half, `Policy.Forget`, which finds nothing of a
+file field declared `personal` to blank, its digest included, since such a
+field is on the trail at no level. A tenant leaving is
+`s.Assets.Empty(ctx, tenant)` beside `PurgeTenant`. An erased file cannot be
+downloaded or claimed from the moment it returns; its bytes are gone at once on
+a memory store, as a rule on a directory store, and on any store by the
+reclaim of a pass a hold later. An app that calls neither loses nothing by it:
+once the rows are gone, the pass moves their files out a hold after they were
+last claimed, and erases them a hold after that.
+
 ### The access record (#111)
 
 The trail is what was **written**. A deployment that processes personal data is
@@ -1786,8 +1843,6 @@ because a reader cannot tell them apart.
   exemption *for*. The **actor** is not touched: it is personal data only
   because it resolves, which is a property of the row it points at, and blanking
   it would destroy *who did this*.
-- **Files and blobs.** Not payday's concern. An app that needs them attaches
-  something that does them.
 - **Jobs and schedules.** `spin` is a background loop a layer owns; a job queue
   is a durable list of work. `spin` makes a place for one to sit and is not one.
 - **A superuser.** See above.

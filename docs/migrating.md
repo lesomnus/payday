@@ -36,6 +36,54 @@ takes them by moving that module, and its payday stays where it is.
   many times a second says `false`. [The
   guide](guide/search.md#a-write-and-when-it-is-found) says what each costs.
 
+## A file no row refers to is taken away
+
+**It applies to you** if your app keeps files (`assets.dir`, or a store it
+hands in) and its `cmd/serve.go` puts `asset.Sweeping` on the spin list -- every
+app wired since files came. `go tool pd doctor` says so of an app whose schema
+has a `payday.Asset` field:
+
+```
+the schema has files -- app.Report.file -- and nothing compares them with what the rows refer to: `pd.AssetSweeping` is called nowhere, ...
+```
+
+The loop that kept the files swept the uploads nobody claimed and nothing else,
+so every file a row let go of -- a row erased for good, a field changed or
+cleared, a write that failed after its claim -- stayed in its tenant's
+namespace. The generated `pd.AssetSweeping` compares the files with what the
+rows' `payday.Asset` columns refer to, and moves what nothing refers to out a
+hold after it was last claimed (payday#416). In `cmd/serve.go`, in place of
+`asset.Sweeping(s.Assets, c.Assets.Every)`:
+
+```go
+if s.Assets != nil {
+	s.Spin = append(s.Spin, pd.AssetSweeping(client, s.Assets, c.Assets.Every))
+}
+```
+
+`client` is the `*ent.Client` `Build` makes. It is the same lease name,
+`payday.asset`, so while a deploy rolls one process runs one loop or the other.
+
+**Until then** nothing is taken that was not before, and nothing is lost: the
+files a row let go of stay where they are, and the first pass of the new loop
+takes them all at once -- whatever no row refers to and was last claimed more
+than a hold ago. So, before you switch:
+
+- **A digest your app keeps in a column of its own** -- a file its own RPC
+  claimed into a field that is not a `payday.Asset` -- is a file the pass sees
+  nothing refer to. Say it, `pd.AssetSweeping(client, s.Assets,
+  c.Assets.Every, pd.AssetsReferredBy(refs))`, with `refs` yielding a tenant
+  and a digest for each; or it goes. A schema with no `payday.Asset` field
+  compares nothing unless told.
+- **`assets.hold`** is now also how long a file nothing refers to waits, and it
+  has to be longer than two builds of the app ever run side by side: an older
+  build's pass moves out what only a column it does not know refers to, and
+  the newer one puts it back only within the hold.
+
+A claim of a file the tenant holds already now refreshes the time it was last
+claimed, which is what keeps it from a pass while the write that claimed it
+commits; nothing to change for it. See [files](guide/files.md#9-when-a-file-goes).
+
 ## The gate claims a file a row refers to
 
 **It applies to you** if an entity of your schema has a `payday.Asset` field --
