@@ -46,8 +46,11 @@
 // from.
 //
 // Inside the file, `${env:NAME}` is resolved, so a secret can be named in the
-// file without being written in it, and `${file:/path}` names a secret that is
-// re-read when it is rotated.
+// file without being written in it, and `${file:/path}`, in a field declared
+// for one (a `ref.String`, a `cfg.Secret`), names a secret that is re-read
+// when it is rotated. Anywhere else it is refused as the file is read: an
+// engine's options are a map, and name a file by an option of the adapter's
+// ([SearchConfig]).
 //
 // A block's default is answered when the value is asked for --
 // [ServerConfig.ListenAddr] -- rather than written into the field, so that an

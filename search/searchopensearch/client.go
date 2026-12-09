@@ -72,7 +72,7 @@ func newClient(c Config) (*client, error) {
 	if c.CA != "" {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(c.CA)) {
-			return nil, errors.New("ca: holds no PEM certificate; write the bundle, or ${file:/path/to/ca.pem}")
+			return nil, errors.New("ca: holds no PEM certificate; write the bundle, or name its file in ca_file")
 		}
 		tc.RootCAs = pool
 	}

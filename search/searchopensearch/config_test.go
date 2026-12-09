@@ -141,3 +141,26 @@ func TestEveryWordIsAnOption(t *testing.T) {
 	}}.Build(t.Context())
 	x.ErrorContains(err, "Config.EveryWord of type bool")
 }
+
+// TestTheNewOptionsAreOptions: `force_refresh` is read as a boolean, false
+// unless said, and refused as any option's wrong type is; `password_file` and
+// `ca_file` are read as paths.
+func TestTheNewOptionsAreOptions(t *testing.T) {
+	x := require.New(t)
+	base := func(kv ...any) map[string]any {
+		m := map[string]any{"addrs": []any{"https://search-0:9200"}, "index": "app"}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		return m
+	}
+	var v searchopensearch.Config
+	x.NoError(config.SearchConfig{Engine: searchopensearch.Name, Options: base()}.Decode(&v))
+	x.False(v.ForceRefresh)
+	x.NoError(config.SearchConfig{Engine: searchopensearch.Name, Options: base("force_refresh", true, "password_file", "/run/secrets/search", "ca_file", "/etc/ca.pem")}.Decode(&v))
+	x.True(v.ForceRefresh)
+	x.Equal("/run/secrets/search", v.PasswordFile)
+	x.Equal("/etc/ca.pem", v.CAFile)
+	err := config.SearchConfig{Engine: searchopensearch.Name, Options: base("force_refresh", "yes-please")}.Decode(&searchopensearch.Config{})
+	x.ErrorContains(err, "Config.ForceRefresh of type bool")
+}
