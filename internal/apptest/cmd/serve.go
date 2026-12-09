@@ -673,7 +673,7 @@ func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, err
 // what a deployment serves rather than a mux of its own. Called after
 // [Server.Grpc] made `g`, whose chain the files are served through.
 func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, error) {
-	h, err := web.New(c.Server.Http, g)
+	h, err := web.New(c.Server, g)
 	if err != nil {
 		return nil, err
 	}

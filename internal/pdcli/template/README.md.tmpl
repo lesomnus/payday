@@ -300,7 +300,7 @@ brings, not about what is reachable where.
 Whatever else this app serves over HTTP goes on the same mux, in `serve.go`:
 
 ```go
-h, err := web.New(c.Server.Http, g)
+h, err := web.New(c.Server, g)
 h.Handle("GET /session", sessions.Serve(login))
 h.Handle("POST /session", sessions.Serve(login))
 h.Handle("DELETE /session", sessions.Serve(login))

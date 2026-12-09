@@ -466,7 +466,7 @@ func TestAnAddressWithNothingConfiguredIsStillAMux(t *testing.T) {
 	x := require.New(t)
 	b, _ := build(t)
 
-	h, err := web.New(config.HttpConfig{Addr: ":8080"}, b.grpc(t))
+	h, err := web.New(config.ServerConfig{Http: config.HttpConfig{Addr: ":8080"}}, b.grpc(t))
 	x.NoError(err)
 	x.NotNil(h)
 
@@ -502,7 +502,7 @@ func TestTheBrowserPortCarriesGrpcToo(t *testing.T) {
 	}.Build())
 	x.NoError(err)
 
-	h, err := web.New(config.HttpConfig{AllowWeb: true}, b.grpc(t))
+	h, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, b.grpc(t))
 	x.NoError(err)
 
 	// Cleartext would be HTTP/1.1, which is the whole reason this is its own

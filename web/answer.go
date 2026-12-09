@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -67,7 +68,9 @@ type unreadable struct{ msg string }
 func (e *unreadable) Error() string { return e.msg }
 
 // readably is the front server's interceptor: what a request it could not read
-// is answered, which is the refusal of the request and nothing else.
+// is answered, which is the refusal of the request and nothing else; and a
+// message larger than the server takes is refused in one sentence ([larger]),
+// whichever half refused it and in whichever protocol.
 //
 // Nothing else because of how a forward ends. A request that cannot be read
 // cancels the call it was being forwarded to, and the forward then has two
@@ -75,21 +78,35 @@ func (e *unreadable) Error() string { return e.msg }
 // sees first. A page told `canceled` for a body it got wrong is told nothing it
 // can act on, so the request's refusal is kept here, where it happened, and
 // answered in place of whatever the forward returns.
-func readably(next connect.ServerFunc) connect.ServerFunc {
-	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-		s := &receiving{ServerStream: stream}
-		err := next(ctx, spec, s)
-		if failed := s.failed(); failed != nil {
-			return failed
-		}
+//
+// The sentence is made here rather than in [answered] because this is the one
+// place both refusals pass in every protocol. [answered] sees only what is
+// written as a Connect unary answer; a stream's refusal is in its last frame
+// or its trailers, where rewriting it would mean parsing every protocol's
+// framing on the way out.
+func readably(limit int) connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			s := &receiving{ServerStream: stream, limit: limit}
+			err := next(ctx, spec, s)
+			if failed := s.failed(); failed != nil {
+				return failed
+			}
+			if max, ok := tooLarge(err); ok {
+				return larger(max)
+			}
 
-		return err
+			return err
+		}
 	}
 }
 
 // receiving is a server stream that remembers why it could not receive.
 type receiving struct {
 	connect.ServerStream
+
+	// limit is what the front reads a message up to, and names in [larger].
+	limit int
 
 	// Locked, because the forward receives on a goroutine of its own and may
 	// return before that goroutine does.
@@ -104,6 +121,14 @@ func (s *receiving) Receive(msg any) error {
 	}
 	if u, ok := errors.AsType[*unreadable](err); ok {
 		err = connect.NewError(connect.CodeInvalidArgument, u.msg)
+	}
+
+	// The front's receive answers `resource_exhausted` for one thing: a
+	// message over the limit it was mounted with. It takes no compressed body,
+	// and so has no other limit to meet. connect-go's sentence for it names
+	// connect's option ("configured max"); a page is told the server's.
+	if connect.CodeOf(err) == connect.CodeResourceExhausted {
+		err = larger(strconv.Itoa(s.limit))
 	}
 
 	s.mu.Lock()
@@ -132,16 +157,18 @@ func (s *receiving) failed() error {
 //     call does not take (405) -- which connect-go answers with a status and no
 //     body, and a path that is no method with a line of text, where a Connect
 //     client reads the body for its code;
-//   - a message larger than the server takes, which gRPC refuses as
-//     `ResourceExhausted` and the transcoder answers 429, the rate limit's
-//     status. A client told 429 waits and asks again, and the same request is
-//     refused again however long it waits: it is 413, and the code in the body
-//     stays `resource_exhausted`, as a gRPC caller of the same request is told.
+//   - a message larger than the server takes, refused as `resource_exhausted`
+//     -- by the front as the body arrives, or by the gRPC server for a JSON
+//     body that fits and spells a protobuf that does not -- which the
+//     transcoder answers 429, the rate limit's status. A client told 429 waits
+//     and asks again, and the same request is refused again however long it
+//     waits: it is 413, and the code in the body stays `resource_exhausted`, as
+//     a gRPC caller of the same request is told.
 //
-// A message too large is told by grpc-go's sentence, the one thing that tells
-// it from a rate limit; TestWhatCannotBeReadIsTheCallers holds the words, so a
-// grpc-go that changes them fails there. It is answered here rather than where
-// it happens because the status is connect-go's: an error carries a code, and
+// A message too large is told by its sentence, the one thing that tells it
+// from a rate limit: both refusals are already in [larger]'s words by the time
+// they are written ([readably]). The status is set here rather than where the
+// refusal happens because it is connect-go's: an error carries a code, and
 // connect-go alone says which status a code is.
 //
 // What a request that cannot be read is answered is said where it is read
@@ -222,9 +249,8 @@ func (a *answer) finish() {
 
 	switch a.held {
 	case http.StatusTooManyRequests:
-		if max, ok := tooLarge(a.body.Bytes()); ok {
-			a.fail(http.StatusRequestEntityTooLarge, connect.CodeResourceExhausted,
-				fmt.Sprintf("the request is larger than this server takes, %s bytes", max))
+		if msg, ok := toldLarger(a.body.Bytes()); ok {
+			a.fail(http.StatusRequestEntityTooLarge, connect.CodeResourceExhausted, msg)
 			return
 		}
 
@@ -276,13 +302,19 @@ func (a *answer) fail(status int, code connect.Code, msg string) {
 	_, _ = a.ResponseWriter.Write(b)
 }
 
-// tooLarge is whether a Connect error is gRPC's refusal of a message larger
-// than the server takes, and the largest it takes.
-//
-// Read off gRPC's sentence, which is the one thing that tells it from the rate
-// limit's: both are `ResourceExhausted`. TestWhatCannotBeReadIsTheCallers
-// holds it to grpc-go's words, so a release that changes them fails there.
-func tooLarge(body []byte) (string, bool) {
+// largerThan is how [larger]'s sentence begins.
+const largerThan = "the request is larger than this server takes, "
+
+// larger is the refusal of a request with a message larger than the server
+// takes, `max` bytes: the one sentence a caller is told it in, whichever half
+// of the transcoder refused it and in whichever protocol.
+func larger(max string) *connect.Error {
+	return connect.NewError(connect.CodeResourceExhausted, largerThan+max+" bytes")
+}
+
+// toldLarger is whether a Connect unary answer is [larger]'s refusal, and its
+// sentence.
+func toldLarger(body []byte) (string, bool) {
 	var e struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
@@ -290,12 +322,33 @@ func tooLarge(body []byte) (string, bool) {
 	if err := json.Unmarshal(body, &e); err != nil || e.Code != connect.CodeResourceExhausted.String() {
 		return "", false
 	}
+	if !strings.HasPrefix(e.Message, largerThan) {
+		return "", false
+	}
+
+	return e.Message, true
+}
+
+// tooLarge is whether an error is gRPC's refusal of a message larger than the
+// server takes, and the largest it takes.
+//
+// The front reads no message larger than the server takes, so what reaches the
+// server is within its limit as bytes; what it still refuses is a JSON body
+// that fits and spells a protobuf that does not. Read off gRPC's sentence,
+// which is the one thing that tells it from the rate limit's: both are
+// `ResourceExhausted`. TestTheRefusalIsOneSentence holds it to
+// grpc-go's words, so a release that changes them fails there.
+func tooLarge(err error) (string, bool) {
+	e, ok := errors.AsType[*connect.Error](err)
+	if !ok || e.Code() != connect.CodeResourceExhausted {
+		return "", false
+	}
 
 	for _, prefix := range []string{
 		"grpc: received message larger than max (",
 		"grpc: received message after decompression larger than max (",
 	} {
-		rest, ok := strings.CutPrefix(e.Message, prefix)
+		rest, ok := strings.CutPrefix(e.Message(), prefix)
 		if !ok {
 			continue
 		}

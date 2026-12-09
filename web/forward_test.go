@@ -138,6 +138,9 @@ type sample struct {
 	// authority is the `:authority` of the last Echo, as its handler reads it.
 	authority []string
 
+	// called is how many times Echo or Count has been handed a request.
+	called int
+
 	// held is sent on when a Count asked to be held has sent its first
 	// message, and ended is closed when it is let go.
 	held  chan struct{}
@@ -166,6 +169,7 @@ func (s *sample) seen() (*peer.Peer, time.Time, bool, int) {
 func (s *sample) echo(ctx context.Context, req proto.Message) (proto.Message, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.mu.Lock()
+	s.called++
 	s.unknown = len(req.ProtoReflect().GetUnknown())
 	s.authority = md.Get(":authority")
 	s.mu.Unlock()
@@ -181,6 +185,10 @@ func (s *sample) echo(ctx context.Context, req proto.Message) (proto.Message, er
 }
 
 func (s *sample) count(req proto.Message, ss grpc.ServerStream) error {
+	s.mu.Lock()
+	s.called++
+	s.mu.Unlock()
+
 	if err := ss.SetHeader(metadata.Pairs("x-head", "h")); err != nil {
 		return err
 	}
@@ -278,7 +286,16 @@ func (e *entrance) from() string {
 	return e.remote
 }
 
-func enter(t *testing.T, secure bool, opts ...grpc.ServerOption) *entrance {
+func enter(t *testing.T, secure bool) *entrance {
+	t.Helper()
+
+	return enterWith(t, secure, config.ServerConfig{})
+}
+
+// enterWith is the entrance in front of a server built from `c`, as an app
+// builds both from its configuration; `opts` are said to the gRPC server after
+// what `c` says, and so over it.
+func enterWith(t *testing.T, secure bool, c config.ServerConfig, opts ...grpc.ServerOption) *entrance {
 	t.Helper()
 
 	return serve(t, func(srv *httptest.Server) {
@@ -287,25 +304,28 @@ func enter(t *testing.T, secure bool, opts ...grpc.ServerOption) *entrance {
 		} else {
 			srv.Start()
 		}
-	}, opts...)
+	}, c, opts...)
 }
 
 // enter2 is the entrance over HTTP/2, which a Connect bidirectional stream
-// needs.
-func enter2(t *testing.T, opts ...grpc.ServerOption) *entrance {
+// needs, and gRPC.
+func enter2(t *testing.T, c config.ServerConfig, opts ...grpc.ServerOption) *entrance {
 	t.Helper()
 
 	return serve(t, func(srv *httptest.Server) {
 		srv.EnableHTTP2 = true
 		srv.StartTLS()
-	}, opts...)
+	}, c, opts...)
 }
 
-func serve(t *testing.T, start func(*httptest.Server), opts ...grpc.ServerOption) *entrance {
+func serve(t *testing.T, start func(*httptest.Server), c config.ServerConfig, opts ...grpc.ServerOption) *entrance {
 	t.Helper()
 
+	built, err := c.GrpcOptions()
+	require.NoError(t, err)
+
 	s := &sample{held: make(chan struct{}, 1), ended: make(chan struct{}), done: make(chan struct{}, 1)}
-	g := grpc.NewServer(append(opts,
+	g := grpc.NewServer(append(append(built, opts...),
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 			s.saw(ctx)
 			return h(ctx, req)
@@ -317,7 +337,8 @@ func serve(t *testing.T, start func(*httptest.Server), opts ...grpc.ServerOption
 	)...)
 	g.RegisterService(s.desc(), s)
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	c.Http.AllowWeb = true
+	m, err := web.New(c, g)
 	require.NoError(t, err)
 
 	e := &entrance{sample: s}
@@ -340,8 +361,17 @@ func serve(t *testing.T, start func(*httptest.Server), opts ...grpc.ServerOption
 func (e *entrance) post(t *testing.T, ctx context.Context, method, ct string, body []byte, header ...string) *http.Response {
 	t.Helper()
 
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url+"/payday.webtest.Samples/"+method, bytes.NewReader(body))
+	return e.send(t, ctx, method, ct, bytes.NewReader(body), int64(len(body)), header...)
+}
+
+// send is [entrance.post] with a body of `size` bytes read from `body`, which
+// the request does not hold.
+func (e *entrance) send(t *testing.T, ctx context.Context, method, ct string, body io.Reader, size int64, header ...string) *http.Response {
+	t.Helper()
+
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url+"/payday.webtest.Samples/"+method, body)
 	require.NoError(t, err)
+	r.ContentLength = size
 	r.Header.Set("Content-Type", ct)
 	if strings.HasPrefix(ct, "application/json") || ct == "application/proto" {
 		r.Header.Set("Connect-Protocol-Version", "1")
@@ -727,28 +757,6 @@ func TestWhatCannotBeReadIsSaidAsBefore(t *testing.T) {
 	}
 }
 
-// TestTheServersLimitIsTheOnlyLimit: how large a message may be is the gRPC
-// server's to say, both ways, as it says to a gRPC client -- not 4 MiB because
-// that is connect-go's default -- and a request over it is 413.
-func TestTheServersLimitIsTheOnlyLimit(t *testing.T) {
-	x := require.New(t)
-	e := enter(t, false, grpc.MaxRecvMsgSize(8<<20))
-
-	text := strings.Repeat("a", 6<<20)
-	res := e.post(t, t.Context(), "Echo", "application/json", []byte(`{"text":"`+text+`"}`))
-	body, err := io.ReadAll(res.Body)
-	x.NoError(err)
-	x.Equal(http.StatusOK, res.StatusCode, "%.200s", body)
-	x.Contains(string(body), text)
-
-	res = e.post(t, t.Context(), "Echo", "application/json", []byte(`{"text":"`+strings.Repeat("a", 9<<20)+`"}`))
-	body, err = io.ReadAll(res.Body)
-	x.NoError(err)
-	x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, "%.200s", body)
-	x.Contains(string(body), "resource_exhausted")
-	x.Contains(string(body), "8388608 bytes")
-}
-
 // TestAnAnswerIsAsItWasAsked: nothing is compressed on the way out, whatever
 // the client accepts, and a compressed request is refused rather than read --
 // as the entrance always answered.
@@ -773,6 +781,13 @@ func TestAnAnswerIsAsItWasAsked(t *testing.T) {
 	x.NotEqual(http.StatusOK, res.StatusCode)
 }
 
+func (s *sample) calls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.called
+}
+
 func (s *sample) addressed() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -794,7 +809,7 @@ func TestTheAuthorityIsTheHostThePageAddressed(t *testing.T) {
 		enter func(*testing.T) *entrance
 	}{
 		{"http/1.1", func(t *testing.T) *entrance { return enter(t, false) }},
-		{"http/2", func(t *testing.T) *entrance { return enter2(t) }},
+		{"http/2", func(t *testing.T) *entrance { return enter2(t, config.ServerConfig{}) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := tc.enter(t)
@@ -834,7 +849,7 @@ func TestAServerThatEndsFirstEndsTheCall(t *testing.T) {
 	for _, method := range []string{"Gather", "Talk"} {
 		t.Run(method, func(t *testing.T) {
 			x := require.New(t)
-			e := enter2(t)
+			e := enter2(t, config.ServerConfig{})
 
 			pr, pw := io.Pipe()
 			t.Cleanup(func() { _ = pr.Close() })

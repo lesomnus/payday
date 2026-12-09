@@ -92,11 +92,21 @@ type Mux struct {
 	h http.Handler
 }
 
-// New answers with the second listener's mux.
-func New(c config.HttpConfig, s *grpc.Server) (*Mux, error) {
+// New answers with the second listener's mux, in front of `s` as the server's
+// configuration `c` says: what `c.Http` asks for, and a call's message read up
+// to `c.MaxRecvMsgSize` and no further.
+//
+// The whole of the server's configuration and not its `Http` block, because
+// that one field is two things that have to agree: the largest message `s`
+// takes, which `s` was built with ([config.ServerConfig.GrpcOptions]), and how
+// far this listener reads a call before it refuses it. Passed apart, the two
+// are an app's to keep in step, and an app that raised the first and forgot the
+// second would have a page refused what a gRPC client is served. Read off one
+// field they cannot differ.
+func New(c config.ServerConfig, s *grpc.Server) (*Mux, error) {
 	mux := http.NewServeMux()
 
-	if c.AllowPprof {
+	if c.Http.AllowPprof {
 		// One by one rather than by prefix, because `pprof.Index` serves the
 		// named profiles itself and the three below are separate handlers.
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
@@ -109,8 +119,8 @@ func New(c config.HttpConfig, s *grpc.Server) (*Mux, error) {
 	// reached by a request that both says it is a call and is addressed to a
 	// service this server has. See [dispatch].
 	var h http.Handler = routed(mux)
-	if c.AllowWeb {
-		t, err := Transcode(s)
+	if c.Http.AllowWeb {
+		t, err := Transcode(s, WithMaxRecvMsgSize(c.MaxRecvMsgSize))
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +128,7 @@ func New(c config.HttpConfig, s *grpc.Server) (*Mux, error) {
 		h = dispatch(t, mux, s.GetServiceInfo())
 	}
 
-	return &Mux{ServeMux: mux, h: Cors(c.Origin(), h)}, nil
+	return &Mux{ServeMux: mux, h: Cors(c.Http.Origin(), h)}, nil
 }
 
 func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.h.ServeHTTP(w, r) }
@@ -235,6 +245,36 @@ func Rpc(r *http.Request) bool {
 	return false
 }
 
+// DefaultMaxRecvMsgSize is the largest message a gRPC server takes when it was
+// built with no `grpc.MaxRecvMsgSize`, in bytes: grpc-go's own default, 4 MiB,
+// which is what `server.max_recv_msg_size` left unwritten means.
+//
+// It is written here because a `*grpc.Server` does not say what it was built
+// with, so [Transcode] cannot read it back, and TestGrpcsDefaultIsTheOneWrittenDown
+// holds it to grpc-go: a release that moves its default fails there rather than
+// leaving a listener reading to a number the server no longer takes.
+const DefaultMaxRecvMsgSize = 4 << 20
+
+// Option is something [Transcode] is told.
+type Option func(*options)
+
+type options struct {
+	maxRecvMsgSize int
+}
+
+// WithMaxRecvMsgSize is the largest message the server takes, in bytes -- the
+// number it was built with `grpc.MaxRecvMsgSize`, which is
+// `server.max_recv_msg_size` -- and so how far [Transcode] reads a call's
+// message before refusing it.
+//
+// Not given, or not positive, is [DefaultMaxRecvMsgSize], which is what a
+// server built with no limit takes; zero means what it means in
+// [config.ServerConfig], "gRPC's own", and not "no limit". [New] passes it from
+// the configuration, so an app that serves through [New] never says it.
+func WithMaxRecvMsgSize(n int) Option {
+	return func(o *options) { o.maxRecvMsgSize = n }
+}
+
 // Transcode is every service registered on `s`, answering the protocols a
 // browser can speak.
 //
@@ -253,22 +293,49 @@ func Rpc(r *http.Request) bool {
 // handlers past the wall, and the interceptors are not something that can be
 // read back off a `*grpc.Server` to install twice.
 //
-// Each half is told one thing that is not its default, and each is about whose
-// limit a message meets. Neither reads a message larger than some size of its
-// own: the server's is the one that says, as it says to a gRPC client, and a
-// page told 413 about a body `s` would take -- or a response cut off at
-// connect's 4 MiB that `s` sent whole -- is told about a limit nobody set. See
-// [answered] for how the server's refusal is told from the rate limit's.
+// # How much of a call is read
+//
+// **No more than `s` takes.** The front reads each message of a call -- the
+// body of a Connect unary call, each envelope of a stream, in every protocol it
+// answers -- up to the largest message `s` takes ([WithMaxRecvMsgSize]) and
+// refuses one larger as it arrives, with what it has read discarded rather
+// than held. The rule is the server's, as it says it to a gRPC client; the
+// front holds it where the message is still bytes, because the server meets a
+// message only once the front has read it whole.
+//
+// A JSON body is measured as it arrives, not as the protobuf it spells: one
+// number and one rule, "a body larger than `max_recv_msg_size` is refused". A
+// limit on the message the JSON makes would need the JSON read whole first,
+// and a multiple of the limit for JSON would be a second number for a deployment
+// to reason about. The server still refuses the rare JSON body that fits and
+// spells a protobuf that does not, and a page is told that in the same words
+// ([answered]).
+//
+// The other half -- the client that reads what `s` answers -- reads a message
+// of any size. What `s` sends is bounded by its own `max_send_msg_size`, and a
+// response cut off here at a size of connect's that `s` sent whole would be a
+// page told about a limit nobody set.
 //
 // The services are read off the server rather than listed, so an entity added
 // to the schema is reachable from a page without anybody remembering this file.
 // Their schemas are the ones the generated code registers; a service whose
 // schema is not registered cannot be forwarded and is an error here, rather
 // than a path that answers 404 later.
-func Transcode(s *grpc.Server) (http.Handler, error) {
+func Transcode(s *grpc.Server, opts ...Option) (http.Handler, error) {
 	names := slices.Sorted(maps.Keys(s.GetServiceInfo()))
 	if len(names) == 0 {
 		return nil, fmt.Errorf("this server has no services on it")
+	}
+
+	o := options{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	limit := o.maxRecvMsgSize
+	if limit <= 0 {
+		limit = DefaultMaxRecvMsgSize
 	}
 
 	client := connect.NewClient(connecthttp.NewTransport(hop{s}, inProcess,
@@ -276,7 +343,7 @@ func Transcode(s *grpc.Server) (http.Handler, error) {
 		connecthttp.WithReadMaxBytes(0),
 	))
 
-	front := connect.NewServer(readably)
+	front := connect.NewServer(readably(limit))
 	for _, name := range names {
 		d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
 		if err != nil {
@@ -292,7 +359,7 @@ func Transcode(s *grpc.Server) (http.Handler, error) {
 
 	h := procedures{}
 	connecthttp.Mount(h, front,
-		connecthttp.WithReadMaxBytes(0),
+		connecthttp.WithReadMaxBytes(limit),
 
 		// None, as there was none before: connect-go would gzip every answer
 		// to a client that accepts it, and take a gzipped request, where the
