@@ -66,7 +66,12 @@ type runner struct {
 // place because they are the ones that must not differ between them: merge the
 // raw request, call, print what came back, and tell `a` -- see [Tree.After].
 func (r *runner) run(ctx context.Context, cmd *xli.Command, md protoreflect.MethodDescriptor, in proto.Message, a *after, raw ...string) error {
-	if err := fillRaw(cmd, in, raw...); err != nil {
+	// A command without --files-for reads the zero identifier, which is the
+	// caller's own tenant; flagsFirst has refused one that does not parse.
+	tenant, _ := filesForOf(cmd)
+	fs := &named{files: r.opts.Files, tenant: tenant}
+	defer fs.close()
+	if err := fillRaw(ctx, cmd, in, fs, raw...); err != nil {
 		return err
 	}
 
@@ -85,7 +90,7 @@ func (r *runner) run(ctx context.Context, cmd *xli.Command, md protoreflect.Meth
 	c := MustConn(ctx)
 	out, err := call(ctx, c, md, in)
 	if err != nil {
-		return err
+		return fs.explain(err)
 	}
 	if err := p.Print(cmd, out); err != nil {
 		return err
@@ -102,7 +107,8 @@ func (r *runner) run(ctx context.Context, cmd *xli.Command, md protoreflect.Meth
 // the first answer and not between every event afterwards, which is the whole
 // of what a stream changes about a format -- see [runner.printerAs].
 func (r *runner) watch(ctx context.Context, cmd *xli.Command, md protoreflect.MethodDescriptor, in proto.Message, retry bool, raw ...string) error {
-	if err := fillRaw(cmd, in, raw...); err != nil {
+	// No files: a watch's filters name rows, and a file is not a filter.
+	if err := fillRaw(ctx, cmd, in, nil, raw...); err != nil {
 		return err
 	}
 
@@ -251,6 +257,26 @@ func flgInput() *flg.String {
 	return &flg.String{
 		Name:  "in",
 		Brief: "how REQ is read: json (UUIDs and reference shorthand) or protojson (default json)",
+	}
+}
+
+// flgFilesFor is the tenant the files REQ names are uploaded for.
+//
+// A flag rather than something REQ says, because REQ is the call's and this is
+// not: the upload happens before the call, to an inbox, and a row takes only
+// a file of its own tenant's inbox. Without it a file goes to the caller's own
+// tenant, which is the right one for every caller of a single tenant; a
+// caller who sees several, or who is of none, says which. On the commands
+// that write -- add, patch, and an app's methods -- since a request that only
+// names rows names no file.
+//
+// An identifier and not an `@alias`: the upload is not a call this package
+// can put a reference in for the server to resolve, and resolving one here
+// would be a second call through a service pdcmd does not know by name.
+func flgFilesFor() *flg.String {
+	return &flg.String{
+		Name:  "files-for",
+		Brief: `the tenant, by identifier, the files ("@path") in REQ are uploaded for (default the caller's own)`,
 	}
 }
 
@@ -481,7 +507,7 @@ func cmdAdd(e Entity, md protoreflect.MethodDescriptor, r *runner, a *after) *xl
 	return &xli.Command{
 		Brief: fmt.Sprintf("add a %s", e.Message.Name()),
 
-		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput()},
+		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput(), flgFilesFor()},
 		Args:  arg.Args{&arg.String{Name: "NAME", Optional: true}, argRaw()},
 
 		Handler: xli.Chain(r.flagsFirst(), r.withConn(), xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
@@ -527,7 +553,7 @@ func cmdPatch(e Entity, md protoreflect.MethodDescriptor, r *runner, a *after) *
 	return &xli.Command{
 		Brief: fmt.Sprintf("change one %s", e.Message.Name()),
 
-		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput()},
+		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput(), flgFilesFor()},
 		Args:  arg.Args{&ArgRef{Name: "REF"}, argRaw()},
 
 		Handler: xli.Chain(r.flagsFirst(), r.withConn(), xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {

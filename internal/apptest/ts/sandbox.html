@@ -153,6 +153,26 @@ try {
 		say('wall:', String(e).match(/\[(\w+)\]/)?.[1] ?? String(e))
 	}
 
+	// A file, which a page under the sandbox writes inside the call: there is
+	// no HTTP to upload it over. The page's gate claims it into the page's
+	// memory as the server's would, so the row reads back a `ref` -- and its
+	// URL is served by nothing here, which a client made with no address
+	// says rather than failing a fetch.
+	const { AssetClient, embed } = await import('@lesomnus/payday/asset')
+	const filed = await c.robot.add({
+		tenant: { key: { case: 'id', value: t.id } },
+		alias: 'arm-filed',
+		manual: await embed(new File(['how to keep a robot'], 'manual.txt', { type: 'text/plain' })),
+	})
+	const m = (await c.robot.get({ ref: { key: { case: 'id', value: filed.id } } })).manual
+	say('file:', m?.body.case, m?.name, m?.mediaType, String(m?.body.case === 'ref' ? m.body.value.size : 0))
+	try {
+		await new AssetClient().download(m)
+		say('file download: unexpectedly downloaded')
+	} catch (e) {
+		say('file download:', String(e).match(/\[(\w+)\]/)?.[1] ?? String(e))
+	}
+
 	// And the box, on what the script left behind. The sandbox is not closed
 	// for it: a search is asked of the server in the page, and a reload takes
 	// it down more thoroughly than `close` would.

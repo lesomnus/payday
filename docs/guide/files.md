@@ -21,7 +21,11 @@ your app, as the [server guide](server.md) does.
 - [7. What the requests go through](#7-what-the-requests-go-through)
 - [8. The limits, which are decisions](#8-the-limits-which-are-decisions)
 - [9. When a file goes](#9-when-a-file-goes)
-- [10. What is not here yet](#10-what-is-not-here-yet)
+- [10. From a page](#10-from-a-page)
+- [11. From Go](#11-from-go)
+- [12. From the command line](#12-from-the-command-line)
+- [13. What not to do instead](#13-what-not-to-do-instead)
+- [14. What is not here yet](#14-what-is-not-here-yet)
 
 ## 1. Why a file is not uploaded through an RPC
 
@@ -454,17 +458,223 @@ A file the pass links back, and one it finds in neither namespace, is said in
 the log at WARN by tenant and digest: either was a file somebody could not
 download.
 
-## 10. What is not here yet
+## 10. From a page
+
+`@lesomnus/payday/asset` is the page's half (payday#415), in the release of
+`@lesomnus/payday` after 0.1.7: an `AssetClient` that uploads and downloads,
+and `embed` for a file written inside the call. The page `pd new` writes does
+not make one yet -- it is held to a package floor that has no such entry --
+so a page makes it itself, where it makes its transport, from the same
+address and the same credential: a transport says neither back, so the client
+is handed them again.
+
+In `main.tsx`, which holds a token, the client gets the header the transport's
+interceptor sets:
+
+```ts
+import { AssetClient, embed } from '@lesomnus/payday/asset'
+
+const transport = createConnectTransport({ baseUrl: ADDR, ... })
+const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
+```
+
+In `session.tsx`, signed in by a cookie, it gets the transport's `fetch` --
+the one that includes the cookie -- **and the store's identity**, which is the
+part that is easy to leave out (below):
+
+```ts
+import { IDENTITY_HEADER } from '@lesomnus/payday/query'
+
+const transport = createConnectTransport({ baseUrl: ADDR, fetch: send, ... })
+const app = await open(transport, identity)
+const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY_HEADER]: identity } })
+```
+
+and hands it to whatever draws a file -- `Page`, as a prop beside `who`.
+
+`baseUrl` is `server.http` -- the address a page's Connect transport is given,
+which serves the calls and the files both -- and a file's path is appended to
+it as a method's is, so an app behind a proxy at a prefix is one address for
+both. `fetch` is the platform's when none is given. `headers` is a record or a
+function asked on every request; `path` is `assets.path` when it is not
+`/assets/`.
+
+**Up, and onto a row.**
+
+```ts
+const manual = await files.upload(input.files[0], { signal })   // the digest, the File's name and type
+await robots.patch({ ref, manual })                                 // the gate claims it for the row's tenant
+```
+
+The answer's digest and size are the server's; its `name` and `mediaType` are
+the `File`'s, or what `upload` is told, since an upload sends only bytes and
+the server's answer has neither. Nothing is hashed in the page. `tenant` names
+the inbox for a caller who sees more than its own tenant, or is of none -- the
+tenant of the row that will refer to the file. A small file goes inside the
+call instead, with no second request: `manual: await embed(file)`.
+
+**Shown.** `download` answers the bytes as a `Blob` of the row's `media_type`
+-- the server sends every file as `application/octet-stream`, section 8 says
+why -- and a page shows it by a `blob:` URL:
+
+```tsx
+const blob = await files.download(row.manual)
+const src = URL.createObjectURL(blob)        // <img src={src}>, and URL.revokeObjectURL(src) when it goes
+```
+
+An `embedded` asset is answered from its own bytes, without a request.
+`files.url(asset)` is the absolute URL, for a link a person follows with a
+cookie their browser sends on its own -- never for an `<img src>`.
+
+**Refused.** Every failure is a `ConnectError`, read as a call's is: the code the
+server refused with, its message and its details, so `@lesomnus/payday/pderr`
+reads the field violations as it does a call's. An upload over the limit is
+`resource_exhausted`, no credential `unauthenticated`, a tenant out of sight or
+a file that is not there `not_found`; an answer that is not the server's -- a
+proxy's page -- is the code its HTTP status means (a proxy's 413 too is
+`resource_exhausted`); a network that is not there is `unavailable`, and an
+upload stopped by its `signal` is `canceled`. A URL a row holds that is not a
+path on the server is refused rather than followed, so the page's credential
+goes to its own server and nowhere else.
+
+**The identity header.** A session cookie is the browser's, so it is whoever
+signed in last, in any tab, and the query layer says on each call which store
+the call is for (`payday-identity`); `auth/authsession` serves a call only to
+the session that store is of. The transport does not say it -- the query
+layer does -- so a file client made from the transport's address and `fetch`
+alone does not either. Given the same header, as above, an upload or a
+download made for one person's store under the next person's cookie is
+refused `unauthenticated` as the call would be. Left out, the upload goes
+into the next person's tenant, and the write the page then sends as the first
+person finds nothing there. A credential that is not a session reads nothing
+of it, which is why a page holding a token need not send it.
+
+**Under the sandbox** there is no HTTP to upload to (section 2). A page there
+makes its client with no `baseUrl` -- `new AssetClient()` -- and writes its
+files with `embed`. The row reads back as a `ref`, claimed into the page's
+memory; `upload`, and `download` of that `ref`, are refused `unimplemented`
+with a sentence that says so, rather than failing a `fetch` at a relative URL.
+A page written for a server and run under the sandbox reads no file back.
+
+## 11. From Go
+
+`asset/assetclient` is the same for Go: a command line, a service calling
+another, a test.
+
+```go
+files, err := assetclient.New(httpAddr, assetclient.WithAuth(auth.BearerProvider(key)))
+
+a, err := files.Upload(ctx, f, assetclient.Name("manual.pdf"), assetclient.MediaType("application/pdf"))
+// write the row with `a`, by a call like any other
+r, err := files.Download(ctx, row.GetManual())      // io.ReadCloser; an embedded asset is its own bytes
+u, err := files.URL(row.GetManual())
+```
+
+`httpAddr` is the server's HTTP address and not its gRPC one. The credential
+is an `auth.Provider`, the one the calls are made with: what it puts in the
+outgoing metadata is sent as headers, as the handler reads a call's. A reader
+that can tell its length -- bytes, a string, a regular file -- is sent with a
+`Content-Length`, which a server refuses 413 before reading any of it; any
+other is sent chunked. `assetclient.Tenant(id)` names the inbox, as above.
+`WithHTTPClient` and `WithPath` are the transport and `assets.path`.
+
+A refusal is a gRPC status: `status.Code(err)` is the server's code and
+`pderr.Violations(err)` its violations, and a failure that got no answer is
+`Unavailable`, or the context's code. The package carries nothing of the
+server -- neither `asset` nor flob -- and a test holds it to that.
+
+## 12. From the command line
+
+Where a `payday.Asset` is expected in a command's request, `"@path"` is that
+file ([commands](commands.md#a-file-where-a-paydayasset-is-expected)):
+
+```sh
+app robot patch @acme/arm-01 '{"manual": "@./manual.pdf"}'
+```
+
+`name` is the file's base name and `media_type` what its extension says, or
+nothing for an extension the table does not know. A file that cannot be read is
+an error before anything is uploaded or called. With a file client handed to
+`pdcmd` it is uploaded first and written as the `ref` the upload answered;
+with none, its bytes go inside the call, `embedded`, and one over the server's
+`max_embedded_size` is refused by the server -- the message says to configure
+the server's HTTP address. `--in protojson` reads no `"@path"`.
+
+A file goes to the inbox of the caller's own tenant, as an upload that names
+none does (section 3). A caller who sees several tenants and writes a row of
+another, or who is of none, names the row's tenant by identifier with
+`--files-for`; without it the write is refused at `<field>.ref.digest` and the
+command says the flag:
+
+```sh
+app robot add --files-for 01a0011c-5078-8018-ad01-940b1f868ded @other/arm-01 '{"manual": "@./manual.pdf"}'
+```
+
+The app hands the client over in `pdcmd.Options.Files`, asked for when a
+command has a file to send, as the connection is asked for when a command runs
+-- the HTTP address is in the configuration, read after the tree is built:
+
+```go
+// files is the file server of the deployment this command line reaches, off
+// this app's own configuration -- `Remote` is a block of its own, beside the
+// address its Connector dials -- once that has been read.
+type files struct{ c *Config }
+
+func (f files) Files(ctx context.Context) (*assetclient.Client, error) {
+	if f.c.Remote.Http == "" {
+		return nil, nil // small files go inside the call
+	}
+	return assetclient.New(f.c.Remote.Http, assetclient.WithAuth(auth.BearerProvider(f.c.Remote.Token)))
+}
+
+t, err := pdcmd.New(to, pdcmd.Options{Files: files{c}})
+```
+
+`pd new`'s command line mounts no entity commands, so it has no such block to
+read; an app that mounts them writes one with its Connector.
+
+## 13. What not to do instead
+
+Each of these has been written by an app, and each is the reason this page
+exists.
+
+- **A `bytes` field on an entity.** The row is then the file: every read of it
+  carries the bytes whole, a list carries every one of them, the trail records
+  them on every write, and the call that writes it has the limits of section 1.
+  A `payday.Asset` field keeps a digest on the row and the bytes in the store.
+- **An RPC that streams a file in chunks.** It is an upload protocol of the
+  app's own -- reassembly, a limit, a deadline, a resume, a digest -- over a
+  transport a browser speaks only through a transcoder that holds each message
+  whole; the HTTP upload is all of that, already, through the same chain.
+- **An upload route of the app's own,** on the mux beside the files. It is a
+  second door, which the chain's limiter, access record and policy are not on
+  unless they are wired again by hand, and which the gate's claim does not
+  know: a row written with what it stored keeps a file no claim found.
+- **The URL straight into `<img src>`.** The browser sends that request with no
+  header, so a token credential is not on it, and what the server answers is
+  `application/octet-stream` as an attachment, which no page renders -- by
+  design (section 8). Download it, and show a `blob:` URL of the row's
+  `media_type`.
+
+## 14. What is not here yet
 
 A file in a list, a map or a nested message, and one on an entity whose tenant
 can change, are refused by `pd gen` until a claim of them is written. Which row
 a downloaded file belongs to is not asked: a download is narrowed by tenant,
 and there is no index from a digest to the rows that hold it.
 
+The page `pd new` writes makes no file client yet: it waits for the release
+of `@lesomnus/payday` after 0.1.7 ([section 10](#10-from-a-page) shows a page
+making one). An upload is not resumed and reports no progress, and nothing
+serves a file to a page under the sandbox.
+
 ## Where to go next
 
 | | |
 | --- | --- |
 | [`asset`](../../asset) | the store, the claim, the comparison, the sweep and the handler, and what each refuses |
+| [`asset/assetclient`](../../asset/assetclient) | the Go client |
+| [client.md](client.md#9-files) | the page's file client beside its transport |
+| [commands.md](commands.md#a-file-where-a-paydayasset-is-expected) | `"@path"` on the command line |
 | [server.md](server.md) | the chain, the spin list the sweep goes on, the second listener |
 | [errors.md](errors.md) | a refusal's field path, which `asset.At` builds |

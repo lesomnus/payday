@@ -2,6 +2,7 @@ package pdcmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/lesomnus/xli/arg"
 	"github.com/lesomnus/xli/flg"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -121,7 +123,12 @@ func inputOf(cmd *xli.Command) (bool, error) {
 //
 // Each argument is unmarshalled into the same message rather than concatenated,
 // so several are merged in the order they were written.
-func fillRaw(cmd *xli.Command, in proto.Message, first ...string) error {
+//
+// The files a request names (`"@path"`, see [Files]) are collected into `fs`
+// as every argument is read, and sent once all of them have been: one that
+// cannot be read is refused before anything is uploaded. With no `fs` such a
+// string is left for protojson to refuse.
+func fillRaw(ctx context.Context, cmd *xli.Command, in proto.Message, fs *named, first ...string) error {
 	vs, _ := arg.Get[[]string](cmd, "REQ")
 	vs = append(append([]string{}, first...), vs...)
 	if len(vs) == 0 {
@@ -137,6 +144,7 @@ func fillRaw(cmd *xli.Command, in proto.Message, first ...string) error {
 	}
 
 	raw := in.ProtoReflect().New().Interface()
+	docs := make([]any, 0, len(vs))
 	for _, v := range vs {
 		var b []byte
 		if v == "-" {
@@ -152,7 +160,34 @@ func fillRaw(cmd *xli.Command, in proto.Message, first ...string) error {
 			b = []byte(v)
 		}
 
-		if err := unmarshalJson(b, raw, strict); err != nil {
+		if strict {
+			if err := unmarshalJson(b, raw, true); err != nil {
+				return fmt.Errorf("REQ: %w", err)
+			}
+			continue
+		}
+
+		// Read in two halves, what [unmarshalJson] does in one, so that every
+		// argument has named its files before any is sent.
+		x, err := decodeJSON(b)
+		if err == nil {
+			x, err = toWire(x, raw.ProtoReflect().Descriptor(), fs)
+		}
+		if err != nil {
+			return fmt.Errorf("REQ: %w", err)
+		}
+		docs = append(docs, x)
+	}
+
+	if err := fs.send(ctx); err != nil {
+		return err
+	}
+	for _, x := range docs {
+		b, err := json.Marshal(x)
+		if err != nil {
+			return err
+		}
+		if err := protojson.Unmarshal(b, raw); err != nil {
 			return fmt.Errorf("REQ: %w", err)
 		}
 	}

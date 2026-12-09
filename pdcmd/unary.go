@@ -124,7 +124,7 @@ func (t *Tree) Unary(method string, options ...UnaryOption) (*xli.Command, error
 		Name:  pdid.Name("", name),
 		Brief: string(md.Name()),
 
-		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput()},
+		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput(), flgFilesFor()},
 		Args:  args,
 
 		Handler: xli.Chain(r.flagsFirst(), r.withConn(), xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {

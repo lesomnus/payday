@@ -62,6 +62,10 @@
 			"types": "./dist/src/react/devtools.d.ts",
 			"import": "./dist/src/react/devtools.js"
 		},
+		"./asset": {
+			"types": "./dist/src/asset/index.d.ts",
+			"import": "./dist/src/asset/index.js"
+		},
 		"./pderr": {
 			"types": "./dist/src/pderr/index.d.ts",
 			"import": "./dist/src/pderr/index.js"

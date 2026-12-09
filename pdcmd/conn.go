@@ -113,7 +113,8 @@ func connInto(ctx context.Context, c Conn) context.Context {
 // flagsFirst refuses what the command line got wrong before anything else of a
 // command this package built runs: a `-o` that names no format, a template
 // that does not parse, a --tz that names no zone, an --in that names no input
-// format. Each is an [xli.UsageError], the status a wrong flag has.
+// format, a --files-for that names no tenant. Each is an [xli.UsageError], the
+// status a wrong flag has.
 //
 // Before [runner.withConn], and that is the point: an app's [Connector] may
 // open a database or ask who is at the terminal, and a typo in a flag is not a
@@ -128,6 +129,9 @@ func (r *runner) flagsFirst() xli.Handler {
 				return err
 			}
 			if _, err := inputOf(cmd); err != nil {
+				return &xli.UsageError{Cmd: cmd, Err: err}
+			}
+			if _, err := filesForOf(cmd); err != nil {
 				return &xli.UsageError{Cmd: cmd, Err: err}
 			}
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -287,7 +288,7 @@ func unmarshalJson(b []byte, m proto.Message, strict bool) error {
 		return err
 	}
 
-	v, err = toWire(v, m.ProtoReflect().Descriptor())
+	v, err = toWire(v, m.ProtoReflect().Descriptor(), nil)
 	if err != nil {
 		return err
 	}
@@ -300,10 +301,20 @@ func unmarshalJson(b []byte, m proto.Message, strict bool) error {
 	return protojson.Unmarshal(out, m)
 }
 
-// toWire expands reference shorthand and encodes UUID strings as base64.
-func toWire(x any, d protoreflect.MessageDescriptor) (any, error) {
+// toWire expands reference shorthand and encodes UUID strings as base64, and
+// opens the file a `"@path"` names where a `payday.Asset` is expected, into
+// `files`; see [Files]. With no `files` such a string is left as it is, for
+// protojson to refuse.
+func toWire(x any, d protoreflect.MessageDescriptor, files *named) (any, error) {
 	if d == nil || jsonMapped(d) {
 		return x, nil
+	}
+	if d.FullName() == assetName && files != nil {
+		// A string where the schema has a message is otherwise nothing
+		// protojson takes, so `@` here can mean nothing else.
+		if text, ok := x.(string); ok && strings.HasPrefix(text, "@") {
+			return files.add(text)
+		}
 	}
 	if reference(d) {
 		if text, ok := x.(string); ok {
@@ -345,7 +356,7 @@ func toWire(x any, d protoreflect.MessageDescriptor) (any, error) {
 		case fd.IsMap():
 			if values, ok := v.(map[string]any); ok {
 				for key, item := range values {
-					values[key], err = oneToWire(item, fd.MapValue())
+					values[key], err = oneToWire(item, fd.MapValue(), files)
 					if err != nil {
 						return nil, fmt.Errorf("%s[%s]: %w", k, key, err)
 					}
@@ -354,14 +365,14 @@ func toWire(x any, d protoreflect.MessageDescriptor) (any, error) {
 		case fd.IsList():
 			if values, ok := v.([]any); ok {
 				for i, item := range values {
-					values[i], err = oneToWire(item, fd)
+					values[i], err = oneToWire(item, fd, files)
 					if err != nil {
 						return nil, fmt.Errorf("%s[%d]: %w", k, i, err)
 					}
 				}
 			}
 		default:
-			obj[k], err = oneToWire(v, fd)
+			obj[k], err = oneToWire(v, fd, files)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", k, err)
 			}
@@ -370,7 +381,7 @@ func toWire(x any, d protoreflect.MessageDescriptor) (any, error) {
 	return obj, nil
 }
 
-func oneToWire(x any, fd protoreflect.FieldDescriptor) (any, error) {
+func oneToWire(x any, fd protoreflect.FieldDescriptor, files *named) (any, error) {
 	if fd.Kind() == protoreflect.MessageKind {
 		// Only a generated Ref's unique-index member gets this abbreviation.
 		// An ordinary one-field message keeps its ordinary protobuf contract.
@@ -378,7 +389,7 @@ func oneToWire(x any, fd protoreflect.FieldDescriptor) (any, error) {
 			inner := fd.Message().Fields().Get(0)
 			x = map[string]any{inner.JSONName(): x}
 		}
-		return toWire(x, fd.Message())
+		return toWire(x, fd.Message(), files)
 	}
 	s, ok := x.(string)
 	if !ok || fd.Kind() != protoreflect.BytesKind || !isId(fd) {
