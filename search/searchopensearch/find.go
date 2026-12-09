@@ -2,6 +2,7 @@ package searchopensearch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -27,7 +28,9 @@ import (
 //
 // What is answered is identifiers alone (`_source: false`), the limit and one
 // more to say whether there were more, nothing counted (`track_total_hits:
-// false`), and one hit of a row however many kinds hold it (`collapse`).
+// false`), and one hit of a row however many kinds hold it (`collapse`). A
+// limit past what the cluster answers one search -- [resultWindow] -- is
+// answered as far as that, and counts to say whether there were more.
 //
 // # The order
 //
@@ -42,10 +45,11 @@ import (
 // trade: an order that is the same whoever else is in the index.
 //
 // The tiers, best first: the whole value equal; every word; the value begun
-// with what was typed; a word begun with it; some of the words; every word
-// with a letter wrong; a fragment of the value. The weights, by the header's
-// places: `alias` and `name` (4, 5) most, a field of the app's own next, and
-// `desc` and `labels` (6, 7) least -- and `desc`, long text, is matched by its
+// with what was typed; a word begun with it; some of the words, unless
+// [Config.EveryWord] leaves them out; every word with a letter wrong; a
+// fragment of the value. The weights, by the header's places: `alias` and
+// `name` (4, 5) most, a field of the app's own next, and `desc` and `labels`
+// (6, 7) least -- and `desc`, long text, is matched by its
 // words alone, not by fragments, prefixes or a letter wrong. The identifier is
 // matched as [search.Line.Match] matches it, after [search.IDQuery], and not at
 // all by a query of fewer than [search.MinIDQuery] letters. Not
@@ -72,6 +76,11 @@ func (e *Engine) Find(ctx context.Context, q search.Query) ([]search.Candidate, 
 
 	var v struct {
 		Hits struct {
+			// Counted only past the window, and then to the window and
+			// one: `value` stops there.
+			Total *struct {
+				Value int `json:"value"`
+			} `json:"total"`
 			Hits []struct {
 				Index string `json:"_index"`
 				Id    string `json:"_id"`
@@ -96,6 +105,18 @@ func (e *Engine) Find(ctx context.Context, q search.Query) ([]search.Candidate, 
 		}
 		out = append(out, search.Candidate{Type: typ, ID: id})
 	}
+	if q.Limit >= e.window {
+		// Asked for the window and counted to one past it (see query):
+		// what came is every candidate the cluster answers, and there were
+		// more when more than the window matched. The count is of
+		// documents before `collapse` makes them one a row, which differ
+		// only for a row with a document in two types' indexes.
+		t := v.Hits.Total
+		if t == nil {
+			return nil, false, errors.New("searchopensearch: a search past the result window was answered with no count")
+		}
+		return out, t.Value > e.window, nil
+	}
 	more := len(out) > q.Limit
 	if more {
 		out = out[:q.Limit]
@@ -103,11 +124,29 @@ func (e *Engine) Find(ctx context.Context, q search.Query) ([]search.Candidate, 
 	return out, more, nil
 }
 
+// resultWindow is the most hits one search of this adapter's indexes may
+// reach: `from + size`, from always 0 here, may be no more than the index's
+// `index.max_result_window`, which index.json leaves at OpenSearch's default.
+// A search past it is refused whole -- "Result window is too large" -- so a
+// limit of it or more is asked for this many, counted to one past it, and
+// answered with what came: at most this many candidates, and `more` when more
+// than this many matched. A caller that wants them all reads them some other
+// way; payday's own searches read a thousand at most
+// (`resource.DefaultCandidates`).
+//
+// An index whose window an operator lowered is not this adapter's to see:
+// a search past that window is the cluster's error, answered as it is --
+// `400 search_phase_execution_exception: all shards failed`, its cause "Result
+// window is too large" -- and the search Unavailable. Reading the setting
+// back to ask within it would be a request more for every search, for a
+// setting the indexes this adapter makes do not have.
+const resultWindow = 10_000
+
 // query is the body of the search [Engine.Find] sends.
 func (e *Engine) query(q search.Query) (map[string]any, error) {
 	clauses := []any{}
 	for _, k := range q.Kinds {
-		c, err := clause(k, q)
+		c, err := e.clause(k, q)
 		if err != nil {
 			return nil, err
 		}
@@ -124,10 +163,22 @@ func (e *Engine) query(q search.Query) (map[string]any, error) {
 			"minimum_should_match": 1,
 		}}
 	}
+	// The limit and one more, to say whether there were more; or, at the
+	// window, the window and a count to one past it, which says the same.
+	// Neither `collapse` nor the sort brings the bound nearer: the window
+	// bounds `size`, which with collapse is rows answered, and the sort is
+	// of a score and a keyword every document has.
+	var size int
+	var total any = false
+	if q.Limit >= e.window {
+		size, total = e.window, e.window+1
+	} else {
+		size = q.Limit + 1
+	}
 	return map[string]any{
-		"size":             q.Limit + 1,
+		"size":             size,
 		"_source":          false,
-		"track_total_hits": false,
+		"track_total_hits": total,
 		"query":            query,
 		"collapse":         map[string]any{"field": "k"},
 		"sort":             []any{map[string]any{"_score": "desc"}, map[string]any{"k": "asc"}},
@@ -135,7 +186,7 @@ func (e *Engine) query(q search.Query) (map[string]any, error) {
 }
 
 // clause is the query of one kind, or nil when it lets nothing through.
-func clause(k search.Kind, q search.Query) (map[string]any, error) {
+func (e *Engine) clause(k search.Kind, q search.Query) (map[string]any, error) {
 	if !typeName.MatchString(k.Type) || len(k.Fields) == 0 {
 		return nil, nil
 	}
@@ -168,7 +219,7 @@ func clause(k search.Kind, q search.Query) (map[string]any, error) {
 			continue
 		}
 		seen[f] = true
-		vs, err := fieldQueries(f, k.Keys, q)
+		vs, err := e.fieldQueries(f, k.Keys, q)
 		if err != nil {
 			return nil, err
 		}
@@ -188,6 +239,11 @@ func clause(k search.Kind, q search.Query) (map[string]any, error) {
 const (
 	tierFragment = 1 + iota
 	tierTypo
+	// tierSomeWords is a value holding some of the words of what was typed,
+	// any one of them: a `match` with OpenSearch's default `or`. nori makes
+	// pieces of one typed word -- `개발팀` is `개발` and `팀`, `kb-1` is `kb`
+	// and `1` -- so this finds a row by one piece, which a ranked handful
+	// can afford, last, and a list cannot; [Config.EveryWord] leaves it out.
 	tierSomeWords
 	tierWordBegun
 	tierBegun
@@ -215,7 +271,7 @@ const headUnits = 1024
 
 // fieldQueries is how the text of `q` matches field `f`: a constant score for
 // each tier, of the field's string and of its map's entries under `keys`.
-func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
+func (e *Engine) fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 	w := weight(f)
 	if f == search.IDField {
 		// No clause at all for a query too short to be compared with an
@@ -233,7 +289,7 @@ func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 		return literal("id", "id", "id.gram", idq, q.Mode, w)
 	}
 
-	str, err := textQueries(stringField(f), f, q, w)
+	str, err := e.textQueries(stringField(f), f, q, w)
 	if err != nil || len(str) == 0 {
 		return str, err
 	}
@@ -242,7 +298,7 @@ func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 	// does not know the path of: `ignore_unmapped`, so that a field that is
 	// a string in this type asks nothing of a path that is not there.
 	path := mapField(f)
-	inner, err := textQueries(path+".t", f, q, w)
+	inner, err := e.textQueries(path+".t", f, q, w)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +328,8 @@ func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 //	type, tenants, rows, keys      term, terms, ids (filters)          no: exact terms, unscored
 //	tombstones out                 must_not term removed               no
 //	whole value (Equal)            term on .head                       no: one term
-//	every word, some words         match on f<n> (and / or)            no: a term per word, nothing expanded
+//	every word, some words         match on f<n> (and / or; some       no: a term per word, nothing expanded
+//	                               words not with EveryWord)
 //	begun (Begun, Prefix)          prefix on .head                     no: every term with the prefix, as one
 //	                                                                   constant-score filter (the default
 //	                                                                   rewrite; a prefix query has no
@@ -293,6 +350,8 @@ func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 //	kinds                          bool should, minimum 1              no: the sum of the caller's own
 //	                                                                   kinds that hold a document
 //	one hit per row, the order     collapse on k; sort _score, k       no: a document's own score and key
+//	more, past the window          track_total_hits to the window      no: the documents the query matches,
+//	                               and one                             every filter applied
 //
 // Expanded to every term rather than fifty, a letter wrong costs more: the
 // field's terms are walked with an automaton of the word -- an excluded
@@ -315,7 +374,7 @@ func fieldQueries(f int32, keys []string, q search.Query) ([]any, error) {
 // (`max_expansions`), `fuzzy` and `wildcard` with a top-terms rewrite, and
 // anything scored by similarity. Held, every mode at once, by
 // TestTheAnswerIsTheSameWhateverTheConditionsExclude.
-func textQueries(name string, f int32, q search.Query, w int) ([]any, error) {
+func (e *Engine) textQueries(name string, f int32, q search.Query, w int) ([]any, error) {
 	if q.Mode != search.Unspecified {
 		return literal(name, name+".head", name+".gram", q.Text, q.Mode, w)
 	}
@@ -327,10 +386,10 @@ func textQueries(name string, f int32, q search.Query, w int) ([]any, error) {
 	if utf16Len(q.Text) <= headUnits {
 		out = append(out, scored(tierEqual, w, term(name+".head", q.Text)))
 	}
-	out = append(out,
-		scored(tierEveryWord, w, match(name, q.Text, map[string]any{"operator": "and"})),
-		scored(tierSomeWords, w, match(name, q.Text, nil)),
-	)
+	out = append(out, scored(tierEveryWord, w, match(name, q.Text, map[string]any{"operator": "and"})))
+	if !e.everyWord {
+		out = append(out, scored(tierSomeWords, w, match(name, q.Text, nil)))
+	}
 	if f == longText {
 		return out, nil
 	}
