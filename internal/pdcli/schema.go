@@ -107,7 +107,9 @@ func doctorEntities(ctx context.Context, l Layout) []Finding {
 	// doctor_rename.go. And of an app that keeps its notifications for so many
 	// days, whether anything erases them after. See doctor_notify.go. And of a
 	// notification payload, what of it may be free text or about somebody. See
-	// doctor_payload.go.
+	// doctor_payload.go. And of an app whose schema has files, whether
+	// anything compares them with what the rows refer to. See
+	// doctor_assets.go.
 	vs := append(doctorPersonal(schema), doctorTrailOff(schema)...)
 	vs = append(vs, doctorMeters(l, schema)...)
 	vs = append(vs, doctorEntitlements(l, schema)...)
@@ -116,6 +118,7 @@ func doctorEntities(ctx context.Context, l Layout) []Finding {
 	vs = append(vs, doctorTableRenames(l, pdgen.TableRenames(schema))...)
 	vs = append(vs, doctorNotify(l, schema)...)
 	vs = append(vs, doctorPayloads(schema)...)
+	vs = append(vs, doctorAssets(l, schema.AssetColumns())...)
 
 	return append(vs, doctorPast(l, schema)...)
 }
