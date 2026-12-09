@@ -12,6 +12,42 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## `web.New` takes the server's configuration
+
+**It applies to you** if your app serves a second listener (`server.http`) --
+every app `pd new` made does -- or calls `web.New` anywhere else, a test
+included. It does not compile until it is changed.
+
+`web.New` is handed the whole of `server` rather than its `http` block, in
+`serve.go`:
+
+```go
+// was: h, err := web.New(c.Server.Http, g)
+h, err := web.New(c.Server, g)
+```
+
+A test that built a `config.HttpConfig` for it wraps it:
+`web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)`.
+
+What it reads the rest for is `max_recv_msg_size`: **the browser listener
+reads no more of a call than the server takes.** Each message of a call --
+the body of a Connect unary call, each message of a stream, over Connect,
+gRPC-Web or gRPC -- is read up to `server.max_recv_msg_size`, 4 MiB where
+nothing is written, and one larger is refused as it arrives. A JSON body is
+measured as it arrives, as JSON, and not as the protobuf it spells: a request
+whose JSON is larger than the limit is refused though its message would fit.
+The refusal is the one a page is told for a message the server refuses: 413
+and `{"code":"resource_exhausted","message":"the request is larger than this
+server takes, 4194304 bytes"}` over Connect unary, and `resource_exhausted`
+with that sentence in every other protocol.
+
+The number comes from the field the gRPC server is built from
+(`ServerConfig.GrpcOptions`), which is why `web.New` takes the configuration:
+the listener and the server cannot be told different numbers. `web.Transcode`,
+for a listener an app puts together itself, is told it with
+`web.WithMaxRecvMsgSize`, and without it reads up to gRPC's own default,
+`web.DefaultMaxRecvMsgSize`.
+
 ## The browser listener answers through connect-go v2
 
 **It applies to you** if your app serves a page or anything else over Connect

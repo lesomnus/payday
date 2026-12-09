@@ -36,7 +36,7 @@ func served(t *testing.T, c config.HttpConfig) (*httptest.Server, *metadata.MD) 
 		}))
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(c, g)
+	m, err := web.New(config.ServerConfig{Http: c}, g)
 	require.NoError(t, err)
 
 	s := httptest.NewServer(m)
@@ -206,7 +206,7 @@ func TestAnAppMountsItsOwnRoutes(t *testing.T) {
 	g := grpc.NewServer()
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)
 	x.NoError(err)
 
 	m.Handle("POST /session", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +236,7 @@ func TestTheRootIsTheApps(t *testing.T) {
 	g := grpc.NewServer()
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)
 	x.NoError(err)
 
 	m.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +275,7 @@ func TestNothingIsServedWhereNothingWasMounted(t *testing.T) {
 	g := grpc.NewServer()
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)
 	x.NoError(err)
 
 	s := httptest.NewServer(m)
@@ -302,7 +302,7 @@ func TestAPageMayRouteOnAnythingIncludingAServiceName(t *testing.T) {
 	g := grpc.NewServer()
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)
 	x.NoError(err)
 
 	m.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -340,7 +340,7 @@ func TestEveryProtocolSaysWhatItIs(t *testing.T) {
 	g := grpc.NewServer()
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)
 	x.NoError(err)
 
 	// The app answers a teapot, so anything that is not one reached the
@@ -404,7 +404,7 @@ func TestACallThatSaysNothingGetsTheApp(t *testing.T) {
 	g := grpc.NewServer()
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)
 	x.NoError(err)
 
 	m.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -435,7 +435,7 @@ func TestAnAppsOwnRouteIsNotACallHoweverItIsAsked(t *testing.T) {
 	g := grpc.NewServer()
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
-	m, err := web.New(config.HttpConfig{AllowWeb: true}, g)
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}, g)
 	x.NoError(err)
 
 	m.Handle("POST /session", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -479,7 +479,7 @@ func TestWhatNoRouteTakesIsJson(t *testing.T) {
 		g := grpc.NewServer()
 		healthpb.RegisterHealthServer(g, health.NewServer())
 
-		m, err := web.New(config.HttpConfig{AllowWeb: allow}, g)
+		m, err := web.New(config.ServerConfig{Http: config.HttpConfig{AllowWeb: allow}}, g)
 		x.NoError(err)
 		m.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the app's own words", http.StatusUnauthorized)

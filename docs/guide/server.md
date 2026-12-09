@@ -1537,8 +1537,13 @@ one stack being behind both, is in
 [two transports, and why](../client.md#1-two-transports-and-why).
 
 ```go
-h, err := web.New(c.Server.Http, g)
+h, err := web.New(c.Server, g)
 ```
+
+It is handed the whole of `server` and not only its `http` block because a
+call is read no further than the server takes: each message up to
+`server.max_recv_msg_size` (4 MiB unsaid), a JSON body measured as the JSON it
+arrives as, and a larger one refused 413 `resource_exhausted` as it arrives.
 
 Nothing is opened at all unless `server.http.addr` is set, and a page reaches an
 RPC only if `server.http.allow_web` is on. An address with the transcoding left

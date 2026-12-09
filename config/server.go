@@ -30,6 +30,11 @@ type ServerConfig struct {
 
 	// MaxRecvMsgSize is the largest message the server accepts, in bytes.
 	// Zero leaves gRPC's own limit, which is 4 MiB.
+	//
+	// The browser listener holds a call to it too (`web.New`), and as the
+	// message arrives: it reads no more of a call's message than this, in
+	// every protocol it answers, and a JSON body is measured as the bytes it
+	// arrives as rather than as the protobuf it spells.
 	MaxRecvMsgSize int `yaml:"max_recv_msg_size"`
 	// MaxSendMsgSize is the largest message the server sends, in bytes. Zero
 	// leaves gRPC's own limit, which is no limit at all.
