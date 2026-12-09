@@ -1,7 +1,11 @@
 package searchopensearch_test
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,4 +167,109 @@ func TestAQueryPaydayLetsThroughIsMatchedLiterally(t *testing.T) {
 
 	_, _, err := e.Find(ctx, search.Query{Text: q + "a", Mode: search.Exact, Kinds: []search.Kind{robots(5)}, Limit: 10})
 	x.ErrorContains(err, "a query of 1025 UTF-16 units")
+}
+
+// TestALimitPastTheResultWindowIsAnswered: a limit of OpenSearch's result
+// window (`index.max_result_window`, ten thousand), and one far past it, are
+// answered with every row that matches and no more, rather than refused whole
+// by the cluster ("Result window is too large") -- the window is what is
+// asked for, and counted to one past it.
+func TestALimitPastTheResultWindowIsAnswered(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	e, r := recording(t)
+	tn := pdid.New(tenantDomain)
+	rows := []pdid.Id{pdid.New(robotDomain), pdid.New(robotDomain), pdid.New(robotDomain)}
+	for _, id := range rows {
+		x.NoError(e.Write(ctx, []search.Op{search.Put(doc(id, tn, at(1), name("windowed")))}))
+	}
+	r.take()
+
+	for _, limit := range []int{10_000, 10_001, math.MaxInt} {
+		cs, more, err := e.Find(ctx, search.Query{Text: "windowed", Kinds: []search.Kind{robots()}, Limit: limit})
+		x.NoError(err, "limit %d", limit)
+		x.False(more, "limit %d", limit)
+		x.Len(cs, len(rows), "limit %d", limit)
+
+		reqs := r.take()
+		x.Len(reqs, 1)
+		var body struct {
+			Size           int `json:"size"`
+			TrackTotalHits int `json:"track_total_hits"`
+		}
+		x.NoError(json.Unmarshal(reqs[0].Body, &body))
+		x.Equal(10_000, body.Size, "limit %d", limit)
+		x.Equal(10_001, body.TrackTotalHits, "limit %d", limit)
+	}
+}
+
+// TestAWindowOfMatchesSaysWhetherThereWereMore: with a window of ten -- an
+// index made with a window that short, and an engine asking no more of it --
+// ten rows matching a limit of ten or more are answered whole and no more
+// said; an eleventh is said, and the ten are the first ten. A limit below the
+// window is the limit and one, as always.
+func TestAWindowOfMatchesSaysWhetherThereWereMore(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := deployment(t, "window")
+	e.Window(10)
+	made(t, e, "s")
+	tn := pdid.New(tenantDomain)
+	rows := []pdid.Id{}
+	put := func() {
+		id := pdid.New(robotDomain)
+		rows = append(rows, id)
+		x.NoError(e.Write(ctx, []search.Op{search.Put(doc(id, tn, at(1), name("windowed")))}))
+	}
+	findIt := func(limit int) ([]pdid.Id, bool) {
+		cs, more, err := e.Find(ctx, search.Query{Text: "windowed", Kinds: []search.Kind{robots()}, Limit: limit})
+		x.NoError(err, "limit %d", limit)
+		out := []pdid.Id{}
+		for _, c := range cs {
+			out = append(out, c.ID)
+		}
+		return out, more
+	}
+	for range 10 {
+		put()
+	}
+	slices.SortFunc(rows, func(a, b pdid.Id) int { return strings.Compare(search.ID(a), search.ID(b)) })
+	for _, limit := range []int{10, 11, 1000} {
+		got, more := findIt(limit)
+		x.Equal(rows, got, "limit %d", limit)
+		x.False(more, "limit %d", limit)
+	}
+
+	put()
+	slices.SortFunc(rows, func(a, b pdid.Id) int { return strings.Compare(search.ID(a), search.ID(b)) })
+	for _, limit := range []int{10, 11, 1000} {
+		got, more := findIt(limit)
+		x.Equal(rows[:10], got, "limit %d", limit)
+		x.True(more, "limit %d", limit)
+	}
+	got, more := findIt(5)
+	x.Equal(rows[:5], got)
+	x.True(more)
+}
+
+// TestAnIndexWhoseWindowWasLoweredRefusesASearchPastIt: an index whose
+// window is shorter than OpenSearch's default -- an operator's setting, which
+// this adapter does not read -- refuses a search past it, and the search is
+// the cluster's error, not an answer cut short: a 400 whose outer type is
+// `search_phase_execution_exception`, "all shards failed" -- "Result window
+// is too large" is its cause, deeper in the answer than the adapter reads.
+func TestAnIndexWhoseWindowWasLoweredRefusesASearchPastIt(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	e := deployment(t, "lowered")
+	e.IndexWindow(10)
+	made(t, e, "s")
+	x.NoError(e.Write(ctx, []search.Op{search.Put(doc(pdid.New(robotDomain), pdid.New(tenantDomain), at(1), name("windowed")))}))
+
+	cs, _, err := e.Find(ctx, search.Query{Text: "windowed", Kinds: []search.Kind{robots()}, Limit: 9})
+	x.NoError(err)
+	x.Len(cs, 1)
+	_, _, err = e.Find(ctx, search.Query{Text: "windowed", Kinds: []search.Kind{robots()}, Limit: 10})
+	x.ErrorContains(err, "400 search_phase_execution_exception")
+	x.False(errors.Is(err, search.ErrNoIndex))
 }

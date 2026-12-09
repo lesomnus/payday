@@ -34,10 +34,23 @@ import (
 // deployment a test names is a prefix of its own under the test's, and two
 // engines of one name are two processes of one deployment.
 func TestContract(t *testing.T) {
+	contract(t)
+}
+
+// TestContractFindingByEveryWord is the contract with
+// [searchopensearch.Config.EveryWord] set: what it asks of the unspecified
+// mode holds without the tier it leaves out.
+func TestContractFindingByEveryWord(t *testing.T) {
+	contract(t, findingByEveryWord)
+}
+
+func findingByEveryWord(c *searchopensearch.Config) { c.EveryWord = true }
+
+func contract(t *testing.T, opts ...func(*searchopensearch.Config)) {
 	opensearchtest.Config(t) // skips without a cluster, before any subtest is named
 	searchcontract.Run(t, searchcontract.Subject{
 		New: func(t *testing.T, name string) searchcontract.Engine {
-			return deployment(t, name)
+			return deployment(t, name, opts...)
 		},
 		Hold: func(t *testing.T, e searchcontract.Engine, held func()) {
 			holdersMu.Lock()
@@ -92,8 +105,9 @@ var (
 	named         = map[*testing.T]map[string]bool{}
 )
 
-// deployment is an engine of the deployment `name` in the test `t`.
-func deployment(t *testing.T, name string) *searchopensearch.Engine {
+// deployment is an engine of the deployment `name` in the test `t`, its
+// configuration as each of `opts` changes it.
+func deployment(t *testing.T, name string, opts ...func(*searchopensearch.Config)) *searchopensearch.Engine {
 	t.Helper()
 	deploymentsMu.Lock()
 	base, ok := deployments[t]
@@ -112,6 +126,9 @@ func deployment(t *testing.T, name string) *searchopensearch.Engine {
 	}
 	c := base
 	c.Index = base.Index + "-" + name
+	for _, o := range opts {
+		o(&c)
+	}
 	h := &holder{}
 	c.Wrap = func(rt http.RoundTripper) http.RoundTripper { h.rt = rt; return h }
 	e := opensearchtest.New(t, c)

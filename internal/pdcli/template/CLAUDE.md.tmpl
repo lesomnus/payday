@@ -192,6 +192,14 @@ and cut by the call's deadline; the upload is none of those. `embedded` is for
 a file of a few KiB and no more. payday's `docs/guide/files.md` has the flow,
 the config and the two methods a policy is asked about.
 
+A file stays while a row refers to it by a `payday.Asset` field -- a row erased
+softly included -- and `pd.AssetSweeping`, on the spin list in `serve.go`,
+takes away the rest a hold after their last claim. A digest you keep anywhere
+else, a column of your own among it, holds nothing unless you say it with
+`pd.AssetsReferredBy`. To forget a person's files now, erase their rows,
+commit, then `pd.AssetErase` the digests; a tenant that leaves is
+`s.Assets.Empty`.
+
 ## `auth.Plain` is not for production
 
 It believes what the caller writes. It is right for tests and a sandbox, and

@@ -102,6 +102,24 @@ type Config struct {
 	// most it may be.
 	Timeout time.Duration `yaml:"timeout"`
 
+	// EveryWord leaves out, of the unspecified mode, a value found by holding
+	// only some of the words of what was typed: it is then found by being
+	// the whole of it, holding every word of it, beginning with it, having a
+	// word that begins with it, every word with a letter wrong, or holding it
+	// anywhere. False unless said.
+	//
+	// The tier it leaves out is right for a ranked handful a person picks one
+	// from, where it comes last, and wrong for an app that puts what is found
+	// into a list it filters, orders and counts itself: a candidate carries no
+	// tier to leave it out by, and nori makes pieces of one typed word, so
+	// without this `E2E-ABC12` -- `e`, `2`, `e`, `abc`, `12` -- finds a row
+	// named `웹 서버 2`, `kb-1` the row tagged `KB-2`, and `개발팀` the one
+	// named `플랫폼팀`. Such an app says it for every deployment of itself, in
+	// code, on the options before it builds the engine; a deployment may say
+	// it in `search.options`. It changes what a search asks and nothing of
+	// what is indexed: an index made either way answers both.
+	EveryWord bool `yaml:"every_word"`
+
 	// Wrap, when set, wraps the HTTP transport every request goes through:
 	// a test's way to see what the cluster was asked. Not configuration.
 	Wrap func(http.RoundTripper) http.RoundTripper `yaml:"-"`
@@ -130,6 +148,14 @@ type Engine struct {
 	prefix string
 	log    *slog.Logger
 
+	// everyWord is [Config.EveryWord], this engine's and no other's: two
+	// engines in one process may each say it differently.
+	everyWord bool
+
+	// window is the most hits one search asks for: [resultWindow] but in a
+	// test, which makes it shorter with the index's own setting below.
+	window int
+
 	// settings is laid over what each index is made with: a test's way to
 	// make a window shorter than OpenSearch's default. Nil in a deployment.
 	settings map[string]any
@@ -155,7 +181,7 @@ func New(c Config) (*Engine, error) {
 	if l == nil {
 		l = slog.Default()
 	}
-	return &Engine{c: cl, prefix: c.Index, log: l}, nil
+	return &Engine{c: cl, prefix: c.Index, log: l, everyWord: c.EveryWord, window: resultWindow}, nil
 }
 
 // Open is [New], and the first contact: the cluster is asked who this account
@@ -193,7 +219,8 @@ func (e *Engine) Close() { e.c.close() }
 // documents this build would not find the same way, so [Engine.IndexState]
 // answers a shape that is not payday's for it, and the loop makes the index
 // again as it would for a schema that changed. Move it with any change to
-// `index.json` or to what [doc] writes.
+// `index.json` or to what [doc] writes -- and not with one to what a search
+// asks alone, such as [Config.EveryWord], which an index made before answers.
 const mappingVersion = 2
 
 //go:embed index.json

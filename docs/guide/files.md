@@ -20,11 +20,12 @@ your app, as the [server guide](server.md) does.
 - [6. Who may: the two methods](#6-who-may-the-two-methods)
 - [7. What the requests go through](#7-what-the-requests-go-through)
 - [8. The limits, which are decisions](#8-the-limits-which-are-decisions)
-- [9. What is not here yet](#9-what-is-not-here-yet)
+- [9. When a file goes](#9-when-a-file-goes)
 - [10. From a page](#10-from-a-page)
 - [11. From Go](#11-from-go)
 - [12. From the command line](#12-from-the-command-line)
 - [13. What not to do instead](#13-what-not-to-do-instead)
+- [14. What is not here yet](#14-what-is-not-here-yet)
 
 ## 1. Why a file is not uploaded through an RPC
 
@@ -65,8 +66,9 @@ assets:
 
 Only `dir` has to be written; the rest are the defaults. `cmd.Build` opens the
 store, `s.Assets`, hands it to the gate (`pd.GateBuild(pd.GateAssets(assets))`),
-and puts the sweep on the spin list as `payday.asset`, which runs in one process
-of the deployment under the lease. A schema with a `payday.Asset` field does not
+and puts the files' pass on the spin list as `payday.asset`
+(`pd.AssetSweeping`, [section 9](#9-when-a-file-goes)), which runs in one
+process of the deployment under the lease. A schema with a `payday.Asset` field does not
 start without a store: the gate says which fields it would have claimed, and
 that `assets.dir` names none. The files are served on
 the second listener, so a `dir` with no `server.http.addr` is refused as the
@@ -203,9 +205,9 @@ one never held.
 
 **A write that fails after the claim** -- refused behind the gate, or by the
 database -- leaves the file claimed for the tenant with no row referring to it.
-Nothing erases it: a claimed file is the tenant's until the erasure of files is
-written ([section 9](#9-what-is-not-here-yet)), and the same digest written
-again is answered from it.
+The files' pass takes it away a hold after the claim, as it takes any file no
+row refers to ([section 9](#9-when-a-file-goes)); until then the same digest
+written again is answered from it.
 
 ## 5. A write that does not pass the gate
 
@@ -359,10 +361,10 @@ a download. A panic while the bytes move is logged as a call's is and answered
   sets have to keep files apart from each other keeps them in tenants of
   their own until a download asks the row again.
 - **An abandoned upload lingers.** Its bytes are kept for `hold` from the last
-  time they were uploaded, then until the sweep after that, and then on a
+  time they were uploaded, then until the pass after that, and then on a
   directory store until the store's reclaim lets the bytes go, whose grace is
-  the hold again. A file a row claimed is not touched by any of it, and
-  neither is one claimed by a write that then failed.
+  the hold again. A file a row refers to is not touched by any of it; one no
+  row refers to goes as [section 9](#9-when-a-file-goes) says.
 - **One limit for every upload.** `max_upload_size` is the deployment's; there
   is no per-tenant quota, and no resumable upload.
 - **No fetching.** The server never downloads a file from a URL a client names.
@@ -371,13 +373,90 @@ a download. A panic while the bytes move is logged as a call's is and answered
   memory, and its row's `url` is served by nothing, so the bytes cannot be read
   back.
 
-## 9. What is not here yet
+## 9. When a file goes
 
-What happens to the bytes when the row that referred to them is erased, or
-when the write that claimed them failed, is a later step of payday#410: today
-they stay in the tenant's namespace. A file in a list, a map or a nested
-message, and one on an entity whose tenant can change, are refused by `pd gen`
-until a claim of them is written.
+A file is the tenant's while a row refers to it, and a loop takes away what no
+row does (payday#416): `pd.AssetSweeping`, which `serve.go` puts on the spin
+list. Each pass reads what the rows refer to, moves out what a tenant holds and
+nothing refers to, puts back what a row refers to and was moved, and sweeps the
+inboxes. Nothing is erased on the write path: rows of a tenant share a file, so
+no single row's letting go is the file's end.
+
+**What holds a file** is a `payday.Asset` field of a row that exists:
+
+- **Any such field**, the gate's and a `stamped` one an app's layer writes.
+- **A row erased softly** -- stamped, and kept -- still refers to its file, so
+  the file stays: the stamp is an erasure that can be undone. A row erased
+  hard holds nothing ([schema](schema.md#erasure--required-one-way-or-the-other)).
+- **Nothing else.** The history of a row (`past`) and the trail say which file
+  a row had; neither holds it, so a file replaced goes, and what the history
+  says it was is a digest nobody can download. A digest copied into a column of
+  your own -- a `string`, a message of yours -- holds nothing **unless you say
+  it**: the pass cannot read it, and takes the file for one nothing refers to.
+
+```go
+s.Spin = append(s.Spin, pd.AssetSweeping(client, s.Assets, c.Assets.Every,
+	pd.AssetsReferredBy(func(ctx context.Context) iter.Seq2[asset.Ref, error] {
+		return reportDigests(ctx, client) // a tenant and a digest each
+	})))
+```
+
+A sequence that fails is a pass that moves nothing. A schema with no
+`payday.Asset` field compares nothing at all, and only sweeps the uploads,
+unless an app says what it refers to this way.
+
+**The timetable**, with `hold` (a day by default) and `every` (an hour), for a
+file whose last row let go of it -- erased hard, the field changed or cleared,
+or the write that claimed it refused:
+
+| | when |
+| --- | --- |
+| it stops being downloaded, and a write naming it is claimed from the inbox | at the first pass once it was **last claimed** more than `hold` ago: within `every` of the row letting go of a file claimed long ago, and at most `hold` + `every` after the claim of one claimed a moment before |
+| a row that refers to it again is downloaded again | at the next pass, for as long as it waits in the inbox |
+| it is in neither namespace | at the first pass `hold` after it was moved: up to `hold` + `every` |
+| its bytes are gone | at once on a memory store; as a rule with the erase on a directory store; on any store, at the latest by the reclaim of a pass a further `hold` on |
+
+So the bytes of a file nothing refers to can stay up to three holds and three
+passes after the last row let go of it. The hold counts from the **last
+claim**, and every claim takes the file again: a write about to refer to a file
+the tenant has held for a year has just claimed it, so a pass does not take it
+from under the write before the write commits.
+
+**Erasing now.** Forgetting a person cannot wait three days. Erase or empty the
+rows that held their files, commit, and then erase the files:
+
+```go
+erased, kept, err := pd.AssetErase(ctx, client, s.Assets, tenant, digests)
+```
+
+It passes over a digest a row still refers to -- answered in `kept` -- and
+takes the rest out of the tenant's namespace and inbox at once; a digest you
+keep elsewhere is told to it as to the pass, `pd.AssetsReferredBy`. Not inside
+the transaction: a rollback brings rows back, and no file. A tenant that leaves
+is `s.Assets.Empty(ctx, tenant)`, everything it holds, beside the trail's
+`PurgeTenant`. An erased file cannot be downloaded or claimed from the moment
+the call returns; its bytes go as the last row of the table says. An app that
+calls neither loses nothing by it: the pass takes the files once the rows are
+gone.
+
+**What has to stay true** for the pass to take nothing a row refers to:
+
+- **Two builds must not run side by side for longer than `hold`.** While a
+  deploy rolls, the build before may run the pass, knowing nothing of a
+  `payday.Asset` field the new one added: it moves those files out, and the new
+  build's pass puts them back -- within the hold. Past it they are erased, and
+  each is said at WARN as held nowhere.
+- **A write must not take longer than `hold`** from its claim to its commit.
+- **Restoring only the database to an earlier time does not bring back the
+  files cleaned since.** A row restored that refers to a file moved within the
+  last hold is healed by the next pass; one whose file was erased refers to
+  nothing, and the pass says so. Restore the files from the same moment, or
+  stop the pass until they are: the loop off the list, or `spin.lease: none`
+  in every process, which stops the other loops too.
+
+A file the pass links back, and one it finds in neither namespace, is said in
+the log at WARN by tenant and digest: either was a file somebody could not
+download.
 
 ## 10. From a page
 
@@ -577,11 +656,23 @@ exists.
   design (section 8). Download it, and show a `blob:` URL of the row's
   `media_type`.
 
+## 14. What is not here yet
+
+A file in a list, a map or a nested message, and one on an entity whose tenant
+can change, are refused by `pd gen` until a claim of them is written. Which row
+a downloaded file belongs to is not asked: a download is narrowed by tenant,
+and there is no index from a digest to the rows that hold it.
+
+The page `pd new` writes makes no file client yet: it waits for the release
+of `@lesomnus/payday` after 0.1.7 ([section 10](#10-from-a-page) shows a page
+making one). An upload is not resumed and reports no progress, and nothing
+serves a file to a page under the sandbox.
+
 ## Where to go next
 
 | | |
 | --- | --- |
-| [`asset`](../../asset) | the store, the claim, the sweep and the handler, and what each refuses |
+| [`asset`](../../asset) | the store, the claim, the comparison, the sweep and the handler, and what each refuses |
 | [`asset/assetclient`](../../asset/assetclient) | the Go client |
 | [client.md](client.md#9-files) | the page's file client beside its transport |
 | [commands.md](commands.md#a-file-where-a-paydayasset-is-expected) | `"@path"` on the command line |

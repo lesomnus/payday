@@ -49,6 +49,54 @@ writes a file as `"@path"`, uploaded when `pdcmd.Options.Files` hands it a
 client -- for the tenant `--files-for` names, or the caller's own -- and sent
 `embedded` when not. See [files](guide/files.md#10-from-a-page).
 
+## A file no row refers to is taken away
+
+**It applies to you** if your app keeps files (`assets.dir`, or a store it
+hands in) and its `cmd/serve.go` puts `asset.Sweeping` on the spin list -- every
+app wired since files came. `go tool pd doctor` says so of an app whose schema
+has a `payday.Asset` field:
+
+```
+the schema has files -- app.Report.file -- and nothing compares them with what the rows refer to: `pd.AssetSweeping` is called nowhere, ...
+```
+
+The loop that kept the files swept the uploads nobody claimed and nothing else,
+so every file a row let go of -- a row erased for good, a field changed or
+cleared, a write that failed after its claim -- stayed in its tenant's
+namespace. The generated `pd.AssetSweeping` compares the files with what the
+rows' `payday.Asset` columns refer to, and moves what nothing refers to out a
+hold after it was last claimed (payday#416). In `cmd/serve.go`, in place of
+`asset.Sweeping(s.Assets, c.Assets.Every)`:
+
+```go
+if s.Assets != nil {
+	s.Spin = append(s.Spin, pd.AssetSweeping(client, s.Assets, c.Assets.Every))
+}
+```
+
+`client` is the `*ent.Client` `Build` makes. It is the same lease name,
+`payday.asset`, so while a deploy rolls one process runs one loop or the other.
+
+**Until then** nothing is taken that was not before, and nothing is lost: the
+files a row let go of stay where they are, and the first pass of the new loop
+takes them all at once -- whatever no row refers to and was last claimed more
+than a hold ago. So, before you switch:
+
+- **A digest your app keeps in a column of its own** -- a file its own RPC
+  claimed into a field that is not a `payday.Asset` -- is a file the pass sees
+  nothing refer to. Say it, `pd.AssetSweeping(client, s.Assets,
+  c.Assets.Every, pd.AssetsReferredBy(refs))`, with `refs` yielding a tenant
+  and a digest for each; or it goes. A schema with no `payday.Asset` field
+  compares nothing unless told.
+- **`assets.hold`** is now also how long a file nothing refers to waits, and it
+  has to be longer than two builds of the app ever run side by side: an older
+  build's pass moves out what only a column it does not know refers to, and
+  the newer one puts it back only within the hold.
+
+A claim of a file the tenant holds already now refreshes the time it was last
+claimed, which is what keeps it from a pass while the write that claimed it
+commits; nothing to change for it. See [files](guide/files.md#9-when-a-file-goes).
+
 ## The gate claims a file a row refers to
 
 **It applies to you** if an entity of your schema has a `payday.Asset` field --
@@ -89,9 +137,33 @@ refuses to build, naming the fields and `assets.dir`. So a test that builds the
 app with no directory sets `AssetStores: flob.NewMemStores()`, a test that
 stacks its own gate passes `pd.GateBuild(pd.GateAssets(store))`, and the
 sandbox's `wasm/main.go` sets `AssetStores: flob.NewMemStores()` -- a file
-reaches a page `embedded`. A claim an app's own RPC made of a file the gate now
+reaches a page `embedded`. A process that serves such an app, and not only
+builds it -- a test server a page's tests talk to, say -- names
+`server.http.addr` too, since a server that keeps files is refused without the
+listener that serves them. A claim an app's own RPC made of a file the gate now
 claims is a second claim of the same file, which answers the same; it can go.
 See [files](guide/files.md#4-a-file-on-an-entity).
+
+## The OpenSearch adapter may find by every word, and answers a limit past its window
+
+**It applies to you** if your app names the `opensearch` engine
+(`search/searchopensearch`).
+
+**Nothing to do.** Two things are new in the adapter module alone; an app
+takes them by moving that module, and its payday stays where it is.
+
+- `every_word` (`Config.EveryWord`), `false` unless said, leaves "holding some
+  of its words" out of what the unspecified mode finds: nori makes pieces of
+  one typed word, and without it `kb-1` finds the row tagged `KB-2`, after
+  `KB-1`. An app that puts what a search finds into a list of its own, rather
+  than a ranked handful to pick from, sets it for every deployment of itself,
+  in code, before it builds the engine. Nothing of the index changes; nothing
+  is made again. [The guide](guide/search.md#how-it-finds) says what is found
+  either way.
+- A `Limit` of OpenSearch's result window (`index.max_result_window`, 10,000)
+  or more was refused by the cluster, every search with it `Unavailable`. It
+  is answered: at most 10,000 candidates, and `more` when more than that
+  matched.
 
 ## A deployment may keep files
 
@@ -148,7 +220,7 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 // at the top of serveHttp
 if !c.Server.Http.Serves() {
 	if s.Assets != nil {
-		return nil, errors.New("assets.dir keeps files, and server.http.addr names no listener to upload or download them on")
+		return nil, errors.New("files are kept (`assets.dir`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
 	}
 	return func() {}, nil
 }
