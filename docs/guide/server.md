@@ -968,6 +968,10 @@ A panic in the chain is recovered by it, as for a call; one while the bytes
 move is logged in the same words and answered `Internal`, or cuts the
 response if some of it had left.
 
+It is `payday/webcall` that does this, and a route of the app's own is served
+through the chain the same way: [a route of your own, as a
+call](#a-route-of-your-own-as-a-call).
+
 ### What a handler's error becomes
 
 A handler, a layer or an interceptor that returns a gRPC status has said what
@@ -1630,6 +1634,91 @@ the cookie attributes, the expiry and the store supplied. What it takes from you
 is a `Verify` — what checking a secret means here — because who may have a
 credential, and on what evidence, is a decision about an organisation. See
 [putting a login in front of an app](signing-in.md).
+
+### A route of your own, as a call
+
+A route on that mux is a second door unless something says otherwise: the
+limiter, the access record, the authentication and the policy are on the
+chain, and a handler mounted beside it reaches none of them. Most routes are
+right that way -- signing in is what makes a credential, and is not asked
+of one. A route that answers for something the chain decides is not: a
+picture of a person a page puts in `<img src>`, a row's file served as what it
+is, an export of a row in a format that is not a message. Wiring each
+interceptor again in front of it is a handler every new interceptor has to be
+added to by hand, and the one somebody forgot is the door it is missing from.
+
+`payday/webcall` serves such a route **as a call through the chain** -- the
+same instances the gRPC server runs, kept by `Grpc` as `s.unary` -- which is
+how the [file handler](files.md#7-what-the-requests-go-through) is served too:
+
+```go
+door := webcall.New(ctx, s.unary)
+
+h.HandleFunc("GET /holders/{id}/portrait", func(w http.ResponseWriter, r *http.Request) {
+	const method = app.HolderService_Get_FullMethodName
+	ctx := door.Context(r)
+	rw := &webcall.Response{ResponseWriter: w}
+	defer webcall.Recover(ctx, rw, method)
+
+	req := app.HolderGetRequest_builder{ /* the ref the path names */ }.Build()
+	var admitted context.Context
+	v, err := webcall.Call(door, rw, r, method, req, func(ctx context.Context, req *app.HolderGetRequest) (*app.Holder, error) {
+		admitted = ctx
+		return s.Walled.Holder().Get(ctx, req)
+	})
+	if err != nil {
+		webcall.Refuse(ctx, rw, method, err)
+		return
+	}
+
+	ctx, stop := webcall.Transfer(admitted, r)
+	defer stop()
+	// open v's file on ctx, and write it
+})
+```
+
+- **`Call`** runs the handler as the call `method` of `req`: the request's
+  headers are the incoming metadata, its connection the peer, and what an
+  interceptor sets with `grpc.SetHeader` -- a dead session's cookie cleared,
+  on the way to a 401 -- is put on the response's headers, refused or not.
+  It writes no status and no body.
+- **`Refuse`** writes an error as a transcoded call's is, the status its code
+  is given over HTTP and Connect's JSON of it, so a page reads the route's
+  refusals as it reads an RPC's. `Answer` is the same with a status of the
+  route's choosing, for what the code's status would say wrong -- the file
+  handler's 413 for an upload too large, where the code's is 429.
+- **`Transfer`** is the context a body is moved on after the chain answered:
+  what the chain put there, the frame and the logger, without the call's
+  deadline, and ended when the request is.
+- **`Recover`** is the chain's panic recovery for what runs after it: said on
+  the log as a call's panic is, and answered `Internal`, or the response cut
+  if some of it has left.
+
+`cmd/portrait.go` in `internal/apptest` is the whole of the route above.
+
+**The method a route is served as** is what the policy is asked about, what
+the limiter costs, what the access record files the request under and what a
+deployment closes. Two choices are honest:
+
+- **A declared RPC's full name, with `next` calling that RPC's own handler**
+  -- the one the gRPC server was handed, `s.Walled`'s. The route is then
+  another transport of the RPC: every policy, role and scoped credential that
+  names the RPC holds for the route with nothing added, the wall narrows what
+  it reads, and the access record has it as a read of whose data it carried.
+  Take this one when there is an RPC to name; a picture of a holder is a
+  `Get` of the holder that asked for the picture.
+- **A method of no declared service**, in gRPC's shape, as
+  `asset.MethodUpload` and `asset.MethodDownload` are. Nothing names it until
+  a policy, a role and a scoped credential do, and each must, as
+  [files](files.md#6-who-may-the-two-methods) says of those two.
+
+An RPC's name with a handler that does something else is not one of them:
+every rule about the RPC is then about something it does not do.
+
+What it does not run, as the file handler does not: **the stream
+interceptors**, which no request here is, and **the stats handlers** -- the
+trace and the line of the call log are gRPC's to make, and gRPC does not
+serve the route.
 
 ## 10. Logging an error
 

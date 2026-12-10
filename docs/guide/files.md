@@ -340,7 +340,9 @@ a download. A panic while the bytes move is logged as a call's is and answered
   gate. What is accepted with it: somebody who could read the row once and has
   lost the right, and kept the digest, can still download the file while it
   is the tenant's. A download that asks the row again is for the app that
-  needs it.
+  needs it: a route of its own that reads the row through the chain as the
+  row's `Get`, and serves the file the row holds
+  ([a route of your own, as a call](server.md#a-route-of-your-own-as-a-call)).
 - **A file is always served as `application/octet-stream`**, as an attachment,
   with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src
   'none'; sandbox` and `Cache-Control: private, no-cache`. The type the client
@@ -649,7 +651,11 @@ exists.
 - **An upload route of the app's own,** on the mux beside the files. It is a
   second door, which the chain's limiter, access record and policy are not on
   unless they are wired again by hand, and which the gate's claim does not
-  know: a row written with what it stored keeps a file no claim found.
+  know: a row written with what it stored keeps a file no claim found. A
+  route of the app's own that has to exist -- a download that asks the row,
+  a picture served as an image -- is served through the chain as a call
+  ([a route of your own, as a call](server.md#a-route-of-your-own-as-a-call)),
+  and is the same door.
 - **The URL straight into `<img src>`.** The browser sends that request with no
   header, so a token credential is not on it, and what the server answers is
   `application/octet-stream` as an attachment, which no page renders -- by

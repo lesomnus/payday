@@ -12,6 +12,22 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A route of an app's own may be served through the chain
+
+**It applies to you** if your app serves an HTTP route of its own that
+answers for something the chain decides -- a row's file as an image, a
+download that asks the row -- and wired the limiter, the access record or the
+policy in front of it by hand, or did not. Nothing breaks if not.
+
+`payday/webcall` runs such a route as a call through the unary chain the gRPC
+server runs, `s.unary`: one bucket, one access record, the authentication, the
+gate and the closed methods, and what the chain sets with `grpc.SetHeader` on
+the response. Name it as the RPC it is another transport of, with that RPC's
+own handler, and every rule about the RPC holds for it. The `Http` of a
+`serve.go` `pd new` writes from now on says so beside the app's routes; one
+made before it is the app's, and the guide is
+[a route of your own, as a call](guide/server.md#a-route-of-your-own-as-a-call).
+
 ## A page on a named origin may send what payday's handlers take
 
 **It applies to you** if a page on another origin than the browser listener's
