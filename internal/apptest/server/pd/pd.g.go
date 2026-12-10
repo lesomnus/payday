@@ -11599,7 +11599,7 @@ func (s Gate) WithDriver(drv dialect.Driver) (apptest.Server, error) {
 type GateOption func(*gateBuilder)
 
 // GateAssets is the store the gate claims the files a write sets in: the
-// server's, which `assets.dir` makes (`config.AssetsConfig`). A schema with
+// server's, which `assets.dir` or `assets.database` makes (`config.AssetsConfig`). A schema with
 // a field that is a `payday.Asset` refuses to build without one, and one with
 // none is told it to no effect, so that one wiring serves both.
 func GateAssets(store *asset.Store) GateOption {
@@ -11625,7 +11625,7 @@ func (b gateBuilder) Build(next apptest.Server) (apptest.Server, error) {
 		// Refused here, as the server starts, rather than at the first
 		// write of a file: a gate with nowhere to claim one could only
 		// refuse it, or store it unclaimed.
-		return nil, errors.New("gate: app.Holder.portrait, app.Pairing.plan, app.Robot.manual, app.Tenant.logo are files the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or hand the store in with GateAssets")
+		return nil, errors.New("gate: app.Holder.portrait, app.Pairing.plan, app.Robot.manual, app.Tenant.logo are files the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets")
 	}
 
 	v := NewGate(next)

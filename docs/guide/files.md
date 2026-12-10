@@ -71,7 +71,7 @@ and puts the files' pass on the spin list as `payday.asset`
 (`pd.AssetSweeping`, [section 9](#9-when-a-file-goes)), which runs in one
 process of the deployment under the lease. A schema with a `payday.Asset` field does not
 start without a store: the gate says which fields it would have claimed, and
-that `assets.dir` names none. The files are served on
+that neither `assets.dir` nor `assets.database` names one. The files are served on
 the second listener, so a `dir` or `database` with no `server.http.addr` is refused as the
 server starts: every URL a claim wrote would be a dead link.
 
@@ -89,6 +89,20 @@ The same namespaces, in tables beside the app's (`flob_blob`, `flob_chunk`,
 that may not create a table has them made by whatever migrates its database,
 as the app's own are. `dir` and `database` together are refused as the server
 starts.
+
+A `serve` without `db.migrate` asks for them as it starts, after it has
+checked the app's own tables, and makes nothing: where one is missing, or of a
+layout this build does not know, it does not start, and says which tables and
+what makes them --
+
+```
+assets: the files' tables are not this build's (sql tables not initialized: tables flob_blob, flob_chunk, flob_ref, flob_meta are missing; Init makes them); the app's own migration makes them: `init`, or `serve` with `db.migrate: true`
+```
+
+-- which is what a deployment that took `database: true` on a database it
+migrated before is told, until its migration has run once. It is asked once,
+at the start: tables dropped under a server that is running are found by the
+first upload, as a dropped table of the app's is.
 
 Choose it for **small files** -- an avatar, a logo, a manual -- in an app that
 has a database and **no disk to promise**: there is no volume, one backup holds

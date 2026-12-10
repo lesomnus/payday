@@ -236,6 +236,40 @@ func (s *Store) Init(ctx context.Context) error {
 	return nil
 }
 
+// Check is [Store.Init] asked rather than done: whether what the files are
+// kept in has been made, and is of the layout this build knows. It writes
+// nothing and takes no lock, so a process that may not create a table can ask
+// it as it starts, and refuse to serve rather than fail at the first upload.
+// A store that needs nothing made -- a directory, a bucket, memory -- is asked
+// nothing and answers nil, and so does a nil store, an app's that keeps no
+// files: the check sits in a chain of the app's own, where an `if` around it
+// would be the one link that reads differently.
+//
+// Tables that are not there, or not this build's, are an error that is
+// [flob.ErrSqlNotInitialized] and says what makes them: the app's own
+// migration, which calls [Store.Init]. A database that could not be asked is
+// returned as it failed, and is not that.
+func (s *Store) Check(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+
+	v, ok := s.stores.(interface{ Check(context.Context) error })
+	if !ok {
+		return nil
+	}
+
+	err := v.Check(ctx)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, flob.ErrSqlNotInitialized):
+		return fmt.Errorf("assets: the files' tables are not this build's (%w); the app's own migration makes them: `init`, or `serve` with `db.migrate: true`", err)
+	default:
+		return fmt.Errorf("assets: %w", err)
+	}
+}
+
 // The two namespaces of a tenant; see the package comment.
 //
 // Both are a prefix and the tenant's identifier, and the identifier is a
