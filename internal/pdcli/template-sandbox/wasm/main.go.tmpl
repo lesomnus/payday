@@ -7,10 +7,12 @@
 // both are one line -- the database is SQLite in a Web Worker instead of a file
 // or a socket, and calls arrive over a message port instead of HTTP/2.
 //
-// What that buys is why it exists at all. A browser reload restarts the whole
-// server: new instance, new database, nothing left over. Somebody working on
-// the front end does not start a backend, does not migrate anything, and does
-// not have to remember what state they left it in.
+// What that buys is why it exists at all. Somebody working on the front end
+// does not start a backend and does not migrate anything. A sandbox of a tab's
+// own is a new server and a new database at every reload, with nothing left
+// over; one the tabs share keeps its database between visits, and the page
+// starts it again when asked (`reset()`) or when the module is rebuilt --
+// which the page decides, and tells this program with one variable.
 //
 //	GOOS=js GOARCH=wasm go build -tags grpcnotrace -o ts/public/app.wasm ./wasm
 //
@@ -35,6 +37,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/lesomnus/flob"
 	drpc "github.com/lesomnus/grpc-dgram"
@@ -48,7 +51,7 @@ import (
 	// SQLite in a worker of its own. The other driver runs the engine on
 	// wazero, which is a wasm runtime written in Go, so here it would be wasm
 	// inside wasm.
-	_ "github.com/lesomnus/payday/config/dbsqlite3wasm"
+	"github.com/lesomnus/payday/config/dbsqlite3wasm"
 
 	app "{{.Pkg}}"
 	"{{.Module}}/cmd"
@@ -58,18 +61,29 @@ import (
 func main() {
 	ctx := context.Background()
 
-	// Held in memory rather than in OPFS, which is the decision that makes a
-	// reload a fresh server. A sandbox that remembered would be a sandbox
-	// somebody has to clear.
+	// In memory, or kept in the origin's private file system: the page says
+	// which, with the one variable it starts this program with. Absent, it is
+	// a sandbox of a tab's own, and a reload is a fresh server. Set, it is a
+	// directory the page names per generation of data, so a reset is a new,
+	// empty directory rather than a database somebody has to clear. See
+	// `dbsqlite3wasm.SandboxDir`.
+	dir := os.Getenv(dbsqlite3wasm.SandboxDir)
+	dsn, err := dbsqlite3wasm.SandboxDsn(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	c := cmd.Config{
 		Db: config.DbConfig{
 			Driver: "sqlite3-wasm",
 
-			// The leading slash is load-bearing: `file:sandbox` is a relative
-			// name to the memdb VFS, and a relative name is resolved per
-			// connection, so the second one in the pool opens an empty database
-			// of its own.
-			Dsn: "file:/sandbox?vfs=memdb",
+			// In memory, a name with a leading slash, which is load-bearing:
+			// `file:sandbox` is a relative name to the memdb VFS, and a
+			// relative name is resolved per connection, so the second one in
+			// the pool opens an empty database of its own. Kept, a file under
+			// `dir`, with the `opfs` VFS -- two workers may open it in turn,
+			// and the tab that runs this changes.
+			Dsn: dsn,
 
 			// One connection, because there is one of it: the engine is a single
 			// JS thread in a worker, so a second connection buys no parallelism
@@ -89,37 +103,67 @@ func main() {
 		// construction: there is exactly one of this server and it is inside
 		// the page.
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
-
-		// Files in memory, gone with the page as its database is. There is no
-		// listener in a page, so nothing is uploaded to it: a file is written
-		// `embedded`, inside the call, and the gate claims it as the server's
-		// does.
-		AssetStores: flob.NewMemStores(),
 	}
+
+	// Files where the rows are: in memory beside a database in memory, and in
+	// the database beside a kept one (`assets.database`), so that a row and
+	// its file are kept and reset together and a kept row never outlives its
+	// bytes. There is no listener in a page, so nothing is uploaded to it: a
+	// file is written `embedded`, inside the call, and the gate claims it as
+	// the server's does.
+	if dir == "" {
+		c.AssetStores = flob.NewMemStores()
+	} else {
+		c.Assets = config.AssetsConfig{Database: true}
+	}
+
 	s, err := cmd.Build(ctx, c)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer s.Close()
 
-	// The schema is created rather than migrated. In a process that would be
-	// the wrong way round -- versioned migrations are what a deployment runs --
-	// but there is no database here that outlives the page, so there is nothing
-	// for a migration to move.
-	// sql/no-client-schema omits Client.Schema, so use the generated migration
-	// package with the same driver the server's client was built on.
-	if err := entmigrate.NewSchema(s.Drv).Create(ctx); err != nil {
+	// Whether this is the first server on this database, asked once, before
+	// anything is made: in memory it always is, and kept it is the first start
+	// of a generation. A later one finds the schema and the first rows there,
+	// and makes neither again.
+	empty, err := dbsqlite3wasm.Empty(ctx, s.Db)
+	if err != nil {
 		log.Fatal(err)
 	}
 
-	// The first rows, through the server the wall was never installed on.
-	//
-	// A tenant cannot be put up from inside one -- the Gate layer refuses it to
-	// everybody, which is the same answer a real deployment gives -- so a
-	// sandbox that seeded nothing would be one where the first thing anybody
-	// tries is refused, correctly, and there is no way round it from the page.
-	if err := seed(ctx, s.Ungated); err != nil {
-		log.Fatal(err)
+	if empty {
+		// The schema is created rather than migrated. In a process that would
+		// be the wrong way round -- versioned migrations are what a deployment
+		// runs -- but no database here outlives the build that made it: the
+		// page starts a new generation, a new and empty database, for a module
+		// with another validator than the one that made the data.
+		// sql/no-client-schema omits Client.Schema, so use the generated
+		// migration package with the same driver the server's client was built
+		// on.
+		if err := entmigrate.NewSchema(s.Drv).Create(ctx); err != nil {
+			log.Fatal(err)
+		}
+
+		// The first rows, through the server the wall was never installed on.
+		//
+		// A tenant cannot be put up from inside one -- the Gate layer refuses
+		// it to everybody, which is the same answer a real deployment gives --
+		// so a sandbox that seeded nothing would be one where the first thing
+		// anybody tries is refused, correctly, and there is no way round it
+		// from the page.
+		if err := seed(ctx, s.Ungated); err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	// The files' tables, where the files are kept in the database: made where
+	// the app's are, as `cli.Migrate` makes them, and a no-op once they are
+	// there.
+	if s.Assets != nil {
+		if err := s.Assets.Init(ctx); err != nil {
+			log.Fatal(err)
+		}
 	}
 
 	// A server that is not gRPC's, taking the same services.

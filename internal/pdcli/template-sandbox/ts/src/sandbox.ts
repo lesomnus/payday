@@ -10,7 +10,7 @@
  * does not have to remember what state they left it in.
  *
  * Unless the tabs share one, which is [SHARED] -- for trying the app as two
- * people at once, one in each tab.
+ * people at once, one in each tab, on data that is still there tomorrow.
  *
  *     const sb = await start()
  *     const t = await sb.app.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } })
@@ -29,12 +29,17 @@ import { app, type App } from './client.js'
  *
  * Shared, one tab runs the server and the others reach it through that tab, so
  * a row written in one is read in another and each tab can call as somebody
- * else. Closing or reloading the tab that runs it is a disconnection for the
- * rest -- calls in flight end `Unavailable` and nothing is sent again -- and
- * the tab that takes over starts a fresh server with a freshly seeded
- * database; `state.generation` says when that happened. See `Opts.mode` in
- * `@lesomnus/payday/sandbox`, which also says why sharing needs the page on
- * `localhost` or `https://`.
+ * else, and the database is kept in the browser: closing every tab and coming
+ * back finds what was written. Closing or reloading the tab that runs it is a
+ * disconnection for the rest -- calls in flight end `Unavailable` and nothing
+ * is sent again -- and the tab that takes over serves the same data.
+ * `sb.reset()`, from any tab, starts the data again; so does a rebuilt module.
+ * See `Opts.mode` in `@lesomnus/payday/sandbox`, which also says why sharing
+ * needs the page on `localhost` or `https://`.
+ *
+ * The line is all it takes to move between the two. The module is the same
+ * build either way: the page tells the server where to keep its database, or
+ * nothing, as it starts it.
  */
 const SHARED = import.meta.env['VITE_PAYDAY_SANDBOX'] === 'shared'
 
@@ -92,6 +97,22 @@ export async function start(url = '/app.wasm', onProgress?: (v: Load) => void): 
 		...(onProgress === undefined ? {} : { onProgress }),
 
 		mode: SHARED ? 'shared' : 'tab',
+	})
+
+	// A new generation is data that is not the data this page drew, wrote or
+	// kept anything about: a reset, from this tab or another, or a module
+	// rebuilt since. What the page holds -- its store, the writes it has not
+	// sent -- is about rows that are gone, and the simplest thing that is
+	// correct is to start the page again. A change of the tab that runs the
+	// server keeps the generation, and is a disconnection and nothing more.
+	//
+	// A page that mirrors its store to IndexedDB (`openDisk`) keeps that
+	// mirror across the reload too. Open it with the generation in its
+	// identity -- `${identity}@${sb.state.generation}` -- and
+	// `deleteOtherDisks` takes the old one away.
+	const seen = box.state.generation
+	box.watch((s) => {
+		if (s.generation !== undefined && s.generation !== seen) location.reload()
 	})
 
 	// `box.transport` is a Connect `Transport` like any other, which is the

@@ -205,7 +205,7 @@ new app would have run.
 byte-for-byte what `pd new` wrote. Otherwise the two settings are printed for
 you to add — payday does not edit a file a person wrote.
 
-`pd doctor` checks four things about a sandbox, and says nothing to an app that
+`pd doctor` checks five things about a sandbox, and says nothing to an app that
 has none:
 
 - **cross-origin isolation** in `ts/vite.config.ts`, without which there is no
@@ -216,11 +216,14 @@ has none:
 - **`ts/public/wasm_exec.js` byte-equal to the toolchain's**, since it is the JS
   half of the Go runtime and is version-coupled to the compiler that built the
   module
+- **`@lesomnus/grpc-dgram` at 0.1.1 or later**, the first that starts the
+  program with the environment the page hands it: an older one drops it in
+  silence, and a shared sandbox keeps its database in memory
 
-Each of the four fails in a way that does not name its cause, which is why they
+Each of the five fails in a way that does not name its cause, which is why they
 are checked and not merely written down.
 
-A page mounted under a path -- a console at `/console/`, say -- has a fifth,
+A page mounted under a path -- a console at `/console/`, say -- has a sixth,
 which is not checkable because only the page knows its base. `wasm_exec.js` is
 loaded by URL and the default is the origin's root, so the copy that went to
 `/console/wasm_exec.js` with everything else in `public/` is not where the
@@ -366,10 +369,10 @@ server. A background leader the browser only throttles keeps the lock and keeps
 serving: what is slowed is its timers, and a relay is messages. For every tab that is a **disconnection**:
 calls and streams in flight end `Unavailable`, and the sandbox sends nothing
 again. `queries.send` sends again the writes it keeps, by its own rule. The new
-server is fresh — the database is in its memory — and `state.generation`
-changes, which is a page's cue to drop what it kept about data that no longer
-exists. `state` and `watch` say all of this; `reachable` keeps its meaning,
-and a call goes out only when it and `state.connected` both hold.
+server opens the database the last one kept, so `state.generation` stays what
+it was: a change of leader loses nothing. `state` and `watch` say all of this;
+`reachable` keeps its meaning, and a call goes out only when it and
+`state.connected` both hold.
 
 A tab that arrives asks the origin, with a `HEAD` and the leader's `ETag`,
 whether the module the leader runs is still the one it serves. If it was
@@ -377,11 +380,82 @@ rebuilt, the leader checks for itself and hands over, and whoever takes the
 lock loads the new one; otherwise a reloaded page would talk to the previous
 build for as long as an older tab stayed open.
 
-Web Locks and `BroadcastChannel` are a secure context's, so a page at
-`http://192.168.x.x:5173` cannot share: it runs a server of its own, says so
-once on the console, and `state.role` is `solo`. The database outliving the
-server, a way for a page to start a server with values of its own, and a reset
-are payday#437.
+Web Locks, `BroadcastChannel` and the origin private file system are a secure
+context's, so a page at `http://192.168.x.x:5173` cannot share: it runs a
+server of its own, in memory, says so once on the console, and `state.role` is
+`solo`.
+
+### What a shared sandbox keeps
+
+In `shared` the database outlives the server (payday#437). It is a file in the
+origin's private file system (OPFS):
+
+```
+payday-sandbox/<name>/<generation>/sandbox.db
+```
+
+**The page tells the server one thing**, as it starts it: the environment
+variable `PAYDAY_SANDBOX_DIR`, the directory of the generation —
+`/payday-sandbox/payday/3f9c0a1e5b2d4c87`. Absent or empty, the server keeps
+everything in memory, which is `tab` mode and every sandbox before this. Set,
+it opens `file:<dir>/sandbox.db?vfs=opfs`, and puts the schema and the first
+rows only into a database with no table in it. That is the whole contract, and
+a server that is not Go — Paydirt — reads the same variable;
+`config/dbsqlite3wasm` has the two halves a Go server needs, `SandboxDsn` and
+`Empty`. The page owns the generations and everything above them; the server
+owns what is inside the directory it is given.
+
+**The `opfs` VFS, not `opfs-sahpool`.** The tab that runs the server changes,
+and the worker the last one started can still be alive when the next opens
+the file: `opfs` lets two workers open one file in turn, and `opfs-sahpool`
+holds its handles for as long as its worker lives, so the second is refused
+at once. `opfs` needs cross-origin isolation, which a sandbox has anyway.
+
+**A generation is a directory**, so a new one is an empty database by
+construction, and nothing is cleared in place. The leader decides which one
+before it starts the server, from a record it keeps in `localStorage` under
+`payday-sandbox:<name>` — only the lock holder writes it:
+
+```json
+{"generation": "3f9c0a1e5b2d4c87", "validator": {"etag": "W/\"…\""}, "up": true}
+```
+
+The same module, on data a server came up on, is the same generation. A new
+one is started for:
+
+- **a module with another validator** than the one that made the data — its
+  `ETag`, or its `Last-Modified` where it has none. A rebuilt server may have
+  another schema, the page links no migration, and an old database opened by
+  it would surface as SQL errors. The validator and not a hash of the schema,
+  because a page has nothing to ask a server before it is up: a program that
+  exits on the way up reaches the page only as "exited". A module served with
+  neither is never judged rebuilt; `reset()` is then the only way.
+- **data no server came up on**: `up` is written once the server is up, so a
+  tab closed while its server was seeding leaves `false`, and the next leader
+  does not open a database with half a seed in it.
+- **`reset()`**, from any tab. A follower asks the leader over the channel
+  (`reset`, naming the generation it wants gone, so a reset already done is
+  not done twice); the leader says it is going, stops the server and starts
+  one on a new generation, and every tab sees a disconnection and then the new
+  generation. It resolves once the calling tab is connected to it. In `tab`
+  mode it is the tab's own server started again.
+
+As it starts, the leader removes every other generation's directory under the
+name's. Best effort: one a dying worker still holds a file in refuses, and is
+removed the next time.
+
+**Files are kept in the database** when the database is kept — `assets.database`,
+flob's tables beside the app's — and in memory beside a database in memory. So
+a row and its bytes are kept, reset and removed together, and a kept row never
+outlives its file. The page's database is one connection, and the claim that
+writes a file runs inside the call using it; that works, and the browser test
+writes one.
+
+`state.generation` changing is the page's cue that what it kept is about data
+that is gone. The `sandbox.ts` `pd sandbox init` writes reloads the page, which
+is the simplest thing that is correct; a page that mirrors its store to
+IndexedDB opens it with the generation in its identity, so that
+`deleteOtherDisks` takes the old mirror away.
 
 ### Two imports that must share a realm
 

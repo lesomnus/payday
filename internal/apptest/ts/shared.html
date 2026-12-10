@@ -45,6 +45,10 @@ try {
 	})
 	window.__box = sb
 
+	// What a page writes a file with, for the test to: a bare import resolves
+	// in a module the dev server serves, and not in what the test evaluates.
+	window.__embed = (await import('@lesomnus/payday/asset')).embed
+
 	// The short form of a ConnectError, which is what the test compares.
 	window.__code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
 

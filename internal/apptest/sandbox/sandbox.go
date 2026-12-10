@@ -15,8 +15,10 @@
 // Measured, that is 10.6 MB of what a browser has to download to see the
 // sandbox, spent deciding what to do to a database that does not exist yet.
 //
-// There is nothing for a migration to decide here. A reload is a new database,
-// so what the page wants is not "bring this in line" but "be this".
+// There is nothing for a migration to decide here. The page's database is
+// new, or it is one this build made -- the page starts a new, empty one for a
+// module with another validator than the one that made the data -- so what
+// the page wants is not "bring this in line" but "be this", once.
 //
 // # And why the rows are here too
 //
@@ -45,6 +47,10 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
+
+	"github.com/lesomnus/payday/config/dbsqlite3wasm"
+
+	"github.com/lesomnus/payday/internal/apptest/cmd"
 )
 
 // Script is the schema and the rows, as SQL.
@@ -64,6 +70,38 @@ var Script string
 func Load(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, Script); err != nil {
 		return fmt.Errorf("execute the sandbox script: %w", err)
+	}
+
+	return nil
+}
+
+// Prepare makes s's database the page's: the script, into a database that is
+// empty, and the files' tables, which are flob's and made on every start as
+// `cli.Migrate` makes them -- a no-op once they are there.
+//
+// Empty is every database in memory, and a kept one the first time a server
+// starts on it. Asked once, before anything is made: a second start on a kept
+// database finds the tables and loads nothing, and the script, which creates
+// them, would refuse to. A database with some of the script in it is not a
+// state this reads -- the script is one transaction, and the page starts a new
+// generation over data no server came up on.
+//
+// Here rather than in `wasm/main.go` so that a test runs it natively, which
+// nothing can do with that file.
+func Prepare(ctx context.Context, s *cmd.Server) error {
+	empty, err := dbsqlite3wasm.Empty(ctx, s.Db)
+	if err != nil {
+		return err
+	}
+	if empty {
+		if err := Load(ctx, s.Db); err != nil {
+			return err
+		}
+	}
+	if s.Assets != nil {
+		if err := s.Assets.Init(ctx); err != nil {
+			return err
+		}
 	}
 
 	return nil

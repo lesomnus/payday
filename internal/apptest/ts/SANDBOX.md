@@ -3,7 +3,7 @@
 `src/sandbox.ts` is the whole app running inside the page: the same server the
 process runs, compiled to `GOOS=js GOARCH=wasm`, with SQLite in a Worker instead
 of a file and a message port instead of HTTP/2. A reload is a fresh server --
-unless the tabs share one, below.
+unless the tabs share one, below, and then the database is kept.
 
 It is in `npm run check` like everything else. It was not, for one reason --
 `@lesomnus/grpc-dgram` was unpublished, so it was a directory link, and a linked
@@ -79,10 +79,32 @@ seed does not have, and checks:
 - closing a follower leaves the leader serving;
 - closing the leader ends the follower's `Watch` in flight `unavailable`, the
   follower takes over -- `state` goes disconnected, then connected as the
-  leader -- with a new `generation`, and the database it serves is seeded
-  afresh, because the database is in the server's memory.
+  leader -- on the same `generation`, and the rows written before are there.
 
-That last is expected: a database that outlives the server is payday#437.
+## What a shared sandbox keeps
+
+In `shared` the page starts the server with `PAYDAY_SANDBOX_DIR`, a directory
+in the origin's private file system, and `wasm/main.go` keeps its database
+there (`file:<dir>/sandbox.db?vfs=opfs`), and its files in it:
+`sandbox.Prepare` loads the script only into a database that is empty. The
+page names a directory per generation of data -- see `docs/client.md`, *What
+a shared sandbox keeps*. `npm run test:sandbox` opens `shared.html` in a
+context of its own and checks:
+
+- a row and a file written, every page closed, one opened again: the row is
+  there, on the same generation, and OPFS holds
+  `/payday-sandbox/payday/<generation>/sandbox.db` and nothing else;
+- `reset()` from a follower: both tabs are on a new generation, the row is
+  gone, the seed's holders are there to call as, and the old directory is
+  gone;
+- the same bytes served under another `ETag` -- the test moves
+  `public/app.wasm`'s mtime, which is what Vite's weak `ETag` for a public file
+  is made of, and reads the header to be sure -- is a new generation with none
+  of what was written.
+
+The first run of it took nothing beyond the variable: the driver's `opfs` VFS
+made the directories, and a second worker opened the file the first had
+written.
 
 ## The server's log, in the console
 

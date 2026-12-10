@@ -512,24 +512,27 @@ a separate connection an application opens directly from `box.sock`.
 ### Two people at once: one server for every tab
 
 A sandbox is a server per tab, so two tabs are two apps that know nothing of
-each other. To try the app as two people — a row one writes appearing in the
-other's list — share one:
+each other, and a reload starts from the seed again. To try the app as two
+people — a row one writes appearing in the other's list — and to find what you
+wrote still there tomorrow, share one:
 
 ```ts
 const box = await start({ worker, mode: 'shared' })
 ```
 
 In an app `pd sandbox init` wrote, that is `VITE_PAYDAY_SANDBOX=shared` in
-`ts/.env.local`, read in `src/sandbox.ts`. Each tab says who it is calling as
-the way it always did, by wrapping `box.transport`, and the server answers each
-as itself.
+`ts/.env.local`, read in `src/sandbox.ts`; take the line out to go back. The
+module is the same build either way, so switching is a restart of `npm run dev`
+and not a rebuild. Each tab says who it is calling as the way it always did, by
+wrapping `box.transport`, and the server answers each as itself.
 
-One tab runs the server and the others reach it through that tab. When that tab
-closes or reloads — or the browser discards it for being in the background —
-another takes over, and to the page that is a disconnection: calls
-and streams in flight end `Unavailable`, nothing is resent by the sandbox, and
-the server that comes up is a fresh one. `box.state` says where the tab stands,
-and `box.watch` is told each change:
+The database is kept in the browser — the origin's private file system — so
+closing every tab and coming back finds what was written. One tab runs the
+server and the others reach it through that tab. When that tab closes or
+reloads — or the browser discards it for being in the background — another
+takes over on the same data, and to the page that is a disconnection: calls and
+streams in flight end `Unavailable`, and nothing is resent by the sandbox.
+`box.state` says where the tab stands, and `box.watch` is told each change:
 
 ```ts
 box.watch((s) => {
@@ -539,12 +542,23 @@ box.watch((s) => {
 })
 ```
 
-`generation` changing means the data is not the data any more; a page that kept
-anything about it locally drops it. `box.sock` is there only in the tab running
-the server. Sharing needs a secure context (`localhost` or `https://`); a page
-reached at `http://192.168.x.x:5173` runs a server of its own and says so once
-on the console. See [client.md §2](../client.md#one-server-for-every-tab) for
-how it works.
+To start the data again — the seed and nothing else — call `reset()` from any
+tab:
+
+```ts
+await box.reset()   // every tab: a disconnection, then a new generation
+```
+
+`generation` changing means the data is not the data any more: a reset, or a
+module rebuilt since the data was made, which starts afresh on its own because
+there is no migration in a page. A change of leader does not change it. A page
+that kept anything about the data locally drops it; the `sandbox.ts`
+`pd sandbox init` writes reloads the page. `box.sock` is there only in the tab
+running the server. Sharing needs a secure context (`localhost` or `https://`);
+a page reached at `http://192.168.x.x:5173` runs a server of its own, in
+memory, and says so once on the console. See
+[client.md §2](../client.md#what-a-shared-sandbox-keeps) for what is kept,
+where, and how a server is told.
 
 The sandbox is not written by `pd new` — it makes `grpc-dgram` a direct
 requirement of your app, which a backend-only one should not acquire by
@@ -556,7 +570,7 @@ $ go tool pd sandbox init .
 
 Then a reload is a fresh server: new instance, new database, nothing left over,
 and no backend to start — unless the tabs share one, above. See [client.md §2](../client.md#2-the-whole-app-in-a-page)
-for what it needs from the page, and run `pd doctor` — the four ways it goes
+for what it needs from the page, and run `pd doctor` — the five ways it goes
 wrong all fail without naming their cause.
 
 ### Do these two things while you are there

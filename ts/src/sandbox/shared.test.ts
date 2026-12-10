@@ -8,6 +8,11 @@
 // `MessageChannel` ports through `createDrpcTransport`, so a call here is a
 // genuine round trip and a goodbye is the actual teardown, not an assertion
 // about a byte.
+//
+// What a shared sandbox keeps is faked as the origin's: one record per name,
+// as `localStorage` holds it, and a directory per generation, as the origin's
+// private file system does -- each a "database" of the rows written to the
+// servers that were handed it.
 
 import { create } from '@bufbuild/protobuf'
 import { Code, createClient, type Transport } from '@connectrpc/connect'
@@ -19,7 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResourceService, SearchResponseSchema } from '../../gen/payday/resource_pb.js'
 import { WatchEventSchema } from '../../gen/payday/watch_pb.js'
 import type { Sandbox } from './index.js'
-import { backoff, begin, channelName, leaderLock, tabLock, type Channel, type Deps, type Host, type Locks, type Message, type State, type Validator } from './shared.js'
+import { backoff, begin, channelName, differs, dirName, dirOf, leaderLock, SANDBOX_DIR, tabLock, type Channel, type Deps, type Host, type Keep, type Kept, type Locks, type Message, type State, type Validator } from './shared.js'
 
 declare function structuredClone<T>(v: T): T
 declare function queueMicrotask(f: () => void): void
@@ -179,9 +184,51 @@ const methods = fromService(ResourceService)
 interface Live {
 	n: number
 	host: Host
+	// What it was started with: nothing in `tab` mode.
+	env: Record<string, string> | undefined
 	// The signal of every Watch it is serving, to see one end.
 	readonly watches: { caller: string; signal: { aborted: boolean } }[]
 	closed: boolean
+}
+
+// Store is the origin's `localStorage` and private file system, as far as a
+// shared sandbox uses them: the record each leader reads and writes, and the
+// directories its servers keep their rows in.
+class Store implements Keep {
+	readonly kept = new Map<string, Kept>()
+	readonly dirs = new Map<string, string[]>()
+	// Directories a worker still holds, which refuse to be removed.
+	readonly held = new Set<string>()
+	readonly swept: { name: string; keep: string }[] = []
+
+	read(name: string): Kept | undefined {
+		const v = this.kept.get(name)
+		return v === undefined ? undefined : structuredClone(v)
+	}
+
+	write(name: string, v: Kept): void {
+		this.kept.set(name, structuredClone(v))
+	}
+
+	async sweep(name: string, keep: string): Promise<void> {
+		this.swept.push({ name, keep })
+		const under = `/payday-sandbox/${dirName(name)}/`
+		for (const dir of [...this.dirs.keys()]) {
+			if (!dir.startsWith(under) || dir === dirOf(name, keep) || this.held.has(dir)) continue
+			this.dirs.delete(dir)
+		}
+	}
+
+	// rows is the database in `dir`: made empty on first use, as a server
+	// handed a new directory makes it, and seeded as an empty one is.
+	rows(dir: string): string[] {
+		let v = this.dirs.get(dir)
+		if (v === undefined) {
+			v = ['seed']
+			this.dirs.set(dir, v)
+		}
+		return v
+	}
 }
 
 class Origin {
@@ -194,23 +241,41 @@ class Origin {
 	failing = false
 	hanging = false
 	boots = 0
+	loads = 0
 	probes: Validator[] = []
+	readonly store = new Store()
 
-	boot(): Promise<Host> {
+	load() {
+		this.loads++
+		const validator = { etag: this.build }
+		return Promise.resolve({ validator, start: (env?: Record<string, string>) => this.boot(validator, env) })
+	}
+
+	boot(validator: Validator, env: Record<string, string> | undefined): Promise<Host> {
 		this.boots++
 		if (this.failing) return Promise.reject(new Error('the module would not start'))
 		if (this.hanging) return new Promise(() => {})
 
 		const gw = new PortGateway()
 		const server = new Server(gw)
-		const live: Live = { n: this.servers.length + 1, host: undefined as never, watches: [], closed: false }
+		const live: Live = { n: this.servers.length + 1, host: undefined as never, env, watches: [], closed: false }
 		const caller = (ctx: ServerContext) => ctx.metadata?.['authorization']?.[0] ?? 'nobody'
+
+		// The server's database: in the directory it was handed, which
+		// outlives it, or in its memory.
+		const dir = env?.[SANDBOX_DIR]
+		const memory = ['seed']
+		const rows = () => (dir === undefined ? memory : this.store.rows(dir))
+		rows()
 
 		// Search answers who called, in a field it has no other use for here;
 		// "hang" is a call that never answers, to be in flight when the
-		// leader goes.
+		// leader goes. `write:x` puts a row in the database and `read`
+		// answers them, in the same field.
 		server.register(methods.search, async (req, ctx) => {
 			if (req.query === 'hang') await new Promise(() => {})
+			if (req.query.startsWith('write:')) rows().push(req.query.slice('write:'.length))
+			if (req.query === 'read') return create(SearchResponseSchema, { incomplete: rows().map((type) => ({ type })) })
 			return create(SearchResponseSchema, { incomplete: [{ type: `${caller(ctx)}@${live.n}` }] })
 		})
 		// Watch sends one event saying who called and which server, then
@@ -226,7 +291,6 @@ class Origin {
 
 		let exit!: (v: unknown) => void
 		const exited = new Promise<unknown>((r) => { exit = r })
-		const validator = { etag: this.build }
 		live.host = {
 			validator,
 			exited,
@@ -254,7 +318,7 @@ class Origin {
 
 	deps(warn: (m: string) => void = () => {}): Deps {
 		return {
-			boot: () => this.boot(),
+			load: () => this.load(),
 			probe: async (v) => {
 				this.probes.push(v)
 				return v.etag !== this.build
@@ -276,6 +340,7 @@ class Origin {
 					channels.push(c)
 					return c
 				},
+				keep: this.store,
 			}),
 		}
 		const box = begin('shared', name, deps)
@@ -355,6 +420,8 @@ function as(transport: Transport, who: string): Transport {
 
 const client = (b: Sandbox, who: string) => createClient(ResourceService, as(b.transport, who))
 const whoAnswered = async (b: Sandbox, who: string) => (await client(b, who).search({ query: 'x' })).incomplete[0]?.type
+const write = async (b: Sandbox, row: string) => { await client(b, 'Plain @acme/me').search({ query: `write:${row}` }) }
+const read = async (b: Sandbox) => (await client(b, 'Plain @acme/me').search({ query: 'read' })).incomplete.map((v) => v.type)
 
 describe('a sandbox shared by tabs', () => {
 	it('is run by one tab, which alone loads the module', async () => {
@@ -384,13 +451,14 @@ describe('a sandbox shared by tabs', () => {
 		await stream.return?.()
 	})
 
-	it('ends calls in flight when the leader goes, and the next tab takes over', async () => {
+	it('ends calls in flight when the leader goes, and the next tab takes over on the same data', async () => {
 		const o = origin()
 		const a = o.tab()
 		const leader = await a.ready()
 		const b = o.tab()
 		const follower = await b.ready()
 		const was = follower.state.generation
+		await write(follower, 'kept')
 
 		const pending = client(follower, 'Plain @acme/b').search({ query: 'hang' })
 		const stream = client(follower, 'Plain @acme/b').watch({})[Symbol.asyncIterator]()
@@ -404,14 +472,18 @@ describe('a sandbox shared by tabs', () => {
 
 		await until('the follower to lead', () => follower.state.role === 'leader' && follower.state.connected)
 		expect(o.boots).toBe(2)
-		expect(follower.state.generation).not.toBe(was)
 		expect(await whoAnswered(follower, 'Plain @acme/b')).toBe('Plain @acme/b@2')
 
-		// And `watch` said both: gone, and back as leader of a new generation.
+		// A new server, on the directory the last one had: the row is there
+		// and it is the same generation -- a disconnection, and nothing lost.
+		expect(o.servers.map((v) => v.env)).toEqual([{ [SANDBOX_DIR]: dirOf('payday', was!) }, { [SANDBOX_DIR]: dirOf('payday', was!) }])
+		expect(await read(follower)).toEqual(['seed', 'kept'])
+		expect(follower.state.generation).toBe(was)
+
+		// And `watch` said both: gone, and back as leader of the same one.
 		expect(b.states.some((s) => !s.connected)).toBe(true)
 		const last = b.states[b.states.length - 1]
-		expect(last).toMatchObject({ role: 'leader', connected: true })
-		expect(last?.generation).not.toBe(was)
+		expect(last).toMatchObject({ role: 'leader', connected: true, generation: was })
 	})
 
 	it('ends calls in flight when the leader dies without a word', async () => {
@@ -491,6 +563,13 @@ describe('a sandbox shared by tabs', () => {
 		expect(old.state.role).toBe('follower')
 		expect(o.servers[0]?.closed).toBe(true)
 		expect(o.servers[1]?.host.validator).toEqual({ etag: 'v2' })
+
+		// On data of its own: the old build's is of a schema the new one may
+		// not have, and there is no migration in a page.
+		expect(o.servers[1]?.env).not.toEqual(o.servers[0]?.env)
+		expect(old.state.generation).toBe(o.store.kept.get('payday')?.generation)
+		expect(o.store.kept.get('payday')).toMatchObject({ validator: { etag: 'v2' }, up: true })
+		expect(await read(old)).toEqual(['seed'])
 
 		// And it stays put: the new build is current, so nothing steps down
 		// again.
@@ -596,10 +675,217 @@ describe('a sandbox shared by tabs', () => {
 	})
 })
 
+describe('what a shared sandbox keeps', () => {
+	// kept is data a server came up on before, as an earlier visit leaves it.
+	const kept = (o: Origin, generation: string, rows: string[], v: Partial<Kept> = {}) => {
+		o.store.kept.set('payday', { generation, validator: { etag: o.build }, up: true, ...v })
+		o.store.dirs.set(dirOf('payday', generation), rows)
+	}
+
+	it('starts on the data kept for the same module, and removes every other generation', async () => {
+		const o = origin()
+		kept(o, 'g1', ['seed', 'mine'])
+		o.store.dirs.set(dirOf('payday', 'g0'), ['seed'])
+		o.store.dirs.set(dirOf('payday', 'g2'), ['seed'])
+		// Another name's are not this one's to remove.
+		o.store.dirs.set(dirOf('other', 'g9'), ['seed'])
+
+		const box = await o.tab().ready()
+		expect(box.state.generation).toBe('g1')
+		expect(o.servers[0]?.env).toEqual({ [SANDBOX_DIR]: '/payday-sandbox/payday/g1' })
+		expect(await read(box)).toEqual(['seed', 'mine'])
+		expect([...o.store.dirs.keys()].sort()).toEqual([dirOf('other', 'g9'), dirOf('payday', 'g1')])
+	})
+
+	it('removes what it could not, the next time', async () => {
+		const o = origin()
+		kept(o, 'g1', ['seed'])
+		o.store.dirs.set(dirOf('payday', 'g0'), ['seed'])
+		o.store.held.add(dirOf('payday', 'g0'))
+
+		const a = await o.tab().ready()
+		expect(o.store.dirs.has(dirOf('payday', 'g0'))).toBe(true)
+
+		o.store.held.clear()
+		const b = o.tab()
+		a.close()
+		await b.ready()
+		await until('the next leader up', () => o.boots === 2 && o.store.swept.length === 2)
+		expect(o.store.dirs.has(dirOf('payday', 'g0'))).toBe(false)
+	})
+
+	it('starts a new generation for a module of another build', async () => {
+		const o = origin()
+		kept(o, 'g1', ['seed', 'theirs'], { validator: { etag: 'v0' } })
+
+		const box = await o.tab().ready()
+		expect(box.state.generation).not.toBe('g1')
+		expect(await read(box)).toEqual(['seed'])
+		expect(o.store.dirs.has(dirOf('payday', 'g1'))).toBe(false)
+		expect(o.store.kept.get('payday')).toEqual({ generation: box.state.generation, validator: { etag: 'v1' }, up: true })
+	})
+
+	it('starts a new generation over data no server came up on', async () => {
+		// A tab closed while its server was making the schema and the first
+		// rows: the directory has some of them, and nothing says which.
+		const o = origin()
+		kept(o, 'g1', ['se'], { up: false })
+
+		const box = await o.tab().ready()
+		expect(box.state.generation).not.toBe('g1')
+		expect(await read(box)).toEqual(['seed'])
+		expect(o.store.dirs.has(dirOf('payday', 'g1'))).toBe(false)
+	})
+
+	it('keeps a generation only once a server came up on it', async () => {
+		const o = origin()
+		o.hanging = true
+		void o.tab().box
+		await until('a start', () => o.boots === 1)
+
+		// Kept before the server is started, so that a tab closed now leaves
+		// a record saying so -- and not yet up.
+		const g = o.store.kept.get('payday')
+		expect(g).toMatchObject({ validator: { etag: 'v1' }, up: false })
+		expect(o.servers).toEqual([])
+	})
+
+	it('keeps the data where a module has no validator, until it is reset', async () => {
+		expect(differs({ etag: 'v1' }, undefined)).toBe(false)
+		expect(differs(undefined, { etag: 'v1' })).toBe(false)
+		expect(differs({ etag: 'v1' }, { etag: 'v2' })).toBe(true)
+		expect(differs({ lastModified: 'Mon' }, { lastModified: 'Tue' })).toBe(true)
+		expect(differs({ etag: 'v1', lastModified: 'Mon' }, { etag: 'v1', lastModified: 'Tue' })).toBe(false)
+	})
+
+	it('is reset from a follower, in every tab', async () => {
+		const o = origin()
+		const a = o.tab()
+		const leader = await a.ready()
+		const b = o.tab()
+		const follower = await b.ready()
+		const was = leader.state.generation
+		await write(follower, 'gone')
+
+		await within(follower.reset(), 'the reset')
+
+		// The follower resolves connected to the new generation; the leader
+		// is on it too, and both read the first rows and nothing else.
+		const now = follower.state.generation
+		expect(now).not.toBe(was)
+		expect(follower.state).toMatchObject({ role: 'follower', connected: true })
+		expect(leader.state).toMatchObject({ role: 'leader', connected: true, generation: now })
+		expect(await read(follower)).toEqual(['seed'])
+		expect(await read(leader)).toEqual(['seed'])
+
+		// One server stopped and one started, by the tab that holds the lock;
+		// the old data is gone and the new is kept as up.
+		expect(o.loads).toBe(1)
+		expect(o.boots).toBe(2)
+		expect(o.servers[0]?.closed).toBe(true)
+		expect(o.store.dirs.has(dirOf('payday', was!))).toBe(false)
+		expect(o.store.kept.get('payday')).toMatchObject({ generation: now, up: true })
+
+		// Each tab's `watch` saw it go and come back as the new one.
+		for (const t of [a, b]) {
+			expect(t.states.some((s) => !s.connected)).toBe(true)
+			expect(t.states.at(-1)).toMatchObject({ connected: true, generation: now })
+		}
+	})
+
+	it('is reset from the leader', async () => {
+		const o = origin()
+		const leader = await o.tab().ready()
+		const follower = await o.tab().ready()
+		const was = leader.state.generation
+		await write(leader, 'gone')
+
+		await within(leader.reset(), 'the reset')
+
+		expect(leader.state).toMatchObject({ role: 'leader', connected: true })
+		expect(leader.state.generation).not.toBe(was)
+		await until('the follower on the new generation', () => follower.state.connected && follower.state.generation === leader.state.generation)
+		expect(await read(follower)).toEqual(['seed'])
+	})
+
+	it('asks the next leader for a reset the last one went before doing', async () => {
+		const o = origin()
+		const a = o.tab()
+		await a.ready()
+		// `successor` asks for the lock before `b`, so it takes over.
+		const successor = o.tab()
+		const b = o.tab()
+		const [next, follower] = await Promise.all([successor.ready(), b.ready()])
+		const was = follower.state.generation
+
+		// Asked, and the leader killed before the message reaches it.
+		const reset = follower.reset()
+		a.crash()
+		o.servers[0]?.host.close()
+
+		// The successor starts on the data kept, which is the generation the
+		// reset was asked of -- so the follower asks it.
+		await within(reset, 'the reset')
+		expect(next.state.role).toBe('leader')
+		expect(follower.state.generation).not.toBe(was)
+		expect(next.state.generation).toBe(follower.state.generation)
+		expect(await read(follower)).toEqual(['seed'])
+	})
+
+	it('does a reset itself when it takes over before the leader did it', async () => {
+		const o = origin()
+		const a = o.tab()
+		await a.ready()
+		const b = o.tab()
+		const follower = await b.ready()
+		const was = follower.state.generation
+		await write(follower, 'gone')
+
+		const reset = follower.reset()
+		a.crash()
+		o.servers[0]?.host.close()
+
+		await within(reset, 'the reset')
+		expect(follower.state).toMatchObject({ role: 'leader', connected: true })
+		expect(follower.state.generation).not.toBe(was)
+		expect(await read(follower)).toEqual(['seed'])
+	})
+
+	it('rejects a reset when the tab is closed first', async () => {
+		const o = origin()
+		await o.tab().ready()
+		const follower = await o.tab().ready()
+		o.hanging = true
+		const reset = follower.reset()
+		follower.close()
+		await expect(within(reset, 'the reset')).rejects.toThrow('closed')
+	})
+
+	it('does not reset data it was not asked about', async () => {
+		const o = origin()
+		const box = await o.tab().ready()
+		const up = o.hub.seen.find((m) => m.pdsandbox === 'up')
+		const ch = o.hub.channel(channelName('payday'), new Owner())
+		ch.postMessage({ pdsandbox: 'reset', leader: up?.pdsandbox === 'up' ? up.leader : '', generation: 'another' } satisfies Message)
+		ch.postMessage({ pdsandbox: 'reset', leader: 'gone', generation: box.state.generation! } satisfies Message)
+		await new Promise<void>((r) => { setTimeout(() => r(), 30) })
+		expect(o.boots).toBe(1)
+		expect(box.state.connected).toBe(true)
+	})
+
+	it('names a directory for any name, and a path for none', () => {
+		expect(dirName('payday')).toBe('payday')
+		expect(dirName('my-app.v2')).toBe('my-app.v2')
+		expect(dirName('a/b')).toBe('a_2f_b')
+		expect(dirName('a?b#c')).toBe('a_3f_b_23_c')
+		expect(dirName('a_2f_b')).not.toBe(dirName('a/b'))
+	})
+})
+
 describe('a sandbox of its own', () => {
 	it('takes no lock and opens no channel in tab mode', async () => {
 		const o = origin()
-		const sharing = vi.fn(() => ({ locks: o.locks.for(new Owner()), channel: (n: string) => o.hub.channel(n, new Owner()) }))
+		const sharing = vi.fn(() => ({ locks: o.locks.for(new Owner()), channel: (n: string) => o.hub.channel(n, new Owner()), keep: o.store }))
 		const box = await begin('tab', 'payday', { ...o.deps(), sharing })
 
 		expect(sharing).not.toHaveBeenCalled()
@@ -608,10 +894,33 @@ describe('a sandbox of its own', () => {
 		expect(box.state).toMatchObject({ role: 'solo', connected: true })
 		expect(await whoAnswered(box, 'Plain @acme/me')).toBe('Plain @acme/me@1')
 
+		// Nothing handed to the server, and nothing kept: its database is its
+		// memory.
+		expect(o.servers[0]?.env).toBeUndefined()
+		expect(o.store.kept.size).toBe(0)
+		expect(o.store.dirs.size).toBe(0)
+
 		const seen: State[] = []
 		box.watch((s) => seen.push(s))
 		box.close()
 		expect(seen).toEqual([expect.objectContaining({ connected: false })])
+	})
+
+	it('is reset by starting its own server again', async () => {
+		const o = origin()
+		const box = await begin('tab', 'payday', o.deps())
+		const was = box.state.generation
+		await write(box, 'gone')
+
+		await box.reset()
+
+		expect(box.state).toMatchObject({ role: 'solo', connected: true })
+		expect(box.state.generation).not.toBe(was)
+		expect(o.loads).toBe(1)
+		expect(o.servers.map((v) => v.closed)).toEqual([true, false])
+		expect(o.servers[1]?.env).toBeUndefined()
+		expect(await read(box)).toEqual(['seed'])
+		expect(await whoAnswered(box, 'Plain @acme/me')).toBe('Plain @acme/me@2')
 	})
 
 	it('runs one of its own where sharing cannot be had, and says so once', async () => {
@@ -626,5 +935,6 @@ describe('a sandbox of its own', () => {
 
 		expect(warn).toHaveBeenCalledTimes(1)
 		expect(warn.mock.calls[0]?.[0]).toContain('shared')
+		expect(o.servers[0]?.env).toBeUndefined()
 	})
 })

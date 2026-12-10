@@ -67,7 +67,7 @@ func TestAnAppWithNoSandboxIsNotAskedAboutOne(t *testing.T) {
 	x.NotContains(got, "Cross-Origin")
 }
 
-// TestASandboxThatWasWrittenIsClean, which is the assertion that makes the four
+// TestASandboxThatWasWrittenIsClean, which is the assertion that makes the five
 // below mean anything: a fresh `pd sandbox init` reports nothing, so what they
 // report is what was broken and not a check that always fires.
 func TestASandboxThatWasWrittenIsClean(t *testing.T) {
@@ -80,14 +80,15 @@ func TestASandboxThatWasWrittenIsClean(t *testing.T) {
 	x.NotContains(got, "sandbox-worker")
 	x.NotContains(got, "Cross-Origin")
 	x.NotContains(got, "pre-bundled")
+	x.NotContains(got, "grpc-dgram")
 }
 
-// TestTheFourWaysASandboxGoesQuietlyWrong.
+// TestTheFiveWaysASandboxGoesQuietlyWrong.
 //
 // Every one of these compiles, links and serves. What each produces is a
 // failure that does not name its cause -- which is the only test for whether it
 // belongs in `pd doctor` at all.
-func TestTheFourWaysASandboxGoesQuietlyWrong(t *testing.T) {
+func TestTheFiveWaysASandboxGoesQuietlyWrong(t *testing.T) {
 	t.Run("no cross-origin isolation", func(t *testing.T) {
 		x := require.New(t)
 		dir, l := sandboxed(t, x)
@@ -127,6 +128,28 @@ func TestTheFourWaysASandboxGoesQuietlyWrong(t *testing.T) {
 
 		got := found(t, l)
 		x.Contains(got, "one realm")
+	})
+
+	t.Run("a grpc-dgram that hands the program nothing", func(t *testing.T) {
+		x := require.New(t)
+		dir, l := sandboxed(t, x)
+
+		// What `pd sandbox init` told an app to install before payday#437,
+		// declared and not installed: read at the lowest the range admits.
+		p := filepath.Join(dir, "ts", "package.json")
+		b, err := os.ReadFile(p)
+		x.NoError(err)
+		b = []byte(strings.Replace(string(b), `"dependencies": {`, `"dependencies": {
+		"@lesomnus/grpc-dgram": "^0.1.0",`, 1))
+		x.NoError(os.WriteFile(p, b, 0o644))
+
+		got := found(t, l)
+		x.Contains(got, "@lesomnus/grpc-dgram 0.1.0")
+		x.Contains(got, "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor)
+
+		// And the floor is not reported of a page at it.
+		x.NoError(os.WriteFile(p, []byte(strings.Replace(string(b), "^0.1.0", "^"+pdcli.DgramFloor, 1)), 0o644))
+		x.NotContains(found(t, l), "grpc-dgram")
 	})
 
 	t.Run("a wasm_exec.js from another toolchain", func(t *testing.T) {

@@ -30,6 +30,16 @@ var sandboxTree embed.FS
 // system, no listener and no network.
 const DirWasm = "wasm"
 
+// DgramFloor is the oldest `@lesomnus/grpc-dgram` a sandbox's page may have:
+// the first that starts the program with the environment the page hands it
+// (`open(app, { env })`). An older one drops it in silence, and a sandbox the
+// tabs share is then a server that was never told `PAYDAY_SANDBOX_DIR` -- it
+// keeps its database in memory, and loses it at the next change of tab or
+// reload, with nothing on the page or the console to say so. `pd doctor`
+// checks for it; it is not in [Floors], which are held to the page `pd new`
+// writes, and that page has no sandbox.
+const DgramFloor = "0.1.1"
+
 // Sandbox is `pd sandbox init` -- the files an app needs to run itself in a
 // page, written once and then the app's.
 //
@@ -207,7 +217,7 @@ func (s Sandbox) steps(viteWhy string) []string {
 		// The new wasm entry point also imports payday's SQLite wasm driver;
 		// its transitive dependencies may not be in the app's sums yet.
 		"go mod tidy",
-		"cd ts && npm install @lesomnus/grpc-dgram@0.1.0 sqlite3-wasm-go && cd ..",
+		"cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor + " sqlite3-wasm-go && cd ..",
 		"",
 		"# the JS half of the Go runtime, which is version-coupled to the",
 		"# compiler that builds the module -- so it is copied and never vendored",

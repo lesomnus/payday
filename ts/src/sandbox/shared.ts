@@ -34,6 +34,30 @@
  * throttles keeps the lock and keeps relaying, since what is slowed is timers
  * and a relay is messages.
  *
+ * # What is kept
+ *
+ * In `shared` the database outlives the server: it is a file in the origin's
+ * private file system (OPFS), under `payday-sandbox/<name>/<generation>/`,
+ * and the directory is handed to the server as `PAYDAY_SANDBOX_DIR` -- the one
+ * thing a page tells a server, whichever language it is in. A generation is a
+ * directory, so a new one is an empty database by construction, and nothing
+ * is ever cleared in place.
+ *
+ * The leader decides the generation, before the server starts, from what it
+ * keeps for the name ([Kept]): the generation, the validator of the module
+ * that made it, and whether a server ever came up on it. The same module on
+ * data a server came up on is the same generation, so a change of leader is a
+ * disconnection and nothing more. A module with another validator is a new
+ * one -- the page links no migration, and an old database under a new schema
+ * would surface as SQL errors -- and so is data no server came up on, which is
+ * a tab closed in the middle of seeding. [Sandbox.reset] is a new one on
+ * purpose. Every other generation's directory is removed as a leader starts.
+ *
+ * The validator and not a hash of the schema, because the page has nothing to
+ * ask the server before it is up: a program that exits on the way up reaches
+ * the page only as "exited". A rebuilt module is a different server, whatever
+ * it changed.
+ *
  * Everything this needs from a page is handed in ([Deps]), so that several
  * "tabs" can run in one process against a fake lock manager and channel and a
  * real drpc server. `index.ts` hands in the page's.
@@ -98,14 +122,14 @@ export interface State {
 	 * reached.
 	 *
 	 * It changes exactly when what the server holds is no longer what it
-	 * held. The sandbox's database is in the server's memory, so that is every
-	 * time a server starts: a new leader is a freshly seeded database and a
-	 * new generation. A page that kept anything about the data -- a local
-	 * store, writes it has not sent -- kept it about data that no longer
-	 * exists once this changes.
+	 * held. A page that kept anything about the data -- a local store, writes
+	 * it has not sent -- kept it about data that no longer exists once this
+	 * changes, and the simplest correct answer to that is a reload.
 	 *
-	 * A leader change that keeps the data -- once the database outlives the
-	 * server (#437) -- will be a disconnection and not a new generation.
+	 * In `tab` mode, and `solo`, the database is in the server's memory, so
+	 * that is every time a server starts. In `shared` the database is kept,
+	 * so it is a [Sandbox.reset], or a module built since the data was made
+	 * -- and not a change of leader, which is a disconnection and keeps it.
 	 */
 	readonly generation: string | undefined
 
@@ -147,6 +171,53 @@ export interface Host {
 	close(): void
 }
 
+/**
+ * Module is the app, loaded and not yet started: what a leader knows before
+ * there is a server, which is the validator that decides the generation.
+ */
+export interface Module {
+	/** The build it is, or `undefined` where the origin named none. */
+	readonly validator: Validator | undefined
+
+	/**
+	 * start runs a server of it, resolving once it is up. `env` is the
+	 * program's environment, and nothing is handed over without one: `tab`
+	 * passes none, and its server keeps everything in memory.
+	 */
+	start(env?: Record<string, string>): Promise<Host>
+}
+
+/**
+ * Kept is what the leader keeps for a sandbox's name between servers, and
+ * between visits.
+ */
+export interface Kept {
+	/** The generation the data is, and the name of its directory. */
+	readonly generation: string
+
+	/** The validator of the module that made the data, if it had one. */
+	readonly validator?: Validator
+
+	/**
+	 * Whether a server ever came up on it. False is data a server was still
+	 * making -- the schema and the first rows -- when its tab went.
+	 */
+	readonly up: boolean
+}
+
+/** Keep is where a leader keeps [Kept], and the directories it names. */
+export interface Keep {
+	read(name: string): Kept | undefined
+	write(name: string, v: Kept): void
+
+	/**
+	 * sweep removes every generation's directory under the name's but
+	 * `keep`'s. Best effort: a directory a dying worker still holds a file of
+	 * refuses, and is removed the next time.
+	 */
+	sweep(name: string, keep: string): Promise<void>
+}
+
 /** Locks is the part of the Web Locks API this uses. */
 export interface Locks {
 	request(name: string, opts: { signal?: AbortSignal }, f: () => Promise<void> | void): Promise<unknown>
@@ -161,8 +232,8 @@ export interface Channel {
 
 /** Deps is what this needs from a page, handed in. */
 export interface Deps {
-	/** boot loads the module and starts a server, resolving once it is up. */
-	boot(): Promise<Host>
+	/** load fetches and compiles the module, and starts nothing. */
+	load(): Promise<Module>
 
 	/**
 	 * probe asks the origin whether the module it serves now is still the one
@@ -174,9 +245,10 @@ export interface Deps {
 
 	/**
 	 * sharing is what sharing needs, or `undefined` where the page cannot
-	 * have it. Called only for `shared`, so `tab` touches neither.
+	 * have all of it. Called only for `shared`, so `tab` touches none of it --
+	 * no lock, no channel, and nothing kept.
 	 */
-	sharing(): { locks: Locks; channel(name: string): Channel } | undefined
+	sharing(): { locks: Locks; channel(name: string): Channel; keep: Keep } | undefined
 
 	/** warn is told, once per realm, that `shared` was asked for and not had. */
 	warn(message: string): void
@@ -190,6 +262,27 @@ export interface Deps {
 export const leaderLock = (name: string) => `payday-sandbox:${name}`
 export const tabLock = (name: string, tab: string) => `payday-sandbox:${name}:tab:${tab}`
 export const channelName = (name: string) => `payday-sandbox:${name}`
+
+/**
+ * The directory everything a shared sandbox keeps is under, in the origin's
+ * private file system: one per name, and in it one per generation.
+ */
+export const KEPT = 'payday-sandbox'
+
+/**
+ * dirName is the name's directory, spelt so that no name is two directories
+ * or a path: what is not a letter, a digit, `-` or `.` is `_` and its code in
+ * hexadecimal. `payday` is `payday`, and `a/b` is `a_2f_b` rather than a
+ * directory inside another -- or a name with a `?`, which a SQLite URI would
+ * read as the start of its parameters.
+ */
+export const dirName = (name: string) => name.replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)
+
+/** dirOf is what a server of generation `g` is handed as `PAYDAY_SANDBOX_DIR`. */
+export const dirOf = (name: string, g: string) => `/${KEPT}/${dirName(name)}/${g}`
+
+/** The environment variable a server reads it from: see [dirOf]. */
+export const SANDBOX_DIR = 'PAYDAY_SANDBOX_DIR'
 
 /**
  * Message is everything this posts on the channel.
@@ -222,8 +315,14 @@ export type Message =
 	| { pdsandbox: 'frame'; to: 'leader' | 'tab'; leader: string; tab: string; conn: number; data: Uint8Array }
 	/** A tab that found the module changed under the leader. */
 	| { pdsandbox: 'stale'; leader: string }
+	/**
+	 * A tab asking the leader to start the data again. `generation` is the
+	 * one it wants gone, so a leader that already started another -- for
+	 * another tab's reset, or a reset this tab sent twice -- does nothing.
+	 */
+	| { pdsandbox: 'reset'; leader: string; generation: string }
 
-const kinds = new Set(['who', 'starting', 'up', 'going', 'open', 'frame', 'stale'])
+const kinds = new Set(['who', 'starting', 'up', 'going', 'open', 'frame', 'stale', 'reset'])
 
 function isMessage(v: unknown): v is Message {
 	if (typeof v !== 'object' || v === null) return false
@@ -262,7 +361,7 @@ let warned = false
 export async function begin(mode: Mode, name: string, deps: Deps): Promise<Sandbox> {
 	if (mode === 'shared') {
 		const can = deps.sharing()
-		if (can !== undefined) return Shared.open(name, can.locks, can.channel(channelName(name)), deps)
+		if (can !== undefined) return Shared.open(name, can.locks, can.channel(channelName(name)), can.keep, deps)
 
 		// Said rather than refused: a page reached at `http://192.168.x.x:5173`
 		// has no Web Locks, and a sandbox that works there alone is more use
@@ -270,7 +369,7 @@ export async function begin(mode: Mode, name: string, deps: Deps): Promise<Sandb
 		// that wants to show it.
 		if (!warned) {
 			warned = true
-			deps.warn('payday sandbox: `shared` needs Web Locks and BroadcastChannel, and this page has not both (an insecure context?) -- running a server of its own')
+			deps.warn('payday sandbox: `shared` needs Web Locks, BroadcastChannel, localStorage and the origin private file system, and this page has not all of them (an insecure context?) -- running a server of its own, in memory')
 		}
 	}
 
@@ -279,24 +378,60 @@ export async function begin(mode: Mode, name: string, deps: Deps): Promise<Sandb
 
 /** solo is a server of this tab's own, which is what `tab` always was. */
 async function solo(deps: Deps): Promise<Sandbox> {
-	const host = await deps.boot()
+	const mod = await deps.load()
+	let host = await mod.start()
 	const link = new SandboxLink(host.dial())
 	const watchers = new Set<(s: State) => void>()
 	let state: State = { role: 'solo', connected: true, generation: fresh(), error: undefined }
+	let closed = false
+	let resetting: Promise<void> | undefined
+
+	const set = (next: Partial<State>) => {
+		state = { ...state, ...next }
+		for (const fn of [...watchers]) {
+			try { fn(state) } catch { /* the page's own */ }
+		}
+	}
+
+	// A new server of the module already loaded: its database is in its
+	// memory, so a new server is all a reset of it is.
+	const reset = async () => {
+		if (closed) throw new Error('payday sandbox: reset of a sandbox that was closed')
+		link.detach('the sandbox is being reset')
+		set({ connected: false })
+		host.close()
+		try {
+			host = await mod.start()
+		} catch (e) {
+			set({ error: asError(e) })
+			throw e
+		}
+		if (closed) {
+			host.close()
+			return
+		}
+		link.attach(host.dial())
+		set({ connected: true, generation: fresh(), error: undefined })
+	}
 
 	return {
 		transport: link.transport,
 		get reachable() { return link.reachable },
 		set reachable(value: boolean) { link.reachable = value },
-		sock: host.sock,
+		get sock() { return host.sock },
 		get state() { return state },
 		watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
+		reset: () => {
+			resetting ??= reset().finally(() => { resetting = undefined })
+			return resetting
+		},
 		close: () => {
+			if (closed) return
+			closed = true
 			link.close()
 			host.close()
 			if (!state.connected) return
-			state = { ...state, connected: false }
-			for (const fn of [...watchers]) fn(state)
+			set({ connected: false })
 		},
 	}
 }
@@ -346,9 +481,12 @@ class Relay implements PortLike {
 interface Term {
 	readonly id: string
 	release: () => void
+	/** The module this term loaded, which a reset starts again. */
+	module: Module | undefined
 	host: Host | undefined
 	generation: string | undefined
 	checking: boolean
+	resetting: boolean
 	/** The leader's end of each relayed connection, by `tab/conn`. */
 	readonly conns: Map<string, MessagePortLike>
 	/** The request for each connected tab's lock, granted when it is gone. */
@@ -384,15 +522,20 @@ class Shared {
 	private releaseTab: (() => void) | undefined
 	private settle: { resolve: () => void; reject: (e: unknown) => void } | undefined
 
+	// A reset this tab asked for and has not seen happen: the generation it
+	// wants gone, and the page waiting on it.
+	private resetting: { from: string; done: Promise<void>; resolve: () => void; reject: (e: unknown) => void } | undefined
+
 	private constructor(
 		private readonly name: string,
 		private readonly locks: Locks,
 		private readonly channel: Channel,
+		private readonly keep: Keep,
 		private readonly deps: Deps,
 	) {}
 
-	static async open(name: string, locks: Locks, channel: Channel, deps: Deps): Promise<Sandbox> {
-		const s = new Shared(name, locks, channel, deps)
+	static async open(name: string, locks: Locks, channel: Channel, keep: Keep, deps: Deps): Promise<Sandbox> {
+		const s = new Shared(name, locks, channel, keep, deps)
 		const ready = new Promise<void>((resolve, reject) => { s.settle = { resolve, reject } })
 
 		try {
@@ -429,6 +572,7 @@ class Shared {
 			get sock() { return s.term?.host?.sock },
 			get state() { return s.state },
 			watch: (fn) => { s.watchers.add(fn); return () => { s.watchers.delete(fn) } },
+			reset: () => s.reset(),
 			close: () => s.close(),
 		}
 	}
@@ -452,6 +596,7 @@ class Shared {
 			// hear, nor for this tab to stop following its leader.
 			try { fn(now) } catch { /* the page's own */ }
 		}
+		if (now.connected) this.resetDone()
 	}
 
 	private receive(m: unknown): void {
@@ -485,6 +630,13 @@ class Shared {
 				return
 			case 'stale':
 				if (this.term !== undefined && m.leader === this.term.id) this.check(this.term)
+				return
+			case 'reset':
+				// Only by the leader it was meant for, and only of the data it
+				// was asked about: a tab that took over since, or data started
+				// again since, is a reset that already happened or one the
+				// asking tab sends again to whoever is up -- see [resetDone].
+				if (this.term !== undefined && m.leader === this.term.id && m.generation === this.term.generation) void this.restart(this.term)
 				return
 		}
 	}
@@ -573,7 +725,7 @@ class Shared {
 
 		let release!: () => void
 		const held = new Promise<void>((r) => { release = r })
-		const term: Term = { id: fresh(), release, host: undefined, generation: undefined, checking: false, conns: new Map(), tabs: new Map() }
+		const term: Term = { id: fresh(), release, module: undefined, host: undefined, generation: undefined, checking: false, resetting: false, conns: new Map(), tabs: new Map() }
 
 		// Before anything is loaded: see `starting` on [Message].
 		this.post({ pdsandbox: 'starting', leader: term.id })
@@ -587,10 +739,57 @@ class Shared {
 	}
 
 	private async boot(term: Term): Promise<void> {
+		let mod: Module
+		try {
+			mod = await this.deps.load()
+		} catch (e) {
+			this.stepDown(term, { error: asError(e) })
+			return
+		}
+		if (this.term !== term) return
+		term.module = mod
+
+		await this.run(term, this.generation(mod))
+	}
+
+	/**
+	 * generation is the data a leader of module `mod` starts on: what is kept
+	 * for the name, unless it is of another build or no server ever came up
+	 * on it, and then a new one, kept before anything is made in it.
+	 */
+	private generation(mod: Module): string {
+		const kept = this.readKept()
+		if (kept !== undefined && kept.up && !differs(kept.validator, mod.validator)) return kept.generation
+
+		return this.begin(mod)
+	}
+
+	/** begin is a new generation of data, kept as made by `mod` and not yet up. */
+	private begin(mod: Module): string {
+		const generation = fresh()
+		this.writeKept({ generation, ...(mod.validator === undefined ? {} : { validator: mod.validator }), up: false })
+		return generation
+	}
+
+	/**
+	 * run starts the server on `generation`, once every other generation's
+	 * directory is gone, and says so once it is up.
+	 */
+	private async run(term: Term, generation: string): Promise<void> {
+		const mod = term.module
+		if (mod === undefined) return
+
+		// Before the server opens anything, so a directory it is about to use
+		// is never the one being removed -- and best effort, because one a
+		// worker of the last leader still holds a file in refuses. It is tried
+		// again by the next leader.
+		await this.keep.sweep(this.name, generation).catch(() => {})
+		if (this.term !== term) return
+
 		let host: Host
 		let direct: Transport
 		try {
-			host = await this.deps.boot()
+			host = await mod.start({ [SANDBOX_DIR]: dirOf(this.name, generation) })
 		} catch (e) {
 			this.stepDown(term, { error: asError(e) })
 			return
@@ -609,16 +808,117 @@ class Shared {
 			return
 		}
 
+		// Up, which is what makes the data this generation's for good: from
+		// here a leader that loads the same module keeps it.
+		const kept = this.readKept()
+		if (kept?.generation === generation && !kept.up) this.writeKept({ ...kept, up: true })
+
 		term.host = host
-		term.generation = fresh()
+		term.generation = generation
 		this.failures = 0
 		this.link.attach(direct)
-		this.set({ role: 'leader', connected: true, generation: term.generation, error: undefined })
+		this.set({ role: 'leader', connected: true, generation, error: undefined })
 		this.announce(term)
 
 		void host.exited.then((cause) => {
+			// A server this term stopped itself, for a reset, is not one that
+			// went on its own.
+			if (term.host !== host) return
 			this.stepDown(term, { error: asError(cause ?? 'the sandbox server exited') })
 		})
+	}
+
+	/**
+	 * restart is a reset, in the leader: it says it is going -- every tab's
+	 * calls end and they wait for an `up` -- stops the server, and starts one
+	 * on a new generation. The lock is kept throughout, so no other tab takes
+	 * over in between.
+	 */
+	private async restart(term: Term): Promise<void> {
+		const mod = term.module
+		if (term.resetting || mod === undefined || term.host === undefined) return
+		term.resetting = true
+
+		this.post({ pdsandbox: 'going', leader: term.id })
+		for (const port of term.conns.values()) farewell(port)
+		term.conns.clear()
+		const host = term.host
+		term.host = undefined
+		term.generation = undefined
+		host.close()
+		this.link.detach('the sandbox is being reset')
+		this.set({ connected: false })
+
+		try {
+			await this.run(term, this.begin(mod))
+		} finally {
+			term.resetting = false
+		}
+	}
+
+	/**
+	 * reset is [Sandbox.reset]: this tab's server started again, if it is the
+	 * leader, and otherwise the leader asked to. It resolves once this tab is
+	 * connected to a server of another generation than the one it was on.
+	 */
+	reset(): Promise<void> {
+		if (this.closed) return Promise.reject(new Error('payday sandbox: reset of a sandbox that was closed'))
+		if (this.resetting !== undefined) return this.resetting.done
+
+		const from = this.state.generation
+		if (from === undefined) return Promise.reject(new Error('payday sandbox: reset before any server was reached'))
+
+		let resolve!: () => void
+		let reject!: (e: unknown) => void
+		const done = new Promise<void>((res, rej) => { resolve = res; reject = rej })
+		this.resetting = { from, done, resolve, reject }
+		this.ask(from)
+		return done
+	}
+
+	/** ask is the reset of `from` sent where it can happen now, if anywhere. */
+	private ask(from: string): void {
+		const term = this.term
+		if (term !== undefined) {
+			if (term.generation === from) void this.restart(term)
+			return
+		}
+		if (this.leader !== undefined && this.conn !== undefined && this.state.generation === from) {
+			this.post({ pdsandbox: 'reset', leader: this.leader, generation: from })
+		}
+	}
+
+	/**
+	 * resetDone is told every time this tab is connected. Another generation
+	 * is the reset done; the same one is a reset that has not happened -- it
+	 * reached a leader that went before it acted, or this tab took over
+	 * itself -- so it is asked for again, of whoever is up now.
+	 */
+	private resetDone(): void {
+		const r = this.resetting
+		if (r === undefined) return
+		if (this.state.generation !== r.from) {
+			this.resetting = undefined
+			r.resolve()
+			return
+		}
+		this.ask(r.from)
+	}
+
+	private readKept(): Kept | undefined {
+		try {
+			return this.keep.read(this.name)
+		} catch {
+			// Unreadable is the same as nothing kept: a new generation, which
+			// costs the data and never serves a database of another build.
+			return undefined
+		}
+	}
+
+	private writeKept(v: Kept): void {
+		// Not kept is a generation no later leader recognises, which is a new
+		// one next time: the same answer as unreadable, above.
+		try { this.keep.write(this.name, v) } catch { /* quota, or storage refused */ }
 	}
 
 	private announce(term: Term): void {
@@ -774,6 +1074,10 @@ class Shared {
 		this.channel.close()
 		this.link.close()
 		this.set({ connected: false })
+
+		const r = this.resetting
+		this.resetting = undefined
+		r?.reject(new Error('payday sandbox: closed before the reset it asked for was done'))
 	}
 }
 
@@ -791,4 +1095,19 @@ function bytes(v: unknown): Uint8Array | undefined {
 
 function asError(v: unknown): Error {
 	return v instanceof Error ? v : new Error(String(v))
+}
+
+/**
+ * differs is whether two validators name two builds: by `ETag` where the
+ * module has one, by `Last-Modified` where it has only that -- as [Deps.probe]
+ * asks the origin. A module served with neither is never judged another
+ * build, and nor is data kept with none: a tab starts the data again on
+ * evidence. [Sandbox.reset] is then the only way to, and it is always there.
+ */
+export function differs(kept: Validator | undefined, now: Validator | undefined): boolean {
+	if (kept === undefined || now === undefined) return false
+	if (now.etag !== undefined) return kept.etag !== now.etag
+	if (now.lastModified !== undefined) return kept.lastModified !== now.lastModified
+
+	return false
 }
