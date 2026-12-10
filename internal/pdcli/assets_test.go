@@ -39,6 +39,12 @@ func TestASchemaWithNoFileComparesNothing(t *testing.T) {
 		x.NoError(os.WriteFile(at, v, 0o644))
 	}
 
+	// And the app's own route that serves the holder's portrait
+	// (`cmd/portrait.go`), which reads the field taken out: a route of the
+	// app's, and not anything generated, so it goes as the app's code would.
+	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "portrait.go"), []byte(noPortrait), 0o644))
+	x.NoError(os.Remove(filepath.Join(l.Root, "cmd", "portrait_test.go")))
+
 	l, err := pdcli.Discover(l.Root)
 	x.NoError(err)
 	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
@@ -116,4 +122,14 @@ func TestASchemaWithNoFileComparesNothing(t *testing.T) {
 	_, _, _, err = store.Open(ctx, tenant, d)
 	x.Equal(codes.NotFound, status.Code(err))
 }
+`
+
+const noPortrait = `package cmd
+
+import (
+	"context"
+	"net/http"
+)
+
+func (s *Server) portrait(context.Context) http.Handler { return http.NotFoundHandler() }
 `

@@ -680,6 +680,10 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 
 	if s.Assets != nil {
 		asset.NewHandler(ctx, s.Assets, s.unary).Mount(h.ServeMux)
+
+		// A route of this app's own, served through the same chain as a
+		// call of `HolderService/Get`; see [Server.portrait].
+		h.Handle("GET /holders/{id}/portrait", s.portrait(ctx))
 	}
 
 	// Whatever this app serves over HTTP goes here, on the same mux and behind
@@ -688,6 +692,20 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 	// one, and issuing is an HTTP endpoint.
 	//
 	//	h.Handle("/login", login(s.Ungated))
+	//
+	// A route that answers for something the chain decides -- a row's file,
+	// as an image a page puts in `<img src>` -- is served through it as a
+	// call, with `payday/webcall`, rather than beside it, where the limiter,
+	// the access record and the policy are not. Named as the RPC it is another
+	// transport of, with that RPC's own handler as `next`, every rule about
+	// the RPC holds for it (`docs/guide/server.md`):
+	//
+	//	door := webcall.New(ctx, s.unary)
+	//	v, err := webcall.Call(door, w, r, app.HolderService_Get_FullMethodName, req, s.Walled.Holder().Get)
+	//	if err != nil {
+	//		webcall.Refuse(door.Context(r), w, app.HolderService_Get_FullMethodName, err)
+	//		return
+	//	}
 	//
 	// A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide
 	// with one -- and `ServeMux` panics rather than shadowing if one somehow
