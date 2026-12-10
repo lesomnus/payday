@@ -1,0 +1,794 @@
+/**
+ * One server for every tab of an origin, and what each tab sees of it.
+ *
+ * `tab` is a server per tab: the tab that asked for it loads the module, starts
+ * it, and talks to it over a port. `shared` is one server per origin and
+ * sandbox name, run by whichever tab holds a Web Lock, and the other tabs talk
+ * to it through that tab.
+ *
+ * # What crosses between tabs
+ *
+ * drpc frames, not Connect calls. The tab running the server moves bytes and
+ * knows nothing of the app's methods; every other tab has the same
+ * `createDrpcTransport` over a connection it is the client end of, and the
+ * same [SandboxLink] above that, as a tab running its own server has. A call's
+ * headers go with the call, so a tab calling as one person and another calling
+ * as somebody else are two callers to the server, as they would be over HTTP.
+ *
+ * Relaying calls instead was the alternative and it is the expensive one: the
+ * leader would have to know each method to decode and re-encode it, and
+ * streams, cancellation and error details would each need a protocol of their
+ * own -- all of which drpc already is.
+ *
+ * # Who runs the server
+ *
+ * The holder of the lock `payday-sandbox:<name>`, which every tab requests and
+ * keeps requesting for its whole life. The lock is the only thing that decides,
+ * so there are never two servers for one name; nothing on the channel is
+ * trusted to say who leads. A tab loads the module only once it holds the lock.
+ *
+ * A change of leader is a **disconnection**: calls and streams in flight end
+ * `Unavailable`, and this layer sends nothing again -- see [SandboxLink.detach].
+ * A tab the browser discards is no different from one that was closed: its
+ * locks go with it, and the next tab takes the one that decides. One it only
+ * throttles keeps the lock and keeps relaying, since what is slowed is timers
+ * and a relay is messages.
+ *
+ * Everything this needs from a page is handed in ([Deps]), so that several
+ * "tabs" can run in one process against a fake lock manager and channel and a
+ * real drpc server. `index.ts` hands in the page's.
+ *
+ * @module
+ */
+
+import type { Transport } from '@connectrpc/connect'
+import { Conn } from '@lesomnus/grpc-dgram'
+import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
+import { PortTransport, type PortLike } from '@lesomnus/grpc-dgram/transport/port'
+import type { WasmSock } from '@lesomnus/grpc-dgram/wasm'
+import { random } from '../random.js'
+import type { Sandbox } from './index.js'
+import { SandboxLink } from './link.js'
+
+// What this module needs from a page, declared rather than by putting `DOM` in
+// `lib` -- see `index.ts` and `store/idb.ts` for why. Each is in a page, a
+// worker and Node, and the list is also the documentation of how little is
+// asked for.
+type AbortSignal = { readonly aborted: boolean }
+declare const AbortController: { new (): { readonly signal: AbortSignal; abort(): void } }
+
+interface MessagePortLike {
+	postMessage(v: unknown): void
+	onmessage: ((ev: { data: unknown }) => void) | null
+	start(): void
+	close(): void
+}
+declare const MessageChannel: { new (): { readonly port1: MessagePortLike; readonly port2: MessagePortLike } }
+
+declare function setTimeout(f: () => void, ms: number): unknown
+declare function clearTimeout(t: unknown): void
+
+/** Mode is a server per tab, or one for every tab of the origin. */
+export type Mode = 'tab' | 'shared'
+
+/**
+ * State is where this tab stands with the server.
+ *
+ * It is replaced rather than changed, so a page that keeps the last one it saw
+ * can compare.
+ */
+export interface State {
+	/**
+	 * `solo` is a server of this tab's own -- `tab` mode, or `shared` asked
+	 * for where a page cannot share (see [Opts.mode]). `leader` runs the
+	 * server the other tabs use; `follower` uses the one another tab runs.
+	 */
+	readonly role: 'solo' | 'leader' | 'follower'
+
+	/**
+	 * Whether there is a server underneath right now. False between a leader
+	 * going and the next one being up, and calls made then fail `Unavailable`
+	 * at once. Independent of [Sandbox.reachable]: a call goes out only when
+	 * both hold.
+	 */
+	readonly connected: boolean
+
+	/**
+	 * Which data the server holds, or `undefined` before any server was
+	 * reached.
+	 *
+	 * It changes exactly when what the server holds is no longer what it
+	 * held. The sandbox's database is in the server's memory, so that is every
+	 * time a server starts: a new leader is a freshly seeded database and a
+	 * new generation. A page that kept anything about the data -- a local
+	 * store, writes it has not sent -- kept it about data that no longer
+	 * exists once this changes.
+	 *
+	 * A leader change that keeps the data -- once the database outlives the
+	 * server (#437) -- will be a disconnection and not a new generation.
+	 */
+	readonly generation: string | undefined
+
+	/**
+	 * Why the last server this tab knows of did not start or stopped on its
+	 * own, until one is up again. A tab whose server will not start retries
+	 * after a wait that doubles each time, so this is what a page shows rather
+	 * than a spinner that never ends.
+	 */
+	readonly error: Error | undefined
+}
+
+/** Validator is what names one build of the module, as the server said it. */
+export interface Validator {
+	readonly etag?: string
+	readonly lastModified?: string
+}
+
+/** Host is a running server, as the tab that started it holds it. */
+export interface Host {
+	/** The build it runs, or `undefined` where the server named none. */
+	readonly validator: Validator | undefined
+
+	/** Settles when the server is gone on its own. */
+	readonly exited: Promise<unknown>
+
+	/** The wasm instance, for a page that wants it. */
+	readonly sock: WasmSock | undefined
+
+	/** dial is this tab's own connection, directly to the server. */
+	dial(): Transport
+
+	/**
+	 * serve hands the server one end of a channel to serve as a peer of its
+	 * own -- the end another tab's frames are relayed into.
+	 */
+	serve(port: MessagePortLike): void
+
+	close(): void
+}
+
+/** Locks is the part of the Web Locks API this uses. */
+export interface Locks {
+	request(name: string, opts: { signal?: AbortSignal }, f: () => Promise<void> | void): Promise<unknown>
+}
+
+/** Channel is the part of a `BroadcastChannel` this uses. */
+export interface Channel {
+	postMessage(v: unknown): void
+	addEventListener(type: 'message', fn: (ev: { data: unknown }) => void): void
+	close(): void
+}
+
+/** Deps is what this needs from a page, handed in. */
+export interface Deps {
+	/** boot loads the module and starts a server, resolving once it is up. */
+	boot(): Promise<Host>
+
+	/**
+	 * probe asks the origin whether the module it serves now is still the one
+	 * `v` names, without downloading it. True is "it changed"; anything this
+	 * cannot tell is false, because a tab that steps down on a guess is a tab
+	 * that can be made to step down forever.
+	 */
+	probe(v: Validator): Promise<boolean>
+
+	/**
+	 * sharing is what sharing needs, or `undefined` where the page cannot
+	 * have it. Called only for `shared`, so `tab` touches neither.
+	 */
+	sharing(): { locks: Locks; channel(name: string): Channel } | undefined
+
+	/** warn is told, once per realm, that `shared` was asked for and not had. */
+	warn(message: string): void
+}
+
+/**
+ * The names of the two kinds of lock and of the channel, from the sandbox's
+ * name -- so two apps on one origin, or one app mounted twice, do not share by
+ * accident.
+ */
+export const leaderLock = (name: string) => `payday-sandbox:${name}`
+export const tabLock = (name: string, tab: string) => `payday-sandbox:${name}:tab:${tab}`
+export const channelName = (name: string) => `payday-sandbox:${name}`
+
+/**
+ * Message is everything this posts on the channel.
+ *
+ * A plain object with the key `pdsandbox`, which nothing else on an origin
+ * puts there; anything without it, or with a kind this does not know, is
+ * dropped in silence, as a port drops input it cannot read.
+ */
+export type Message =
+	/** A tab that has just arrived, asking the leader to say it is up. */
+	| { pdsandbox: 'who'; tab: string }
+	/**
+	 * A tab that holds the lock now and is starting a server. Posted at once,
+	 * before anything is loaded: it is what makes every other tab end its
+	 * calls in flight promptly, since they are on a relay that no longer
+	 * exists and a port connection has no timer that would ever end them.
+	 */
+	| { pdsandbox: 'starting'; leader: string }
+	/** The leader, with the server up. */
+	| { pdsandbox: 'up'; leader: string; generation: string; validator?: Validator }
+	/** The leader, stopping on purpose, and why if it is a failure. */
+	| { pdsandbox: 'going'; leader: string; error?: string }
+	/** A tab asking the leader for a connection to the server. */
+	| { pdsandbox: 'open'; leader: string; tab: string; conn: number }
+	/**
+	 * One posted message of one connection, toward the leader (`up`) or the
+	 * tab (`down`). A 0-byte one is the goodbye, relayed like any other, and
+	 * whoever sees it forgets the connection.
+	 */
+	| { pdsandbox: 'frame'; to: 'leader' | 'tab'; leader: string; tab: string; conn: number; data: Uint8Array }
+	/** A tab that found the module changed under the leader. */
+	| { pdsandbox: 'stale'; leader: string }
+
+const kinds = new Set(['who', 'starting', 'up', 'going', 'open', 'frame', 'stale'])
+
+function isMessage(v: unknown): v is Message {
+	if (typeof v !== 'object' || v === null) return false
+	const kind = (v as { pdsandbox?: unknown }).pdsandbox
+	return typeof kind === 'string' && kinds.has(kind)
+}
+
+const GOODBYE = new Uint8Array(0)
+
+/** How long a tab whose server would not start waits before asking again. */
+export function backoff(failures: number): number {
+	return Math.min(1000 * 2 ** Math.max(0, failures - 1), 30_000)
+}
+
+/**
+ * fresh is a name for a tab, a term of a leader or a generation: it has to be
+ * distinct, and need not be unguessable -- nobody is on the other side of
+ * this but the same origin. So a page with no random source (plain HTTP, in
+ * some browsers) still gets one.
+ */
+let count = 0
+function fresh(): string {
+	try {
+		return Array.from(random(8), (b) => b.toString(16).padStart(2, '0')).join('')
+	} catch {
+		return `${Date.now().toString(36)}-${(++count).toString(36)}`
+	}
+}
+
+let warned = false
+
+/**
+ * begin starts a sandbox in the mode asked for: a server of this tab's own, or
+ * a share of the origin's.
+ */
+export async function begin(mode: Mode, name: string, deps: Deps): Promise<Sandbox> {
+	if (mode === 'shared') {
+		const can = deps.sharing()
+		if (can !== undefined) return Shared.open(name, can.locks, can.channel(channelName(name)), deps)
+
+		// Said rather than refused: a page reached at `http://192.168.x.x:5173`
+		// has no Web Locks, and a sandbox that works there alone is more use
+		// than one that does not start. `state.role` says it too, for a page
+		// that wants to show it.
+		if (!warned) {
+			warned = true
+			deps.warn('payday sandbox: `shared` needs Web Locks and BroadcastChannel, and this page has not both (an insecure context?) -- running a server of its own')
+		}
+	}
+
+	return solo(deps)
+}
+
+/** solo is a server of this tab's own, which is what `tab` always was. */
+async function solo(deps: Deps): Promise<Sandbox> {
+	const host = await deps.boot()
+	const link = new SandboxLink(host.dial())
+	const watchers = new Set<(s: State) => void>()
+	let state: State = { role: 'solo', connected: true, generation: fresh(), error: undefined }
+
+	return {
+		transport: link.transport,
+		get reachable() { return link.reachable },
+		set reachable(value: boolean) { link.reachable = value },
+		sock: host.sock,
+		get state() { return state },
+		watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
+		close: () => {
+			link.close()
+			host.close()
+			if (!state.connected) return
+			state = { ...state, connected: false }
+			for (const fn of [...watchers]) fn(state)
+		},
+	}
+}
+
+/**
+ * Relay is a port-shaped object over the channel: what a tab that does not run
+ * the server hands `PortTransport` for its end of one connection.
+ */
+class Relay implements PortLike {
+	private readonly listeners = new Set<(ev: unknown) => void>()
+
+	// Silent is a connection whose leader is already gone: its goodbye would
+	// go to nobody, and to the next leader it would be noise about a
+	// connection it never had.
+	silent = false
+
+	constructor(
+		private readonly channel: Channel,
+		readonly leader: string,
+		readonly tab: string,
+		readonly conn: number,
+	) {}
+
+	postMessage(data: Uint8Array): void {
+		if (this.silent) return
+		this.channel.postMessage({ pdsandbox: 'frame', to: 'leader', leader: this.leader, tab: this.tab, conn: this.conn, data } satisfies Message)
+	}
+
+	addEventListener(type: string, fn: (ev: unknown) => void): void {
+		if (type === 'message') this.listeners.add(fn)
+	}
+
+	removeEventListener(type: string, fn: (ev: unknown) => void): void {
+		if (type === 'message') this.listeners.delete(fn)
+	}
+
+	deliver(data: Uint8Array): void {
+		for (const fn of [...this.listeners]) fn({ data })
+	}
+
+	close(): void {
+		this.listeners.clear()
+	}
+}
+
+/** Term is one tab's time holding the lock. */
+interface Term {
+	readonly id: string
+	release: () => void
+	host: Host | undefined
+	generation: string | undefined
+	checking: boolean
+	/** The leader's end of each relayed connection, by `tab/conn`. */
+	readonly conns: Map<string, MessagePortLike>
+	/** The request for each connected tab's lock, granted when it is gone. */
+	readonly tabs: Map<string, { abort(): void }>
+}
+
+/** Shared is one tab's part in a sandbox shared by every tab of the origin. */
+class Shared {
+	readonly link = new SandboxLink()
+	readonly id = fresh()
+
+	private state: State = { role: 'follower', connected: false, generation: undefined, error: undefined }
+	private readonly watchers = new Set<(s: State) => void>()
+	private closed = false
+
+	// As a follower: the leader this tab is connected to, and through what.
+	private leader: string | undefined
+	// The last tab to say it took the lock. A channel keeps each sender's
+	// messages in order and nothing more, so an `up` a dead leader posted can
+	// arrive after its successor's `starting`; connecting to it would be a
+	// connection nobody answers once the successor lets the lock go too.
+	private latest: string | undefined
+	private conn: { relay: Relay; conn: Conn } | undefined
+	private conns = 0
+	private probed = false
+
+	// As a leader: the term, and how many starts in a row have failed.
+	private term: Term | undefined
+	private failures = 0
+	private queued: { abort(): void } | undefined
+	private retry: unknown
+
+	private releaseTab: (() => void) | undefined
+	private settle: { resolve: () => void; reject: (e: unknown) => void } | undefined
+
+	private constructor(
+		private readonly name: string,
+		private readonly locks: Locks,
+		private readonly channel: Channel,
+		private readonly deps: Deps,
+	) {}
+
+	static async open(name: string, locks: Locks, channel: Channel, deps: Deps): Promise<Sandbox> {
+		const s = new Shared(name, locks, channel, deps)
+		const ready = new Promise<void>((resolve, reject) => { s.settle = { resolve, reject } })
+
+		try {
+			// Held before anything is posted, so that by the time a leader
+			// asks for it -- having been told this tab exists -- it is this
+			// tab's and is granted only when the tab is gone.
+			await new Promise<void>((granted, failed) => {
+				locks.request(tabLock(name, s.id), {}, () => {
+					granted()
+					return new Promise<void>((release) => { s.releaseTab = release })
+				}).catch(failed)
+			})
+		} catch (e) {
+			channel.close()
+			throw e
+		}
+
+		channel.addEventListener('message', (ev) => s.receive(ev.data))
+		s.queue()
+		s.post({ pdsandbox: 'who', tab: s.id })
+
+		try {
+			await ready
+		} catch (e) {
+			s.close()
+			throw e
+		}
+
+		const link = s.link
+		return {
+			transport: link.transport,
+			get reachable() { return link.reachable },
+			set reachable(value: boolean) { link.reachable = value },
+			get sock() { return s.term?.host?.sock },
+			get state() { return s.state },
+			watch: (fn) => { s.watchers.add(fn); return () => { s.watchers.delete(fn) } },
+			close: () => s.close(),
+		}
+	}
+
+	private post(m: Message): void {
+		if (this.closed) return
+		this.channel.postMessage(m)
+	}
+
+	private set(next: Partial<State>): void {
+		const was = this.state
+		const now: State = { ...was, ...next }
+		if (now.role === was.role && now.connected === was.connected && now.generation === was.generation && now.error === was.error) return
+		this.state = now
+		if (now.connected && this.settle !== undefined) {
+			this.settle.resolve()
+			this.settle = undefined
+		}
+		for (const fn of [...this.watchers]) {
+			// One page's watcher throwing is not a reason for another's not to
+			// hear, nor for this tab to stop following its leader.
+			try { fn(now) } catch { /* the page's own */ }
+		}
+	}
+
+	private receive(m: unknown): void {
+		if (this.closed || !isMessage(m)) return
+		switch (m.pdsandbox) {
+			case 'who':
+				if (this.term?.host !== undefined) this.announce(this.term)
+				return
+			case 'starting':
+				// Another tab holds the lock, so whatever this one was
+				// connected to is gone.
+				this.latest = m.leader
+				if (this.term === undefined) this.lost('the tab running the sandbox server changed')
+				return
+			case 'up':
+				if (this.term === undefined) this.found(m.leader, m.generation, m.validator)
+				return
+			case 'going': {
+				if (this.term !== undefined || m.leader !== this.leader) return
+				const error = m.error === undefined ? undefined : new Error(m.error)
+				this.lost(error ?? 'the tab running the sandbox server stopped it', error)
+				return
+			}
+			case 'open':
+				if (this.term !== undefined && m.leader === this.term.id) this.accept(this.term, m.tab, m.conn)
+				return
+			case 'frame':
+				if (!(m.data instanceof Uint8Array)) return
+				if (m.to === 'leader') this.toServer(m.leader, m.tab, m.conn, m.data)
+				else this.toTab(m.leader, m.tab, m.conn, m.data)
+				return
+			case 'stale':
+				if (this.term !== undefined && m.leader === this.term.id) this.check(this.term)
+				return
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// following
+	// ---------------------------------------------------------------------
+
+	/** found is a leader that says it is up. */
+	private found(leader: string, generation: string, validator: Validator | undefined): void {
+		if (this.conn !== undefined && this.leader === leader) return
+		if (this.latest !== undefined && this.latest !== leader) return
+		this.drop()
+
+		this.leader = leader
+		const relay = new Relay(this.channel, leader, this.id, ++this.conns)
+		this.post({ pdsandbox: 'open', leader, tab: this.id, conn: relay.conn })
+
+		// `transfer: false` because a channel clones: there is nothing to hand
+		// over, and asking to is an error the adapter would retry as a copy
+		// on every frame.
+		const conn = new Conn(new PortTransport(relay, { transfer: false }))
+		this.conn = { relay, conn }
+		this.link.attach(createDrpcTransport(conn))
+		this.set({ role: 'follower', connected: true, generation, error: undefined })
+
+		// Once per tab, and by the tab that arrived: it is the one that may
+		// have been loaded from a build the leader has not seen.
+		if (!this.probed && validator !== undefined) {
+			this.probed = true
+			void this.deps.probe(validator).then(
+				(changed) => { if (changed && this.leader === leader) this.post({ pdsandbox: 'stale', leader }) },
+				() => {},
+			)
+		}
+	}
+
+	/** lost is the leader this tab was connected to, gone -- failed, if `error`. */
+	private lost(cause: unknown, error?: Error): void {
+		this.drop()
+		this.leader = undefined
+		this.link.detach(cause)
+		this.set({ connected: false, ...(error === undefined ? {} : { error }) })
+	}
+
+	/** drop forgets this tab's connection, saying nothing to a leader that is gone. */
+	private drop(): void {
+		const c = this.conn
+		if (c === undefined) return
+		this.conn = undefined
+		c.relay.silent = true
+		c.conn.close()
+	}
+
+	/** toTab is a frame from the leader, for this tab. */
+	private toTab(leader: string, tab: string, conn: number, data: Uint8Array): void {
+		const c = this.conn
+		if (tab !== this.id || c === undefined || c.relay.conn !== conn || c.relay.leader !== leader) return
+		c.relay.deliver(data)
+		if (data.byteLength !== 0) return
+
+		// The leader ended this connection: the server dropped it, or the leader
+		// never knew it -- a tab that took over while this one was not
+		// listening. Either way there is a leader, so ask it to say so.
+		this.conn = undefined
+		this.lost('the sandbox server closed the connection')
+		this.post({ pdsandbox: 'who', tab: this.id })
+	}
+
+	// ---------------------------------------------------------------------
+	// leading
+	// ---------------------------------------------------------------------
+
+	/** queue asks for the lock, and keeps asking for as long as this tab lives. */
+	private queue(): void {
+		if (this.closed || this.queued !== undefined || this.term !== undefined) return
+		const ctl = new AbortController()
+		this.queued = ctl
+		this.locks.request(leaderLock(this.name), { signal: ctl.signal }, () => this.take()).catch(() => {})
+	}
+
+	/** take is this tab holding the lock: it resolves when the tab lets it go. */
+	private take(): Promise<void> {
+		this.queued = undefined
+		if (this.closed) return Promise.resolve()
+
+		let release!: () => void
+		const held = new Promise<void>((r) => { release = r })
+		const term: Term = { id: fresh(), release, host: undefined, generation: undefined, checking: false, conns: new Map(), tabs: new Map() }
+
+		// Before anything is loaded: see `starting` on [Message].
+		this.post({ pdsandbox: 'starting', leader: term.id })
+		this.latest = term.id
+		this.lost('this tab took over the sandbox server')
+		this.term = term
+		this.set({ role: 'leader', connected: false })
+
+		void this.boot(term)
+		return held
+	}
+
+	private async boot(term: Term): Promise<void> {
+		let host: Host
+		let direct: Transport
+		try {
+			host = await this.deps.boot()
+		} catch (e) {
+			this.stepDown(term, { error: asError(e) })
+			return
+		}
+
+		if (this.term !== term) {
+			host.close()
+			return
+		}
+
+		try {
+			direct = host.dial()
+		} catch (e) {
+			host.close()
+			this.stepDown(term, { error: asError(e) })
+			return
+		}
+
+		term.host = host
+		term.generation = fresh()
+		this.failures = 0
+		this.link.attach(direct)
+		this.set({ role: 'leader', connected: true, generation: term.generation, error: undefined })
+		this.announce(term)
+
+		void host.exited.then((cause) => {
+			this.stepDown(term, { error: asError(cause ?? 'the sandbox server exited') })
+		})
+	}
+
+	private announce(term: Term): void {
+		if (term.generation === undefined) return
+		const validator = term.host?.validator
+		this.post({ pdsandbox: 'up', leader: term.id, generation: term.generation, ...(validator === undefined ? {} : { validator }) })
+	}
+
+	/**
+	 * stepDown ends this tab's term: it says so, stops the server and lets the
+	 * lock go. A failure waits before asking for the lock again, so that a
+	 * server that will not start is not started in a tight loop by a tab
+	 * that keeps winning the lock it just let go.
+	 */
+	private stepDown(term: Term, how: { error?: Error; again?: boolean }): void {
+		if (this.term !== term) return
+		this.term = undefined
+
+		this.post({ pdsandbox: 'going', leader: term.id, ...(how.error === undefined ? {} : { error: how.error.message }) })
+		for (const ctl of term.tabs.values()) ctl.abort()
+		for (const port of term.conns.values()) farewell(port)
+		term.conns.clear()
+		term.host?.close()
+
+		this.link.detach(how.error ?? 'the tab running the sandbox server stopped it')
+		this.set({ role: 'follower', connected: false, ...(how.error === undefined ? {} : { error: how.error }) })
+		term.release()
+
+		const waiting = this.settle
+		if (how.error !== undefined && waiting !== undefined) {
+			// The start this page is waiting on is the one that failed: it
+			// rejects with the reason, as `tab` does, and leaves nothing.
+			this.settle = undefined
+			waiting.reject(how.error)
+			return
+		}
+
+		if (this.closed) return
+		if (how.error === undefined) {
+			if (how.again !== false) this.queue()
+			return
+		}
+
+		this.failures++
+		this.retry = setTimeout(() => {
+			this.retry = undefined
+			this.queue()
+		}, backoff(this.failures))
+	}
+
+	/** accept is a tab asking for a connection to the server this tab runs. */
+	private accept(term: Term, tab: string, conn: number): void {
+		const host = term.host
+		const key = `${tab}/${conn}`
+		if (host === undefined || term.conns.has(key)) return
+
+		const ch = new MessageChannel()
+		term.conns.set(key, ch.port1)
+		ch.port1.onmessage = (ev) => {
+			const data = bytes(ev.data)
+			if (data === undefined) return
+			this.post({ pdsandbox: 'frame', to: 'tab', leader: term.id, tab, conn, data })
+			if (data.byteLength === 0) this.forget(term, key)
+		}
+		ch.port1.start()
+		host.serve(ch.port2)
+		this.watchTab(term, tab)
+	}
+
+	/**
+	 * watchTab asks for a connected tab's lock, which is granted only once that
+	 * tab is gone -- closed, crashed or discarded, none of which says goodbye
+	 * -- and then ends its connections, so that its streams do not live on in
+	 * the server.
+	 */
+	private watchTab(term: Term, tab: string): void {
+		if (term.tabs.has(tab)) return
+		const ctl = new AbortController()
+		term.tabs.set(tab, ctl)
+		this.locks.request(tabLock(this.name, tab), { signal: ctl.signal }, () => {
+			term.tabs.delete(tab)
+			if (this.term !== term) return
+			for (const [key, port] of term.conns) {
+				if (!key.startsWith(`${tab}/`)) continue
+				term.conns.delete(key)
+				farewell(port)
+			}
+		}).catch(() => {})
+	}
+
+	private forget(term: Term, key: string): void {
+		const port = term.conns.get(key)
+		if (port === undefined) return
+		term.conns.delete(key)
+		try { port.close() } catch { /* already closed */ }
+	}
+
+	/** toServer is a frame from a tab, for the server this tab runs. */
+	private toServer(leader: string, tab: string, conn: number, data: Uint8Array): void {
+		// Only the holder of the lock answers: it is the one tab that knows the
+		// leader the frame was meant for is either itself or gone.
+		const term = this.term
+		if (term === undefined) return
+
+		const key = `${tab}/${conn}`
+		const port = leader === term.id ? term.conns.get(key) : undefined
+		if (port === undefined) {
+			// A connection this server does not have, which is a tab still
+			// talking to a leader that has since changed. Ending it now is
+			// what makes that tab fail fast instead of wait on nobody. Never
+			// in answer to a goodbye, or two tabs could trade them forever.
+			if (data.byteLength !== 0) this.post({ pdsandbox: 'frame', to: 'tab', leader, tab, conn, data: GOODBYE })
+			return
+		}
+
+		port.postMessage(data)
+		if (data.byteLength === 0) this.forget(term, key)
+	}
+
+	/** check is a tab saying the module changed: this tab asks for itself. */
+	private check(term: Term): void {
+		const v = term.host?.validator
+		if (v === undefined || term.checking) return
+		term.checking = true
+		void this.deps.probe(v).then(
+			(changed) => {
+				term.checking = false
+				// Asked for again at once: this is not a failure, and whoever
+				// holds the lock next loads the module afresh.
+				if (changed) this.stepDown(term, {})
+			},
+			() => { term.checking = false },
+		)
+	}
+
+	close(): void {
+		if (this.closed) return
+		const term = this.term
+		if (term !== undefined) this.stepDown(term, { again: false })
+		this.closed = true
+
+		this.queued?.abort()
+		this.queued = undefined
+		if (this.retry !== undefined) clearTimeout(this.retry)
+
+		// A follower says goodbye, so the server ends its calls now rather than
+		// when the leader notices this tab's lock is free.
+		const c = this.conn
+		this.conn = undefined
+		c?.conn.close()
+
+		this.releaseTab?.()
+		this.channel.close()
+		this.link.close()
+		this.set({ connected: false })
+	}
+}
+
+function farewell(port: MessagePortLike): void {
+	try { port.postMessage(GOODBYE) } catch { /* the far end is gone */ }
+	try { port.close() } catch { /* already closed */ }
+}
+
+function bytes(v: unknown): Uint8Array | undefined {
+	if (v instanceof Uint8Array) return v
+	if (v instanceof ArrayBuffer) return new Uint8Array(v)
+	if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
+	return undefined
+}
+
+function asError(v: unknown): Error {
+	return v instanceof Error ? v : new Error(String(v))
+}

@@ -14,7 +14,7 @@
  * @module
  */
 
-import { start as open, type Load, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
+import { start as open, type Load, type Mode, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
 
 import { app, type App } from './client.js'
 
@@ -41,10 +41,13 @@ export interface Sandbox extends Instance {
 	 */
 	readonly transport: Instance['transport']
 
-	/** The wasm instance, for a page that wants to take it down. */
+	/**
+	 * The wasm instance, for a page that wants to take it down -- in a tab
+	 * that runs the server, which in `shared` is the leader alone.
+	 */
 	readonly sock: Instance['sock']
 
-	/** close stops the server. A reload does the same thing more thoroughly. */
+	/** close stops this tab's part; see `Sandbox.close` in the package. */
 	close(): void
 }
 
@@ -62,7 +65,7 @@ export interface Sandbox extends Instance {
  * where it lands. It is this file's to know and not the package's: a default
  * inside `@lesomnus/payday` would resolve against `node_modules`.
  */
-export async function start(url = '/app.wasm', onProgress?: (v: Load) => void): Promise<Sandbox> {
+export async function start(url = '/app.wasm', onProgress?: (v: Load) => void, mode: Mode = 'tab'): Promise<Sandbox> {
 	const box = await open({
 		url,
 		worker: new URL('./sandbox-worker.ts', import.meta.url),
@@ -71,6 +74,11 @@ export async function start(url = '/app.wasm', onProgress?: (v: Load) => void): 
 		// nowhere to draw has no use for the count -- see `Opts.onProgress`,
 		// which is also where `total` being 0 is explained.
 		...(onProgress === undefined ? {} : { onProgress }),
+
+		// Which the page says: `sandbox.html` is a tab of its own, and
+		// `shared.html` is the page two tabs open to be two people on one
+		// server -- see `Opts.mode`.
+		mode,
 	})
 
 	// `box.transport` is a Connect `Transport` like any other, which is the
