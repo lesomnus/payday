@@ -1600,6 +1600,13 @@ serves over HTTP goes, on the same mux:
 h.Handle("POST /session", sessions.Serve(login))
 ```
 
+A page on an origin `server.http.origins` names may send, to any route of the
+listener, every method payday's own handlers take and every request header its
+page package sends: `web.Cors` answers the preflight with connect's methods and
+`PUT`, `PATCH` and `DELETE`, and with connect's headers and payday's. Naming
+the origin is the decision; the lists follow from it rather than being a second
+one, and payday's tests hold them to its handlers and to the page package.
+
 The generated HTTP listener uses `server.tls`, including the client CA and
 `client_cert_optional`, just like the gRPC listener. A configured certificate
 means HTTPS and HTTP/2 through ALPN; an invalid TLS configuration stops startup.

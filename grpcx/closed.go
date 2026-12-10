@@ -15,7 +15,8 @@ import (
 // difference is the whole point: what it closes is what a *caller* may ask
 // for, and everything behind it goes on working. An RPC written by hand can
 // still be implemented with the RPC that is closed -- which is exactly what
-// the general write is for. See the README, "The general write is not an API".
+// the general write is for. See docs/guide/commands.md, "5. An RPC of your
+// own".
 func Closed(is func(method string) bool) []grpc.ServerOption {
 	if is == nil {
 		return nil

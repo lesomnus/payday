@@ -424,10 +424,35 @@ func (p procedures) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // request and needs no header from here. What it means is that a UI on a
 // **different** origin, which is every `npm run dev`, has to be named.
 //
+// # What a named origin may send
+//
+// **Every method payday's own HTTP handlers take, and every request header
+// payday's page package sends.** Naming the origin was the trust decision --
+// the credentials below rest on it already -- and the two lists are not a
+// second one. What one of them leaves off is not something a page is kept
+// from doing on the server's behalf: it is a request the server would have
+// served, stopped by the browser after the preflight, so the request itself
+// never arrives and nothing on the server's side says it was made.
+// TestAPageMaySendEveryMethodPaydaysHandlersTake and
+// TestAPageMaySendEveryHeaderThePagePackageSends hold the lists to the
+// handlers and to the page package's sources, so a list that falls behind
+// fails there rather than in one browser on one call.
+//
+// The methods are connect's, and `PUT`, `PATCH` and `DELETE`. `DELETE` is what
+// `auth/authsession` ends a session with. The other two are no handler's of
+// payday's: they are here so that a route an app mounts beside those takes
+// the methods in ordinary use, rather than every app meeting the same
+// preflight the first time it writes one -- and with the three, every method
+// in ordinary use that needs a preflight is allowed. `HEAD`, which the file
+// handler takes, needs none: a browser sends it without asking.
+//
 // The header lists are `connectrpc.com/cors`'s rather than written out, with
 // payday's own added: `Authorization`, because that is where payday reads a
 // credential from; [authsession.IdentityHeader], because every call a page's
-// store makes says which store it is for; [access.ReasonKey], because a page
+// store makes says which store it is for; [auth.PresenceHeader],
+// [auth.SubjectHeader] and [auth.RecordedHeader], because a page working for a
+// person at a shared device says on every call whom it represents and, for a
+// write it queued, when that was made; [access.ReasonKey], because a page
 // says in it what a download is for and why a write is made -- a download
 // without it is refused, and a write's trail keeps it; and what the file
 // handler (`asset`) is asked and answers with that no RPC is -- a page asks
@@ -438,8 +463,12 @@ func (p procedures) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // every app that copied the list refuses it, and the symptom is one browser
 // failing on one call.
 func Cors(is func(origin string) bool, next http.Handler) http.Handler {
-	headers := strings.Join(append(cors.AllowedHeaders(), auth.Header, authsession.IdentityHeader, access.ReasonKey, "Range", "If-None-Match"), ", ")
-	methods := strings.Join(cors.AllowedMethods(), ", ")
+	headers := strings.Join(append(cors.AllowedHeaders(),
+		auth.Header, authsession.IdentityHeader,
+		auth.PresenceHeader, auth.SubjectHeader, auth.RecordedHeader,
+		access.ReasonKey, "Range", "If-None-Match",
+	), ", ")
+	methods := strings.Join(append(cors.AllowedMethods(), http.MethodPut, http.MethodPatch, http.MethodDelete), ", ")
 	expose := strings.Join(append(cors.ExposedHeaders(), "ETag", "Content-Range", "Accept-Ranges"), ", ")
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
