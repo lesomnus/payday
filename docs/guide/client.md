@@ -256,28 +256,55 @@ the part being turned off.
 
 A write may say why it is made, and the trail keeps what it said on every line
 the write leaves (`Audit.reason`; see
-[the server guide](server.md#why-a-write-was-made)); a download has to say what
-it is for. Both go in the `payday-reason-bin` header. It is a `-bin` key, so
-its value is base64 on the wire and any text in it, in any language, is what
-arrives; `web.Cors` allows it for a page on another origin. The query layer's
-`call` sends no header of a call's own, so a page that says why makes the call
-with a Connect client on the same transport:
+[the server guide](server.md#why-a-write-was-made)). Say it in `reason`, to
+`call` or to `send` (from `@lesomnus/payday` 0.1.9):
+
+```ts
+await queries.call(RobotService.method.erase, { key: { case: 'id', value: id } }, { reason: 'decommissioned after the flood' })
+await queries.send(RobotService.method.add, { id, tenant, alias }, { reason: '10월 정기 점검' })
+await add.call(req, { reason }) // useCall takes the same options
+```
+
+It goes in the `payday-reason-bin` header (`REASON_HEADER`), a `-bin` key, so
+its value is base64 on the wire and any text, in any language, is what arrives;
+`web.Cors` allows it for a page on another origin. Only the write says it: the
+lists read again after it, and the `Get` that asks whether a resent `Add`
+already landed, say nothing.
+
+- **Trimmed, or nothing.** Surrounding space is not kept, and a reason that is
+  only space is no reason: no header, and nothing kept with the write.
+- **Kept whole, or refused before anything happens.** The server refuses a
+  reason longer than 1024 bytes of UTF-8 (`MAX_REASON`) or one that is not
+  text, and keeps none of a write that said one. So does the page, first:
+  `call` rejects with a `ConnectError` of `invalid_argument` and sends nothing,
+  and `send` rejects the same way and keeps nothing. Not text, in a page, is a
+  string with half of a character in it, a lone surrogate, which an encoder
+  would otherwise send as `�`.
+- **A kept write says it on every attempt.** `send` keeps the reason with the
+  write, beside who it was made as, so it is what the server is told however
+  many times the write is sent, after a reload and by a later deploy of the
+  page. A write kept by a page before 0.1.9 says nothing. `Write.reason` is what
+  a waiting or a refused write said, for a page to show beside it.
+
+A call the query layer does not make -- a download, which is the call that
+*has* to say what it is for -- goes through a Connect client on the same
+transport, with the header written out:
 
 ```ts
 import { createClient, encodeBinaryHeader } from '@connectrpc/connect'
+import { IDENTITY_HEADER, REASON_HEADER } from '@lesomnus/payday/query'
 
-const robots = createClient(RobotService, transport)
-await robots.erase(
-	{ key: { case: 'id', value: id } },
-	{ headers: { 'payday-reason-bin': encodeBinaryHeader('decommissioned after the flood') } },
-)
+const exports = createClient(ExportService, queries.raw)
+await exports.download(req, {
+	headers: { [IDENTITY_HEADER]: store.identity, [REASON_HEADER]: encodeBinaryHeader('the auditor asked for October') },
+})
 ```
 
 A page signed in by cookie sends `IDENTITY_HEADER` beside it, as the query
 layer does on every call. The answer does not go into the store, which learns
-of the write as it learns of anybody's: its watch, or the next read. A reason
-that is not text, or is longer than 1024 bytes, refuses the call with
-`invalid_argument` and nothing is written.
+of a write as it learns of anybody's: its watch, or the next read. A reason the
+server cannot keep refuses the call with `invalid_argument` here too, and
+nothing is written.
 
 ### Without a connection
 

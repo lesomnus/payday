@@ -97,6 +97,18 @@ export interface Queued {
 	readonly at: number
 
 	/**
+	 * Why it was made, as the caller said it, and absent when they said
+	 * nothing -- which is also how a write kept before there was such a thing
+	 * reads.
+	 *
+	 * Kept with the write rather than asked for again when it is sent, as its
+	 * presence is: it may be sent by a later page, a later deploy, after the
+	 * person who said it has gone, and what the trail is told is what they
+	 * said when they made it.
+	 */
+	readonly reason?: string
+
+	/**
 	 * What the server said when it refused this, and absent while it is still
 	 * to be sent.
 	 *
