@@ -138,6 +138,17 @@ jobs:
       # cannot mean something a green run there did not.
       - run: ./scripts/test.sh
 
+      # The app's suite again, its files in its database (`assets.database`)
+      # rather than in memory and a directory: the claim, the sweep and the
+      # erasing on the store that keeps them in tables. `PDTEST_ASSETS` moves
+      # every test that does not say where its files go; see
+      # `internal/apptest/cmd/db_test.go`.
+      - name: the app, its files in its database
+        run: go test ./... -count=1 -timeout 25m
+        working-directory: internal/apptest
+        env:
+          PDTEST_ASSETS: database
+
       # And that payday still builds for the browser, which is a promise about
       # the runtime -- no file system, no listener, no network assumed -- that
       # is only kept by being checked.
@@ -218,6 +229,13 @@ jobs:
       - name: the app it is tried against
         run: go test ./... -count=1 -timeout 25m
         working-directory: internal/apptest
+      # And its files in this database, as the step of `go` above does on
+      # SQLite: a chunk is BYTEA here and a BLOB there.
+      - name: the app, its files in its database
+        run: go test ./... -count=1 -timeout 25m
+        working-directory: internal/apptest
+        env:
+          PDTEST_ASSETS: database
 
   # The SpiceDB adapter (`relation/relationspicedb`), against SpiceDB.
   #

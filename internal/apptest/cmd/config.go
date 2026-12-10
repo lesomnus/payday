@@ -57,11 +57,12 @@ type Config struct {
 
 	// Assets is where the files rows refer to are kept (payday#410). This
 	// app's schema has fields that are files, which the gate claims as a
-	// write sets them (payday#413), so a deployment of it names a directory:
-	// one that names none does not start, and is told to.
+	// write sets them (payday#413), so a deployment of it names a directory
+	// or its database: one that names neither does not start, and is told to.
 	Assets config.AssetsConfig `yaml:"assets"`
 
-	// AssetStores is where the files are kept in place of `assets.dir`, the
+	// AssetStores is where the files are kept in place of `assets.dir` or
+	// `assets.database`, the
 	// rest of the block applying: memory, for the sandbox, which is the whole
 	// server inside a page, and for a test. Handed in by code and never
 	// written in a file, as the sandbox's database and broker are said in

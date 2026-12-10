@@ -26,11 +26,11 @@ require (
 	filippo.io/age v1.3.2
 	github.com/bufbuild/protocompile v0.14.2-0.20260716165721-bb5762d29672
 	github.com/coreos/go-oidc/v3 v3.20.0
-	github.com/go-jose/go-jose/v4 v4.1.6
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/go-tpm v0.9.8
 	github.com/jackc/pgx/v5 v5.10.0
-	github.com/lesomnus/flob v0.0.0-20261010120939-21f89e60609e
+	github.com/lesomnus/flob v0.0.0-20261210115549-3c72fde5cf71
 	github.com/lesomnus/mkot v0.0.0-20261013182918-46d8b05a79b3
 	github.com/lesomnus/mkot/mkotx v0.0.0-20261013182918-46d8b05a79b3
 	github.com/lesomnus/mkot/pretty v0.0.0-20261013182918-46d8b05a79b3

@@ -1,6 +1,8 @@
 package config
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,7 +16,7 @@ import (
 // `docs/guide/files.md`.
 //
 //	assets:
-//	  dir: /var/lib/app/assets
+//	  dir: /var/lib/app/assets      # or `database: true`, and no `dir`
 //	  path: /assets/                # where they are served, on server.http
 //	  max_upload_size: 67108864     # 64 MiB
 //	  max_embedded_size: 65536      # 64 KiB
@@ -23,20 +25,47 @@ import (
 //
 // # Nothing named is no files
 //
-// An empty `dir` is a deployment that keeps none, and that is the default
-// because it is the only one that does not decide where somebody's files go
-// on disk. Nothing is served at `path`, and a claim has nowhere to look.
+// Neither `dir` nor `database` is a deployment that keeps none, and that is
+// the default because it is the only one that does not decide where
+// somebody's files go. Nothing is served at `path`, and a claim has nowhere to
+// look. Both is refused: a deployment that wrote the two meant one of them,
+// and which is not a thing to guess.
 //
-// It is a flob store on the disk, a namespace per tenant and another for what
-// was uploaded for it and not yet claimed. Files anywhere else flob reaches --
+// `dir` is a flob store on the disk, a namespace per tenant and another for
+// what was uploaded for it and not yet claimed.
+//
+// # In the app's database
+//
+// `database: true` keeps the same namespaces in tables beside the app's own,
+// in the database `db:` names: flob's SQL store, its tables made where the
+// app's are ([asset.Store.Init]). It is for small files -- an avatar, a logo,
+// a manual -- in an app that has a database and no disk to promise: one thing
+// to deploy and to back up, a snapshot that holds the rows and their files
+// from the same moment, no volume, and every replica of a PostgreSQL
+// deployment reading the same files.
+//
+// What it costs is the database's: the bytes are in its backups, its
+// replication and its WAL, and count toward each; an upload is written a chunk
+// a statement, and a file read a chunk a query. `max_upload_size` is the
+// largest file the tables take as well as the largest upload -- one number,
+// so that the two cannot disagree. A file erased leaves its bytes until the
+// sweep's reclaim takes them, a hold later, as on every store that can share
+// them.
+//
+// Files anywhere else flob reaches --
 // S3 among them, or memory, for a page that is the whole server -- are handed
 // in by the app, with the rest of this block as it was written:
 // [AssetsConfig.On]. There is no `memory` to write here: a store in memory is
 // one whose files are gone when the process is, and a deployment that wrote
 // it by mistake would find out from the first restart.
 type AssetsConfig struct {
-	// Dir is the directory the files are kept in. Empty keeps none.
+	// Dir is the directory the files are kept in. Empty, with Database false,
+	// keeps none.
 	Dir string `yaml:"dir"`
+
+	// Database keeps the files in the app's own database, the one `db:`
+	// names, in tables of their own beside the app's. Not with Dir.
+	Database bool `yaml:"database"`
 
 	// Path is where the files are served on the second listener
 	// (`server.http`), and so the start of the URL of each: a path that
@@ -65,26 +94,90 @@ type AssetsConfig struct {
 	Every time.Duration `yaml:"every"`
 }
 
-// Store is the store this block names, in `dir`, and nil for none.
+// Store is the store this block names, in `dir`, and nil for none: for an app
+// that has no database to keep files in. One that has uses [AssetsConfig.In],
+// which reads `database` as well.
 //
 // Read where the process comes up, as every block is, so that a path that is
 // not one or a size below zero stops it there rather than at the first
 // upload.
 func (c AssetsConfig) Store() (*asset.Store, error) {
-	if c.Dir == "" {
-		if err := c.check(); err != nil {
-			return nil, err
-		}
-
-		return nil, nil
+	if c.Database {
+		return nil, errors.New("assets.database: the files are kept in the app's database, and this app opened the store with no database to keep them in")
 	}
 
-	return c.On(flob.NewOsStores(c.Dir))
+	return c.In(nil, "")
+}
+
+// In is the store this block names, given the app's database and the dialect
+// it speaks -- what [DbConfig.Open] answers: in `dir`, in that database when
+// `database` says so, and nil for neither.
+//
+// It is how an app's wiring opens its files without knowing what they are
+// kept in. With `database: true` the tables are not made here: [In] runs in
+// every process the app starts, and a deployment whose serving process may
+// not create a table is one that migrates beforehand. They are made with the
+// app's own, by [asset.Store.Init] where the app migrates.
+func (c AssetsConfig) In(db *sql.DB, dialect string) (*asset.Store, error) {
+	switch {
+	case c.Dir != "" && c.Database:
+		return nil, fmt.Errorf("assets.dir and assets.database: the files are kept in %s or in the app's database, and not both", c.Dir)
+	case c.Database:
+		return c.inDatabase(db, dialect)
+	case c.Dir != "":
+		return c.On(flob.NewOsStores(c.Dir))
+	}
+
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+
+	return nil, nil
+}
+
+// inDatabase is the store of `database: true`: flob's tables, under their
+// default prefix, `flob_`. One prefix, and not one to write here, because the
+// tables are the app's as its own are: two apps that kept files in one set of
+// them would be two apps on one directory, each one's sweep taking the
+// other's files for ones nothing refers to. Two apps on one PostgreSQL server
+// are two databases, or two schemas, and so two sets of tables already.
+func (c AssetsConfig) inDatabase(db *sql.DB, dialect string) (*asset.Store, error) {
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	if db == nil {
+		return nil, errors.New("assets.database: the files are kept in the app's database, and the store was opened with none")
+	}
+
+	var d flob.SqlDialect
+	switch dialect {
+	case DialectPostgres:
+		d = flob.SqlPostgres
+	case DialectSQLite:
+		d = flob.SqlSqlite
+	default:
+		return nil, fmt.Errorf("assets.database: files are kept in PostgreSQL or SQLite, and this database speaks %q", dialect)
+	}
+
+	// The upload's limit is the table's: a second number would be a file
+	// that is uploaded and then refused, or a limit that is not the one said.
+	limit := c.MaxUploadSize
+	if limit == 0 {
+		limit = asset.DefaultUploadLimit
+	}
+
+	stores, err := flob.NewSqlStores(flob.SqlConfig{DB: db, Dialect: d, MaxBlobSize: limit})
+	if err != nil {
+		return nil, fmt.Errorf("assets.database: %w", err)
+	}
+
+	return c.On(stores)
 }
 
 // On is a store on `stores` with what the rest of this block says, and
-// whatever `dir` says: what an app hands its files to when they are not on a
-// disk -- a bucket, or memory, for a page that is the whole server.
+// whatever `dir` and `database` say: what an app hands its files to when they
+// are kept somewhere this block cannot name -- a bucket, or memory, for a page
+// that is the whole server.
 func (c AssetsConfig) On(stores flob.Stores) (*asset.Store, error) {
 	if err := c.check(); err != nil {
 		return nil, err

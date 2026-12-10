@@ -2,14 +2,22 @@ package config_test
 
 import (
 	"bytes"
+	"database/sql"
+	"io"
 	"testing"
 	"time"
 
 	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/config"
+	_ "github.com/lesomnus/payday/config/dbpgx"
+	_ "github.com/lesomnus/payday/config/dbsqlite3"
 	"github.com/lesomnus/payday/pdid"
+	"github.com/lesomnus/payday/pdtest"
 )
 
 // TestNoDirectoryIsNoFiles: nothing named is no store and no error, and what
@@ -64,4 +72,101 @@ func TestAssetsRefuseWhatIsNotAnswer(t *testing.T) {
 		_, err := c.Store()
 		require.ErrorContains(t, err, name)
 	}
+}
+
+// inDatabase is a store with `database: true` on a database of the test's
+// own -- PostgreSQL when `PDTEST_POSTGRES` names one -- with its tables made,
+// and the database, to open it again on.
+func inDatabase(t *testing.T, c config.AssetsConfig) (*asset.Store, *sql.DB, string) {
+	t.Helper()
+	x := require.New(t)
+
+	drv, dsn := pdtest.DB(t)
+	db, dialect, err := config.DbConfig{Driver: drv, Dsn: dsn}.Open(t.Context())
+	x.NoError(err)
+	t.Cleanup(func() { db.Close() })
+
+	c.Database = true
+	s, err := c.In(db, dialect)
+	x.NoError(err)
+	x.NoError(s.Init(t.Context()))
+
+	return s, db, dialect
+}
+
+// TestAssetsInTheDatabaseAreInItsTables: a file uploaded and claimed under
+// `database: true` is a row of flob's tables, beside the app's, and is there
+// for a store opened again on the same database -- which is what a restart
+// is, and a second replica.
+func TestAssetsInTheDatabaseAreInItsTables(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+
+	s, db, dialect := inDatabase(t, config.AssetsConfig{MaxUploadSize: 1 << 20})
+	x.EqualValues(1<<20, s.UploadLimit())
+
+	tenant := pdid.New(pdid.Domain(1))
+	content := []byte("a file kept beside the rows")
+	a, created, err := s.Upload(ctx, tenant, bytes.NewReader(content))
+	x.NoError(err)
+	x.True(created)
+	a, err = s.Claim(ctx, tenant, a)
+	x.NoError(err)
+
+	var n int
+	x.NoError(db.QueryRowContext(ctx, `SELECT count(*) FROM flob_ref`).Scan(&n))
+	x.Equal(2, n, "the upload's, in the inbox, and the claim's")
+	x.NoError(db.QueryRowContext(ctx, `SELECT count(*) FROM flob_blob`).Scan(&n))
+	x.Equal(1, n, "one copy of the bytes")
+
+	// Again, on the same database, as the next process would: the tables are
+	// there, and Init finds them so.
+	again, err := config.AssetsConfig{Database: true}.In(db, dialect)
+	x.NoError(err)
+	x.NoError(again.Init(ctx))
+
+	r, size, _, err := again.Open(ctx, tenant, a.GetRef().GetDigest())
+	x.NoError(err)
+	defer r.Close()
+	x.EqualValues(len(content), size)
+	got, err := io.ReadAll(r)
+	x.NoError(err)
+	x.Equal(content, got)
+}
+
+// TestAssetsInTheDatabaseTakeNoMoreThanAnUpload: the tables' limit is the
+// upload's, and a file past it is the upload's refusal, not a store failing
+// -- read whole from a reader that says nothing of its length, as a call of
+// Go's own does.
+func TestAssetsInTheDatabaseTakeNoMoreThanAnUpload(t *testing.T) {
+	x := require.New(t)
+
+	s, _, _ := inDatabase(t, config.AssetsConfig{MaxUploadSize: 4})
+	_, _, err := s.Upload(t.Context(), pdid.New(pdid.Domain(1)), bytes.NewReader([]byte("five!")))
+	x.ErrorIs(err, asset.ErrTooLarge)
+	x.Equal(codes.ResourceExhausted, status.Code(err))
+}
+
+// TestAssetsAreInOnePlace: a directory and the database both is refused,
+// naming both, and `database` with no database to keep them in is refused
+// rather than read as no files.
+func TestAssetsAreInOnePlace(t *testing.T) {
+	x := require.New(t)
+
+	_, err := config.AssetsConfig{Dir: t.TempDir(), Database: true}.In(nil, config.DialectSQLite)
+	x.ErrorContains(err, "assets.dir and assets.database")
+
+	_, err = config.AssetsConfig{Database: true}.Store()
+	x.ErrorContains(err, "assets.database")
+
+	_, err = config.AssetsConfig{Database: true}.In(nil, config.DialectSQLite)
+	x.ErrorContains(err, "assets.database")
+
+	s, err := config.AssetsConfig{}.In(nil, "")
+	x.NoError(err)
+	x.Nil(s, "neither is no files")
+
+	s, err = config.AssetsConfig{Dir: t.TempDir()}.In(nil, "")
+	x.NoError(err)
+	x.NoError(s.Init(t.Context()), "a directory has nothing to make")
 }

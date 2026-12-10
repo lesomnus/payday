@@ -64,19 +64,51 @@ assets:
   every: 1h                     # how often what waited too long is erased
 ```
 
-Only `dir` has to be written; the rest are the defaults. `cmd.Build` opens the
+Only `dir` -- or `database`, below -- has to be written; the rest are the
+defaults. `cmd.Build` opens the
 store, `s.Assets`, hands it to the gate (`pd.GateBuild(pd.GateAssets(assets))`),
 and puts the files' pass on the spin list as `payday.asset`
 (`pd.AssetSweeping`, [section 9](#9-when-a-file-goes)), which runs in one
 process of the deployment under the lease. A schema with a `payday.Asset` field does not
 start without a store: the gate says which fields it would have claimed, and
 that `assets.dir` names none. The files are served on
-the second listener, so a `dir` with no `server.http.addr` is refused as the
+the second listener, so a `dir` or `database` with no `server.http.addr` is refused as the
 server starts: every URL a claim wrote would be a dead link.
 
-The files are a flob store in the directory. Files anywhere else -- S3, or
+The files are a flob store in the directory -- or in the app's own database,
+with `database: true` in place of `dir`:
+
+```yaml
+assets:
+  database: true        # the files are kept in the app's database (`db:`)
+```
+
+The same namespaces, in tables beside the app's (`flob_blob`, `flob_chunk`,
+`flob_ref`, `flob_meta`), made where the app's are: by `cli.Migrate`, which
+`<app> init` runs and `serve` runs with `db.migrate: true`. A serving process
+that may not create a table has them made by whatever migrates its database,
+as the app's own are. `dir` and `database` together are refused as the server
+starts.
+
+Choose it for **small files** -- an avatar, a logo, a manual -- in an app that
+has a database and **no disk to promise**: there is no volume, one backup holds
+the rows and their files from the same moment, and every replica of a
+PostgreSQL deployment reads the same files. What it costs is the database's:
+
+- **The bytes are in the database's backups, its replication and its WAL**,
+  and count toward each. A file erased leaves no copy in the tables once the
+  reclaim has run; the copies in backups are the operator's.
+- **An upload is written a chunk a statement**, 256 KiB each, and a download
+  read a chunk a query. On SQLite each chunk is a write in its turn with every
+  other write.
+- **`max_upload_size` is the limit** of the tables as well as of an upload --
+  one number -- and it is 64 MiB unless written; a database is not where large
+  files are best kept, and raising it is a decision about the database.
+
+`cmd.Build` opens either with `c.Assets.In(db, dialect)`, handed the
+connection and dialect `c.Db.Open` answered. Files anywhere else -- S3, or
 memory for a page that is the whole server -- are handed in by the app,
-`c.Assets.On(stores)` in place of `c.Assets.Store()`; `pd new` writes
+`c.Assets.On(stores)` in place of `c.Assets.In(db, dialect)`; `pd new` writes
 `cmd.Config.AssetStores` for it, a field set by code and never read from the
 file, which the sandbox and a test set to `flob.NewMemStores()`. There is no
 `memory` to write in the file: a deployment that wrote it by mistake would find
@@ -364,11 +396,13 @@ a download. A panic while the bytes move is logged as a call's is and answered
   their own until a download asks the row again.
 - **An abandoned upload lingers.** Its bytes are kept for `hold` from the last
   time they were uploaded, then until the pass after that, and then on a
-  directory store until the store's reclaim lets the bytes go, whose grace is
-  the hold again. A file a row refers to is not touched by any of it; one no
+  directory store and in the database until the store's reclaim lets the bytes
+  go, whose grace is the hold again. A file a row refers to is not touched by any of it; one no
   row refers to goes as [section 9](#9-when-a-file-goes) says.
 - **One limit for every upload.** `max_upload_size` is the deployment's; there
-  is no per-tenant quota, and no resumable upload.
+  is no per-tenant quota, and no resumable upload. With `assets.database` it is
+  the tables' limit too, so a file of a database is at most that, a chunk a
+  statement.
 - **No fetching.** The server never downloads a file from a URL a client names.
 - **No download in the sandbox.** A page that is the whole server has no
   listener: a file written there `embedded` is claimed and kept in the page's
@@ -416,7 +450,7 @@ or the write that claimed it refused:
 | it stops being downloaded, and a write naming it is claimed from the inbox | at the first pass once it was **last claimed** more than `hold` ago: within `every` of the row letting go of a file claimed long ago, and at most `hold` + `every` after the claim of one claimed a moment before |
 | a row that refers to it again is downloaded again | at the next pass, for as long as it waits in the inbox |
 | it is in neither namespace | at the first pass `hold` after it was moved: up to `hold` + `every` |
-| its bytes are gone | at once on a memory store; as a rule with the erase on a directory store; on any store, at the latest by the reclaim of a pass a further `hold` on |
+| its bytes are gone | at once on a memory store; as a rule with the erase on a directory store; in the database (`assets.database`), at the reclaim and never at the erase; on any store, at the latest by the reclaim of a pass a further `hold` on |
 
 So the bytes of a file nothing refers to can stay up to three holds and three
 passes after the last row let go of it. The hold counts from the **last
@@ -454,7 +488,9 @@ gone.
   last hold is healed by the next pass; one whose file was erased refers to
   nothing, and the pass says so. Restore the files from the same moment, or
   stop the pass until they are: the loop off the list, or `spin.lease: none`
-  in every process, which stops the other loops too.
+  in every process, which stops the other loops too. With the files in the
+  database (`assets.database`), restoring the database restores the files with
+  it, from the same moment.
 
 A file the pass links back, and one it finds in neither namespace, is said in
 the log at WARN by tenant and digest: either was a file somebody could not

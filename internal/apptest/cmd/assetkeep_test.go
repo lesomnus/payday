@@ -35,7 +35,8 @@ import (
 // store's own, taken by the wall's clock as it claims or moves one, so the
 // clock is set against them: [keep.aHoldAfter].
 
-// keep is an app whose files are in memory, and a store over them whose clock
+// keep is an app whose files are in memory -- or in its database, with
+// `PDTEST_ASSETS=database` ([assetsIn]) -- and a store over them whose clock
 // the test sets.
 type keep struct {
 	*built
@@ -50,7 +51,18 @@ type keep struct {
 
 func keeping416(t *testing.T) *keep {
 	t.Helper()
-	return keepingOn(t, flob.NewMemStores())
+	if !assetsInDatabase(t) {
+		return keepingOn(t, flob.NewMemStores())
+	}
+
+	// The app's own, from its configuration, and the test's a second handle
+	// on the same tables.
+	b, ctx := buildFrom(t, cmd.Config{
+		Db:     dbOf(t),
+		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+		Assets: config.AssetsConfig{Database: true},
+	})
+	return keepingBy(t, b, ctx, sqlStoresOf(t, b.Server))
 }
 
 func keepingOn(t *testing.T, stores flob.Stores) *keep {
@@ -61,6 +73,14 @@ func keepingOn(t *testing.T, stores flob.Stores) *keep {
 		Watch:       config.WatchConfig{Broker: config.BrokerMemory},
 		AssetStores: stores,
 	})
+	return keepingBy(t, b, ctx, stores)
+}
+
+// keepingBy is the test's store over `stores`, which are where `b` keeps its
+// files.
+func keepingBy(t *testing.T, b *built, ctx context.Context, stores flob.Stores) *keep {
+	t.Helper()
+
 	k := &keep{built: b, ctx: ctx, stores: stores, hold: time.Hour}
 	var err error
 	k.clocked, err = asset.New(stores, asset.Options{Hold: k.hold, Now: func() time.Time { return k.now }})
