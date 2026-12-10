@@ -99,19 +99,32 @@ func keeping(t *testing.T, content string) (*built, context.Context) {
 	})
 }
 
+// withFiles is `c` with its files in memory when it names nowhere to keep them --
+// or in its database, with `PDTEST_ASSETS=database` ([assetsIn]).
+func withFiles(t *testing.T, c cmd.Config) cmd.Config {
+	t.Helper()
+
+	if c.Assets.Dir == "" && !c.Assets.Database && c.AssetStores == nil {
+		if assetsInDatabase(t) {
+			c.Assets.Database = true
+		} else {
+			c.AssetStores = flob.NewMemStores()
+		}
+	}
+
+	return c
+}
+
 // buildFrom is [buildOn] from a whole configuration, with its files in memory
-// when it names nowhere to keep them: this app's schema has files, and its
+// when it names nowhere to keep them -- or in its database, with
+// `PDTEST_ASSETS=database` ([assetsIn]): this app's schema has files, and its
 // gate does not build without a store to claim them in.
 func buildFrom(t *testing.T, c cmd.Config) (*built, context.Context) {
 	t.Helper()
 	x := require.New(t)
 	ctx := t.Context()
 
-	if c.Assets.Dir == "" && c.AssetStores == nil {
-		c.AssetStores = flob.NewMemStores()
-	}
-
-	s, err := cmd.Build(ctx, c)
+	s, err := cmd.Build(ctx, withFiles(t, c))
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
 	x.NoError(cli.Migrate(ctx, s))

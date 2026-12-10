@@ -37,12 +37,16 @@ import (
 // downloaded over HTTP, all of it through the chain the gRPC server runs. What
 // the gate claims of a row's file is in `asset_test.go` (payday#413).
 
-// filing is [build] with files kept, in a directory of the test's own, and
-// `with` written over the block first.
+// filing is [build] with files kept, in a directory of the test's own -- or
+// in its database, with `PDTEST_ASSETS=database` ([assetsIn]) -- and `with`
+// written over the block first.
 func filing(t *testing.T, with ...func(*config.AssetsConfig)) (*built, context.Context) {
 	t.Helper()
 
 	c := config.AssetsConfig{Dir: t.TempDir()}
+	if assetsInDatabase(t) {
+		c = config.AssetsConfig{Database: true}
+	}
 	for _, f := range with {
 		f(&c)
 	}
@@ -430,6 +434,59 @@ func TestNoDirectoryIsNoStart(t *testing.T) {
 	defer l.Close()
 	err = b.Serve(t.Context(), cmd.Config{}, l)
 	x.ErrorContains(err, "server.http.addr")
+}
+
+// TestTheFilesAreKeptInOnePlace: a directory and the database both is
+// refused as the app is built, naming both.
+func TestTheFilesAreKeptInOnePlace(t *testing.T) {
+	_, err := cmd.Build(t.Context(), cmd.Config{
+		Db:     dbOf(t),
+		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+		Assets: config.AssetsConfig{Dir: t.TempDir(), Database: true},
+	})
+	require.ErrorContains(t, err, "assets.dir and assets.database")
+}
+
+// TestAFileInTheDatabaseIsInItsTablesForTheNextProcess: under `database:
+// true` an upload and its claim are rows beside the app's, made when the
+// app's tables are and not before, and a second process on the same database
+// -- the next start, or another replica -- serves the file the first was sent.
+func TestAFileInTheDatabaseIsInItsTablesForTheNextProcess(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	db := dbOf(t)
+	c := cmd.Config{
+		Db:     db,
+		Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+		Assets: config.AssetsConfig{Database: true},
+	}
+
+	// Built and not migrated, as a process that serves with `db.migrate`
+	// off: its files' tables are no more made than its own.
+	s, err := cmd.Build(ctx, c)
+	x.NoError(err)
+	var n int
+	x.Error(s.Db.QueryRowContext(ctx, `SELECT count(*) FROM flob_meta`).Scan(&n), "no table before the migration")
+	x.NoError(s.Close())
+
+	b, _ := buildFrom(t, c)
+	srv := b.serving(t)
+
+	content := []byte("a file kept beside the rows")
+	res, body := send(t, srv, http.MethodPost, "/assets/", bytes.NewReader(content), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
+	x.NoError(err)
+
+	x.NoError(b.Db.QueryRowContext(ctx, `SELECT count(*) FROM flob_ref`).Scan(&n))
+	x.Equal(2, n, "the upload's, in the inbox, and the claim's")
+	x.NoError(b.Db.QueryRowContext(ctx, `SELECT count(*) FROM flob_blob`).Scan(&n))
+	x.Equal(1, n, "one copy of the bytes")
+
+	again, _ := buildFrom(t, c)
+	res, body = send(t, again.serving(t), http.MethodGet, kept.GetRef().GetUrl(), nil, "@acme/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	x.Equal(string(content), body)
 }
 
 // sweeps is whether the loops hold the files' sweep.

@@ -181,7 +181,7 @@ type Server struct {
 	Fresh *search.Fresh
 
 	// Assets is where the files rows refer to are kept (payday#410), and nil
-	// when `assets.dir` names no directory -- which this app's schema, with
+	// when the `assets` block names nowhere -- which this app's schema, with
 	// files in it, does not build without. The gate claims each file a write
 	// through [Server.Walled] sets (payday#413); a write of the app's own that
 	// does not pass the gate -- through [Server.Ungated], or a layer's through
@@ -307,13 +307,15 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 
 	// The files rows refer to (payday#410), before the stack: the gate claims
 	// each a write sets, and does not build without somewhere to claim it --
-	// this app's schema has files. A test and the sandbox keep them in
-	// memory, which only code says.
+	// this app's schema has files. In a directory, or in this database's
+	// tables (`assets.database`), whose tables are made with this app's, in
+	// `cli.Migrate`. A test and the sandbox keep them in memory, which only
+	// code says.
 	var assets *asset.Store
 	if c.AssetStores != nil {
 		assets, err = c.Assets.On(c.AssetStores)
 	} else {
-		assets, err = c.Assets.Store()
+		assets, err = c.Assets.In(db, dialect)
 	}
 	if err != nil {
 		db.Close()
@@ -778,7 +780,7 @@ func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(
 		if s.Assets != nil {
 			// Files kept and nowhere to send one or fetch one: every URL a
 			// claim writes would be a dead link.
-			return nil, errors.New("files are kept (`assets.dir`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
+			return nil, errors.New("files are kept (`assets.dir`, `assets.database`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
 		}
 		return func() {}, nil
 	}
