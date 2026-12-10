@@ -148,6 +148,11 @@ A few things it is worth knowing before reaching for it:
   secret is refused rather than kept, as is a patch to an entity that has one. A
   write refused for its credential waits for its caller to sign in again rather
   than being refused, and signing out means `store.forget()` in every tab.
+- **A write may say why.** `{ reason }` to `call` or `send` goes in
+  `payday-reason-bin`, and the server's trail keeps it on every line the write
+  leaves. A kept write keeps it too, and says the same on every attempt. One the
+  server would refuse — over 1024 bytes, or not text — is refused here first,
+  before anything is sent or kept.
 - **React is an optional peer dependency.** `store` and `query` know nothing
   about it; `react` is thirty lines of `useSyncExternalStore` over them, and the
   same file for Vue or Svelte is the same length.

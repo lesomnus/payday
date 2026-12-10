@@ -42,6 +42,12 @@
  * refused, rather than reading the next person's rows into that store or
  * sending the writes it was keeping as them.
  *
+ * # A write may say why
+ *
+ * In [REASON_HEADER], on the write's own call and on nothing this layer reads
+ * by itself. A kept write keeps what it said, as it keeps who it was made as,
+ * and says it on every attempt; see [Queries.send].
+ *
  * @module
  */
 
@@ -59,7 +65,7 @@ import {
 	type MessageInitShape,
 	type MessageShape,
 } from '@bufbuild/protobuf'
-import { Code, ConnectError, createClient, type CallOptions, type Transport } from '@connectrpc/connect'
+import { Code, ConnectError, createClient, encodeBinaryHeader, type CallOptions, type Transport } from '@connectrpc/connect'
 
 import { random } from '../random.js'
 import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
@@ -73,6 +79,24 @@ import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type
  * identity names. See the note on the module.
  */
 export const IDENTITY_HEADER = 'payday-identity'
+
+/**
+ * REASON_HEADER is what a write made here says why it is made in, when its
+ * caller said: `access.ReasonKey` on the server, whose interceptor hands it to
+ * the trail, so it is on every line the write leaves (`Audit.reason`).
+ *
+ * A `-bin` key, so it is any text a person writes, in any language: the value
+ * is the text's UTF-8 in base64, as connect-es's `encodeBinaryHeader` makes it.
+ */
+export const REASON_HEADER = 'payday-reason-bin'
+
+/**
+ * MAX_REASON is how long a reason may be, in bytes of UTF-8: the server's
+ * `access.MaxReason`, past which it refuses the call rather than keep part of
+ * the sentence. Checked here as well, so that a write [Queries.send] keeps is
+ * not one the server will refuse whatever happens -- see [reasonOf].
+ */
+export const MAX_REASON = 1024
 
 /**
  * PATCH is the document a generated `Apply` carries; see
@@ -153,6 +177,33 @@ export interface CallOpts {
 	 * will make it.
 	 */
 	readonly revalidate?: boolean
+
+	/**
+	 * Why the write is made, for the trail to keep on every line it leaves; see
+	 * [REASON_HEADER].
+	 *
+	 * Trimmed of surrounding space, and nothing once it is, which sends no
+	 * header. One the server would refuse -- longer than [MAX_REASON] bytes, or
+	 * not text -- rejects the call `InvalidArgument` before anything is sent.
+	 */
+	readonly reason?: string
+}
+
+/**
+ * SendOpts is what a write [Queries.send] keeps may be told beyond its request.
+ *
+ * Not [CallOpts]: what a kept write is sent with has to be kept with it, and
+ * `revalidate` would be an option taken and ignored -- the writes a drain sends
+ * are followed by one re-read of each list they touched, whoever asked for
+ * what.
+ */
+export interface SendOpts {
+	/**
+	 * Why the write is made, kept with it and said on every attempt to send it,
+	 * by this page or a later one; see [CallOpts.reason] for what is refused.
+	 * A refused reason rejects `send`, and nothing is kept.
+	 */
+	readonly reason?: string
 }
 
 /**
@@ -178,6 +229,12 @@ export interface Write {
 
 	readonly at: Date
 	readonly presence: Presence | undefined
+
+	/**
+	 * Why it was made, as it was said -- trimmed -- and what every attempt to
+	 * send it says; undefined when nothing was.
+	 */
+	readonly reason: string | undefined
 
 	readonly state: 'waiting' | 'refused'
 
@@ -367,14 +424,19 @@ export class Queries {
 	 * is read from the request: `Erase` names a row, and a row erased is gone
 	 * here at once. Anything else that removes -- an app's own `Deactivate` --
 	 * says so with `store.apply`.
+	 *
+	 * A write may say why it is made, in `opts.reason`; see [REASON_HEADER].
+	 * The reads this layer makes after it -- the lists read again -- say
+	 * nothing: they are not the write, and the trail keeps no line of them.
 	 */
 	async call<I extends DescMessage, O extends DescMessage>(
 		method: DescMethodUnary<I, O>,
 		input: MessageInitShape<I>,
 		opts: CallOpts = {},
 	): Promise<MessageShape<O>> {
+		const reason = reasonOf(opts.reason)
 		const req = create(method.input, input) as Message
-		const res = (await this.invoke(method as DescMethod, req)) as Message
+		const res = (await this.invoke(method as DescMethod, req, saying(this.said(), reason))) as Message
 
 		if (this.closed || this.store.writes.closed) throw new ConnectError('query: this operator is done', Code.Canceled)
 		const touched = this.landed(method as DescMethod, req, res)
@@ -457,12 +519,24 @@ export class Queries {
 	 * And a patch document to such an entity, whatever it names: an `Apply`
 	 * says what it writes in terms only the server reads, so nothing here can
 	 * tell that it leaves the secret alone.
+	 *
+	 * # Why it was made
+	 *
+	 * Said in `opts.reason`, and kept with the write, so every attempt to send
+	 * it says the same -- a reload and a later deploy of the page included --
+	 * and nothing else: the `Get` that asks whether an `Add` already landed is
+	 * a read, and says nothing. A reason the server would refuse is refused
+	 * here, before anything is kept: kept, it would be a write that can only
+	 * ever be refused, found out when the page is back online and the person
+	 * who wrote it may have gone.
 	 */
 	async send<I extends DescMessage, O extends DescMessage>(
 		method: DescMethodUnary<I, O>,
 		input: MessageInitShape<I>,
+		opts: SendOpts = {},
 	): Promise<Write> {
 		if (this.closed || this.store.writes.closed) throw new Error('query: this operator is done')
+		const reason = reasonOf(opts.reason)
 		const req = create(method.input, input)
 		this.refuseSecret(method as DescMethod, req)
 		this.services.set(method.parent.typeName, method.parent)
@@ -473,6 +547,7 @@ export class Queries {
 			input: toBinary(method.input, req),
 			at: Date.now(),
 			...(this.representation ? { presence: this.representation.presence, reader: this.store.identity } : {}),
+			...(reason === undefined ? {} : { reason }),
 		}
 		await this.queue.add(v)
 
@@ -687,7 +762,7 @@ export class Queries {
 					await q.refuse(w.id, { code: Code.DataLoss, message: 'device write has no original presence', details: [] })
 					continue
 				}
-				const got = await this.attempt(method, req, this.said(w))
+				const got = await this.attempt(method, req, this.said(w), w.reason)
 				if (got === undefined) return
 				if (got instanceof ConnectError) {
 					await q.refuse(w.id, refusalOf(got))
@@ -711,10 +786,20 @@ export class Queries {
 	/**
 	 * attempt sends one write, and answers with the answer, with the refusal,
 	 * or with nothing when nobody judged it.
+	 *
+	 * The write says why it was made, and only the write: [Queries.already]
+	 * is handed the headers without it, since what it sends is a `Get`: a read,
+	 * which leaves no line for a reason to be kept on, and which the caller did
+	 * not make -- this layer asks it to find out what became of their write.
 	 */
-	private async attempt(method: DescMethod, req: Message, headers: Record<string, string>): Promise<Message | ConnectError | undefined> {
+	private async attempt(
+		method: DescMethod,
+		req: Message,
+		headers: Record<string, string>,
+		reason: string | undefined,
+	): Promise<Message | ConnectError | undefined> {
 		try {
-			return (await this.invoke(method, req, headers)) as Message
+			return (await this.invoke(method, req, saying(headers, reason))) as Message
 		} catch (err) {
 			if (unjudged(err)) return undefined
 
@@ -866,6 +951,7 @@ export class Queries {
 			input,
 			at: new Date(v.at),
 			presence: v.presence,
+			reason: v.reason,
 			state: v.refused === undefined ? 'waiting' : 'refused',
 			error: v.refused === undefined ? undefined : errorOf(v.refused),
 		}
@@ -1461,6 +1547,59 @@ function errorOf(v: Refusal): ConnectError {
 	err.details = v.details.map((d) => ({ type: d.type, value: d.value }))
 
 	return err
+}
+
+/**
+ * reasonOf is a reason as it is sent and kept: trimmed, undefined for one that
+ * says nothing, and refused `InvalidArgument` for one the server would refuse.
+ *
+ * Refused here because the server refuses it whole -- a reason is kept whole
+ * or the call does not happen -- and a write [Queries.send] kept with one would
+ * be refused on every attempt, long after whoever wrote it could have said it
+ * shorter. Cutting it to fit was the other way, and the server's own rule is
+ * against it: a trail that keeps half a sentence says something nobody said.
+ *
+ * Trimmed by the language's `trim`, which is not quite Go's `TrimSpace` -- it
+ * takes a byte-order mark and leaves U+0085. The server trims again, so what
+ * it keeps is never longer than what was measured here, and a reason this
+ * lets through is never one it refuses for its length.
+ *
+ * Not text is a lone surrogate, which `encodeBinaryHeader` -- `TextEncoder`
+ * under it -- would send as U+FFFD: a sentence nobody wrote, with nothing to
+ * say so. Walked here rather than asked of `isWellFormed`, which is ES2024
+ * and newer than this package's floor, and the same walk counts the bytes.
+ */
+function reasonOf(v: string | undefined): string | undefined {
+	const s = v?.trim()
+	if (s === undefined || s === '') return undefined
+
+	let n = 0
+	for (let i = 0; i < s.length; i++) {
+		const c = s.charCodeAt(i)
+		if (c < 0x80) n += 1
+		else if (c < 0x800) n += 2
+		else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) <= 0xdfff) {
+			n += 4
+			i++
+		} else if (c >= 0xd800 && c <= 0xdfff) {
+			throw new ConnectError(
+				`query: a reason is a sentence of text, and this one has half of a character at ${i} (a lone surrogate)`,
+				Code.InvalidArgument,
+			)
+		} else n += 3
+	}
+	if (n > MAX_REASON) {
+		throw new ConnectError(`query: a reason is ${n} bytes, and the server keeps ${MAX_REASON} at most`, Code.InvalidArgument)
+	}
+
+	return s
+}
+
+/** saying is `headers` with the reason a write says, when it says one; see [REASON_HEADER]. */
+function saying(headers: Record<string, string>, reason: string | undefined): Record<string, string> {
+	if (reason === undefined || reason === '') return headers
+
+	return { ...headers, [REASON_HEADER]: encodeBinaryHeader(reason) }
 }
 
 /** nameOf is how a kept write names its method. */
