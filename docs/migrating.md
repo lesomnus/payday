@@ -61,9 +61,21 @@ if s.Assets != nil {
 return nil
 ```
 
+and `serve`, where it does not migrate, asks for them after its own schema's
+check, before `valid.Indexes`:
+
+```go
+} else if err := s.Assets.Check(ctx); err != nil {
+	return err
+} else if err := valid.Indexes(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
+```
+
 An app made before it that keeps `c.Assets.Store()` goes on keeping files in
-`dir`, and is refused as it starts if its file says `database: true`. Without
-the `Init`, the tables are made by nothing, and the first upload fails.
+`dir`, and is refused as it starts if its file says `database: true`. With the
+`Check`, a `serve` without `db.migrate` on a database whose files' tables were
+never made does not start, and says which are missing and that the app's
+migration makes them; without it, it starts, and the first upload fails.
+`Check` is nil for a directory, a bucket, memory and no store at all.
 
 ## A route of an app's own may be served through the chain
 

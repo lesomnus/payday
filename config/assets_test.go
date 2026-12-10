@@ -170,3 +170,36 @@ func TestAssetsAreInOnePlace(t *testing.T) {
 	x.NoError(err)
 	x.NoError(s.Init(t.Context()), "a directory has nothing to make")
 }
+
+// TestAssetsInTheDatabaseAreAskedForBeforeTheyAreMade: Check, which a process
+// that does not migrate asks as it starts, is the files' tables not made
+// before Init and nothing after; a directory and memory have none to ask
+// for, and a store of none is asked nothing.
+func TestAssetsInTheDatabaseAreAskedForBeforeTheyAreMade(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+
+	drv, dsn := pdtest.DB(t)
+	db, dialect, err := config.DbConfig{Driver: drv, Dsn: dsn}.Open(ctx)
+	x.NoError(err)
+	defer db.Close()
+
+	s, err := config.AssetsConfig{Database: true}.In(db, dialect)
+	x.NoError(err)
+	err = s.Check(ctx)
+	x.ErrorIs(err, flob.ErrSqlNotInitialized)
+	x.ErrorContains(err, "db.migrate: true")
+
+	x.NoError(s.Init(ctx))
+	x.NoError(s.Check(ctx))
+
+	s, err = config.AssetsConfig{Dir: t.TempDir()}.Store()
+	x.NoError(err)
+	x.NoError(s.Check(ctx))
+	s, err = config.AssetsConfig{}.On(flob.NewMemStores())
+	x.NoError(err)
+	x.NoError(s.Check(ctx))
+
+	var none *asset.Store
+	x.NoError(none.Check(ctx))
+}

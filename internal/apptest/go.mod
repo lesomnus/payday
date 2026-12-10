@@ -8,7 +8,7 @@ go 1.27.0
 require (
 	filippo.io/age v1.3.2
 	github.com/authzed/authzed-go v1.11.0
-	github.com/lesomnus/flob v0.0.0-20261210115549-3c72fde5cf71
+	github.com/lesomnus/flob v0.0.0-20261210142102-81fd67329b3d
 	github.com/lesomnus/grpc-dgram v0.0.0-20260912133542-a7366077bf6f
 	github.com/lesomnus/otx v0.0.0-20261013182912-d2af55df512e
 	github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e
