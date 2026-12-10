@@ -12,6 +12,26 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A sandbox's `sock` may be absent, and tabs may share one server
+
+**It applies to you** if a page reads `sock` off what `start` from
+`@lesomnus/payday/sandbox` answers -- to take the instance down, or to dial it
+again -- or if your `ts/src/sandbox.ts` (`pd sandbox init`) declares it.
+
+`Sandbox.sock` is `WasmSock | undefined` now (payday#432). A sandbox can be
+shared by every tab of an origin (`mode: 'shared'`), and then only the tab
+running the server has an instance; in `tab` mode, the default and what every
+sandbox so far is, it is always there. A page that used it as a `WasmSock`
+checks for `undefined` first, or uses `close()`, which does the right thing in
+either mode. A `sandbox.ts` that declares `readonly sock: Instance['sock']`, as
+`pd sandbox init` wrote it, needs no change: the type follows.
+
+The rest is added and asks nothing: `state` and `watch` on the sandbox, and
+`mode` and `name` on its options. A `sandbox.ts` `pd sandbox init` writes from
+now on reads `VITE_PAYDAY_SANDBOX=shared` to share; one written before can pass
+`mode` the same way. See
+[one server for every tab](guide/client.md#two-people-at-once-one-server-for-every-tab).
+
 ## An app may keep its files in its own database
 
 **It applies to you** if you want it: an app that keeps files and would

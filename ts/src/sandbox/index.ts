@@ -7,9 +7,15 @@
  * entry point: the database is SQLite in a Worker rather than a file, and calls
  * arrive over a message port rather than HTTP/2.
  *
- * A reload is a fresh server: new instance, new database, nothing left over.
- * Somebody working on the front end starts no backend, migrates nothing, and
- * does not have to remember what state they left it in.
+ * In `tab` mode, the default, a reload is a fresh server: new instance, new
+ * database, nothing left over. Somebody working on the front end starts no
+ * backend, migrates nothing, and does not have to remember what state they
+ * left it in.
+ *
+ * In `shared` mode the tabs of an origin share one server, which one of them
+ * runs and the others reach through it -- so two tabs can be two people using
+ * one app. When the tab running it goes, another takes over, and every tab
+ * sees a disconnection and then a fresh server: see [Opts.mode].
  *
  * # Why this answers a Transport and not a client
  *
@@ -59,7 +65,9 @@
 import type { Transport } from '@connectrpc/connect'
 import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
 import { open, type WasmApp, type WasmSock } from '@lesomnus/grpc-dgram/wasm'
-import { SandboxLink } from './link.js'
+import { begin, type Channel, type Host, type Locks, type Mode, type State, type Validator } from './shared.js'
+
+export type { Mode, State } from './shared.js'
 
 // The two globals this module needs from a page, declared rather than by
 // putting `DOM` in `lib` -- which would make every browser global compile in a
@@ -89,7 +97,7 @@ interface Res {
 	text(): Promise<string>
 }
 
-declare const fetch: (url: string, init?: { cache?: string; headers?: Record<string, string> }) => Promise<Res>
+declare const fetch: (url: string, init?: { method?: string; cache?: string; headers?: Record<string, string> }) => Promise<Res>
 
 declare const Response: new (body: unknown, init?: { headers?: Record<string, string> }) => Res
 
@@ -111,6 +119,13 @@ interface Store {
 // context only. See [Opts.cache].
 declare const caches: { open(name: string): Promise<Store> } | undefined
 
+// And what sharing one server between tabs needs, for the same reason and
+// written the same way. Both are possibly absent because both are: Web Locks
+// exist in a secure context only, and that is what [Opts.mode] falls back on.
+declare const navigator: { readonly locks?: Locks } | undefined
+declare const BroadcastChannel: (new (name: string) => Channel) | undefined
+declare const console: { warn(...v: unknown[]): void }
+
 /** Sandbox is the running instance, and the transport that reaches it. */
 export interface Sandbox {
 	/**
@@ -123,13 +138,39 @@ export interface Sandbox {
 	 * False simulates a disconnected network: new calls fail with Unavailable
 	 * and in-flight calls/streams end. True permits new calls to the same
 	 * server and database; it does not resume interrupted calls. Defaults true.
+	 *
+	 * It is the page's to say and nothing else changes it, so it is
+	 * independent of [State.connected], which is the sandbox's: a call goes
+	 * out only when both hold.
 	 */
 	reachable: boolean
 
-	/** The wasm instance, for a page that wants to take it down. */
-	readonly sock: WasmSock
+	/**
+	 * The wasm instance, in a tab that runs the server: always in `tab` mode,
+	 * and in `shared` only while this tab is the leader. A tab using another
+	 * tab's server has no instance of its own to take down.
+	 */
+	readonly sock: WasmSock | undefined
 
-	/** close stops the server. A reload does the same thing more thoroughly. */
+	/** Where this tab stands with the server; see [State]. */
+	readonly state: State
+
+	/**
+	 * watch is told every new [State], and answers with what stops it.
+	 *
+	 * It is how a page learns it is connected again -- to `queries.flush()`,
+	 * say -- and that the generation changed, which is the page's cue to drop
+	 * what it kept about data that no longer exists. It is not called with the
+	 * state as it is now; read [Sandbox.state] for that.
+	 */
+	watch(fn: (s: State) => void): () => void
+
+	/**
+	 * close stops this tab's part: in `tab` mode, the server, and in `shared`
+	 * this tab's connection -- and the server too, in the leader, which says
+	 * so to the other tabs first so that one of them takes over. A reload
+	 * does the same thing more thoroughly.
+	 */
 	close(): void
 }
 
@@ -232,6 +273,57 @@ export interface Opts {
 	 *     wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js'
 	 */
 	wasmExec?: string | URL
+
+	/**
+	 * A server per tab, or one for every tab of the origin. `tab` unless said.
+	 *
+	 * `tab` is a server and a database of this tab's own: a reload is a fresh
+	 * one, and two tabs are two apps that know nothing of each other.
+	 *
+	 * `shared` is one server for every tab of this origin that names the same
+	 * [Opts.name]. One tab runs it -- whichever holds the Web Lock -- and the
+	 * others reach it through that tab, so a write in one tab is a row the
+	 * others read and a `Watch` in one hears it. It is one server and not one
+	 * database under several, because a `Watch` is told of a change by the
+	 * server's memory, which no other server shares.
+	 *
+	 * When the tab running it goes -- closed, reloaded, or discarded by the
+	 * browser for being in the background, which lets its locks go like a
+	 * close does -- another takes over, and for every tab that is a
+	 * **disconnection**: calls and streams in flight end `Unavailable` and
+	 * nothing is sent again by the sandbox. A background leader the browser
+	 * only throttles keeps the lock and keeps serving: what it slows is
+	 * timers, and relaying is messages.
+	 * `queries.send` sends again the writes it keeps, by its own rule. The new
+	 * server is a fresh one: the database is in the server's memory, so it is
+	 * a new [State.generation], seeded as every start is.
+	 *
+	 * A tab that arrives after the module was rebuilt asks the origin whether
+	 * the one the leader runs is still current, and if it is not the leader
+	 * hands over to a tab that loads it afresh. Without that a reloaded page
+	 * would talk to the previous build for as long as any older tab stayed
+	 * open.
+	 *
+	 * Sharing needs Web Locks and `BroadcastChannel`, which a page has only in
+	 * a secure context -- `https://` or `localhost`, and not
+	 * `http://192.168.x.x:5173`. Without them this runs a server of its own,
+	 * says so once on the console, and [State.role] is `solo`.
+	 *
+	 * Only the leader loads the module, so only the leader is told
+	 * [Opts.onProgress].
+	 */
+	mode?: Mode
+
+	/**
+	 * Which sandbox of the origin this is, for `shared`: tabs share a server
+	 * only with tabs that name the same one. `payday` unless said.
+	 *
+	 * Two apps served from one origin, or one app mounted twice, are two
+	 * sandboxes and want two names -- otherwise the first tab of one serves
+	 * the other's pages. The lock and channel names are made from it:
+	 * `payday-sandbox:<name>`.
+	 */
+	name?: string
 }
 
 /** Load is how far the module has got, and where it is coming from. */
@@ -294,10 +386,29 @@ export interface Load {
  * start compiles the app into the page and answers with a transport for it.
  *
  * It resolves once the instance has published its entry point, so a call made
- * on the transport it answers with reaches a server that is up.
+ * on the transport it answers with reaches a server that is up. In `shared`
+ * that is whichever server this tab reached, its own or another tab's; and if
+ * this tab was the one to start it and it did not come up, `start` rejects
+ * with the reason, as `tab` does.
  */
 export async function start(opts: Opts): Promise<Sandbox> {
-	const app = await load(opts)
+	const mode = opts.mode ?? 'tab'
+	const url = opts.url ?? '/app.wasm'
+
+	return begin(mode, opts.name ?? 'payday', {
+		boot: () => boot(opts, mode),
+		probe: (v) => probe(url, v),
+		sharing,
+		warn: (m) => console.warn(m),
+	})
+}
+
+/** boot loads the module and starts the server in a worker. */
+async function boot(opts: Opts, mode: Mode): Promise<Host> {
+	// Only `shared` asks for the validator: a leader has to say which build it
+	// runs. `tab` keeps the shortcut it always had, where `open` does the
+	// fetching when there is no cache and no progress to report.
+	const { app, validator } = await load(opts, mode === 'shared')
 
 	const sock = await open(app, {
 		// Against the document rather than this module: what the app passed is
@@ -309,8 +420,11 @@ export async function start(opts: Opts): Promise<Sandbox> {
 		...(opts.wasmExec === undefined ? {} : { wasmExec: new URL(opts.wasmExec, location.href) }),
 	})
 
-	const link = new SandboxLink(createDrpcTransport(sock.dial()))
 	return {
+		validator,
+		exited: sock.exited,
+		sock,
+
 		// No cast. `createDrpcTransport` answers a Connect `Transport` and an
 		// app's `client.ts` takes one, which is the whole reason the sandbox and
 		// a real server differ by this line and nothing above it.
@@ -320,25 +434,62 @@ export async function start(opts: Opts): Promise<Sandbox> {
 		// own `node_modules`, and two copies of `@connectrpc/connect` are two
 		// nominally different `Transport`s. Published, with the peer dependency
 		// it declares, there is one copy.
-		transport: link.transport,
-		get reachable() { return link.reachable },
-		set reachable(value: boolean) { link.reachable = value },
-		sock,
-		close: () => { link.close(); sock.close() },
+		dial: () => createDrpcTransport(sock.dial()),
+
+		// The message grpc-dgram's worker answers by serving the port it came
+		// with as a peer of its own -- what `sock.dial()` posts, with the end
+		// another tab's frames are relayed into instead of one this tab dials.
+		serve: (port) => sock.worker?.postMessage({ drpc: 'serve' }, [port]),
+
+		close: () => sock.close(),
 	}
 }
 
 /**
- * load answers with the module, from wherever it is.
+ * sharing is the two things `shared` needs from the page, or nothing where it
+ * has not both.
+ */
+function sharing(): { locks: Locks; channel(name: string): Channel } | undefined {
+	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+	if (locks === undefined || typeof BroadcastChannel === 'undefined') return undefined
+
+	const Ch = BroadcastChannel
+	return { locks, channel: (name) => new Ch(name) }
+}
+
+/**
+ * probe asks whether the module the origin serves is still the build `v`
+ * names, without the body: a `HEAD` with the same conditional [load] asks.
+ *
+ * A `304` is "still it". A `200` is compared rather than believed, because a
+ * server is free to ignore a conditional on a `HEAD` and answer in full, and
+ * one that does would otherwise read as a new build every time. Anything this
+ * cannot read is "still it": a tab steps down on evidence, never on a failed
+ * request.
+ */
+async function probe(url: string, v: Validator): Promise<boolean> {
+	const res = await fetch(url, { method: 'HEAD', cache: 'no-store', headers: asking(v) }).catch(() => undefined)
+	if (res === undefined || res.status === 304 || !res.ok) return false
+
+	const now = validatorOf(res.headers)
+	if (now === undefined) return false
+
+	return v.etag !== undefined ? now.etag !== v.etag : now.lastModified !== v.lastModified
+}
+
+/**
+ * load answers with the module, from wherever it is, and the validator of the
+ * build it is when that was asked for.
  *
  * Nothing here happens for a caller that asked for neither progress nor a
  * cache: a URL handed to `open` is fetched by `open`, which is one fewer thing
- * between the page and the compiler.
+ * between the page and the compiler. A caller that needs the validator
+ * (`shared`) is the exception, because only the response says what it is.
  */
-async function load(opts: Opts): Promise<WasmApp | string> {
+async function load(opts: Opts, validated: boolean): Promise<{ app: WasmApp | string; validator: Validator | undefined }> {
 	const url = opts.url ?? '/app.wasm'
 	const store = opts.cache === false ? undefined : await opened(opts.cache ?? 'payday-sandbox')
-	if (store === undefined && opts.onProgress === undefined) return url
+	if (store === undefined && opts.onProgress === undefined && !validated) return { app: url, validator: undefined }
 
 	const kept = store === undefined ? undefined : await store.match(url).catch(() => undefined)
 
@@ -348,19 +499,21 @@ async function load(opts: Opts): Promise<WasmApp | string> {
 		// no hit, and asking it *not* to keeps the two caches from disagreeing
 		// about which answer is current.
 		cache: 'no-store',
-		headers: asking(kept),
+		headers: asking(kept === undefined ? undefined : validatorOf(kept.headers)),
 	})
 
 	// The stored one is still the server's answer. Nothing came over the wire
 	// but this line of headers.
-	if (res.status === 304 && kept !== undefined) return compile(kept, opts.onProgress, 'cache', keeper(store, url))
+	if (res.status === 304 && kept !== undefined) {
+		return { app: await compile(kept, opts.onProgress, 'cache', keeper(store, url)), validator: validatorOf(kept.headers) }
+	}
 
 	if (!res.ok) {
 		const body = await res.text().catch(() => '')
 		throw new Error(`sandbox: GET ${url} failed: ${res.status} ${res.statusText}${body === '' ? '' : `\n${body}`}`)
 	}
 
-	return compile(res, opts.onProgress, 'network', keeper(store, url))
+	return { app: await compile(res, opts.onProgress, 'network', keeper(store, url)), validator: validatorOf(res.headers) }
 }
 
 /** keeper is how a fetched module is put away, if there is anywhere to put it. */
@@ -380,22 +533,28 @@ async function opened(name: string): Promise<Store | undefined> {
 }
 
 /**
- * asking is the conditional request for what is already held, if anything.
+ * validatorOf is what names the build a response carries, if anything does.
  *
  * `ETag` first because it is exact; `Last-Modified` is the fallback for a
  * server that does not send one, and it is only good to the second -- which is
  * a rebuild landing inside the same second reading as unchanged. A dev server
  * sends an `ETag`, so this is the path that is almost never taken.
  */
-function asking(kept: Res | undefined): Record<string, string> {
-	if (kept === undefined) return {}
+function validatorOf(headers: Res['headers']): Validator | undefined {
+	const etag = headers.get('etag')
+	if (etag !== null) return { etag }
 
-	const tag = kept.headers.get('etag')
-	if (tag !== null) return { 'if-none-match': tag }
+	const lastModified = headers.get('last-modified')
 
-	const at = kept.headers.get('last-modified')
+	return lastModified === null ? undefined : { lastModified }
+}
 
-	return at === null ? {} : { 'if-modified-since': at }
+/** asking is the conditional request for the build `v` names, if any. */
+function asking(v: Validator | undefined): Record<string, string> {
+	if (v?.etag !== undefined) return { 'if-none-match': v.etag }
+	if (v?.lastModified !== undefined) return { 'if-modified-since': v.lastModified }
+
+	return {}
 }
 
 /**

@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sandbox, shared</title>
+<style>
+	:root { color-scheme: light dark; }
+	body { font: 13px/1.5 ui-monospace, monospace; margin: 1rem; }
+	pre { margin: 0; white-space: pre-wrap; }
+</style>
+<!--
+	One tab of a sandbox shared by every tab of this origin: the page
+	`sandbox.browser.test.ts` opens twice, as two people, to see one server
+	serve both. `?as=` is the holder this tab calls as, in the tenant the
+	sandbox is seeded with.
+
+	It does no more than start and say where it stands. What is asked of the
+	server is asked from the test, through `window.__app`, so that each
+	question is asked of the tab the test means.
+-->
+<pre id="out">…</pre>
+<script type="module">
+const el = document.getElementById('out')
+const as = new URLSearchParams(location.search).get('as') ?? 'admin'
+const say = (...v) => { el.textContent += '\n' + v.join(' ') }
+
+// Every state the sandbox has been in since it started, in order: the test
+// reads the leader change off this rather than off one moment.
+window.__states = []
+window.__ready = false
+
+try {
+	const { start } = await import('/src/sandbox.ts')
+	const { app } = await import('/src/client.ts')
+
+	const sb = await start('/app.wasm', undefined, 'shared')
+	window.__states.push(sb.state)
+	sb.watch(s => { window.__states.push(s); say('state:', JSON.stringify(s)) })
+
+	// As in `sandbox.html`: the transport the sandbox answered with, wrapped
+	// to say who is calling, which is what `transport` is on the Sandbox for.
+	const raw = sb.transport
+	const who = (h) => new Headers({ ...Object.fromEntries(new Headers(h)), authorization: `Plain @acme/${as}` })
+	window.__app = app({
+		unary: (m, s, t, h, i, o) => raw.unary(m, s, t, who(h), i, o),
+		stream: (m, s, t, h, i, o) => raw.stream(m, s, t, who(h), i, o),
+	})
+	window.__box = sb
+
+	// The short form of a ConnectError, which is what the test compares.
+	window.__code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
+
+	say('as:', as)
+	say('state:', JSON.stringify(sb.state))
+	window.__ready = true
+} catch (e) {
+	say('FAILED:', String(e))
+	window.__failed = String(e)
+}
+</script>

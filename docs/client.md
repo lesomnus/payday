@@ -335,6 +335,54 @@ browser, and they are different things:
 An app uses the store every day and the sandbox when it wants to run without a
 backend.
 
+### One server for every tab
+
+`start({ mode: 'shared' })` gives every tab of an origin that names the same
+sandbox (`name`, `payday` by default) one server, so two tabs can be two people
+using one app: a row one writes is a row the other reads, and a `Watch` in one
+hears it. `tab`, the default, is a server per tab and is what the sandbox always
+was.
+
+It is one server rather than one database under several because a `Watch` is
+told of a change by the server's memory, which no second server shares. So one
+tab runs it — whichever holds the Web Lock `payday-sandbox:<name>`, which
+every tab asks for and keeps asking for — and the others reach it through
+that tab, over a `BroadcastChannel` of the same name. The lock is the only
+thing that decides who runs it, so there are never two; a tab loads the module
+only once it holds the lock.
+
+What crosses between tabs is **drpc frames**, not Connect calls. The tab that
+runs the server moves bytes; every other tab has the same `createDrpcTransport`
+over a connection it is the client end of. The alternative, relaying calls,
+would have the leader decode and re-encode every method of the app and build a
+protocol of its own for streams, cancellation and error details, all of which
+drpc already is. A call's headers go with the call, so each tab calls as
+whoever it says it is.
+
+When the tab running the server goes — closed, reloaded, or discarded by the
+browser for being in the background, which is the same thing to a lock — the
+next tab in line takes it, says so before it has loaded anything, and starts a
+server. A background leader the browser only throttles keeps the lock and keeps
+serving: what is slowed is its timers, and a relay is messages. For every tab that is a **disconnection**:
+calls and streams in flight end `Unavailable`, and the sandbox sends nothing
+again. `queries.send` sends again the writes it keeps, by its own rule. The new
+server is fresh — the database is in its memory — and `state.generation`
+changes, which is a page's cue to drop what it kept about data that no longer
+exists. `state` and `watch` say all of this; `reachable` keeps its meaning,
+and a call goes out only when it and `state.connected` both hold.
+
+A tab that arrives asks the origin, with a `HEAD` and the leader's `ETag`,
+whether the module the leader runs is still the one it serves. If it was
+rebuilt, the leader checks for itself and hands over, and whoever takes the
+lock loads the new one; otherwise a reloaded page would talk to the previous
+build for as long as an older tab stayed open.
+
+Web Locks and `BroadcastChannel` are a secure context's, so a page at
+`http://192.168.x.x:5173` cannot share: it runs a server of its own, says so
+once on the console, and `state.role` is `solo`. The database outliving the
+server, a way for a page to start a server with values of its own, and a reset
+are payday#437.
+
 ### Two imports that must share a realm
 
 The worker imports the SQLite wasm module and the transport worker in that

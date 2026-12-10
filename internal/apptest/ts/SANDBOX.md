@@ -2,7 +2,8 @@
 
 `src/sandbox.ts` is the whole app running inside the page: the same server the
 process runs, compiled to `GOOS=js GOARCH=wasm`, with SQLite in a Worker instead
-of a file and a message port instead of HTTP/2. A reload is a fresh server.
+of a file and a message port instead of HTTP/2. A reload is a fresh server --
+unless the tabs share one, below.
 
 It is in `npm run check` like everything else. It was not, for one reason --
 `@lesomnus/grpc-dgram` was unpublished, so it was a directory link, and a linked
@@ -57,6 +58,31 @@ sent what was there and then nothing, ever. The chain is in
 `payday.ResourceService` -- a `Watch` with no filter, and a search, always the
 one with no engine. `sandbox.html` has a box to try the search in, once its
 script has run; `npm run test:sandbox` types `arm-01` into it.
+
+## One server, two tabs
+
+`shared.html` starts the sandbox with `mode: 'shared'`, calling as the holder
+`?as=` names (`admin` unless said; the seed has `admin` and `op-000` to
+`op-199` in `acme`). Open it twice and the two tabs are two people on one
+server: one tab runs it -- the one holding the Web Lock -- and the other's
+calls are relayed through that tab as drpc frames, over a `BroadcastChannel`.
+`npm run test:sandbox` opens it as `admin`, then `op-000`, then somebody the
+seed does not have, and checks:
+
+- one leader, and only it fetched the module (a `GET`; the follower asks
+  whether the leader's build is still current with a `HEAD`, and nobody steps
+  down when it is);
+- a robot written in one tab is read in the other;
+- the follower's write is on the trail as `op-000`, read by `admin` -- the
+  relay carries each call's own `authorization`, not the leader's -- and the
+  holder that does not exist is refused `unauthenticated` through it;
+- closing a follower leaves the leader serving;
+- closing the leader ends the follower's `Watch` in flight `unavailable`, the
+  follower takes over -- `state` goes disconnected, then connected as the
+  leader -- with a new `generation`, and the database it serves is seeded
+  afresh, because the database is in the server's memory.
+
+That last is expected: a database that outlives the server is payday#437.
 
 ## The server's log, in the console
 
