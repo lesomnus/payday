@@ -425,6 +425,7 @@ func TestNoDirectoryIsNoStart(t *testing.T) {
 	})
 	x.ErrorContains(err, "app.Robot.manual")
 	x.ErrorContains(err, "name a directory in `assets.dir`")
+	x.ErrorContains(err, "`assets.database: true`")
 
 	b, _ := filing(t)
 	x.True(sweeps(b.Spin))

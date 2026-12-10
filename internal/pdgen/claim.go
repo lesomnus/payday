@@ -98,7 +98,7 @@ func emitGateBuild(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 	g.P("type GateOption func(*gateBuilder)")
 	g.P("")
 	g.P("// GateAssets is the store the gate claims the files a write sets in: the")
-	g.P("// server's, which `assets.dir` makes (`config.AssetsConfig`). A schema with")
+	g.P("// server's, which `assets.dir` or `assets.database` makes (`config.AssetsConfig`). A schema with")
 	g.P("// a field that is a `payday.Asset` refuses to build without one, and one with")
 	g.P("// none is told it to no effect, so that one wiring serves both.")
 	g.P("func GateAssets(store *", pkgAsset.Ident("Store"), ") GateOption {")
@@ -128,7 +128,7 @@ func emitGateBuild(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 		g.P("		return nil, ", pkgErrors.Ident("New"), "(", strconv.Quote(
 			"gate: "+strings.Join(claims, ", ")+" "+map[bool]string{true: "is a file", false: "are files"}[len(claims) == 1]+
 				" the gate claims as a write sets it, and it was given no store to claim in: "+
-				"name a directory in `assets.dir`, or hand the store in with GateAssets"), ")")
+				"name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets"), ")")
 		g.P("	}")
 		g.P("")
 	}

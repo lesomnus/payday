@@ -140,6 +140,13 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				// its table, and a server that starts on it fails in whichever
 				// handler writes there first.
 				return err
+			} else if err := s.Assets.Check(ctx); err != nil {
+				// And the files' tables, where they are kept in this database
+				// (`assets.database`): made by the migration as this app's
+				// are, and asked after them, so that a database that is not
+				// this build's at all is told so first. Refused, as a missing
+				// column is: served, the first upload would be what found out.
+				return err
 			} else if err := valid.Indexes(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
 				// An index PostgreSQL left invalid is said, and served over.
 				// It costs every write and the reads that wanted it, which is
