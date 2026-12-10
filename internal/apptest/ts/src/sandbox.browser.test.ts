@@ -20,9 +20,13 @@
  * @module
  */
 
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
+import type { State } from "@lesomnus/payday/sandbox";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { App } from "./client.js";
+import type { Sandbox } from "./sandbox.js";
 
 const enabled =
   process.env.PDTEST_SANDBOX !== undefined && process.env.PDTEST_SANDBOX !== "";
@@ -224,4 +228,228 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(log).toContain("color:");
     expect(log).not.toContain("[");
   }, 300_000);
+
+  // `shared`: two tabs of one origin, two people on one server. Everything
+  // here is a thing only a browser decides -- whether Web Locks elect one tab,
+  // whether a `BroadcastChannel` carries the frames, whether closing a tab
+  // lets its lock go -- and the unit tests in the package fake all three.
+  it("is one server for every tab, when it is asked to be", async () => {
+    const ctx = await browser.newContext();
+
+    // A tab, calling as `as`, and how many times it fetched the module: a
+    // `GET` of it, which is what loading is -- a tab that only asks whether
+    // it changed asks with a `HEAD`.
+    const open = async (as: string): Promise<Tab> => {
+      const page = await ctx.newPage();
+      let gets = 0;
+      const heads: number[] = [];
+      page.on("request", (r) => {
+        if (r.method() === "GET" && new URL(r.url()).pathname === "/app.wasm")
+          gets++;
+      });
+      page.on("response", (r) => {
+        const q = r.request();
+        if (q.method() === "HEAD" && new URL(q.url()).pathname === "/app.wasm")
+          heads.push(r.status());
+      });
+      await page.goto(`${origin}/shared.html?as=${as}`, { waitUntil: "load" });
+      await page.waitForFunction(
+        () => {
+          const w = window as never as Win;
+          return w.__ready === true || w.__failed !== undefined;
+        },
+        null,
+        { timeout: 240_000 },
+      );
+      expect(
+        await page.evaluate(() => (window as never as Win).__failed),
+        as,
+      ).toBeUndefined();
+
+      return { page, gets: () => gets, heads: () => heads };
+    };
+
+    const state = (t: Tab) =>
+      t.page.evaluate(() => (window as never as Win).__box.state);
+
+    const admin = await open("admin");
+    const op = await open("op-000");
+
+    // One leader, and only it loaded the module.
+    expect(await state(admin)).toMatchObject({
+      role: "leader",
+      connected: true,
+    });
+    expect(await state(op)).toMatchObject({
+      role: "follower",
+      connected: true,
+    });
+    expect((await state(op)).generation).toBe((await state(admin)).generation);
+    expect(admin.gets()).toBe(1);
+    expect(op.gets()).toBe(0);
+
+    // The tab that arrived asked whether the leader's build is still the one
+    // served -- a `HEAD`, no body -- and, it being so, nobody stepped down.
+    await expect.poll(() => op.heads().length, { timeout: 30_000 }).toBe(1);
+    expect([200, 304]).toContain(op.heads()[0]);
+    expect(await state(admin)).toMatchObject({
+      role: "leader",
+      connected: true,
+    });
+
+    // A write in one tab is a row in the other.
+    const written = await admin.page.evaluate(async () => {
+      const c = (window as never as Win).__app;
+      const t = await c.tenant.get({
+        ref: { key: { case: "alias", value: "acme" } },
+      });
+      const r = await c.robot.add({
+        tenant: { key: { case: "id", value: t.id } },
+        alias: "shared-a",
+      });
+      return { tenant: Array.from(t.id), robot: Array.from(r.id) };
+    });
+    expect(
+      await op.page.evaluate(
+        async (id) =>
+          (
+            await (window as never as Win).__app.robot.get({
+              ref: { key: { case: "id", value: new Uint8Array(id) } },
+            })
+          ).alias,
+        written.robot,
+      ),
+    ).toBe("shared-a");
+
+    // Each tab calls as itself. The follower's write is on the trail as the
+    // follower's holder, read there by the leader's -- so the server took the
+    // header each call carried through the relay, and not one of the tab
+    // that runs it.
+    const byOp = await op.page.evaluate(async (tenant) => {
+      const r = await (window as never as Win).__app.robot.add({
+        tenant: { key: { case: "id", value: new Uint8Array(tenant) } },
+        alias: "shared-b",
+      });
+      return Array.from(r.id);
+    }, written.tenant);
+    const trail = await admin.page.evaluate(
+      async ({ tenant, robot }) => {
+        const c = (window as never as Win).__app;
+        const holder = async (alias: string) => {
+          const h = await c.holder.get({
+            ref: {
+              key: {
+                case: "slug",
+                value: {
+                  alias,
+                  tenant: { key: { case: "id", value: new Uint8Array(tenant) } },
+                },
+              },
+            },
+          });
+          return Array.from(h.id).join(",");
+        };
+        const audits = await c.audit.list({
+          filters: [{ objectId: new Uint8Array(robot) }],
+        });
+        return {
+          actors: audits.items.map((v) => Array.from(v.actorId).join(",")),
+          op: await holder("op-000"),
+          admin: await holder("admin"),
+        };
+      },
+      { tenant: written.tenant, robot: byOp },
+    );
+    expect(trail.actors.length).toBeGreaterThan(0);
+    expect(trail.actors.every((v) => v === trail.op)).toBe(true);
+    expect(trail.op).not.toBe(trail.admin);
+
+    // And somebody the wall does not know is refused, in a follower, while
+    // the leader's caller is served by the same server.
+    const nobody = await open("nobody");
+    expect(
+      await nobody.page.evaluate(async () => {
+        const w = window as never as Win;
+        try {
+          await w.__app.robot.list({ filters: [] });
+          return "served";
+        } catch (e) {
+          return w.__code(e);
+        }
+      }),
+    ).toBe("unauthenticated");
+
+    // Closing a follower leaves the leader working.
+    await nobody.page.close();
+    expect(
+      await admin.page.evaluate(
+        async () =>
+          (await (window as never as Win).__app.robot.list({ filters: [] }))
+            .items.length,
+      ),
+    ).toBeGreaterThan(0);
+
+    // Closing the leader: the other tab's stream in flight ends unavailable,
+    // it takes over -- disconnected, then connected as the leader -- and it
+    // is a new server: a new generation, and a database seeded afresh.
+    const was = (await state(op)).generation;
+    await op.page.evaluate(async (id) => {
+      const w = window as never as Win;
+      const it = w.__app.robot
+        .watch({
+          filters: [{ ref: { key: { case: "id", value: new Uint8Array(id) } } }],
+        })
+        [Symbol.asyncIterator]();
+      await it.next();
+      w.__ended = it.next().then(
+        () => "unexpected message",
+        (e: unknown) => w.__code(e),
+      );
+    }, written.robot);
+
+    await admin.page.close();
+
+    expect(await op.page.evaluate(() => (window as never as Win).__ended)).toBe(
+      "unavailable",
+    );
+    await op.page.waitForFunction(
+      () => {
+        const s = (window as never as Win).__box.state;
+        return s.role === "leader" && s.connected;
+      },
+      null,
+      { timeout: 240_000 },
+    );
+
+    const states = await op.page.evaluate(
+      () => (window as never as Win).__states,
+    );
+    expect(states.findIndex((s) => !s.connected), JSON.stringify(states)).toBeGreaterThan(0);
+    expect(states.at(-1)).toMatchObject({ role: "leader", connected: true });
+    expect(states.at(-1)?.generation).not.toBe(was);
+    expect(op.gets()).toBe(1);
+
+    expect(
+      await op.page.evaluate(async () =>
+        (
+          await (window as never as Win).__app.robot.list({ filters: [] })
+        ).items.map((v) => v.alias),
+      ),
+    ).not.toContain("shared-a");
+
+    await ctx.close();
+  }, 600_000);
 });
+
+// What `shared.html` leaves on its window, for the test above.
+type Win = {
+  __ready?: boolean;
+  __failed?: string;
+  __box: Sandbox;
+  __states: State[];
+  __app: App;
+  __code: (e: unknown) => string;
+  __ended?: Promise<string>;
+};
+
+type Tab = { page: Page; gets: () => number; heads: () => number[] };

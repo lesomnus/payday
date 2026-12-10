@@ -116,6 +116,44 @@ describe('sandbox reachability', () => {
 		await expect(unary(denied.link)).rejects.toBe(denial)
 	})
 
+	it('changes the connection underneath without changing the transport', async () => {
+		// A tab sharing a server whose leader changed: the old connection is
+		// taken away, what was in flight on it ends, nothing goes anywhere
+		// until the next one is attached, and then calls go to that.
+		const first = fixture(never)
+		const second = fixture()
+		const link = new SandboxLink()
+		const transport = link.transport
+
+		await expect(unary(link)).rejects.toMatchObject({ code: Code.Unavailable })
+
+		link.attach(first.link.transport)
+		const pending = unary(link)
+		const opening = stream(link)
+		const refused = expect(pending).rejects.toMatchObject({ code: Code.Unavailable, message: expect.stringContaining('the leader went') })
+		const unopened = expect(opening).rejects.toMatchObject({ code: Code.Unavailable })
+		link.detach(new Error('the leader went'))
+		await refused
+		await unopened
+		expect(first.signal()?.aborted).toBe(true)
+
+		await expect(unary(link)).rejects.toMatchObject({ code: Code.Unavailable })
+		expect(second.calls()).toBe(0)
+
+		link.attach(second.link.transport)
+		await unary(link)
+		expect(second.calls()).toBe(1)
+		expect(link.transport).toBe(transport)
+
+		// And the page's own switch is still its own: off, then on, and the
+		// attached connection is the one calls reach.
+		link.reachable = false
+		await expect(unary(link)).rejects.toMatchObject({ code: Code.Unavailable })
+		link.reachable = true
+		await unary(link)
+		expect(second.calls()).toBe(2)
+	})
+
 	it('stays closed after the server is stopped', async () => {
 		const f = fixture()
 		f.link.close()

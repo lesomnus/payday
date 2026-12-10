@@ -7,18 +7,38 @@ declare const AbortController: {
 
 const unreachable = () => new ConnectError('sandbox is unreachable', Code.Unavailable)
 const canceled = () => new ConnectError('sandbox call canceled', Code.Canceled)
+const disconnected = (cause: unknown) => {
+	const why = cause instanceof Error ? `: ${cause.message}` : typeof cause === 'string' ? `: ${cause}` : ''
+	return new ConnectError(`sandbox is not connected to a server${why}`, Code.Unavailable, undefined, undefined, cause)
+}
 
-/** One stable transport, with a new set of calls after every reconnection. */
+/**
+ * One stable transport, with a new set of calls after every reconnection.
+ *
+ * Two things stand between a call and the server, and they are kept apart
+ * because two different parties say them: [reachable] is the page pretending
+ * the network is down, and [attach]/[detach] is the sandbox changing which
+ * connection is underneath -- a tab sharing a server whose leader changed. A
+ * call goes out only when both hold, and ending either ends what is in flight
+ * the same way, `Unavailable`, because to a page they are the same event.
+ */
 export class SandboxLink {
 	readonly transport: Transport
 	private online = true
 	private closed = false
+	private inner: Transport | undefined
+	private cause: unknown
 	private readonly calls = new Set<Flight>()
 
-	constructor(inner: Transport) {
+	/**
+	 * Without an inner transport the link starts detached, and every call
+	 * fails `Unavailable` at once until [attach].
+	 */
+	constructor(inner?: Transport) {
+		this.inner = inner
 		this.transport = {
 			unary: async (method, signal, timeout, headers, input, context) => {
-				const call = this.begin(signal)
+				const [call, inner] = this.begin(signal)
 				try {
 					return await call.run(() => inner.unary(method, call.signal, timeout, headers, input, context))
 				} finally {
@@ -26,7 +46,7 @@ export class SandboxLink {
 				}
 			},
 			stream: async (method, signal, timeout, headers, input, context) => {
-				const call = this.begin(signal)
+				const [call, inner] = this.begin(signal)
 				try {
 					const response = await call.run(() => inner.stream(method, call.signal, timeout, headers, input, context))
 					return { ...response, message: messages(response.message, call) }
@@ -43,20 +63,54 @@ export class SandboxLink {
 		if (this.closed && value) throw new ConnectError('sandbox is closed', Code.Unavailable)
 		if (this.online === value) return
 		this.online = value
-		if (!value) for (const call of this.calls) call.abort(unreachable())
+		if (!value) this.abortAll(unreachable())
+	}
+
+	/**
+	 * attach puts a connection underneath. Calls made from here on use it;
+	 * calls that already failed stay failed, because nothing here is resent.
+	 */
+	attach(inner: Transport): void {
+		if (this.closed) return
+		this.inner = inner
+		this.cause = undefined
+	}
+
+	/**
+	 * detach takes the connection away: calls and streams in flight end
+	 * `Unavailable` now, and calls made before the next [attach] fail
+	 * `Unavailable` at once.
+	 *
+	 * At once rather than held until a server is back, because a held call is
+	 * one the page believes is in progress against a server that may never
+	 * come -- and a write that went out on the connection that died may have
+	 * been done. Whether to send it again is the caller's question, and
+	 * `queries.send` already answers it for the writes it keeps.
+	 */
+	detach(cause?: unknown): void {
+		this.inner = undefined
+		this.cause = cause
+		this.abortAll(disconnected(cause))
 	}
 
 	close(): void {
 		this.closed = true
 		this.reachable = false
+		this.inner = undefined
 	}
 
-	private begin(signal: Signal | undefined): Flight {
+	private abortAll(reason: ConnectError): void {
+		for (const call of this.calls) call.abort(reason)
+	}
+
+	private begin(signal: Signal | undefined): [Flight, Transport] {
 		if (!this.online) throw unreachable()
+		const inner = this.inner
+		if (inner === undefined) throw disconnected(this.cause)
 		if (signal?.aborted) throw ConnectError.from(signal.reason, Code.Canceled)
 		const call = new Flight(signal, () => this.calls.delete(call))
 		this.calls.add(call)
-		return call
+		return [call, inner]
 	}
 }
 

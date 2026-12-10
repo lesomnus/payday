@@ -509,6 +509,43 @@ keep their codes. `box.close()` stops the server permanently; reachability
 cannot reopen a closed instance. The switch applies to `box.transport`, not to
 a separate connection an application opens directly from `box.sock`.
 
+### Two people at once: one server for every tab
+
+A sandbox is a server per tab, so two tabs are two apps that know nothing of
+each other. To try the app as two people — a row one writes appearing in the
+other's list — share one:
+
+```ts
+const box = await start({ worker, mode: 'shared' })
+```
+
+In an app `pd sandbox init` wrote, that is `VITE_PAYDAY_SANDBOX=shared` in
+`ts/.env.local`, read in `src/sandbox.ts`. Each tab says who it is calling as
+the way it always did, by wrapping `box.transport`, and the server answers each
+as itself.
+
+One tab runs the server and the others reach it through that tab. When that tab
+closes or reloads — or the browser discards it for being in the background —
+another takes over, and to the page that is a disconnection: calls
+and streams in flight end `Unavailable`, nothing is resent by the sandbox, and
+the server that comes up is a fresh one. `box.state` says where the tab stands,
+and `box.watch` is told each change:
+
+```ts
+box.watch((s) => {
+	// s.role: 'leader' | 'follower' | 'solo'; s.connected; s.generation; s.error
+	if (s.generation !== seen) { seen = s.generation; dropWhatWasKept() }
+	if (s.connected) void queries.flush()
+})
+```
+
+`generation` changing means the data is not the data any more; a page that kept
+anything about it locally drops it. `box.sock` is there only in the tab running
+the server. Sharing needs a secure context (`localhost` or `https://`); a page
+reached at `http://192.168.x.x:5173` runs a server of its own and says so once
+on the console. See [client.md §2](../client.md#one-server-for-every-tab) for
+how it works.
+
 The sandbox is not written by `pd new` — it makes `grpc-dgram` a direct
 requirement of your app, which a backend-only one should not acquire by
 scaffolding. Ask for it when you want it:
@@ -518,7 +555,7 @@ $ go tool pd sandbox init .
 ```
 
 Then a reload is a fresh server: new instance, new database, nothing left over,
-and no backend to start. See [client.md §2](../client.md#2-the-whole-app-in-a-page)
+and no backend to start — unless the tabs share one, above. See [client.md §2](../client.md#2-the-whole-app-in-a-page)
 for what it needs from the page, and run `pd doctor` — the four ways it goes
 wrong all fail without naming their cause.
 
