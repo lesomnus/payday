@@ -405,6 +405,16 @@ a server that is not Go — Paydirt — reads the same variable;
 `Empty`. The page owns the generations and everything above them; the server
 owns what is inside the directory it is given.
 
+**The page's own values go beside it.** `start({ env })` hands the server
+variables of the page's choosing, in either mode — what a server that takes its
+callers, seed rows or policy at start needs, Paydirt among them, and what a test
+page varies without rebuilding the module. They are the page's configuration of
+its server, so in `shared` the server starts with the `env` of whichever tab
+leads, and a tab that passed other values gets the leader's: pass the same in
+every tab. Names starting with `PAYDAY_SANDBOX_` are the sandbox's and `start`
+rejects them, since a page that set the directory would point two generations
+at one database; the sandbox's value is laid over the page's in any case.
+
 **The `opfs` VFS, not `opfs-sahpool`.** The tab that runs the server changes,
 and the worker the last one started can still be alive when the next opens
 the file: `opfs` lets two workers open one file in turn, and `opfs-sahpool`

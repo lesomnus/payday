@@ -24,7 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResourceService, SearchResponseSchema } from '../../gen/payday/resource_pb.js'
 import { WatchEventSchema } from '../../gen/payday/watch_pb.js'
 import type { Sandbox } from './index.js'
-import { backoff, begin, channelName, differs, dirName, dirOf, leaderLock, SANDBOX_DIR, tabLock, type Channel, type Deps, type Host, type Keep, type Kept, type Locks, type Message, type State, type Validator } from './shared.js'
+import { backoff, begin, channelName, differs, dirName, dirOf, envOf, leaderLock, SANDBOX_DIR, tabLock, type Channel, type Deps, type Host, type Keep, type Kept, type Locks, type Message, type State, type Validator } from './shared.js'
 
 declare function structuredClone<T>(v: T): T
 declare function queueMicrotask(f: () => void): void
@@ -184,7 +184,7 @@ const methods = fromService(ResourceService)
 interface Live {
 	n: number
 	host: Host
-	// What it was started with: nothing in `tab` mode.
+	// What it was started with: nothing in `tab` mode unless the page said.
 	env: Record<string, string> | undefined
 	// The signal of every Watch it is serving, to see one end.
 	readonly watches: { caller: string; signal: { aborted: boolean } }[]
@@ -328,7 +328,7 @@ class Origin {
 		}
 	}
 
-	tab(name = 'payday'): Tab {
+	tab(name = 'payday', env?: Record<string, string>): Tab {
 		const owner = new Owner()
 		const channels: FakeChannel[] = []
 		const deps: Deps = {
@@ -343,7 +343,7 @@ class Origin {
 				keep: this.store,
 			}),
 		}
-		const box = begin('shared', name, deps)
+		const box = begin('shared', name, deps, env)
 		void box.catch(() => {})
 		const states: State[] = []
 		const t: Tab = {
@@ -936,5 +936,62 @@ describe('a sandbox of its own', () => {
 		expect(warn).toHaveBeenCalledTimes(1)
 		expect(warn.mock.calls[0]?.[0]).toContain('shared')
 		expect(o.servers[0]?.env).toBeUndefined()
+	})
+})
+
+describe('what the page hands the server', () => {
+	it('hands it to a server of its own, and again on a reset', async () => {
+		const o = origin()
+		const env = { PDTEST_SANDBOX_ENV: 'x' }
+		const box = await begin('tab', 'payday', o.deps(), env)
+		expect(o.servers[0]?.env).toEqual({ PDTEST_SANDBOX_ENV: 'x' })
+
+		// What it was given, and not what the page's object says now.
+		env.PDTEST_SANDBOX_ENV = 'changed'
+		await box.reset()
+		expect(o.servers[1]?.env).toEqual({ PDTEST_SANDBOX_ENV: 'x' })
+	})
+
+	it('hands it over where sharing cannot be had', async () => {
+		const o = origin()
+		const box = await begin('shared', 'payday', { ...o.deps(), sharing: () => undefined }, { PDTEST_SANDBOX_ENV: 'x' })
+		expect(box.state.role).toBe('solo')
+		expect(o.servers[0]?.env).toEqual({ PDTEST_SANDBOX_ENV: 'x' })
+	})
+
+	it('hands it to a shared server beside the directory', async () => {
+		const o = origin()
+		const box = await o.tab('payday', { PDTEST_SANDBOX_ENV: 'x' }).ready()
+		expect(o.servers[0]?.env).toEqual({ PDTEST_SANDBOX_ENV: 'x', [SANDBOX_DIR]: dirOf('payday', box.state.generation!) })
+	})
+
+	it('starts a shared server with the env of the tab that leads', async () => {
+		const o = origin()
+		const a = await o.tab('payday', { PDTEST_SANDBOX_ENV: 'a' }).ready()
+		await o.tab('payday', { PDTEST_SANDBOX_ENV: 'b' }).ready()
+		expect(o.servers.map((v) => v.env?.['PDTEST_SANDBOX_ENV'])).toEqual(['a'])
+
+		a.close()
+		await until('the next leader up', () => o.servers.length === 2 && o.servers[1]?.closed === false)
+		expect(o.servers[1]?.env?.['PDTEST_SANDBOX_ENV']).toBe('b')
+	})
+
+	it('lays its own directory over the page\'s', () => {
+		expect(envOf({ [SANDBOX_DIR]: '/elsewhere', PDTEST_SANDBOX_ENV: 'x' }, 'payday', 'g1'))
+			.toEqual({ PDTEST_SANDBOX_ENV: 'x', [SANDBOX_DIR]: dirOf('payday', 'g1') })
+	})
+
+	it('refuses a name it keeps for itself, in either mode, before loading anything', async () => {
+		const o = origin()
+		for (const env of [{ [SANDBOX_DIR]: '/elsewhere' }, { PAYDAY_SANDBOX_NEXT: '1', PDTEST_SANDBOX_ENV: 'x' }]) {
+			await expect(begin('tab', 'payday', o.deps(), env)).rejects.toThrow('reserved')
+			await expect(o.tab('payday', env).box).rejects.toThrow(Object.keys(env)[0]!)
+		}
+		expect(o.loads).toBe(0)
+		expect(o.locks.asked).toEqual([])
+
+		// The prefix is the sandbox's, and nothing else of payday's name is.
+		await begin('tab', 'payday', o.deps(), { PAYDAY_OTHER: '1' })
+		expect(o.servers[0]?.env).toEqual({ PAYDAY_OTHER: '1' })
 	})
 })
