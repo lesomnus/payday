@@ -339,7 +339,9 @@ type Forgotten struct {
 //
 // # What it blanks, and what it deliberately does not
 //
-// `value` and `patch`, which are the two columns that hold contents.
+// `value`, `patch` and `reason`, which are the columns that hold contents --
+// the last because it is somebody's words, and a sentence that names the
+// person forgotten is what this is for as much as the row they were.
 // Everything else -- who acted, what they did, which object, when -- stays,
 // and stays on purpose: that is the record the trail exists to be, and it is
 // what a legal-obligation exemption is an exemption *for*. What is destroyed

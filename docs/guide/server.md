@@ -676,6 +676,44 @@ one *later either*: the trail is the only account of a write that is inside its
 transaction, and a log line is not the same thing — it survives a rollback the
 write did not, and it rotates.
 
+#### Why a write was made
+
+A line of the trail says why, when the call said: `Audit.reason`, NULL when it
+said nothing. Like the other party to a write (`audit.Concerning`) it travels in
+the context, because the recorder is several calls below whoever knows. A
+caller says it in the `payday-reason-bin` header, which the access interceptor
+reads of every call; a layer says it with `audit.Because`, which replaces
+whatever the context said -- so a layer whose RPC carries the reason in a field
+of its own request hands that on, and every line the call writes says it:
+
+```go
+// Correct is an RPC of the app's own (an overlay): a change somebody asked
+// for, in a request that says why.
+func (s coreRobot) Correct(ctx context.Context, req *api.RobotCorrectRequest) (*api.Robot, error) {
+	ctx, err := audit.Because(ctx, req.GetReason())
+	if err != nil {
+		return nil, err // InvalidArgument: not text, or longer than audit.MaxReason
+	}
+
+	// Through this layer's own Patch, so that its rules meet the write too.
+	return s.Patch(ctx, req.GetPatch())
+}
+```
+
+An empty reason takes out what the caller said; one that is not text, or too
+long, is `InvalidArgument` and nothing is written -- a reason is kept whole or
+the call is not made. `audit.Reason(ctx)` is what the context says, for a layer
+that requires one of the methods it guards: that is the app's rule to make, and
+payday has no setting for it.
+
+What a reason says is somebody's words and nothing can tell who is named in
+them, so nobody's name belongs in it. The trail treats it as contents, with
+`value` and `patch`: sealed in the archive, and blanked when the thing the line
+is about is forgotten -- not before, and not one line at a time. An app that
+keeps a past says why on the event (`Event.reason`, which is `personal` and
+stays off the trail) and not here as well; this is for the write that has no
+event.
+
 ### An interceptor between two layers
 
 A layer written by hand is a method per RPC of every entity, and the one
@@ -988,8 +1026,15 @@ app's:
   deployment trusts of its forwarding headers.
 - **`Downloads`**, in `s.Downloads`: the methods that hand personal data out to
   be kept somewhere else -- an export, a file. Each is refused without a
-  `payday-reason-bin` header saying what it is for -- any text, base64 on the wire as a `-bin` key is, so a page sends it with connect-es's `encodeBinaryHeader` --, and its row is written before
-  its answer leaves.
+  `payday-reason-bin` header saying what it is for -- any text, base64 on the
+  wire as a `-bin` key is, so a page sends it with connect-es's
+  `encodeBinaryHeader` --, and its row is written before its answer leaves.
+
+The interceptor reads that header of **every** call, not only a download's:
+what a call says in it is why it was made, and it is on every line of the
+trail the call writes ([below](#why-a-write-was-made)). One that is not text, or
+is longer than `access.MaxReason`, refuses the call before anything runs,
+whatever the call is.
 
 And one is the app's code: what shows a person's data where no `personal`
 field carries it -- a name rendered into a sentence, a column of a CSV -- says

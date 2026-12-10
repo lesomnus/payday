@@ -1553,6 +1553,7 @@ func emitRecorder(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.G
 		g.P("			SetFields(fields).")
 		g.P("			SetDigest(digest).")
 		g.P("			SetDigestFields(covered).")
+		g.P("			SetNillableReason(v.ReasonValue()).")
 		g.P("			SetDateCreated(at.Created)")
 		g.P("		if !v.Caller.IsZero() { q.SetCallerId(v.Caller.Uuid()).SetCallerTenantId(v.CallerTenant.Uuid()).SetPresence(v.Presence) }")
 		g.P("		if !v.Counterpart.IsZero() {")
@@ -1593,6 +1594,10 @@ func emitRecorder(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.G
 	// the other tenant this one was about, and the wall on the trail counts
 	// it; see `audit.Concerning`.
 	g.P("		CounterpartTenantId: v.CounterpartBytes(),")
+	// Why, when the call said: what `audit.Because` put in the context, the
+	// same on every line the call writes. NULL rather than empty when it said
+	// nothing, as the counterpart is.
+	g.P("		Reason:              v.ReasonValue(),")
 	g.P("	}.Build())")
 	g.P("	if err != nil {")
 	g.P("		return err")
@@ -1636,6 +1641,7 @@ func keepsTrail(s *Schema) bool {
 		"actor_tenant_id": true, "value": true, "counterpart_tenant_id": true,
 		"domain": true, "fields": true, "digest": true, "digest_fields": true,
 		"caller_id": true, "caller_tenant_id": true, "presence": true,
+		"reason": true,
 	}
 	n := 0
 	for p := range v.Props() {

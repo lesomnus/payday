@@ -44,6 +44,10 @@ type fakeRow struct {
 	created     time.Time
 	value       string
 
+	// reason is why the write was made, which protojson writes as the text
+	// it is, and leaves out when there is none.
+	reason string
+
 	// action is what the row says was done, and "/test/Write" when nothing
 	// said; digest is the digest it keeps of the row its write left.
 	action string
@@ -71,6 +75,9 @@ func (r fakeRow) doc() []byte {
 	}
 	if r.value != "" {
 		m["value"] = base64.StdEncoding.EncodeToString([]byte(r.value))
+	}
+	if r.reason != "" {
+		m["reason"] = r.reason
 	}
 
 	b, err := json.Marshal(m)
@@ -524,6 +531,7 @@ func (s *fakeStore) Blank(ctx context.Context, keys []any) (int, error) {
 	for i, r := range s.rows {
 		if slices.Contains(keys, any(r.id)) {
 			s.rows[i].value = ""
+			s.rows[i].reason = ""
 			n++
 		}
 	}

@@ -320,8 +320,9 @@ type Store interface {
 	// first, which is a thing that happens rather than a thing to fail over.
 	Forget(ctx context.Context, keys []any) (int, error)
 
-	// Blank empties `value` and `patch` of exactly the rows these keys name,
-	// and answers how many it reached. What the row says happened stays.
+	// Blank empties `value`, `patch` and `reason` of exactly the rows these
+	// keys name, and answers how many it reached. What the row says happened
+	// stays.
 	Blank(ctx context.Context, keys []any) (int, error)
 
 	// Carry writes, of `vs` -- lines about things of kind `d` that a pass is
@@ -765,9 +766,10 @@ type head struct {
 	Action      string `json:"action"`
 	Value       string `json:"value"`
 	Patch       string `json:"patch"`
+	Reason      string `json:"reason"`
 
-	// Sealed is `value` and `patch` sealed together, in their place; see
-	// [Keys].
+	// Sealed is `value`, `patch` and `reason` sealed together, in their
+	// place; see [Keys].
 	Sealed string `json:"sealed"`
 
 	// Digest and DigestFields are the keyed digest of the row the write left
@@ -831,5 +833,16 @@ func (h head) tenants() []pdid.Id {
 func (h head) filed(tenant pdid.Id) bool { return h.Tenant == encoded(tenant) }
 
 // contents answers whether a document still says something about what it
-// happened to, in the clear or sealed.
-func (h head) contents() bool { return h.Value != "" || h.Patch != "" || h.Sealed != "" }
+// happened to, in the clear or sealed: any of [contentMembers], or what they
+// were sealed into.
+func (h head) contents() bool {
+	return h.Value != "" || h.Patch != "" || h.Reason != "" || h.Sealed != ""
+}
+
+// contentMembers is what a line of the trail says, as protojson names payday's
+// own columns: what is sealed ([Keys]) and what is blanked ([Policy.Forget]),
+// and the rest of a line is the record that something happened. `reason` is
+// one of them because it is somebody's words, and nothing can tell who is
+// named in them: kept in the clear, it would be the one sentence about a
+// person that outlived both the seal and their erasure.
+var contentMembers = []string{"value", "patch", "reason"}
