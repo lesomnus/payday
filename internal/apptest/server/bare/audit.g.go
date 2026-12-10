@@ -143,6 +143,9 @@ func (st AuditServiceServer) create(ctx context.Context, req *apptest.AuditAddRe
 	if req.HasPresence() {
 		q.SetPresence(req.GetPresence())
 	}
+	if req.HasReason() {
+		q.SetReason(req.GetReason())
+	}
 	q.SetTraceId(req.GetTraceId())
 	q.SetAction(req.GetAction())
 	if v, err := entuuid.FromBytes(req.GetObjectId()); err != nil {
@@ -332,6 +335,9 @@ func AuditSelectedFields(m *apptest.AuditSelect) []string {
 	}
 	if m.GetPresence() {
 		vs = append(vs, entAudit.FieldPresence)
+	}
+	if m.GetReason() {
+		vs = append(vs, entAudit.FieldReason)
 	}
 	if m.GetTraceId() {
 		vs = append(vs, entAudit.FieldTraceId)

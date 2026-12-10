@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/lesomnus/payday/access"
 	"github.com/lesomnus/payday/auth/authsession"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/web"
@@ -175,6 +177,38 @@ func TestAPageMaySayWhichStoreACallIsFor(t *testing.T) {
 	// And it reaches the handler that reads it, as the cookie does.
 	call(t, s, func(r *http.Request) { r.Header.Set(authsession.IdentityHeader, "0123456789abcdef") })
 	x.Equal([]string{"0123456789abcdef"}, seen.Get(authsession.IdentityHeader))
+}
+
+// TestAPageMaySayWhyACallIsMade: a page says what a download is for, and why a
+// write is made, in [access.ReasonKey], so a preflight that does not allow it
+// is every download from another origin refused before it is made -- and
+// every write from one recorded without what it said.
+func TestAPageMaySayWhyACallIsMade(t *testing.T) {
+	x := require.New(t)
+
+	s, seen := served(t, config.HttpConfig{
+		AllowWeb: true,
+		Origins:  []string{"http://localhost:5173"},
+	})
+
+	r, err := http.NewRequest(http.MethodOptions, s.URL+"/grpc.health.v1.Health/Check", nil)
+	x.NoError(err)
+	r.Header.Set("Origin", "http://localhost:5173")
+	r.Header.Set("Access-Control-Request-Method", "POST")
+	r.Header.Set("Access-Control-Request-Headers", access.ReasonKey)
+
+	res, err := http.DefaultClient.Do(r)
+	x.NoError(err)
+	defer res.Body.Close()
+
+	allowed := strings.Split(strings.ToLower(res.Header.Get("Access-Control-Allow-Headers")), ", ")
+	x.Contains(allowed, access.ReasonKey)
+
+	// And it reaches the handler as the text it was, as a `-bin` key does.
+	call(t, s, func(r *http.Request) {
+		r.Header.Set(access.ReasonKey, base64.RawStdEncoding.EncodeToString([]byte("10월 급여 정산")))
+	})
+	x.Equal([]string{"10월 급여 정산"}, seen.Get(access.ReasonKey))
 }
 
 // TestAnOriginNobodyNamedGetsNothing, which is the trust decision this rests

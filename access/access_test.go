@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/lesomnus/payday/access"
+	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 )
@@ -513,4 +514,84 @@ func TestAStreamAtOnceIsWrittenBeforeEachMessage(t *testing.T) {
 	x.Equal(access.Read, rs[0].Kind)
 	x.Equal([]pdid.Id{alice.Id}, rs[0].Subjects)
 	x.Zero(w.Pending())
+}
+
+// TestAnyCallMaySayWhy: what a call says in [access.ReasonKey] is in its
+// handler's context for the trail ([audit.Because]), whatever the call -- and
+// what no row can keep is refused before the handler runs, whatever the call,
+// rather than cut, or dropped and answered with success.
+func TestAnyCallMaySayWhy(t *testing.T) {
+	x := require.New(t)
+	s := &sink{}
+	w := &access.Writer{Sink: s.write}
+	who := access.Subject{Id: pdid.New(2)}
+	c := access.Config{
+		Subjects: func(proto.Message) []access.Subject { return []access.Subject{who} },
+		Writer:   w,
+	}
+
+	heard := func(ctx context.Context) (string, error) {
+		got := "not called"
+		_, err := c.Unary()(ctx, wrapperspb.String("asked"), &grpc.UnaryServerInfo{FullMethod: "/app.People/Rename"},
+			func(ctx context.Context, _ any) (any, error) {
+				got = audit.Reason(ctx)
+				return wrapperspb.String("renamed"), nil
+			})
+		return got, err
+	}
+	saying := func(v string) context.Context {
+		return metadata.NewIncomingContext(t.Context(), metadata.Pairs(access.ReasonKey, v))
+	}
+
+	got, err := heard(saying(" a correction the tenant asked for "))
+	x.NoError(err)
+	x.Equal("a correction the tenant asked for", got)
+
+	got, err = heard(t.Context())
+	x.NoError(err)
+	x.Empty(got)
+
+	// Saying nothing leaves alone what the deployment's own code in front of
+	// this said.
+	said, err := audit.Because(t.Context(), "a migration")
+	x.NoError(err)
+	got, err = heard(said)
+	x.NoError(err)
+	x.Equal("a migration", got)
+
+	for _, bad := range []string{"\xff\xfe", strings.Repeat("a", access.MaxReason+1)} {
+		got, err := heard(saying(bad))
+		x.Equal(codes.InvalidArgument, status.Code(err))
+		x.Equal("not called", got, "a call that said what no row keeps was handled")
+	}
+	got, err = heard(saying(strings.Repeat("a", access.MaxReason)))
+	x.NoError(err)
+	x.Len(got, access.MaxReason)
+
+	// Not a download for having said why: its row is a read's.
+	x.NoError(w.Flush(t.Context()))
+	for _, r := range s.written() {
+		x.Equal(access.Read, r.Kind)
+		x.Empty(r.Detail.GetReason())
+	}
+
+	t.Run("and a stream too", func(t *testing.T) {
+		x := require.New(t)
+
+		got := "not called"
+		stream := func(ctx context.Context) error {
+			return c.Stream()(nil, &streamed{ctx: ctx}, &grpc.StreamServerInfo{FullMethod: "/app.People/Import", IsClientStream: true},
+				func(_ any, ss grpc.ServerStream) error {
+					got = audit.Reason(ss.Context())
+					return nil
+				})
+		}
+
+		x.NoError(stream(saying("an import the tenant sent")))
+		x.Equal("an import the tenant sent", got)
+
+		got = "not called"
+		x.Equal(codes.InvalidArgument, status.Code(stream(saying("\xff"))))
+		x.Equal("not called", got)
+	})
 }

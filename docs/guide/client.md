@@ -252,6 +252,33 @@ The last call is then the only read, and it is yours: with `revalidate: false`
 nothing else will make one. The answers still land in the store — that is not
 the part being turned off.
 
+### Saying why
+
+A write may say why it is made, and the trail keeps what it said on every line
+the write leaves (`Audit.reason`; see
+[the server guide](server.md#why-a-write-was-made)); a download has to say what
+it is for. Both go in the `payday-reason-bin` header. It is a `-bin` key, so
+its value is base64 on the wire and any text in it, in any language, is what
+arrives; `web.Cors` allows it for a page on another origin. The query layer's
+`call` sends no header of a call's own, so a page that says why makes the call
+with a Connect client on the same transport:
+
+```ts
+import { createClient, encodeBinaryHeader } from '@connectrpc/connect'
+
+const robots = createClient(RobotService, transport)
+await robots.erase(
+	{ key: { case: 'id', value: id } },
+	{ headers: { 'payday-reason-bin': encodeBinaryHeader('decommissioned after the flood') } },
+)
+```
+
+A page signed in by cookie sends `IDENTITY_HEADER` beside it, as the query
+layer does on every call. The answer does not go into the store, which learns
+of the write as it learns of anybody's: its watch, or the next read. A reason
+that is not text, or is longer than 1024 bytes, refuses the call with
+`invalid_argument` and nothing is written.
+
 ### Without a connection
 
 `call` fails when there is nobody to answer. A write that has to survive that,

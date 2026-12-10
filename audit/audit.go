@@ -29,6 +29,8 @@ package audit
 
 import (
 	"context"
+	"strings"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
@@ -76,6 +78,10 @@ type Row struct {
 	// Counterpart is the other tenant this write was about, and zero for
 	// nearly every one. It is what [Concerning] put in the context.
 	Counterpart pdid.Id
+
+	// Reason is why the write was made, and empty for a write that said
+	// nothing. It is what [Because] put in the context.
+	Reason string
 }
 
 // CounterpartBytes is [Row.Counterpart] as a request carries it, and **nil**
@@ -112,6 +118,70 @@ func (v Row) PresenceValue() *string {
 		return nil
 	}
 	return &v.Presence
+}
+
+// ReasonValue is [Row.Reason] as a request carries it, and nil when the write
+// said none: the column is nullable, and NULL is what a line that says nothing
+// holds, as [Row.CounterpartBytes] says of its own.
+func (v Row) ReasonValue() *string {
+	if v.Reason == "" {
+		return nil
+	}
+	return &v.Reason
+}
+
+// MaxReason is how long, in bytes, a reason may be: a sentence, in any
+// language, and not a document. It is a column on the one table that never
+// stops growing, and on every line a call writes.
+const MaxReason = 1 << 10
+
+// because is where [Because] keeps it.
+type because struct{}
+
+// Because says why the write about to happen is made, for every line of the
+// trail it writes: in the words of whoever asked, or of the layer that knows.
+//
+// # Where it comes from
+//
+// A caller says it in a header, which the access interceptor reads on every
+// call and hands here (`access.ReasonKey`); a layer says it from a field of
+// its own request, or puts something else in its place. What this answers
+// replaces whatever the context said, and a reason that is empty once its
+// surrounding space is trimmed answers a context that says none -- which is
+// how a layer takes out what a caller said.
+//
+// It travels as [Concerning] does, and for the same reason: the recorder is
+// several calls below whoever knows, and no generated write has a parameter to
+// carry it.
+//
+// # Kept whole, or refused
+//
+// A reason that is not text, or is longer than [MaxReason], is
+// `InvalidArgument`, here, where it enters the context -- not cut to fit and
+// not dropped. A record that kept half a sentence, or kept none and answered
+// success, says something nobody said. It is refused here rather than by the
+// recorder because a refusal from inside a write's transaction is the
+// server's `Internal`, and this one is the caller's to fix; and so the
+// recorder trusts what it finds.
+func Because(ctx context.Context, reason string) (context.Context, error) {
+	v := strings.TrimSpace(reason)
+	switch {
+	case !utf8.ValidString(v):
+		return ctx, status.Error(codes.InvalidArgument, "a reason is a sentence of text, and this is not text")
+	case len(v) > MaxReason:
+		return ctx, status.Errorf(codes.InvalidArgument,
+			"a reason is %d bytes, and a line of the trail keeps %d at most", len(v), MaxReason)
+	}
+
+	return context.WithValue(ctx, because{}, v), nil
+}
+
+// Reason is why the context says the write about to happen is made, and empty
+// when it says nothing. For a layer that requires one of the methods it
+// guards, which is the app's to decide.
+func Reason(ctx context.Context) string {
+	v, _ := ctx.Value(because{}).(string)
+	return v
 }
 
 // concerning is where [Concerning] keeps it.
@@ -188,6 +258,7 @@ func Of(ctx context.Context, method string, key any, patch proto.Message) (Row, 
 		Object:      object,
 		Patch:       doc,
 		Counterpart: counterpart(ctx),
+		Reason:      Reason(ctx),
 	}
 	if f, ok := frame.From(ctx); ok {
 		v.Actor = f.Actor

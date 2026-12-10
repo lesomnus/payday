@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/pdid"
@@ -99,7 +100,7 @@ func (c Config) Interceptor() grpcx.Chain {
 // Unary is the interceptor for a call with one answer.
 func (c Config) Unary() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		reason, err := c.reason(ctx, info.FullMethod)
+		ctx, reason, err := c.reason(ctx, info.FullMethod)
 		if err != nil {
 			return nil, err
 		}
@@ -130,12 +131,12 @@ func (c Config) Unary() grpc.UnaryServerInterceptor {
 // read's are written before each message leaves too.
 func (c Config) Stream() grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		reason, err := c.reason(ss.Context(), info.FullMethod)
+		ctx, reason, err := c.reason(ss.Context(), info.FullMethod)
 		if err != nil {
 			return err
 		}
 
-		ctx, call := c.into(ss.Context(), info.FullMethod)
+		ctx, call := c.into(ctx, info.FullMethod)
 		w := &watched{ServerStream: ss, ctx: ctx, c: c, call: call, reason: reason}
 		herr := handler(srv, w)
 		w.stop()
@@ -252,27 +253,50 @@ func (c Config) into(ctx context.Context, method string) (context.Context, *Call
 	return ctx, call
 }
 
-// reason is what a download says it is for, and a refusal for one that says
-// nothing, or nothing a row can hold. Anything else needs none.
-func (c Config) reason(ctx context.Context, method string) (string, error) {
-	if !slices.Contains(c.Downloads, method) {
-		return "", nil
-	}
-
+// reason is what a call says it is made for, in [ReasonKey]: put in the
+// handler's context, where the trail's recorder finds it ([audit.Because]),
+// and answered as a download's for a download's row -- empty for any other
+// call, which is what tells [Config.record] it is not one. A refusal for a call
+// that says something no row can hold, whatever the call, and for a download
+// that says nothing.
+//
+// Read of every call, and here, rather than by an interceptor of its own or by
+// the recorder. Every app has this one in its chain already, and a reason an
+// app forgot to wire another for would be sent, answered with success and
+// recorded nowhere. And a refusal from inside a recorder is the write's
+// `Internal`, where this one is the caller's: what it said is refused before
+// anything was done with it, whether or not the call would have written.
+func (c Config) reason(ctx context.Context, method string) (context.Context, string, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	v := strings.TrimSpace(strings.Join(md.Get(ReasonKey), " "))
 	switch {
-	case v == "":
-		return "", status.Errorf(codes.InvalidArgument,
-			"%s hands personal data out: say what it is for, in %q", method, ReasonKey)
 	case !utf8.ValidString(v):
-		return "", status.Errorf(codes.InvalidArgument, "%s: what it is for is not text", ReasonKey)
+		return ctx, "", status.Errorf(codes.InvalidArgument, "%s: what it is for is not text", ReasonKey)
 	case len(v) > MaxReason:
-		return "", status.Errorf(codes.InvalidArgument,
+		return ctx, "", status.Errorf(codes.InvalidArgument,
 			"%s: what it is for is %d bytes, and a row holds %d", ReasonKey, len(v), MaxReason)
 	}
 
-	return v, nil
+	// Only when it says something: a call that says nothing leaves the
+	// context as it found it, rather than saying "no reason" over whatever
+	// the deployment's own code in front of this said. Checked above in the
+	// header's words, which are the caller's to act on, so this refuses
+	// nothing that got past them.
+	if v != "" {
+		var err error
+		if ctx, err = audit.Because(ctx, v); err != nil {
+			return ctx, "", err
+		}
+	}
+	if !slices.Contains(c.Downloads, method) {
+		return ctx, "", nil
+	}
+	if v == "" {
+		return ctx, "", status.Errorf(codes.InvalidArgument,
+			"%s hands personal data out: say what it is for, in %q", method, ReasonKey)
+	}
+
+	return ctx, v, nil
 }
 
 // done writes the call's rows, once it has ended, of what its answer carried --

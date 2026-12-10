@@ -23,8 +23,9 @@ import (
 //
 // # What is sealed, and what is not
 //
-// The **contents** of a row, `value` and `patch`, and only those, row by row.
-// Everything else -- who acted, what they did, which object, when, whose it
+// The **contents** of a row, `value`, `patch` and `reason`, and only those,
+// row by row -- `reason` because it is somebody's words, and nothing can tell
+// who is named in them. Everything else -- who acted, what they did, which object, when, whose it
 // is -- stays in the clear, because that is what every act on the archive
 // decides by: a pass folding a month, a subject's erasure, a tenant leaving, a
 // hold that keeps part of a file. None of them needs a key, and only reading
@@ -122,9 +123,10 @@ const (
 // seal it to, and it is not for the archive. See [Keys.left].
 var errLeft = errors.New("every tenant the row names has left, and their keys with them")
 
-// SealedMember is where a sealed row keeps what it said, in place of `value`
-// and `patch`: their protojson members, as one JSON object, sealed with age
-// and written as base64.
+// SealedMember is where a sealed row keeps what it said, in place of `value`,
+// `patch` and `reason`: their protojson members, as one JSON object, sealed
+// with age and written as base64. A row sealed before there was a `reason` has
+// no member of it in the object, and opens to the row it was.
 //
 // It is no field of payday's, so nothing in protobuf keeps a field of an app's
 // from being written under it -- protojson writes a field by its JSON name --
@@ -471,7 +473,8 @@ func (s *sealer) recipient(ctx context.Context, ns string, at time.Time) (age.Re
 
 // seal is a row with what it says sealed, and as it was when it says nothing:
 // an event with no contents has nothing to seal. A row sealed already is
-// answered as it is.
+// answered as it is. A row whose only contents are its reason -- an Erase,
+// which has no patch -- is sealed for it.
 func (s *sealer) seal(ctx context.Context, doc []byte) ([]byte, error) {
 	var v map[string]json.RawMessage
 	if err := json.Unmarshal(doc, &v); err != nil {
@@ -482,7 +485,7 @@ func (s *sealer) seal(ctx context.Context, doc []byte) ([]byte, error) {
 	}
 
 	contents := map[string]json.RawMessage{}
-	for _, f := range []string{"value", "patch"} {
+	for _, f := range contentMembers {
 		if c, ok := v[f]; ok {
 			contents[f] = c
 			delete(v, f)

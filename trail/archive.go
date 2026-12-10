@@ -1109,8 +1109,9 @@ func edit(ctx context.Context, a flob.Stores, c Chunk, dry bool, pre func([]byte
 	return v, nil
 }
 
-// blanked is a row with its contents taken out: `value` and `patch`, the two
-// columns that hold contents, or the two of them sealed; see [Keys]. Everything
+// blanked is a row with its contents taken out: `value`, `patch` and
+// `reason`, the columns that hold contents ([contentMembers]), or the three of
+// them sealed; see [Keys]. Everything
 // else -- who acted, what they did, which object, when -- stays; that is the
 // record a trail exists to be.
 //
@@ -1123,8 +1124,9 @@ func blanked(line []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	delete(v, "value")
-	delete(v, "patch")
+	for _, f := range contentMembers {
+		delete(v, f)
+	}
 	delete(v, SealedMember)
 
 	return json.Marshal(v)

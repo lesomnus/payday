@@ -20,9 +20,9 @@ var (
 // [trail.SealedMember], or that it reads under that name.
 //
 // That member is where a row of the archive keeps what it said once it is
-// sealed, in place of `value` and `patch`, and it is no field of payday's: so
-// protobuf's own refusal of two fields that write one JSON name does not see
-// it. A field of an app's written under it would make a row read as sealed
+// sealed, in place of `value`, `patch` and `reason`, and it is no field of
+// payday's: so protobuf's own refusal of two fields that write one JSON name
+// does not see it. A field of an app's written under it would make a row read as sealed
 // already, which is then sealed by nothing and opened by nothing. An overlay
 // is the one way such a field gets there, and this is where an overlay is held
 // to what payday's documents need -- rather than the member moving to a name no
@@ -374,10 +374,11 @@ func EmitTrail(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 	}
 	g.P("}")
 	g.P("")
-	g.P("// Blank empties the two columns that hold contents, for exactly these rows.")
+	g.P("// Blank empties the three columns that hold contents, for exactly these rows.")
 	g.P("//")
-	g.P("// Empty and not nil: nil is SQL NULL, which a NOT NULL column refuses on")
-	g.P("// PostgreSQL and accepts on SQLite.")
+	g.P("// `value` and `patch` empty and not nil: nil is SQL NULL, which a NOT NULL")
+	g.P("// column refuses on PostgreSQL and accepts on SQLite. `reason` is nullable,")
+	g.P("// and NULL is what a line that said nothing holds, so it is cleared to that.")
 	g.P("func (s trailStore) Blank(ctx ", pkgCtx.Ident("Context"), ", keys []any) (int, error) {")
 	g.P("	ids, accessed, err := trailKeys(keys)")
 	g.P("	if err != nil {")
@@ -388,6 +389,7 @@ func EmitTrail(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoIm
 	g.P("		Where(", entPkg.Ident("IdIn"), "(ids...)).")
 	g.P("		SetValue([]byte{}).")
 	g.P("		SetPatch([]byte{}).")
+	g.P("		ClearReason().")
 	g.P("		Save(ctx)")
 	if acc != nil {
 		// An access row says what happened in its columns, and what it

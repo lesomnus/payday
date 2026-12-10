@@ -52,6 +52,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
+	"github.com/lesomnus/payday/access"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/auth/authsession"
 	"github.com/lesomnus/payday/config"
@@ -426,16 +427,18 @@ func (p procedures) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // The header lists are `connectrpc.com/cors`'s rather than written out, with
 // payday's own added: `Authorization`, because that is where payday reads a
 // credential from; [authsession.IdentityHeader], because every call a page's
-// store makes says which store it is for; and what the file handler (`asset`)
-// is asked and answers with that no RPC is -- a page asks for part of a file
-// with `Range` and for one it has with `If-None-Match`, and reads the
-// `ETag` an upload is answered with, which is its digest, and the
-// `Content-Range` and `Accept-Ranges` of a download. A list written out here
+// store makes says which store it is for; [access.ReasonKey], because a page
+// says in it what a download is for and why a write is made -- a download
+// without it is refused, and a write's trail keeps it; and what the file
+// handler (`asset`) is asked and answers with that no RPC is -- a page asks
+// for part of a file with `Range` and for one it has with `If-None-Match`,
+// and reads the `ETag` an upload is answered with, which is its digest, and
+// the `Content-Range` and `Accept-Ranges` of a download. A list written out here
 // is one that is right on the day it is written: a protocol adds a header,
 // every app that copied the list refuses it, and the symptom is one browser
 // failing on one call.
 func Cors(is func(origin string) bool, next http.Handler) http.Handler {
-	headers := strings.Join(append(cors.AllowedHeaders(), auth.Header, authsession.IdentityHeader, "Range", "If-None-Match"), ", ")
+	headers := strings.Join(append(cors.AllowedHeaders(), auth.Header, authsession.IdentityHeader, access.ReasonKey, "Range", "If-None-Match"), ", ")
 	methods := strings.Join(cors.AllowedMethods(), ", ")
 	expose := strings.Join(append(cors.ExposedHeaders(), "ETag", "Content-Range", "Accept-Ranges"), ", ")
 

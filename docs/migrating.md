@@ -12,6 +12,31 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A line of the trail says why, and any call may say it
+
+**It applies to you** if your app keeps a trail -- every app does -- and the
+database it is deployed on is planned by migrations; if a client of it sends
+`payday-reason-bin` on calls that are not downloads; or if your schema adds a
+field to payday's `Audit` at 26.
+
+`pd gen` copies payday's `Audit` with a column more (payday#429): `reason`,
+text, nullable and with no default -- why the write was made, NULL for one that
+said nothing. A deployment whose schema is planned by migrations plans the one
+that adds it (`entschema.Migrations.Plan`); a line written before it reads as
+having said nothing. The recorder writes it, and so do `pd.Record` and
+`pd.RecordErased`; a line your own code writes through ent is NULL there and
+needs no change. A field of your own on `Audit` at 26 is at a number payday
+now declares: give it one of 27 or up.
+
+The access interceptor now reads `payday-reason-bin` of **every** call, not
+only a download's, and hands what it says to the trail (`audit.Because`). So a
+call that sends one it cannot keep -- not text, or longer than
+`access.MaxReason` (1024 bytes) -- is refused `InvalidArgument` before
+anything runs, where it was served before and the header ignored. A call that
+sends a sentence has it on every line of the trail it writes, and in the
+archive that sentence is sealed and forgotten with `value` and `patch`. See
+[the server guide](guide/server.md#why-a-write-was-made).
+
 ## `web.New` takes the server's configuration
 
 **It applies to you** if your app serves a second listener (`server.http`) --

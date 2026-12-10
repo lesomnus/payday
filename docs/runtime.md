@@ -202,6 +202,7 @@ Everything payday enforces is placed as far left as it goes.
 | every layer is an `enttx.Binder` | `pd doctor` finds one that is not — a missing `WithDriver` is nothing until the first transaction |
 | the access record is wired | `pd doctor` says which of its interceptor, writer and recorder the app's code does not name — missing, nothing fails and nothing is recorded |
 | a download says what it is for | the access interceptor refuses one without `payday-reason-bin`, and one whose row cannot be written |
+| why a call is made is kept whole, or the call is not made | the access interceptor reads `payday-reason-bin` on every call and refuses one that is not text or is longer than `access.MaxReason`, before the handler runs; `audit.Because` refuses the same where a layer says one. Nothing is cut to fit |
 | a request with no frame | refused. There is no scope that means "everything, because nobody asked" |
 | an event and what it is about commit together | `past.Begin` refuses a store on no transaction, and `pd.Past` puts the stack on the operation's driver rather than trusting it to be there |
 | the past is written by the `past` package alone | the generator writes it: the `Audit` layer refuses every write of Event and Fact that `pd.Past`'s store did not mark -- over the wire, through the ungated instance, from the app's own code above it -- with `PermissionDenied`, and the mark is a context key only the generated package can make (see [the server guide](guide/server.md#except-the-pasts-which-payday-seals)) |
@@ -372,6 +373,41 @@ trail as a value at none of them: what it was set to is taken out of the patch
 and cleared out of the row, and that it was set is in `Audit.fields`. That is
 the schema's to say and not a setting's, because the obligation it answers --
 to correct and to erase a person -- is not a deployment's to opt out of.
+
+#### Why a write was made (payday#429)
+
+A line also says **why**, when the call said: `Audit.reason`, a sentence of any
+text, `audit.MaxReason` bytes at most, and NULL for a write that said nothing.
+It comes from the context, as the other party to a write does
+(`audit.Concerning`): a caller says it in the `payday-reason-bin` header, which
+the access interceptor reads on every call and hands on with `audit.Because`,
+and a layer that knows better says it with `audit.Because` itself -- from a
+field of its own request, or nothing, to take out what the caller said. Every
+line the call writes says the same: an Add and the rows that come with it, an
+AddMany, the lines `pd.Record` and `pd.RecordErased` write for what was done
+beneath the servers. A writer of the trail that composes its line without
+`audit.Of` -- an app's own through ent -- leaves it NULL.
+
+What cannot be kept whole is refused where it enters -- `InvalidArgument`, a
+reason that is not text or is too long -- and not cut, or dropped and answered
+with success: half a sentence on the trail says something nobody said. It is
+refused there and not by the recorder because a refusal from inside a write's
+transaction is the server's `Internal`, and this one is the caller's to fix.
+
+It is somebody's words, and nothing can tell who is named in them, so to the
+trail it is **contents**, with `value` and `patch`: sealed with them where the
+archive seals (`trail.Keys`), and blanked with them when the thing the line is
+about is forgotten (`trail.Policy.Forget`) -- and not before; there is no taking
+it out of one line. It is kept at every content level, since the levels are
+about how much of the row a line keeps and this is about the line, and no
+digest covers it, as none covers the actor or the patch.
+
+It is not the Event's `reason`. That one is declared `personal`, so the trail
+records that it was written and never what it said, and an app that keeps a
+past says why there, once, for the operation ([the past](guide/past.md#11-taking-a-reason-out)).
+This is for the write that has no event -- a correction, an operator's fix --
+and an app that records an event for a write gives the reason to the event
+rather than to both, or the words it kept off the trail are on it.
 
 #### A digest of the row the write left
 
@@ -1224,8 +1260,8 @@ tenant that leaves take its trail out of the archive's **backups**, which are
 kept as long as the archive is and which no purge reaches. `trail.Keys`
 (`audit.keys`) is for that:
 
-- **Only what a row says is sealed** — `value` and `patch`, together, row by
-  row, with [age](https://age-encryption.org), in a member of their own,
+- **Only what a row says is sealed** — `value`, `patch` and `reason`, together,
+  row by row, with [age](https://age-encryption.org), in a member of their own,
   `sealed` (`trail.SealedMember`). It is no field of payday's, so `pd gen`
   refuses a field of `Audit` or `Access` named or JSON-named that: a row with
   one would read as sealed already. Who acted, on what, when and whose it is
@@ -1767,7 +1803,9 @@ call that carried nobody's data leaves nothing.
   The reason is a sentence of any text, `access.MaxReason` bytes at most: a
   `-bin` key is base64 on the wire, which is what lets a browser send words a
   plain header cannot carry. A download is called by itself, and a watch
-  sends no row of one;
+  sends no row of one. Any other call may send the header too, and what it
+  says is on every line of the trail the call writes; one it cannot keep --
+  not text, too long -- refuses the call, whatever the call is;
 - a **read** is queued and written a second later with the others of its
   second (`access.Writer`, a loop each process runs for itself). A page is a
   dozen reads, and a statement in front of each would be the cost. The queue is
@@ -1831,10 +1869,10 @@ because a reader cannot tell them apart.
   arrives: a field declared `personal` is never on the trail as a value (#92),
   so what an erasure would have blanked of a person's name and address was
   never written there. What payday supplies for the rest is the half with no
-  judgement in it but one: `trail.Policy.Forget` blanks `value` and `patch` for
-  a set the caller chose, in the database and in the archive in one call —
-  a mechanism that stopped at the database would destroy the copy an operator
-  can see and leave the copy in the archive beside it — and leaves the rows a
+  judgement in it but one: `trail.Policy.Forget` blanks `value`, `patch` and
+  `reason` for a set the caller chose, in the database and in the archive in
+  one call — a mechanism that stopped at the database would destroy the copy an
+  operator can see and leave the copy in the archive beside it — and leaves the rows a
   legal hold is on, answering with them. The rest is what no declaration
   reaches: free text, and a field nobody declared on a kind kept at `value`.
 

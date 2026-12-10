@@ -14909,6 +14909,7 @@ func (r recorder) Record(ctx context.Context, s bare.Server, c bare.Change) erro
 			SetFields(fields).
 			SetDigest(digest).
 			SetDigestFields(covered).
+			SetNillableReason(v.ReasonValue()).
 			SetDateCreated(at.Created)
 		if !v.Caller.IsZero() {
 			q.SetCallerId(v.Caller.Uuid()).SetCallerTenantId(v.CallerTenant.Uuid()).SetPresence(v.Presence)
@@ -14941,6 +14942,7 @@ func (r recorder) Record(ctx context.Context, s bare.Server, c bare.Change) erro
 		Digest:              digest,
 		DigestFields:        covered,
 		CounterpartTenantId: v.CounterpartBytes(),
+		Reason:              v.ReasonValue(),
 	}.Build())
 	if err != nil {
 		return err
@@ -18008,6 +18010,7 @@ func recordRows(ctx context.Context, db *ent.Client, s bare.Server, action strin
 			SetFields([]uint32{}).
 			SetDigest(digest).
 			SetDigestFields(covered).
+			SetNillableReason(w.ReasonValue()).
 			SetDateCreated(at.Created)
 		if !w.Counterpart.IsZero() {
 			q.SetCounterpartTenantId(uuid.UUID(w.Counterpart))
@@ -20199,10 +20202,11 @@ func (s trailStore) Forget(ctx context.Context, keys []any) (int, error) {
 	return n + m, err
 }
 
-// Blank empties the two columns that hold contents, for exactly these rows.
+// Blank empties the three columns that hold contents, for exactly these rows.
 //
-// Empty and not nil: nil is SQL NULL, which a NOT NULL column refuses on
-// PostgreSQL and accepts on SQLite.
+// `value` and `patch` empty and not nil: nil is SQL NULL, which a NOT NULL
+// column refuses on PostgreSQL and accepts on SQLite. `reason` is nullable,
+// and NULL is what a line that said nothing holds, so it is cleared to that.
 func (s trailStore) Blank(ctx context.Context, keys []any) (int, error) {
 	ids, accessed, err := trailKeys(keys)
 	if err != nil {
@@ -20213,6 +20217,7 @@ func (s trailStore) Blank(ctx context.Context, keys []any) (int, error) {
 		Where(entAudit.IdIn(ids...)).
 		SetValue([]byte{}).
 		SetPatch([]byte{}).
+		ClearReason().
 		Save(ctx)
 	if err != nil || len(accessed) == 0 {
 		return n, err

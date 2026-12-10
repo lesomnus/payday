@@ -78,6 +78,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 )
@@ -91,8 +92,12 @@ const (
 	Download Kind = "download"
 )
 
-// ReasonKey is the metadata a download says what it is for in. A download
-// without one is refused; see [Config.Downloads].
+// ReasonKey is the metadata a call says why it is made in: what a download is
+// for, and why a write is made. A download without one is refused; see
+// [Config.Downloads]. Any other call may say one, and what it says is on every
+// line of the trail it writes ([audit.Because]). A call that says one that is
+// not text, or is longer than [MaxReason], is refused, whatever it is: a
+// reason is kept whole or the call does not happen.
 //
 // Binary metadata, so that a reason is any text a person writes, in any
 // language: a header carries ASCII and nothing else, and a browser refuses
@@ -107,9 +112,12 @@ const ReasonKey = "payday-reason-bin"
 // of a hundred thousand says how many it was.
 const MaxSubjects = 1000
 
-// MaxReason is how long, in bytes, what a download says it is for may be: a
-// sentence, in any language, and not a document.
-const MaxReason = 1 << 10
+// MaxReason is how long, in bytes, what a call says in [ReasonKey] may be: a
+// sentence, in any language, and not a document. It is the trail's limit
+// ([audit.MaxReason]), since what a call says is on its lines as well as in a
+// download's row, and one rule holds both: two would let a reason an Access
+// row keeps be one the trail refuses.
+const MaxReason = audit.MaxReason
 
 // MaxRequest is the largest request a row keeps, in bytes. A read's request
 // is a filter or a search; one larger is not kept, and the log says so.
