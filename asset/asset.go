@@ -213,6 +213,29 @@ func (s *Store) Path() string { return s.path }
 // holds to it whatever the request said.
 func (s *Store) UploadLimit() int64 { return s.upload }
 
+// Init makes what the files are kept in, where that has to be made before the
+// first is: the tables of a store in a database (flob's `SqlStores`,
+// `assets.database`), made if they are not there and refused if they are of a
+// layout the store does not know. A store that needs nothing made -- a
+// directory, a bucket, memory -- answers nil.
+//
+// It is not done by [New], which runs in every process an app starts: it is
+// done where the app makes its own tables, and under the same conditions, so
+// that a deployment whose serving process may not create a table does not
+// have one created by its files. It may run any number of times, from several
+// processes at once.
+func (s *Store) Init(ctx context.Context) error {
+	v, ok := s.stores.(interface{ Init(context.Context) error })
+	if !ok {
+		return nil
+	}
+	if err := v.Init(ctx); err != nil {
+		return fmt.Errorf("assets: %w", err)
+	}
+
+	return nil
+}
+
 // The two namespaces of a tenant; see the package comment.
 //
 // Both are a prefix and the tenant's identifier, and the identifier is a
@@ -283,7 +306,11 @@ func (s *Store) Upload(ctx context.Context, tenant pdid.Id, r io.Reader) (*pdpb.
 	created := err == nil
 	switch {
 	case err == nil:
-	case errors.Is(err, ErrTooLarge):
+	case errors.Is(err, ErrTooLarge), errors.Is(err, flob.ErrBlobTooLarge):
+		// The store's own limit is the upload's too, where it has one: a
+		// store in a database takes no more than `assets.max_upload_size`,
+		// and is handed the byte past it that tells a file of exactly the
+		// limit from a longer one. What it counts first is the same refusal.
 		return nil, false, &tooLarge{limit: s.upload}
 
 	case errors.Is(err, flob.ErrAlreadyExists):

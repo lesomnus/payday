@@ -117,16 +117,26 @@ spin:
 #     holder:
 #       profile: gdpr
 
-# Where the files rows refer to are kept: a directory, a namespace per tenant.
-# Left out, none are -- nothing is served at `path`, and a write that claims a
-# file has nowhere to find it. A file is uploaded over `server.http` and a row
-# is written with its digest; it is never sent through an RPC.
+# Where the files rows refer to are kept: a directory, a namespace per tenant,
+# or the same in tables of this app's database (`db:`), and not both. Left
+# out, none are -- nothing is served at `path`, and a write that claims a file
+# has nowhere to find it. A file is uploaded over `server.http` and a row is
+# written with its digest; it is never sent through an RPC.
+#
+# `database: true` is for small files and a deployment with no disk to
+# promise: no volume, one backup that holds the rows and their files from the
+# same moment, and every replica reading the same ones. The bytes are then in
+# the database's backups, replication and WAL, an upload is written a chunk a
+# statement, and `max_upload_size` is the largest file the tables take. Its
+# tables are made where this app's are -- `init`, and `serve` with
+# `db.migrate: true`.
 #
 # `max_upload_size` and `max_embedded_size` are bytes; `hold` is how long an
 # upload waits for a row to claim it before `every`'s sweep erases it.
 #
 # assets:
 #   dir: /var/lib/{{.Name}}/assets
+#   # database: true              # in place of `dir`
 #   path: /assets/
 #   max_upload_size: 67108864
 #   max_embedded_size: 65536

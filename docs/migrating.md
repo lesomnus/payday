@@ -12,6 +12,39 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## An app may keep its files in its own database
+
+**It applies to you** if you want it: an app that keeps files and would
+rather keep them in its database than in a directory. Nothing changes for one
+that does not, and `assets.dir` is read as it was.
+
+`assets.database: true` keeps the files in tables beside the app's, in the
+database `db:` names, made where the app's are; what it is for and what it
+costs is in [files](guide/files.md#2-turning-it-on). A `serve.go` `pd new`
+writes from now on opens the store with the database it already opened:
+
+```go
+db, dialect, err := c.Db.Open(ctx)
+// ...
+assets, err = c.Assets.In(db, dialect) // was c.Assets.Store()
+```
+
+and `cli.Migrate` makes its tables after the app's:
+
+```go
+if err := entmigrate.NewSchema(s.Drv).Create(ctx); err != nil {
+	return err
+}
+if s.Assets != nil {
+	return s.Assets.Init(ctx)
+}
+return nil
+```
+
+An app made before it that keeps `c.Assets.Store()` goes on keeping files in
+`dir`, and is refused as it starts if its file says `database: true`. Without
+the `Init`, the tables are made by nothing, and the first upload fails.
+
 ## A route of an app's own may be served through the chain
 
 **It applies to you** if your app serves an HTTP route of its own that

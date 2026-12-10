@@ -205,6 +205,10 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 // read by nothing from then on. So is a column an earlier build declared and
 // this one does not, where it takes no row without a value: left where it is,
 // it refuses every row written to its table after. See `valid`.
+//
+// The files' tables are made here too, where the files are kept in this
+// database (`assets.database`): at the moment this app's are, and by the
+// process that may make them, which is not every one that serves.
 func Migrate(ctx context.Context, s *cmd.Server) error {
 	if err := rename.Tables(ctx, s.Db, s.Dialect, pd.TableRenames); err != nil {
 		return err
@@ -222,7 +226,14 @@ func Migrate(ctx context.Context, s *cmd.Server) error {
 		return err
 	}
 
-	return entmigrate.NewSchema(s.Drv).Create(ctx)
+	if err := entmigrate.NewSchema(s.Drv).Create(ctx); err != nil {
+		return err
+	}
+	if s.Assets != nil {
+		return s.Assets.Init(ctx)
+	}
+
+	return nil
 }
 
 // Telemetry builds what this app's `otel:` describes and puts it on the

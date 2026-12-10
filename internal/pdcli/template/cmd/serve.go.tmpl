@@ -120,8 +120,8 @@ type Server struct {
 	// know.
 	Downloads []string
 
-	// Assets is where the files rows refer to are kept, and nil when
-	// `assets.dir` names no directory. The gate claims a file a request sets
+	// Assets is where the files rows refer to are kept, and nil when the
+	// `assets` block names nowhere. The gate claims a file a request sets
 	// on an entity's `payday.Asset` field; a write of this app's own that does
 	// not pass the gate -- through `Ungated`, or a layer of its own -- hands
 	// the `payday.Asset` to its Claim, with the tenant of the row.
@@ -222,13 +222,15 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	// The files rows refer to, before the stack: the gate claims each file a
 	// write sets, for the tenant of the row, and does not build without
 	// somewhere to claim it once the schema has a `payday.Asset` field. With
-	// none, `assets.dir` may name nothing and the store is nil. A test or a
-	// sandbox keeps them in memory, which only code says.
+	// none, the block may name nothing and the store is nil. In a directory,
+	// or in this database's tables (`assets.database`), whose tables are made
+	// with this app's, in `cli.Migrate`. A test or a sandbox keeps them in
+	// memory, which only code says.
 	var assets *asset.Store
 	if c.AssetStores != nil {
 		assets, err = c.Assets.On(c.AssetStores)
 	} else {
-		assets, err = c.Assets.Store()
+		assets, err = c.Assets.In(db, dialect)
 	}
 	if err != nil {
 		db.Close()
@@ -551,7 +553,7 @@ func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(
 		if s.Assets != nil {
 			// Files kept and nowhere to send one or fetch one: every URL a
 			// claim writes would be a dead link.
-			return nil, errors.New("files are kept (`assets.dir`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
+			return nil, errors.New("files are kept (`assets.dir`, `assets.database`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
 		}
 		return func() {}, nil
 	}
