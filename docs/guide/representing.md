@@ -50,7 +50,8 @@ operators' work. Errors never fall back to acting as the device.
 
 Wire metadata carries `payday-presence` (a non-secret reference),
 `payday-subject` (the person's payday ID), and, for queued writes,
-`payday-recorded` (RFC3339). The server verifies the subject against the resolver's
+`payday-recorded` (RFC3339); `web.Cors` allows the three for a page on another
+origin. The server verifies the subject against the resolver's
 answer. It rejects these headers when no representation verifier is installed.
 Keep proof and secrets in your trusted store or authentication protocol, not in
 these metadata fields, logs, audit references, or the durable client queue.

@@ -304,6 +304,14 @@ Every `npm run dev` is one. Two things have to line up:
   A connect-es transport takes the same option. Leaving it out is a login that
   works in `curl` and does nothing in a browser, with no error anywhere.
 
+Naming the origin is the whole of the decision. A page on it may send every
+method payday's own handlers take -- `DELETE /session` among them -- and every
+header payday's page package sends, and `web.Cors` allows `PUT`, `PATCH` and
+`DELETE` on every route of the listener, so a route of your own beside
+`/session` takes them from that page too. There is no second list to keep:
+payday's tests hold the one it answers with to its handlers and to the page
+package.
+
 ## CSRF
 
 The cookie is `SameSite=Lax`, and every RPC payday serves is a POST, so a
