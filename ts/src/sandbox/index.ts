@@ -363,6 +363,32 @@ export interface Opts {
 	 * `payday-sandbox:<name>`.
 	 */
 	name?: string
+
+	/**
+	 * Variables for the server program's environment -- what `os.Getenv`
+	 * reads, in a Go one -- in every mode. Nothing is handed over when this is
+	 * not given.
+	 *
+	 * They are the page's configuration of its server: a server that takes
+	 * its callers, seed rows or policy at start, as Paydirt -- the same server
+	 * in Rust -- does, and a test page that varies them without rebuilding the
+	 * module.
+	 *
+	 * Names starting with `PAYDAY_SANDBOX_` are the sandbox's, and [start]
+	 * rejects an `env` that sets one: it decides `PAYDAY_SANDBOX_DIR`, the
+	 * directory of a generation's data in `shared`, and a page that set it
+	 * would point two generations at one database. Its own value is laid over
+	 * the page's.
+	 *
+	 * In `shared` the server is started by whichever tab leads, with **that**
+	 * tab's `env`, and serves every tab: tabs that pass different values get
+	 * whichever the leader passed, and get another's when the leader changes.
+	 * Pass the same in every tab.
+	 *
+	 * grpc-dgram's limit applies: argv and env together under about 8 KB, or
+	 * the server is not started and [start] rejects.
+	 */
+	env?: Record<string, string>
 }
 
 /** Load is how far the module has got, and where it is coming from. */
@@ -434,12 +460,17 @@ export async function start(opts: Opts): Promise<Sandbox> {
 	const mode = opts.mode ?? 'tab'
 	const url = opts.url ?? '/app.wasm'
 
-	return begin(mode, opts.name ?? 'payday', {
-		load: () => loaded(opts, mode),
-		probe: (v) => probe(url, v),
-		sharing,
-		warn: (m) => console.warn(m),
-	})
+	return begin(
+		mode,
+		opts.name ?? 'payday',
+		{
+			load: () => loaded(opts, mode),
+			probe: (v) => probe(url, v),
+			sharing,
+			warn: (m) => console.warn(m),
+		},
+		opts.env,
+	)
 }
 
 /** loaded is the module, ready to start a server of as many times as asked. */
@@ -464,8 +495,8 @@ async function boot(opts: Opts, app: WasmApp | string, validator: Validator | un
 		// `undefined` is not the same as not passing it.
 		...(opts.wasmExec === undefined ? {} : { wasmExec: new URL(opts.wasmExec, location.href) }),
 
-		// Only what a mode asks for: `tab` hands the program nothing, and its
-		// server keeps everything in memory, as it always did.
+		// Only what was asked for: `tab` with no [Opts.env] hands the program
+		// nothing, and its server keeps everything in memory, as it always did.
 		...(env === undefined ? {} : { env }),
 	})
 

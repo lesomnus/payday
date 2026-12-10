@@ -39,9 +39,10 @@
  * In `shared` the database outlives the server: it is a file in the origin's
  * private file system (OPFS), under `payday-sandbox/<name>/<generation>/`,
  * and the directory is handed to the server as `PAYDAY_SANDBOX_DIR` -- the one
- * thing a page tells a server, whichever language it is in. A generation is a
- * directory, so a new one is an empty database by construction, and nothing
- * is ever cleared in place.
+ * thing this layer tells a server, whichever language it is in, laid over
+ * whatever the page itself hands it ([Opts.env]). A generation is a directory,
+ * so a new one is an empty database by construction, and nothing is ever
+ * cleared in place.
  *
  * The leader decides the generation, before the server starts, from what it
  * keeps for the name ([Kept]): the generation, the validator of the module
@@ -182,7 +183,8 @@ export interface Module {
 	/**
 	 * start runs a server of it, resolving once it is up. `env` is the
 	 * program's environment, and nothing is handed over without one: `tab`
-	 * passes none, and its server keeps everything in memory.
+	 * passes the page's [Opts.env] or none, and its server keeps everything
+	 * in memory either way.
 	 */
 	start(env?: Record<string, string>): Promise<Host>
 }
@@ -285,6 +287,23 @@ export const dirOf = (name: string, g: string) => `/${KEPT}/${dirName(name)}/${g
 export const SANDBOX_DIR = 'PAYDAY_SANDBOX_DIR'
 
 /**
+ * RESERVED is the prefix of the names this layer keeps in a server's
+ * environment: [SANDBOX_DIR] now, and whatever it has to tell a server next,
+ * which a page's own names must not already be using.
+ */
+export const RESERVED = 'PAYDAY_SANDBOX_'
+
+/**
+ * envOf is what a leader of generation `g` starts its server with: the page's
+ * environment, and this layer's laid over it.
+ *
+ * Over and not under, although [begin] already refused a page's name with the
+ * prefix: the directory is what keeps two generations from being one database,
+ * and that should not rest on one check alone.
+ */
+export const envOf = (env: Record<string, string> | undefined, name: string, g: string): Record<string, string> => ({ ...env, [SANDBOX_DIR]: dirOf(name, g) })
+
+/**
  * Message is everything this posts on the channel.
  *
  * A plain object with the key `pdsandbox`, which nothing else on an origin
@@ -356,12 +375,25 @@ let warned = false
 
 /**
  * begin starts a sandbox in the mode asked for: a server of this tab's own, or
- * a share of the origin's.
+ * a share of the origin's. `env` is the page's environment for the server
+ * ([Opts.env]), handed to every server this tab starts.
  */
-export async function begin(mode: Mode, name: string, deps: Deps): Promise<Sandbox> {
+export async function begin(mode: Mode, name: string, deps: Deps, env?: Record<string, string>): Promise<Sandbox> {
+	const taken = Object.keys(env ?? {}).filter((k) => k.startsWith(RESERVED))
+	if (taken.length > 0) {
+		// Refused in every mode, although only `shared` sets one now: a page
+		// that works in `tab` and stops working when it shares is a page whose
+		// author learns this later and further from the cause.
+		throw new Error(`payday sandbox: env sets ${taken.join(', ')}, and names starting with ${RESERVED} are reserved for the sandbox: it decides ${SANDBOX_DIR}, the directory of each generation of data, and a page that set it would point two generations at one database`)
+	}
+
+	// A copy, so that a page changing its object afterwards does not change
+	// what a reset, or the next leader in this tab, starts a server with.
+	const own = env === undefined ? undefined : { ...env }
+
 	if (mode === 'shared') {
 		const can = deps.sharing()
-		if (can !== undefined) return Shared.open(name, can.locks, can.channel(channelName(name)), can.keep, deps)
+		if (can !== undefined) return Shared.open(name, can.locks, can.channel(channelName(name)), can.keep, deps, own)
 
 		// Said rather than refused: a page reached at `http://192.168.x.x:5173`
 		// has no Web Locks, and a sandbox that works there alone is more use
@@ -373,13 +405,13 @@ export async function begin(mode: Mode, name: string, deps: Deps): Promise<Sandb
 		}
 	}
 
-	return solo(deps)
+	return solo(deps, own)
 }
 
 /** solo is a server of this tab's own, which is what `tab` always was. */
-async function solo(deps: Deps): Promise<Sandbox> {
+async function solo(deps: Deps, env: Record<string, string> | undefined): Promise<Sandbox> {
 	const mod = await deps.load()
-	let host = await mod.start()
+	let host = await mod.start(env)
 	const link = new SandboxLink(host.dial())
 	const watchers = new Set<(s: State) => void>()
 	let state: State = { role: 'solo', connected: true, generation: fresh(), error: undefined }
@@ -401,7 +433,7 @@ async function solo(deps: Deps): Promise<Sandbox> {
 		set({ connected: false })
 		host.close()
 		try {
-			host = await mod.start()
+			host = await mod.start(env)
 		} catch (e) {
 			set({ error: asError(e) })
 			throw e
@@ -532,10 +564,11 @@ class Shared {
 		private readonly channel: Channel,
 		private readonly keep: Keep,
 		private readonly deps: Deps,
+		private readonly env: Record<string, string> | undefined,
 	) {}
 
-	static async open(name: string, locks: Locks, channel: Channel, keep: Keep, deps: Deps): Promise<Sandbox> {
-		const s = new Shared(name, locks, channel, keep, deps)
+	static async open(name: string, locks: Locks, channel: Channel, keep: Keep, deps: Deps, env: Record<string, string> | undefined): Promise<Sandbox> {
+		const s = new Shared(name, locks, channel, keep, deps, env)
 		const ready = new Promise<void>((resolve, reject) => { s.settle = { resolve, reject } })
 
 		try {
@@ -789,7 +822,9 @@ class Shared {
 		let host: Host
 		let direct: Transport
 		try {
-			host = await mod.start({ [SANDBOX_DIR]: dirOf(this.name, generation) })
+			// This tab's `env`, which is the server's for every tab while
+			// this one leads: see [Opts.env].
+			host = await mod.start(envOf(this.env, this.name, generation))
 		} catch (e) {
 			this.stepDown(term, { error: asError(e) })
 			return
