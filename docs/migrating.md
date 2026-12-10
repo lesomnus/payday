@@ -12,6 +12,19 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A page on a named origin may send what payday's handlers take
+
+**It applies to you** if a page on another origin than the browser listener's
+(`server.http.origins`) signs out with `DELETE /session`, works for a person
+at a shared device, or calls a route of your own that takes `PUT`, `PATCH` or
+`DELETE`.
+
+**Nothing to do.** `web.Cors` answers a preflight from a named origin with
+connect's methods and `PUT`, `PATCH` and `DELETE`, and with every request
+header the page package sends -- `payday-presence`, `payday-subject` and
+`payday-recorded` among them. See
+[serving a browser](guide/server.md#9-serving-a-browser).
+
 ## A line of the trail says why, and any call may say it
 
 **It applies to you** if your app keeps a trail -- every app does -- and the
