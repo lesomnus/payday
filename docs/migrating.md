@@ -12,6 +12,54 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A shared sandbox keeps its database, and the page says where
+
+**It applies to you** if your app has a sandbox (`pd sandbox init`, a
+`wasm/main.go`) and you use, or mean to use, `mode: 'shared'`. A sandbox in
+`tab` mode runs as it did, and asks nothing.
+
+In `shared` the page now starts the server with `PAYDAY_SANDBOX_DIR`, a
+directory in the origin's private file system, and the server keeps its
+database there (payday#437); see
+[what a shared sandbox keeps](client.md#what-a-shared-sandbox-keeps). Three
+things in an app made before it:
+
+- **`wasm/main.go`** reads the variable. One `pd sandbox init` writes from now
+  on does; one written before keeps its database in memory whatever the page
+  says, and a shared sandbox then loses its data at every change of the tab
+  running it while the page reports the same generation. The lines to take
+  from the template are the DSN and the seed:
+
+  ```go
+  dir := os.Getenv(dbsqlite3wasm.SandboxDir)
+  dsn, err := dbsqlite3wasm.SandboxDsn(dir)
+  // ... Dsn: dsn, and, for a kept database, its files beside it:
+  if dir == "" {
+  	c.AssetStores = flob.NewMemStores()
+  } else {
+  	c.Assets = config.AssetsConfig{Database: true}
+  }
+  // ... after cmd.Build:
+  empty, err := dbsqlite3wasm.Empty(ctx, s.Db)
+  if empty { /* create the schema, and seed */ }
+  if s.Assets != nil { err = s.Assets.Init(ctx) }
+  ```
+
+  The import of `config/dbsqlite3wasm` stops being a blank one. Delete
+  `wasm/` and run `pd sandbox init` again to have it written whole.
+- **`@lesomnus/grpc-dgram` 0.1.1 or later** in `ts/package.json`, the first
+  that starts the program with the environment a page hands it. An older one
+  drops it in silence. `pd doctor` says so.
+- **`ts/src/sandbox.ts`** reloads the page when `state.generation` changes,
+  in the one `pd sandbox init` writes from now on: a reset or a rebuilt module
+  is data the page kept nothing true about. One written before can add the
+  same `watch`.
+
+`Sandbox.reset()` is added and asks nothing. The generation now changes on a
+reset and on a module with another validator, and no longer on a change of
+leader in `shared`; a page that dropped its local state on every change keeps
+working, and drops it less often.
+
 ## A sandbox's `sock` may be absent, and tabs may share one server
 
 **It applies to you** if a page reads `sock` off what `start` from

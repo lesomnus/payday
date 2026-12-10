@@ -7,10 +7,12 @@
 // both are one line -- the database is SQLite in a Web Worker instead of a file
 // or a socket, and calls arrive over a message port instead of HTTP/2.
 //
-// What that buys is why it exists at all. A browser reload restarts the whole
-// server: new instance, new database, nothing left over. Somebody working on
-// the front end does not start a backend, does not migrate anything, and does
-// not have to remember what state they left it in.
+// What that buys is why it exists at all. Somebody working on the front end
+// does not start a backend and does not migrate anything. A sandbox of a tab's
+// own is a new server and a new database at every reload, with nothing left
+// over; one the tabs share keeps its database between visits, and the page
+// starts it again when asked (`reset()`) or when the module is rebuilt --
+// which the page decides, and tells this program with one variable.
 //
 //	GOOS=js GOARCH=wasm go build -tags grpcnotrace -o web/app.wasm ./wasm
 //
@@ -39,6 +41,7 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 
 	"github.com/lesomnus/flob"
 	drpc "github.com/lesomnus/grpc-dgram"
@@ -50,7 +53,7 @@ import (
 	// SQLite in a worker of its own. The other driver runs the engine on
 	// wazero, which is a wasm runtime written in Go, so here it would be wasm
 	// inside wasm.
-	_ "github.com/lesomnus/payday/config/dbsqlite3wasm"
+	"github.com/lesomnus/payday/config/dbsqlite3wasm"
 
 	"github.com/lesomnus/payday/internal/apptest/cmd"
 	"github.com/lesomnus/payday/internal/apptest/sandbox"
@@ -82,21 +85,32 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Held in memory rather than in OPFS, which is the decision that makes a
-	// reload a fresh server. A sandbox that remembered would be a sandbox
-	// somebody has to clear.
+	// In memory, or kept in the origin's private file system: the page says
+	// which, with the one variable it starts this program with. It used to be
+	// memory and nothing else, on the grounds that a sandbox that remembered
+	// would be a sandbox somebody has to clear. The page clears it now: it
+	// names a directory per generation of data, and `reset()` -- or a module
+	// with a validator other than the one that made the data -- is a new
+	// directory and an empty database, never a delete somebody has to
+	// remember. See `dbsqlite3wasm.SandboxDir`.
+	dir := os.Getenv(dbsqlite3wasm.SandboxDir)
+	dsn, err := dbsqlite3wasm.SandboxDsn(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	c := cmd.Config{
 		Db: config.DbConfig{
 			Driver: "sqlite3-wasm",
 
-			// The leading slash is load-bearing. `file:sandbox` is a *relative*
-			// name to the memdb VFS, and a relative name is resolved per
-			// connection: the second one in the pool opens its own empty
-			// database, and the first thing it is asked is the read that
-			// resolves the caller. So the page answers `could not say who is
-			// calling` for a tenant that plainly exists, on a call that is
-			// identical to the one beside it that worked.
-			Dsn: "file:/sandbox?vfs=memdb",
+			// The leading slash in the memory one is load-bearing, and
+			// `SandboxDsn` says why: without it the second connection in the
+			// pool opens an empty database of its own, and the first thing it
+			// is asked is the read that resolves the caller. So the page
+			// answers `could not say who is calling` for a tenant that plainly
+			// exists, on a call that is identical to the one beside it that
+			// worked.
+			Dsn: dsn,
 
 			// One connection, because there is one of it.
 			//
@@ -121,15 +135,26 @@ func main() {
 		// nothing in CI reached -- `GOOS=js GOARCH=wasm go build` compiles a
 		// main that is never run.
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
-
-		// The files rows refer to, in memory as the database is, and handed in
-		// here because no file could say it: a deployment that wrote `memory`
-		// would lose its files at its first restart. This app's schema has
-		// files, and its gate does not build without a store to claim them
-		// in (payday#413). There is no listener in a page, so nothing is
-		// uploaded to it: a file is written `embedded`, inside the call.
-		AssetStores: flob.NewMemStores(),
 	}
+
+	// The files rows refer to, kept where the rows are. This app's schema has
+	// files, and its gate does not build without a store to claim them in
+	// (payday#413). There is no listener in a page, so nothing is uploaded to
+	// it: a file is written `embedded`, inside the call.
+	//
+	// In memory beside a database in memory, handed in because no file could
+	// say it: a deployment that wrote `memory` would lose its files at its
+	// first restart. In the database beside a kept one (`assets.database`,
+	// flob's tables next to this app's), so that a row and its bytes are kept,
+	// reset and removed together, and a kept row never outlives its file --
+	// which memory beside a kept database would make the normal case after
+	// every reload.
+	if dir == "" {
+		c.AssetStores = flob.NewMemStores()
+	} else {
+		c.Assets = config.AssetsConfig{Database: true}
+	}
+
 	s, err := cmd.Build(ctx, c)
 	if err != nil {
 		log.Fatal(err)
@@ -137,7 +162,10 @@ func main() {
 	defer s.Close()
 
 	// The schema and the first rows, in one statement, from a script generated
-	// by `sandbox`. Neither is created here, and both used to be.
+	// by `sandbox` -- into a database that is empty, which in memory is every
+	// one and kept is the first start of a generation; and the files' tables.
+	// `sandbox.Prepare` says how that is decided. Neither the schema nor the
+	// rows are created here, and both used to be.
 	//
 	// The schema was `s.Ent.Schema.Create`, which is a migration engine asked to
 	// bring a database that does not exist into line with a schema -- correct,
@@ -150,7 +178,12 @@ func main() {
 	// through this server -- the trail sees the writes, so what the page starts
 	// with is a database somebody could have arrived at by using the app -- and
 	// what is left here is executing what came out.
-	if err := sandbox.Load(ctx, s.Db); err != nil {
+	//
+	// A kept database made by another build is not a thing this has to read:
+	// the page keeps, beside each generation, the validator of the module that
+	// made it, and starts a new generation -- a new, empty directory -- for a
+	// module with another. There is no migration in a page.
+	if err := sandbox.Prepare(ctx, s); err != nil {
 		log.Fatal(err)
 	}
 

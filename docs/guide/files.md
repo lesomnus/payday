@@ -124,13 +124,15 @@ connection and dialect `c.Db.Open` answered. Files anywhere else -- S3, or
 memory for a page that is the whole server -- are handed in by the app,
 `c.Assets.On(stores)` in place of `c.Assets.In(db, dialect)`; `pd new` writes
 `cmd.Config.AssetStores` for it, a field set by code and never read from the
-file, which the sandbox and a test set to `flob.NewMemStores()`. There is no
+file, which a test sets to `flob.NewMemStores()`, and so does a sandbox of a
+tab's own. A sandbox the tabs share keeps its database, and keeps its files in
+it, `database: true`, so that a row and its bytes are reset together. There is no
 `memory` to write in the file: a deployment that wrote it by mistake would find
 out at the first restart.
 
 The sandbox -- the server inside a page -- has no listener, so nothing is
 uploaded to it: a file there is written `embedded`, inside the call, and the
-gate claims it into the page's memory as the server's would. The row then
+gate claims it into the page's store as the server's would. The row then
 answers a `ref` whose `url` nothing in a page serves, so **the bytes cannot be
 read back under the sandbox**.
 

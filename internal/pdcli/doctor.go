@@ -219,6 +219,10 @@ func doctorVersions(ctx context.Context, l Layout) []Finding {
 //     half of the Go runtime and is version-coupled to the compiler, so a copy
 //     that was right once goes wrong at the next toolchain bump -- silently,
 //     since nothing about it is checked at build time.
+//   - a `@lesomnus/grpc-dgram` older than [DgramFloor], which starts the
+//     program with no environment. A sandbox the tabs share then keeps its
+//     database in memory, and the symptom is data that is gone after a
+//     reload, in a mode that exists to keep it.
 //
 // None of it runs for an app with no sandbox, which is most of them.
 func doctorSandbox(ctx context.Context, l Layout) []Finding {
@@ -277,6 +281,21 @@ func doctorSandbox(ctx context.Context, l Layout) []Finding {
 	}
 
 	vs = append(vs, doctorWasmExec(ctx, l)...)
+
+	// Read as `pd versions` reads the page: what is installed, or with nothing
+	// installed the lowest the range admits. A page that does not declare it
+	// has nothing to start a program with, which the build says loudly.
+	if page, ok, err := Page(l); err == nil && ok {
+		if h, ok := page["@lesomnus/grpc-dgram"]; ok {
+			if v := h.Version(); v != "" && older(v, DgramFloor) {
+				vs = append(vs, Finding{
+					What: fmt.Sprintf("%s has @lesomnus/grpc-dgram %s, which starts the sandbox's program with no environment: a sandbox the tabs share is never told where to keep its database, and keeps it in memory",
+						l.Rel("ts", "package.json"), v),
+					Fix: "cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor,
+				})
+			}
+		}
+	}
 
 	return vs
 }

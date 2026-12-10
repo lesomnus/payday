@@ -20,7 +20,8 @@
  * @module
  */
 
-import { chromium, type Browser, type Page } from "playwright";
+import { utimes } from "node:fs/promises";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { State } from "@lesomnus/payday/sandbox";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -229,17 +230,12 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(log).not.toContain("[");
   }, 300_000);
 
-  // `shared`: two tabs of one origin, two people on one server. Everything
-  // here is a thing only a browser decides -- whether Web Locks elect one tab,
-  // whether a `BroadcastChannel` carries the frames, whether closing a tab
-  // lets its lock go -- and the unit tests in the package fake all three.
-  it("is one server for every tab, when it is asked to be", async () => {
-    const ctx = await browser.newContext();
-
-    // A tab, calling as `as`, and how many times it fetched the module: a
-    // `GET` of it, which is what loading is -- a tab that only asks whether
-    // it changed asks with a `HEAD`.
-    const open = async (as: string): Promise<Tab> => {
+  // A tab of `shared.html`, calling as `as`, and how many times it fetched
+  // the module: a `GET` of it, which is what loading is -- a tab that only
+  // asks whether it changed asks with a `HEAD`.
+  const opener =
+    (ctx: BrowserContext) =>
+    async (as: string): Promise<Tab> => {
       const page = await ctx.newPage();
       let gets = 0;
       const heads: number[] = [];
@@ -269,8 +265,38 @@ describe.runIf(enabled)("the sandbox", () => {
       return { page, gets: () => gets, heads: () => heads };
     };
 
-    const state = (t: Tab) =>
-      t.page.evaluate(() => (window as never as Win).__box.state);
+  const state = (t: Tab) =>
+    t.page.evaluate(() => (window as never as Win).__box.state);
+
+  // The aliases of every robot the tab's caller may see.
+  const robots = (t: Tab) =>
+    t.page.evaluate(async () =>
+      (
+        await (window as never as Win).__app.robot.list({ filters: [] })
+      ).items.map((v) => v.alias),
+    );
+
+  // A robot, written by the tab's caller into the seeded tenant.
+  const add = (t: Tab, alias: string) =>
+    t.page.evaluate(async (alias) => {
+      const c = (window as never as Win).__app;
+      const tenant = await c.tenant.get({
+        ref: { key: { case: "alias", value: "acme" } },
+      });
+      const r = await c.robot.add({
+        tenant: { key: { case: "id", value: tenant.id } },
+        alias,
+      });
+      return { tenant: Array.from(tenant.id), robot: Array.from(r.id) };
+    }, alias);
+
+  // `shared`: two tabs of one origin, two people on one server. Everything
+  // here is a thing only a browser decides -- whether Web Locks elect one tab,
+  // whether a `BroadcastChannel` carries the frames, whether closing a tab
+  // lets its lock go -- and the unit tests in the package fake all three.
+  it("is one server for every tab, when it is asked to be", async () => {
+    const ctx = await browser.newContext();
+    const open = opener(ctx);
 
     const admin = await open("admin");
     const op = await open("op-000");
@@ -391,7 +417,8 @@ describe.runIf(enabled)("the sandbox", () => {
 
     // Closing the leader: the other tab's stream in flight ends unavailable,
     // it takes over -- disconnected, then connected as the leader -- and it
-    // is a new server: a new generation, and a database seeded afresh.
+    // is a new server on the same database: the same generation, and the
+    // rows written before are there. A disconnection, and nothing lost.
     const was = (await state(op)).generation;
     await op.page.evaluate(async (id) => {
       const w = window as never as Win;
@@ -426,16 +453,142 @@ describe.runIf(enabled)("the sandbox", () => {
     );
     expect(states.findIndex((s) => !s.connected), JSON.stringify(states)).toBeGreaterThan(0);
     expect(states.at(-1)).toMatchObject({ role: "leader", connected: true });
-    expect(states.at(-1)?.generation).not.toBe(was);
+    expect(states.at(-1)?.generation).toBe(was);
     expect(op.gets()).toBe(1);
 
-    expect(
-      await op.page.evaluate(async () =>
-        (
-          await (window as never as Win).__app.robot.list({ filters: [] })
-        ).items.map((v) => v.alias),
-      ),
-    ).not.toContain("shared-a");
+    expect(await robots(op)).toEqual(
+      expect.arrayContaining(["shared-a", "shared-b"]),
+    );
+
+    await ctx.close();
+  }, 600_000);
+
+  // What `shared` keeps: a database in the origin's private file system,
+  // under a directory per generation. Everything here is a browser's to
+  // decide -- whether OPFS keeps a file the Go program's SQLite wrote from a
+  // worker inside a worker, whether it opens again from another one, whether
+  // the module's validator moves when the file does -- and the unit tests
+  // fake all of it.
+  it("keeps what was written until it is reset, or the module is rebuilt", async () => {
+    const ctx = await browser.newContext();
+    const open = opener(ctx);
+
+    const admin = await open("admin");
+    const first = (await state(admin)).generation;
+    expect(await robots(admin)).not.toContain("kept");
+    await add(admin, "kept");
+
+    // A file, which is kept in the database beside its row: the page's
+    // database is one connection, and the claim that writes the bytes runs
+    // inside the call that holds it. Hung or refused here is the store not
+    // working under one connection.
+    const filed = await admin.page.evaluate(async () => {
+      const { __app: c, __embed: embed } = window as never as Win;
+      const t = await c.tenant.get({
+        ref: { key: { case: "alias", value: "acme" } },
+      });
+      const r = await c.robot.add({
+        tenant: { key: { case: "id", value: t.id } },
+        alias: "kept-filed",
+        manual: await embed(
+          new File(["how to keep a robot"], "manual.txt", {
+            type: "text/plain",
+          }),
+        ),
+      });
+      const m = (await c.robot.get({ ref: { key: { case: "id", value: r.id } } }))
+        .manual;
+      return `${m?.body.case} ${m?.name} ${m?.body.case === "ref" ? m.body.value.size : 0}`;
+    });
+    expect(filed).toBe("ref manual.txt 19");
+
+    // Every page closed, and one opened again: the row is there, on the
+    // same generation, and only the new tab loaded the module.
+    await admin.page.close();
+    const back = await open("admin");
+    expect(await state(back)).toMatchObject({
+      role: "leader",
+      connected: true,
+      generation: first,
+    });
+    expect(await robots(back)).toEqual(
+      expect.arrayContaining(["kept", "kept-filed"]),
+    );
+
+    // What is in the origin's private file system: one generation's
+    // directory, with the database in it.
+    const kept = () =>
+      back.page.evaluate(async () => {
+        const out: string[] = [];
+        const walk = async (d: FileSystemDirectoryHandle, at: string) => {
+          for await (const [n, h] of (
+            d as unknown as {
+              entries(): AsyncIterable<[string, FileSystemHandle]>;
+            }
+          ).entries()) {
+            out.push(at + n);
+            if (h.kind === "directory")
+              await walk(h as FileSystemDirectoryHandle, `${at}${n}/`);
+          }
+        };
+        await walk(await navigator.storage.getDirectory(), "/");
+        return out.filter((v) => !v.endsWith("-journal")).sort();
+      });
+    expect(await kept()).toEqual([
+      "/payday-sandbox",
+      "/payday-sandbox/payday",
+      `/payday-sandbox/payday/${first}`,
+      `/payday-sandbox/payday/${first}/sandbox.db`,
+    ]);
+
+    // Reset from a follower: every tab sees the first rows and a new
+    // generation, and the old one's directory is gone.
+    const follower = await open("op-000");
+    expect(await state(follower)).toMatchObject({ role: "follower" });
+    await follower.page.evaluate(() => (window as never as Win).__box.reset());
+    const second = (await state(follower)).generation;
+    expect(second).not.toBe(first);
+    expect(await state(follower)).toMatchObject({ connected: true });
+    await back.page.waitForFunction(
+      (g) => {
+        const s = (window as never as Win).__box.state;
+        return s.connected && s.generation === g;
+      },
+      second,
+      { timeout: 60_000 },
+    );
+    // The first state is the seed's: its holders are there to call as --
+    // a list answers rather than refusing who is calling -- and it has no
+    // robot.
+    expect(await robots(back)).toEqual([]);
+    expect(await robots(follower)).toEqual([]);
+    expect(await kept()).toEqual([
+      "/payday-sandbox",
+      "/payday-sandbox/payday",
+      `/payday-sandbox/payday/${second}`,
+      `/payday-sandbox/payday/${second}/sandbox.db`,
+    ]);
+
+    // A rebuilt module: the same bytes under another validator, which is
+    // what a build that changed an entity looks like to the page. Vite's
+    // `ETag` for a file in `public/` is made of its size and mtime, so moving
+    // the mtime is enough -- read off the header rather than assumed.
+    await add(back, "before-the-build");
+    await back.page.close();
+    await follower.page.close();
+
+    const etag = async () =>
+      (await fetch(`${origin}/app.wasm`, { method: "HEAD" })).headers.get("etag");
+    const was = await etag();
+    const later = new Date(Date.now() + 60_000);
+    await utimes(new URL("../public/app.wasm", import.meta.url), later, later);
+    expect(await etag()).not.toBe(was);
+
+    const rebuilt = await open("admin");
+    const third = (await state(rebuilt)).generation;
+    expect(third).not.toBe(second);
+    expect(await robots(rebuilt)).not.toContain("before-the-build");
+    expect(rebuilt.gets()).toBe(1);
 
     await ctx.close();
   }, 600_000);
@@ -450,6 +603,7 @@ type Win = {
   __app: App;
   __code: (e: unknown) => string;
   __ended?: Promise<string>;
+  __embed: (f: File) => Promise<never>;
 };
 
 type Tab = { page: Page; gets: () => number; heads: () => number[] };

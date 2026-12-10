@@ -14,8 +14,11 @@
  *
  * In `shared` mode the tabs of an origin share one server, which one of them
  * runs and the others reach through it -- so two tabs can be two people using
- * one app. When the tab running it goes, another takes over, and every tab
- * sees a disconnection and then a fresh server: see [Opts.mode].
+ * one app -- and its database is kept, in the origin's private file system,
+ * so closing every tab and coming back finds what was written. When the tab
+ * running it goes, another takes over on the same data, and every tab sees a
+ * disconnection. [Sandbox.reset] starts the data again, from any tab, and so
+ * does a module built since the data was made: see [Opts.mode].
  *
  * # Why this answers a Transport and not a client
  *
@@ -65,7 +68,7 @@
 import type { Transport } from '@connectrpc/connect'
 import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
 import { open, type WasmApp, type WasmSock } from '@lesomnus/grpc-dgram/wasm'
-import { begin, type Channel, type Host, type Locks, type Mode, type State, type Validator } from './shared.js'
+import { begin, dirName, KEPT, type Channel, type Host, type Keep, type Kept, type Locks, type Mode, type Module, type State, type Validator } from './shared.js'
 
 export type { Mode, State } from './shared.js'
 
@@ -120,10 +123,18 @@ interface Store {
 declare const caches: { open(name: string): Promise<Store> } | undefined
 
 // And what sharing one server between tabs needs, for the same reason and
-// written the same way. Both are possibly absent because both are: Web Locks
-// exist in a secure context only, and that is what [Opts.mode] falls back on.
-declare const navigator: { readonly locks?: Locks } | undefined
+// written the same way. All are possibly absent because all are: Web Locks and
+// the origin's private file system exist in a secure context only, and that is
+// what [Opts.mode] falls back on.
+interface Dir {
+	values(): AsyncIterable<{ readonly kind: string; readonly name: string }>
+	getDirectoryHandle(name: string, opts?: { create?: boolean }): Promise<Dir>
+	removeEntry(name: string, opts?: { recursive?: boolean }): Promise<void>
+}
+
+declare const navigator: { readonly locks?: Locks; readonly storage?: { getDirectory?(): Promise<Dir> } } | undefined
 declare const BroadcastChannel: (new (name: string) => Channel) | undefined
+declare const localStorage: { getItem(k: string): string | null; setItem(k: string, v: string): void } | undefined
 declare const console: { warn(...v: unknown[]): void }
 
 /** Sandbox is the running instance, and the transport that reaches it. */
@@ -154,6 +165,22 @@ export interface Sandbox {
 
 	/** Where this tab stands with the server; see [State]. */
 	readonly state: State
+
+	/**
+	 * reset starts the data again: the schema and the first rows, as a server
+	 * that never ran finds them, and a new [State.generation] -- in every tab,
+	 * since in `shared` they share it.
+	 *
+	 * Any tab may ask. In `shared` the tab running the server stops it and
+	 * starts one on a new, empty generation of its own, and every tab sees a
+	 * disconnection and then the new generation; a tab that does not run it
+	 * asks the one that does. In `tab` mode it is this tab's server started
+	 * again, which is what a reload does.
+	 *
+	 * It resolves once this tab is connected to a server of the new
+	 * generation, and rejects if this tab is closed first.
+	 */
+	reset(): Promise<void>
 
 	/**
 	 * watch is told every new [State], and answers with what stops it.
@@ -205,8 +232,8 @@ export interface Opts {
 	 * It is required rather than defaulted because a default would resolve
 	 * against **this** module's URL, which is inside `node_modules` -- so the
 	 * app's worker would not be found and the failure would be about a file
-	 * nobody wrote. It is also the app's choice: OPFS instead of memory, or no
-	 * SQLite at all.
+	 * nobody wrote. It is also the app's choice: no SQLite at all, for a
+	 * server that keeps its data some other way.
 	 */
 	worker: URL | string
 
@@ -287,27 +314,39 @@ export interface Opts {
 	 * database under several, because a `Watch` is told of a change by the
 	 * server's memory, which no other server shares.
 	 *
+	 * And its database is **kept**: a file in the origin's private file
+	 * system, under `payday-sandbox/<name>/<generation>/`, so a write
+	 * survives every tab being closed and the browser too. The server is told
+	 * the directory with `PAYDAY_SANDBOX_DIR`, and puts the schema and the
+	 * first rows only into a database that is empty. [Sandbox.reset] starts
+	 * the data again, from any tab; so does a module served with another
+	 * validator than the one that made the data -- a rebuilt server, whose
+	 * schema may not be the one the data has, and there is no migration in a
+	 * page. A module served with no validator at all is never judged rebuilt,
+	 * and then reset is the only way.
+	 *
 	 * When the tab running it goes -- closed, reloaded, or discarded by the
 	 * browser for being in the background, which lets its locks go like a
-	 * close does -- another takes over, and for every tab that is a
-	 * **disconnection**: calls and streams in flight end `Unavailable` and
-	 * nothing is sent again by the sandbox. A background leader the browser
+	 * close does -- another takes over, on the same data, and for every tab
+	 * that is a **disconnection**: calls and streams in flight end
+	 * `Unavailable` and nothing is sent again by the sandbox, and
+	 * [State.generation] stays what it was. A background leader the browser
 	 * only throttles keeps the lock and keeps serving: what it slows is
 	 * timers, and relaying is messages.
-	 * `queries.send` sends again the writes it keeps, by its own rule. The new
-	 * server is a fresh one: the database is in the server's memory, so it is
-	 * a new [State.generation], seeded as every start is.
+	 * `queries.send` sends again the writes it keeps, by its own rule.
 	 *
 	 * A tab that arrives after the module was rebuilt asks the origin whether
 	 * the one the leader runs is still current, and if it is not the leader
-	 * hands over to a tab that loads it afresh. Without that a reloaded page
-	 * would talk to the previous build for as long as any older tab stayed
-	 * open.
+	 * hands over to a tab that loads it afresh -- on a new generation, since
+	 * the module's validator is not the one the data was made by. Without
+	 * that a reloaded page would talk to the previous build for as long as
+	 * any older tab stayed open.
 	 *
-	 * Sharing needs Web Locks and `BroadcastChannel`, which a page has only in
-	 * a secure context -- `https://` or `localhost`, and not
+	 * Sharing needs Web Locks, `BroadcastChannel`, `localStorage` -- where
+	 * the generation is kept -- and the origin private file system, which a
+	 * page has only in a secure context: `https://` or `localhost`, and not
 	 * `http://192.168.x.x:5173`. Without them this runs a server of its own,
-	 * says so once on the console, and [State.role] is `solo`.
+	 * in memory, says so once on the console, and [State.role] is `solo`.
 	 *
 	 * Only the leader loads the module, so only the leader is told
 	 * [Opts.onProgress].
@@ -396,20 +435,26 @@ export async function start(opts: Opts): Promise<Sandbox> {
 	const url = opts.url ?? '/app.wasm'
 
 	return begin(mode, opts.name ?? 'payday', {
-		boot: () => boot(opts, mode),
+		load: () => loaded(opts, mode),
 		probe: (v) => probe(url, v),
 		sharing,
 		warn: (m) => console.warn(m),
 	})
 }
 
-/** boot loads the module and starts the server in a worker. */
-async function boot(opts: Opts, mode: Mode): Promise<Host> {
+/** loaded is the module, ready to start a server of as many times as asked. */
+async function loaded(opts: Opts, mode: Mode): Promise<Module> {
 	// Only `shared` asks for the validator: a leader has to say which build it
-	// runs. `tab` keeps the shortcut it always had, where `open` does the
-	// fetching when there is no cache and no progress to report.
+	// runs, and decides by it which data it starts on. `tab` keeps the
+	// shortcut it always had, where `open` does the fetching when there is no
+	// cache and no progress to report.
 	const { app, validator } = await load(opts, mode === 'shared')
 
+	return { validator, start: (env) => boot(opts, app, validator, env) }
+}
+
+/** boot starts a server of the module in a worker. */
+async function boot(opts: Opts, app: WasmApp | string, validator: Validator | undefined, env: Record<string, string> | undefined): Promise<Host> {
 	const sock = await open(app, {
 		// Against the document rather than this module: what the app passed is
 		// its own file, and a bundler rewrites where that lands.
@@ -418,6 +463,10 @@ async function boot(opts: Opts, mode: Mode): Promise<Host> {
 		// Same, and only when it was said: `open` has a default and passing
 		// `undefined` is not the same as not passing it.
 		...(opts.wasmExec === undefined ? {} : { wasmExec: new URL(opts.wasmExec, location.href) }),
+
+		// Only what a mode asks for: `tab` hands the program nothing, and its
+		// server keeps everything in memory, as it always did.
+		...(env === undefined ? {} : { env }),
 	})
 
 	return {
@@ -446,15 +495,59 @@ async function boot(opts: Opts, mode: Mode): Promise<Host> {
 }
 
 /**
- * sharing is the two things `shared` needs from the page, or nothing where it
- * has not both.
+ * sharing is what `shared` needs from the page, or nothing where it has not
+ * all of it.
  */
-function sharing(): { locks: Locks; channel(name: string): Channel } | undefined {
+function sharing(): { locks: Locks; channel(name: string): Channel; keep: Keep } | undefined {
 	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+	const storage = typeof navigator === 'undefined' ? undefined : navigator.storage
 	if (locks === undefined || typeof BroadcastChannel === 'undefined') return undefined
+	if (storage?.getDirectory === undefined || typeof localStorage === 'undefined') return undefined
 
 	const Ch = BroadcastChannel
-	return { locks, channel: (name) => new Ch(name) }
+	const root = () => storage.getDirectory!()
+	return { locks, channel: (name) => new Ch(name), keep: kept(localStorage, root) }
+}
+
+/**
+ * kept is where the leader keeps [Kept]: `localStorage`, under the lock's own
+ * name, because it is a few bytes that only the holder of that lock writes and
+ * every leader reads before anything else -- synchronously, which is the
+ * point. A file beside the data would be the same bytes behind a promise.
+ */
+function kept(store: NonNullable<typeof localStorage>, root: () => Promise<Dir>): Keep {
+	const key = (name: string) => `${KEPT}:${name}`
+
+	return {
+		read(name) {
+			const raw = store.getItem(key(name))
+			if (raw === null) return undefined
+
+			const v = JSON.parse(raw) as Partial<Kept> | null
+			if (typeof v?.generation !== 'string' || typeof v.up !== 'boolean') return undefined
+
+			return { generation: v.generation, up: v.up, ...(v.validator === undefined ? {} : { validator: v.validator }) }
+		},
+		write(name, v) {
+			store.setItem(key(name), JSON.stringify(v))
+		},
+		async sweep(name, keep) {
+			let dir: Dir
+			try {
+				dir = await (await (await root()).getDirectoryHandle(KEPT)).getDirectoryHandle(dirName(name))
+			} catch {
+				// Nothing kept yet, which is nothing to remove.
+				return
+			}
+
+			const gone: string[] = []
+			for await (const v of dir.values()) if (v.name !== keep) gone.push(v.name)
+
+			// Each on its own: one a dying worker still holds is no reason to
+			// keep the rest.
+			await Promise.all(gone.map((v) => dir.removeEntry(v, { recursive: true }).catch(() => {})))
+		},
+	}
 }
 
 /**
