@@ -526,9 +526,11 @@ before the chunks are let go: about twice the file at the peak, as
 `res.blob()` of an HTTP response can be. Nothing waits on the page's thread
 longer than a chunk.
 
-What it does not do is serve a URL: a row's `url` names nothing a browser
-opens in a page, so a file is shown by a `blob:` URL of what `download`
-answered, which is how a page shows one against a server too.
+What it does not do is serve a URL: under the sandbox a row's `url` names
+nothing a browser opens in a page, so a file is shown by a `blob:` URL of what
+`download` answered. That works against a server too, where an `<img src>` of
+the URL also works for a download admitted without a header
+([files](guide/files.md#10-from-a-page)).
 
 ### Two imports that must share a realm
 

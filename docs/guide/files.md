@@ -193,7 +193,7 @@ sandbox as it does against a server** -- the same client, the same chain
 admitting each request, the same limit, kept in the page's store: memory in a
 sandbox of a tab's own, the database in one the tabs share. What it cannot do
 is serve a URL: a row's `url` names nothing a browser opens there, so a page
-shows a file by a `blob:` URL of what it downloaded, as it does anyway
+under the sandbox shows a file by a `blob:` URL of what it downloaded
 ([section 10](#10-from-a-page)).
 
 ## 3. Up, told, read, down
@@ -532,9 +532,10 @@ a download. A panic while the bytes move is logged as a call's is and answered
   'none'; sandbox` and `Cache-Control: private, no-cache`. The type the client
   wrote is kept on the row and not served, and nothing a request said or a row
   holds becomes a header: a file served as the type its uploader chose is an
-  HTML page on the app's origin, running in whoever opens it. A page that wants
-  to show a picture reads the bytes and makes a `blob:` URL of the row's
-  `media_type`.
+  HTML page on the app's origin, running in whoever opens it. An image element
+  decodes a picture by its bytes and shows PNG, JPEG and WebP served so; but
+  for a download, nothing else in a page makes use of the response. An SVG is
+  not shown. Section 10 has both ways to show a picture.
 - **A download sent to the bucket** (S3, `307` or the URL an ask is answered
   with) is answered by the bucket, with the bucket's headers: the ones above
   are the handler's, for a file it serves itself. The signed URL is a bearer's
@@ -557,7 +558,8 @@ a download. A panic while the bytes move is logged as a call's is and answered
 - **No URL in the sandbox.** A page that is the whole server has no listener:
   its client reaches the handler over the sandbox's own connection, and a
   row's `url` there names nothing a browser opens -- no link, no `<img src>`,
-  neither of which a page uses against a server either. A file under the sandbox
+  both of which work against a server for a download the chain admits without
+  a header (section 10). A file under the sandbox
   is in the page's store: gone at a reload in a sandbox of a tab's own, kept
   with the rows in one the tabs share, and gone with them on a reset.
 
@@ -663,20 +665,67 @@ for a caller of no tenant, or for a row of another tenant on a store that
 cannot take a file from its pool. A small file goes inside the call instead,
 with no second request: `manual: await embed(file)`.
 
-**Shown.** `download` answers the bytes as a `Blob` of the row's `media_type`
--- the server sends every file as `application/octet-stream`, section 8 says
-why -- and a page shows it by a `blob:` URL:
+**Shown, by its URL.** Against a server, a row's URL is the `src` of an
+`<img>` as it is:
 
 ```tsx
-const blob = await files.download(row.manual)
+<img src={files.url(row.portrait)} />           // the row's ref.url, on the server's address
+<img src={`${ADDR}/profile/${alias}`} />        // a route of the app's that redirects to it
+```
+
+The second is a route of the app's own -- served through the chain, as
+[a route of your own, as a call](server.md#a-route-of-your-own-as-a-call)
+says -- that answers `302` to the current picture's URL, so the address of a
+person's picture stays when the picture changes. On a store that signs URLs
+the `<img>` follows the server's `307` on to the bucket. An image element needs
+no CORS, from the server on another origin or from the bucket: the page never
+reads the bytes. An `embedded` asset has no URL; `files.url` is for a `ref`.
+
+What it needs is **a download admitted without a header.** An `<img>` sends
+the cookies the browser holds for the server, and nothing a page adds -- no
+`Authorization`, no `payday-identity`. So it serves:
+
+- a page signed in by a session cookie (`session.tsx`), on the server's own
+  site -- the cookie is `SameSite=Lax`, and is not sent on an image request
+  from another site. The download is admitted as the session the browser
+  holds, whoever signed in last; the digest is the access right (section 8),
+  so that is all a picture needs.
+- any page, where the server's public set (`s.Public`, the methods served to
+  a caller with no credential) names `asset.MethodDownload`: pictures anybody
+  may see.
+
+A page holding a token (`main.tsx`) has it on no image request, and the
+download is refused `unauthenticated`.
+
+PNG, JPEG and WebP render this way in Chromium 160 and Firefox 162 -- from the
+handler's own response, straight, from another origin, and through a `302`
+and a `307` to another origin. An SVG does not: both answer the element with
+`error`, so a page does not show an SVG by its URL. A browser takes an SVG for
+an image only when it is served as `image/svg+xml`, and every file here is
+`application/octet-stream` (section 8).
+
+**Shown, by its bytes.** Under the sandbox no URL reaches the server in the
+page (below), and a page holding a token has nothing to put on an image
+request. A page that must run under both, or that holds a token, reads the
+bytes and makes a `blob:` URL of them. `download` answers them as a `Blob` of the
+row's `media_type` -- the server sends every file as
+`application/octet-stream`, section 8 says why:
+
+```tsx
+const blob = await files.download(row.portrait)
 const src = URL.createObjectURL(blob)        // <img src={src}>, and URL.revokeObjectURL(src) when it goes
 ```
 
-It asks where the file is, and fetches it from the bucket by `directFetch`
-where the server answers with a URL; from the server otherwise. An `embedded`
-asset is answered from its own bytes, without a request.
-`files.url(asset)` is the absolute URL, for a link a person follows with a
-cookie their browser sends on its own -- never for an `<img src>`.
+A `blob:` URL names the `Blob` and does not copy the bytes into a string, so
+it serves a file of any size; it holds the bytes until it is revoked, or until
+the page is unloaded. A `data:` URL would put them in the DOM as base64, a
+third larger. A page that sets a CSP allows it in `img-src` (`img-src 'self'
+blob:`). A `blob:` URL says nothing of which file it is, so a page being
+debugged gives the element the digest -- `data-asset={digest}`, or a `title`.
+
+`download` asks where the file is, and fetches it from the bucket by
+`directFetch` where the server answers with a URL; from the server otherwise.
+An `embedded` asset is answered from its own bytes, without a request.
 
 **Refused.** Every failure is a `ConnectError`, read as a call's is: the code the
 server refused with, its message and its details, so `@lesomnus/payday/pderr`
@@ -884,11 +933,11 @@ exists.
   a picture served as an image -- is served through the chain as a call
   ([a route of your own, as a call](server.md#a-route-of-your-own-as-a-call)),
   and is the same door.
-- **The URL straight into `<img src>`.** The browser sends that request with no
-  header, so a token credential is not on it, and what the server answers is
-  `application/octet-stream` as an attachment, which no page renders -- by
-  design (section 8). Download it, and show a `blob:` URL of the row's
-  `media_type`.
+- **The URL into `<img src>` on a page holding a token.** The browser sends
+  that request with its cookies and no header, so the token is not on it and
+  the download is refused. Download the file with the client and show a `blob:`
+  URL of the bytes, or let a cookie or the public set admit the download
+  (section 10).
 
 ## 14. What is not here yet
 

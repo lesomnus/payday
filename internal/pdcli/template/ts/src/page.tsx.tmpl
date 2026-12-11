@@ -29,8 +29,10 @@ import { TenantService } from '../gen/app/payday/tenant_svc_pb.js'
  * `files` is how a file goes up and comes down, made beside the transport in
  * `main.tsx`, or `session.tsx`. Nothing here has a file yet: a field of `payday.Asset` on an
  * entity is written with what `files.upload` answers, and shown by a `blob:`
- * URL of what `files.download` answers -- never by its URL in an `<img src>`,
- * which carries no credential. See docs/guide/files.md.
+ * URL of what `files.download` answers. `files.url` in an `<img src>` works
+ * only for a download admitted without a header: an image request carries the
+ * session cookie, and not the token `main.tsx` holds, and under the sandbox no
+ * URL reaches the server. See docs/guide/files.md.
  */
 export function Page(props: { who: string; files: AssetClient; onSignOut: () => void }): React.ReactNode {
 	// `@acme/admin` -- the tenant this credential is inside.
