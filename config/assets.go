@@ -21,6 +21,7 @@ import (
 //	  max_upload_size: 67108864     # 64 MiB
 //	  max_embedded_size: 65536      # 64 KiB
 //	  redirect_ttl: 5m              # a download URL a bucket signed is good for
+//	  upload_ttl: 5m                # an upload URL a bucket signed is good for
 //
 // # Nothing named is no files
 //
@@ -95,6 +96,14 @@ type AssetsConfig struct {
 	// five minutes. Whoever holds the URL until then downloads the file, so
 	// it is kept short: it need only outlast the redirect.
 	RedirectTTL time.Duration `yaml:"redirect_ttl"`
+
+	// UploadTTL is how long a URL a store signs for an upload is good for,
+	// on a store that signs them -- S3's -- where a client asked where to
+	// send a file is answered with one, and sends the bytes straight to the
+	// bucket. Zero is [asset.DefaultUploadTTL], five minutes. Whoever holds
+	// the URL until then can send those bytes and no others, so it is kept
+	// short: the client asks with the digest in hand and sends at once.
+	UploadTTL time.Duration `yaml:"upload_ttl"`
 }
 
 // Store is the store this block names, in `dir`, and nil for none: for an app
@@ -191,6 +200,7 @@ func (c AssetsConfig) On(stores flob.Stores) (*asset.Store, error) {
 		UploadLimit:   c.MaxUploadSize,
 		EmbeddedLimit: c.MaxEmbeddedSize,
 		RedirectTTL:   c.RedirectTTL,
+		UploadTTL:     c.UploadTTL,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("assets: %w", err)
@@ -210,6 +220,8 @@ func (c AssetsConfig) check() error {
 		return fmt.Errorf("assets.max_embedded_size: %d is less than nothing; zero is the default, %d", c.MaxEmbeddedSize, asset.DefaultEmbeddedLimit)
 	case c.RedirectTTL < 0:
 		return fmt.Errorf("assets.redirect_ttl: %s is less than nothing; zero is the default, %s", c.RedirectTTL, asset.DefaultRedirectTTL)
+	case c.UploadTTL < 0:
+		return fmt.Errorf("assets.upload_ttl: %s is less than nothing; zero is the default, %s", c.UploadTTL, asset.DefaultUploadTTL)
 	}
 
 	return nil

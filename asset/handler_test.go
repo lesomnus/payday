@@ -160,6 +160,11 @@ func TestHandlerRoutes(t *testing.T) {
 		"/assets/" + strings.ReplaceAll(tenant.String(), "-", ""),
 		"/assets/" + pdid.Nil.String(),
 		"/assets/robots",
+		"/assets/@acme",
+		"/assets/@acme/" + digest,
+		"/assets/@",
+		"/assets/__",
+		"/assets/_/",
 		"/assets/" + tenant.String() + "/",
 		"/assets/" + tenant.String() + "/" + strings.ToUpper(digest),
 		"/assets/" + tenant.String() + "/" + strings.TrimPrefix(digest, "sha256:"),
@@ -202,7 +207,7 @@ func TestHandlerRefusesTheWrongBody(t *testing.T) {
 	srv := serve(t, s, as(tenant, tenant))
 
 	t.Run("type", func(t *testing.T) {
-		for _, ct := range []string{"", "text/plain", "multipart/form-data; boundary=x", "application/x-www-form-urlencoded", "application/json"} {
+		for _, ct := range []string{"", "text/plain", "multipart/form-data; boundary=x", "application/x-www-form-urlencoded", "application/xml"} {
 			res, b := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"), "Content-Type", ct)
 			require.Equal(t, http.StatusUnsupportedMediaType, res.StatusCode, ct)
 			code, _ := refusal(t, b)
@@ -211,6 +216,15 @@ func TestHandlerRefusesTheWrongBody(t *testing.T) {
 
 		res, _ := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"), "Content-Type", "application/octet-stream; charset=binary")
 		require.Equal(t, http.StatusCreated, res.StatusCode, "parameters are fine")
+
+		// JSON is an ask, and a body that is not one is refused as one, and
+		// not kept as a file.
+		res, b := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"), "Content-Type", "application/json")
+		require.Equal(t, http.StatusBadRequest, res.StatusCode, string(b))
+		code, _ := refusal(t, b)
+		require.Equal(t, "invalid_argument", code)
+		_, err := s.Claim(t.Context(), tenant, ref(string(flob.DigestFromBytes([]byte("x"))), 0))
+		require.NoError(t, err, "the bytes the upload above sent, and nothing else")
 	})
 
 	t.Run("a length said to be too long is not read", func(t *testing.T) {
@@ -367,10 +381,10 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	more := []byte("into another namespace")
 	res, b = do(t, http.MethodPost, srv.URL+"/assets/"+other.String(), bytes.NewReader(more))
 	x.Equal(http.StatusCreated, res.StatusCode, string(b))
-	_, err := s.Claim(t.Context(), other, ref(string(flob.DigestFromBytes(more)), 0))
+	_, err := read(t, s, other, string(flob.DigestFromBytes(more)))
 	x.NoError(err, "landed in the namespace the path named")
-	_, err = s.Claim(t.Context(), mine, ref(string(flob.DigestFromBytes(more)), 0))
-	x.Equal(codes.FailedPrecondition, status.Code(err), "and in no other")
+	_, err = read(t, s, mine, string(flob.DigestFromBytes(more)))
+	x.Equal(codes.NotFound, status.Code(err), "and in no other")
 
 	// A caller of no tenant names the one it means.
 	srv = serve(t, s, as(pdid.Nil, mine))

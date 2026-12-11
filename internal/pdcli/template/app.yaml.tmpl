@@ -131,8 +131,9 @@ spin:
 # tables are made where this app's are -- `init`, and `serve` with
 # `db.migrate: true`.
 #
-# `max_upload_size` and `max_embedded_size` are bytes; `redirect_ttl` is how
-# long a download URL a bucket signed is good for, on a store that signs them.
+# `max_upload_size` and `max_embedded_size` are bytes; `redirect_ttl` and
+# `upload_ttl` are how long a download and an upload URL a bucket signed are
+# good for, on a store that signs them.
 # A file nothing refers to is not removed: that is the store's own reclaim, or
 # a bucket's lifecycle rules.
 #
@@ -143,3 +144,4 @@ spin:
 #   max_upload_size: 67108864
 #   max_embedded_size: 65536
 #   redirect_ttl: 5m
+#   upload_ttl: 5m

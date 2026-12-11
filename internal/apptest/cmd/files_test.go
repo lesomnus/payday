@@ -495,3 +495,40 @@ func TestAFileInTheDatabaseIsInItsTablesForTheNextProcess(t *testing.T) {
 	x.Equal(http.StatusOK, res.StatusCode, body)
 	x.Equal(string(content), body)
 }
+
+// TestAFileIsNamedByAliasOrAsTheCallersOwn: `@acme` is the tenant of that
+// alias, by this app's own lookup, and `_` the caller's; each for an upload,
+// an ask and a download. An alias of nobody is a file that is not there, and
+// what the server writes holds the identifier.
+func TestAFileIsNamedByAliasOrAsTheCallersOwn(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+	srv := b.serving(t)
+	content := "named by alias"
+	digest := string(flob.DigestFromBytes([]byte(content)))
+
+	res, body := send(t, srv, http.MethodPost, "/assets/@acme", strings.NewReader(content), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	_, _, _, err := b.Assets.Open(ctx, b.Tenant, digest)
+	x.NoError(err, "in acme's namespace")
+
+	for _, p := range []string{"/assets/@acme/" + digest, "/assets/_/" + digest, b.Assets.URL(b.Tenant, digest)} {
+		res, body = send(t, srv, http.MethodGet, p, nil, "@acme/admin")
+		x.Equal(http.StatusOK, res.StatusCode, "%s: %s", p, body)
+		x.Equal(content, body)
+	}
+
+	res, body = send(t, srv, http.MethodPost, "/assets/@acme", strings.NewReader(`{"ref": {"digest": "`+string(flob.DigestFromBytes([]byte("asked")))+`", "size": "5"}}`), "@acme/admin", "Content-Type", "application/json")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	x.JSONEq(`{"upload": {"method": "POST", "url": "/assets/`+b.Tenant.String()+`"}}`, body)
+
+	missing := string(flob.DigestFromBytes([]byte("nowhere")))
+	none, noneBody := send(t, srv, http.MethodGet, b.Assets.URL(b.Tenant, missing), nil, "@acme/admin")
+	nobody, nobodyBody := send(t, srv, http.MethodGet, "/assets/@nobody/"+digest, nil, "@acme/admin")
+	x.Equal(http.StatusNotFound, nobody.StatusCode, nobodyBody)
+	x.Equal(none.StatusCode, nobody.StatusCode)
+	x.Equal(noneBody, nobodyBody)
+
+	res, body = send(t, srv, http.MethodGet, "/assets/@acme/"+digest, nil, "")
+	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
+}

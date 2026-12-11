@@ -188,8 +188,8 @@ func TestTheRefusalsOfTheWire(t *testing.T) {
 		require.NoError(t, err)
 		_, err = s.store.Claim(t.Context(), other, a)
 		require.NoError(t, err, "uploaded to another namespace than the one named")
-		_, err = s.store.Claim(t.Context(), s.tenant, a)
-		require.Equal(t, codes.FailedPrecondition, status.Code(err), "uploaded to the caller's own as well")
+		_, _, _, err = s.store.Open(t.Context(), s.tenant, a.GetRef().GetDigest())
+		require.Equal(t, codes.NotFound, status.Code(err), "uploaded to the caller's own as well")
 	})
 	t.Run("a file not there", func(t *testing.T) {
 		s := serve(t, asset.Options{}, believing())
@@ -312,14 +312,19 @@ func TestAnAddressWithAPathKeepsIt(t *testing.T) {
 	x.Equal("behind a proxy", string(b))
 }
 
-// TestALengthKnownIsSaid:a reader that can tell its length is sent with it --
-// a file among them, from where it has got to -- and one that cannot is sent
-// chunked.
+// TestALengthKnownIsSaid: a reader that can tell its length is sent with it --
+// a file among them, from where it has got to, after it was read for its
+// digest -- and one that cannot is sent chunked.
 func TestALengthKnownIsSaid(t *testing.T) {
 	x := require.New(t)
 
 	var length atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/octet-stream" {
+			// A server before the ask, which takes the bytes alone.
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
 		length.Store(r.ContentLength)
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "application/json")

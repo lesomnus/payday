@@ -953,7 +953,9 @@ same instances, kept by `Grpc` as `s.unary` and handed to the file handler by
 and its connection as the peer, so authentication, the limiter and its
 buckets, the access record, the gate and the closed methods treat it as they
 treat a call, and what an interceptor sets with `grpc.SetHeader` reaches the
-HTTP response.
+HTTP response. So is a client's ask where to send a file's bytes, and on a
+store that signs URLs the bytes then go between the client and the bucket,
+by a URL handed out only once the chain admitted the call.
 
 The chain admits and nothing more. Not run for a file request:
 

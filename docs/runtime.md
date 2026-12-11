@@ -74,7 +74,7 @@ table is for finding the right one.
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
 | [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is |
 | [`spin`](../spin) | background work a layer has, found rather than declared |
-| [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's namespace, claimed for the row's tenant by digest as a write refers to one, downloaded through the app's own interceptors -- or from the bucket, on a store that signs URLs -- and erased when the app says so |
+| [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's namespace -- or straight to the bucket, on a store that signs URLs, after the client asked -- claimed for the row's tenant by digest as a write refers to one, from wherever the store holds it, downloaded through the app's own interceptors -- or from the bucket -- and erased when the app says so |
 | [`meter`](../meter) | what each tenant holds, measured on a schedule and on request, and handed to the app's sink: the readings of `pd.Meters` and of the app's own meters, and the convention for flows |
 | [`entitle`](../entitle) | what each tenant is entitled to: a copy of a source's grants, read in the transaction of the write it decides -- a limit locked there -- and the follower that keeps it, through the `pd.Entitlements` and `pd.EntitlementCopy` an app that declares one is generated |
 | [`watch`](../watch) | publishes what a call changed, once its transaction committed |
@@ -1718,9 +1718,11 @@ row still refers to and says so; and the trail's half, `Policy.Forget`, which
 finds nothing of a file field declared `personal` to blank, its digest
 included, since such a field is on the trail at no level. A tenant leaving is
 `s.Assets.Empty(ctx, tenant)` beside `PurgeTenant`. An erased file cannot be
-downloaded or claimed from the moment it returns; its bytes are gone at once on
-a memory store, as a rule on a directory store, and on any store by the
-store's reclaim.
+downloaded from the tenant's namespace from the moment it returns, nor claimed
+again while no other namespace holds the same bytes -- a claim takes a file
+from wherever the store holds it; its bytes are gone at once on a memory
+store, as a rule on a directory store, and on any store by the store's
+reclaim.
 
 ### The access record (#111)
 

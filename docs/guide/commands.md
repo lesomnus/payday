@@ -397,10 +397,15 @@ the server at `manual.embedded`, and the command says the server's HTTP address
 is what it is missing. `pdcmd.StaticFiles(c)` is the one for a client already
 made. [Files](files.md#12-from-the-command-line) has an app's wiring of it.
 
-An upload goes to the namespace of the caller's own tenant, and a row takes
-only a file of its own tenant's. A caller who sees several tenants and writes a row of
-another one -- or who is of no tenant -- says which with `--files-for`, the
-tenant's identifier, on `add`, `patch` and an app's methods:
+The client asks the server first, with the file's digest and size: a file the
+server holds already is not sent again, and on a store that signs URLs -- S3
+-- the bytes go straight to the bucket.
+
+An upload goes to the namespace of the caller's own tenant, and a row of
+another tenant takes it from there as it claims it. A caller who is of no
+tenant -- or whose server keeps its files in a store that cannot take a file
+from its pool -- says which tenant with `--files-for`, the tenant's identifier,
+on `add`, `patch` and an app's methods:
 
 ```sh
 $ app robot add --files-for 01a0011c-5078-8018-ad01-940b1f868ded @other/arm-01 '{"manual": "@./manual.pdf"}'

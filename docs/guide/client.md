@@ -803,14 +803,18 @@ const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain 
 // which the query layer says on every call and the transport does not.
 const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY_HEADER]: identity } })
 
-const manual = await files.upload(file)                 // its digest, the File's name and type
+const manual = await files.upload(file)                 // hashed, asked about, sent where the server says
 await robots.patch({ ref, manual })                      // the row claims it
 const src = URL.createObjectURL(await files.download(row.manual))
 ```
 
 A row's file is shown by a `blob:` URL of what `download` answers, typed by the
 row's `media_type` -- never by its URL in an `<img src>`, which carries no
-header and is served as bytes no page renders. A refusal is a `ConnectError`
+header and is served as bytes no page renders. On a server whose store signs
+URLs -- S3 -- both go straight to the bucket, by a URL the server hands out,
+and the page's credential and identity header never go there: the bucket's
+CORS allows the page's origin (see [files](files.md#2-turning-it-on)). A
+refusal is a `ConnectError`
 like a call's, and `pderr` reads it the same. Left without the identity
 header, a cookie page's upload made for one person's store under the next
 person's cookie goes into the wrong tenant; with it, it is refused as the call

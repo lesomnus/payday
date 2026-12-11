@@ -16,6 +16,21 @@
 // request's headers: one credential for the connection and for the files,
 // written once.
 //
+// # Where the bytes go
+//
+// An upload asks the server first, with the file's digest and size, which
+// are computed here: the server answers that it holds the file already, or
+// with a URL its store signed -- a bucket's, where the bytes are sent
+// straight to it -- or with its own upload path. A download asks where the
+// file is, and is answered with a URL the store signed, or with the bytes. A
+// request to a URL the store signed is made anew, and carries nothing of the
+// app's: no credential, no metadata, only what the server said to send. It
+// is sent with the same [http.Client], so a transport of the client's own
+// that adds a credential to every request adds it there too.
+//
+// A server that does not know the ask -- one before it -- refuses it as a
+// body of the wrong type, and the bytes are sent to it as they always were.
+//
 // # A refusal is a status
 //
 // The handler answers a refusal as Connect's JSON of a status, and this reads
@@ -34,7 +49,9 @@ package assetclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +60,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"google.golang.org/genproto/googleapis/rpc/status"
@@ -156,13 +174,19 @@ func MediaType(t string) UploadOption { return func(u *uploading) { u.mediaType 
 //
 // The name and the type are this side's: the server's answer has neither,
 // since the bytes are all an upload sends and the same bytes are one file
-// whatever each row calls them. Nothing is hashed here either; the digest is
-// the server's.
+// whatever each row calls them.
 //
-// A reader that knows its length -- a [bytes.Reader], a [strings.Reader], a
-// regular file -- is sent with a `Content-Length`, which a server refuses 413
-// before reading any of it when it is over the limit; any other is sent
-// chunked, and refused when the limit is reached.
+// A reader that can be read again -- an [io.Seeker], a [bytes.Reader], a
+// [strings.Reader], a regular file -- is read once for its digest, from where
+// it is to its end, and the server is asked where the bytes go; see the note
+// on the package. They are then sent from where the reader was, or not at
+// all, for a file the server holds already. Any other reader is sent to the
+// server as it is read, and the digest is the server's.
+//
+// What is sent to the server is sent with a `Content-Length` where the reader
+// knows its length, which a server refuses 413 before reading any of it when
+// it is over the limit; any other is sent chunked, and refused when the limit
+// is reached.
 func (c *Client) Upload(ctx context.Context, r io.Reader, opts ...UploadOption) (*pdpb.Asset, error) {
 	u := uploading{}
 	for _, o := range opts {
@@ -174,6 +198,185 @@ func (c *Client) Upload(ctx context.Context, r io.Reader, opts ...UploadOption) 
 		p += u.tenant.String()
 	}
 
+	a, err := c.upload(ctx, p, r)
+	if err != nil {
+		return nil, err
+	}
+
+	a.SetName(u.name)
+	a.SetMediaType(u.mediaType)
+
+	return a, nil
+}
+
+// upload is the bytes of `r` to the namespace `p` names: asked about first
+// where `r` can be read again, and sent to the server otherwise.
+func (c *Client) upload(ctx context.Context, p string, r io.Reader) (*pdpb.Asset, error) {
+	rs, ok := r.(io.ReadSeeker)
+	if !ok {
+		return c.send(ctx, p, r)
+	}
+	start, err := rs.Seek(0, io.SeekCurrent)
+	if err != nil {
+		// A pipe or a terminal, which is a file and cannot be read twice.
+		return c.send(ctx, p, r)
+	}
+
+	h := sha256.New()
+	size, err := io.Copy(h, rs)
+	if err != nil {
+		return nil, grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read: %v", err)
+	}
+	digest := "sha256:" + hex.EncodeToString(h.Sum(nil))
+	rewind := func() error {
+		if _, err := rs.Seek(start, io.SeekStart); err != nil {
+			return grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read again: %v", err)
+		}
+		return nil
+	}
+
+	to, err := c.ask(ctx, p, digest, size)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case to == nil:
+		// A server before the ask, which took it for an upload of the wrong
+		// type and kept nothing.
+		if err := rewind(); err != nil {
+			return nil, err
+		}
+		return c.send(ctx, p, rs)
+
+	case to.Asset != nil:
+		a := &pdpb.Asset{}
+		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(to.Asset, a); err != nil || a.GetRef().GetDigest() != digest {
+			return nil, grpcstatus.Errorf(codes.Internal, "POST %s answered an ask about %s with another file: %q", p, digest, clip(to.Asset))
+		}
+		return a, nil
+	}
+
+	if err := rewind(); err != nil {
+		return nil, err
+	}
+	if here, ok := serverPath(to.Upload.URL); ok {
+		if to.Upload.Method != http.MethodPost {
+			return nil, grpcstatus.Errorf(codes.Internal, "POST %s answered an ask with %s %s, and this server takes the bytes by POST", p, to.Upload.Method, here)
+		}
+		return c.send(ctx, here, rs)
+	}
+	if err := c.direct(ctx, to.Upload, io.LimitReader(rs, size), size); err != nil {
+		return nil, err
+	}
+
+	return pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: digest, Size: size}.Build()}.Build(), nil
+}
+
+// asked is the answer to an ask; see `asset.Handler`.
+type asked struct {
+	Asset  json.RawMessage `json:"asset"`
+	Upload *uploadTo       `json:"upload"`
+}
+
+// uploadTo is a request to send the bytes with.
+type uploadTo struct {
+	Method  string            `json:"method"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+	Expires string            `json:"expires"`
+}
+
+// ask asks the server where the bytes of `digest`, `size` long, go for the
+// namespace `p` names: nil for a server that does not know the ask.
+func (c *Client) ask(ctx context.Context, p, digest string, size int64) (*asked, error) {
+	b, err := protojson.Marshal(pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: digest, Size: size}.Build()}.Build())
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := c.request(ctx, http.MethodPost, p, bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	res, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+
+	// What a server before the ask answers a body that is not the bytes,
+	// before anything else; the one that knows it never does.
+	if res.StatusCode == http.StatusUnsupportedMediaType {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+		return nil, nil
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, refusal(res)
+	}
+
+	b, err = io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return nil, unreachable(req, err)
+	}
+	var to asked
+	if err := json.Unmarshal(b, &to); err != nil || (len(to.Asset) == 0) == (to.Upload == nil) {
+		return nil, grpcstatus.Errorf(codes.Internal, "%s %s answered an ask with what is not an answer to one: %q", req.Method, req.URL.Redacted(), clip(b))
+	}
+
+	return &to, nil
+}
+
+// direct sends `body`, `size` bytes, by the request a store signed: made
+// anew, with exactly the headers the server said and nothing of the app's.
+// A 412 is the store holding the bytes already -- another upload of the same
+// file got there first -- which is what this was for.
+func (c *Client) direct(ctx context.Context, to *uploadTo, body io.Reader, size int64) error {
+	if err := storeURL(to.URL); err != nil {
+		return err
+	}
+	if to.Method != http.MethodPut && to.Method != http.MethodPost {
+		return grpcstatus.Errorf(codes.Internal, "the server answered an ask with %s, which is not a method a file is sent by", to.Method)
+	}
+
+	if size == 0 {
+		body = http.NoBody
+	}
+	req, err := http.NewRequestWithContext(ctx, to.Method, to.URL, io.NopCloser(body))
+	if err != nil {
+		return grpcstatus.Errorf(codes.Internal, "the server answered an ask with a request that cannot be made: %v", err)
+	}
+	req.ContentLength = size
+	for k, v := range to.Headers {
+		if strings.EqualFold(k, "Content-Length") {
+			// The length is the request's own, which net/http writes from
+			// ContentLength; held to it here, since the signature is.
+			if v != strconv.FormatInt(size, 10) {
+				return grpcstatus.Errorf(codes.Internal, "the server signed an upload of %s bytes, and the file is %d", v, size)
+			}
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+
+	res, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+
+	if res.StatusCode/100 == 2 || res.StatusCode == http.StatusPreconditionFailed {
+		return nil
+	}
+
+	return grpcstatus.Errorf(codeOf(res.StatusCode), "%s %s answered %s", req.Method, req.URL.Redacted(), res.Status)
+}
+
+// send is the bytes of `r` to the server's upload path `p`, and the file it
+// answers with.
+func (c *Client) send(ctx context.Context, p string, r io.Reader) (*pdpb.Asset, error) {
 	req, err := c.request(ctx, http.MethodPost, p, r)
 	if err != nil {
 		return nil, err
@@ -203,15 +406,35 @@ func (c *Client) Upload(ctx context.Context, r io.Reader, opts ...UploadOption) 
 		return nil, grpcstatus.Errorf(codes.Internal, "%s %s answered %s with what is not a file: %q", req.Method, req.URL.Redacted(), res.Status, clip(b))
 	}
 
-	a.SetName(u.name)
-	a.SetMediaType(u.mediaType)
-
 	return a, nil
+}
+
+// serverPath is `u` when it is a path on the server, which is what the server
+// writes for its own upload path; anything else is somewhere else.
+func serverPath(u string) (string, bool) {
+	v, err := url.Parse(u)
+	if err != nil || v.Scheme != "" || v.Host != "" || v.User != nil || !strings.HasPrefix(v.Path, "/") || v.RawQuery != "" || v.Fragment != "" {
+		return "", false
+	}
+
+	return v.Path, true
+}
+
+// storeURL refuses a URL the server answered with as a store's that is not
+// one a request can be sent to.
+func storeURL(u string) error {
+	v, err := url.Parse(u)
+	if err != nil || (v.Scheme != "https" && v.Scheme != "http") || v.Host == "" {
+		return grpcstatus.Errorf(codes.Internal, "the server answered with %q as where its store is, and that is not a URL of one", u)
+	}
+
+	return nil
 }
 
 // Download answers with the bytes of `a`: what it carries, for an `embedded`
 // one, without a request; and for a `ref`, the body of a GET of its URL, which
-// the caller closes.
+// the caller closes -- or, where the server answers with where its store
+// keeps the file, of a GET of that, which carries nothing of the app's.
 //
 // The answer is the bytes and nothing about what they are. The server serves
 // every file as `application/octet-stream`; what the file is shown as is the
@@ -230,6 +453,10 @@ func (c *Client) Download(ctx context.Context, a *pdpb.Asset) (io.ReadCloser, er
 	if err != nil {
 		return nil, err
 	}
+	// Where the file is, rather than a redirect to it, which net/http would
+	// follow with every header of this request; a server that keeps the
+	// file itself answers with the bytes all the same.
+	req.Header.Set("Accept", "application/json")
 	res, err := c.do(req)
 	if err != nil {
 		return nil, err
@@ -237,6 +464,38 @@ func (c *Client) Download(ctx context.Context, a *pdpb.Asset) (io.ReadCloser, er
 	if res.StatusCode != http.StatusOK {
 		defer res.Body.Close()
 		return nil, refusal(res)
+	}
+	if t, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); t != "application/json" {
+		return res.Body, nil
+	}
+
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	if err != nil {
+		return nil, unreachable(req, err)
+	}
+	var at struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(b, &at); err != nil || at.URL == "" {
+		return nil, grpcstatus.Errorf(codes.Internal, "%s %s answered with what is not where the file is: %q", req.Method, req.URL.Redacted(), clip(b))
+	}
+	if err := storeURL(at.URL); err != nil {
+		return nil, err
+	}
+
+	// Made anew: nothing of the request above goes to the store.
+	direct, err := http.NewRequestWithContext(ctx, http.MethodGet, at.URL, nil)
+	if err != nil {
+		return nil, grpcstatus.Errorf(codes.Internal, "the server answered with a URL that cannot be requested: %v", err)
+	}
+	res, err = c.do(direct)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, grpcstatus.Errorf(codeOf(res.StatusCode), "%s %s answered %s", direct.Method, direct.URL.Redacted(), res.Status)
 	}
 
 	return res.Body, nil
