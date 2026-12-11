@@ -12,6 +12,86 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A page under the sandbox uploads and downloads its files
+
+**It applies to you** if your app has a sandbox (`pd sandbox init`, a
+`wasm/main.go`) and keeps files. A sandbox that serves none asks nothing.
+
+The sandbox serves the page the same `asset.Handler` a server serves over
+HTTP, on the connection the calls take (payday#447, the third step): a page's
+`AssetClient` given `box.assets` -- what `start` from
+`@lesomnus/payday/sandbox` answers, from the release after 0.1.10 -- uploads,
+downloads and asks as against a server, in `tab` and `shared` mode and from any
+tab, admitted by the page's own chain as `/payday.AssetService/Upload` and
+`/Download`. See [files](guide/files.md#10-from-a-page). A page that wrote its
+files with `embed` under the sandbox because nothing else worked may now use
+`upload` and `download` there as it does against a server, and read back what
+it wrote; `embed` works as it did.
+
+Three things in an app made before it:
+
+- **`cmd/serve.go`** has `Server.Files`, the handler both the listener and the
+  sandbox serve. One `pd new` writes from now on has it; one written before
+  adds it beside `Http`, and mounts with it:
+
+  ```go
+  func (s *Server) Files(ctx context.Context, chain grpc.UnaryServerInterceptor) *asset.Handler {
+  	if s.Assets == nil {
+  		return nil
+  	}
+
+  	return asset.NewHandler(ctx, s.Assets, chain, asset.WithAliases(tenantByAlias(s.Ungated)))
+  }
+  ```
+
+  ```go
+  s.Files(ctx, s.unary).Mount(h.ServeMux)
+  ```
+
+- **`wasm/main.go`** serves it. One `pd sandbox init` writes from now on does;
+  one written before chains its unary interceptors once, into the value both
+  the server and the files go through, passes the bridge by the stream
+  interceptors, and registers it:
+
+  ```go
+  unary := grpcx.ChainUnary([]grpc.UnaryServerInterceptor{ /* the interceptors it chained */ })
+  files := s.Files(ctx, unary)
+
+  srv := drpc.NewServer(gw,
+  	drpc.UnaryInterceptor(unary),
+  	drpc.ChainStreamInterceptor(asset.SkipBridge( /* the stream interceptors */ )...),
+  )
+  app.RegisterServer(srv, s.Walled)
+  if files != nil {
+  	files.RegisterBridge(srv)
+  }
+  ```
+
+  `asset.Handler.RegisterBridge` and `asset.SkipBridge` exist only in a build
+  for `GOOS=js`, so a server with a listener cannot serve the bridge by
+  mistake. Without `SkipBridge` the bridge's stream is put to the stream
+  interceptors, which authenticate it by a credential it does not carry --
+  the request inside it does -- and refuse it; without `RegisterBridge` a
+  page's client is refused `unimplemented` with a sentence that names both. Delete `wasm/` and run
+  `pd sandbox init` again to have it written whole.
+- **The page** gives its `AssetClient` what the sandbox answers in place of
+  the server's address, where it chooses the transport:
+
+  ```ts
+  const files = new AssetClient({ ...box.assets, headers: { authorization } })
+  ```
+
+  A client made with no address -- `new AssetClient()`, what a page under the
+  sandbox was told to make -- still refuses an upload and a download, now
+  saying to give it `box.assets`.
+
+`pd doctor` does not look for any of it: each one missing fails at the first
+upload with a refusal that names what is missing, and an app that keeps no
+files has nothing to add. A file's URL still names nothing a browser opens
+under the sandbox (`box.assets.baseUrl` is `payday-sandbox:`), so a page shows
+a file by a `blob:` URL of what `download` answers, as it does against a
+server.
+
 ## Files go straight to S3, and a row takes a file from wherever the store holds it
 
 **It applies to you** if your app keeps files. What changed (payday#447, the

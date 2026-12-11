@@ -468,6 +468,68 @@ is the simplest thing that is correct; a page that mirrors its store to
 IndexedDB opens it with the generation in its identity, so that
 `deleteOtherDisks` takes the old mirror away.
 
+### Files, with no listener
+
+A page uploads and downloads under the sandbox with the `AssetClient` it uses
+against a server, given `box.assets` in place of the server's address — an
+address that is no server's, `payday-sandbox:`, and a `fetch` that carries each
+request over `box.transport` to the server in the page. There, the Go program
+hands it to the same `asset.Handler` the process serves at `assets.path`
+(`files.RegisterBridge(srv)` in `wasm/main.go`), so it is admitted by the
+page's own chain as `/payday.AssetService/Upload` or `/Download`, held to the
+same limit and kept in the same store, and the answer goes back as the handler
+wrote it.
+
+The carrier is one internal method, `payday.AssetBridge/Fetch`: a stream each
+way of `google.protobuf.BytesValue`, the first message the HTTP head as JSON —
+method, path, headers, length up; status and headers down — and the rest the
+body, 64 KiB a message. Three ways were weighed, and this is the one that needed
+nothing new under it:
+
+- **A stream on the existing connection** (this). A follower's goes through the
+  leader as its calls do, as drpc frames, with nothing added to the relay; a
+  disconnection, a change of leader and a reset end it `Unavailable`, as they
+  end a call, because it *is* a call to the transport; the flow control that
+  paces a `Watch` paces a file, so 2 MiB of one is in flight at most. The
+  request inside is a request, so it carries its own headers, as over HTTP —
+  the stream is let past the stream interceptors (`asset.SkipBridge`), and the
+  request is put to the unary chain by the handler, once.
+- **A function the Go program exposes to its worker**, with message passing.
+  It would need a second protocol between the page and the worker — framing,
+  cancellation, back-pressure, errors — and, in `shared`, a second relay
+  between tabs beside the one drpc frames already take: everything the stream
+  has, written again.
+- **A Service Worker answering `/assets/*`.** It would make a plain URL work,
+  `<img src>` among them, and it is the most machinery of the three: a
+  registration with a scope, a lifecycle across reloads and builds, a page the
+  worker does not control until the next load, and a way from the Service
+  Worker to whichever tab runs the server. And a URL that opened a file
+  without the page's headers would be a door the chain does not see.
+
+Not a `.proto`: the method is declared in `asset/bridge.go` and `assets.ts` and
+nowhere else, since a message of its own would be a type in payday's schema,
+pushed to the registry and generated into every client, for two halves that
+are both payday's. And not on a real server: `RegisterBridge` is compiled only
+for `GOOS=js`.
+
+What a file costs the page, for one of 20 MB. Up: the client hashes it a 4 MiB
+slice at a time, then the bridge reads it a 64 KiB slice at a time as the
+window opens, so beyond the page's own `File` it holds a slice and the 2 MiB in
+flight; in the program, each message is copied out of the page and read by the
+store as it arrives, and the store holds the file — memory or the database,
+the store's own. In `shared` a follower's frames cross a `BroadcastChannel`,
+which hands each to every tab of the origin, so each tab sees the 2 MiB in
+flight pass, and the leader relays them. Down: the store's bytes are copied
+into messages of 64 KiB and out to the page, the client collects the chunks —
+20 MB — and makes one `Blob` of them, which the browser may copy once more
+before the chunks are let go: about twice the file at the peak, as
+`res.blob()` of an HTTP response can be. Nothing waits on the page's thread
+longer than a chunk.
+
+What it does not do is serve a URL: a row's `url` names nothing a browser
+opens in a page, so a file is shown by a `blob:` URL of what `download`
+answered, which is how a page shows one against a server too.
+
 ### Two imports that must share a realm
 
 The worker imports the SQLite wasm module and the transport worker in that
