@@ -12,6 +12,56 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## Files are not taken away, and the digest is the access right
+
+**It applies to you** if your app keeps files (`assets.dir`,
+`assets.database`, or a store it hands in). What changed (payday#447):
+
+- **Nothing removes a file nothing refers to.** The loop that compared the
+  files with the rows and erased what no row referred to is gone, with the
+  inbox an upload waited in. In `cmd/serve.go`, take out the line that puts
+  it on the spin list -- it no longer compiles:
+
+  ```go
+  s.Spin = append(s.Spin, pd.AssetSweeping(client, s.Assets, c.Assets.Every))
+  ```
+
+  Gone from the generated package: `pd.AssetSweeping`, `pd.AssetTidy`,
+  `pd.AssetsReferredBy` and `pd.AssetOption`; `pd.AssetErase` takes no
+  options. From `asset`: `Sweeping`, `Tidying`, `Store.Sweep`,
+  `Store.Compare`, `Store.Tidy`, `Compared`, `Tidied`, `DefaultHold`,
+  `DefaultEvery`, `Options.Hold` and `Options.Now`. `pd doctor` no longer asks
+  about the loop. Room is reclaimed by the operator with the store's own
+  tools: flob's `Reclaim`, a bucket's lifecycle rules.
+- **`assets.hold` and `assets.every` are gone.** A configuration that still
+  writes either does not load -- `nothing reads this key` -- rather than be
+  taken as though files still went; delete the line. `assets.redirect_ttl` is
+  new.
+- **An upload lands in the namespace its path names** -- the caller's own
+  tenant's for none -- and is downloaded by its digest at once. A claim asks
+  only that the row's tenant's namespace holds the digest at the size the
+  request said. The upload's answer is as it was.
+- **The handler no longer holds the tenant in the path to the tenants the
+  call sees.** The chain admits a file request as it admits a call -- the
+  authentication, the limiter, the policy, the closed methods -- and the
+  handler adds nothing: whoever knows a digest and may call
+  `/payday.AssetService/Download` downloads the file, whichever tenant's
+  namespace it is in. An app that needs access decided file by file builds it:
+  a policy or interceptor of its own, which now finds the path -- the tenant
+  and the digest -- in the request's `ref.url`, or a route of its own that
+  reads the row. See [files](guide/files.md#8-the-limits-which-are-decisions).
+- **A download from a store that signs URLs is a redirect.** On S3 an admitted
+  `GET` is `307` to the bucket, good for `assets.redirect_ttl`; a client that
+  does not follow redirects, or a page whose bucket has no CORS for its
+  origin, reads nothing. The clients payday ships follow it.
+
+**Files already kept stay valid.** The URL a row holds is the same shape, the
+tenant's namespace is the same, and a file a row refers to is where it was;
+nothing moves. What an earlier payday left in an inbox -- an upload not yet
+claimed, or a file the loop had moved out -- is no longer read: such an
+upload is sent again, and the `inbox-<tenant>` namespaces may be removed by
+the operator once nothing on the earlier payday runs.
+
 ## A shared sandbox keeps its database, and the page says where
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`, a
