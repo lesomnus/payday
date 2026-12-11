@@ -237,9 +237,9 @@ export function useWrites(): readonly Write[] {
  *   const src = useAssetSrc(files, row.portrait)
  *   return <img src={src} />
  *
- * Against a server that is the file's URL at once; under the sandbox, or with
- * `{ blob: true }` for a page whose download needs a header, a `blob:` URL of
- * the bytes once they are here. A URL is shown only for the `asset` it was
+ * Against a server that is the file's URL at once; under the sandbox, or for
+ * a page whose download needs a header -- a client made with `blobSrc`, or
+ * `{ blob: true }` here -- a `blob:` URL of the bytes once they are here. A URL is shown only for the `asset` it was
  * made of: one for an asset since replaced is revoked and never answered,
  * whichever finished first, and a download still on its way is stopped.
  *
@@ -247,7 +247,8 @@ export function useWrites(): readonly Write[] {
  * picture. A page that says why calls `files.src` itself.
  */
 export function useAssetSrc(files: AssetClient, asset: Asset | undefined, opts?: { readonly blob?: boolean }): string | undefined {
-	const blob = opts?.blob === true
+	// Unsaid stays unsaid, so that the client's own `blobSrc` decides.
+	const blob = opts?.blob
 	// What the URL is of, said as a string: a row read again is a new message
 	// of the same file, which must not download it again. An embedded file is
 	// its bytes and has no name of its own, so it is the message itself. The
@@ -275,7 +276,7 @@ export function useAssetSrc(files: AssetClient, asset: Asset | undefined, opts?:
 		const ac = new AbortController()
 		let got: AssetSrc | undefined
 		let ended = false
-		files.src(a, { signal: ac.signal, blob }).then(
+		files.src(a, blob === undefined ? { signal: ac.signal } : { signal: ac.signal, blob }).then(
 			(s) => {
 				if (ended) return s.revoke()
 				got = s

@@ -384,13 +384,14 @@ describe('useAssetSrc', () => {
 	 * order -- a download is not stopped by its signal, so that one let go
 	 * after its asset was replaced arrives as a slow network's would.
 	 */
-	function held(inPage: boolean) {
+	function held(inPage: boolean, blobSrc = false) {
 		const waiting = new Map<string, () => void>()
 		const asked: string[] = []
 		const baseUrl = inPage ? 'payday-sandbox:' : 'http://h'
 		const files = new AssetClient({
 			baseUrl,
 			inPage,
+			blobSrc,
 			fetch: (url) => {
 				asked.push(url)
 				return new Promise<ResponseLike>((ok) =>
@@ -514,5 +515,20 @@ describe('useAssetSrc', () => {
 
 		expect(asked).toEqual([`http://h${urlOf(a)}`])
 		expect(screen.getByTestId('p').getAttribute('src')).toMatch(/^blob:/)
+	})
+
+	it('against a server follows the client\'s blobSrc, unless it is told otherwise', async () => {
+		const { files, asked, release } = held(false, true)
+		const a = file(1)
+		const { rerender } = render(<Picture files={files} asset={a} />)
+		await flush()
+		await release(a)
+		expect(asked).toHaveLength(1)
+		expect(screen.getByTestId('p').getAttribute('src')).toMatch(/^blob:/)
+
+		rerender(<Picture files={files} asset={a} blob={false} />)
+		await flush()
+		expect(screen.getByTestId('p').getAttribute('src')).toBe(`http://h${urlOf(a)}`)
+		expect(asked).toHaveLength(1)
 	})
 })

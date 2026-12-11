@@ -554,6 +554,29 @@ describe('src', () => {
 		expect(revoked).toEqual([s.url])
 	})
 
+	it('against a server is a blob: URL by default on a client made so, and a call says otherwise', async () => {
+		platform()
+		const f = fake(() => answer(200, 'the bytes', 'application/octet-stream'))
+		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch, headers: { authorization: 'Bearer t' }, blobSrc: true })
+
+		const s = await c.src(png)
+		expect(s.url).toBe('blob:http://page/0')
+		expect(f.sent).toHaveLength(1)
+
+		const plain = await c.src(png, { blob: false })
+		expect(plain.url).toBe(`http://h/assets/t/${digest}`)
+		expect(f.sent).toHaveLength(1)
+		expect(made).toHaveLength(1)
+	})
+
+	it('under the sandbox is a blob: URL whatever a call says', async () => {
+		platform()
+		const f = fake(() => answer(200, 'the bytes', 'application/octet-stream'))
+		const c = new AssetClient({ baseUrl: 'payday-sandbox:', fetch: f.fetch, inPage: true })
+
+		expect((await c.src(png, { blob: false })).url).toBe('blob:http://page/0')
+	})
+
 	it('types a blob: URL by the row only for a raster image', async () => {
 		platform()
 		const f = fake(() => answer(200, '<svg onload="alert(1)"/>', 'application/octet-stream'))

@@ -192,6 +192,17 @@ export interface Options {
 	 * miss when the address changes.
 	 */
 	readonly inPage?: boolean
+
+	/**
+	 * That [AssetClient.src] answers a `blob:` URL of the bytes against a
+	 * server too, unless a call says `blob: false`: for a page whose download
+	 * is admitted only by a header -- a token in `authorization` -- which no
+	 * request an `<img>` or a link makes carries. Said here, beside
+	 * [Options.headers] where the page says how it is admitted, rather than
+	 * on each call. Under the sandbox a `blob:` URL is the only one there is,
+	 * whatever this or a call says.
+	 */
+	readonly blobSrc?: boolean
 }
 
 /** UploadOptions is what an upload says besides the bytes. */
@@ -226,10 +237,9 @@ export interface SrcOptions {
 	readonly signal?: SignalLike
 
 	/**
-	 * Make a `blob:` URL of the bytes against a server too: for a page whose
-	 * download is admitted only by a header -- a token in `authorization`,
-	 * `payday-identity` -- which no request an `<img>` or a link makes
-	 * carries. Under the sandbox it is a `blob:` URL anyway.
+	 * A `blob:` URL of the bytes (true) or the file's own URL (false) against
+	 * a server, for this call: [Options.blobSrc] when unsaid. Under the
+	 * sandbox it is a `blob:` URL either way.
 	 */
 	readonly blob?: boolean
 }
@@ -282,6 +292,7 @@ export class AssetClient {
 	private readonly headers: HeaderSource | undefined
 	private readonly path: string
 	private readonly inPage: boolean
+	private readonly blobSrc: boolean
 
 	constructor(o: Options = {}) {
 		this.base = o.baseUrl === undefined || o.baseUrl === '' ? undefined : o.baseUrl.replace(/\/+$/, '')
@@ -307,6 +318,7 @@ export class AssetClient {
 		this.headers = o.headers
 		this.path = o.path ?? DEFAULT_PATH
 		this.inPage = o.inPage === true
+		this.blobSrc = o.blobSrc === true
 		if (!this.path.startsWith('/') || !this.path.endsWith('/')) {
 			throw new ConnectError(`path ${JSON.stringify(this.path)}: it begins and ends with a "/", as the server's assets.path does`, Code.InvalidArgument)
 		}
@@ -518,9 +530,9 @@ export class AssetClient {
 	 * download admitted by a session cookie or by the public set allows. The
 	 * devtools then show the file's path and digest. Under the sandbox
 	 * ([Options.inPage]) no URL reaches the server in the page, and on a page
-	 * whose download needs a header ([SrcOptions.blob]) none carries it: there
-	 * the bytes are downloaded by [AssetClient.download] and the URL is a
-	 * `blob:` URL of them. An `embedded` file, which has no URL, is a `blob:`
+	 * whose download needs a header ([Options.blobSrc], or [SrcOptions.blob]
+	 * for one call) none carries it: there the bytes are downloaded by
+	 * [AssetClient.download] and the URL is a `blob:` URL of them. An `embedded` file, which has no URL, is a `blob:`
 	 * URL of its own bytes, without a request.
 	 *
 	 * A `blob:` URL is of the page's origin, so the bytes behind it, opened in
@@ -550,7 +562,7 @@ export class AssetClient {
 
 		const url = this.url(a)
 		const digest = a.body.case === 'ref' ? a.body.value.digest : ''
-		if (!this.inPage && o.blob !== true) return { url, digest, revoke: () => {} }
+		if (!this.inPage && !(o.blob ?? this.blobSrc)) return { url, digest, revoke: () => {} }
 
 		return blobSrc(await this.download(a, o.signal === undefined ? {} : { signal: o.signal }), digest, a.mediaType, o.signal)
 	}
