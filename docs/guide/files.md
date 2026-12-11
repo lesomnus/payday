@@ -193,7 +193,7 @@ sandbox as it does against a server** -- the same client, the same chain
 admitting each request, the same limit, kept in the page's store: memory in a
 sandbox of a tab's own, the database in one the tabs share. What it cannot do
 is serve a URL: a row's `url` names nothing a browser opens there, so a page
-under the sandbox shows a file by a URL it makes of what it downloaded
+under the sandbox shows a file by a `blob:` URL of what it downloaded
 ([section 10](#10-from-a-page)).
 
 ## 3. Up, told, read, down
@@ -707,7 +707,7 @@ an image only when it is served as `image/svg+xml`, and every file here is
 **Shown, by its bytes.** Under the sandbox no URL reaches the server in the
 page (below), and a page holding a token has nothing to put on an image
 request. A page that must run under both, or that holds a token, reads the
-bytes and makes a URL of them. `download` answers them as a `Blob` of the
+bytes and makes a `blob:` URL of them. `download` answers them as a `Blob` of the
 row's `media_type` -- the server sends every file as
 `application/octet-stream`, section 8 says why:
 
@@ -716,13 +716,11 @@ const blob = await files.download(row.portrait)
 const src = URL.createObjectURL(blob)        // <img src={src}>, and URL.revokeObjectURL(src) when it goes
 ```
 
-A `blob:` URL is the way for a file of any size: it names the `Blob` and does
-not copy the bytes into a string. It holds the bytes until it is revoked, or
-until the page is unloaded. A `data:` URL (`FileReader.readAsDataURL(blob)`)
-is the alternative for a small picture: easier to read in devtools, and nothing
-to revoke, but base64 is a third larger than the file and lives in the DOM as
-a string. A page that sets a CSP allows either in `img-src` (`img-src 'self'
-blob:`, or `data:`). Neither says which file it is, so a page being
+A `blob:` URL names the `Blob` and does not copy the bytes into a string, so
+it serves a file of any size; it holds the bytes until it is revoked, or until
+the page is unloaded. A `data:` URL would put them in the DOM as base64, a
+third larger. A page that sets a CSP allows it in `img-src` (`img-src 'self'
+blob:`). A `blob:` URL says nothing of which file it is, so a page being
 debugged gives the element the digest -- `data-asset={digest}`, or a `title`.
 
 `download` asks where the file is, and fetches it from the bucket by
@@ -892,8 +890,8 @@ exists.
   and is the same door.
 - **The URL into `<img src>` on a page holding a token.** The browser sends
   that request with its cookies and no header, so the token is not on it and
-  the download is refused. Download the file with the client and show a URL of
-  the bytes, or let a cookie or the public set admit the download
+  the download is refused. Download the file with the client and show a `blob:`
+  URL of the bytes, or let a cookie or the public set admit the download
   (section 10).
 
 ## 14. What is not here yet
