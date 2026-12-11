@@ -394,13 +394,14 @@ origin's private file system (OPFS):
 payday-sandbox/<name>/<generation>/sandbox.db
 ```
 
-**The page tells the server one thing**, as it starts it: the environment
+**payday tells the server one thing**, as it starts it: the environment
 variable `PAYDAY_SANDBOX_DIR`, the directory of the generation —
 `/payday-sandbox/payday/3f9c0a1e5b2d4c87`. Absent or empty, the server keeps
 everything in memory, which is `tab` mode and every sandbox before this. Set,
 it opens `file:<dir>/sandbox.db?vfs=opfs`, and puts the schema and the first
-rows only into a database with no table in it. That is the whole contract, and
-a server that is not Go — Paydirt — reads the same variable;
+rows only into a database with no table in it. That is the whole of payday's
+contract with a server, and every server honours it — one that is not Go,
+Paydirt, reads the same variable;
 `config/dbsqlite3wasm` has the two halves a Go server needs, `SandboxDsn` and
 `Empty`. The page owns the generations and everything above them; the server
 owns what is inside the directory it is given.

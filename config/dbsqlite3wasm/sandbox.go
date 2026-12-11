@@ -7,8 +7,18 @@ import (
 	"strings"
 )
 
-// SandboxDir is the environment variable a page starts its sandbox's server
-// with, and the whole of what the page tells it (payday#437).
+// SandboxDir is the environment variable payday sets when the page starts
+// its sandbox's server (payday#437): the one variable payday itself hands a
+// server, and the one every server honours.
+//
+// It is not all a server may be started with. A page hands its server values
+// of its own beside it (`start({ env })` in `@lesomnus/payday/sandbox`) --
+// callers, seed rows, policy, whatever that server takes at start -- and
+// those are between the page and its server. Names starting with
+// `PAYDAY_SANDBOX_` are payday's: `start` refuses a page's `env` that sets
+// one, and lays payday's own over the page's in any case: a page that set
+// this one would point two generations at one database, and a name payday
+// adds later must not be one a page is already using for something else.
 //
 // Absent or empty, the server keeps everything in memory: a fresh database
 // at every start, which is a sandbox per tab. Set, it is a directory in the
@@ -16,11 +26,12 @@ import (
 // under it and seeds that database only while it is empty -- which is what a
 // sandbox the tabs share and a reload does not lose needs.
 //
-// The page owns the directory: it names one per generation of data, and a
-// reset or a module built from another schema is a new directory rather than
-// a database somebody has to clear. The server owns what is inside it. So a
-// server that is not this one -- Paydirt, the same server in Rust -- reads
-// the same variable and nothing else.
+// The page owns the directory -- payday's half of it, not the page's own
+// code: it names one per generation of data, and a reset or a module built
+// from another schema is a new directory rather than a database somebody has
+// to clear. The server owns what is inside it. So a server that is not this
+// one -- Paydirt, the same server in Rust -- reads the same variable for its
+// database, whatever else its page hands it.
 const SandboxDir = "PAYDAY_SANDBOX_DIR"
 
 // SandboxDsn is the database of a sandbox: in memory for an empty dir, and

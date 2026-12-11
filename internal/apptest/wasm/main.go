@@ -12,7 +12,11 @@
 // own is a new server and a new database at every reload, with nothing left
 // over; one the tabs share keeps its database between visits, and the page
 // starts it again when asked (`reset()`) or when the module is rebuilt --
-// which the page decides, and tells this program with one variable.
+// which the page decides, and tells this program in `PAYDAY_SANDBOX_DIR`, the
+// one variable payday sets in its environment. Whatever else the page hands
+// it (`start({ env })`) is the page's own configuration of its server, which
+// this file as written does not read; a name starting `PAYDAY_SANDBOX_` is
+// never one of those.
 //
 //	GOOS=js GOARCH=wasm go build -tags grpcnotrace -o web/app.wasm ./wasm
 //
@@ -86,12 +90,12 @@ func main() {
 	}
 
 	// In memory, or kept in the origin's private file system: the page says
-	// which, with the one variable it starts this program with. It used to be
-	// memory and nothing else, on the grounds that a sandbox that remembered
-	// would be a sandbox somebody has to clear. The page clears it now: it
-	// names a directory per generation of data, and `reset()` -- or a module
-	// with a validator other than the one that made the data -- is a new
-	// directory and an empty database, never a delete somebody has to
+	// which, with the one variable payday starts this program with. It used
+	// to be memory and nothing else, on the grounds that a sandbox that
+	// remembered would be a sandbox somebody has to clear. The page clears it
+	// now: it names a directory per generation of data, and `reset()` -- or a
+	// module with a validator other than the one that made the data -- is a
+	// new directory and an empty database, never a delete somebody has to
 	// remember. See `dbsqlite3wasm.SandboxDir`.
 	dir := os.Getenv(dbsqlite3wasm.SandboxDir)
 	dsn, err := dbsqlite3wasm.SandboxDsn(dir)

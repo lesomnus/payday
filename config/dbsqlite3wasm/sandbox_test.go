@@ -12,7 +12,7 @@ import (
 	"github.com/lesomnus/payday/config/dbsqlite3wasm"
 )
 
-// TestASandboxIsInMemoryUnlessItIsGivenADirectory: the page's one variable,
+// TestASandboxIsInMemoryUnlessItIsGivenADirectory: payday's one variable,
 // read the way the driver will read the DSN it becomes.
 func TestASandboxIsInMemoryUnlessItIsGivenADirectory(t *testing.T) {
 	x := require.New(t)

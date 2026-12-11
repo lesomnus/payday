@@ -3,7 +3,6 @@ package grpcx_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/lesomnus/otx/otxtest"
 	"github.com/stretchr/testify/require"
@@ -43,13 +42,6 @@ var echo = grpc.ServiceDesc{
 
 func serveEcho(g *grpc.Server) { g.RegisterService(&echo, nil) }
 
-// wait waits until `f` holds, since a record is written from the event that
-// ends the call and the client is answered a moment before that.
-func wait(t *testing.T, f func() bool) {
-	t.Helper()
-	require.Eventually(t, f, time.Second, time.Millisecond)
-}
-
 // attr answers with the value of a record's attribute, and whether it has one.
 func attr(r sdklog.Record, key string) (string, bool) {
 	var (
@@ -73,13 +65,14 @@ func TestLog(t *testing.T) {
 		x := require.New(t)
 
 		h := otxtest.New(t)
-		conn := serveConn(t, h.Into(t.Context()), serveEcho)
+		conn, e := serveConn(t, h.Into(t.Context()), serveEcho)
 
 		err := conn.Invoke(t.Context(), echoMethod,
 			&grpc_health_v1.HealthCheckRequest{}, &grpc_health_v1.HealthCheckResponse{})
 		x.NoError(err)
 
-		wait(t, func() bool { return len(h.Records()) == 2 })
+		e.wait()
+		x.Len(h.Records(), 2)
 
 		// Both say which RPC they were about, and they say it because the
 		// handler put it on the logger every line of the call is written with
@@ -95,15 +88,16 @@ func TestLog(t *testing.T) {
 		x := require.New(t)
 
 		h := otxtest.New(t)
-		c := serve(t, h.Into(t.Context()))
+		c, e := serve(t, h.Into(t.Context()))
 
 		_, err := c.Check(t.Context(), &grpc_health_v1.HealthCheckRequest{})
 		x.NoError(err)
 
-		// The span is ended by the handler registered in front of the log, from
-		// the same event and in the same pass, so once it is here the log has
-		// had its turn and declined to take it.
-		wait(t, func() bool { return len(h.Ended()) == 1 })
+		// Both handlers have had the call's end once the server is done with
+		// it, so the log has had its turn and declined to take it. The span is
+		// there to say the call was seen at all.
+		e.wait()
+		x.Len(h.Ended(), 1)
 		x.Empty(h.Records())
 	})
 
@@ -111,14 +105,15 @@ func TestLog(t *testing.T) {
 		x := require.New(t)
 
 		h := otxtest.New(t)
-		conn := serveConnWith(t, h.Into(t.Context()), []grpcx.Option{grpcx.WithPolled(echoMethod)}, serveEcho)
+		conn, e := serveConnWith(t, h.Into(t.Context()), []grpcx.Option{grpcx.WithPolled(echoMethod)}, serveEcho)
 
 		err := conn.Invoke(t.Context(), echoMethod,
 			&grpc_health_v1.HealthCheckRequest{}, &grpc_health_v1.HealthCheckResponse{})
 		x.NoError(err)
 
 		// The span is still there -- only the record is left out.
-		wait(t, func() bool { return len(h.Ended()) == 1 })
+		e.wait()
+		x.Len(h.Ended(), 1)
 		x.Empty(h.Records())
 	})
 }
