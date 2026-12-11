@@ -171,8 +171,11 @@ with the store's identity); keep the three together if you change one. A page
 made before `pd new` wrote this makes none, and adds the import, the client
 and the prop as payday's `docs/guide/files.md` section 10 shows. The page
 calls `files.upload(file)`, writes the row with what the upload answered, and
-shows the file by a `blob:` URL of `files.download(asset)`
--- typed by the row's `media_type`, never the URL in an `<img src>`. Go uploads
+shows the file by a `blob:` URL of `files.download(asset)`, typed by the row's
+`media_type`. `files.url(asset)` in an `<img src>` works against a server only
+where the download is admitted without a header -- an image request carries
+cookies, and no token and no `payday-identity` -- so `session.tsx` may, and
+`main.tsx` and the sandbox may not. Go uploads
 with `asset/assetclient`, and a command line writes `"@path"` where the field
 is expected. A small file (a few KiB) may go inside the call with `embed`.
 Under the sandbox (`pd sandbox init`) the page's client is the same one, given
@@ -194,8 +197,8 @@ tenant of the row. A schema with such a field does not start without
 small ones); a test or the sandbox sets `AssetStores: flob.NewMemStores()`,
 and the sandbox, having no listener, serves the same handler to its page over
 the connection the calls take (`files.RegisterBridge` in `wasm/main.go`) --
-a row's `url` there opens nothing, so a page shows a file by a `blob:` URL,
-as it does anyway. A message is held
+a row's `url` there opens nothing, so a page under the sandbox shows a file
+by a `blob:` URL. A message is held
 whole in memory, capped at the server's size, a third larger as a page's JSON,
 and cut by the call's deadline; the upload is none of those. `embedded` is for
 a file of a few KiB and no more. payday's `docs/guide/files.md` has the flow,

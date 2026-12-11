@@ -89,8 +89,8 @@ Three things in an app made before it:
 upload with a refusal that names what is missing, and an app that keeps no
 files has nothing to add. A file's URL still names nothing a browser opens
 under the sandbox (`box.assets.baseUrl` is `payday-sandbox:`), so a page shows
-a file by a `blob:` URL of what `download` answers, as it does against a
-server.
+a file there by a `blob:` URL of what `download` answers, even where it puts
+the URL in an `<img src>` against a server.
 
 ## Files go straight to S3, and a row takes a file from wherever the store holds it
 
@@ -530,8 +530,11 @@ const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY
 ```
 
 A page's own upload code can become `files.upload(file)` and
-`files.download(asset)`; one that put a file's URL in an `<img src>` shows a
-`blob:` URL of the download instead.
+`files.download(asset)`. A file's URL in an `<img src>` stays where the
+download is admitted without a header -- a session cookie, or a public
+`asset.MethodDownload`; a page holding a token, or running under the sandbox,
+shows a `blob:` URL of the download instead
+([files](guide/files.md#10-from-a-page)).
 
 Go has `asset/assetclient`, and a command line that mounts `pdcmd`'s tree
 writes a file as `"@path"`, uploaded when `pdcmd.Options.Files` hands it a
