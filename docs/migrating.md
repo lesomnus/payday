@@ -20,7 +20,7 @@ What holds for every version is how a rename is carried, below.
 The sandbox serves the page the same `asset.Handler` a server serves over
 HTTP, on the connection the calls take (payday#447, the third step): a page's
 `AssetClient` given `box.assets` -- what `start` from
-`@lesomnus/payday/sandbox` answers, from the release after 0.1.10 -- uploads,
+`@lesomnus/payday/sandbox` answers, from `@lesomnus/payday` 0.1.11 -- uploads,
 downloads and asks as against a server, in `tab` and `shared` mode and from any
 tab, admitted by the page's own chain as `/payday.AssetService/Upload` and
 `/Download`. See [files](guide/files.md#10-from-a-page). A page that wrote its
@@ -112,7 +112,7 @@ second step):
   holds it, or where to send the bytes: a URL the bucket signed, on S3, or the
   server's own upload path. A `POST` of the bytes is answered as it was, on
   every store. The shipped clients ask first -- `assetclient`, `pdcmd`'s
-  `"@path"`, and `@lesomnus/payday/asset` from the release after 0.1.10 -- and
+  `"@path"`, and `@lesomnus/payday/asset` from 0.1.11 -- and
   fall back to the bytes when a server before this answers the ask 415. An
   older client against this server sends the bytes, as it always did.
 - **`assets.upload_ttl` is new**, five minutes unless written: how long an
