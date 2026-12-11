@@ -438,7 +438,7 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 	}
 
 	if s.Assets != nil {
-		asset.NewHandler(ctx, s.Assets, s.unary, asset.WithAliases(tenantByAlias(s.Ungated))).Mount(h.ServeMux)
+		s.Files(ctx, s.unary).Mount(h.ServeMux)
 	}
 
 	// Whatever this app serves over HTTP goes here, on the same mux and behind
@@ -475,6 +475,23 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 	// does.
 
 	return h, nil
+}
+
+// Files is the handler of the files rows refer to, served through `chain`:
+// what [Server.Http] mounts at `assets.path` with the chain of [Server.Grpc],
+// and what a sandbox (`pd sandbox init`) serves the page it runs in with the
+// chain it serves calls with (`asset.Handler.RegisterBridge`). Nil where the
+// app keeps no files.
+//
+// One method rather than the handler made in each, so that both are the same
+// handler -- the aliases it resolves among it -- and an option added to one is
+// not missing from the other.
+func (s *Server) Files(ctx context.Context, chain grpc.UnaryServerInterceptor) *asset.Handler {
+	if s.Assets == nil {
+		return nil
+	}
+
+	return asset.NewHandler(ctx, s.Assets, chain, asset.WithAliases(tenantByAlias(s.Ungated)))
 }
 
 // tenantByAlias is the tenant `@alias` names in a file's path

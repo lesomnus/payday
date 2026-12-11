@@ -184,11 +184,17 @@ What the operator gives the bucket for this:
 Whoever holds a signed URL uses it until it expires -- downloads the file, or
 uploads those exact bytes -- so both are kept short; neither is taken back.
 
-The sandbox -- the server inside a page -- has no listener, so nothing is
-uploaded to it: a file there is written `embedded`, inside the call, and the
-gate claims it into the page's store as the server's would. The row then
-answers a `ref` whose `url` nothing in a page serves, so **the bytes cannot be
-read back under the sandbox**.
+The sandbox -- the server inside a page -- has no listener, and serves the
+page the same handler another way: each request a page's file client would
+send over HTTP goes on the connection the page's calls take, and the server
+hands it to the handler as a request (`asset.Handler.RegisterBridge`, which
+`pd sandbox init` writes). So **a page uploads and downloads under the
+sandbox as it does against a server** -- the same client, the same chain
+admitting each request, the same limit, kept in the page's store: memory in a
+sandbox of a tab's own, the database in one the tabs share. What it cannot do
+is serve a URL: a row's `url` names nothing a browser opens there, so a page
+shows a file by a `blob:` URL of what it downloaded, as it does anyway
+([section 10](#10-from-a-page)).
 
 ## 3. Up, told, read, down
 
@@ -548,10 +554,12 @@ a download. A panic while the bytes move is logged as a call's is and answered
   the tables' limit too, so a file of a database is at most that, a chunk a
   statement.
 - **No fetching.** The server never downloads a file from a URL a client names.
-- **No download in the sandbox.** A page that is the whole server has no
-  listener: a file written there `embedded` is claimed and kept in the page's
-  memory, and its row's `url` is served by nothing, so the bytes cannot be read
-  back.
+- **No URL in the sandbox.** A page that is the whole server has no listener:
+  its client reaches the handler over the sandbox's own connection, and a
+  row's `url` there names nothing a browser opens -- no link, no `<img src>`,
+  neither of which a page uses against a server either. A file under the sandbox
+  is in the page's store: gone at a reload in a sandbox of a tab's own, kept
+  with the rows in one the tabs share, and gone with them on a reset.
 
 ## 9. When a file goes
 
@@ -693,12 +701,38 @@ into the next person's tenant, and the write the page then sends as the first
 person finds nothing there. A credential that is not a session reads nothing
 of it, which is why a page holding a token need not send it.
 
-**Under the sandbox** there is no HTTP to upload to (section 2). A page there
-makes its client with no `baseUrl` -- `new AssetClient()` -- and writes its
-files with `embed`. The row reads back as a `ref`, claimed into the page's
-memory; `upload`, and `download` of that `ref`, are refused `unimplemented`
-with a sentence that says so, rather than failing a `fetch` at a relative URL.
-A page written for a server and run under the sandbox reads no file back.
+**Under the sandbox** there is no HTTP to upload to (section 2), and the
+sandbox answers what reaches its server instead: `box.assets`, an address and
+a `fetch`, which the page gives its client in place of the server's -- where
+it chooses `box.transport` in place of a Connect transport:
+
+```ts
+const box = await start({ worker })
+const files = new AssetClient({ ...box.assets, headers: { authorization: `Plain ${who}` } })
+```
+
+Everything else is the page's code as against a server: `upload` hashes,
+asks and sends the bytes; a row claims what it answered; `download` reads it
+back. Each request is carried on the sandbox's connection to the handler the
+server serves over HTTP, and admitted by the page's chain as
+`/payday.AssetService/Upload` or `/Download`; in `shared` a follower's goes
+through the tab running the server, as its calls do, as the caller its own
+headers say. The bytes move a chunk of 64 KiB at a time under the
+connection's flow control, so what is in flight of a file is 2 MiB however
+large it is; a download is then one `Blob` of the chunks, as `res.blob()`
+over HTTP is. A transfer in flight when the sandbox is disconnected --
+`reachable = false`, the tab running it closed, a `reset()` -- ends
+`unavailable`, as a call does, and is not sent again.
+
+The server's half is two lines `pd sandbox init` writes into `wasm/main.go`
+(`files.RegisterBridge(srv)`, and `asset.SkipBridge` around the stream
+interceptors; [migrating](../migrating.md) has a sandbox written before). A
+server without them refuses the client `unimplemented`, saying so. A client
+made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
+refuses `upload` and the `download` of a `ref` with a sentence that says to
+give it `box.assets`, rather than failing a `fetch` at a relative URL.
+`AssetClient.url` under the sandbox is `payday-sandbox:/assets/...`, which no
+browser opens; show a file by a `blob:` URL, as above.
 
 ## 11. From Go
 
@@ -822,8 +856,8 @@ to the bucket, without the bytes passing through the server, is not here yet
 
 The page `pd new` writes makes a file client and draws no file with it: its
 `Thing` has no `payday.Asset` field until the app declares one. An upload is
-not resumed and reports no progress, and nothing serves a file to a page under
-the sandbox.
+not resumed and reports no progress, and a file's URL opens nothing under the
+sandbox (section 10).
 
 ## Where to go next
 

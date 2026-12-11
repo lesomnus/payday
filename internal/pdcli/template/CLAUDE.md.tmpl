@@ -174,8 +174,11 @@ calls `files.upload(file)`, writes the row with what the upload answered, and
 shows the file by a `blob:` URL of `files.download(asset)`
 -- typed by the row's `media_type`, never the URL in an `<img src>`. Go uploads
 with `asset/assetclient`, and a command line writes `"@path"` where the field
-is expected. A small file (a few KiB) may go inside the call with `embed`,
-which is also the only way under the sandbox. Do not add a `bytes` field to an
+is expected. A small file (a few KiB) may go inside the call with `embed`.
+Under the sandbox (`pd sandbox init`) the page's client is the same one, given
+`box.assets` in place of the address (`new AssetClient({ ...box.assets,
+headers })`), and uploads and downloads through the server in the page. Do not
+add a `bytes` field to an
 entity, an RPC that streams a file in chunks, or an upload route of your own on
 the mux: each is a second door the chain, the limit and the gate's claim are
 not on. payday's `docs/guide/files.md` sections 10 to 13 say why for each.
@@ -189,8 +192,10 @@ or Apply that sets it. A write that does not pass the gate -- through
 tenant of the row. A schema with such a field does not start without
 `assets.dir` or `assets.database: true` (the files in this app's database, for
 small ones); a test or the sandbox sets `AssetStores: flob.NewMemStores()`,
-and the sandbox, having no listener, takes a file `embedded` -- and cannot
-serve it back: the row's `url` is served by nothing in a page. A message is held
+and the sandbox, having no listener, serves the same handler to its page over
+the connection the calls take (`files.RegisterBridge` in `wasm/main.go`) --
+a row's `url` there opens nothing, so a page shows a file by a `blob:` URL,
+as it does anyway. A message is held
 whole in memory, capped at the server's size, a third larger as a page's JSON,
 and cut by the call's deadline; the upload is none of those. `embedded` is for
 a file of a few KiB and no more. payday's `docs/guide/files.md` has the flow,

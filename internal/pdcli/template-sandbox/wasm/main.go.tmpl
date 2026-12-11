@@ -46,10 +46,13 @@ import (
 	"github.com/lesomnus/flob"
 	drpc "github.com/lesomnus/grpc-dgram"
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
+	"google.golang.org/grpc"
 
+	"github.com/lesomnus/payday/asset"
 	pdauth "github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/gate"
+	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/pdpb"
 
 	// SQLite in a worker of its own. The other driver runs the engine on
@@ -112,9 +115,8 @@ func main() {
 	// Files where the rows are: in memory beside a database in memory, and in
 	// the database beside a kept one (`assets.database`), so that a row and
 	// its file are kept and reset together and a kept row never outlives its
-	// bytes. There is no listener in a page, so nothing is uploaded to it: a
-	// file is written `embedded`, inside the call, and the gate claims it as
-	// the server's does.
+	// bytes. There is no listener in a page; the page reaches the same
+	// handler over the bridge below instead.
 	if dir == "" {
 		c.AssetStores = flob.NewMemStores()
 	} else {
@@ -183,25 +185,40 @@ func main() {
 	// `cmd`: the two entry points are separate on purpose. What is served to
 	// nobody is `s.Public`, the value `s.Resources` tells the guard, so the
 	// page's stream answers nobody what its chain does.
-	srv := drpc.NewServer(gw,
-		drpc.ChainUnaryInterceptor(
-			pdauth.InterceptorUnary(pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
-			gate.Unary(s.Policy),
+	unary := grpcx.ChainUnary([]grpc.UnaryServerInterceptor{
+		pdauth.InterceptorUnary(pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
+		gate.Unary(s.Policy),
 
-			// What publishes a call's changes once it has answered. The
-			// recorder notes each change into the call that made it and this
-			// hands them to the broker; without it a write in the page
-			// publishes nothing, and every Watch here opens, says it is ready
-			// and then sends nothing, ever -- a stream that looks healthy and
-			// is silent. Unary only, as in the process: a stream writes nothing.
-			s.Watch.Unary(),
-		),
-		drpc.ChainStreamInterceptor(
+		// What publishes a call's changes once it has answered. The recorder
+		// notes each change into the call that made it and this hands them to
+		// the broker; without it a write in the page publishes nothing, and
+		// every Watch here opens, says it is ready and then sends nothing,
+		// ever -- a stream that looks healthy and is silent. Unary only, as in
+		// the process: a stream writes nothing.
+		s.Watch.Unary(),
+	})
+
+	// The files, to the page: the handler `serve.go` mounts at
+	// `assets.path`, served over the connection the calls take, since a page
+	// has no listener -- what `box.assets` hands a page's `AssetClient`. Each
+	// request on it is a call of `/payday.AssetService/Upload` or `/Download`
+	// through `unary`, the same value the calls go through, as over HTTP; the
+	// stream that carries it passes the stream interceptors by
+	// (`asset.SkipBridge`), as the connection an HTTP request arrives on is
+	// asked nothing either.
+	files := s.Files(ctx, unary)
+
+	srv := drpc.NewServer(gw,
+		drpc.UnaryInterceptor(unary),
+		drpc.ChainStreamInterceptor(asset.SkipBridge(
 			pdauth.InterceptorStream(pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
 			gate.Stream(s.Policy),
-		),
+		)...),
 	)
 	app.RegisterServer(srv, s.Walled)
+	if files != nil {
+		files.RegisterBridge(srv)
+	}
 
 	// payday's ResourceService -- what changed, as a stream, and a search --
 	// as the process assembles it, held to the same policy. A search here is

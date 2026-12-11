@@ -52,7 +52,9 @@ import (
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
 
 	"github.com/lesomnus/otx/otxgrpc"
+	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/grpcx"
 
 	// SQLite in a worker of its own. The other driver runs the engine on
 	// wazero, which is a wasm runtime written in Go, so here it would be wasm
@@ -143,8 +145,8 @@ func main() {
 
 	// The files rows refer to, kept where the rows are. This app's schema has
 	// files, and its gate does not build without a store to claim them in
-	// (payday#413). There is no listener in a page, so nothing is uploaded to
-	// it: a file is written `embedded`, inside the call.
+	// (payday#413). There is no listener in a page; the page reaches the same
+	// handler over the bridge below instead.
 	//
 	// In memory beside a database in memory, handed in because no file could
 	// say it: a deployment that wrote `memory` would lose its files at its
@@ -209,6 +211,22 @@ func main() {
 	// with this file; `pd sandbox init` writes the same lines into an app's
 	// own main.
 	chain := sandbox.Chain(s)
+
+	// One value, which the server and the files are both served through --
+	// as the process's are, through `s.unary` -- rather than each chaining
+	// the same interceptors again.
+	unary := grpcx.ChainUnary(chain.Unary)
+
+	// The files, to the page: the handler the process mounts at
+	// `assets.path`, served over the connection the calls take, since a page
+	// has no listener. Each request on it is a call of
+	// `/payday.AssetService/Upload` or `/Download` through `unary`, as over
+	// HTTP; the stream that carries it passes the stream interceptors by
+	// (`asset.SkipBridge`), as the connection an HTTP request arrives on is
+	// asked nothing either. Without it, a page's `AssetClient` given
+	// `box.assets` is refused `unimplemented`, and says why.
+	files := s.Files(ctx, unary)
+
 	srv := drpc.NewServer(gw,
 		// The request log, which is the line per call in the console. It is
 		// the same handler `grpcx` puts on the process's server; what differs
@@ -216,14 +234,17 @@ func main() {
 		// here rather than through `grpcx.ServerOptions`.
 		drpc.WithStatsHandler(otxgrpc.NewServerLogger(o)),
 
-		drpc.ChainUnaryInterceptor(chain.Unary...),
-		drpc.ChainStreamInterceptor(chain.Stream...),
+		drpc.UnaryInterceptor(unary),
+		drpc.ChainStreamInterceptor(asset.SkipBridge(chain.Stream...)...),
 	)
 
 	// The app's services and payday's ResourceService, as the process
 	// assembles the second -- a search here is the one with no engine.
 	if err := sandbox.Register(ctx, srv, s, c); err != nil {
 		log.Fatal(err)
+	}
+	if files != nil {
+		files.RegisterBridge(srv)
 	}
 
 	// Publishing the entry point is the readiness signal, so nothing may be

@@ -22,6 +22,8 @@
 
 import { utimes } from "node:fs/promises";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import type { AssetClient } from "@lesomnus/payday/asset";
+import type { Asset } from "@lesomnus/payday/pdpb";
 import type { State } from "@lesomnus/payday/sandbox";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -180,10 +182,33 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(say).toContain("wall: not_found");
 
     // A file written inside the call reads back as the file the page's gate
-    // claimed, and its bytes are not downloaded here: nothing in a page
-    // serves its URL.
+    // claimed, and its bytes come back through the bridge.
     expect(say, said.join("\n")).toContain("file: ref manual.txt text/plain 19");
-    expect(say).toContain("file download: unimplemented");
+    expect(say).toContain("file download: how to keep a robot");
+
+    // A few megabytes through `AssetClient`, given `box.assets`: uploaded,
+    // claimed by a row, read back, downloaded -- the same bytes, and the
+    // URL the server writes.
+    expect(say, said.join("\n")).toContain(
+      `upload: ref big.bin application/x-big ${3 << 20} application/x-big`,
+    );
+    expect(say).toContain("upload same bytes: true");
+    expect(say).toContain("upload url: /assets/<tenant>/sha256:<hex>");
+
+    // Held to the server's limit, as over HTTP: an ask by the size it says,
+    // and the bytes sent without asking, 413 before any is read.
+    expect(say).toContain("over the limit: resource_exhausted");
+    expect(say).toContain("over the limit sent: 413 resource_exhausted");
+
+    // Admitted by the chain, as a call is: somebody it does not know is
+    // refused both.
+    expect(say).toContain("nobody upload: unauthenticated");
+    expect(say).toContain("nobody download: unauthenticated");
+
+    // And a transfer in flight when the page is disconnected ends as a call
+    // in flight does, and the next one goes once it is back.
+    expect(say).toContain("cut upload: unavailable");
+    expect(say).toContain("after the cut: how to keep a robot");
 
     // A search, typed into the box as a person types one, through
     // `ResourceService/Search` in the page -- the search with no engine,
@@ -290,6 +315,60 @@ describe.runIf(enabled)("the sandbox", () => {
       return { tenant: Array.from(tenant.id), robot: Array.from(r.id) };
     }, alias);
 
+  // A file of `size` random bytes, uploaded by the tab's caller through the
+  // page's `AssetClient`, written on a robot of `alias`: the robot, and the
+  // SHA-256 of what was sent.
+  const upload = (t: Tab, alias: string, size: number) =>
+    t.page.evaluate(
+      async ({ alias, size }) => {
+        const w = window as never as Win;
+        const b = new Uint8Array(size);
+        for (let i = 0; i < b.length; i += 65536)
+          crypto.getRandomValues(b.subarray(i, i + 65536));
+        const tenant = await w.__app.tenant.get({
+          ref: { key: { case: "alias", value: "acme" } },
+        });
+        const manual = await w.__files.upload(
+          new File([b], `${alias}.bin`, { type: "application/x-test" }),
+        );
+        const r = await w.__app.robot.add({
+          tenant: { key: { case: "id", value: tenant.id } },
+          alias,
+          manual,
+        });
+        const hex = Array.from(
+          new Uint8Array(await crypto.subtle.digest("SHA-256", b)),
+          (v) => v.toString(16).padStart(2, "0"),
+        ).join("");
+        return { robot: Array.from(r.id), sent: hex };
+      },
+      { alias, size },
+    );
+
+  // The SHA-256 of the file a robot holds, read by the tab's caller and
+  // downloaded through the page's `AssetClient` -- or the code it was
+  // refused with. The file is kept on the window, for a later download of it
+  // after the robot is gone.
+  const download = (t: Tab, robot: number[]) =>
+    t.page.evaluate(async (robot) => {
+      const w = window as never as Win;
+      try {
+        const m = (
+          await w.__app.robot.get({
+            ref: { key: { case: "id", value: new Uint8Array(robot) } },
+          })
+        ).manual;
+        w.__kept = m;
+        const b = await (await w.__files.download(m!)).arrayBuffer();
+        return Array.from(
+          new Uint8Array(await crypto.subtle.digest("SHA-256", b)),
+          (v) => v.toString(16).padStart(2, "0"),
+        ).join("");
+      } catch (e) {
+        return w.__code(e);
+      }
+    }, robot);
+
   // `shared`: two tabs of one origin, two people on one server. Everything
   // here is a thing only a browser decides -- whether Web Locks elect one tab,
   // whether a `BroadcastChannel` carries the frames, whether closing a tab
@@ -390,8 +469,29 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(trail.actors.every((v) => v === trail.op)).toBe(true);
     expect(trail.op).not.toBe(trail.admin);
 
+    // A file from the follower: through the relay to the server the leader
+    // runs, admitted as the follower's caller, claimed by a row -- and the
+    // same bytes come back to the follower and to the leader.
+    const fromOp = await upload(op, "shared-file", 3 << 20);
+    expect(await download(op, fromOp.robot)).toBe(fromOp.sent);
+    expect(await download(admin, fromOp.robot)).toBe(fromOp.sent);
+
+    // Held to the server's limit from a follower too, as over HTTP.
+    expect(
+      await op.page.evaluate(async () => {
+        const w = window as never as Win;
+        try {
+          await w.__files.upload(new Uint8Array((64 << 20) + 1));
+          return "uploaded";
+        } catch (e) {
+          return w.__code(e);
+        }
+      }),
+    ).toBe("resource_exhausted");
+
     // And somebody the wall does not know is refused, in a follower, while
-    // the leader's caller is served by the same server.
+    // the leader's caller is served by the same server -- a call, and a file
+    // either way.
     const nobody = await open("nobody");
     expect(
       await nobody.page.evaluate(async () => {
@@ -404,6 +504,18 @@ describe.runIf(enabled)("the sandbox", () => {
         }
       }),
     ).toBe("unauthenticated");
+    expect(
+      await nobody.page.evaluate(async () => {
+        const w = window as never as Win;
+        try {
+          await w.__files.upload(new Uint8Array([1, 2, 3]));
+          return "uploaded";
+        } catch (e) {
+          return w.__code(e);
+        }
+      }),
+    ).toBe("unauthenticated");
+    expect(await download(nobody, fromOp.robot)).toBe("unauthenticated");
 
     // Closing a follower leaves the leader working.
     await nobody.page.close();
@@ -434,11 +546,49 @@ describe.runIf(enabled)("the sandbox", () => {
       );
     }, written.robot);
 
+    // And an upload in flight, which holds its second chunk until the
+    // leader is gone: it ends unavailable too, and is not sent again.
+    await op.page.evaluate(async () => {
+      const w = window as never as Win;
+      let reached!: () => void;
+      const half = new Promise<void>((r) => {
+        reached = r;
+      });
+      type Gated = {
+        size: number;
+        type: string;
+        slice(s?: number, e?: number, t?: string): Gated;
+        arrayBuffer(): Promise<ArrayBuffer>;
+      };
+      const gated = (b: Blob, at: number): Gated => ({
+        size: b.size,
+        type: b.type,
+        slice: (s = 0, e, t) => gated(b.slice(s, e, t), at + s),
+        arrayBuffer: async () => {
+          if (at >= 65536 && b.size <= 65536) {
+            reached();
+            await new Promise(() => {});
+          }
+          return b.arrayBuffer();
+        },
+      });
+      w.__upEnded = w.__files
+        .upload(gated(new Blob([new Uint8Array(1 << 20).fill(7)]), 0))
+        .then(
+          () => "uploaded",
+          (e: unknown) => w.__code(e),
+        );
+      await half;
+    });
+
     await admin.page.close();
 
     expect(await op.page.evaluate(() => (window as never as Win).__ended)).toBe(
       "unavailable",
     );
+    expect(
+      await op.page.evaluate(() => (window as never as Win).__upEnded),
+    ).toBe("unavailable");
     await op.page.waitForFunction(
       () => {
         const s = (window as never as Win).__box.state;
@@ -457,8 +607,9 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(op.gets()).toBe(1);
 
     expect(await robots(op)).toEqual(
-      expect.arrayContaining(["shared-a", "shared-b"]),
+      expect.arrayContaining(["shared-a", "shared-b", "shared-file"]),
     );
+    expect(await download(op, fromOp.robot)).toBe(fromOp.sent);
 
     await ctx.close();
   }, 600_000);
@@ -502,6 +653,10 @@ describe.runIf(enabled)("the sandbox", () => {
     });
     expect(filed).toBe("ref manual.txt 19");
 
+    // And one uploaded, through the page's `AssetClient`: its bytes are
+    // kept in the database too.
+    const uploaded = await upload(admin, "kept-uploaded", 1 << 20);
+
     // Every page closed, and one opened again: the row is there, on the
     // same generation, and only the new tab loaded the module.
     await admin.page.close();
@@ -512,8 +667,9 @@ describe.runIf(enabled)("the sandbox", () => {
       generation: first,
     });
     expect(await robots(back)).toEqual(
-      expect.arrayContaining(["kept", "kept-filed"]),
+      expect.arrayContaining(["kept", "kept-filed", "kept-uploaded"]),
     );
+    expect(await download(back, uploaded.robot)).toBe(uploaded.sent);
 
     // What is in the origin's private file system: one generation's
     // directory, with the database in it.
@@ -562,6 +718,20 @@ describe.runIf(enabled)("the sandbox", () => {
     // robot.
     expect(await robots(back)).toEqual([]);
     expect(await robots(follower)).toEqual([]);
+
+    // And the file went with the data: the one `back` downloaded before is
+    // not there to download from the new generation.
+    expect(
+      await back.page.evaluate(async () => {
+        const w = window as never as Win;
+        try {
+          await w.__files.download(w.__kept!);
+          return "downloaded";
+        } catch (e) {
+          return w.__code(e);
+        }
+      }),
+    ).toBe("not_found");
     expect(await kept()).toEqual([
       "/payday-sandbox",
       "/payday-sandbox/payday",
@@ -604,6 +774,9 @@ type Win = {
   __code: (e: unknown) => string;
   __ended?: Promise<string>;
   __embed: (f: File) => Promise<never>;
+  __files: AssetClient;
+  __kept?: Asset | undefined;
+  __upEnded?: Promise<string>;
 };
 
 type Tab = { page: Page; gets: () => number; heads: () => number[] };

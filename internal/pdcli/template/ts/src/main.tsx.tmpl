@@ -114,7 +114,10 @@ async function boot(): Promise<void> {
 	// the same address and the same credential as the transport, given again,
 	// since a transport says neither back. A row's file is written with what
 	// `files.upload` answers -- or `embed` for a small one -- and shown by a
-	// `blob:` URL of what `files.download` answers. See docs/guide/files.md.
+	// `blob:` URL of what `files.download` answers. Under the sandbox
+	// (`pd sandbox init`), where the transport is `sb.transport`, the client
+	// is given `...sb.assets` in place of `baseUrl: ADDR`, and the rest is
+	// this. See docs/guide/files.md.
 	const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
 
 	const app = await open(transport, await identityOf(who))
