@@ -608,8 +608,8 @@ with the erase on a directory store, and otherwise at the store's reclaim.
 `@lesomnus/payday/asset` is the page's half (payday#415), in
 `@lesomnus/payday` 0.1.8: an `AssetClient` that uploads and downloads, and
 `embed` for a file written inside the call. The ask, the upload straight to a
-bucket and the download from one are in the release after 0.1.10. The page `pd new` writes makes one
-where it makes its transport, from the same address and the same credential
+bucket and the download from one are in 0.1.11, and so is the sandbox's
+`box.assets` (below). The page `pd new` writes makes one where it makes its transport, from the same address and the same credential
 -- a transport says neither back, so the client is handed them again -- and
 hands it to `Page` as a prop beside `who`. A page made before that adds the
 same lines; here they are.
@@ -751,7 +751,7 @@ person finds nothing there. A credential that is not a session reads nothing
 of it, which is why a page holding a token need not send it.
 
 **Under the sandbox** there is no HTTP to upload to (section 2), and the
-sandbox answers what reaches its server instead: `box.assets`, an address and
+sandbox answers what reaches its server instead (from 0.1.11): `box.assets`, an address and
 a `fetch`, which the page gives its client in place of the server's -- where
 it chooses `box.transport` in place of a Connect transport:
 

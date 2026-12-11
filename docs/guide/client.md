@@ -821,7 +821,7 @@ refusal is a `ConnectError`
 like a call's, and `pderr` reads it the same. Left without the identity
 header, a cookie page's upload made for one person's store under the next
 person's cookie goes into the wrong tenant; with it, it is refused as the call
-is. Under the sandbox the client is given `box.assets` in place of the
+is. Under the sandbox (from 0.1.11) the client is given `box.assets` in place of the
 address -- `new AssetClient({ ...box.assets, headers })` -- and uploads and
 downloads there as here, through the page's own server.
 [Files](files.md#10-from-a-page) has all of it.
