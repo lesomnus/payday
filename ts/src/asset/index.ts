@@ -53,11 +53,24 @@
  *
  * # Under the sandbox
  *
- * The server in the page has no HTTP to upload to or download from (payday#410,
- * Q16). A file is written there inside the call ([embed]), and the row then
- * answers a `ref` whose URL nothing in the page serves -- so a client made with
- * no `baseUrl` refuses an upload and the download of a `ref` with a
- * ConnectError that says so, rather than a `fetch` failing at a relative URL.
+ * The server in the page has no HTTP to upload to or download from, and the
+ * sandbox hands the page what reaches it instead: `box.assets`, an address and
+ * a `fetch` that carry each request to the same handler on the connection the
+ * calls take. Given those in place of a server's --
+ *
+ * ```ts
+ * const files = new AssetClient({ ...box.assets, headers: () => ({ authorization }) })
+ * ```
+ *
+ * -- the client is this one, unchanged: it asks, sends the bytes and reads
+ * them back, and the server admits each request as it would over HTTP. A
+ * file's URL still names nothing a browser opens there, so a page shows one by
+ * a `blob:` URL of what [AssetClient.download] answers, as it does anyway.
+ * `@lesomnus/payday/sandbox` says the rest.
+ *
+ * A client made with no `baseUrl` reaches no server, and refuses an upload and
+ * the download of a `ref` with a ConnectError that says so, rather than a
+ * `fetch` failing at a relative URL.
  *
  * It imports neither the query layer nor the sandbox, and needs no DOM in the
  * compiler's `lib`: the little of a browser it uses is declared below.
@@ -133,9 +146,10 @@ export type HeaderSource = Record<string, string> | (() => Record<string, string
 export interface Options {
 	/**
 	 * The server's address: what the transport is given as `baseUrl`, which a
-	 * file path is appended to as a method's is. None is a page with no server
-	 * to reach -- the sandbox -- where an upload and the download of a `ref`
-	 * are refused; see the note on the module.
+	 * file path is appended to as a method's is -- or, under the sandbox, the
+	 * one `box.assets` says, with its `fetch`. None is a client with no server
+	 * to reach, where an upload and the download of a `ref` are refused; see
+	 * the note on the module.
 	 */
 	readonly baseUrl?: string
 
@@ -425,7 +439,7 @@ export class AssetClient {
 	private at(p: string): string {
 		if (this.base === undefined) {
 			throw new ConnectError(
-				'this page reaches no server over HTTP -- the sandbox has none -- so it neither uploads nor downloads a file: write a small one inside the call (embed), and it is not read back here',
+				'this client was given no server to reach (baseUrl), so it neither uploads nor downloads a file: give it the server\'s address, or under the sandbox what the sandbox answers with -- new AssetClient({ ...box.assets, headers })',
 				Code.Unimplemented,
 			)
 		}
@@ -466,9 +480,9 @@ export class AssetClient {
 /**
  * embed is a file written inside the call: `embedded`, with its name and type,
  * for a file small enough that a second request costs more than its bytes --
- * 64 KiB unless the server says otherwise -- and for every file under the
- * sandbox, which has no upload. The server claims it as it claims an upload,
- * and the row it is written on answers a `ref`.
+ * 64 KiB unless the server says otherwise. The server claims it as it claims
+ * an upload, and the row it is written on answers a `ref`, here and under the
+ * sandbox alike.
  */
 export async function embed(body: BlobLike | Uint8Array, o: { readonly name?: string; readonly mediaType?: string } = {}): Promise<Asset> {
 	const bytes = body instanceof Uint8Array ? body : new Uint8Array(await body.arrayBuffer())

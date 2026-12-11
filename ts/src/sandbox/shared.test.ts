@@ -15,14 +15,16 @@
 // servers that were handed it.
 
 import { create } from '@bufbuild/protobuf'
+import { BytesValueSchema, type BytesValue } from '@bufbuild/protobuf/wkt'
 import { Code, createClient, type Transport } from '@connectrpc/connect'
-import { Conn, Server, type ServerContext } from '@lesomnus/grpc-dgram'
+import { Conn, Server, type ServerContext, type ServerReader, type ServerWriter } from '@lesomnus/grpc-dgram'
 import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
 import { PortGateway, PortTransport } from '@lesomnus/grpc-dgram/transport/port'
-import { fromService } from '@lesomnus/grpc-dgram/transport/protobuf-es'
+import { fromMethod, fromService } from '@lesomnus/grpc-dgram/transport/protobuf-es'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResourceService, SearchResponseSchema } from '../../gen/payday/resource_pb.js'
 import { WatchEventSchema } from '../../gen/payday/watch_pb.js'
+import { CHUNK, METHOD } from './assets.js'
 import type { Sandbox } from './index.js'
 import { backoff, begin, channelName, differs, dirName, dirOf, envOf, leaderLock, SANDBOX_DIR, tabLock, type Channel, type Deps, type Host, type Keep, type Kept, type Locks, type Message, type State, type Validator } from './shared.js'
 
@@ -37,6 +39,8 @@ type Port = {
 }
 declare const MessageChannel: { new (): { port1: Port; port2: Port } }
 declare const Headers: { new (init?: Record<string, string>): Record<string, unknown> }
+declare const TextEncoder: { new (): { encode(v: string): Uint8Array } }
+declare const TextDecoder: { new (): { decode(v: Uint8Array): string } }
 
 // ---------------------------------------------------------------------------
 // the origin: a lock manager and a channel, both shared by every tab
@@ -244,6 +248,10 @@ class Origin {
 	loads = 0
 	probes: Validator[] = []
 	readonly store = new Store()
+	// Settled once a server is holding a file's request half way, to be in
+	// flight when the leader goes.
+	held!: () => void
+	readonly holding = new Promise<void>((r) => { this.held = r })
 
 	load() {
 		this.loads++
@@ -278,6 +286,26 @@ class Origin {
 			if (req.query === 'read') return create(SearchResponseSchema, { incomplete: rows().map((type) => ({ type })) })
 			return create(SearchResponseSchema, { incomplete: [{ type: `${caller(ctx)}@${live.n}` }] })
 		})
+		// The files' bridge answers what it was sent and which server read
+		// it: the method, the path, the caller the request's own headers
+		// say, and how many bytes of body. `/hang` holds a request after its
+		// first chunk.
+		server.register(fromMethod(METHOD), async (s: ServerReader<BytesValue> & ServerWriter<BytesValue>) => {
+			const head = JSON.parse(new TextDecoder().decode((await s.recv())!.value)) as { method: string; path: string; headers: Record<string, string[]> }
+			let n = 0
+			for (;;) {
+				const m = await s.recv()
+				if (m === undefined) break
+				n += m.value.length
+				if (head.path === '/hang') {
+					this.held()
+					await new Promise(() => {})
+				}
+			}
+			await s.send(create(BytesValueSchema, { value: new TextEncoder().encode(JSON.stringify({ status: 200, headers: {} })) }))
+			await s.send(create(BytesValueSchema, { value: new TextEncoder().encode(`${head.method} ${head.path} ${head.headers['authorization']?.[0]} ${n}@${live.n}`) }))
+		})
+
 		// Watch sends one event saying who called and which server, then
 		// stays open until it is ended.
 		server.register(methods.watch, async (_req, stream, ctx) => {
@@ -449,6 +477,30 @@ describe('a sandbox shared by tabs', () => {
 		const stream = client(one, 'Plain @acme/one').watch({})[Symbol.asyncIterator]()
 		expect((await stream.next()).value?.method).toBe('Plain @acme/one@1')
 		await stream.return?.()
+	})
+
+	it('carries a follower\'s files to the server the leader runs, and ends one in flight when it goes', async () => {
+		const o = origin()
+		const leader = await o.tab().ready()
+		const follower = await o.tab().ready()
+		expect(follower.state.role).toBe('follower')
+
+		// Through the relay, a chunk a frame, to the one server, as the
+		// request's own caller and not the leader's.
+		const send = (path: string, body: Uint8Array) =>
+			follower.assets.fetch(`${follower.assets.baseUrl}${path}`, { method: 'POST', headers: { authorization: 'Plain @acme/f' }, body })
+		const res = await send('/assets/', new Uint8Array(3 * CHUNK + 1))
+		expect(res.status).toBe(200)
+		expect(await res.text()).toBe(`POST /assets/ Plain @acme/f ${3 * CHUNK + 1}@1`)
+
+		// And a transfer in flight when the leader goes ends unavailable, as
+		// a call does, and is not sent again to the next one.
+		const pending = send('/hang', new Uint8Array(2 * CHUNK))
+		await within(o.holding, 'the server to hold the request')
+		leader.close()
+		await expect(within(pending, 'the transfer')).rejects.toMatchObject({ code: Code.Unavailable })
+		await until('the follower to lead', () => follower.state.role === 'leader' && follower.state.connected)
+		expect(o.boots).toBe(2)
 	})
 
 	it('ends calls in flight when the leader goes, and the next tab takes over on the same data', async () => {

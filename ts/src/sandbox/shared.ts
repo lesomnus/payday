@@ -72,6 +72,7 @@ import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
 import { PortTransport, type PortLike } from '@lesomnus/grpc-dgram/transport/port'
 import type { WasmSock } from '@lesomnus/grpc-dgram/wasm'
 import { random } from '../random.js'
+import { assets } from './assets.js'
 import type { Sandbox } from './index.js'
 import { SandboxLink } from './link.js'
 
@@ -448,6 +449,7 @@ async function solo(deps: Deps, env: Record<string, string> | undefined): Promis
 
 	return {
 		transport: link.transport,
+		assets: assets(link.transport),
 		get reachable() { return link.reachable },
 		set reachable(value: boolean) { link.reachable = value },
 		get sock() { return host.sock },
@@ -600,6 +602,7 @@ class Shared {
 		const link = s.link
 		return {
 			transport: link.transport,
+			assets: assets(link.transport),
 			get reachable() { return link.reachable },
 			set reachable(value: boolean) { link.reachable = value },
 			get sock() { return s.term?.host?.sock },

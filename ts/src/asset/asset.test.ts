@@ -478,7 +478,7 @@ describe('with no address -- the sandbox', () => {
 
 		const up = await caught(c.upload(new Uint8Array([1])))
 		expect(up.code).toBe(Code.Unimplemented)
-		expect(up.rawMessage).toContain('embed')
+		expect(up.rawMessage).toContain('box.assets')
 
 		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } } })
 		expect((await caught(c.download(a))).code).toBe(Code.Unimplemented)

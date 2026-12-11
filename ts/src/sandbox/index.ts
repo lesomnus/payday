@@ -68,8 +68,10 @@
 import type { Transport } from '@connectrpc/connect'
 import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
 import { open, type WasmApp, type WasmSock } from '@lesomnus/grpc-dgram/wasm'
+import type { Assets } from './assets.js'
 import { begin, dirName, KEPT, type Channel, type Host, type Keep, type Kept, type Locks, type Mode, type Module, type State, type Validator } from './shared.js'
 
+export type { Assets } from './assets.js'
 export type { Mode, State } from './shared.js'
 
 // The two globals this module needs from a page, declared rather than by
@@ -144,6 +146,33 @@ export interface Sandbox {
 	 * other -- there is no cast and nothing above it knows which one it got.
 	 */
 	readonly transport: Transport
+
+	/**
+	 * What a page's `AssetClient` takes to reach the files of this server, in
+	 * place of a server's address -- the files' half of [Sandbox.transport]:
+	 *
+	 *     const files = new AssetClient({ ...box.assets, headers: { authorization } })
+	 *
+	 * The page has no listener to upload to, so each request the client would
+	 * have sent over HTTP goes on the connection the calls take, and the
+	 * server hands it to the same `asset.Handler` it serves over HTTP: the same
+	 * chain admits it, the same limit holds it, the same store keeps it. So
+	 * `upload` and `download` are the code that runs against a server, and a
+	 * row written with what `upload` answered reads back a file whose bytes
+	 * `download` answers -- in `shared` from any tab, since a follower's go
+	 * through the tab running the server as its calls do. See `assets.ts`.
+	 *
+	 * Like a call, a transfer in flight ends `Unavailable` when the sandbox is
+	 * disconnected -- [Sandbox.reachable], a change of the tab running it, a
+	 * reset -- and is not sent again. A file's URL is still served by nothing
+	 * a browser can open: show it by a `blob:` URL of what `download` answers,
+	 * as against a server.
+	 *
+	 * The server has to serve it: an app's `wasm/main.go` registers it with
+	 * `asset.Handler.RegisterBridge`, which `pd sandbox init` writes. One that
+	 * does not refuses each request `unimplemented`, and says so.
+	 */
+	readonly assets: Assets
 
 	/**
 	 * False simulates a disconnected network: new calls fail with Unavailable
