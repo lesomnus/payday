@@ -159,7 +159,7 @@ func TestACommandUploadsAFileItNames(t *testing.T) {
 	got := xlitest.Harness{Cmd: rooted(t, b.dialed(t, ctx), opts), Ctx: b.travels(ctx)}.
 		Run(t, "robot", "add", "-o", "json", "@acme/arm-01", `{"manual": "@`+p+`"}`)
 	x.NoError(got.Err, got.Stderr)
-	x.EqualValues(1, uploads.Load(), "the file did not go up over HTTP")
+	x.EqualValues(2, uploads.Load(), "the file was not asked about and sent over HTTP")
 
 	v, err := b.Walled.Robot().Get(b.as(ctx), app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{
 		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
@@ -293,8 +293,8 @@ func (p seesBoth) Where(context.Context, gate.Call) (frame.Tenants, error) {
 
 // TestACommandUploadsForTheTenantItIsTold: a caller who sees two tenants
 // attaches a file to a row of the one that is not their own. Without
-// --files-for the file goes to their own tenant's namespace and the row cannot
-// take it, and the refusal says the flag; with it, the row takes it.
+// --files-for the file goes to their own tenant's namespace, and the row
+// takes it from there; with it, to the row's.
 func TestACommandUploadsForTheTenantItIsTold(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -306,24 +306,25 @@ func TestACommandUploadsForTheTenantItIsTold(t *testing.T) {
 	opts := pdcmd.Options{Files: pdcmd.StaticFiles(filesOf(t, b.serving(t), "@acme/admin"))}
 	conn := b.dialed(t, ctx)
 
+	// Without the flag, to the caller's own tenant, from which the row of
+	// the other takes it: the store links from its pool.
 	got := xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.
 		Run(t, "robot", "add", "@other/arm-01", `{"manual": "@`+p+`"}`)
-	x.Error(got.Err)
-	x.Equal(codes.FailedPrecondition, status.Code(got.Err), got.Err)
-	x.Equal([]string{"manual.ref.digest"}, violated(got.Err))
-	x.Contains(got.Err.Error(), "--files-for")
-
-	got = xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.
-		Run(t, "robot", "add", "--files-for", other.String(), "@other/arm-01", `{"manual": "@`+p+`"}`)
 	x.NoError(got.Err, got.Stderr)
 
-	v, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{
-		Tenant: app.TenantRef_builder{Id: other.Bytes()}.Build(),
-		Alias:  z.Ptr("arm-01"),
-	}.Build()}.Build()}.Build())
-	x.NoError(err)
-	x.Equal(string(flob.DigestFromBytes(content)), v.GetManual().GetRef().GetDigest())
-	x.Equal(b.Assets.URL(other, v.GetManual().GetRef().GetDigest()), v.GetManual().GetRef().GetUrl())
+	got = xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.
+		Run(t, "robot", "add", "--files-for", other.String(), "@other/arm-03", `{"manual": "@`+p+`"}`)
+	x.NoError(got.Err, got.Stderr)
+
+	for _, alias := range []string{"arm-01", "arm-03"} {
+		v, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{
+			Tenant: app.TenantRef_builder{Id: other.Bytes()}.Build(),
+			Alias:  z.Ptr(alias),
+		}.Build()}.Build()}.Build())
+		x.NoError(err)
+		x.Equal(string(flob.DigestFromBytes(content)), v.GetManual().GetRef().GetDigest())
+		x.Equal(b.Assets.URL(other, v.GetManual().GetRef().GetDigest()), v.GetManual().GetRef().GetUrl())
+	}
 
 	// An identifier of something else is the command line's mistake, refused
 	// as a wrong flag is.

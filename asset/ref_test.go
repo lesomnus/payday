@@ -119,8 +119,10 @@ func TestErase(t *testing.T) {
 		}
 		require.True(t, in(t, s, NamespaceOf(tenant), left))
 		require.True(t, in(t, s, NamespaceOf(other), theirs), "the same bytes of another tenant are that tenant's")
-		_, err := s.Claim(ctx, tenant, ref(gone, 0))
-		require.Equal(t, codes.FailedPrecondition, status.Code(err))
+		_, err := s.Claim(ctx, tenant, ref(waiting, 0))
+		require.Equal(t, codes.FailedPrecondition, status.Code(err), "erased from the only namespace that held it")
+		_, err = s.Claim(ctx, tenant, ref(gone, 0))
+		require.NoError(t, err, "the same bytes another tenant holds are the store's, for whoever knows the digest")
 
 		require.Error(t, s.Erase(ctx, tenant, left, "sha256:no"))
 		require.True(t, in(t, s, NamespaceOf(tenant), left), "a call with a digest that is not one erased the rest")

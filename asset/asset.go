@@ -3,12 +3,21 @@
 //
 // # The flow
 //
-// A client uploads a file over HTTP ([Store.Upload]) and is answered with its
-// digest. It then writes a row whose request carries that digest, and whoever
-// handles the write hands the request's asset to [Store.Claim], with the tenant
-// the row belongs to; what Claim answers is what the row keeps. The file is
-// downloaded by the URL that answer carries ([Store.Open]), or, where the store
-// can sign one, from the store itself by a URL it signed for a short while.
+// A client uploads a file over HTTP and has its digest. It then writes a row
+// whose request carries that digest, and whoever handles the write hands the
+// request's asset to [Store.Claim], with the tenant the row belongs to; what
+// Claim answers is what the row keeps. The file is downloaded by the URL that
+// answer carries ([Store.Open]), or, where the store can sign one, from the
+// store itself by a URL it signed for a short while.
+//
+// The upload is in one of two ways, and a client asks which first ([Handler]):
+// with the digest and the size, which it computed, the handler answers that
+// the store holds the file already, or with a URL the store signed for the
+// bytes to be sent straight to it (a bucket: [flob.UploadPresigner]), or with
+// its own upload path, where the bytes are sent to the server and the server
+// computes the digest ([Store.Upload]). A file sent straight to a bucket is in
+// no namespace until a claim takes it into one, and so is downloaded once a
+// row refers to it.
 //
 // The bytes never travel through an RPC. A message is held whole in memory,
 // capped at the server's message size and a third larger again as a browser's
@@ -36,9 +45,12 @@
 // whose `Use` routes by the name, and nothing here changes for it.
 //
 // An upload lands in the namespace its URL names, or the caller's own tenant's
-// for none, and a claim finds the file in the namespace of the row's tenant:
-// one uploaded under another name is, to the claim, a digest nothing was
-// uploaded under.
+// for none, and a claim finds the file in the namespace of the row's tenant.
+// One the namespace does not hold and the store's pool does -- uploaded under
+// another name, or straight to the bucket -- the claim takes into the
+// namespace ([flob.PoolLinker]): whoever knows the digest may write it on a
+// row, wherever the bytes were sent. A store that cannot link from its pool
+// finds only what the namespace holds.
 //
 // # A file nothing refers to
 //
@@ -64,9 +76,11 @@
 // [Handler] is the door the bytes come in and go out by: an upload and a
 // download, each a call of a method of its own ([MethodUpload],
 // [MethodDownload]) through the app's own interceptors, which admit it, with
-// the bytes moved once they have. It is the one part of this package that
-// knows who is calling, and it asks only which tenant is the caller's own, for
-// an upload that names none.
+// the bytes moved once they have -- or, on a store that signs URLs, moved
+// between the client and the store, by a URL the handler answers with. It is
+// the one part of this package that knows who is calling, and it asks only
+// which tenant is the caller's own, for a path that names it as `_` or names
+// none.
 //
 // # What it does not know
 //
@@ -109,6 +123,12 @@ const (
 	// then downloads the file, and nothing takes it back. It need only
 	// outlast the redirect it is answered in.
 	DefaultRedirectTTL = 5 * time.Minute
+
+	// DefaultUploadTTL is how long a URL a store signed for an upload is good
+	// for: five minutes. Short for the reason [DefaultRedirectTTL] is; the
+	// client asks for it with the digest in hand and sends the bytes at once,
+	// and an upload that began before the end is not cut off by it.
+	DefaultUploadTTL = 5 * time.Minute
 )
 
 // Options is how a [Store] is set up. The zero value of each field, or a
@@ -129,6 +149,10 @@ type Options struct {
 	// RedirectTTL is how long a URL the store signs for a download is good
 	// for, on a store that signs them ([flob.Presigner]); see [Handler].
 	RedirectTTL time.Duration
+
+	// UploadTTL is how long a URL the store signs for an upload is good for,
+	// on a store that signs them ([flob.UploadPresigner]); see [Handler].
+	UploadTTL time.Duration
 }
 
 // Store is where the files of every tenant are kept, on a [flob.Stores].
@@ -140,6 +164,7 @@ type Store struct {
 	upload   int64
 	embedded int64
 	redirect time.Duration
+	signUp   time.Duration
 }
 
 // New answers with a Store on `stores`.
@@ -154,6 +179,7 @@ func New(stores flob.Stores, o Options) (*Store, error) {
 		upload:   o.UploadLimit,
 		embedded: o.EmbeddedLimit,
 		redirect: o.RedirectTTL,
+		signUp:   o.UploadTTL,
 	}
 	if s.path == "" {
 		s.path = DefaultPath
@@ -166,6 +192,9 @@ func New(stores flob.Stores, o Options) (*Store, error) {
 	}
 	if s.redirect <= 0 {
 		s.redirect = DefaultRedirectTTL
+	}
+	if s.signUp <= 0 {
+		s.signUp = DefaultUploadTTL
 	}
 
 	if !strings.HasPrefix(s.path, "/") || !strings.HasSuffix(s.path, "/") {
@@ -394,24 +423,27 @@ func (s *Store) held(ctx context.Context, tenant pdid.Id, digest string) (int64,
 }
 
 // presign is a URL the namespace of `tenant` signed for downloading `digest`
-// straight from where it keeps it, good for [Options.RedirectTTL]; and
-// [errNoPresign] from a store that signs none. Any other error is the
-// store's, and the caller serves the bytes instead.
-func (s *Store) presign(ctx context.Context, tenant pdid.Id, digest string) (string, error) {
+// straight from where it keeps it, and when it stops being good: after
+// [Options.RedirectTTL]. [errNoPresign] from a store that signs none. Any
+// other error is the store's, and the caller serves the bytes instead.
+func (s *Store) presign(ctx context.Context, tenant pdid.Id, digest string) (string, time.Time, error) {
 	p, ok := flob.AsPresigner(s.stores.Use(NamespaceOf(tenant)))
 	if !ok {
-		return "", errNoPresign
+		return "", time.Time{}, errNoPresign
 	}
 
+	// Read before signing, so that the time said is never later than the
+	// signature's own.
+	expires := time.Now().Add(s.redirect)
 	u, _, err := p.PresignOpen(ctx, flob.Digest(digest), s.redirect)
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	if u == "" {
-		return "", errors.New("the store signed an empty URL")
+		return "", time.Time{}, errors.New("the store signed an empty URL")
 	}
 
-	return u, nil
+	return u, expires, nil
 }
 
 var errNoPresign = errors.New("the store signs no URL to download from")

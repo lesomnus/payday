@@ -113,6 +113,7 @@ func TestNew(t *testing.T) {
 		require.EqualValues(t, 64<<20, s.UploadLimit())
 		require.EqualValues(t, 64<<10, s.embedded)
 		require.Equal(t, 5*time.Minute, s.redirect)
+		require.Equal(t, 5*time.Minute, s.signUp)
 	})
 	t.Run("a path that is not one directory of the root's", func(t *testing.T) {
 		for _, p := range []string{"assets/", "/assets", "assets"} {
@@ -455,7 +456,7 @@ func TestAt(t *testing.T) {
 		require.Equal(t, "ref.digest", field)
 		_, field = violated(t, errUnclaimable)
 		require.Equal(t, "ref.digest", field)
-		require.Equal(t, "ref.digest: nothing was uploaded under this digest for this tenant", status.Convert(errUnclaimable).Message())
+		require.Equal(t, "ref.digest: nothing was uploaded under this digest", status.Convert(errUnclaimable).Message())
 	})
 
 	t.Run("what names no field comes back as it was", func(t *testing.T) {
@@ -479,34 +480,51 @@ func TestAt(t *testing.T) {
 	})
 }
 
-func TestClaimNamesNoOtherTenant(t *testing.T) {
+// TestClaimTakesFromThePool: a claim finds a file the namespace does not
+// hold and the store's pool does, uploaded for another tenant, and takes it
+// into the namespace: whoever knows the digest may write it on a row. The
+// size said is held to the pool's, and nothing is taken for a wrong one; a
+// store that cannot link from its pool finds only what the namespace holds.
+func TestClaimTakesFromThePool(t *testing.T) {
 	eachStores(t, func(t *testing.T, stores flob.Stores) {
 		ctx := context.Background()
 		s := newStore(t, stores, Options{})
 		a, b := newTenant(), newTenant()
 
-		t.Run("uploaded for one tenant", func(t *testing.T) {
-			d := upload(t, s, a, []byte("A's upload"))
+		t.Run("uploaded for another tenant", func(t *testing.T) {
+			content := []byte("A's upload")
+			d := upload(t, s, a, content)
+			_, err := read(t, s, b, d)
+			require.Equal(t, codes.NotFound, status.Code(err), "in A's namespace only, until a claim")
+
+			_, err = s.Claim(ctx, b, ref(d, int64(len(content))+1))
+			code, field := violated(t, err)
+			require.Equal(t, codes.InvalidArgument, code)
+			require.Equal(t, "ref.size", field)
+			_, err = read(t, s, b, d)
+			require.Equal(t, codes.NotFound, status.Code(err), "a wrong size takes nothing in")
+
+			got, err := s.Claim(ctx, b, ref(d, int64(len(content))))
+			require.NoError(t, err)
+			require.EqualValues(t, len(content), got.GetRef().GetSize())
+			require.Equal(t, s.URL(b, d), got.GetRef().GetUrl())
+			v, err := read(t, s, b, d)
+			require.NoError(t, err, "now in B's namespace too")
+			require.Equal(t, content, v)
+
+			_, err = s.Claim(ctx, b, ref(d, 0))
+			require.NoError(t, err, "and claimed again from there")
+		})
+
+		t.Run("on a store that cannot link from its pool", func(t *testing.T) {
+			mem := flob.NewMemStores()
+			s := newStore(t, unlinked{mem}, Options{})
+			d := upload(t, s, a, []byte("A's alone"))
 
 			_, err := s.Claim(ctx, b, ref(d, 0))
 			code, field := violated(t, err)
 			require.Equal(t, codes.FailedPrecondition, code)
 			require.Equal(t, "ref.digest", field)
-			_, err = read(t, s, b, d)
-			require.Equal(t, codes.NotFound, status.Code(err))
-		})
-
-		t.Run("held by one tenant", func(t *testing.T) {
-			d := upload(t, s, a, []byte("A's file"))
-			_, err := s.Claim(ctx, a, ref(d, 0))
-			require.NoError(t, err)
-
-			_, err = s.Claim(ctx, b, ref(d, 0))
-			code, field := violated(t, err)
-			require.Equal(t, codes.FailedPrecondition, code)
-			require.Equal(t, "ref.digest", field)
-			_, err = read(t, s, b, d)
-			require.Equal(t, codes.NotFound, status.Code(err))
 		})
 
 		t.Run("for a tenant of nobody", func(t *testing.T) {

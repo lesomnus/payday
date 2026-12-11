@@ -47,9 +47,10 @@ import (
 // is the one the commands' calls carry, put on the client with
 // [assetclient.WithAuth].
 //
-// A file goes to the namespace of the caller's own tenant, and a row takes
-// only a file of its own tenant's: a caller who writes a row of another
-// tenant, or who is of none, names the row's with `--files-for`.
+// A file goes to the namespace of the caller's own tenant, and a row of
+// another tenant takes it from there where the store can link from its pool,
+// as flob's stores can. A caller who is of no tenant, or whose server keeps
+// files in a store that cannot, names the row's with `--files-for`.
 //
 // `--in protojson` reads no `"@path"`, as it reads no reference: it is
 // protojson exactly, and a string is not a `payday.Asset` there.
@@ -273,8 +274,9 @@ func mediaTypeOf(name string) string {
 
 // misplaced is `err`, a refusal of a call whose files were uploaded before it,
 // with --files-for named where the row could not take them: a `ref.digest`
-// refused is a file not in the namespace of the row's tenant, and the one way
-// the command line puts it in another is the tenant it uploaded for.
+// refused is a file the row's tenant's namespace does not hold and its store
+// did not take from elsewhere, and the one way the command line puts it in
+// another is the tenant it uploaded for.
 func (n *named) misplaced(err error) error {
 	if status.Code(err) != codes.FailedPrecondition {
 		return err
@@ -291,8 +293,8 @@ func (n *named) misplaced(err error) error {
 
 	files := strings.Join(n.uploaded, ", ")
 	if n.tenant.IsZero() {
-		return fmt.Errorf("%w\n%s went to the caller's own tenant, and a row takes only a file of its own tenant: for a row of another, say its tenant with --files-for <tenant>", err, files)
+		return fmt.Errorf("%w\n%s went to the caller's own tenant, and the row's did not take it from there: for a row of another, say its tenant with --files-for <tenant>", err, files)
 	}
 
-	return fmt.Errorf("%w\n%s went to tenant %s (--files-for), and a row takes only a file of its own tenant: is the row of that one?", err, files, n.tenant)
+	return fmt.Errorf("%w\n%s went to tenant %s (--files-for), and the row's did not take it from there: is the row of that one?", err, files, n.tenant)
 }

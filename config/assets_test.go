@@ -52,10 +52,11 @@ func TestTheKeysOfTheWaitingAreRefused(t *testing.T) {
 	var c struct {
 		Assets config.AssetsConfig `yaml:"assets"`
 	}
-	p := write(t, t.TempDir(), "acme.yaml", "assets:\n  dir: /tmp/x\n  redirect_ttl: 2m\n")
+	p := write(t, t.TempDir(), "acme.yaml", "assets:\n  dir: /tmp/x\n  redirect_ttl: 2m\n  upload_ttl: 3m\n")
 	_, err := cfg.New("acme", &c).Load(p, nil)
 	require.NoError(t, err)
 	require.Equal(t, 2*time.Minute, c.Assets.RedirectTTL)
+	require.Equal(t, 3*time.Minute, c.Assets.UploadTTL)
 }
 
 func TestAssetsAreADirectory(t *testing.T) {
@@ -92,6 +93,7 @@ func TestAssetsRefuseWhatIsNotAnswer(t *testing.T) {
 		"assets.max_upload_size":   {MaxUploadSize: -1},
 		"assets.max_embedded_size": {MaxEmbeddedSize: -1},
 		"assets.redirect_ttl":      {RedirectTTL: -1},
+		"assets.upload_ttl":        {UploadTTL: -1},
 		"assets: asset: path":      {Path: "assets"},
 	} {
 		c.Dir = t.TempDir()

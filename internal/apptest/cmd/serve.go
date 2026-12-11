@@ -23,6 +23,7 @@ import (
 	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/meter"
+	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/resource"
 	"github.com/lesomnus/payday/search"
@@ -671,7 +672,7 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 	}
 
 	if s.Assets != nil {
-		asset.NewHandler(ctx, s.Assets, s.unary).Mount(h.ServeMux)
+		asset.NewHandler(ctx, s.Assets, s.unary, asset.WithAliases(tenantByAlias(s.Ungated))).Mount(h.ServeMux)
 
 		// A route of this app's own, served through the same chain as a
 		// call of `HolderService/Get`; see [Server.portrait].
@@ -704,6 +705,23 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 	// does.
 
 	return h, nil
+}
+
+// tenantByAlias is the tenant `@alias` names in a file's path
+// (`asset.WithAliases`): the app's own lookup of a tenant by its alias, and
+// its identifier. Ungated, because the handler asks only for a call its chain
+// admitted, and what it answers with is the identifier a URL the server
+// writes holds anyway. NotFound is an alias of nobody, which the handler
+// answers as it answers a file that is not there.
+func tenantByAlias(s app.Server) func(context.Context, string) (pdid.Id, error) {
+	return func(ctx context.Context, alias string) (pdid.Id, error) {
+		v, err := s.Tenant().Get(ctx, app.TenantGetByAlias(alias))
+		if err != nil {
+			return pdid.Nil, err
+		}
+
+		return pdid.From(v.GetId())
+	}
 }
 
 // accessed is what the access record's interceptor is told of this app: whose
