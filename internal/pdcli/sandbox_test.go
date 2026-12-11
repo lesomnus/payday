@@ -115,6 +115,17 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 	x.NoError(err)
 	x.Contains(string(serve), "func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, error)")
 
+	// The files, to the page: the handler `serve.go` mounts, made by the one
+	// method both use, through the chain the calls go through, and passed by
+	// the stream interceptors. Without them a page's `AssetClient` given
+	// `box.assets` is refused `unimplemented`.
+	x.Contains(got, "files := s.Files(ctx, unary)")
+	x.Contains(got, "drpc.UnaryInterceptor(unary)")
+	x.Contains(got, "asset.SkipBridge(")
+	x.Contains(got, "files.RegisterBridge(srv)")
+	x.Contains(string(serve), "func (s *Server) Files(ctx context.Context, chain grpc.UnaryServerInterceptor) *asset.Handler")
+	x.Contains(string(serve), "s.Files(ctx, s.unary).Mount(h.ServeMux)")
+
 	// And the two lines that must be in one file, in one file.
 	w, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox-worker.ts"))
 	x.NoError(err)

@@ -15,6 +15,12 @@
  *     const sb = await start()
  *     const t = await sb.app.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } })
  *
+ * And the files, with the client a page makes against a server, given
+ * `sb.assets` where it would be given the server's address: it uploads and
+ * downloads through the server in the page, admitted by the same chain.
+ *
+ *     const files = new AssetClient({ ...sb.assets, headers: { authorization: 'Plain @acme/admin' } })
+ *
  * @module
  */
 

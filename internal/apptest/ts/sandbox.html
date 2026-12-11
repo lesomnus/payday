@@ -153,12 +153,18 @@ try {
 		say('wall:', String(e).match(/\[(\w+)\]/)?.[1] ?? String(e))
 	}
 
-	// A file, which a page under the sandbox writes inside the call: there is
-	// no HTTP to upload it over. The page's gate claims it into the page's
-	// memory as the server's would, so the row reads back a `ref` -- and its
-	// URL is served by nothing here, which a client made with no address
-	// says rather than failing a fetch.
+	// The files, which a page uploads and downloads with the client it uses
+	// against a server, given what the sandbox answers in place of an
+	// address: each request goes to the handler the process serves over
+	// HTTP, on the connection the calls take, and is admitted by the same
+	// chain. See `assets.ts` in `@lesomnus/payday/sandbox`.
 	const { AssetClient, embed } = await import('@lesomnus/payday/asset')
+	const files = new AssetClient({ ...sb.assets, headers: { authorization: 'Plain @acme/admin' } })
+	const code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
+	const hex = async (b) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b)), (v) => v.toString(16).padStart(2, '0')).join('')
+
+	// A small one written inside the call, as before: the gate claims it,
+	// the row reads back a `ref`, and now its bytes come back too.
 	const filed = await c.robot.add({
 		tenant: { key: { case: 'id', value: t.id } },
 		alias: 'arm-filed',
@@ -166,12 +172,72 @@ try {
 	})
 	const m = (await c.robot.get({ ref: { key: { case: 'id', value: filed.id } } })).manual
 	say('file:', m?.body.case, m?.name, m?.mediaType, String(m?.body.case === 'ref' ? m.body.value.size : 0))
+	say('file download:', await (await files.download(m)).text())
+
+	// A few megabytes, uploaded, written on a row, read back and downloaded:
+	// the bytes that come back are the ones that went.
+	const big = new Uint8Array(3 << 20)
+	for (let i = 0; i < big.length; i += 65536) crypto.getRandomValues(big.subarray(i, i + 65536))
+	const began = performance.now()
+	const up = await files.upload(new File([big], 'big.bin', { type: 'application/x-big' }))
+	const bigRow = await c.robot.add({ tenant: { key: { case: 'id', value: t.id } }, alias: 'arm-big', manual: up })
+	const bigFile = (await c.robot.get({ ref: { key: { case: 'id', value: bigRow.id } } })).manual
+	const back = await files.download(bigFile)
+	say('upload:', bigFile?.body.case, bigFile?.name, bigFile?.mediaType, String(bigFile?.body.case === 'ref' ? bigFile.body.value.size : 0), back.type)
+	say('upload same bytes:', String((await hex(await back.arrayBuffer())) === (await hex(big))))
+	say('upload url:', bigFile?.body.case === 'ref' ? bigFile.body.value.url.replace(/[0-9a-f-]{36}/, '<tenant>').replace(/[0-9a-f]{64}/, '<hex>') : '')
+	console.log(`3 MiB up and down in ${Math.round(performance.now() - began)}ms`)
+
+	// More than the server takes, which it refuses as it refuses one over
+	// HTTP: asked first by the size, and sent as bytes without asking.
+	const over = new Uint8Array((64 << 20) + 1)
 	try {
-		await new AssetClient().download(m)
-		say('file download: unexpectedly downloaded')
+		await files.upload(over)
+		say('over the limit: uploaded')
 	} catch (e) {
-		say('file download:', String(e).match(/\[(\w+)\]/)?.[1] ?? String(e))
+		say('over the limit:', code(e))
 	}
+	const sent = await sb.assets.fetch(`${sb.assets.baseUrl}/assets/`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/octet-stream', authorization: 'Plain @acme/admin' },
+		body: over,
+	})
+	say('over the limit sent:', String(sent.status), JSON.parse(await sent.text()).code)
+
+	// Somebody the chain does not know is refused as a call by them is.
+	const nobody = new AssetClient({ ...sb.assets, headers: { authorization: 'Plain @acme/nobody' } })
+	for (const [what, f] of [['upload', () => nobody.upload(new Uint8Array([1, 2, 3]))], ['download', () => nobody.download(bigFile)]]) {
+		try {
+			await f()
+			say(`nobody ${what}: served`)
+		} catch (e) {
+			say(`nobody ${what}:`, code(e))
+		}
+	}
+
+	// And a transfer in flight when the page is disconnected ends as a call
+	// does, unavailable. The file holds its second chunk until then.
+	let reached
+	const half = new Promise((r) => { reached = r })
+	const real = new Blob([new Uint8Array(1 << 20)])
+	const gated = (b, at) => ({
+		size: b.size,
+		type: b.type,
+		slice: (s = 0, e, ty) => gated(b.slice(s, e, ty), at + s),
+		arrayBuffer: async () => {
+			if (at >= 64 << 10 && b.size <= 64 << 10) {
+				reached()
+				await new Promise(() => {})
+			}
+			return b.arrayBuffer()
+		},
+	})
+	const cut = files.upload(gated(real, 0)).then(() => 'uploaded', (e) => code(e))
+	await half
+	sb.reachable = false
+	say('cut upload:', await cut)
+	sb.reachable = true
+	say('after the cut:', await (await files.download(m)).text())
 
 	// And the box, on what the script left behind. The sandbox is not closed
 	// for it: a search is asked of the server in the page, and a reload takes

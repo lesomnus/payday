@@ -47,7 +47,11 @@ try {
 
 	// What a page writes a file with, for the test to: a bare import resolves
 	// in a module the dev server serves, and not in what the test evaluates.
-	window.__embed = (await import('@lesomnus/payday/asset')).embed
+	// The file client is the one a page makes against a server, given what
+	// the sandbox answers in place of an address, calling as this tab does.
+	const { AssetClient, embed } = await import('@lesomnus/payday/asset')
+	window.__embed = embed
+	window.__files = new AssetClient({ ...sb.assets, headers: { authorization: `Plain @acme/${as}` } })
 
 	// The short form of a ConnectError, which is what the test compares.
 	window.__code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
