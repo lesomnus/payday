@@ -208,8 +208,10 @@ async function boot(): Promise<void> {
 	// query layer says it on every call: the server then serves them only to
 	// the session that store is of, as it does a call. Without it a page left
 	// holding one person's store would upload into the next person's tenant,
-	// and find the file missing when it writes the row as the first. See
-	// `main.tsx`, and docs/guide/files.md.
+	// and find the file missing when it writes the row as the first. A file
+	// is shown by `files.src(asset)` as it is: the file's own URL, which an
+	// `<img>` asks for with the cookie. See `main.tsx`, and
+	// docs/guide/files.md.
 	const files = new AssetClient({ baseUrl: ADDR, fetch: send, headers: { [IDENTITY_HEADER]: identity } })
 
 	/**

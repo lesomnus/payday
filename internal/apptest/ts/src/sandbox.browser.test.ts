@@ -195,6 +195,14 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(say).toContain("upload same bytes: true");
     expect(say).toContain("upload url: /assets/<tenant>/sha256:<hex>");
 
+    // A PNG shown in an <img> by the URL `AssetClient.src` made of it: a
+    // `blob:` URL here, decoded to its 3x2 pixels, the file's digest beside
+    // it, and gone once revoked. A client shaped as one against a server
+    // answers the file's own URL and sends nothing for it.
+    expect(say, said.join("\n")).toContain("picture: blob 3 2 true");
+    expect(say).toContain("picture revoked: gone");
+    expect(say).toContain("picture against a server: true 0");
+
     // Held to the server's limit, as over HTTP: an ask by the size it says,
     // and the bytes sent without asking, 413 before any is read.
     expect(say).toContain("over the limit: resource_exhausted");

@@ -165,7 +165,8 @@ export interface Sandbox {
 	 * Like a call, a transfer in flight ends `Unavailable` when the sandbox is
 	 * disconnected -- [Sandbox.reachable], a change of the tab running it, a
 	 * reset -- and is not sent again. A file's URL is still served by nothing
-	 * a browser can open: show it by a `blob:` URL of what `download` answers.
+	 * a browser can open: show it by what `src` answers, which is a `blob:`
+	 * URL of the bytes here and the file's own URL against a server.
 	 *
 	 * The server has to serve it: an app's `wasm/main.go` registers it with
 	 * `asset.Handler.RegisterBridge`, which `pd sandbox init` writes. One that

@@ -8,7 +8,8 @@
  * const manual = await files.upload(input.files[0])          // its digest, its name, its type
  * await robots.patch({ ref, manual })                           // the row claims it
  * const blob = await files.download(row.manual)                 // the bytes, typed by the row
- * img.src = URL.createObjectURL(blob)
+ * const shown = await files.src(row.portrait)                   // a URL for an <img>, here and under the sandbox
+ * img.src = shown.url                                           // and shown.revoke() when it goes
  * ```
  *
  * The bytes go over HTTP and never through a call -- the server's `asset`
@@ -65,7 +66,8 @@
  * -- the client is this one, unchanged: it asks, sends the bytes and reads
  * them back, and the server admits each request as it would over HTTP. A
  * file's URL still names nothing a browser opens there, so a page shows one by
- * a `blob:` URL of what [AssetClient.download] answers.
+ * a `blob:` URL of its bytes: what [AssetClient.src] answers there, since
+ * `box.assets` says the server is in the page ([Options.inPage]).
  * `@lesomnus/payday/sandbox` says the rest.
  *
  * A client made with no `baseUrl` reaches no server, and refuses an upload and
@@ -138,6 +140,7 @@ export type Fetch = (input: string, init?: any) => Promise<ResponseLike>
 
 declare const fetch: Fetch | undefined
 declare const Blob: new (parts: readonly (BlobLike | Uint8Array)[], options?: { type?: string }) => BlobLike
+declare const URL: { createObjectURL(b: BlobLike): string; revokeObjectURL(u: string): void }
 
 /** HeaderSource is what each request to the server carries beside the bytes: the credential. */
 export type HeaderSource = Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
@@ -178,6 +181,29 @@ export interface Options {
 	 * and `/assets/` unless that says otherwise.
 	 */
 	readonly path?: string
+
+	/**
+	 * That the server is the one in this page -- the sandbox's, which says so
+	 * in `box.assets` -- so no URL on [Options.baseUrl] is one a browser
+	 * opens, and [AssetClient.src] answers a `blob:` URL of the bytes. Unset
+	 * for a server over HTTP.
+	 *
+	 * Said once here rather than read off the address: a check of `baseUrl`
+	 * for the sandbox's scheme in each place that cares is one more place to
+	 * miss when the address changes.
+	 */
+	readonly inPage?: boolean
+
+	/**
+	 * That [AssetClient.src] answers a `blob:` URL of the bytes against a
+	 * server too, unless a call says `blob: false`: for a page whose download
+	 * is admitted only by a header -- a token in `authorization` -- which no
+	 * request an `<img>` or a link makes carries. Said here, beside
+	 * [Options.headers] where the page says how it is admitted, rather than
+	 * on each call. Under the sandbox a `blob:` URL is the only one there is,
+	 * whatever this or a call says.
+	 */
+	readonly blobSrc?: boolean
 }
 
 /** UploadOptions is what an upload says besides the bytes. */
@@ -206,6 +232,56 @@ export interface DownloadOptions {
 	readonly signal?: SignalLike
 }
 
+/** SrcOptions is what [AssetClient.src] says besides the file. */
+export interface SrcOptions {
+	/** Stops the download a `blob:` URL is made of; it is then refused `canceled`. */
+	readonly signal?: SignalLike
+
+	/**
+	 * A `blob:` URL of the bytes (true) or the file's own URL (false) against
+	 * a server, for this call: [Options.blobSrc] when unsaid. Under the
+	 * sandbox it is a `blob:` URL either way.
+	 */
+	readonly blob?: boolean
+}
+
+/**
+ * AssetSrc is a URL a page puts in an `<img src>` or an `<a href>`, and owns:
+ * see [AssetClient.src].
+ */
+export interface AssetSrc {
+	/** The URL: the file's own on the server, or a `blob:` URL of its bytes. */
+	readonly url: string
+
+	/**
+	 * The file's digest, `sha256:` and hex -- for a `data-asset` attribute,
+	 * since a `blob:` URL says nothing of which file it is.
+	 */
+	readonly digest: string
+
+	/**
+	 * Lets the bytes of a `blob:` URL go, which the page holds until this or
+	 * its unload; nothing for the server's URL. Once is enough, and twice is
+	 * nothing.
+	 */
+	revoke(): void
+}
+
+/**
+ * INERT are the types a `blob:` URL is typed as, by the row: raster images,
+ * which a browser shows and runs nothing of. See [AssetClient.src].
+ */
+const INERT: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
+
+/**
+ * inertType is `mediaType` where it is one of [INERT], without its
+ * parameters, and `application/octet-stream` otherwise.
+ */
+function inertType(mediaType: string): string {
+	const t = (mediaType.split(';')[0] ?? '').trim().toLowerCase()
+	return INERT.has(t) ? t : 'application/octet-stream'
+}
+
 /** DEFAULT_PATH is where a server serves its files unless it says otherwise. */
 export const DEFAULT_PATH = '/assets/'
 
@@ -216,6 +292,8 @@ export class AssetClient {
 	private readonly sendDirect: Fetch | undefined
 	private readonly headers: HeaderSource | undefined
 	private readonly path: string
+	private readonly inPage: boolean
+	private readonly blobSrc: boolean
 
 	constructor(o: Options = {}) {
 		this.base = o.baseUrl === undefined || o.baseUrl === '' ? undefined : o.baseUrl.replace(/\/+$/, '')
@@ -240,6 +318,8 @@ export class AssetClient {
 					: this.send
 		this.headers = o.headers
 		this.path = o.path ?? DEFAULT_PATH
+		this.inPage = o.inPage === true
+		this.blobSrc = o.blobSrc === true
 		if (!this.path.startsWith('/') || !this.path.endsWith('/')) {
 			throw new ConnectError(`path ${JSON.stringify(this.path)}: it begins and ends with a "/", as the server's assets.path does`, Code.InvalidArgument)
 		}
@@ -386,7 +466,8 @@ export class AssetClient {
 	 * picture by a `blob:` URL of this wherever [AssetClient.url] in an
 	 * `<img src>` would not do: under the sandbox, and where the download needs
 	 * a header -- a token, `payday-identity` -- since an image request carries
-	 * cookies and nothing else.
+	 * cookies and nothing else. [AssetClient.src] makes that choice, and types
+	 * the `blob:` URL so that nothing in it runs.
 	 */
 	async download(a: Asset, o: DownloadOptions = {}): Promise<PlatformBlob> {
 		if (a.body.case === 'embedded') return new Blob([a.body.value], { type: a.mediaType }) as PlatformBlob
@@ -432,9 +513,63 @@ export class AssetClient {
 	 * address. It is for a link a person follows, or an `<img src>`, where the
 	 * download is admitted by what the browser sends on its own -- a session
 	 * cookie -- or by nothing, for a public file; see [AssetClient.download].
+	 * [AssetClient.src] answers it where it does, and a `blob:` URL where it
+	 * does not.
 	 */
 	url(a: Asset): string {
 		return this.at(pathOf(a))
+	}
+
+	/**
+	 * src is a URL of `a` for an `<img src>` or an `<a href>`, made the way
+	 * that works where this client is, and owned by the caller:
+	 *
+	 * ```tsx
+	 * const s = await files.src(row.portrait, { signal })
+	 * img.src = s.url                    // <img src={s.url} data-asset={s.digest} />
+	 * s.revoke()                         // when the element goes
+	 * ```
+	 *
+	 * Against a server it is [AssetClient.url], and nothing is fetched: the
+	 * browser asks for it, with its cookies and nothing a page adds, which a
+	 * download admitted by a session cookie or by the public set allows. The
+	 * devtools then show the file's path and digest. Under the sandbox
+	 * ([Options.inPage]) no URL reaches the server in the page, and on a page
+	 * whose download needs a header ([Options.blobSrc], or [SrcOptions.blob]
+	 * for one call) none carries it: there the bytes are downloaded by
+	 * [AssetClient.download] and the URL is a `blob:` URL of them. An `embedded` file, which has no URL, is a `blob:`
+	 * URL of its own bytes, without a request.
+	 *
+	 * A `blob:` URL is of the page's origin, so the bytes behind it, opened in
+	 * a frame or a tab of their own, are a document of the app's: typed
+	 * `text/html` or `image/svg+xml`, a page of whoever uploaded them, running
+	 * as the app. So it is typed by the row's `media_type` only for a raster
+	 * image -- PNG, JPEG, GIF, WebP, AVIF -- and `application/octet-stream`
+	 * otherwise, which a browser opened on it downloads rather than runs. An
+	 * `<img>`, `<video>` and `<audio>` read what the bytes are whatever they
+	 * are typed, so the type is for a tab, and a picture is all that is shown
+	 * there by it. Audio and video are left out with PDF: a viewer of one is
+	 * more of a program than a picture, and showing one in a tab is not worth
+	 * finding out what each browser's runs. [AssetClient.download] answers
+	 * the row's type, for a page that knows what it does with it.
+	 *
+	 * Each call answers a URL of its own -- two of one file are two `blob:`
+	 * URLs, each holding the bytes -- and the caller revokes each it was
+	 * answered, when the element showing it goes. Revoking the server's URL
+	 * does nothing, so a page revokes whatever it was answered. A file with
+	 * no `ref` and no bytes is refused as [AssetClient.download] refuses it.
+	 */
+	async src(a: Asset, o: SrcOptions = {}): Promise<AssetSrc> {
+		if (o.signal?.aborted === true) throw failed(o.signal.reason ?? new Error('aborted'), o.signal)
+		if (a.body.case === 'embedded') {
+			return blobSrc(new Blob([a.body.value]), `sha256:${new Sha256().update(a.body.value).hex()}`, a.mediaType, o.signal)
+		}
+
+		const url = this.url(a)
+		const digest = a.body.case === 'ref' ? a.body.value.digest : ''
+		if (!this.inPage && !(o.blob ?? this.blobSrc)) return { url, digest, revoke: () => {} }
+
+		return blobSrc(await this.download(a, o.signal === undefined ? {} : { signal: o.signal }), digest, a.mediaType, o.signal)
 	}
 
 	private at(p: string): string {
@@ -493,6 +628,25 @@ export async function embed(body: BlobLike | Uint8Array, o: { readonly name?: st
 		name: o.name ?? nameOf(body),
 		mediaType: o.mediaType ?? (body instanceof Uint8Array ? '' : body.type),
 	})
+}
+
+/**
+ * blobSrc is a `blob:` URL of `b`, typed by [inertType], unless `signal` was
+ * aborted while it was read: then none is made, rather than one nobody holds.
+ */
+function blobSrc(b: BlobLike, digest: string, mediaType: string, signal: SignalLike | undefined): AssetSrc {
+	if (signal?.aborted === true) throw failed(signal.reason ?? new Error('aborted'), signal)
+
+	let url: string | undefined = URL.createObjectURL(b.slice(0, b.size, inertType(mediaType)))
+	return {
+		url,
+		digest,
+		revoke: () => {
+			if (url === undefined) return
+			URL.revokeObjectURL(url)
+			url = undefined
+		},
+	}
 }
 
 /** The most of a file read into memory at once to hash it. */

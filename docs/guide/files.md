@@ -621,8 +621,11 @@ interceptor sets:
 import { AssetClient, embed } from '@lesomnus/payday/asset'
 
 const transport = createConnectTransport({ baseUrl: ADDR, ... })
-const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
+const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` }, blobSrc: true })
 ```
+
+`blobSrc` (from the release after 0.1.11) says the page is admitted by a
+header no `<img>` carries, so `src` shows a file by its bytes (below).
 
 In `session.tsx`, signed in by a cookie, it gets the transport's `fetch` --
 the one that includes the cookie -- **and the store's identity**, which is the
@@ -726,6 +729,51 @@ debugged gives the element the digest -- `data-asset={digest}`, or a `title`.
 `download` asks where the file is, and fetches it from the bucket by
 `directFetch` where the server answers with a URL; from the server otherwise.
 An `embedded` asset is answered from its own bytes, without a request.
+
+**Shown, by one call under both.** From the release after 0.1.11, `src`
+makes the choice between the two above, so a page's code is the same against
+a server and under the sandbox:
+
+```tsx
+const shown = await files.src(row.portrait, { signal })
+<img src={shown.url} data-asset={shown.digest} />
+shown.revoke()                                // when the element goes
+
+const src = useAssetSrc(files, row.portrait)  // @lesomnus/payday/react: undefined until it is made
+```
+
+Against a server it is `files.url` -- shown by its URL, and nothing fetched.
+Under the sandbox -- the client given `box.assets`, which says the server is
+in the page (`inPage`) -- it downloads the bytes and answers a `blob:` URL of
+them, as shown by its bytes. A page whose download is admitted only by a
+header says so once, where it makes its client: `blobSrc: true`, which the
+`main.tsx` `pd new` writes, and `src` answers a `blob:` URL against a server
+too. A call's `{ blob: true }` or `{ blob: false }` decides for that call, on
+any client but the sandbox's, where a `blob:` URL is the only one there is.
+An `embedded` asset is a `blob:` URL of its own bytes, without a request.
+
+Each call answers a URL of its own, and the caller revokes each one it was
+answered when the element showing it goes; `revoke()` of the server's URL does
+nothing, so a page revokes whatever it got, and twice is harmless. The hook
+does it for a component: when it unmounts, when the asset changes -- a
+download still on its way is stopped, and a URL made for an asset since
+replaced is revoked and never shown -- and under StrictMode's second run. A
+download that fails leaves the hook's URL undefined; a page that says why
+calls `files.src` itself. `signal` stops the download as it stops
+`download`'s, and no URL is made.
+
+A `blob:` URL is of the page's origin, so its bytes opened in a frame or a
+tab of their own are a document of the app's -- typed `text/html` or
+`image/svg+xml`, an uploader's page running as the app. So `src` types the
+blob by the row's `media_type` only for a raster image -- `image/png`,
+`image/jpeg`, `image/gif`, `image/webp`, `image/avif` -- and
+`application/octet-stream` otherwise, which a browser downloads rather than
+opens. An `<img>`, `<video>` or `<audio>` reads the bytes for what they are
+whatever the type, so this costs a page nothing it shows; audio, video and PDF
+are left off the list because a tab opening one runs a player or a viewer.
+`download` answers the row's own type, for a page that knows what it does
+with it. `shown.digest` is the digest the debugging tip above puts in
+`data-asset`.
 
 **Refused.** Every failure is a `ConnectError`, read as a call's is: the code the
 server refused with, its message and its details, so `@lesomnus/payday/pderr`
