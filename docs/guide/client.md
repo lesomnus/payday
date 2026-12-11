@@ -809,8 +809,11 @@ const src = URL.createObjectURL(await files.download(row.manual))
 ```
 
 A row's file is shown by a `blob:` URL of what `download` answers, typed by the
-row's `media_type` -- never by its URL in an `<img src>`, which carries no
-header and is served as bytes no page renders. On a server whose store signs
+row's `media_type`; or, against a server, by `files.url(asset)` in an
+`<img src>` where the download is admitted without a header -- by a session
+cookie, or by a public `asset.MethodDownload` -- since an image request
+carries no `Authorization` and no identity header. Under the sandbox only the
+first works. On a server whose store signs
 URLs -- S3 -- both go straight to the bucket, by a URL the server hands out,
 and the page's credential and identity header never go there: the bucket's
 CORS allows the page's origin (see [files](files.md#2-turning-it-on)). A
