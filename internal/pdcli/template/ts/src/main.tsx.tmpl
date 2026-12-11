@@ -115,7 +115,7 @@ async function boot(): Promise<void> {
 	// since a transport says neither back. A row's file is written with what
 	// `files.upload` answers -- or `embed` for a small one -- and shown by the
 	// URL `files.src(asset)` answers, or `useAssetSrc(files, asset)` in a
-	// component (the release of `@lesomnus/payday` after 0.1.11). `blobSrc`
+	// component (from `@lesomnus/payday` 0.1.12). `blobSrc`
 	// makes that a `blob:` URL of the bytes, since an `<img>` carries no
 	// header and so not this token. Under the sandbox (`pd sandbox init`),
 	// where the transport is `sb.transport`, the client is given

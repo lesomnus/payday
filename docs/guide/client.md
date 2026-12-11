@@ -796,7 +796,7 @@ address and the same credential, since a transport says neither back, and hand
 it to `Page` as `files`; a page made before them adds these lines:
 
 ```ts
-// main.tsx, holding a token, which no <img> carries (blobSrc: after 0.1.11):
+// main.tsx, holding a token, which no <img> carries (blobSrc: from 0.1.12):
 const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` }, blobSrc: true })
 
 // session.tsx, signed in by a cookie: the same `fetch`, and the store's identity,
@@ -826,7 +826,7 @@ address -- `new AssetClient({ ...box.assets, headers })` -- and uploads and
 downloads there as here, through the page's own server.
 [Files](files.md#10-from-a-page) has all of it.
 
-From the release after 0.1.11, `files.src(asset)` is the URL to show a file
+From 0.1.12, `files.src(asset)` is the URL to show a file
 by, one call under both: the file's own URL against a server, with nothing
 fetched, and a `blob:` URL of the bytes under the sandbox, or on a client made
 with `blobSrc: true`, for a page whose download needs a header -- as
