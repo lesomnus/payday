@@ -27,6 +27,7 @@ import (
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/pdid"
+	"github.com/lesomnus/payday/pdpb"
 )
 
 // The handler on its own, on a memory store, with a chain made by hand: what
@@ -104,17 +105,19 @@ func TestHandlerUploadsClaimsAndDownloads(t *testing.T) {
 	x.Equal("application/json", res.Header.Get("Content-Type"))
 	x.Equal(`"`+digest+`"`, res.Header.Get("ETag"))
 	x.Empty(res.Header.Get("Location"))
-	x.JSONEq(`{"ref":{"digest":"`+digest+`","size":"11"}}`, string(b), "no url: nothing can download it yet")
+	x.JSONEq(`{"ref":{"digest":"`+digest+`","size":"11"}}`, string(b), "no url: a url is a row's")
 
-	// The same bytes again, which the inbox holds: the same answer, not new.
+	// The same bytes again, which the namespace holds: the same answer, not
+	// new.
 	res, b = do(t, http.MethodPost, srv.URL+"/assets/"+tenant.String(), bytes.NewReader(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 
+	// Downloaded by its digest at once: the digest is the access right, and
+	// a claim is what a row is checked by, not what the file is.
 	url := srv.URL + "/assets/" + tenant.String() + "/" + digest
 	res, b = do(t, http.MethodGet, url, nil)
-	x.Equal(http.StatusNotFound, res.StatusCode, "an upload no row has claimed is downloaded by nobody")
-	code, _ := refusal(t, b)
-	x.Equal("not_found", code)
+	x.Equal(http.StatusOK, res.StatusCode, string(b))
+	x.Equal(content, b)
 
 	a, err := s.Claim(t.Context(), tenant, ref(digest, 0))
 	x.NoError(err)
@@ -264,9 +267,10 @@ func TestHandlerIsACallToTheChain(t *testing.T) {
 		m, _ := grpc.Method(ctx)
 		md, _ := metadata.FromIncomingContext(ctx)
 		p, _ := peer.FromContext(ctx)
+		a, _ := req.(*pdpb.Asset)
 		mu.Lock()
 		seen = append(seen, info.FullMethod, m, strings.Join(md.Get("authorization"), ","), string(md.Get("x-trace-bin")[0]),
-			strings.Join(md.Get(":authority"), ","), p.Addr.Network())
+			strings.Join(md.Get(":authority"), ","), p.Addr.Network(), a.GetRef().GetUrl(), a.GetRef().GetDigest())
 		mu.Unlock()
 
 		x.NoError(grpc.SetHeader(ctx, metadata.Pairs("set-cookie", "s=1; Path=/", "x-said-bin", "\x00\x01")))
@@ -281,7 +285,7 @@ func TestHandlerIsACallToTheChain(t *testing.T) {
 	host := strings.TrimPrefix(srv.URL, "http://")
 
 	bin := base64.StdEncoding.EncodeToString([]byte("\x07"))
-	res, b := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"), "Authorization", "Plain @a/b", "X-Trace-Bin", bin)
+	res, b := do(t, http.MethodPost, srv.URL+"/assets/"+tenant.String(), strings.NewReader("x"), "Authorization", "Plain @a/b", "X-Trace-Bin", bin)
 	x.Equal(http.StatusCreated, res.StatusCode, string(b))
 	x.Equal("s=1; Path=/", res.Header.Get("Set-Cookie"))
 	x.Equal(base64.RawStdEncoding.EncodeToString([]byte("\x00\x01")), res.Header.Get("X-Said-Bin"))
@@ -295,9 +299,11 @@ func TestHandlerIsACallToTheChain(t *testing.T) {
 	x.Equal("no", msg)
 	x.Equal("s=1; Path=/", res.Header.Get("Set-Cookie"), "a refusal carries what the chain said as much as an answer does")
 
+	// The request names the namespace -- and for a download the digest --
+	// so that an interceptor of the app's own can decide by either.
 	x.Equal([]string{
-		MethodUpload, MethodUpload, "Plain @a/b", "\x07", host, "tcp",
-		MethodDownload, MethodDownload, "Plain @a/b", "\x07", host, "tcp",
+		MethodUpload, MethodUpload, "Plain @a/b", "\x07", host, "tcp", "/assets/" + tenant.String(), "",
+		MethodDownload, MethodDownload, "Plain @a/b", "\x07", host, "tcp", "/assets/" + tenant.String() + "/" + digest, digest,
 	}, seen)
 }
 
@@ -331,42 +337,152 @@ func TestHandlerMovesTheBytesAfterTheDeadline(t *testing.T) {
 	})
 }
 
-// TestHandlerTellsNoTenantOutOfSight: a tenant the call may not see is a
-// tenant with no files, to the byte.
-func TestHandlerTellsNoTenantOutOfSight(t *testing.T) {
+// TestHandlerAsksNothingOfTheNamespace: the namespace in the path says where
+// a file is and not who may have it, so the handler adds nothing to what the
+// chain admitted. A digest the namespace does not hold is NotFound, in the
+// words every such download is answered with.
+func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	x := require.New(t)
 	s := newStore(t, flob.NewMemStores(), Options{})
 	mine, other := newTenant(), newTenant()
 
 	content := []byte("theirs")
 	digest := upload(t, s, other, content)
-	_, err := s.Claim(t.Context(), other, ref(digest, 0))
-	x.NoError(err)
 	missing := string(flob.DigestFromBytes([]byte("nothing")))
 
 	srv := serve(t, s, as(mine, mine))
-	theirs, theirsBody := do(t, http.MethodGet, srv.URL+"/assets/"+other.String()+"/"+digest, nil)
+	res, b := do(t, http.MethodGet, srv.URL+"/assets/"+other.String()+"/"+digest, nil)
+	x.Equal(http.StatusOK, res.StatusCode, "the digest is the access right")
+	x.Equal(content, b)
+
+	theirs, theirsBody := do(t, http.MethodGet, srv.URL+"/assets/"+other.String()+"/"+missing, nil)
 	none, noneBody := do(t, http.MethodGet, srv.URL+"/assets/"+mine.String()+"/"+missing, nil)
 	x.Equal(http.StatusNotFound, theirs.StatusCode)
 	x.Equal(none.StatusCode, theirs.StatusCode)
 	x.Equal(string(noneBody), string(theirsBody))
+	code, msg := refusal(t, noneBody)
+	x.Equal("not_found", code)
+	x.Equal(status.Convert(errNotFound).Message(), msg)
 
-	res, b := do(t, http.MethodPost, srv.URL+"/assets/"+other.String(), bytes.NewReader(content))
-	x.Equal(http.StatusNotFound, res.StatusCode, string(b))
+	more := []byte("into another namespace")
+	res, b = do(t, http.MethodPost, srv.URL+"/assets/"+other.String(), bytes.NewReader(more))
+	x.Equal(http.StatusCreated, res.StatusCode, string(b))
+	_, err := s.Claim(t.Context(), other, ref(string(flob.DigestFromBytes(more)), 0))
+	x.NoError(err, "landed in the namespace the path named")
+	_, err = s.Claim(t.Context(), mine, ref(string(flob.DigestFromBytes(more)), 0))
+	x.Equal(codes.FailedPrecondition, status.Code(err), "and in no other")
 
-	// And a caller of no tenant names the one it means.
+	// A caller of no tenant names the one it means.
 	srv = serve(t, s, as(pdid.Nil, mine))
 	res, b = do(t, http.MethodPost, srv.URL+"/assets/", bytes.NewReader(content))
 	x.Equal(http.StatusBadRequest, res.StatusCode)
-	code, _ := refusal(t, b)
+	code, _ = refusal(t, b)
 	x.Equal("failed_precondition", code)
 	res, _ = do(t, http.MethodPost, srv.URL+"/assets/"+mine.String(), bytes.NewReader(content))
 	x.Equal(http.StatusCreated, res.StatusCode)
 
-	// And nobody at all, with no chain to say who, sees nothing.
+	// And with no chain at all, there is nobody whose own tenant an upload
+	// that names none could mean.
 	srv = serve(t, s, nil)
-	res, _ = do(t, http.MethodPost, srv.URL+"/assets/"+mine.String(), bytes.NewReader(content))
-	x.Equal(http.StatusUnauthorized, res.StatusCode)
+	res, _ = do(t, http.MethodPost, srv.URL+"/assets/", bytes.NewReader(content))
+	x.Equal(http.StatusBadRequest, res.StatusCode)
+}
+
+// signing is stores whose namespaces sign download URLs, as flob's S3 stores
+// do: the URL names the namespace, the digest and the time it is good for,
+// and a namespace that does not hold the digest signs nothing. `fail` makes
+// every signature fail.
+type signing struct {
+	*flob.MemStores
+	fail bool
+}
+
+func (s *signing) Use(id string) flob.Store {
+	return signingStore{Store: s.MemStores.Use(id), id: id, fail: &s.fail}
+}
+
+type signingStore struct {
+	flob.Store
+	id   string
+	fail *bool
+}
+
+func (s signingStore) PresignOpen(ctx context.Context, d flob.Digest, ttl time.Duration) (string, flob.Meta, error) {
+	if *s.fail {
+		return "", flob.Meta{}, errors.New("the bucket is away")
+	}
+	if _, err := s.Store.Stat(ctx, d); err != nil {
+		return "", flob.Meta{}, err
+	}
+	return "https://bucket.example/" + s.id + "/" + string(d) + "?ttl=" + ttl.String(), flob.Meta{Digest: d}, nil
+}
+
+// TestHandlerRedirectsToWhatTheStoreSigned: an admitted GET of a store that
+// signs URLs is a 307 to one, good for the store's RedirectTTL; a HEAD, a
+// refused call and a failure to sign are not.
+func TestHandlerRedirectsToWhatTheStoreSigned(t *testing.T) {
+	x := require.New(t)
+	stores := &signing{MemStores: flob.NewMemStores()}
+	s := newStore(t, stores, Options{RedirectTTL: 90 * time.Second})
+	tenant := newTenant()
+	content := []byte("from the bucket")
+	digest := upload(t, s, tenant, content)
+	path := "/assets/" + tenant.String() + "/" + digest
+
+	refuse := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		if md, _ := metadata.FromIncomingContext(ctx); md.Get("x-refuse") != nil {
+			return nil, status.Error(codes.PermissionDenied, "no")
+		}
+		return next(ctx, req)
+	}
+	srv := serve(t, s, chain(refuse, as(tenant, tenant)))
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(method string, h ...string) (*http.Response, []byte) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, nil)
+		x.NoError(err)
+		for i := 0; i+1 < len(h); i += 2 {
+			req.Header.Set(h[i], h[i+1])
+		}
+		res, err := client.Do(req)
+		x.NoError(err)
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		x.NoError(err)
+		return res, b
+	}
+
+	res, _ := get(http.MethodGet)
+	x.Equal(http.StatusTemporaryRedirect, res.StatusCode)
+	x.Equal("https://bucket.example/"+NamespaceOf(tenant)+"/"+digest+"?ttl=1m30s", res.Header.Get("Location"))
+	x.Equal("no-store", res.Header.Get("Cache-Control"))
+
+	res, b := get(http.MethodHead)
+	x.Equal(http.StatusOK, res.StatusCode, "a HEAD is answered here")
+	x.Empty(b)
+	x.Equal("15", res.Header.Get("Content-Length"))
+
+	res, b = get(http.MethodGet, "X-Refuse", "1")
+	x.Equal(http.StatusForbidden, res.StatusCode, "a refused call is signed nothing")
+	x.Empty(res.Header.Get("Location"))
+	code, _ := refusal(t, b)
+	x.Equal("permission_denied", code)
+
+	res, _ = func() (*http.Response, []byte) {
+		path = "/assets/" + tenant.String() + "/" + string(flob.DigestFromBytes([]byte("never")))
+		defer func() { path = "/assets/" + tenant.String() + "/" + digest }()
+		return get(http.MethodGet)
+	}()
+	x.Equal(http.StatusNotFound, res.StatusCode)
+	x.Empty(res.Header.Get("Location"))
+
+	stores.fail = true
+	res, b = get(http.MethodGet)
+	x.Equal(http.StatusOK, res.StatusCode, "a store that failed to sign is served from")
+	x.Equal(content, b)
+	x.Empty(res.Header.Get("Location"))
+
+	x.Equal(DefaultRedirectTTL, newStore(t, stores, Options{}).redirect)
 }
 
 // TestHandlerIsClosedAsACallIs: a method the deployment closes is answered

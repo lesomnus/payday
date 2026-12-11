@@ -131,8 +131,10 @@ spin:
 # tables are made where this app's are -- `init`, and `serve` with
 # `db.migrate: true`.
 #
-# `max_upload_size` and `max_embedded_size` are bytes; `hold` is how long an
-# upload waits for a row to claim it before `every`'s sweep erases it.
+# `max_upload_size` and `max_embedded_size` are bytes; `redirect_ttl` is how
+# long a download URL a bucket signed is good for, on a store that signs them.
+# A file nothing refers to is not removed: that is the store's own reclaim, or
+# a bucket's lifecycle rules.
 #
 # assets:
 #   dir: /var/lib/{{.Name}}/assets
@@ -140,5 +142,4 @@ spin:
 #   path: /assets/
 #   max_upload_size: 67108864
 #   max_embedded_size: 65536
-#   hold: 24h
-#   every: 1h
+#   redirect_ttl: 5m

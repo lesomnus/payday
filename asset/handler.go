@@ -8,9 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"slices"
 	"strings"
-	"uuid"
 
 	"github.com/lesomnus/otx/log"
 	"google.golang.org/grpc"
@@ -39,12 +37,12 @@ const (
 )
 
 // Handler serves the files of a [Store] over HTTP: an upload to a tenant's
-// inbox, and a download of what a tenant's rows have claimed. Made with
-// [NewHandler], and put on a mux with [Handler.Mount].
+// namespace, and a download of what one holds. Made with [NewHandler], and
+// put on a mux with [Handler.Mount].
 //
-//	POST <path>                     the inbox of the caller's own tenant
-//	POST <path><tenant>             the inbox of `tenant`
-//	GET, HEAD <path><tenant>/<digest>  a file `tenant` holds
+//	POST <path>                        the namespace of the caller's own tenant
+//	POST <path><tenant>                the namespace of `tenant`
+//	GET, HEAD <path><tenant>/<digest>  a file the namespace of `tenant` holds
 //
 // A tenant is an identifier as payday writes one, and a digest is `sha256:`
 // and 64 lower-case hex digits; a path that is neither is 404, and a method a
@@ -60,20 +58,25 @@ const (
 // connection is the peer, and what an interceptor sets with `grpc.SetHeader`
 // or `grpc.SetTrailer` is written on the response, whether the call was
 // admitted or refused -- a session cookie cleared on the way to a 401 among
-// it. The messages an interceptor sees are a [pdpb.Asset] each way. It is
-// `webcall` that does it, which an app's own route is served through too.
+// it. The messages an interceptor sees are a [pdpb.Asset] each way, and the
+// request's `ref.url` is the path the request was sent to -- the namespace
+// in it, and for a download the digest too, which is also `ref.digest` -- so
+// that an interceptor of the app's own can decide by either. It is `webcall`
+// that does it, which an app's own route is served through too.
 //
 // Rather than the limiter, the record and the policy wired again beside the
 // chain, which is a handler every new interceptor would have to be added to
 // by hand, and the one an app forgot would be the door it was missing from.
 //
-// What the chain does is admit. Inside it, a tenant the call may not see is
-// refused, and for a download a digest the tenant does not hold -- the two in
-// the same words, so that a file of a tenant out of sight cannot be told from
-// none. The bytes are moved once it has answered, on a context that keeps
-// what the chain put there and not its deadline: the deadline a unary call is
-// given is a call's, and a file of a gigabyte is not one call's worth of
-// time. It ends when the request does.
+// What the chain does is admit, and the handler adds nothing to it: which
+// tenants the call may see is not asked of the namespace in the path, since
+// the namespace says where a file is and the digest is the access right (see
+// the package comment). Inside the chain, a download of a digest the
+// namespace does not hold is refused NotFound. The bytes are moved once the
+// chain has answered, on a context that keeps what the chain put there and
+// not its deadline: the deadline a unary call is given is a call's, and a
+// file of a gigabyte is not one call's worth of time. It ends when the
+// request does.
 //
 // # What it does not run
 //
@@ -90,16 +93,22 @@ const (
 // `resource_exhausted`; a client told 429 waits and sends the same request
 // again.
 //
-// An upload is answered 201 for bytes the inbox did not hold and 200 for bytes
-// it did, with the [pdpb.Asset] as JSON -- its digest and size, and no URL,
-// since nobody can download it until a row has claimed it -- and its digest
-// as the ETag.
+// An upload is answered 201 for bytes the namespace did not hold and 200 for
+// bytes it did, with the [pdpb.Asset] as JSON -- its digest and size, and no
+// URL, which is a row's to hold -- and its digest as the ETag.
 //
-// A download is the file as `http.ServeContent` serves one: ranges, a
-// conditional request on the digest, `HEAD`. Every header is of the
-// handler's own writing: the type is `application/octet-stream` whatever the
-// file is, the content is told not to be sniffed, rendered or framed, and
-// nothing a request said or a row stored is written into a header.
+// A `GET` admitted of a store that signs URLs ([flob.Presigner], S3's) is
+// answered 307 to a URL the store signed, good for [Options.RedirectTTL]:
+// the bytes go from the bucket to the client and not through this server.
+// The response the client then reads is the bucket's, its headers among it.
+// A `HEAD`, a store that signs none, and a store that failed to sign are
+// answered with the bytes, as below.
+//
+// A download served here is the file as `http.ServeContent` serves one:
+// ranges, a conditional request on the digest, `HEAD`. Every header is of
+// the handler's own writing: the type is `application/octet-stream` whatever
+// the file is, the content is told not to be sniffed, rendered or framed,
+// and nothing a request said or a row stored is written into a header.
 type Handler struct {
 	store *Store
 	door  *webcall.Door
@@ -117,7 +126,8 @@ func NewHandler(ctx context.Context, s *Store, chain grpc.UnaryServerInterceptor
 }
 
 // Mount puts the handler on `mux` at [Store.Path], and at the path without its
-// last slash, for an upload to the caller's own tenant written either way.
+// last slash, for an upload to the caller's own tenant's namespace written
+// either way.
 //
 // Both, because a mux given only the first answers `POST /assets` with a
 // redirect to `/assets/`, and a client that follows a 301 to a POST follows it
@@ -194,8 +204,8 @@ func (h *Handler) route(path string) (pdid.Id, string, bool) {
 	return tenant, digest, true
 }
 
-// upload is a POST: admitted by the chain, and then the body, into the inbox
-// of `tenant`, or of the caller's own for none.
+// upload is a POST: admitted by the chain, and then the body, into the
+// namespace of `tenant`, or of the caller's own for none.
 //
 // `raw` is the writer net/http handed over, which [http.MaxBytesReader] has to
 // be given to tell the server to stop reading a body that is too long; `w` is
@@ -219,14 +229,22 @@ func (h *Handler) upload(ctx context.Context, w *webcall.Response, raw http.Resp
 		return
 	}
 
+	req := pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Url: r.URL.Path}.Build()}.Build()
+
 	var (
 		admitted context.Context
 		target   pdid.Id
 	)
-	_, err := webcall.Call(h.door, w, r, MethodUpload, &pdpb.Asset{}, func(ctx context.Context, _ *pdpb.Asset) (*pdpb.Asset, error) {
-		t, err := seen(ctx, tenant, errUnseenTenant)
-		if err != nil {
-			return nil, err
+	_, err := webcall.Call(h.door, w, r, MethodUpload, req, func(ctx context.Context, _ *pdpb.Asset) (*pdpb.Asset, error) {
+		t := tenant
+		if t.IsZero() {
+			// The caller's own, which only the chain knows: it is what put
+			// the frame there.
+			f, ok := frame.From(ctx)
+			if !ok || f.Tenant.IsZero() {
+				return nil, errNoOwnTenant
+			}
+			t = f.Tenant
 		}
 
 		admitted, target = ctx, t
@@ -281,17 +299,11 @@ func (h *Handler) upload(ctx context.Context, w *webcall.Response, raw http.Resp
 
 // download is a GET or a HEAD of the file `digest` of `tenant`.
 func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Request, tenant pdid.Id, digest string) {
-	req := pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: digest}.Build()}.Build()
+	url := h.store.URL(tenant, digest)
+	req := pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: digest, Url: url}.Build()}.Build()
 
 	var admitted context.Context
 	_, err := webcall.Call(h.door, w, r, MethodDownload, req, func(ctx context.Context, _ *pdpb.Asset) (*pdpb.Asset, error) {
-		// A tenant out of sight is the answer a digest it does not hold is,
-		// word for word: told apart, the difference would say which
-		// identifiers are tenants, and which of them hold which files.
-		if _, err := seen(ctx, tenant, errNotFound); err != nil {
-			return nil, err
-		}
-
 		// Whether it is there, as the call's last word; opened again once the
 		// chain has answered, on a context whose end is the request's. One
 		// opened here would be read after the call's deadline was cancelled,
@@ -306,7 +318,7 @@ func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Req
 		return pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{
 			Digest: digest,
 			Size:   size,
-			Url:    h.store.URL(tenant, digest),
+			Url:    url,
 		}.Build()}.Build(), nil
 	})
 	if err != nil {
@@ -317,10 +329,31 @@ func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Req
 	ctx, stop := webcall.Transfer(admitted, r)
 	defer stop()
 
+	if r.Method == http.MethodGet {
+		// A HEAD is answered here: it moves no bytes, and a redirect would
+		// send it to the bucket for headers this handler writes itself.
+		switch loc, err := h.store.presign(ctx, tenant, digest); {
+		case err == nil:
+			// The URL is a bearer's for as long as it is good, so nothing
+			// keeps it: a cache that did would hand it to whoever asked next.
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, loc, http.StatusTemporaryRedirect)
+			return
+		case !errors.Is(err, errNoPresign):
+			// The bytes are here as well, and a client given them late is
+			// better off than one refused: the store's failure is logged
+			// and the file served.
+			log.From(ctx).WarnContext(ctx, "asset: the file store did not sign a download; serving it",
+				slog.String("grpc.method", MethodDownload),
+				slog.Any("err", err),
+			)
+		}
+	}
+
 	f, _, added, err := h.store.Open(ctx, tenant, digest)
 	if err != nil {
-		// Erased between the two, which only the end of a tenant's files
-		// does: NotFound, as it would have been a moment earlier.
+		// Erased between the two: NotFound, as it would have been a moment
+		// earlier.
 		fail(ctx, w, MethodDownload, err)
 		return
 	}
@@ -332,7 +365,7 @@ func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Req
 	// browser opened it anyway it would run nothing and load nothing. The
 	// digest is the ETag because it is what the bytes are, so a conditional
 	// request needs nothing else; `no-cache` has a cache ask again, since
-	// whoever asks next may not be somebody who sees this tenant.
+	// whoever asks next may not be somebody the chain admits.
 	hd := w.Header()
 	hd.Set("Content-Type", "application/octet-stream")
 	hd.Set("X-Content-Type-Options", "nosniff")
@@ -344,42 +377,10 @@ func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Req
 	http.ServeContent(w, r, "", added, f)
 }
 
-// seen is `named`, or the caller's own tenant for the nil identifier, once
-// the call may see it; one it may not is `unseen`.
-func seen(ctx context.Context, named pdid.Id, unseen error) (pdid.Id, error) {
-	vs, all, err := frame.Narrow(ctx)
-	if err != nil {
-		return pdid.Nil, err
-	}
-
-	t := named
-	if t.IsZero() {
-		// Narrow found a frame, or it would have refused.
-		f, _ := frame.From(ctx)
-		if f.Tenant.IsZero() {
-			return pdid.Nil, errNoOwnTenant
-		}
-		t = f.Tenant
-	}
-	if !all && !slices.Contains(vs, uuid.UUID(t)) {
-		return pdid.Nil, unseen
-	}
-
-	return t, nil
-}
-
-var (
-	// errUnseenTenant is an upload to a tenant the call may not see. Not the
-	// download's sentence, which is about a digest an upload has none of; the
-	// same code, so that a tenant out of sight and one that is not there are
-	// one answer.
-	errUnseenTenant = status.Error(codes.NotFound, "this call sees no tenant of this identifier")
-
-	// errNoOwnTenant is an upload that named no tenant from a caller who is of
-	// none -- an account calling as itself -- for whom there is no inbox it
-	// could mean.
-	errNoOwnTenant = status.Error(codes.FailedPrecondition, "this call is of no tenant, so an upload names the tenant it is for: POST <path><tenant>")
-)
+// errNoOwnTenant is an upload that named no tenant from a caller who is of
+// none -- an account calling as itself -- for whom there is no namespace it
+// could mean.
+var errNoOwnTenant = status.Error(codes.FailedPrecondition, "this call is of no tenant, so an upload names the tenant it is for: POST <path><tenant>")
 
 // body is a request's body as the store reads it: reading past the limit is
 // [ErrTooLarge], which is how the store tells a body too long from a store

@@ -26,7 +26,6 @@ import (
 	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
-	"github.com/lesomnus/payday/spin"
 
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
@@ -119,7 +118,7 @@ func uploaded(t *testing.T, body string) *pdpb.Asset {
 		} `json:"ref"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(body), &v), body)
-	require.Empty(t, v.Ref.Url, "nothing can download an upload until a row claims it")
+	require.Empty(t, v.Ref.Url, "a URL is a row's, which a claim writes")
 
 	return pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: v.Ref.Digest}.Build()}.Build()
 }
@@ -146,10 +145,11 @@ func TestAFileGoesUpIsToldAndComesDown(t *testing.T) {
 	a := uploaded(t, body)
 	x.Equal(`"`+a.GetRef().GetDigest()+`"`, res.Header.Get("ETag"))
 
-	// Before a row has it: nobody's.
+	// Before a row has it, too: the digest is the access right.
 	path := "/assets/" + b.Tenant.String() + "/" + a.GetRef().GetDigest()
 	res, body = send(t, srv, http.MethodGet, path, nil, "@acme/admin")
-	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	x.Equal(string(content), body)
 
 	// What a write of the app's own does with the request's asset.
 	kept, err := b.Assets.Claim(ctx, b.Tenant, a)
@@ -178,9 +178,11 @@ func TestAFileGoesUpIsToldAndComesDown(t *testing.T) {
 	x.EqualValues(len(content), res.ContentLength)
 }
 
-// TestAFileIsForWhoeverSeesItsTenant: no credential is nobody, and a tenant
-// out of sight is a tenant with no such file, to the byte.
-func TestAFileIsForWhoeverSeesItsTenant(t *testing.T) {
+// TestAFileIsForWhoeverKnowsItsDigest: no credential is nobody, whom the
+// chain refuses; anybody it admits downloads a file by its digest, whichever
+// tenant's namespace the URL names, and puts a file in any namespace. What a
+// namespace does not hold is NotFound, in one set of words.
+func TestAFileIsForWhoeverKnowsItsDigest(t *testing.T) {
 	x := require.New(t)
 	b, ctx := filing(t)
 
@@ -205,16 +207,21 @@ func TestAFileIsForWhoeverSeesItsTenant(t *testing.T) {
 	res, _ = send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "")
 	x.Equal(http.StatusUnauthorized, res.StatusCode)
 
-	theirs, theirsBody := send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "@other/admin")
+	res, body = send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "@other/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	x.Equal("acme's", body)
+
 	missing := string(flob.DigestFromBytes([]byte("never uploaded")))
+	theirs, theirsBody := send(t, srv, http.MethodGet, "/assets/"+b.Tenant.String()+"/"+missing, nil, "@other/admin")
 	none, noneBody := send(t, srv, http.MethodGet, "/assets/"+ot.String()+"/"+missing, nil, "@other/admin")
 	x.Equal(http.StatusNotFound, theirs.StatusCode, theirsBody)
 	x.Equal(none.StatusCode, theirs.StatusCode)
 	x.Equal(noneBody, theirsBody)
 
-	// Nor does a caller put a file in a tenant it does not see.
-	res, _ = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
-	x.Equal(http.StatusNotFound, res.StatusCode)
+	res, body = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	_, err = b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
+	x.NoError(err, "put in the namespace the path named")
 }
 
 // refusesOne is a policy that refuses one method and allows every other, and
@@ -266,7 +273,7 @@ func TestAPolicyDecidesTheFileMethods(t *testing.T) {
 	x.Equal([]string{asset.MethodUpload, asset.MethodDownload}, p.asked)
 }
 
-// upload puts `content` in the tenant's inbox and claims it, as an app's
+// upload puts `content` in the tenant's namespace and claims it, as an app's
 // write would, and answers with its digest.
 func upload(t *testing.T, b *built, ctx context.Context, content string) string {
 	t.Helper()
@@ -428,7 +435,6 @@ func TestNoDirectoryIsNoStart(t *testing.T) {
 	x.ErrorContains(err, "`assets.database: true`")
 
 	b, _ := filing(t)
-	x.True(sweeps(b.Spin))
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	x.NoError(err)
@@ -480,7 +486,7 @@ func TestAFileInTheDatabaseIsInItsTablesForTheNextProcess(t *testing.T) {
 	x.NoError(err)
 
 	x.NoError(b.Db.QueryRowContext(ctx, `SELECT count(*) FROM flob_ref`).Scan(&n))
-	x.Equal(2, n, "the upload's, in the inbox, and the claim's")
+	x.Equal(1, n, "the upload's, which the claim found where it was")
 	x.NoError(b.Db.QueryRowContext(ctx, `SELECT count(*) FROM flob_blob`).Scan(&n))
 	x.Equal(1, n, "one copy of the bytes")
 
@@ -488,15 +494,4 @@ func TestAFileInTheDatabaseIsInItsTablesForTheNextProcess(t *testing.T) {
 	res, body = send(t, again.serving(t), http.MethodGet, kept.GetRef().GetUrl(), nil, "@acme/admin")
 	x.Equal(http.StatusOK, res.StatusCode, body)
 	x.Equal(string(content), body)
-}
-
-// sweeps is whether the loops hold the files' sweep.
-func sweeps(vs []any) bool {
-	for _, v := range vs {
-		if n, ok := v.(spin.Named); ok && n.SpinName() == "payday.asset" {
-			return true
-		}
-	}
-
-	return false
 }

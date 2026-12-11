@@ -552,15 +552,15 @@ var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 //
 // A generated write stores a message field as the request wrote it. So an
 // asset is accepted where generation can claim it on the way in -- its digest
-// found among what the row's tenant holds or uploaded, its `url` written by
+// found among what the row's tenant's namespace holds, its `url` written by
 // the server -- and refused everywhere else, since what is not claimed is a
 // digest of anything and a url to anywhere (payday#410, #413):
 //
 //   - In a list, a map, or a message the column holds: each is a column of
 //     one JSON document, and a claim of it would be a walk of documents the
 //     gate does not read. Not yet asked for; refused until it is.
-//   - Secret: a field nobody reads back, kept by a store whose reads are
-//     narrowed by tenant alone, is a promise that store cannot keep.
+//   - Secret: a field nobody reads back, of a file whoever knows its digest
+//     downloads, is a promise the store cannot keep.
 //
 // What the row's tenant is, and whether it can change, is the schema's to say
 // and not the field's: see [Schema.checkAssets].
@@ -608,8 +608,8 @@ func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []st
 		}
 		f, _ := proto.GetExtension(fd.Options(), pdpb.E_Field).(*pdpb.Field)
 		if why == "" && f.GetSecret() {
-			why = "is a payday.Asset declared secret, and a file is downloaded by whoever sees its " +
-				"tenant and knows its digest: the store cannot keep a field from every read"
+			why = "is a payday.Asset declared secret, and a file is downloaded by whoever knows its " +
+				"digest: the store cannot keep a field from every read"
 		}
 		if why != "" {
 			return nil, nil, fmt.Errorf(

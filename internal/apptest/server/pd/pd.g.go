@@ -14325,8 +14325,8 @@ type assetColumn struct {
 	read func(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool
 }
 
-// assetColumns is every column of this app's that holds a file: what the
-// files' pass reads to know what the rows refer to ([AssetRefs]).
+// assetColumns is every column of this app's that holds a file: what is
+// read to know what the rows refer to ([AssetRefs]).
 var assetColumns = []assetColumn{
 	{Table: entHolder.Table, Column: entHolder.FieldPortrait, read: assetRefsHolderPortrait},
 	{Table: entPairing.Table, Column: entPairing.FieldPlan, read: assetRefsPairingPlan},
@@ -14447,8 +14447,8 @@ func assetRefsTenantLogo(ctx context.Context, db *ent.Client, yield func(asset.R
 }
 
 // assetRefOf yields what the stored `a` refers to, if anything. A `ref` this
-// server did not write is yielded with no tenant, and the comparison keeps
-// its digest in every tenant ([asset.Ref]).
+// server did not write is yielded with no tenant, and is counted as every
+// tenant's ([asset.Ref]).
 func assetRefOf(a *pdpb.Asset, yield func(asset.Ref, error) bool) bool {
 	r, ok, err := asset.RefOf(a)
 	if !ok && err == nil {
@@ -14477,108 +14477,31 @@ func AssetRefs(ctx context.Context, db *ent.Client) iter.Seq2[asset.Ref, error] 
 	}
 }
 
-// AssetOption is what [AssetSweeping] and [AssetErase] are told.
-type AssetOption func(*assetOptions)
-
-type assetOptions struct {
-	also []func(context.Context) iter.Seq2[asset.Ref, error]
-}
-
-// AssetsReferredBy is files referred to from somewhere the schema's columns
-// do not say: a digest an app keeps in a column of its own, claimed by an
-// RPC of its own. What `refs` yields is held as a row's file is. A sequence
-// that fails is a pass that moves nothing.
-//
-// Said, it makes the loop compare even for a schema with no column that is a
-// file: what it yields is then all there is.
-func AssetsReferredBy(refs func(context.Context) iter.Seq2[asset.Ref, error]) AssetOption {
-	return func(o *assetOptions) { o.also = append(o.also, refs) }
-}
-
-// refs is what a pass reads of what the rows refer to, and nil when there is
-// nothing to read: no column of the schema's, and nothing the app said.
-func (o assetOptions) refs(db *ent.Client) func(context.Context) iter.Seq2[asset.Ref, error] {
-	if len(assetColumns) == 0 && len(o.also) == 0 {
-		return nil
-	}
-
-	return func(ctx context.Context) iter.Seq2[asset.Ref, error] {
-		return func(yield func(asset.Ref, error) bool) {
-			for r, err := range AssetRefs(ctx, db) {
-				if !yield(r, err) || err != nil {
-					return
-				}
-			}
-			for _, also := range o.also {
-				for r, err := range also(ctx) {
-					if !yield(r, err) || err != nil {
-						return
-					}
-				}
-			}
-		}
-	}
-}
-
-func assetOptionsOf(opts []AssetOption) assetOptions {
-	var o assetOptions
-	for _, f := range opts {
-		f(&o)
-	}
-
-	return o
-}
-
-// AssetSweeping is the loop that keeps the files of `store` to what the rows
-// refer to (payday#416), every `every`, as `payday.asset` under the lease:
-// each pass reads what the rows refer to ([AssetRefs]), moves what a tenant
-// holds and nothing refers to into its inbox once it was last claimed a hold
-// ago, links back what a row refers to that it finds there, and sweeps the
-// inboxes ([asset.Store.Tidy]). It takes the place of `asset.Sweeping`.
-//
-// With no column that is a file and nothing said by [AssetsReferredBy], it
-// only sweeps the inboxes: what such an app's own RPCs claimed is referred to
-// from where this cannot read.
-func AssetSweeping(db *ent.Client, store *asset.Store, every time.Duration, opts ...AssetOption) spin.Spinner {
-	return asset.Tidying(store, every, assetOptionsOf(opts).refs(db))
-}
-
-// AssetTidy is one pass of [AssetSweeping]'s loop, now, and what it did: for
-// a test, or a command an operator runs.
-func AssetTidy(ctx context.Context, db *ent.Client, store *asset.Store, opts ...AssetOption) (asset.Tidied, error) {
-	var refs iter.Seq2[asset.Ref, error]
-	if read := assetOptionsOf(opts).refs(db); read != nil {
-		refs = read(ctx)
-	}
-
-	return store.Tidy(ctx, refs)
-}
-
 // AssetErase erases the files `digests` of `tenant` now, from its namespace
-// and its inbox ([asset.Store.Erase]), except those a row still refers to
-// -- a row of `tenant`'s, or a `ref` whose tenant cannot be read, or what
-// [AssetsReferredBy] says -- which it passes over. It answers which it
-// erased and which it kept. What an app that forgets a person calls, after
-// erasing or emptying the rows that held the person's files.
+// ([asset.Store.Erase]), except those a row still refers to -- a row of
+// `tenant`'s, or a `ref` whose tenant cannot be read -- which it passes
+// over. It answers which it erased and which it kept. What an app that
+// forgets a person calls, after erasing or emptying the rows that held the
+// person's files.
 //
-// It reads every row's file to know ([AssetRefs]), as a pass does. A row
-// written while it runs that refers to one of `digests` may be left
+// It reads every row's file to know ([AssetRefs]). A digest the app keeps
+// somewhere the schema's columns do not say -- a column of its own -- is
+// not read: such an app asks its own rows and calls the store's Erase. A
+// row written while it runs that refers to one of `digests` may be left
 // referring to a file it erased: a forgetting is for files nobody is about
 // to write again.
-func AssetErase(ctx context.Context, db *ent.Client, store *asset.Store, tenant pdid.Id, digests []string, opts ...AssetOption) (erased, kept []string, err error) {
+func AssetErase(ctx context.Context, db *ent.Client, store *asset.Store, tenant pdid.Id, digests []string) (erased, kept []string, err error) {
 	if store == nil {
 		return nil, nil, errors.New("this server keeps no files: it was given no store")
 	}
 
 	held := map[string]bool{}
-	if refs := assetOptionsOf(opts).refs(db); refs != nil {
-		for r, err := range refs(ctx) {
-			if err != nil {
-				return nil, nil, err
-			}
-			if r.Tenant == tenant || r.Tenant.IsZero() {
-				held[r.Digest] = true
-			}
+	for r, err := range AssetRefs(ctx, db) {
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Tenant == tenant || r.Tenant.IsZero() {
+			held[r.Digest] = true
 		}
 	}
 

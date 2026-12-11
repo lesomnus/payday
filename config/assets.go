@@ -20,8 +20,7 @@ import (
 //	  path: /assets/                # where they are served, on server.http
 //	  max_upload_size: 67108864     # 64 MiB
 //	  max_embedded_size: 65536      # 64 KiB
-//	  hold: 24h                     # how long an upload waits for a row
-//	  every: 1h                     # how often what waited too long is erased
+//	  redirect_ttl: 5m              # a download URL a bucket signed is good for
 //
 // # Nothing named is no files
 //
@@ -31,8 +30,15 @@ import (
 // look. Both is refused: a deployment that wrote the two meant one of them,
 // and which is not a thing to guess.
 //
-// `dir` is a flob store on the disk, a namespace per tenant and another for
-// what was uploaded for it and not yet claimed.
+// `dir` is a flob store on the disk, a namespace per tenant.
+//
+// # What it does not say
+//
+// Anything of files nothing refers to: payday keeps them, and the store's own
+// reclaim, or a bucket's lifecycle rules, is the operator's to run. The keys
+// that said how long an upload waited for a row and how often the waiting
+// were erased, `hold` and `every`, are gone with the waiting; a file that
+// still writes either is refused as any key nothing reads is.
 //
 // # In the app's database
 //
@@ -48,9 +54,8 @@ import (
 // replication and its WAL, and count toward each; an upload is written a chunk
 // a statement, and a file read a chunk a query. `max_upload_size` is the
 // largest file the tables take as well as the largest upload -- one number,
-// so that the two cannot disagree. A file erased leaves its bytes until the
-// sweep's reclaim takes them, a hold later, as on every store that can share
-// them.
+// so that the two cannot disagree. A file erased leaves its bytes until a
+// reclaim of the store takes them, as on every store that can share them.
 //
 // Files anywhere else flob reaches --
 // S3 among them, or memory, for a page that is the whole server -- are handed
@@ -84,14 +89,12 @@ type AssetsConfig struct {
 	// page's JSON, which is the door the upload exists to close.
 	MaxEmbeddedSize int64 `yaml:"max_embedded_size"`
 
-	// Hold is how long an upload waits to be claimed by a row before it is
-	// erased, counted from the last time it was uploaded. Zero is
-	// [asset.DefaultHold], a day.
-	Hold time.Duration `yaml:"hold"`
-
-	// Every is how often what has waited longer than Hold is erased. Zero is
-	// [asset.DefaultEvery], an hour.
-	Every time.Duration `yaml:"every"`
+	// RedirectTTL is how long a URL a store signs for a download is good
+	// for, on a store that signs them -- S3's -- whose downloads are
+	// answered with a redirect to one. Zero is [asset.DefaultRedirectTTL],
+	// five minutes. Whoever holds the URL until then downloads the file, so
+	// it is kept short: it need only outlast the redirect.
+	RedirectTTL time.Duration `yaml:"redirect_ttl"`
 }
 
 // Store is the store this block names, in `dir`, and nil for none: for an app
@@ -138,8 +141,8 @@ func (c AssetsConfig) In(db *sql.DB, dialect string) (*asset.Store, error) {
 // inDatabase is the store of `database: true`: flob's tables, under their
 // default prefix, `flob_`. One prefix, and not one to write here, because the
 // tables are the app's as its own are: two apps that kept files in one set of
-// them would be two apps on one directory, each one's sweep taking the
-// other's files for ones nothing refers to. Two apps on one PostgreSQL server
+// them would be two apps on one directory, each one's erasures reaching the
+// other's files. Two apps on one PostgreSQL server
 // are two databases, or two schemas, and so two sets of tables already.
 func (c AssetsConfig) inDatabase(db *sql.DB, dialect string) (*asset.Store, error) {
 	if err := c.check(); err != nil {
@@ -187,7 +190,7 @@ func (c AssetsConfig) On(stores flob.Stores) (*asset.Store, error) {
 		Path:          c.Path,
 		UploadLimit:   c.MaxUploadSize,
 		EmbeddedLimit: c.MaxEmbeddedSize,
-		Hold:          c.Hold,
+		RedirectTTL:   c.RedirectTTL,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("assets: %w", err)
@@ -205,10 +208,8 @@ func (c AssetsConfig) check() error {
 		return fmt.Errorf("assets.max_upload_size: %d is less than nothing; zero is the default, %d", c.MaxUploadSize, asset.DefaultUploadLimit)
 	case c.MaxEmbeddedSize < 0:
 		return fmt.Errorf("assets.max_embedded_size: %d is less than nothing; zero is the default, %d", c.MaxEmbeddedSize, asset.DefaultEmbeddedLimit)
-	case c.Hold < 0:
-		return fmt.Errorf("assets.hold: %s is less than nothing; zero is the default, %s", c.Hold, asset.DefaultHold)
-	case c.Every < 0:
-		return fmt.Errorf("assets.every: %s is less than nothing; zero is the default, %s", c.Every, asset.DefaultEvery)
+	case c.RedirectTTL < 0:
+		return fmt.Errorf("assets.redirect_ttl: %s is less than nothing; zero is the default, %s", c.RedirectTTL, asset.DefaultRedirectTTL)
 	}
 
 	return nil

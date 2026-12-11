@@ -19,7 +19,7 @@ import (
 // anything stores or records the row -- hands what the request says to
 // `asset.Store.Claim` with the tenant **of the row**, and sends the write on
 // with what the claim answered in its place: the digest found among what that
-// tenant holds or has uploaded, the size the store says and the URL the server
+// tenant's namespace holds, the size the store says and the URL the server
 // writes. What is behind the gate never sees a file it did not claim; the
 // trail, which bare writes inside the write's transaction, records the
 // claimed one.
@@ -445,7 +445,7 @@ func emitApplyClaims(g *protogen.GeneratedFile, v *Entity, fields []string) {
 }
 
 // emitTenantRefusal writes, in the tenant's `admit`, the refusal of an Add
-// that sets a file: there is no tenant yet whose inbox it could have been
+// that sets a file: there is no tenant yet whose namespace it could have been
 // uploaded to, and its identifier is the server's to give. It is attached by
 // a Patch once the tenant is there.
 //

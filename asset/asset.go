@@ -7,8 +7,8 @@
 // digest. It then writes a row whose request carries that digest, and whoever
 // handles the write hands the request's asset to [Store.Claim], with the tenant
 // the row belongs to; what Claim answers is what the row keeps. The file is
-// downloaded by the URL that answer carries ([Store.Open]). A file uploaded and
-// never claimed is erased after a while ([Store.Sweep]).
+// downloaded by the URL that answer carries ([Store.Open]), or, where the store
+// can sign one, from the store itself by a URL it signed for a short while.
 //
 // The bytes never travel through an RPC. A message is held whole in memory,
 // capped at the server's message size and a third larger again as a browser's
@@ -17,50 +17,41 @@
 // that a second request costs more than the bytes do, and its limit is what
 // keeps it from becoming the door again.
 //
-// # Two namespaces a tenant
+// # The digest is the access right
 //
-// What a tenant's rows refer to is in one namespace, and what has been uploaded
-// for it and not yet referred to is in another, its inbox. Open reads the first
-// and only the first, so an upload is not something anybody can download until
-// a row has claimed it: the upload is not a way of handing a file to whoever
-// has the digest. And Sweep reads the inboxes and only the inboxes, so erasing
-// what nobody claimed is a walk of what was uploaded and never of the rows.
+// Whoever knows a file's digest, and may call the upload and the download
+// methods, can write it on a row and download it. A digest is SHA-256 and is
+// not guessed: it is known by having the file, or by having read a row that
+// holds it. That fits a file anybody who has seen it may go on seeing -- a
+// portrait, a logo. An app that needs access decided file by file builds it
+// itself; nothing here decides it.
 //
-// A claim links the inbox's entry into the tenant's namespace. A link reads and
-// copies nothing -- flob keeps one copy of the bytes however many namespaces
-// hold them -- so a claim costs the same for a file of a gigabyte as of a byte.
+// # A namespace a tenant
 //
-// The tenant is always the one the row belongs to, and never the caller's: one
-// call may see several tenants and write a row in any of them. So an upload
-// says which tenant's inbox it goes to, and a claim looks in that tenant's and
-// in no other. A digest uploaded for one tenant is, to every other, a digest
-// nothing was uploaded under -- even when that tenant holds the same bytes from
-// an upload of its own.
+// The files are kept in flob namespaces, and the one a row's files are in is
+// named after the row's tenant ([NamespaceOf]): the same name is the segment
+// of the URL before the digest. The name says where a file is, and not who
+// may have it. It is kept because a [flob.Stores] tells its stores apart by
+// it: an app that keeps some tenants' files in another bucket hands in stores
+// whose `Use` routes by the name, and nothing here changes for it.
+//
+// An upload lands in the namespace its URL names, or the caller's own tenant's
+// for none, and a claim finds the file in the namespace of the row's tenant:
+// one uploaded under another name is, to the claim, a digest nothing was
+// uploaded under.
 //
 // # A file nothing refers to
 //
-// A row lets go of a file when it is erased for good, or its field is changed
-// or cleared, and a claim whose write then failed leaves a file no row ever
-// referred to. Nothing on the write path knows: rows of one tenant share a
-// file, so no row's letting go is the file's end, and nothing that runs after
-// a write commits could be trusted to see every write. So a pass compares
-// instead ([Store.Compare]): it is handed what the rows refer to, `(tenant,
-// digest)`, read by the caller -- the generated `pd.AssetRefs`, from every
-// column that is a `payday.Asset` -- and moves what a tenant holds and nothing
-// refers to into the tenant's inbox, once the tenant last took it longer than
-// a hold ago. The inbox's sweep erases it a hold later. A file a row refers to
-// that is found in the inbox is linked back on the way.
+// Is kept. A file uploaded and never written on a row, and one a row let go of
+// -- the row erased, its field changed or cleared -- stays where it is. Which
+// files no row refers to is not a question this package asks: the store's own
+// tools answer it where they can ([flob.Reclaimer] for bytes no namespace
+// holds any more, a bucket's lifecycle rules), and the operator runs them.
 //
-// What it costs is the files the rows refer to, held in memory for the pass:
-// about 150 bytes for each distinct `(tenant, digest)`, and nothing more for
-// a row that shares one, so 15 MB for a hundred thousand rows of a file each.
-// Read again from the rows on every pass rather than kept as a table beside
-// them, which every write -- an app's own and the generated ones -- would have
-// to keep in the same transaction to be believed.
-//
-// An app that has to be rid of files now and not a hold from now erases them
-// ([Store.Erase], through the generated `pd.AssetErase`), or empties a tenant
-// that leaves ([Store.Empty]).
+// An app that has to be rid of files now -- a person forgotten -- erases them
+// ([Store.Erase], through the generated `pd.AssetErase`, which asks the rows
+// first), or empties a tenant's namespace as the tenant leaves
+// ([Store.Empty]).
 //
 // # Placing a refusal
 //
@@ -74,14 +65,14 @@
 // download, each a call of a method of its own ([MethodUpload],
 // [MethodDownload]) through the app's own interceptors, which admit it, with
 // the bytes moved once they have. It is the one part of this package that
-// knows who is calling, and it asks only which tenants the call may see.
+// knows who is calling, and it asks only which tenant is the caller's own, for
+// an upload that names none.
 //
 // # What it does not know
 //
 // Configuration, and anything of who is calling outside its handler. The
-// tenant is an argument to the store because who may name which tenant is a
-// question for the layers in front, which know who is calling; the store
-// knows where the bytes are.
+// tenant is an argument to the store because which tenant a row is of is a
+// question for the layers in front; the store knows where the bytes are.
 package asset
 
 import (
@@ -113,9 +104,11 @@ const (
 	// Small on purpose: see the package comment.
 	DefaultEmbeddedLimit int64 = 64 << 10
 
-	// DefaultHold is how long an upload waits to be claimed before
-	// [Store.Sweep] erases it.
-	DefaultHold = 24 * time.Hour
+	// DefaultRedirectTTL is how long a URL a store signed for a download is
+	// good for: five minutes. Short on purpose: whoever holds the URL until
+	// then downloads the file, and nothing takes it back. It need only
+	// outlast the redirect it is answered in.
+	DefaultRedirectTTL = 5 * time.Minute
 )
 
 // Options is how a [Store] is set up. The zero value of each field, or a
@@ -133,18 +126,9 @@ type Options struct {
 	// EmbeddedLimit is the most a claim stores out of `embedded`, in bytes.
 	EmbeddedLimit int64
 
-	// Hold is how long an upload waits to be claimed, counted from the last
-	// time it was uploaded; how long a file of a tenant's that no row refers
-	// to is kept, counted from the last time it was claimed; and the grace a
-	// reclaim gives bytes nothing refers to. One for the three, so that what
-	// keeps a file is one length to hold longer than anything that could
-	// race it -- a write between its claim and its commit, two builds side
-	// by side.
-	Hold time.Duration
-
-	// Now is the clock [Store.Sweep] and [Store.Compare] read; nil is the
-	// wall's. What a store says it took a file at is the store's own.
-	Now func() time.Time
+	// RedirectTTL is how long a URL the store signs for a download is good
+	// for, on a store that signs them ([flob.Presigner]); see [Handler].
+	RedirectTTL time.Duration
 }
 
 // Store is where the files of every tenant are kept, on a [flob.Stores].
@@ -155,16 +139,10 @@ type Store struct {
 	path     string
 	upload   int64
 	embedded int64
-	hold     time.Duration
-	now      func() time.Time
+	redirect time.Duration
 }
 
 // New answers with a Store on `stores`.
-//
-// It refuses stores that cannot link one namespace's entry into another, which
-// a claim is made of. Found here rather than at the first claim, which is
-// found in production: flob's HTTP stores cannot, and its directory, memory
-// and S3 stores can.
 func New(stores flob.Stores, o Options) (*Store, error) {
 	if stores == nil {
 		return nil, errors.New("asset: no flob stores to keep the files in")
@@ -175,8 +153,7 @@ func New(stores flob.Stores, o Options) (*Store, error) {
 		path:     o.Path,
 		upload:   o.UploadLimit,
 		embedded: o.EmbeddedLimit,
-		hold:     o.Hold,
-		now:      o.Now,
+		redirect: o.RedirectTTL,
 	}
 	if s.path == "" {
 		s.path = DefaultPath
@@ -187,18 +164,12 @@ func New(stores flob.Stores, o Options) (*Store, error) {
 	if s.embedded <= 0 {
 		s.embedded = DefaultEmbeddedLimit
 	}
-	if s.hold <= 0 {
-		s.hold = DefaultHold
-	}
-	if s.now == nil {
-		s.now = time.Now
+	if s.redirect <= 0 {
+		s.redirect = DefaultRedirectTTL
 	}
 
 	if !strings.HasPrefix(s.path, "/") || !strings.HasSuffix(s.path, "/") {
-		return nil, fmt.Errorf("asset: path %q: it begins and ends with a `/`, so that a URL is the path, the tenant and the digest", s.path)
-	}
-	if _, ok := flob.AsLinker(s.stores.Use(tenantNamespace(pdid.Nil))); !ok {
-		return nil, errors.New("asset: the flob stores cannot link an entry from one namespace into another, and a claim is that link")
+		return nil, fmt.Errorf("asset: path %q: it begins and ends with a `/`, so that a URL is the path, the namespace and the digest", s.path)
 	}
 
 	return s, nil
@@ -270,49 +241,20 @@ func (s *Store) Check(ctx context.Context) error {
 	}
 }
 
-// The two namespaces of a tenant; see the package comment.
+// namespacePrefix is what the name of a tenant's namespace starts with; see
+// [NamespaceOf].
 //
-// Both are a prefix and the tenant's identifier, and the identifier is a
-// [pdid.Id]'s string -- hexadecimal and dashes -- so neither prefix can be
-// spelt by one, and no tenant names a namespace of the other family. The
-// tenant's own has a prefix as well, rather than being the identifier alone as
+// A prefix and the tenant's identifier, rather than the identifier alone as
 // the trail's archive names its namespaces: on a flob store that is also the
 // archive, a bare identifier would make the tenant's audit chunks files to
 // download by digest.
-const (
-	tenantPrefix = "asset-"
-	inboxPrefix  = "inbox-"
-)
+const namespacePrefix = "asset-"
 
-func tenantNamespace(tenant pdid.Id) string { return tenantPrefix + tenant.String() }
-func inboxNamespace(tenant pdid.Id) string  { return inboxPrefix + tenant.String() }
-
-// inboxOf is the tenant whose inbox `ns` is, and whether it is one: a
-// namespace that does not read back as exactly what [inboxNamespace] writes is
-// somebody else's, and nothing here erases it.
-func inboxOf(ns string) (pdid.Id, bool) {
-	return namespaceOf(ns, inboxPrefix)
-}
-
-// tenantOf is the tenant whose own namespace `ns` is, and whether it is one,
-// by the rule [inboxOf] reads an inbox by: a comparison moves nothing out of
-// a namespace that is not exactly one this package writes.
-func tenantOf(ns string) (pdid.Id, bool) {
-	return namespaceOf(ns, tenantPrefix)
-}
-
-func namespaceOf(ns string, prefix string) (pdid.Id, bool) {
-	rest, ok := strings.CutPrefix(ns, prefix)
-	if !ok {
-		return pdid.Nil, false
-	}
-	id, err := pdid.Parse(rest)
-	if err != nil || id.IsZero() || prefix+id.String() != ns {
-		return pdid.Nil, false
-	}
-
-	return id, true
-}
+// NamespaceOf is the name of the flob namespace the files of `tenant`'s rows
+// are kept in: `asset-` and the identifier as payday writes one. It is what
+// the [flob.Stores] a Store is made on is asked to `Use`, so stores that keep
+// some tenants' files elsewhere -- another bucket -- route by it.
+func NamespaceOf(tenant pdid.Id) string { return namespacePrefix + tenant.String() }
 
 // URL is where the file `digest` of `tenant` is downloaded from: the path,
 // the tenant and the digest. Relative to the server's HTTP address, which the
@@ -322,21 +264,20 @@ func (s *Store) URL(tenant pdid.Id, digest string) string {
 	return s.path + tenant.String() + "/" + digest
 }
 
-// Upload stores what `r` reads in the inbox of `tenant`, and answers with its
-// digest and size -- and no URL, since nobody can download it until a row has
-// claimed it -- and whether it is new.
+// Upload stores what `r` reads in the namespace of `tenant`, and answers
+// with its digest and size, and whether it is new. Not with a URL: a file is
+// downloaded by the one a row that refers to it holds, which [Store.Claim]
+// writes.
 //
 // More than [Store.UploadLimit] is [ErrTooLarge], and nothing of it is kept.
-// Bytes the inbox already holds are the same answer, not new, and the wait
-// for a claim starts again: an upload done twice is not erased a day after the
-// first.
+// Bytes the namespace already holds are the same answer, not new.
 func (s *Store) Upload(ctx context.Context, tenant pdid.Id, r io.Reader) (*pdpb.Asset, bool, error) {
 	if tenant.IsZero() {
 		return nil, false, errNoTenant
 	}
 
-	inbox := s.stores.Use(inboxNamespace(tenant))
-	m, err := inbox.Add(ctx, flob.Meta{}, &limited{r: r, left: s.upload})
+	held := s.stores.Use(NamespaceOf(tenant))
+	m, err := held.Add(ctx, flob.Meta{}, &limited{r: r, left: s.upload})
 	created := err == nil
 	switch {
 	case err == nil:
@@ -346,30 +287,12 @@ func (s *Store) Upload(ctx context.Context, tenant pdid.Id, r io.Reader) (*pdpb.
 		// and is handed the byte past it that tells a file of exactly the
 		// limit from a longer one. What it counts first is the same refusal.
 		return nil, false, &tooLarge{limit: s.upload}
-
 	case errors.Is(err, flob.ErrAlreadyExists):
-		// flob does not move `Added` for a digest it already holds, and a
-		// label does.
-		if err := refresh(ctx, inbox, m.Digest); err != nil {
-			if errors.Is(err, flob.ErrNotExist) {
-				// Swept between the two, which takes an upload a whole hold
-				// old being sent again at the moment of the sweep. Answering
-				// with a digest nothing holds would send the client to a
-				// claim that fails, so it is told to send it again now.
-				return nil, false, status.Error(codes.Aborted, "the upload met its own expiry; send it again")
-			}
-			return nil, false, failed(ctx, err)
-		}
-
 	default:
 		return nil, false, failed(ctx, err)
 	}
 
-	info, err := inbox.Stat(ctx, m.Digest)
-	if err != nil {
-		return nil, false, failed(ctx, err)
-	}
-	size, err := info.Size(ctx)
+	size, err := sizeIn(ctx, held, m.Digest)
 	if err != nil {
 		return nil, false, failed(ctx, err)
 	}
@@ -416,9 +339,8 @@ func (l *limited) Read(p []byte) (int, error) {
 // which the caller closes, how many there are, and when the tenant's namespace
 // last took it, for `Last-Modified` -- zero when the store does not say.
 //
-// It reads the tenant's namespace and never the inbox, so what has been
-// uploaded and not claimed is NotFound, as is what was never uploaded at all
-// and a digest that is not one.
+// What the namespace does not hold is NotFound, as is a digest that is not
+// one.
 func (s *Store) Open(ctx context.Context, tenant pdid.Id, digest string) (io.ReadSeekCloser, int64, time.Time, error) {
 	if tenant.IsZero() {
 		return nil, 0, time.Time{}, errNoTenant
@@ -427,7 +349,7 @@ func (s *Store) Open(ctx context.Context, tenant pdid.Id, digest string) (io.Rea
 		return nil, 0, time.Time{}, errNotFound
 	}
 
-	r, info, err := s.stores.Use(tenantNamespace(tenant)).Open(ctx, flob.Digest(digest))
+	r, info, err := s.stores.Use(NamespaceOf(tenant)).Open(ctx, flob.Digest(digest))
 	if err != nil {
 		if errors.Is(err, flob.ErrNotExist) {
 			return nil, 0, time.Time{}, errNotFound
@@ -460,7 +382,7 @@ func (s *Store) held(ctx context.Context, tenant pdid.Id, digest string) (int64,
 		return 0, errNotFound
 	}
 
-	size, err := sizeIn(ctx, s.stores.Use(tenantNamespace(tenant)), flob.Digest(digest))
+	size, err := sizeIn(ctx, s.stores.Use(NamespaceOf(tenant)), flob.Digest(digest))
 	switch {
 	case errors.Is(err, flob.ErrNotExist):
 		return 0, errNotFound
@@ -470,5 +392,28 @@ func (s *Store) held(ctx context.Context, tenant pdid.Id, digest string) (int64,
 
 	return size, nil
 }
+
+// presign is a URL the namespace of `tenant` signed for downloading `digest`
+// straight from where it keeps it, good for [Options.RedirectTTL]; and
+// [errNoPresign] from a store that signs none. Any other error is the
+// store's, and the caller serves the bytes instead.
+func (s *Store) presign(ctx context.Context, tenant pdid.Id, digest string) (string, error) {
+	p, ok := flob.AsPresigner(s.stores.Use(NamespaceOf(tenant)))
+	if !ok {
+		return "", errNoPresign
+	}
+
+	u, _, err := p.PresignOpen(ctx, flob.Digest(digest), s.redirect)
+	if err != nil {
+		return "", err
+	}
+	if u == "" {
+		return "", errors.New("the store signed an empty URL")
+	}
+
+	return u, nil
+}
+
+var errNoPresign = errors.New("the store signs no URL to download from")
 
 var errNotFound = status.Error(codes.NotFound, "no file of this tenant has this digest")

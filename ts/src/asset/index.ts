@@ -141,9 +141,9 @@ export interface Options {
 /** UploadOptions is what an upload says besides the bytes. */
 export interface UploadOptions {
 	/**
-	 * The tenant whose inbox the file goes to, as its identifier or its
-	 * bytes: for a caller who sees more than its own, or is of none. None is
-	 * the caller's own. It is the tenant of the row that will refer to the
+	 * The tenant whose namespace the file goes to, as its identifier or its
+	 * bytes: for a row of a tenant other than the caller's own, or a caller
+	 * of none. None is the caller's own. It is the tenant of the row that will refer to the
 	 * file, since a row finds only what was uploaded for its own.
 	 */
 	readonly tenant?: Uint8Array | string

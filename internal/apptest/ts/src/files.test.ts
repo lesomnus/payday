@@ -172,9 +172,23 @@ describe('a refusal of a file is a ConnectError', () => {
 		expect(err.code).toBe(Code.ResourceExhausted)
 	})
 
-	it('of a tenant out of sight, which is a tenant with no such file', async () => {
-		const err = await caught(files(admin).upload(new Uint8Array([3]), { tenant: pdid.newId(TenantDomain).bytes }))
-		expect(err.code).toBe(Code.NotFound)
+	it('of a file that is not there, whichever tenant the URL names', async () => {
+		const row = await written(await files(admin).upload(new Uint8Array([3])))
+		if (row.body.case !== 'ref') throw new Error('the row holds no ref')
+		const missing = 'sha256:' + '0'.repeat(64)
+		const here = { ...row, body: { case: 'ref' as const, value: { ...row.body.value, url: row.body.value.url.replace(/sha256:[0-9a-f]{64}$/, missing) } } }
+		const elsewhere = { ...row, body: { case: 'ref' as const, value: { ...row.body.value, url: `/assets/${pdid.newId(TenantDomain).toString()}/${missing}` } } }
+
+		const a = await caught(files(admin).download(here))
+		const b = await caught(files(admin).download(elsewhere))
+		expect(a.code).toBe(Code.NotFound)
+		expect(b.code).toBe(Code.NotFound)
+		expect(b.rawMessage).toBe(a.rawMessage)
+	})
+
+	it('of no other tenant: an upload names the namespace it goes to', async () => {
+		const up = await files(admin).upload(new Uint8Array([5]), { tenant: pdid.newId(TenantDomain).bytes })
+		expect(up.body.case).toBe('ref')
 	})
 
 	it('whose fields pderr reads, from the write the upload was for', async () => {

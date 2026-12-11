@@ -47,9 +47,9 @@ import (
 // is the one the commands' calls carry, put on the client with
 // [assetclient.WithAuth].
 //
-// A file goes to the inbox of the caller's own tenant, and a row takes only a
-// file of its own tenant's: a caller who sees several tenants, or who is of
-// none, names the row's with `--files-for`.
+// A file goes to the namespace of the caller's own tenant, and a row takes
+// only a file of its own tenant's: a caller who writes a row of another
+// tenant, or who is of none, names the row's with `--files-for`.
 //
 // `--in protojson` reads no `"@path"`, as it reads no reference: it is
 // protojson exactly, and a string is not a `payday.Asset` there.
@@ -82,7 +82,7 @@ type named struct {
 	slots []*slot
 
 	// embedded is what was written inside the call, and uploaded what went
-	// to an inbox before it, for [named.explain].
+	// to a namespace before it, for [named.explain].
 	embedded []string
 	uploaded []string
 }
@@ -273,8 +273,8 @@ func mediaTypeOf(name string) string {
 
 // misplaced is `err`, a refusal of a call whose files were uploaded before it,
 // with --files-for named where the row could not take them: a `ref.digest`
-// refused is a file not in the inbox of the row's tenant, and the one way the
-// command line puts it in another is the tenant it uploaded for.
+// refused is a file not in the namespace of the row's tenant, and the one way
+// the command line puts it in another is the tenant it uploaded for.
 func (n *named) misplaced(err error) error {
 	if status.Code(err) != codes.FailedPrecondition {
 		return err
