@@ -796,8 +796,8 @@ address and the same credential, since a transport says neither back, and hand
 it to `Page` as `files`; a page made before them adds these lines:
 
 ```ts
-// main.tsx, holding a token:
-const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
+// main.tsx, holding a token, which no <img> carries (blobSrc: after 0.1.11):
+const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` }, blobSrc: true })
 
 // session.tsx, signed in by a cookie: the same `fetch`, and the store's identity,
 // which the query layer says on every call and the transport does not.
@@ -828,9 +828,9 @@ downloads there as here, through the page's own server.
 
 From the release after 0.1.11, `files.src(asset)` is the URL to show a file
 by, one call under both: the file's own URL against a server, with nothing
-fetched, and a `blob:` URL of the bytes under the sandbox, or with
-`{ blob: true }` on a page whose download needs a header, as `main.tsx`'s
-token. It answers `{ url, digest, revoke() }`, and the caller revokes what it
+fetched, and a `blob:` URL of the bytes under the sandbox, or on a client made
+with `blobSrc: true`, for a page whose download needs a header -- as
+`main.tsx`'s, holding a token. A call's `{ blob }` decides for that call. It answers `{ url, digest, revoke() }`, and the caller revokes what it
 was answered; `useAssetSrc(files, asset)` from `@lesomnus/payday/react` does
 that for a component.
 

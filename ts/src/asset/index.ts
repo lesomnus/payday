@@ -66,7 +66,8 @@
  * -- the client is this one, unchanged: it asks, sends the bytes and reads
  * them back, and the server admits each request as it would over HTTP. A
  * file's URL still names nothing a browser opens there, so a page shows one by
- * a `blob:` URL of what [AssetClient.download] answers.
+ * a `blob:` URL of its bytes: what [AssetClient.src] answers there, since
+ * `box.assets` says the server is in the page ([Options.inPage]).
  * `@lesomnus/payday/sandbox` says the rest.
  *
  * A client made with no `baseUrl` reaches no server, and refuses an upload and
@@ -465,7 +466,8 @@ export class AssetClient {
 	 * picture by a `blob:` URL of this wherever [AssetClient.url] in an
 	 * `<img src>` would not do: under the sandbox, and where the download needs
 	 * a header -- a token, `payday-identity` -- since an image request carries
-	 * cookies and nothing else.
+	 * cookies and nothing else. [AssetClient.src] makes that choice, and types
+	 * the `blob:` URL so that nothing in it runs.
 	 */
 	async download(a: Asset, o: DownloadOptions = {}): Promise<PlatformBlob> {
 		if (a.body.case === 'embedded') return new Blob([a.body.value], { type: a.mediaType }) as PlatformBlob
@@ -511,6 +513,8 @@ export class AssetClient {
 	 * address. It is for a link a person follows, or an `<img src>`, where the
 	 * download is admitted by what the browser sends on its own -- a session
 	 * cookie -- or by nothing, for a public file; see [AssetClient.download].
+	 * [AssetClient.src] answers it where it does, and a `blob:` URL where it
+	 * does not.
 	 */
 	url(a: Asset): string {
 		return this.at(pathOf(a))

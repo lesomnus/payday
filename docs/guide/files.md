@@ -621,8 +621,11 @@ interceptor sets:
 import { AssetClient, embed } from '@lesomnus/payday/asset'
 
 const transport = createConnectTransport({ baseUrl: ADDR, ... })
-const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` } })
+const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` }, blobSrc: true })
 ```
+
+`blobSrc` (from the release after 0.1.11) says the page is admitted by a
+header no `<img>` carries, so `src` shows a file by its bytes (below).
 
 In `session.tsx`, signed in by a cookie, it gets the transport's `fetch` --
 the one that includes the cookie -- **and the store's identity**, which is the
@@ -727,37 +730,27 @@ debugged gives the element the digest -- `data-asset={digest}`, or a `title`.
 `directFetch` where the server answers with a URL; from the server otherwise.
 An `embedded` asset is answered from its own bytes, without a request.
 
-**Refused.** Every failure is a `ConnectError`, read as a call's is: the code the
-server refused with, its message and its details, so `@lesomnus/payday/pderr`
-reads the field violations as it does a call's. An upload over the limit is
-`resource_exhausted`, no credential `unauthenticated`, a file that is not there
-`not_found`; an answer that is not the server's -- a
-proxy's page -- is the code its HTTP status means (a proxy's 413 too is
-`resource_exhausted`); a network that is not there is `unavailable`, and an
-upload stopped by its `signal` is `canceled`. A URL a row holds that is not a
-path on the server is refused rather than followed, so the page's credential
-goes to its own server and nowhere else.
-
-**Shown, by one call under both.** From the release after 0.1.11, `src` is
-the URL of a file that works against a server and under the sandbox alike,
-so a page's code is the same under both:
+**Shown, by one call under both.** From the release after 0.1.11, `src`
+makes the choice between the two above, so a page's code is the same against
+a server and under the sandbox:
 
 ```tsx
 const shown = await files.src(row.portrait, { signal })
 <img src={shown.url} data-asset={shown.digest} />
-shown.revoke()                               // when the element goes
+shown.revoke()                                // when the element goes
 
 const src = useAssetSrc(files, row.portrait)  // @lesomnus/payday/react: undefined until it is made
 ```
 
-Against a server it is the row's URL on the server's address, and nothing is
-fetched: the `<img>` asks for it, with its cookies and no header, as above.
+Against a server it is `files.url` -- shown by its URL, and nothing fetched.
 Under the sandbox -- the client given `box.assets`, which says the server is
 in the page (`inPage`) -- it downloads the bytes and answers a `blob:` URL of
-them. A page whose download is admitted only by a header, as `main.tsx`'s
-token, asks for that against a server too: `files.src(asset, { blob: true })`,
-or `useAssetSrc(files, asset, { blob: true })`. An `embedded` asset is a
-`blob:` URL of its own bytes, without a request.
+them, as shown by its bytes. A page whose download is admitted only by a
+header says so once, where it makes its client: `blobSrc: true`, which the
+`main.tsx` `pd new` writes, and `src` answers a `blob:` URL against a server
+too. A call's `{ blob: true }` or `{ blob: false }` decides for that call, on
+any client but the sandbox's, where a `blob:` URL is the only one there is.
+An `embedded` asset is a `blob:` URL of its own bytes, without a request.
 
 Each call answers a URL of its own, and the caller revokes each one it was
 answered when the element showing it goes; `revoke()` of the server's URL does
@@ -779,9 +772,19 @@ opens. An `<img>`, `<video>` or `<audio>` reads the bytes for what they are
 whatever the type, so this costs a page nothing it shows; audio, video and PDF
 are left off the list because a tab opening one runs a player or a viewer.
 `download` answers the row's own type, for a page that knows what it does
-with it. The digest is beside the URL because a `blob:` URL does not say
-which file it is: `data-asset={shown.digest}` puts it where the devtools
-show it.
+with it. `shown.digest` is the digest the debugging tip above puts in
+`data-asset`.
+
+**Refused.** Every failure is a `ConnectError`, read as a call's is: the code the
+server refused with, its message and its details, so `@lesomnus/payday/pderr`
+reads the field violations as it does a call's. An upload over the limit is
+`resource_exhausted`, no credential `unauthenticated`, a file that is not there
+`not_found`; an answer that is not the server's -- a
+proxy's page -- is the code its HTTP status means (a proxy's 413 too is
+`resource_exhausted`); a network that is not there is `unavailable`, and an
+upload stopped by its `signal` is `canceled`. A URL a row holds that is not a
+path on the server is refused rather than followed, so the page's credential
+goes to its own server and nowhere else.
 
 **The identity header.** A session cookie is the browser's, so it is whoever
 signed in last, in any tab, and the query layer says on each call which store
