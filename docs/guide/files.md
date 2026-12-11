@@ -624,7 +624,7 @@ const transport = createConnectTransport({ baseUrl: ADDR, ... })
 const files = new AssetClient({ baseUrl: ADDR, headers: { authorization: `Plain ${who}` }, blobSrc: true })
 ```
 
-`blobSrc` (from the release after 0.1.11) says the page is admitted by a
+`blobSrc` (from 0.1.12) says the page is admitted by a
 header no `<img>` carries, so `src` shows a file by its bytes (below).
 
 In `session.tsx`, signed in by a cookie, it gets the transport's `fetch` --
@@ -730,7 +730,7 @@ debugged gives the element the digest -- `data-asset={digest}`, or a `title`.
 `directFetch` where the server answers with a URL; from the server otherwise.
 An `embedded` asset is answered from its own bytes, without a request.
 
-**Shown, by one call under both.** From the release after 0.1.11, `src`
+**Shown, by one call under both.** From 0.1.12, `src`
 makes the choice between the two above, so a page's code is the same against
 a server and under the sandbox:
 
