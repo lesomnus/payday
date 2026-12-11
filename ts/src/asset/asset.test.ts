@@ -54,6 +54,22 @@ function fake(res: (s: Sent) => ResponseLike | Promise<ResponseLike>): { fetch: 
 const digest = `sha256:${'a'.repeat(64)}`
 const uploaded = JSON.stringify({ ref: { digest, size: '5' } })
 
+/** hello is the SHA-256 of "hello", as a digest. */
+const hello = 'sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
+
+/**
+ * server is a server that signs no upload: an ask is answered with its own
+ * upload path, the one asked at, and the bytes with `bytes`.
+ */
+function server(bytes: (s: Sent) => ResponseLike = () => answer(201, uploaded)): (s: Sent) => ResponseLike {
+	return (s) => {
+		if (s.headers['content-type'] === 'application/json') {
+			return answer(200, JSON.stringify({ upload: { method: 'POST', url: s.url.replace(/^https?:\/\/[^/]+/, '') } }))
+		}
+		return bytes(s)
+	}
+}
+
 /** caught is what `p` rejects with, as a ConnectError. */
 async function caught(p: Promise<unknown>): Promise<ConnectError> {
 	try {
@@ -66,8 +82,8 @@ async function caught(p: Promise<unknown>): Promise<ConnectError> {
 }
 
 describe('upload', () => {
-	it('sends the bytes with the page\'s headers, and answers the server\'s digest with the file\'s own name and type', async () => {
-		const f = fake(() => answer(201, uploaded))
+	it('asks with the digest, sends the bytes with the page\'s headers, and answers the server\'s digest with the file\'s own name and type', async () => {
+		const f = fake(server())
 		let asked = 0
 		const c = new AssetClient({
 			baseUrl: 'http://localhost:8080/',
@@ -81,14 +97,18 @@ describe('upload', () => {
 		const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
 		const a = await c.upload(file)
 
-		expect(f.sent).toHaveLength(1)
+		expect(f.sent).toHaveLength(2)
 		expect(f.sent[0]?.url).toBe('http://localhost:8080/assets/')
 		expect(f.sent[0]?.method).toBe('POST')
-		expect(f.sent[0]?.body).toBe(file)
+		expect(JSON.parse(f.sent[0]?.body as string)).toEqual({ ref: { digest: hello, size: '5' } })
+		expect(f.sent[0]?.headers).toEqual({ authorization: 'Bearer t', 'content-type': 'application/json' })
+		expect(f.sent[1]?.url).toBe('http://localhost:8080/assets/')
+		expect(f.sent[1]?.method).toBe('POST')
+		expect(f.sent[1]?.body).toBe(file)
 		// The page's credential, and the one type the server takes, whatever
 		// the page said.
-		expect(f.sent[0]?.headers).toEqual({ authorization: 'Bearer t', 'content-type': 'application/octet-stream' })
-		expect(asked).toBe(1)
+		expect(f.sent[1]?.headers).toEqual({ authorization: 'Bearer t', 'content-type': 'application/octet-stream' })
+		expect(asked).toBe(2)
 
 		expect(a.body.case).toBe('ref')
 		expect(a.body.case === 'ref' && a.body.value.digest).toBe(digest)
@@ -98,31 +118,159 @@ describe('upload', () => {
 	})
 
 	it('names the tenant it is for, by identifier or bytes', async () => {
-		const f = fake(() => answer(200, uploaded))
+		const f = fake(server(() => answer(200, uploaded)))
 		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch, path: '/files/' })
 		const t = newId(1)
 
 		const a = await c.upload(new Uint8Array([1, 2, 3]), { tenant: t.bytes, name: 'n', mediaType: 'application/x-thing' })
 		await c.upload(new Uint8Array([1]), { tenant: t.toString() })
 
-		expect(f.sent.map((s) => s.url)).toEqual([`http://h/files/${t.toString()}`, `http://h/files/${t.toString()}`])
+		expect(f.sent.map((s) => s.url)).toEqual(Array(4).fill(`http://h/files/${t.toString()}`))
 		expect(a.name).toBe('n')
 		expect(a.mediaType).toBe('application/x-thing')
 	})
 
 	it('refuses an answer that is not a file', async () => {
-		const c = new AssetClient({ baseUrl: 'http://h', fetch: fake(() => answer(201, '{"ref":{}}')).fetch })
+		const c = new AssetClient({ baseUrl: 'http://h', fetch: fake(server(() => answer(201, '{"ref":{}}'))).fetch })
 		expect((await caught(c.upload(new Uint8Array([1])))).code).toBe(Code.Internal)
+
+		for (const body of ['{}', '{"asset":{},"upload":{}}', '{"upload":{"url":"/assets/"}}', 'nope']) {
+			const c = new AssetClient({ baseUrl: 'http://h', fetch: fake(() => answer(200, body)).fetch })
+			expect((await caught(c.upload(new Uint8Array([1])))).code, body).toBe(Code.Internal)
+		}
+	})
+
+	it('sends nothing for a file the server holds', async () => {
+		const f = fake(() => answer(200, JSON.stringify({ asset: { ref: { digest: hello, size: '5' } } })))
+		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch })
+
+		const a = await c.upload(new File(['hello'], 'hello.txt', { type: 'text/plain' }))
+		expect(f.sent).toHaveLength(1)
+		expect(a.body.case === 'ref' && a.body.value.digest).toBe(hello)
+		expect(a.body.case === 'ref' && a.body.value.size).toBe(5n)
+		expect(a.name).toBe('hello.txt')
+
+		// And one that answers with another file is not believed.
+		const other = new AssetClient({ baseUrl: 'http://h', fetch: fake(() => answer(200, JSON.stringify({ asset: { ref: { digest, size: '5' } } }))).fetch })
+		expect((await caught(other.upload(new File(['hello'], 'hello.txt')))).code).toBe(Code.Internal)
+	})
+
+	it('sends the bytes to a server before the ask, which refuses it as a body it does not take', async () => {
+		const f = fake((s) =>
+			s.headers['content-type'] === 'application/json'
+				? answer(415, JSON.stringify({ code: 'invalid_argument', message: '/assets/ takes a body of application/octet-stream' }))
+				: answer(201, uploaded),
+		)
+		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch })
+		const file = new File(['hello'], 'hello.txt')
+
+		const a = await c.upload(file)
+		expect(f.sent.map((s) => s.headers['content-type'])).toEqual(['application/json', 'application/octet-stream'])
+		expect(f.sent[1]?.body).toBe(file)
+		expect(a.body.case === 'ref' && a.body.value.digest).toBe(digest)
+	})
+
+	it('sends the bytes to a bucket with what the server said, and nothing of the page\'s', async () => {
+		const signed = {
+			method: 'PUT',
+			url: 'https://bucket.example/blob/sha256:2cf2?X-Amz-Signature=secret',
+			headers: { 'content-length': '5', 'content-type': 'application/octet-stream', 'if-none-match': '*', 'x-amz-checksum-sha256': 'LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=' },
+			expires: '2026-12-11T10:05:00Z',
+		}
+		const page = fake(() => answer(200, JSON.stringify({ upload: signed })))
+		for (const status of [200, 412]) {
+			const bucket: { url: string; init: Record<string, unknown> }[] = []
+			const c = new AssetClient({
+				baseUrl: 'http://h',
+				fetch: page.fetch,
+				headers: { authorization: 'Bearer t', 'payday-identity': 'store-1' },
+				directFetch: async (url, init) => {
+					bucket.push({ url, init })
+					return answer(status, '')
+				},
+			})
+			const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
+
+			const a = await c.upload(file)
+			expect(a.body.case === 'ref' && a.body.value.digest, String(status)).toBe(hello)
+			expect(a.body.case === 'ref' && a.body.value.size).toBe(5n)
+			expect(a.name).toBe('hello.txt')
+			expect(bucket).toHaveLength(1)
+			expect(bucket[0]?.url).toBe(signed.url)
+			expect(bucket[0]?.init).toEqual({
+				method: 'PUT',
+				// Exactly what was signed, but the length, which is the body's.
+				headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*', 'x-amz-checksum-sha256': signed.headers['x-amz-checksum-sha256'] },
+				body: file,
+				signal: undefined,
+				credentials: 'omit',
+			})
+		}
+
+		const refused = new AssetClient({ baseUrl: 'http://h', fetch: page.fetch, directFetch: async () => answer(403, '<Error/>', 'application/xml') })
+		const err = await caught(refused.upload(new File(['hello'], 'hello.txt')))
+		expect(err.code).toBe(Code.PermissionDenied)
+		expect(err.rawMessage).not.toContain('secret')
+
+		let sent = 0
+		const longer = new AssetClient({
+			baseUrl: 'http://h',
+			fetch: page.fetch,
+			directFetch: async () => {
+				sent++
+				return answer(200, '')
+			},
+		})
+		expect((await caught(longer.upload(new File(['hello!'], 'h')))).code).toBe(Code.Internal)
+		expect(sent).toBe(0)
+	})
+})
+
+describe('the hash', () => {
+	/** digestOf is what an upload of `body` asks with. */
+	async function digestOf(body: BlobLike | Uint8Array): Promise<string> {
+		let said = ''
+		const c = new AssetClient({
+			baseUrl: 'http://h',
+			fetch: async (_url, init) => {
+				said = (JSON.parse(init.body) as { ref: { digest: string } }).ref.digest
+				return answer(200, JSON.stringify({ asset: { ref: { digest: said } } }))
+			},
+		})
+		await c.upload(body)
+		return said
+	}
+
+	it('is SHA-256', async () => {
+		const enc = new TextEncoder()
+		expect(await digestOf(new Uint8Array())).toBe('sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
+		expect(await digestOf(enc.encode('abc'))).toBe('sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+		expect(await digestOf(enc.encode('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq'))).toBe(
+			'sha256:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
+		)
+		expect(await digestOf(new Blob([enc.encode('a'.repeat(1_000_000))]))).toBe('sha256:cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0')
+	})
+
+	it('of a file read in slices is that of its bytes whole', async () => {
+		// Past one slice of 4 MiB, and not a multiple of a block.
+		const bytes = new Uint8Array((4 << 20) + 1001)
+		for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + (i >> 9)) & 0xff
+		const whole = await digestOf(bytes)
+		expect(await digestOf(new Blob([bytes]))).toBe(whole)
+
+		for (const n of [55, 56, 63, 64, 65, 119, 120, 128]) {
+			expect(await digestOf(new Blob([bytes.subarray(0, n)])), String(n)).toBe(await digestOf(bytes.slice(0, n)))
+		}
 	})
 })
 
 describe('the fetch', () => {
 	/** unbound is a fetch that refuses to be called as a method, as a browser's does. */
 	function unbound(calls: { n: number }): Fetch {
-		return function (this: unknown, _url: string) {
+		return function (this: unknown, _url: string, init?: { headers: Record<string, string> }) {
 			if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
 			calls.n++
-			return Promise.resolve(answer(201, uploaded))
+			return Promise.resolve(init?.headers['content-type'] === 'application/json' ? answer(415, '') : answer(201, uploaded))
 		} as Fetch
 	}
 
@@ -130,7 +278,7 @@ describe('the fetch', () => {
 		const calls = { n: 0 }
 		const c = new AssetClient({ baseUrl: 'http://h', fetch: unbound(calls) })
 		await c.upload(new Uint8Array([1]))
-		expect(calls.n).toBe(1)
+		expect(calls.n).toBe(2)
 	})
 
 	it('of the platform is called unbound', async () => {
@@ -144,7 +292,7 @@ describe('the fetch', () => {
 		} finally {
 			g.fetch = was
 		}
-		expect(calls.n).toBe(1)
+		expect(calls.n).toBe(2)
 	})
 })
 
@@ -267,10 +415,44 @@ describe('download', () => {
 		const b = await c.download(a)
 		expect(f.sent[0]?.url).toBe(`http://h/acme/assets/t/${digest}`)
 		expect(f.sent[0]?.method).toBe('GET')
-		expect(f.sent[0]?.headers).toEqual({ authorization: 'Bearer t' })
+		// Asking where the file is, which a server that keeps it answers
+		// with the bytes.
+		expect(f.sent[0]?.headers).toEqual({ authorization: 'Bearer t', accept: 'application/json' })
 		expect(b.type).toBe('image/png')
 		expect(b.size).toBe('the bytes'.length)
 		expect(c.url(a)).toBe(`http://h/acme/assets/t/${digest}`)
+	})
+
+	it('fetches from where the server says, with nothing of the page\'s', async () => {
+		const at = 'https://bucket.example/blob/x?X-Amz-Signature=secret'
+		const f = fake(() => answer(200, JSON.stringify({ url: at, expires: '2026-12-11T10:05:00Z' })))
+		const bucket: { url: string; init: Record<string, unknown> }[] = []
+		const c = new AssetClient({
+			baseUrl: 'http://h',
+			fetch: f.fetch,
+			headers: { authorization: 'Bearer t', 'payday-identity': 'store-1' },
+			directFetch: async (url, init) => {
+				bucket.push({ url, init })
+				return answer(200, 'from the bucket', 'binary/octet-stream')
+			},
+		})
+		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } }, mediaType: 'image/png' })
+
+		const b = await c.download(a)
+		expect(f.sent).toHaveLength(1)
+		expect(bucket).toEqual([{ url: at, init: { method: 'GET', signal: undefined, credentials: 'omit' } }])
+		expect(b.type).toBe('image/png')
+		expect(b.size).toBe('from the bucket'.length)
+
+		const refused = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch, directFetch: async () => answer(403, '<Error/>', 'application/xml') })
+		const err = await caught(refused.download(a))
+		expect(err.code).toBe(Code.PermissionDenied)
+		expect(err.rawMessage).not.toContain('secret')
+
+		for (const body of ['{}', '{"url":"/assets/elsewhere"}', '{"url":"file:///etc/passwd"}']) {
+			const c = new AssetClient({ baseUrl: 'http://h', fetch: fake(() => answer(200, body)).fetch, directFetch: async () => answer(200, 'x') })
+			expect((await caught(c.download(a))).code, body).toBe(Code.Internal)
+		}
 	})
 
 	it('follows no URL that is not a path on the server', async () => {

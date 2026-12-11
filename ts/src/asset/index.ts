@@ -16,6 +16,23 @@
  * answered, and what a read answers is the URL the server wrote. This is the
  * HTTP half, so that a page does not write `fetch` against `/assets/` itself.
  *
+ * # Where the bytes go
+ *
+ * An upload hashes the file here, and asks the server with its digest and
+ * size: the server answers that it holds the file already -- nothing is sent
+ * -- or with a URL its store signed, a bucket's, where the bytes go straight
+ * to it, or with its own upload path. A download asks where the file is, and
+ * is answered with a URL the store signed, or with the bytes. A request to a
+ * URL the store signed carries nothing of the page's: it is sent with
+ * `credentials: 'omit'` and the headers the server said and no others, by
+ * [Options.directFetch] -- never by the page's own `fetch`, which is the one
+ * that adds a credential. A bucket a page reaches this way allows the page's
+ * origin in its CORS; `docs/guide/files.md` says what to allow.
+ *
+ * A server that does not know the ask -- one before it -- refuses it as a
+ * body of a type it does not take, and the bytes are sent to it as they
+ * always were.
+ *
  * # It is handed what the transport is handed
  *
  * The server's address, the `fetch` and the headers -- the same three the page
@@ -54,6 +71,7 @@ import { Code, ConnectError } from '@connectrpc/connect'
 
 import { AssetSchema, type Asset } from '../../gen/payday/asset_pb.js'
 import { from } from '../pdid/index.js'
+import { Sha256 } from './sha256.js'
 
 // The whole of what this module needs from a browser, declared rather than by
 // putting `DOM` in `lib`: Node and a worker have them too. See
@@ -108,7 +126,7 @@ export type Fetch = (input: string, init?: any) => Promise<ResponseLike>
 declare const fetch: Fetch | undefined
 declare const Blob: new (parts: readonly (BlobLike | Uint8Array)[], options?: { type?: string }) => BlobLike
 
-/** HeaderSource is what each request carries beside the bytes: the credential. */
+/** HeaderSource is what each request to the server carries beside the bytes: the credential. */
 export type HeaderSource = Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
 
 /** Options are what a page gives the client; see the note on the module. */
@@ -123,6 +141,16 @@ export interface Options {
 
 	/** The `fetch` to send with, and the global one when none is given. */
 	readonly fetch?: Fetch
+
+	/**
+	 * The `fetch` a request to the store itself -- a URL a bucket signed -- is
+	 * sent with: the global one when none is given, and [Options.fetch] only
+	 * where there is no global one. Not the page's own by default, because
+	 * that is the one a page has add its credential (`credentials:
+	 * 'include'`, a header), and the bucket is the one place it must not go.
+	 * It is handed `credentials: 'omit'` and only the headers the server said.
+	 */
+	readonly directFetch?: Fetch
 
 	/**
 	 * What each request carries: a record, or a function asked for one on each
@@ -171,6 +199,7 @@ export const DEFAULT_PATH = '/assets/'
 export class AssetClient {
 	private readonly base: string | undefined
 	private readonly send: Fetch | undefined
+	private readonly sendDirect: Fetch | undefined
 	private readonly headers: HeaderSource | undefined
 	private readonly path: string
 
@@ -188,6 +217,13 @@ export class AssetClient {
 				: typeof fetch === 'function'
 					? (input, init) => (fetch as Fetch)(input, init)
 					: undefined
+		const direct = o.directFetch
+		this.sendDirect =
+			direct !== undefined
+				? (input, init) => direct(input, init)
+				: typeof fetch === 'function'
+					? (input, init) => (fetch as Fetch)(input, init)
+					: this.send
 		this.headers = o.headers
 		this.path = o.path ?? DEFAULT_PATH
 		if (!this.path.startsWith('/') || !this.path.endsWith('/')) {
@@ -197,21 +233,84 @@ export class AssetClient {
 
 	/**
 	 * upload sends the bytes to the caller's tenant, or the one `o.tenant`
-	 * names, and answers with the file to write a row with: its digest and size
-	 * from the server, and its name and type from a `File` or from `o`.
+	 * names, and answers with the file to write a row with: its digest and size,
+	 * and its name and type from a `File` or from `o`.
+	 *
+	 * The file is hashed here first, read a slice of 4 MiB at a time, so that
+	 * no more than a slice of a large file is held at once beside what the
+	 * page holds already; bytes are hashed where they are. The server is then
+	 * asked where the bytes go, and they are sent there -- to the server, or
+	 * straight to the bucket its store signed a URL for -- or not at all, for a
+	 * file the server holds already. See the note on the module.
 	 *
 	 * The name and the type are this side's because the server's answer has
 	 * neither: the bytes are all an upload sends, and the same bytes are one
-	 * file whatever each row calls them. Nothing is hashed here either.
+	 * file whatever each row calls them.
 	 */
 	async upload(body: BlobLike | Uint8Array, o: UploadOptions = {}): Promise<Asset> {
 		let p = this.path
 		if (o.tenant !== undefined) p += typeof o.tenant === 'string' ? o.tenant : from(o.tenant).toString()
+		// Refused before the hashing, which would be work for nothing where
+		// there is no server to send to.
+		this.at(p)
 
-		const res = await this.request('POST', p, o.signal, body)
+		const size = body instanceof Uint8Array ? body.length : body.size
+		const digest = `sha256:${await hash(body, o.signal)}`
+
+		let a: Asset
+		const to = await this.ask(p, digest, size, o.signal)
+		if (to === undefined) {
+			a = await this.sendBytes(p, body, o.signal)
+		} else if (to.asset !== undefined) {
+			a = to.asset
+			if (a.body.case !== 'ref' || a.body.value.digest !== digest) {
+				throw new ConnectError(`POST ${p} answered an ask about ${digest} with another file`, Code.Internal)
+			}
+		} else if (isServerPath(to.upload.url)) {
+			if (to.upload.method !== 'POST') {
+				throw new ConnectError(`POST ${p} answered an ask with ${to.upload.method} ${to.upload.url}, and the server takes the bytes by POST`, Code.Internal)
+			}
+			a = await this.sendBytes(to.upload.url, body, o.signal)
+		} else {
+			await this.direct(to.upload, body, size, o.signal)
+			a = create(AssetSchema, { body: { case: 'ref', value: { digest, size: BigInt(size) } } })
+		}
+
+		a.name = o.name ?? nameOf(body)
+		a.mediaType = o.mediaType ?? (body instanceof Uint8Array ? '' : body.type)
+
+		return a
+	}
+
+	/**
+	 * ask is where the bytes of `digest`, `size` long, go for the namespace
+	 * `p` names; nothing from a server that does not know the ask, which
+	 * refuses it 415 as a body of the wrong type and keeps nothing.
+	 */
+	private async ask(p: string, digest: string, size: number, signal: SignalLike | undefined): Promise<Asked | undefined> {
+		const said = JSON.stringify({ ref: { digest, size: String(size) } })
+		const res = await this.request('POST', p, signal, said, 'application/json')
+		if (res.status === 415) {
+			await read(res, signal).catch(() => '')
+			return undefined
+		}
+		if (res.status !== 200) throw await refusal(res)
+
+		const text = await read(res, signal)
+		const to = asked(text)
+		if (to === undefined) {
+			throw new ConnectError(`POST ${p} answered an ask with what is not an answer to one: ${clip(text)}`, Code.Internal)
+		}
+
+		return to
+	}
+
+	/** sendBytes is the bytes to the server's upload path `p`, and the file it answers with. */
+	private async sendBytes(p: string, body: BlobLike | Uint8Array, signal: SignalLike | undefined): Promise<Asset> {
+		const res = await this.request('POST', p, signal, body, 'application/octet-stream')
 		if (res.status !== 200 && res.status !== 201) throw await refusal(res)
 
-		const text = await read(res, o.signal)
+		const text = await read(res, signal)
 		let a: Asset
 		try {
 			a = fromJson(AssetSchema, JSON.parse(text) as JsonValue, { ignoreUnknownFields: true })
@@ -222,16 +321,50 @@ export class AssetClient {
 			throw new ConnectError(`POST ${p} answered ${res.status} with what is not a file: ${clip(text)}`, Code.Internal)
 		}
 
-		a.name = o.name ?? nameOf(body)
-		a.mediaType = o.mediaType ?? (body instanceof Uint8Array ? '' : body.type)
-
 		return a
+	}
+
+	/**
+	 * direct sends `body` by the request a store signed, with exactly the
+	 * headers the server said, no credential, and nothing else of the page's.
+	 * A 412 is the store holding the bytes already -- another upload of the
+	 * same file got there first -- which is what this was for.
+	 */
+	private async direct(to: UploadTo, body: BlobLike | Uint8Array, size: number, signal: SignalLike | undefined): Promise<void> {
+		if (!isStoreUrl(to.url) || (to.method !== 'PUT' && to.method !== 'POST')) {
+			throw new ConnectError(`the server answered an ask with ${to.method} ${redact(to.url)}, which is not a request a file is sent by`, Code.Internal)
+		}
+		const headers: Record<string, string> = {}
+		for (const [k, v] of Object.entries(to.headers ?? {})) {
+			// The length is the body's own, which the platform writes and a
+			// page may not; held to it here, since the signature is.
+			if (k.toLowerCase() === 'content-length') {
+				if (v !== String(size)) throw new ConnectError(`the server signed an upload of ${v} bytes, and the file is ${size}`, Code.Internal)
+				continue
+			}
+			headers[k] = v
+		}
+
+		const send = this.sendDirect
+		if (send === undefined) throw new ConnectError('there is no fetch here to send with: give the client one', Code.Unimplemented)
+		let res: ResponseLike
+		try {
+			res = await send(to.url, { method: to.method, headers, body, signal, credentials: 'omit' })
+		} catch (err) {
+			throw failed(err, signal)
+		}
+		await read(res, signal).catch(() => '')
+		if ((res.status >= 200 && res.status < 300) || res.status === 412) return
+
+		throw new ConnectError(`${to.method} ${redact(to.url)} answered ${res.status} ${res.statusText}`, codeOf(res.status))
 	}
 
 	/**
 	 * download answers with the bytes of `a`, typed as the row says the file
 	 * is: what it carries for an `embedded` one, without a request, and for a
-	 * `ref` what its URL serves.
+	 * `ref` what its URL serves -- or, where the server answers with where its
+	 * store keeps the file, what that serves, asked for with nothing of the
+	 * page's.
 	 *
 	 * The type is the row's because the server serves every file as
 	 * `application/octet-stream` -- a file served as the type its uploader
@@ -244,8 +377,30 @@ export class AssetClient {
 		if (a.body.case === 'embedded') return new Blob([a.body.value], { type: a.mediaType }) as PlatformBlob
 
 		const p = pathOf(a)
-		const res = await this.request('GET', p, o.signal)
+		// Where the file is, rather than a redirect to it, which `fetch`
+		// would follow with every header of this request; a server that keeps
+		// the file itself answers with the bytes all the same.
+		let res = await this.request('GET', p, o.signal, undefined, undefined, 'application/json')
 		if (res.status !== 200) throw await refusal(res)
+
+		if (mediaTypeOf(res) === 'application/json') {
+			const text = await read(res, o.signal)
+			const at = locationOf(text)
+			if (at === undefined) {
+				throw new ConnectError(`GET ${p} answered with what is not where the file is: ${clip(text)}`, Code.Internal)
+			}
+			const send = this.sendDirect
+			if (send === undefined) throw new ConnectError('there is no fetch here to send with: give the client one', Code.Unimplemented)
+			try {
+				res = await send(at, { method: 'GET', signal: o.signal, credentials: 'omit' })
+			} catch (err) {
+				throw failed(err, o.signal)
+			}
+			if (res.status !== 200) {
+				await read(res, o.signal).catch(() => '')
+				throw new ConnectError(`GET ${redact(at)} answered ${res.status} ${res.statusText}`, codeOf(res.status))
+			}
+		}
 
 		let b: BlobLike
 		try {
@@ -278,7 +433,14 @@ export class AssetClient {
 		return this.base + encodeURI(p)
 	}
 
-	private async request(method: string, p: string, signal: SignalLike | undefined, body?: BlobLike | Uint8Array): Promise<ResponseLike> {
+	private async request(
+		method: string,
+		p: string,
+		signal: SignalLike | undefined,
+		body?: BlobLike | Uint8Array | string,
+		type?: string,
+		accept?: string,
+	): Promise<ResponseLike> {
 		const url = this.at(p)
 		if (this.send === undefined) {
 			throw new ConnectError('there is no fetch here to send with: give the client one', Code.Unimplemented)
@@ -287,10 +449,11 @@ export class AssetClient {
 		// Taken into a local and called so, for the reason `send` is.
 		const said = this.headers
 		const headers: Record<string, string> = { ...(typeof said === 'function' ? await said() : said) }
-		// Said last, so that nothing the page says replaces it: it is the one
-		// type the server takes a body as, and the one a page on another
-		// origin cannot send without asking first.
-		if (body !== undefined) headers['content-type'] = 'application/octet-stream'
+		// Said last, so that nothing the page says replaces them: the type is
+		// one of the two the server takes a body as, neither of which a page
+		// on another origin can send without asking first.
+		if (type !== undefined) headers['content-type'] = type
+		if (accept !== undefined) headers.accept = accept
 
 		try {
 			return await this.send(url, { method, headers, body, signal })
@@ -315,6 +478,103 @@ export async function embed(body: BlobLike | Uint8Array, o: { readonly name?: st
 		name: o.name ?? nameOf(body),
 		mediaType: o.mediaType ?? (body instanceof Uint8Array ? '' : body.type),
 	})
+}
+
+/** The most of a file read into memory at once to hash it. */
+const SLICE = 4 << 20
+
+/** hash is the SHA-256 of `body` in hex, read a [SLICE] at a time. */
+async function hash(body: BlobLike | Uint8Array, signal: SignalLike | undefined): Promise<string> {
+	const h = new Sha256()
+	if (body instanceof Uint8Array) return h.update(body).hex()
+
+	for (let at = 0; at < body.size; at += SLICE) {
+		if (signal?.aborted === true) throw failed(signal.reason ?? new Error('aborted'), signal)
+		let b: ArrayBuffer
+		try {
+			b = await body.slice(at, Math.min(at + SLICE, body.size)).arrayBuffer()
+		} catch (err) {
+			throw new ConnectError(`the file could not be read: ${err instanceof Error ? err.message : String(err)}`, Code.InvalidArgument)
+		}
+		h.update(new Uint8Array(b))
+	}
+
+	return h.hex()
+}
+
+/** UploadTo is a request to send the bytes with, as the server answers an ask. */
+interface UploadTo {
+	readonly method: string
+	readonly url: string
+	readonly headers?: Record<string, string>
+	readonly expires?: string
+}
+
+/** Asked is the answer to an ask: the file, or where to send it. */
+type Asked = { readonly asset: Asset; readonly upload?: undefined } | { readonly asset?: undefined; readonly upload: UploadTo }
+
+/** asked is the answer `text` is, or nothing for one it is not. */
+function asked(text: string): Asked | undefined {
+	let v: unknown
+	try {
+		v = JSON.parse(text)
+	} catch {
+		return undefined
+	}
+	if (typeof v !== 'object' || v === null) return undefined
+
+	const { asset, upload } = v as { asset?: unknown; upload?: unknown }
+	if ((asset === undefined) === (upload === undefined)) return undefined
+	if (asset !== undefined) {
+		try {
+			return { asset: fromJson(AssetSchema, asset as JsonValue, { ignoreUnknownFields: true }) }
+		} catch {
+			return undefined
+		}
+	}
+
+	const u = upload as { method?: unknown; url?: unknown; headers?: unknown; expires?: unknown }
+	if (typeof u !== 'object' || u === null || typeof u.method !== 'string' || typeof u.url !== 'string') return undefined
+	const headers: Record<string, string> = {}
+	if (u.headers !== undefined) {
+		if (typeof u.headers !== 'object' || u.headers === null) return undefined
+		for (const [k, x] of Object.entries(u.headers)) {
+			if (typeof x !== 'string') return undefined
+			headers[k] = x
+		}
+	}
+
+	return { upload: { method: u.method, url: u.url, headers, ...(typeof u.expires === 'string' ? { expires: u.expires } : {}) } }
+}
+
+/** locationOf is the URL a download's answer says the file is at, or nothing. */
+function locationOf(text: string): string | undefined {
+	try {
+		const v = JSON.parse(text) as { url?: unknown }
+		return typeof v?.url === 'string' && isStoreUrl(v.url) ? v.url : undefined
+	} catch {
+		return undefined
+	}
+}
+
+/** isServerPath is whether `u` is a path on the server, which is what the server writes for its own. */
+function isServerPath(u: string): boolean {
+	return u.startsWith('/') && !u.startsWith('//') && !/[?#\\]/.test(u)
+}
+
+/** isStoreUrl is whether `u` is a URL a request can be sent to: http or https, with a host. */
+function isStoreUrl(u: string): boolean {
+	return /^https?:\/\/[^/?#\\]+/i.test(u)
+}
+
+/** redact is `u` without its query, which holds a signature that is a bearer's. */
+function redact(u: string): string {
+	return u.split('?')[0] ?? ''
+}
+
+/** mediaTypeOf is the type of an answer, without its parameters. */
+function mediaTypeOf(res: ResponseLike): string {
+	return (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
 }
 
 /** nameOf is a `File`'s name, and nothing for anything else. */
@@ -387,7 +647,7 @@ async function refusal(res: ResponseLike): Promise<ConnectError> {
 		// Nothing more to say than the status does.
 	}
 
-	if ((res.headers.get('content-type') ?? '').split(';')[0]?.trim() === 'application/json') {
+	if (mediaTypeOf(res) === 'application/json') {
 		const e = fromWire(text)
 		if (e !== undefined) return e
 	}
