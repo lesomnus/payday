@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"iter"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,16 +74,6 @@ func violated(t *testing.T, err error) (codes.Code, string) {
 	return status.Code(err), vs[0].Field
 }
 
-// added is when the inbox of `tenant` last took `digest`.
-func added(t *testing.T, s *Store, tenant pdid.Id, digest string) time.Time {
-	t.Helper()
-	info, err := s.stores.Use(inboxNamespace(tenant)).Stat(context.Background(), flob.Digest(digest))
-	require.NoError(t, err)
-	at, err := info.Added(context.Background())
-	require.NoError(t, err)
-	return at
-}
-
 // holds is whether any file under `root` has `b` in it: the bytes of a
 // directory store, wherever it put them.
 func holds(t *testing.T, root string, b []byte) bool {
@@ -123,7 +112,7 @@ func TestNew(t *testing.T) {
 		require.Equal(t, "/assets/", s.Path())
 		require.EqualValues(t, 64<<20, s.UploadLimit())
 		require.EqualValues(t, 64<<10, s.embedded)
-		require.Equal(t, 24*time.Hour, s.hold)
+		require.Equal(t, 5*time.Minute, s.redirect)
 	})
 	t.Run("a path that is not one directory of the root's", func(t *testing.T) {
 		for _, p := range []string{"assets/", "/assets", "assets"} {
@@ -132,8 +121,10 @@ func TestNew(t *testing.T) {
 		}
 	})
 	t.Run("stores that cannot link", func(t *testing.T) {
+		// Nothing a claim does is a link any more, so flob's HTTP stores,
+		// which cannot, are stores like any other.
 		_, err := New(unlinked{flob.NewMemStores()}, Options{})
-		require.ErrorContains(t, err, "cannot link")
+		require.NoError(t, err)
 	})
 }
 
@@ -145,24 +136,9 @@ func (s unlinked) Use(id string) flob.Store { return plain{s.inner.Use(id)} }
 // plain is a store with the five methods of one and nothing else.
 type plain struct{ flob.Store }
 
-func TestNamespacesAreTwoFamilies(t *testing.T) {
+func TestNamespaceOf(t *testing.T) {
 	tenant := newTenant()
-
-	got, ok := inboxOf(inboxNamespace(tenant))
-	require.True(t, ok)
-	require.Equal(t, tenant, got)
-
-	for _, ns := range []string{
-		tenantNamespace(tenant),
-		tenant.String(),
-		"inbox-",
-		"inbox-" + strings.ToUpper(tenant.String()),
-		"inbox-" + tenant.String() + "x",
-		"inbox-_shared",
-	} {
-		_, ok := inboxOf(ns)
-		require.False(t, ok, ns)
-	}
+	require.Equal(t, "asset-"+tenant.String(), NamespaceOf(tenant))
 }
 
 func TestUpload(t *testing.T) {
@@ -177,15 +153,19 @@ func TestUpload(t *testing.T) {
 		require.True(t, created)
 		require.Equal(t, string(flob.DigestFromBytes(b)), a.GetRef().GetDigest())
 		require.EqualValues(t, len(b), a.GetRef().GetSize())
-		require.Empty(t, a.GetRef().GetUrl(), "nothing uploaded can be downloaded before a claim")
+		require.Empty(t, a.GetRef().GetUrl(), "a URL is a row's, which a claim writes")
 
 		again, created, err := s.Upload(ctx, tenant, bytes.NewReader(b))
 		require.NoError(t, err)
 		require.False(t, created)
 		require.True(t, proto.Equal(a, again))
 
-		// Uploaded is not downloadable.
-		_, err = read(t, s, tenant, a.GetRef().GetDigest())
+		// In the namespace the upload named, and in no other: the digest is
+		// what downloads it, and the namespace where it is.
+		got, err := read(t, s, tenant, a.GetRef().GetDigest())
+		require.NoError(t, err)
+		require.Equal(t, b, got)
+		_, err = read(t, s, newTenant(), a.GetRef().GetDigest())
 		require.Equal(t, codes.NotFound, status.Code(err))
 	})
 }
@@ -204,41 +184,13 @@ func TestUploadHoldsToTheLimit(t *testing.T) {
 		require.ErrorIs(t, err, ErrTooLarge)
 		require.Equal(t, codes.ResourceExhausted, status.Code(err))
 
-		_, err = s.stores.Use(inboxNamespace(tenant)).Stat(ctx, flob.DigestFromBytes(over))
+		_, err = s.stores.Use(NamespaceOf(tenant)).Stat(ctx, flob.DigestFromBytes(over))
 		require.ErrorIs(t, err, flob.ErrNotExist)
-		_, err = s.stores.Use(inboxNamespace(tenant)).Stat(ctx, flob.DigestFromBytes(over[:9]))
+		_, err = s.stores.Use(NamespaceOf(tenant)).Stat(ctx, flob.DigestFromBytes(over[:9]))
 		require.ErrorIs(t, err, flob.ErrNotExist, "the first bytes kept as though they were the file")
 		if dir, ok := stores.(flob.OsStores); ok {
 			require.False(t, holds(t, dir.Root(), over[:9]), "the bytes are left in the directory")
 		}
-	})
-}
-
-func TestUploadTwiceStartsTheHoldAgain(t *testing.T) {
-	eachStores(t, func(t *testing.T, stores flob.Stores) {
-		ctx := context.Background()
-		hold := time.Hour
-		now := time.Now()
-		s := newStore(t, stores, Options{Hold: hold, Now: func() time.Time { return now }})
-		tenant := newTenant()
-		b := []byte("uploaded, and uploaded again")
-
-		d := upload(t, s, tenant, b)
-		first := added(t, s, tenant, d)
-
-		// Past what a directory's clock can tell apart.
-		time.Sleep(20 * time.Millisecond)
-		upload(t, s, tenant, b)
-		second := added(t, s, tenant, d)
-		require.True(t, second.After(first), "a second upload left the time of the first: %v, %v", first, second)
-
-		// A hold past from the first upload and not from the second.
-		now = first.Add(hold).Add(second.Sub(first) / 2)
-		n, err := s.Sweep(ctx)
-		require.NoError(t, err)
-		require.Zero(t, n)
-		_, err = s.Claim(ctx, tenant, ref(d, 0))
-		require.NoError(t, err)
 	})
 }
 
@@ -318,29 +270,26 @@ func TestClaim(t *testing.T) {
 		t.Run("in the tenant's namespace, passed as it is", func(t *testing.T) {
 			b := []byte("held already")
 			d := upload(t, s, tenant, b)
-			_, err := s.Claim(ctx, tenant, ref(d, 0))
-			require.NoError(t, err)
-
-			// Gone from the inbox, and still the tenant's.
-			require.NoError(t, s.stores.Use(inboxNamespace(tenant)).Erase(ctx, flob.Digest(d)))
 			a, err := s.Claim(ctx, tenant, ref(d, int64(len(b))))
 			require.NoError(t, err)
 			require.Equal(t, d, a.GetRef().GetDigest())
 			require.EqualValues(t, len(b), a.GetRef().GetSize())
+			require.Equal(t, s.URL(tenant, d), a.GetRef().GetUrl())
+
+			// And again, for a second row.
+			_, err = s.Claim(ctx, tenant, ref(d, 0))
+			require.NoError(t, err)
 		})
 
-		t.Run("only in the inbox, linked and passed", func(t *testing.T) {
-			b := []byte("uploaded")
+		t.Run("erased since its upload", func(t *testing.T) {
+			b := []byte("uploaded and erased")
 			d := upload(t, s, tenant, b)
-			_, err := read(t, s, tenant, d)
-			require.Equal(t, codes.NotFound, status.Code(err))
+			require.NoError(t, s.Erase(ctx, tenant, d))
 
-			a, err := s.Claim(ctx, tenant, ref(d, 0))
-			require.NoError(t, err)
-			require.EqualValues(t, len(b), a.GetRef().GetSize())
-			got, err := read(t, s, tenant, d)
-			require.NoError(t, err)
-			require.Equal(t, b, got)
+			_, err := s.Claim(ctx, tenant, ref(d, 0))
+			code, field := violated(t, err)
+			require.Equal(t, codes.FailedPrecondition, code)
+			require.Equal(t, "ref.digest", field)
 		})
 
 		t.Run("nowhere", func(t *testing.T) {
@@ -360,18 +309,8 @@ func TestClaim(t *testing.T) {
 				require.Equal(t, "ref.size", field)
 			}
 
-			// Refused before the link, so the tenant holds nothing a row
-			// does not refer to.
-			_, err := read(t, s, tenant, d)
-			require.Equal(t, codes.NotFound, status.Code(err))
-
-			// And refused of what the tenant holds already.
-			_, err = s.Claim(ctx, tenant, ref(d, 8))
+			_, err := s.Claim(ctx, tenant, ref(d, 8))
 			require.NoError(t, err)
-			_, err = s.Claim(ctx, tenant, ref(d, 9))
-			code, field := violated(t, err)
-			require.Equal(t, codes.InvalidArgument, code)
-			require.Equal(t, "ref.size", field)
 		})
 
 		t.Run("embedded within the limit, stored and a ref", func(t *testing.T) {
@@ -581,150 +520,6 @@ func TestClaimNamesNoOtherTenant(t *testing.T) {
 	})
 }
 
-// reclaims is a directory's stores that count their reclaims, so a test can
-// say one ran.
-type reclaims struct {
-	flob.OsStores
-	n *int
-}
-
-func (s reclaims) Reclaim(ctx context.Context, grace time.Duration) (int, error) {
-	*s.n++
-	return s.OsStores.Reclaim(ctx, grace)
-}
-
-// TestAClaimedFileOutlivesItsUpload: the sweep and the reclaim after it erase
-// the upload, and leave the file a row claimed -- on a directory, whose bytes
-// are a hard link each namespace holds and a reclaim reads the count of.
-func TestAClaimedFileOutlivesItsUpload(t *testing.T) {
-	ctx := context.Background()
-	n := 0
-	stores := reclaims{OsStores: flob.NewOsStores(t.TempDir()), n: &n}
-	hold := 10 * time.Millisecond
-	s := newStore(t, stores, Options{Hold: hold})
-	tenant := newTenant()
-	b := []byte("claimed and kept")
-
-	d := upload(t, s, tenant, b)
-	_, err := s.Claim(ctx, tenant, ref(d, 0))
-	require.NoError(t, err)
-
-	// Older than the hold by the wall's clock too, which is the one the
-	// directory reclaims by.
-	time.Sleep(3 * hold)
-	erased, err := s.Sweep(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 1, erased)
-	require.Equal(t, 1, n, "the sweep did not reclaim")
-	require.NotContains(t, namespaces(t, stores), inboxNamespace(tenant))
-
-	got, err := read(t, s, tenant, d)
-	require.NoError(t, err)
-	require.Equal(t, b, got)
-}
-
-func TestSweep(t *testing.T) {
-	eachStores(t, func(t *testing.T, stores flob.Stores) {
-		ctx := context.Background()
-		hold := time.Hour
-		now := time.Now()
-		s := newStore(t, stores, Options{Hold: hold, Now: func() time.Time { return now }})
-		a, b := newTenant(), newTenant()
-		left := []byte("uploaded and left")
-		late := []byte("uploaded later")
-
-		da := upload(t, s, a, left)
-		at := added(t, s, a, da)
-		time.Sleep(20 * time.Millisecond)
-		db := upload(t, s, b, late)
-
-		// Not yet.
-		now = at.Add(hold)
-		n, err := s.Sweep(ctx)
-		require.NoError(t, err)
-		require.Zero(t, n)
-
-		now = at.Add(hold).Add(time.Nanosecond)
-		n, err = s.Sweep(ctx)
-		require.NoError(t, err)
-		require.Equal(t, 1, n)
-
-		_, err = s.Claim(ctx, a, ref(da, 0))
-		code, _ := violated(t, err)
-		require.Equal(t, codes.FailedPrecondition, code, "a swept upload claimed")
-		_, err = s.Claim(ctx, b, ref(db, 0))
-		require.NoError(t, err, "a later upload swept with an earlier one")
-
-		require.NotContains(t, namespaces(t, stores), inboxNamespace(a))
-		if dir, ok := stores.(flob.OsStores); ok {
-			require.False(t, holds(t, dir.Root(), left), "the bytes of a swept upload are still in the directory")
-			require.True(t, holds(t, dir.Root(), late))
-		}
-	})
-}
-
-func TestSweepLeavesWhatIsNotAnInbox(t *testing.T) {
-	ctx := context.Background()
-	stores := flob.NewMemStores()
-	s := newStore(t, stores, Options{Now: func() time.Time { return time.Now().Add(1000 * time.Hour) }})
-
-	for _, ns := range []string{"_shared", "inbox-x", newTenant().String()} {
-		_, err := stores.Use(ns).Add(ctx, flob.Meta{}, strings.NewReader("not the sweep's"))
-		require.NoError(t, err)
-	}
-	n, err := s.Sweep(ctx)
-	require.NoError(t, err)
-	require.Zero(t, n)
-	require.Len(t, namespaces(t, stores), 3)
-}
-
-// unlisted is stores that cannot list their namespaces.
-type unlisted struct{ inner *flob.MemStores }
-
-func (s unlisted) Use(id string) flob.Store { return s.inner.Use(id) }
-
-// undated is stores whose entries do not say when they were added.
-type undated struct{ *flob.MemStores }
-
-func (s undated) Use(id string) flob.Store { return undatedStore{s.MemStores.Use(id)} }
-
-type undatedStore struct{ flob.Store }
-
-func (s undatedStore) Unwrap() flob.Store { return s.Store }
-
-func (s undatedStore) Walk(ctx context.Context) iter.Seq2[flob.Info, error] {
-	return func(yield func(flob.Info, error) bool) {
-		w, _ := flob.AsWalker(s.Store)
-		for info, err := range w.Walk(ctx) {
-			if err == nil {
-				size, _ := info.Size(ctx)
-				info = flob.NewInfo(info.Digest(), size, time.Time{}, nil)
-			}
-			if !yield(info, err) {
-				return
-			}
-		}
-	}
-}
-
-func TestSweepThatCannotSweepSaysSo(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("no list of namespaces", func(t *testing.T) {
-		s := newStore(t, unlisted{flob.NewMemStores()}, Options{})
-		upload(t, s, newTenant(), []byte("x"))
-		_, err := s.Sweep(ctx)
-		require.ErrorContains(t, err, "cannot list")
-	})
-
-	t.Run("no time an entry was added", func(t *testing.T) {
-		s := newStore(t, undated{flob.NewMemStores()}, Options{})
-		upload(t, s, newTenant(), []byte("x"))
-		_, err := s.Sweep(ctx)
-		require.ErrorContains(t, err, "does not say when")
-	})
-}
-
 // broken is stores whose every look fails, in words a caller must not see.
 type broken struct{ *flob.MemStores }
 
@@ -765,48 +560,4 @@ func TestAStoreThatFailsIsNotQuoted(t *testing.T) {
 	cancel()
 	err := failed(ended, fmt.Errorf("read: %w", context.Canceled))
 	require.Equal(t, codes.Canceled, status.Code(err))
-}
-
-// raced is stores where one digest is erased by somebody else between the
-// walk and the erase: what another replica's sweep looks like to this one.
-type raced struct {
-	*flob.MemStores
-	gone flob.Digest
-}
-
-func (s raced) Use(id string) flob.Store { return racedStore{s.MemStores.Use(id), s.gone} }
-
-type racedStore struct {
-	flob.Store
-	gone flob.Digest
-}
-
-func (s racedStore) Unwrap() flob.Store { return s.Store }
-
-func (s racedStore) Walk(ctx context.Context) iter.Seq2[flob.Info, error] {
-	w, _ := flob.AsWalker(s.Store)
-	return w.Walk(ctx)
-}
-
-func (s racedStore) Erase(ctx context.Context, d flob.Digest) error {
-	if d == s.gone {
-		s.Store.Erase(ctx, d)
-		return flob.ErrNotExist
-	}
-	return s.Store.Erase(ctx, d)
-}
-
-func TestSweepPassesOverWhatAnotherSweepTook(t *testing.T) {
-	ctx := context.Background()
-	taken := []byte("taken by the other replica")
-	stores := raced{MemStores: flob.NewMemStores(), gone: flob.DigestFromBytes(taken)}
-	s := newStore(t, stores, Options{Now: func() time.Time { return time.Now().Add(1000 * time.Hour) }})
-	tenant := newTenant()
-
-	upload(t, s, tenant, taken)
-	upload(t, s, tenant, []byte("left to this one"))
-	n, err := s.Sweep(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 1, n, "what another sweep took is not this one's")
-	require.NotContains(t, namespaces(t, stores), inboxNamespace(tenant))
 }

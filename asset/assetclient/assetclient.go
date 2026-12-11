@@ -136,11 +136,11 @@ type uploading struct {
 	mediaType string
 }
 
-// Tenant is the tenant whose inbox the file goes to, for a caller who sees
-// more than its own, or is of none -- an account calling as itself, which
-// has no inbox an upload could mean. The file has to be uploaded for the
-// tenant of the row that will refer to it: a row of another tenant does not
-// find it.
+// Tenant is the tenant whose namespace the file goes to, for a row of a
+// tenant other than the caller's own, or for a caller of none -- an account
+// calling as itself, which has no namespace an upload could mean. The file
+// has to be uploaded for the tenant of the row that will refer to it: a row
+// of another tenant does not find it.
 func Tenant(id pdid.Id) UploadOption { return func(u *uploading) { u.tenant = id } }
 
 // Name is what the answer calls the file, `name` on the [pdpb.Asset].
@@ -150,8 +150,8 @@ func Name(n string) UploadOption { return func(u *uploading) { u.name = n } }
 // [pdpb.Asset].
 func MediaType(t string) UploadOption { return func(u *uploading) { u.mediaType = t } }
 
-// Upload sends what `r` reads to the inbox of the caller's tenant, or of the
-// one [Tenant] names, and answers with the file to write a row with: its
+// Upload sends what `r` reads to the namespace of the caller's tenant, or of
+// the one [Tenant] names, and answers with the file to write a row with: its
 // digest and size, and the [Name] and [MediaType] given.
 //
 // The name and the type are this side's: the server's answer has neither,

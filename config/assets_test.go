@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"database/sql"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lesomnus/flob"
+	"github.com/lesomnus/xli/cfg"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -27,8 +29,33 @@ func TestNoDirectoryIsNoFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, s)
 
-	_, err = config.AssetsConfig{Hold: -time.Hour}.Store()
-	require.ErrorContains(t, err, "assets.hold")
+	_, err = config.AssetsConfig{RedirectTTL: -time.Hour}.Store()
+	require.ErrorContains(t, err, "assets.redirect_ttl")
+}
+
+// TestTheKeysOfTheWaitingAreRefused: `hold` and `every` said how long an
+// upload waited for a row and how often the waiting were erased, and nothing
+// waits any more. A file that still says either is refused as the loader
+// refuses any key nothing reads, rather than taken as though it meant
+// something: a deployment that wrote `hold: 1h` expected files to go.
+func TestTheKeysOfTheWaitingAreRefused(t *testing.T) {
+	for _, key := range []string{"hold: 24h", "every: 1h"} {
+		var c struct {
+			Assets config.AssetsConfig `yaml:"assets"`
+		}
+		p := write(t, t.TempDir(), "acme.yaml", "assets:\n  dir: /tmp/x\n  "+key+"\n")
+		_, err := cfg.New("acme", &c).Load(p, nil)
+		require.ErrorContains(t, err, strings.Split(key, ":")[0])
+		require.ErrorContains(t, err, "nothing reads this key")
+	}
+
+	var c struct {
+		Assets config.AssetsConfig `yaml:"assets"`
+	}
+	p := write(t, t.TempDir(), "acme.yaml", "assets:\n  dir: /tmp/x\n  redirect_ttl: 2m\n")
+	_, err := cfg.New("acme", &c).Load(p, nil)
+	require.NoError(t, err)
+	require.Equal(t, 2*time.Minute, c.Assets.RedirectTTL)
 }
 
 func TestAssetsAreADirectory(t *testing.T) {
@@ -64,8 +91,7 @@ func TestAssetsRefuseWhatIsNotAnswer(t *testing.T) {
 	for name, c := range map[string]config.AssetsConfig{
 		"assets.max_upload_size":   {MaxUploadSize: -1},
 		"assets.max_embedded_size": {MaxEmbeddedSize: -1},
-		"assets.hold":              {Hold: -1},
-		"assets.every":             {Every: -1},
+		"assets.redirect_ttl":      {RedirectTTL: -1},
 		"assets: asset: path":      {Path: "assets"},
 	} {
 		c.Dir = t.TempDir()
@@ -115,7 +141,7 @@ func TestAssetsInTheDatabaseAreInItsTables(t *testing.T) {
 
 	var n int
 	x.NoError(db.QueryRowContext(ctx, `SELECT count(*) FROM flob_ref`).Scan(&n))
-	x.Equal(2, n, "the upload's, in the inbox, and the claim's")
+	x.Equal(1, n, "the upload's, which the claim found where it was")
 	x.NoError(db.QueryRowContext(ctx, `SELECT count(*) FROM flob_blob`).Scan(&n))
 	x.Equal(1, n, "one copy of the bytes")
 

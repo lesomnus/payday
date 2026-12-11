@@ -36,7 +36,7 @@ import (
 // fileOf is `content` uploaded over HTTP as `as`, to the tenant `to` names --
 // the caller's own when it is empty -- and the asset a request writes for it:
 // the digest the upload answered, and nothing the server writes. Bytes
-// already waiting are the same answer, which is not a new upload.
+// already held are the same answer, which is not a new upload.
 func fileOf(t *testing.T, b *built, content string, to string) *pdpb.Asset {
 	t.Helper()
 
@@ -46,8 +46,8 @@ func fileOf(t *testing.T, b *built, content string, to string) *pdpb.Asset {
 	return uploaded(t, body)
 }
 
-// uploadedFor is `content` put in the inbox of `tenant`, as an upload for it
-// by whoever may see it would: for a tenant the test's caller does not see.
+// uploadedFor is `content` put in the namespace of `tenant`, as an upload
+// that names it would.
 func uploadedFor(t *testing.T, b *built, ctx context.Context, tenant pdid.Id, content string) *pdpb.Asset {
 	t.Helper()
 
@@ -129,20 +129,20 @@ func TestAFileGoesUpIsWrittenOnARowAndComesDown(t *testing.T) {
 	x.Equal([]string{"manual.ref.size"}, violated(err))
 }
 
-// TestAFileOfAnotherTenantIsNotClaimed: a digest uploaded for another tenant
-// is, to this one, a digest nothing was uploaded under -- whether the other
-// tenant has it waiting in its inbox, or holds it already -- and the refusal
+// TestAFileOfAnotherTenantIsNotClaimed: a digest uploaded under another
+// tenant's namespace is, to a row of this one, a digest nothing was uploaded
+// under -- whether a row of the other refers to it or not -- and the refusal
 // is at the field that named it.
 func TestAFileOfAnotherTenantIsNotClaimed(t *testing.T) {
 	b, ctx := build(t)
 	other := b.another(t, ctx, "other")
 
-	waiting := uploadedFor(t, b, ctx, other, "other's, waiting")
+	uploaded := uploadedFor(t, b, ctx, other, "other's, uploaded")
 	held := uploadedFor(t, b, ctx, other, "other's, held")
 	_, err := b.Assets.Claim(ctx, other, held)
 	require.NoError(t, err)
 
-	for what, a := range map[string]*pdpb.Asset{"waiting": waiting, "held": held} {
+	for what, a := range map[string]*pdpb.Asset{"uploaded": uploaded, "held": held} {
 		t.Run(what, func(t *testing.T) {
 			x := require.New(t)
 

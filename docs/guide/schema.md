@@ -242,8 +242,8 @@ which the trail pays for too, and what it pays is
 **A file the row refers to** (a `payday.Asset` field) follows the row. Erased
 softly, the row still refers to it, so it stays: the stamp is an erasure that
 can be undone, and a row brought back finds its file. Erased hard, nothing
-refers to it any more, and the files' pass takes it out a hold after its last
-claim, unless another row of the tenant refers to it too. See
+refers to it any more, and it stays all the same: payday removes no file
+nothing refers to, and `pd.AssetErase` is how an app erases one now. See
 [files](files.md#9-when-a-file-goes).
 
 > **Do not answer this by going to the database instead.** A `DELETE` run
@@ -479,13 +479,14 @@ column — and the path is protojson's spelling, so `Path("displayName")` and
 `Path("howMany")` find the row while `Path("how_many")` finds nothing.
 
 **A file is `payday.Asset`**, a message like any other here, which the gate
-claims as a write sets it: the request's digest is held to what was uploaded
-for the tenant of the row, and the row keeps the size and the URL the server
+claims as a write sets it: the request's digest is held to what the tenant of
+the row's namespace holds, and the row keeps the size and the URL the server
 writes ([files](files.md#4-a-file-on-an-entity)). It is a field of the entity
 itself, never inside another message, a list or a map, and the entity is
-behind the wall by a path that cannot change ([section 8](#8-what-generation-refuses)).
-Such a field is also what keeps the file: it stays while a row refers to it
-by one, and goes once none does ([files](files.md#9-when-a-file-goes)).
+behind the wall by a path that cannot change ([section 8](#8-what-generation-refuses)):
+the file is kept in the namespace of the row's tenant, so a row has one
+tenant, for good. A file stays until it is erased
+([files](files.md#9-when-a-file-goes)).
 
 ```proto
 import "payday/asset.proto";

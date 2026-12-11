@@ -16,14 +16,13 @@ import (
 )
 
 // Claim is what a row keeps of the asset a request wrote: `a`, with its file
-// found among what `tenant` holds or has uploaded, and a `ref` of the store's
-// own writing. `tenant` is the tenant of the row, which is not always the
+// found among what `tenant`'s namespace holds, and a `ref` of the store's own
+// writing. `tenant` is the tenant of the row, which is not always the
 // caller's; see the package comment.
 //
 //   - Nil is nil: a request that did not set the field.
-//   - A `ref` is found by its digest in the tenant's namespace, and taken
-//     again there, or else in its inbox, and linked from there. One that is
-//     in neither -- including one uploaded for another tenant -- is
+//   - A `ref` is found by its digest in the tenant's namespace. One that is
+//     not there -- including one uploaded under another namespace -- is
 //     FailedPrecondition, at `ref.digest`: the request is well written and
 //     names nothing.
 //   - `embedded` is stored in the tenant's namespace, up to the limit.
@@ -78,7 +77,7 @@ func (s *Store) Claim(ctx context.Context, tenant pdid.Id, a *pdpb.Asset) (*pdpb
 	)
 	if a.HasRef() {
 		d = flob.Digest(a.GetRef().GetDigest())
-		size, err = s.link(ctx, tenant, d, a.GetRef().GetSize())
+		size, err = s.find(ctx, tenant, d, a.GetRef().GetSize())
 	} else {
 		d, size, err = s.embed(ctx, tenant, a.GetEmbedded())
 	}
@@ -97,40 +96,16 @@ func (s *Store) Claim(ctx context.Context, tenant pdid.Id, a *pdpb.Asset) (*pdpb
 	}.Build(), nil
 }
 
-// link finds `d` in the tenant's namespace, or links it there from the
-// tenant's inbox, and answers with its size.
+// find is the size of `d` in the tenant's namespace, held to what the
+// request said.
 //
-// The size is held to what the request said before the link, so that a
-// refused claim leaves the tenant's namespace as it was rather than holding a
-// file no row refers to.
-//
-// A file the tenant holds already is taken again ([refresh]): a comparison
-// moves what nothing refers to once the namespace took it longer than a hold
-// ago ([Store.Compare]), and the write this claim is for has not committed
-// yet, so no row refers to the file until it does. Without it, a row written
-// today that refers to a file last claimed a year ago could find the file
-// moved between the claim and its commit. Found and then gone -- moved in the
-// moment between the look and the refresh -- it is in the inbox, and linked
-// back from there as an upload is.
-func (s *Store) link(ctx context.Context, tenant pdid.Id, d flob.Digest, said int64) (int64, error) {
-	held := s.stores.Use(tenantNamespace(tenant))
-	if size, err := sizeIn(ctx, held, d); err == nil {
-		if err := checkSize(said, size); err != nil {
-			return 0, err
-		}
-		switch err := refresh(ctx, held, d); {
-		case err == nil:
-			return size, nil
-		case errors.Is(err, flob.ErrNotExist):
-		default:
-			return 0, failed(ctx, err)
-		}
-	} else if !errors.Is(err, flob.ErrNotExist) {
-		return 0, failed(ctx, err)
-	}
-
-	inbox := s.stores.Use(inboxNamespace(tenant))
-	size, err := sizeIn(ctx, inbox, d)
+// Whether the file is there and nothing more: who uploaded it is not asked,
+// since the digest is the access right (see the package comment). This is
+// the one place a claim looks, so a store that can take in a file its pool
+// already holds under another namespace is asked here, in place of the
+// refusal, and nowhere else.
+func (s *Store) find(ctx context.Context, tenant pdid.Id, d flob.Digest, said int64) (int64, error) {
+	size, err := sizeIn(ctx, s.stores.Use(NamespaceOf(tenant)), d)
 	switch {
 	case errors.Is(err, flob.ErrNotExist):
 		return 0, errUnclaimable
@@ -141,53 +116,18 @@ func (s *Store) link(ctx context.Context, tenant pdid.Id, d flob.Digest, said in
 		return 0, err
 	}
 
-	linker, ok := flob.AsLinker(held)
-	if !ok {
-		// [New] asked the same of another namespace of the same stores, so
-		// this is stores that answer differently by namespace.
-		return 0, failed(ctx, errors.New("the flob store of this tenant cannot link"))
-	}
-	switch _, err := linker.Link(ctx, d, inbox); {
-	case err == nil:
-	case errors.Is(err, flob.ErrAlreadyExists):
-		// Another claim of the same file, a moment ahead of this one.
-	case errors.Is(err, flob.ErrNotExist):
-		// Swept between the look and the link.
-		return 0, errUnclaimable
-	default:
-		return 0, failed(ctx, err)
-	}
-
 	return size, nil
 }
 
 // embed stores `b` in the tenant's namespace and answers with its digest and
-// size. The same bytes held already are the same answer, and are taken again
-// as [Store.link] takes a file the tenant holds.
+// size. The same bytes held already are the same answer.
 func (s *Store) embed(ctx context.Context, tenant pdid.Id, b []byte) (flob.Digest, int64, error) {
-	held := s.stores.Use(tenantNamespace(tenant))
-
-	// Twice at most: the second Add is for bytes a comparison moved out in
-	// the moment between the first and the refresh, and a moment is not
-	// going to come twice.
-	for range 2 {
-		m, err := held.Add(ctx, flob.Meta{}, bytes.NewReader(b))
-		switch {
-		case err == nil:
-			return m.Digest, int64(len(b)), nil
-		case !errors.Is(err, flob.ErrAlreadyExists):
-			return "", 0, failed(ctx, err)
-		}
-
-		switch err := refresh(ctx, held, m.Digest); {
-		case err == nil:
-			return m.Digest, int64(len(b)), nil
-		case !errors.Is(err, flob.ErrNotExist):
-			return "", 0, failed(ctx, err)
-		}
+	m, err := s.stores.Use(NamespaceOf(tenant)).Add(ctx, flob.Meta{}, bytes.NewReader(b))
+	if err != nil && !errors.Is(err, flob.ErrAlreadyExists) {
+		return "", 0, failed(ctx, err)
 	}
 
-	return "", 0, failed(ctx, errors.New("the file was erased each time it was found held"))
+	return m.Digest, int64(len(b)), nil
 }
 
 func sizeIn(ctx context.Context, st flob.Store, d flob.Digest) (int64, error) {

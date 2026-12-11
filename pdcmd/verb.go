@@ -263,10 +263,10 @@ func flgInput() *flg.String {
 // flgFilesFor is the tenant the files REQ names are uploaded for.
 //
 // A flag rather than something REQ says, because REQ is the call's and this is
-// not: the upload happens before the call, to an inbox, and a row takes only
-// a file of its own tenant's inbox. Without it a file goes to the caller's own
-// tenant, which is the right one for every caller of a single tenant; a
-// caller who sees several, or who is of none, says which. On the commands
+// not: the upload happens before the call, to a namespace, and a row takes
+// only a file of its own tenant's namespace. Without it a file goes to the
+// caller's own tenant, which is the right one for every caller of a single
+// tenant; a caller who sees several, or who is of none, says which. On the commands
 // that write -- add, patch, and an app's methods -- since a request that only
 // names rows names no file.
 //

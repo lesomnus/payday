@@ -167,8 +167,7 @@ func TestARefusalIsTheStatusTheServerRefusedWith(t *testing.T) {
 }
 
 // TestTheRefusalsOfTheWire: what the handler refuses before or beside the
-// chain -- too large, a tenant out of sight, a file not there -- each the code
-// it is.
+// chain -- too large, a file not there -- each the code it is.
 func TestTheRefusalsOfTheWire(t *testing.T) {
 	other := pdid.New(pdid.Domain(1))
 
@@ -183,17 +182,14 @@ func TestTheRefusalsOfTheWire(t *testing.T) {
 		_, err := s.client(t).Upload(t.Context(), io.MultiReader(strings.NewReader("too "), strings.NewReader("long")))
 		require.Equal(t, codes.ResourceExhausted, status.Code(err), err)
 	})
-	t.Run("a tenant out of sight", func(t *testing.T) {
+	t.Run("a tenant named", func(t *testing.T) {
 		s := serve(t, asset.Options{}, believing())
-		_, err := s.client(t).Upload(t.Context(), strings.NewReader("x"), assetclient.Tenant(other))
-		require.Equal(t, codes.NotFound, status.Code(err), err)
-	})
-	t.Run("a tenant in sight", func(t *testing.T) {
-		s := serve(t, asset.Options{}, believing(other))
 		a, err := s.client(t).Upload(t.Context(), strings.NewReader("theirs"), assetclient.Tenant(other))
 		require.NoError(t, err)
 		_, err = s.store.Claim(t.Context(), other, a)
-		require.NoError(t, err, "uploaded to another tenant's inbox than the one named")
+		require.NoError(t, err, "uploaded to another namespace than the one named")
+		_, err = s.store.Claim(t.Context(), s.tenant, a)
+		require.Equal(t, codes.FailedPrecondition, status.Code(err), "uploaded to the caller's own as well")
 	})
 	t.Run("a file not there", func(t *testing.T) {
 		s := serve(t, asset.Options{}, believing())

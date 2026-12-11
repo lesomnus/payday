@@ -492,16 +492,6 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		s.Spin = append(s.Spin, trail.Sweep(pd.TrailStore(client), p))
 	}
 
-	// The loop that keeps the files to what the rows refer to (payday#416),
-	// in one process of the deployment: what was uploaded for a row and never
-	// claimed by one is erased, and what a tenant holds and no row refers to
-	// any more is moved out and erased a hold later. A digest this app keeps
-	// in a column of its own is said with `pd.AssetsReferredBy`, or the pass
-	// takes the file for one nothing refers to.
-	if s.Assets != nil {
-		s.Spin = append(s.Spin, pd.AssetSweeping(client, s.Assets, c.Assets.Every))
-	}
-
 	ready = true
 	return s, nil
 }

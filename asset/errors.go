@@ -66,12 +66,12 @@ func failed(ctx context.Context, err error) error {
 	return &StoreError{Err: err}
 }
 
-// errUnclaimable is a `ref` whose digest is neither the tenant's nor in its
-// inbox.
+// errUnclaimable is a `ref` whose digest the tenant's namespace does not
+// hold.
 //
 // FailedPrecondition and not InvalidArgument: the request is well written,
-// and what it points at is not there -- never uploaded, uploaded for another
-// tenant, or uploaded and not claimed in time. The field rides beside the
+// and what it points at is not there -- never uploaded, uploaded under
+// another namespace, or erased since. The field rides beside the
 // message as [pderr] puts it, in a `google.rpc.BadRequest`, so a form reading
 // violations finds it as it finds every other.
 var errUnclaimable = func() error {

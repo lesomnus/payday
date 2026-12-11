@@ -84,8 +84,8 @@ func TestTheGoClientGoesUpAndComesDown(t *testing.T) {
 }
 
 // TestTheGoClientIsRefusedByCode: each refusal is a status of the code the
-// server refused with -- no credential, a tenant out of sight, too large, a
-// file not there -- and the write the upload was for is refused at its field.
+// server refused with -- no credential, too large, a file not there -- and
+// the write the upload was for is refused at its field.
 func TestTheGoClientIsRefusedByCode(t *testing.T) {
 	b, ctx := filing(t, func(c *config.AssetsConfig) { c.MaxUploadSize = 8 })
 	srv := b.serving(t)
@@ -94,11 +94,6 @@ func TestTheGoClientIsRefusedByCode(t *testing.T) {
 	t.Run("no credential", func(t *testing.T) {
 		_, err := filesOf(t, srv, "").Upload(ctx, strings.NewReader("x"))
 		require.Equal(t, codes.Unauthenticated, status.Code(err), err)
-	})
-	t.Run("a tenant out of sight", func(t *testing.T) {
-		other := b.another(t, ctx, "other")
-		_, err := c.Upload(ctx, strings.NewReader("x"), assetclient.Tenant(other))
-		require.Equal(t, codes.NotFound, status.Code(err), err)
 	})
 	t.Run("too large", func(t *testing.T) {
 		_, err := c.Upload(ctx, strings.NewReader("nine byte"))
@@ -298,7 +293,7 @@ func (p seesBoth) Where(context.Context, gate.Call) (frame.Tenants, error) {
 
 // TestACommandUploadsForTheTenantItIsTold: a caller who sees two tenants
 // attaches a file to a row of the one that is not their own. Without
-// --files-for the file goes to their own tenant's inbox and the row cannot
+// --files-for the file goes to their own tenant's namespace and the row cannot
 // take it, and the refusal says the flag; with it, the row takes it.
 func TestACommandUploadsForTheTenantItIsTold(t *testing.T) {
 	x := require.New(t)

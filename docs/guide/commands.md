@@ -397,8 +397,8 @@ the server at `manual.embedded`, and the command says the server's HTTP address
 is what it is missing. `pdcmd.StaticFiles(c)` is the one for a client already
 made. [Files](files.md#12-from-the-command-line) has an app's wiring of it.
 
-An upload goes to the inbox of the caller's own tenant, and a row takes only a
-file of its own tenant's. A caller who sees several tenants and writes a row of
+An upload goes to the namespace of the caller's own tenant, and a row takes
+only a file of its own tenant's. A caller who sees several tenants and writes a row of
 another one -- or who is of no tenant -- says which with `--files-for`, the
 tenant's identifier, on `add`, `patch` and an app's methods:
 

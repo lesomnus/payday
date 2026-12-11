@@ -9,12 +9,12 @@ import (
 	"github.com/lesomnus/payday/internal/pdgen"
 )
 
-// TestTheFilesPassReadsEveryColumnThatIsAFile: what the files' pass reads of
-// the rows (payday#416) is every field that is a `payday.Asset` -- the one the
-// gate claims and the stamped one an app's layer writes alike -- and a schema
-// with none has the same functions over no column, so one `serve.go` serves
-// both.
-func TestTheFilesPassReadsEveryColumnThatIsAFile(t *testing.T) {
+// TestTheReadOfTheFilesIsEveryColumnThatIsAFile: what is read of the rows to
+// know which files they refer to (payday#416) is every field that is a
+// `payday.Asset` -- the one the gate claims and the stamped one an app's
+// layer writes alike -- and a schema with none has the same functions over no
+// column, so one wiring serves both.
+func TestTheReadOfTheFilesIsEveryColumnThatIsAFile(t *testing.T) {
 	const box = `
 import "payday/asset.proto";
 message Box {
@@ -57,8 +57,11 @@ message Box {
 		x.Empty(cols)
 		x.Regexp(`var assetColumns = \[\]assetColumn\{\s*\}`, v)
 		x.NotContains(v, "func assetRefsRobot")
-		for _, f := range []string{"func AssetRefs(", "func AssetSweeping(", "func AssetTidy(", "func AssetErase(", "func AssetsReferredBy("} {
+		for _, f := range []string{"func AssetRefs(", "func AssetErase("} {
 			x.True(strings.Contains(v, f), "%s is not in a package of no files", f)
+		}
+		for _, f := range []string{"AssetSweeping", "AssetTidy", "AssetsReferredBy", "AssetOption"} {
+			x.False(strings.Contains(v, f), "%s is written, and nothing runs a pass any more", f)
 		}
 	})
 }
