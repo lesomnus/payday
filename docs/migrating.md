@@ -12,6 +12,65 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## Files go straight to S3, and a row takes a file from wherever the store holds it
+
+**It applies to you** if your app keeps files. What changed (payday#447, the
+second step):
+
+- **A claim takes a file from the store's pool.** A digest the row's tenant's
+  namespace does not hold, and another namespace does -- uploaded for another
+  tenant, or straight to a bucket -- is taken into the row's namespace and
+  claimed, where it was `FailedPrecondition` before. Whoever knows the digest
+  may write it on a row. A test that expected the refusal for a file of
+  another tenant now sees the write pass; `FailedPrecondition` is left for a
+  digest the store holds nowhere. flob's memory, directory, database and S3
+  stores all take from their pool (`flob.PoolLinker`); a store that does not
+  finds only the namespace, as before. `--files-for` is now needed only by a
+  caller of no tenant, or on such a store.
+- **A client may ask where to send a file.** A `POST` of `application/json`
+  with the file's digest and size is answered with the file, where the store
+  holds it, or where to send the bytes: a URL the bucket signed, on S3, or the
+  server's own upload path. A `POST` of the bytes is answered as it was, on
+  every store. The shipped clients ask first -- `assetclient`, `pdcmd`'s
+  `"@path"`, and `@lesomnus/payday/asset` from the release after 0.1.10 -- and
+  fall back to the bytes when a server before this answers the ask 415. An
+  older client against this server sends the bytes, as it always did.
+- **`assets.upload_ttl` is new**, five minutes unless written: how long an
+  upload URL a bucket signed is good for.
+- **A download may ask where the file is**: `Accept: application/json` is
+  answered with the URL a signing store signed, rather than a `307` that a
+  client follows with its own headers. The shipped clients ask, and fetch the
+  bucket with nothing of the app's.
+- **A path may name its tenant as `_`** -- the caller's own -- **or `@alias`.**
+  `@alias` needs the app's lookup handed to the handler, which `pd new` now
+  writes. In `cmd/serve.go`, where the files are mounted:
+
+  ```go
+  asset.NewHandler(ctx, s.Assets, s.unary, asset.WithAliases(tenantByAlias(s.Ungated))).Mount(h.ServeMux)
+  ```
+
+  and beside `Http`, with `pdid` imported:
+
+  ```go
+  func tenantByAlias(s app.Server) func(context.Context, string) (pdid.Id, error) {
+  	return func(ctx context.Context, alias string) (pdid.Id, error) {
+  		v, err := s.Tenant().Get(ctx, app.TenantGetByAlias(alias))
+  		if err != nil {
+  			return pdid.Nil, err
+  		}
+
+  		return pdid.From(v.GetId())
+  	}
+  }
+  ```
+
+  Without it, `@alias` is 404 as it was, and nothing else changes.
+- **On S3 the bucket's CORS** has to allow a page's origin to `PUT` with
+  `content-type`, `if-none-match` and `x-amz-checksum-sha256`, and to `GET`;
+  see [files](guide/files.md#2-turning-it-on).
+
+Nothing kept moves: the URL a row holds and the namespaces are as they were.
+
 ## Files are not taken away, and the digest is the access right
 
 **It applies to you** if your app keeps files (`assets.dir`,

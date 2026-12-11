@@ -6,8 +6,10 @@ answered, and downloads it again by the URL the row then holds
 (payday#410, #411). payday keeps the bytes, a namespace per tenant, and serves
 the two requests through the same interceptors every call goes through. A
 field of an entity that is a `payday.Asset` is claimed by the generated gate as
-a write sets it (payday#413). On a store that signs URLs -- S3 -- a download is
-sent to the bucket itself (payday#447).
+a write sets it (payday#413). On a store that signs URLs -- S3 -- the bytes do
+not pass through the server: a client uploads to the bucket and downloads from
+it, by URLs the server hands out once its interceptors have admitted the call
+(payday#447).
 
 **The digest is the access right.** Whoever knows a file's digest, and may
 call the upload and download methods, can write the file on a row and download
@@ -70,6 +72,7 @@ assets:
   max_upload_size: 67108864     # 64 MiB
   max_embedded_size: 65536      # 64 KiB
   redirect_ttl: 5m              # a download URL a bucket signed is good for
+  upload_ttl: 5m                # an upload URL a bucket signed is good for
 ```
 
 Only `dir` -- or `database`, below -- has to be written; the rest are the
@@ -144,16 +147,42 @@ who may have it. A deployment that keeps some tenants' files in another bucket
 hands in stores whose `Use` routes by it, through `c.Assets.On(stores)`; payday
 has nothing to be told about it.
 
-**On S3**, a store that signs URLs (`flob.Presigner`), an admitted `GET` of a
-file is answered `307` to a URL the bucket signed, good for `redirect_ttl` --
-five minutes unless written -- and the bytes go from the bucket to the client.
-The bucket has to be reachable by the client, and a page needs the bucket's
-CORS opened by the operator for its origin -- and for the headers its file
-client sends, which a browser carries over the redirect (`payday-identity`,
-below). A `HEAD`, and a `GET` the store
-fails to sign, are answered with the bytes as on every other store. Whoever
-holds a signed URL downloads the file until it expires, so it is kept short;
-it is not taken back.
+**On S3**, a store that signs URLs (flob's `S3Stores`, handed in with
+`c.Assets.On(stores)`), the bytes go between the client and the bucket:
+
+- **Up.** A client that asks where to send a file ([section 3](#3-up-told-read-down))
+  is answered with a `PUT` the bucket signed, good for `upload_ttl` -- five
+  minutes unless written -- whose signature covers the file's SHA-256, its
+  length, `content-type: application/octet-stream` and `if-none-match: *`.
+  The bucket refuses other bytes, and does not replace a blob it holds. flob
+  signs one only where it has seen the bucket check the checksum
+  (`S3Config.DirectAdd`; see flob's `s3.md`); otherwise, and for a file over 5
+  GiB, the client is sent to the server's own upload path as on every other
+  store.
+- **Down.** An admitted `GET` of a file is answered `307` to a URL the bucket
+  signed, good for `redirect_ttl`, and the bytes go from the bucket to the
+  client. A client that asks where the file is instead
+  (`Accept: application/json`) is answered with the URL, and fetches it with
+  nothing of its own -- which the clients below do, so that a credential or
+  `payday-identity` never goes to the bucket. A `HEAD`, and a `GET` the store
+  fails to sign, are answered with the bytes as on every other store.
+
+What the operator gives the bucket for this:
+
+- **It is reachable by the clients**, at `public_endpoint` where that is not
+  the address the server reaches it by.
+- **For a page, CORS** that allows the page's origin to send `PUT` with the
+  request headers `content-type`, `if-none-match` and `x-amz-checksum-sha256`,
+  and `GET` with none. Nothing else is sent: no credential (`credentials:
+  'omit'`), and `content-length` is the browser's own. No response header has
+  to be exposed. For MinIO, `MINIO_API_CORS_ALLOW_ORIGIN=https://app.example`.
+- **A lifecycle rule, if it wants one**, knowing that a blob uploaded straight
+  to the bucket is in no namespace until a row claims it, and that flob's
+  reclaim takes such a blob once it is older than its grace
+  ([section 9](#9-when-a-file-goes)).
+
+Whoever holds a signed URL uses it until it expires -- downloads the file, or
+uploads those exact bytes -- so both are kept short; neither is taken back.
 
 The sandbox -- the server inside a page -- has no listener, so nothing is
 uploaded to it: a file there is written `embedded`, inside the call, and the
@@ -163,8 +192,45 @@ read back under the sandbox**.
 
 ## 3. Up, told, read, down
 
-**Up.** A `POST` of the bytes, as `application/octet-stream`, to the path -- the
-caller's own tenant's namespace -- or to the path and a tenant:
+**Up.** The clients below ask first, and a client of your own may: a `POST` of
+the file's digest and size, as `application/json`, to where the bytes would
+go -- the path, for the caller's own tenant's namespace, or the path and a
+tenant:
+
+```sh
+curl -X POST http://localhost:8080/assets/ \
+  -H 'Authorization: Bearer …' \
+  -H 'Content-Type: application/json' \
+  -d '{"ref": {"digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "size": "20481"}}'
+```
+
+It is answered 200 with one of three:
+
+```json
+{"asset": {"ref": {"digest": "sha256:9f86…", "size": "20481"}}}
+{"upload": {"method": "PUT", "url": "https://bucket.example/…", "headers": {"content-length": "20481", "content-type": "application/octet-stream", "if-none-match": "*", "x-amz-checksum-sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="}, "expires": "2026-12-11T10:05:00Z"}}
+{"upload": {"method": "POST", "url": "/assets/01a257fa-…"}}
+```
+
+- **`asset`**: the store holds the file -- the namespace, or the store's pool,
+  from which it is taken into the namespace now -- and there is nothing to
+  send. It is the answer an upload of the bytes would have had.
+- **`upload` to a URL**: the bucket's. Send the bytes as the whole body, with
+  exactly those headers and nothing else -- no credential of the app's -- before
+  `expires`. 2xx is done, and so is 412: the bucket holds those bytes already.
+  The file is then in the bucket and in no namespace: it downloads once a row
+  claims it.
+- **`upload` to a path**: the server's own upload path, with the tenant's
+  identifier in it. Send the bytes there, as below.
+
+The size an ask says is held to `max_upload_size` as the bytes are: 413. A
+body that is not an ask -- not a `payday.Asset` with a `ref` of a digest and a
+size, and nothing else -- is 400. A server before payday#447 answers an ask
+415, as a body of a type it does not take, and keeps nothing: send it the bytes.
+
+**Up, the bytes.** A `POST` of the bytes, as `application/octet-stream`, to the
+path -- the caller's own tenant's namespace -- or to the path and a tenant,
+whatever the store:
 
 ```sh
 curl -X POST http://localhost:8080/assets/ \
@@ -179,10 +245,22 @@ curl -X POST http://localhost:8080/assets/ \
 
 It is answered 201, or 200 for bytes the namespace already holds, and `ETag` is
 the digest. The file is in the namespace from then on, and downloads by its
-digest; there is no URL in the answer, since a URL is what a row holds. Upload
-for the tenant of the row that will refer to the file: a row finds a file only
-in its own tenant's namespace. A caller of no tenant -- an account calling as
+digest; there is no URL in the answer, since a URL is what a row holds. A row
+of another tenant finds it too, and takes it into its own tenant's namespace
+as it claims it (section 4), so where it was uploaded matters only to where it
+downloads from before then. A caller of no tenant -- an account calling as
 itself -- names the tenant: `POST /assets/<tenant>`.
+
+**The tenant in a path** is written one of three ways, in an upload, an ask
+and a download alike: its identifier; `_`, the caller's own; and `@alias`, the
+tenant of that alias, which `pd new`'s `serve.go` resolves with the app's own
+lookup of a tenant by alias (`asset.WithAliases`). Both are resolved inside the
+chain, after the interceptors admitted the call, so an alias is looked up only
+for a caller the limiter and the policy let through. An alias of no tenant is
+answered as a file that is not there, in the same words. What the server
+writes -- the path in an ask's answer, a row's `url` -- always holds the
+identifier: an alias can change, and a URL a row keeps cannot. Any other
+spelling, an identifier in capitals among it, is 404.
 
 **Told.** The row is written with the digest, by a call like any other, and the
 server *claims* the file for the row's tenant ([section 4](#4-a-file-on-an-entity)):
@@ -215,6 +293,16 @@ curl http://localhost:8080/assets/01a257fa-…/sha256:9f86… \
 `Range` is answered 206, an `If-None-Match` of the ETag 304, and `HEAD` with the
 length and no body. The headers are the handler's own; see
 [section 8](#8-the-limits-which-are-decisions).
+
+**Where it is.** A `GET` with `Accept: application/json`, and no other type,
+asks where the file is rather than for it. On a store that signs URLs it is
+answered 200 with `{"url": "https://bucket.example/…", "expires":
+"2026-12-11T10:05:00Z"}`: fetch that URL with nothing of the app's -- no
+credential, no `payday-identity` -- before it expires. On any other store, and
+where the store failed to sign, it is answered with the bytes, as
+`application/octet-stream`: the type of the answer tells the two apart. A
+browser's navigation and an `<img src>` accept several types, and are
+redirected as before.
 
 A refusal of either is the JSON a transcoded call's is, `{"code": ..., "message":
 ...}`, at the status that code is answered with, so a page reads both alike. An
@@ -258,9 +346,13 @@ wall step by step to the tenant. The tenant entity's own file is its own, on a
 to have uploaded it for. A `Patch` that clears the field (`file_null`) or does
 not mention it, and an `Apply` that does not write it, ask the store nothing.
 
-The claim asks whether the row's tenant's namespace holds the digest, and
-whether its size is what the request said; nothing else. A refusal is at the
-field: a digest uploaded for another tenant, or never, or erased, is
+The claim asks whether the row's tenant's namespace holds the digest -- or,
+where it does not, whether the store's pool does, uploaded for another tenant
+or straight to a bucket, and then takes it into the namespace (flob's
+`PoolLinker`, which its memory, directory, database and S3 stores have) -- and
+whether its size is what the request said; nothing else. Whoever knows the
+digest may write it on a row. A refusal is at the field: a digest the store
+holds nowhere -- never uploaded, or erased from every namespace -- is
 `FailedPrecondition` at `file.ref.digest`, and in an `AddMany` at
 `items[1].file.ref.digest`. An `Apply` is claimed where the document writes the
 field once, in an entry of its own; a document that writes it twice, or with
@@ -315,10 +407,10 @@ func (s *reports) Attach(ctx context.Context, req *acme.ReportAttachRequest) (*a
 ```
 
 `s.Assets` is the server's store, handed to the layer where it is built. The
-claim finds the digest among what the tenant's namespace holds -- reading
-nothing of the bytes, so a gigabyte costs what a byte does -- and answers with
-a `ref` of its own writing. A digest uploaded for another tenant, or never, or
-erased, is `FailedPrecondition` at `ref.digest`.
+claim finds the digest among what the tenant's namespace holds, or the store's
+pool, as above -- reading nothing of the bytes, so a gigabyte costs what a byte
+does -- and answers with a `ref` of its own writing. A digest the store holds
+nowhere is `FailedPrecondition` at `ref.digest`.
 `asset.At` puts the refusal under your field, `file.ref.digest`, where
 `pderr.At` would leave the `FailedPrecondition` where it was. A row written
 with an unclaimed `payday.Asset` keeps what the request said, a URL that
@@ -358,10 +450,11 @@ other. The handler adds nothing to what the chain admits: the tenant in the
 path is not held to what `Where` answers, since it says where the file is and
 the digest is the access right. The request an interceptor is handed is a
 `payday.Asset` whose `ref.url` is the path the request was sent to -- the
-tenant in it, and for a download the digest, which is `ref.digest` as well --
-so an interceptor of the app's own can decide by either. A digest the
-namespace does not hold is 404, `not_found`, in the same words whichever
-tenant the path names.
+tenant in it as it was written, `_` and `@alias` among them, and for a
+download the digest, which is `ref.digest` as well; an ask's carries its
+digest and size -- so an interceptor of the app's own can decide by either. A
+digest the namespace does not hold is 404, `not_found`, in the same words
+whichever tenant the path names, and so is an alias of no tenant.
 
 A credential whose grant lists the methods it is for -- a token with scopes, a
 delegation -- lists these two as well, or an upload with it is refused 403
@@ -372,7 +465,8 @@ where it is authenticated, as any call its grant does not name is
 asks `pd.Cost` of the method and the request, as for a call, and the generated
 `Cost` answers one for every method it does not know -- these two among them --
 whatever the file's size; a gigabyte and a byte draw the same from the
-caller's bucket. The request it is handed is the `payday.Asset` the chain sees,
+caller's bucket. An ask is a call of `asset.MethodUpload` too, so an upload
+that asks and is then sent to the server's own path is two. The request it is handed is the `payday.Asset` the chain sees,
 which names the path and no size, since the cost is charged before a byte is read, so what an upload can
 be made to weigh is a number per upload and not per byte. An app that wants an
 upload to weigh more writes a `Cost` of its own that answers for
@@ -435,9 +529,18 @@ a download. A panic while the bytes move is logged as a call's is and answered
   HTML page on the app's origin, running in whoever opens it. A page that wants
   to show a picture reads the bytes and makes a `blob:` URL of the row's
   `media_type`.
-- **A download sent to the bucket** (S3, `307`) is answered by the bucket, with
-  the bucket's headers: the ones above are the handler's, for a file it serves
-  itself. The signed URL is a bearer's until it expires.
+- **A download sent to the bucket** (S3, `307` or the URL an ask is answered
+  with) is answered by the bucket, with the bucket's headers: the ones above
+  are the handler's, for a file it serves itself. The signed URL is a bearer's
+  until it expires.
+- **Straight to the bucket only on S3**, and one `PUT` a file: at most 5 GiB,
+  the limit of one, and never multipart, since a multipart object's checksum
+  is not of its bytes. The bucket has to be reachable by the clients, and its
+  CORS opened for a page (section 2). A URL signed for an upload sends those
+  bytes and no others, by whoever holds it, until it expires.
+- **A file uploaded straight to the bucket is in no namespace** until a row
+  claims it: it downloads once a row refers to it, and is the reclaim's after
+  its grace if none does.
 - **A file nothing refers to stays.** An upload never written on a row, and a
   file whose rows let go of it, are kept; see [section 9](#9-when-a-file-goes).
 - **One limit for every upload.** `max_upload_size` is the deployment's; there
@@ -460,8 +563,12 @@ the rows with the store, and nothing is erased on the write path: rows of a
 tenant share a file, so no single row's letting go is the file's end.
 
 **Reclaiming room** is the operator's, with the store's own tools: flob's
-`Reclaim` gives back the bytes no namespace holds any more on a directory store
-and in the database (`assets.database`), and a bucket has its lifecycle rules.
+`Reclaim` gives back the bytes no namespace holds any more on a directory store,
+in the database (`assets.database`) and in a bucket, and a bucket has its
+lifecycle rules. A file uploaded straight to a bucket is held by no namespace
+until a row claims it, so a reclaim takes it once it is older than the
+reclaim's grace; a claim after that is refused, and the client uploads it
+again.
 Neither knows which files rows refer to; a rule that expires what a row still
 refers to leaves the row's file downloading nothing.
 
@@ -481,15 +588,17 @@ of your own -- is not read: ask your own rows, and call `s.Assets.Erase(ctx,
 tenant, digests...)`, which asks no row. Not inside the transaction: a
 rollback brings rows back, and no file. A tenant that leaves is
 `s.Assets.Empty(ctx, tenant)`, everything its namespace holds, beside the
-trail's `PurgeTenant`. An erased file cannot be downloaded or claimed from the
-moment the call returns; its bytes go at once on a memory store, as a rule
+trail's `PurgeTenant`. An erased file cannot be downloaded from the namespace from
+the moment the call returns, nor claimed while no other namespace holds the
+same bytes; its bytes go at once on a memory store, as a rule
 with the erase on a directory store, and otherwise at the store's reclaim.
 
 ## 10. From a page
 
 `@lesomnus/payday/asset` is the page's half (payday#415), in
 `@lesomnus/payday` 0.1.8: an `AssetClient` that uploads and downloads, and
-`embed` for a file written inside the call. The page `pd new` writes makes one
+`embed` for a file written inside the call. The ask, the upload straight to a
+bucket and the download from one are in the release after 0.1.10. The page `pd new` writes makes one
 where it makes its transport, from the same address and the same credential
 -- a transport says neither back, so the client is handed them again -- and
 hands it to `Page` as a prop beside `who`. A page made before that adds the
@@ -523,8 +632,11 @@ and each hands it to whatever draws a file: `<Page who={who} files={files} ... /
 which serves the calls and the files both -- and a file's path is appended to
 it as a method's is, so an app behind a proxy at a prefix is one address for
 both. `fetch` is the platform's when none is given. `headers` is a record or a
-function asked on every request; `path` is `assets.path` when it is not
-`/assets/`.
+function asked on every request to the server; `path` is `assets.path` when it
+is not `/assets/`. `directFetch` is what a request to the bucket is sent with:
+the platform's `fetch` unless given, and never the page's `fetch` -- the one a
+page has add its credential -- with `credentials: 'omit'` and only the headers
+the server said.
 
 **Up, and onto a row.**
 
@@ -533,12 +645,15 @@ const manual = await files.upload(input.files[0], { signal })   // the digest, t
 await robots.patch({ ref, manual })                                 // the gate claims it for the row's tenant
 ```
 
-The answer's digest and size are the server's; its `name` and `mediaType` are
-the `File`'s, or what `upload` is told, since an upload sends only bytes and
-the server's answer has neither. Nothing is hashed in the page. `tenant` names
-the namespace for a row of a tenant other than the caller's own, or for a
-caller of none -- the tenant of the row that will refer to the file. A small file goes inside the
-call instead, with no second request: `manual: await embed(file)`.
+`upload` hashes the file in the page -- SHA-256, read 4 MiB at a time, so a
+large file is not held twice -- asks the server, and sends the bytes where it
+is told: nowhere, for a file the server holds; straight to the bucket; or to
+the server. The answer is the same `Asset` whichever way they went: the digest
+and size, and a `name` and `mediaType` that are the `File`'s, or what `upload`
+is told, since the server's answer has neither. `tenant` names the namespace
+for a caller of no tenant, or for a row of another tenant on a store that
+cannot take a file from its pool. A small file goes inside the call instead,
+with no second request: `manual: await embed(file)`.
 
 **Shown.** `download` answers the bytes as a `Blob` of the row's `media_type`
 -- the server sends every file as `application/octet-stream`, section 8 says
@@ -549,7 +664,9 @@ const blob = await files.download(row.manual)
 const src = URL.createObjectURL(blob)        // <img src={src}>, and URL.revokeObjectURL(src) when it goes
 ```
 
-An `embedded` asset is answered from its own bytes, without a request.
+It asks where the file is, and fetches it from the bucket by `directFetch`
+where the server answers with a URL; from the server otherwise. An `embedded`
+asset is answered from its own bytes, without a request.
 `files.url(asset)` is the absolute URL, for a link a person follows with a
 cookie their browser sends on its own -- never for an `<img src>`.
 
@@ -600,10 +717,16 @@ u, err := files.URL(row.GetManual())
 `httpAddr` is the server's HTTP address and not its gRPC one. The credential
 is an `auth.Provider`, the one the calls are made with: what it puts in the
 outgoing metadata is sent as headers, as the handler reads a call's. A reader
-that can tell its length -- bytes, a string, a regular file -- is sent with a
-`Content-Length`, which a server refuses 413 before reading any of it; any
-other is sent chunked. `assetclient.Tenant(id)` names the namespace, as above.
-`WithHTTPClient` and `WithPath` are the transport and `assets.path`.
+that can be read again -- bytes, a string, a regular file, any `io.Seeker` --
+is hashed, asked about and sent where the server says, as from a page; any
+other is sent to the server as it is read. What goes to the server is sent
+with a `Content-Length` where the reader can tell it, which a server refuses
+413 before reading any of it; any other is sent chunked. A request to the
+bucket is made anew, carrying only the headers the server said; it is sent
+with the same `http.Client`, so a transport of your own that adds a credential
+to every request adds it there too. `assetclient.Tenant(id)` names the
+namespace, as above. `WithHTTPClient` and `WithPath` are the transport and
+`assets.path`.
 
 A refusal is a gRPC status: `status.Code(err)` is the server's code and
 `pderr.Violations(err)` its violations, and a failure that got no answer is
@@ -628,8 +751,9 @@ with none, its bytes go inside the call, `embedded`, and one over the server's
 the server's HTTP address. `--in protojson` reads no `"@path"`.
 
 A file goes to the namespace of the caller's own tenant, as an upload that
-names none does (section 3). A caller who sees several tenants and writes a row of
-another, or who is of none, names the row's tenant by identifier with
+names none does (section 3), and a row of another tenant takes it from there.
+A caller who is of none, or whose server keeps its files in a store that
+cannot take a file from its pool, names the row's tenant by identifier with
 `--files-for`; without it the write is refused at `<field>.ref.digest` and the
 command says the flag:
 
