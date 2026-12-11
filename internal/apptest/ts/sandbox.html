@@ -188,6 +188,31 @@ try {
 	say('upload url:', bigFile?.body.case === 'ref' ? bigFile.body.value.url.replace(/[0-9a-f-]{36}/, '<tenant>').replace(/[0-9a-f]{64}/, '<hex>') : '')
 	console.log(`3 MiB up and down in ${Math.round(performance.now() - began)}ms`)
 
+	// A picture, shown by the URL `src` makes of it: here a `blob:` URL of
+	// the bytes, which an <img> decodes, and which is gone once revoked.
+	const canvas = document.createElement('canvas')
+	canvas.width = 3
+	canvas.height = 2
+	canvas.getContext('2d').fillRect(0, 0, 3, 2)
+	const png = await new Promise((ok) => canvas.toBlob(ok, 'image/png'))
+	const picRow = await c.robot.add({ tenant: { key: { case: 'id', value: t.id } }, alias: 'arm-pic', manual: await files.upload(new File([png], 'pic.png', { type: 'image/png' })) })
+	const pic = (await c.robot.get({ ref: { key: { case: 'id', value: picRow.id } } })).manual
+	const shown = await files.src(pic)
+	const img = document.createElement('img')
+	img.dataset.asset = shown.digest
+	await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error(`${shown.url} did not load`)); img.src = shown.url })
+	say('picture:', shown.url.split(':')[0], String(img.naturalWidth), String(img.naturalHeight), String(shown.digest === pic.body.value.digest))
+	shown.revoke()
+	say('picture revoked:', await fetch(shown.url).then(() => 'still there', () => 'gone'))
+
+	// The same file by a client shaped as one against a server: the file's
+	// own URL, and no request made for it.
+	let sentForIt = 0
+	const count = (...v) => { sentForIt++; return fetch(...v) }
+	const served = new AssetClient({ baseUrl: location.origin, fetch: count, directFetch: count })
+	const plain = await served.src(pic)
+	say('picture against a server:', String(plain.url === location.origin + pic.body.value.url), String(sentForIt))
+
 	// More than the server takes, which it refuses as it refuses one over
 	// HTTP: asked first by the size, and sent as bytes without asking.
 	const over = new Uint8Array((64 << 20) + 1)

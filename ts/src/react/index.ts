@@ -7,7 +7,7 @@
  * framework payday *required* would be the thing that makes full-stack
  * frameworks fail.
  *
- * So this is a binding and not a layer: six exports, and the
+ * So this is a binding and not a layer: seven exports, and the
  * `useSyncExternalStore` over [Queries.subscribe] under them is twenty lines.
  * The same file for Vue or Svelte is the same length -- which is the point: an
  * app that wants neither leaves this entry unimported and gives up nothing the
@@ -34,8 +34,13 @@ import {
 
 import type { DescMessage, DescMethodUnary, Message, MessageInitShape, MessageShape } from '@bufbuild/protobuf'
 
+import type { Asset } from '../../gen/payday/asset_pb.js'
+import type { AssetClient, AssetSrc } from '../asset/index.js'
 import type { CallOpts, Entry, Queries, QueryOpts, Write } from '../query/index.js'
 import type { Store } from '../store/index.js'
+
+// Declared rather than by putting `DOM` in `lib`; `store/idb.ts` says why.
+declare const AbortController: { new (): { readonly signal: { readonly aborted: boolean; readonly reason?: unknown }; abort(): void } }
 
 /** App is what a page reads through. */
 export interface App {
@@ -222,4 +227,83 @@ export function useWrites(): readonly Write[] {
 	)
 
 	return useSyncExternalStore(subscribe, snapshot, snapshot)
+}
+
+/**
+ * useAssetSrc is a URL of `asset` for an `<img src>` or an `<a href>`: what
+ * [AssetClient.src] answers, undefined while it is being made, and revoked
+ * when the component goes or `asset` changes.
+ *
+ *   const src = useAssetSrc(files, row.portrait)
+ *   return <img src={src} />
+ *
+ * Against a server that is the file's URL at once; under the sandbox, or with
+ * `{ blob: true }` for a page whose download needs a header, a `blob:` URL of
+ * the bytes once they are here. A URL is shown only for the `asset` it was
+ * made of: one for an asset since replaced is revoked and never answered,
+ * whichever finished first, and a download still on its way is stopped.
+ *
+ * A file that could not be had stays undefined, which an `<img>` shows as no
+ * picture. A page that says why calls `files.src` itself.
+ */
+export function useAssetSrc(files: AssetClient, asset: Asset | undefined, opts?: { readonly blob?: boolean }): string | undefined {
+	const blob = opts?.blob === true
+	// What the URL is of, said as a string: a row read again is a new message
+	// of the same file, which must not download it again. An embedded file is
+	// its bytes and has no name of its own, so it is the message itself. The
+	// client is in it too: another client is another run, and the URL the
+	// last one made is revoked by then.
+	const key =
+		asset === undefined
+			? undefined
+			: `${idOf(files)} ${blob} ${asset.mediaType} ${asset.body.case === 'ref' ? `ref ${asset.body.value.url} ${asset.body.value.digest}` : `object ${idOf(asset)}`}`
+
+	const [made, setMade] = useState<{ readonly key: string; readonly url: string } | undefined>(undefined)
+
+	// Held in a ref so that the effect runs for a change of `key` alone; the
+	// asset of a key is the same file whichever message carries it.
+	const latest = useRef(asset)
+	latest.current = asset
+
+	useEffect(() => {
+		const a = latest.current
+		if (key === undefined || a === undefined) return
+
+		// Each run owns what it makes: a StrictMode remount and a change of
+		// asset both end the run before, which revokes its URL or, still
+		// downloading, stops it and revokes what arrives anyway.
+		const ac = new AbortController()
+		let got: AssetSrc | undefined
+		let ended = false
+		files.src(a, { signal: ac.signal, blob }).then(
+			(s) => {
+				if (ended) return s.revoke()
+				got = s
+				setMade({ key, url: s.url })
+			},
+			() => {},
+		)
+
+		return () => {
+			ended = true
+			ac.abort()
+			got?.revoke()
+		}
+	}, [files, key, blob])
+
+	// Answered only for the key it was made of: between a change of asset and
+	// the effect that follows it, the one before is revoked already.
+	return made !== undefined && made.key === key ? made.url : undefined
+}
+
+/** ids are a number for an object, for a key made of one. */
+const ids = new WeakMap<object, number>()
+let nextId = 0
+function idOf(o: object): number {
+	let n = ids.get(o)
+	if (n === undefined) {
+		n = nextId++
+		ids.set(o, n)
+	}
+	return n
 }

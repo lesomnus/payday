@@ -161,6 +161,15 @@ describe('the bridge', () => {
 
 		// A URL made of it names the sandbox, and nothing a browser opens.
 		expect(files.url(a)).toBe(`${BASE}${a.body.value.url}`)
+
+		// So one for an `<img>` is a `blob:` URL of the bytes, downloaded
+		// through the bridge: `box.assets` says the server is in the page.
+		expect(assets(link.transport).inPage).toBe(true)
+		const s = await files.src(a)
+		expect(s.url).toMatch(/^blob:/)
+		expect(s.digest).toBe(a.body.value.digest)
+		expect(got[3]).toMatchObject({ method: 'GET', path: a.body.value.url })
+		s.revoke()
 	})
 
 	it('reads a refusal as the client reads one over HTTP', async () => {

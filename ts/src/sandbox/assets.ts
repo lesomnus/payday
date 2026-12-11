@@ -59,6 +59,13 @@ export interface Assets {
 
 	/** The `fetch` the client sends with, which carries each request to the server in the page. */
 	readonly fetch: Fetch
+
+	/**
+	 * Always true: the server is the one in the page, so `AssetClient.src`
+	 * answers a `blob:` URL of a file's bytes where against a server it
+	 * answers the file's URL.
+	 */
+	readonly inPage: true
 }
 
 /** BASE is [Assets.baseUrl]: a scheme of no network, so that nothing sends a request to it by mistake. */
@@ -109,7 +116,7 @@ export const METHOD = registry.getService('payday.AssetBridge')!.methods[0] as D
 
 /** assets is what [Assets] a page is handed for `transport`, the sandbox's own. */
 export function assets(transport: Transport): Assets {
-	return { baseUrl: BASE, fetch: bridge(transport) }
+	return { baseUrl: BASE, fetch: bridge(transport), inPage: true }
 }
 
 /** Init is as much of a `RequestInit` as the file client sends. */

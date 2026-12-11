@@ -7,7 +7,7 @@
 import { create, toBinary } from '@bufbuild/protobuf'
 import { base64Encode } from '@bufbuild/protobuf/wire'
 import { Code, ConnectError } from '@connectrpc/connect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { AssetSchema } from '../../gen/payday/asset_pb.js'
 import { BadRequestSchema } from '../../gen/google/rpc/error_details_pb.js'
@@ -19,6 +19,7 @@ declare const Blob: new (parts: readonly (BlobLike | Uint8Array | string)[], opt
 declare const File: new (parts: readonly (BlobLike | Uint8Array | string)[], name: string, options?: { type?: string }) => BlobLike & { readonly name: string }
 declare const AbortController: new () => { readonly signal: SignalLike; abort(reason?: unknown): void }
 declare const TextEncoder: new () => { encode(v: string): Uint8Array }
+declare const URL: { createObjectURL(b: BlobLike): string; revokeObjectURL(u: string): void }
 
 interface Sent {
 	url: string
@@ -483,6 +484,195 @@ describe('with no address -- the sandbox', () => {
 		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } } })
 		expect((await caught(c.download(a))).code).toBe(Code.Unimplemented)
 		expect(f.sent).toHaveLength(0)
+	})
+})
+
+describe('src', () => {
+	/**
+	 * made are the `blob:` URLs made while a test runs, with the `Blob` each
+	 * names, and revoked the ones let go: the platform's own are replaced, so
+	 * that a test reads what it was asked to make.
+	 */
+	let made: { url: string; blob: BlobLike }[] = []
+	let revoked: string[] = []
+	const platform = () => {
+		made = []
+		revoked = []
+		vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+			const url = `blob:http://page/${made.length}`
+			made.push({ url, blob })
+			return url
+		})
+		vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => void revoked.push(url))
+	}
+	afterEach(() => void vi.restoreAllMocks())
+
+	const png = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } }, mediaType: 'image/png' })
+
+	it('against a server is the file\'s URL, and fetches nothing', async () => {
+		platform()
+		const f = fake(() => answer(200, 'the bytes', 'application/octet-stream'))
+		const c = new AssetClient({ baseUrl: 'http://h/acme', fetch: f.fetch, directFetch: f.fetch, headers: { authorization: 'Bearer t' } })
+
+		const s = await c.src(png)
+		expect(s.url).toBe(`http://h/acme/assets/t/${digest}`)
+		expect(s.digest).toBe(digest)
+		s.revoke()
+		s.revoke()
+		expect(f.sent).toHaveLength(0)
+		expect(made).toHaveLength(0)
+		expect(revoked).toHaveLength(0)
+	})
+
+	it('under the sandbox is a blob: URL of the bytes, which revoke lets go once', async () => {
+		platform()
+		const f = fake(() => answer(200, 'the bytes', 'application/octet-stream'))
+		const c = new AssetClient({ baseUrl: 'payday-sandbox:', fetch: f.fetch, inPage: true })
+
+		const s = await c.src(png)
+		expect(f.sent.map((v) => `${v.method} ${v.url}`)).toEqual([`GET payday-sandbox:/assets/t/${digest}`])
+		expect(s.url).toBe('blob:http://page/0')
+		expect(s.digest).toBe(digest)
+		expect(made[0]?.blob.type).toBe('image/png')
+		expect(made[0]?.blob.size).toBe('the bytes'.length)
+
+		expect(revoked).toEqual([])
+		s.revoke()
+		s.revoke()
+		expect(revoked).toEqual(['blob:http://page/0'])
+	})
+
+	it('against a server is a blob: URL when it is asked for one, for a download a header admits', async () => {
+		platform()
+		const f = fake(() => answer(200, 'the bytes', 'application/octet-stream'))
+		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch, headers: { authorization: 'Bearer t' } })
+
+		const s = await c.src(png, { blob: true })
+		expect(f.sent[0]?.headers.authorization).toBe('Bearer t')
+		expect(s.url).toBe('blob:http://page/0')
+		s.revoke()
+		expect(revoked).toEqual([s.url])
+	})
+
+	it('types a blob: URL by the row only for a raster image', async () => {
+		platform()
+		const f = fake(() => answer(200, '<svg onload="alert(1)"/>', 'application/octet-stream'))
+		const c = new AssetClient({ baseUrl: 'payday-sandbox:', fetch: f.fetch, inPage: true })
+
+		const types: Record<string, string> = {
+			'image/png': 'image/png',
+			'image/jpeg': 'image/jpeg',
+			'image/gif': 'image/gif',
+			'image/webp': 'image/webp',
+			'image/avif': 'image/avif',
+			'Image/PNG; foo=bar': 'image/png',
+			'image/svg+xml': 'application/octet-stream',
+			'text/html': 'application/octet-stream',
+			'text/plain': 'application/octet-stream',
+			'application/xhtml+xml': 'application/octet-stream',
+			'application/pdf': 'application/octet-stream',
+			'video/mp4': 'application/octet-stream',
+			'': 'application/octet-stream',
+		}
+		for (const [mediaType, want] of Object.entries(types)) {
+			const s = await c.src(create(AssetSchema, { body: png.body, mediaType }))
+			expect(made.at(-1)?.blob.type, mediaType).toBe(want)
+			s.revoke()
+		}
+
+		// And an embedded one, from its own bytes.
+		const e = create(AssetSchema, { body: { case: 'embedded', value: new TextEncoder().encode('<svg/>') }, mediaType: 'image/svg+xml' })
+		await c.src(e)
+		expect(made.at(-1)?.blob.type).toBe('application/octet-stream')
+	})
+
+	it('of an embedded file is a blob: URL of its bytes, without a request, against a server too', async () => {
+		platform()
+		const f = fake(() => answer(500, ''))
+		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch })
+		const a = create(AssetSchema, { body: { case: 'embedded', value: new TextEncoder().encode('hello') }, mediaType: 'image/png' })
+
+		const s = await c.src(a)
+		expect(f.sent).toHaveLength(0)
+		expect(s.url).toBe('blob:http://page/0')
+		expect(s.digest).toBe(hello)
+		expect(new Uint8Array(await made[0]!.blob.arrayBuffer())).toEqual(new TextEncoder().encode('hello'))
+	})
+
+	it('called twice is two URLs, each the caller\'s to revoke', async () => {
+		platform()
+		const c = new AssetClient({ baseUrl: 'payday-sandbox:', fetch: fake(() => answer(200, 'x', 'application/octet-stream')).fetch, inPage: true })
+
+		const one = await c.src(png)
+		const two = await c.src(png)
+		expect(one.url).not.toBe(two.url)
+		one.revoke()
+		expect(revoked).toEqual([one.url])
+		two.revoke()
+		expect(revoked).toEqual([one.url, two.url])
+	})
+
+	it('is refused for a file with no URL, as a download is', async () => {
+		platform()
+		const f = fake(() => answer(200, 'x'))
+		for (const inPage of [false, true]) {
+			const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch, inPage })
+			expect((await caught(c.src(create(AssetSchema, { body: { case: 'ref', value: { digest } } })))).code).toBe(Code.FailedPrecondition)
+			expect((await caught(c.src(create(AssetSchema)))).code).toBe(Code.FailedPrecondition)
+			expect((await caught(c.src(create(AssetSchema, { body: { case: 'ref', value: { digest, url: 'https://elsewhere/x' } } })))).code).toBe(Code.InvalidArgument)
+		}
+		expect(f.sent).toHaveLength(0)
+		expect(made).toHaveLength(0)
+	})
+
+	it('stopped is canceled, and makes no URL', async () => {
+		platform()
+
+		// Before it began.
+		const before = new AbortController()
+		before.abort()
+		const f = fake(() => answer(200, 'x', 'application/octet-stream'))
+		for (const inPage of [false, true]) {
+			const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch, inPage })
+			expect((await caught(c.src(png, { signal: before.signal }))).code).toBe(Code.Canceled)
+		}
+		expect(f.sent).toHaveLength(0)
+
+		// While the bytes are on their way.
+		const during = new AbortController()
+		let started: () => void = () => {}
+		const going = new Promise<void>((ok) => (started = ok))
+		const c = new AssetClient({
+			baseUrl: 'payday-sandbox:',
+			inPage: true,
+			fetch: (_url, init) =>
+				new Promise((_ok, no) => {
+					const signal = init?.signal as { addEventListener(t: string, f: () => void): void; reason: unknown }
+					signal.addEventListener('abort', () => no(signal.reason))
+					started()
+				}),
+		})
+		const p = c.src(png, { signal: during.signal })
+		await going
+		during.abort()
+		expect((await caught(p)).code).toBe(Code.Canceled)
+
+		// After they arrived, before the URL is made: none is.
+		const after = new AbortController()
+		const late = new AssetClient({
+			baseUrl: 'payday-sandbox:',
+			inPage: true,
+			fetch: async () => ({
+				...answer(200, 'x', 'application/octet-stream'),
+				blob: async () => {
+					after.abort()
+					return new Blob(['x'])
+				},
+			}),
+		})
+		expect((await caught(late.src(png, { signal: after.signal }))).code).toBe(Code.Canceled)
+
+		expect(made).toHaveLength(0)
 	})
 })
 

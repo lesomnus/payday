@@ -823,6 +823,14 @@ address -- `new AssetClient({ ...box.assets, headers })` -- and uploads and
 downloads there as here, through the page's own server.
 [Files](files.md#10-from-a-page) has all of it.
 
+From the release after 0.1.11, `files.src(asset)` is the URL to show a file
+by, one call under both: the file's own URL against a server, with nothing
+fetched, and a `blob:` URL of the bytes under the sandbox, or with
+`{ blob: true }` on a page whose download needs a header, as `main.tsx`'s
+token. It answers `{ url, digest, revoke() }`, and the caller revokes what it
+was answered; `useAssetSrc(files, asset)` from `@lesomnus/payday/react` does
+that for a component.
+
 ---
 
 ## Where to go next

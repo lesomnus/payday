@@ -689,6 +689,51 @@ upload stopped by its `signal` is `canceled`. A URL a row holds that is not a
 path on the server is refused rather than followed, so the page's credential
 goes to its own server and nowhere else.
 
+**Shown, by one call under both.** From the release after 0.1.11, `src` is
+the URL of a file that works against a server and under the sandbox alike,
+so a page's code is the same under both:
+
+```tsx
+const shown = await files.src(row.portrait, { signal })
+<img src={shown.url} data-asset={shown.digest} />
+shown.revoke()                               // when the element goes
+
+const src = useAssetSrc(files, row.portrait)  // @lesomnus/payday/react: undefined until it is made
+```
+
+Against a server it is the row's URL on the server's address, and nothing is
+fetched: the `<img>` asks for it, with its cookies and no header, as above.
+Under the sandbox -- the client given `box.assets`, which says the server is
+in the page (`inPage`) -- it downloads the bytes and answers a `blob:` URL of
+them. A page whose download is admitted only by a header, as `main.tsx`'s
+token, asks for that against a server too: `files.src(asset, { blob: true })`,
+or `useAssetSrc(files, asset, { blob: true })`. An `embedded` asset is a
+`blob:` URL of its own bytes, without a request.
+
+Each call answers a URL of its own, and the caller revokes each one it was
+answered when the element showing it goes; `revoke()` of the server's URL does
+nothing, so a page revokes whatever it got, and twice is harmless. The hook
+does it for a component: when it unmounts, when the asset changes -- a
+download still on its way is stopped, and a URL made for an asset since
+replaced is revoked and never shown -- and under StrictMode's second run. A
+download that fails leaves the hook's URL undefined; a page that says why
+calls `files.src` itself. `signal` stops the download as it stops
+`download`'s, and no URL is made.
+
+A `blob:` URL is of the page's origin, so its bytes opened in a frame or a
+tab of their own are a document of the app's -- typed `text/html` or
+`image/svg+xml`, an uploader's page running as the app. So `src` types the
+blob by the row's `media_type` only for a raster image -- `image/png`,
+`image/jpeg`, `image/gif`, `image/webp`, `image/avif` -- and
+`application/octet-stream` otherwise, which a browser downloads rather than
+opens. An `<img>`, `<video>` or `<audio>` reads the bytes for what they are
+whatever the type, so this costs a page nothing it shows; audio, video and PDF
+are left off the list because a tab opening one runs a player or a viewer.
+`download` answers the row's own type, for a page that knows what it does
+with it. The digest is beside the URL because a `blob:` URL does not say
+which file it is: `data-asset={shown.digest}` puts it where the devtools
+show it.
+
 **The identity header.** A session cookie is the browser's, so it is whoever
 signed in last, in any tab, and the query layer says on each call which store
 the call is for (`payday-identity`); `auth/authsession` serves a call only to

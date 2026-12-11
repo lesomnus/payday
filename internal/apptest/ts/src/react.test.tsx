@@ -17,11 +17,14 @@
 import { create } from '@bufbuild/protobuf'
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { StrictMode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { pdid } from '@lesomnus/payday'
 import { Queries } from '@lesomnus/payday/query'
-import { Provider, useCall, useQuery, useRow, useWrites, type App } from '@lesomnus/payday/react'
+import { AssetClient, type ResponseLike } from '@lesomnus/payday/asset'
+import { AssetSchema, type Asset } from '@lesomnus/payday/pdpb'
+import { Provider, useAssetSrc, useCall, useQuery, useRow, useWrites, type App } from '@lesomnus/payday/react'
 import { Store } from '@lesomnus/payday/store'
 
 import { entities, Robot } from '../gen/entities.js'
@@ -351,5 +354,165 @@ describe('useWrites draws what is waiting to be sent', () => {
 		})
 		expect(screen.getByTestId('waiting').textContent).toBe('0')
 		expect(app.store.row(Robot.typeName, id)?.['alias']).toBe('kept')
+	})
+})
+
+describe('useAssetSrc', () => {
+	// jsdom makes no `blob:` URL, so these are counted here: every one made
+	// has to be revoked by the time the component is gone.
+	let made: string[]
+	let revoked: string[]
+	beforeEach(() => {
+		made = []
+		revoked = []
+		URL.createObjectURL = vi.fn(() => {
+			const u = `blob:test/${made.length}`
+			made.push(u)
+			return u
+		})
+		URL.revokeObjectURL = vi.fn((u: string) => void revoked.push(u))
+	})
+
+	const file = (n: number, mediaType = 'image/png'): Asset => {
+		const digest = `sha256:${String(n).repeat(64).slice(0, 64)}`
+		return create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } }, mediaType })
+	}
+	const urlOf = (a: Asset): string => (a.body.case === 'ref' ? a.body.value.url : '')
+
+	/**
+	 * held is a client whose downloads wait to be let go, by path, in any
+	 * order -- a download is not stopped by its signal, so that one let go
+	 * after its asset was replaced arrives as a slow network's would.
+	 */
+	function held(inPage: boolean) {
+		const waiting = new Map<string, () => void>()
+		const asked: string[] = []
+		const baseUrl = inPage ? 'payday-sandbox:' : 'http://h'
+		const files = new AssetClient({
+			baseUrl,
+			inPage,
+			fetch: (url) => {
+				asked.push(url)
+				return new Promise<ResponseLike>((ok) =>
+					waiting.set(url.slice(baseUrl.length), () =>
+						ok({
+							status: 200,
+							statusText: 'OK',
+							headers: { get: () => 'application/octet-stream' },
+							text: async () => '',
+							blob: async () => new Blob(['png']),
+						}),
+					),
+				)
+			},
+		})
+		const release = async (a: Asset) => {
+			await act(async () => {
+				waiting.get(urlOf(a))?.()
+				await new Promise((ok) => setTimeout(ok, 0))
+			})
+		}
+		return { files, asked, release }
+	}
+
+	/** shown is every URL the component rendered, in order. */
+	let shown: (string | undefined)[]
+	function Picture(props: { files: AssetClient; asset: Asset | undefined; blob?: boolean }): React.ReactNode {
+		const src = useAssetSrc(props.files, props.asset, props.blob === undefined ? undefined : { blob: props.blob })
+		shown.push(src)
+		return <img data-testid="p" src={src} />
+	}
+	beforeEach(() => {
+		shown = []
+	})
+
+	it('against a server is the file\'s URL, and downloads nothing', async () => {
+		const { files, asked } = held(false)
+		const a = file(1)
+		render(
+			<StrictMode>
+				<Picture files={files} asset={a} />
+			</StrictMode>,
+		)
+		await flush()
+
+		expect(screen.getByTestId('p').getAttribute('src')).toBe(`http://h${urlOf(a)}`)
+		expect(asked).toEqual([])
+		expect(made).toEqual([])
+	})
+
+	it('under the sandbox is undefined until the bytes are here, then a blob: URL, revoked when it goes', async () => {
+		const { files, release } = held(true)
+		const a = file(1)
+		const { unmount } = render(
+			<StrictMode>
+				<Picture files={files} asset={a} />
+			</StrictMode>,
+		)
+		await flush()
+		expect(screen.getByTestId('p').getAttribute('src')).toBeNull()
+
+		await release(a)
+		const url = screen.getByTestId('p').getAttribute('src')
+		expect(url).toMatch(/^blob:test\//)
+		// StrictMode's first run was stopped, so the one shown is the only one made.
+		expect(made).toEqual([url])
+
+		unmount()
+		expect(revoked).toEqual([url])
+	})
+
+	it('never shows the URL of an asset since replaced, and revokes it', async () => {
+		const { files, release } = held(true)
+		const a = file(1)
+		const b = file(2)
+		const { rerender, unmount } = render(<Picture files={files} asset={a} />)
+		await flush()
+		rerender(<Picture files={files} asset={b} />)
+		await flush()
+
+		// The second arrives first; the first after it, still downloading
+		// when it was replaced.
+		await release(b)
+		const bUrl = screen.getByTestId('p').getAttribute('src')
+		expect(bUrl).toMatch(/^blob:/)
+		await release(a)
+		expect(screen.getByTestId('p').getAttribute('src')).toBe(bUrl)
+
+		// And the other way round: a shown, then replaced by c.
+		const c = file(3)
+		rerender(<Picture files={files} asset={c} />)
+		expect(screen.getByTestId('p').getAttribute('src')).toBeNull()
+		expect(revoked).toContain(bUrl)
+		await release(c)
+
+		unmount()
+		const ever = shown.filter((v) => v !== undefined)
+		expect(new Set(ever).size).toBe(2)
+		expect(made.filter((u) => !revoked.includes(u))).toEqual([])
+	})
+
+	it('does not download a file again for a row read again', async () => {
+		const { files, asked, release } = held(true)
+		const a = file(1)
+		const { rerender } = render(<Picture files={files} asset={a} />)
+		await flush()
+		await release(a)
+		rerender(<Picture files={files} asset={file(1)} />)
+		await flush()
+
+		expect(asked).toHaveLength(1)
+		expect(screen.getByTestId('p').getAttribute('src')).toBe(made[0])
+	})
+
+	it('against a server is a blob: URL when it is asked for one', async () => {
+		const { files, asked, release } = held(false)
+		const a = file(1)
+		render(<Picture files={files} asset={a} blob />)
+		await flush()
+		await release(a)
+
+		expect(asked).toEqual([`http://h${urlOf(a)}`])
+		expect(screen.getByTestId('p').getAttribute('src')).toMatch(/^blob:/)
 	})
 })
