@@ -12,7 +12,11 @@
 // own is a new server and a new database at every reload, with nothing left
 // over; one the tabs share keeps its database between visits, and the page
 // starts it again when asked (`reset()`) or when the module is rebuilt --
-// which the page decides, and tells this program with one variable.
+// which the page decides, and tells this program in `PAYDAY_SANDBOX_DIR`, the
+// one variable payday sets in its environment. Whatever else the page hands
+// it (`start({ env })`) is the page's own configuration of its server, which
+// this file as written does not read; a name starting `PAYDAY_SANDBOX_` is
+// never one of those.
 //
 //	GOOS=js GOARCH=wasm go build -tags grpcnotrace -o ts/public/app.wasm ./wasm
 //
@@ -62,10 +66,10 @@ func main() {
 	ctx := context.Background()
 
 	// In memory, or kept in the origin's private file system: the page says
-	// which, with the one variable it starts this program with. Absent, it is
-	// a sandbox of a tab's own, and a reload is a fresh server. Set, it is a
-	// directory the page names per generation of data, so a reset is a new,
-	// empty directory rather than a database somebody has to clear. See
+	// which, with the one variable payday starts this program with. Absent,
+	// it is a sandbox of a tab's own, and a reload is a fresh server. Set, it
+	// is a directory the page names per generation of data, so a reset is a
+	// new, empty directory rather than a database somebody has to clear. See
 	// `dbsqlite3wasm.SandboxDir`.
 	dir := os.Getenv(dbsqlite3wasm.SandboxDir)
 	dsn, err := dbsqlite3wasm.SandboxDsn(dir)
