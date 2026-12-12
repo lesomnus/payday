@@ -387,23 +387,33 @@ server of its own, in memory, says so once on the console, and `state.role` is
 
 ### What a shared sandbox keeps
 
-In `shared` the database outlives the server (payday#437). It is a file in the
-origin's private file system (OPFS):
+In `shared` the database outlives the server (payday#437), and so do the files
+its rows refer to. Both are in the origin's private file system (OPFS), in the
+generation's directory:
 
 ```
-payday-sandbox/<name>/<generation>/sandbox.db
+payday-sandbox/<name>/<generation>/sandbox.db     the database (and SQLite's -journal beside it)
+payday-sandbox/<name>/<generation>/files/         the files: flob's OPFS store
+payday-sandbox/<name>/<generation>/files/LOCK       held by the server that has the store open
+payday-sandbox/<name>/<generation>/files/data/…     one file of bytes per blob
+payday-sandbox/<name>/<generation>/files/blob/…     which data file holds a digest
+payday-sandbox/<name>/<generation>/files/refs/…     which namespace (`asset-<tenant>`) has it
 ```
+
+The store's own layout is flob's (`opfs.md` in flob); payday names only the
+directory, `files`, which is its own so that the store's names and SQLite's
+never meet.
 
 **payday tells the server one thing**, as it starts it: the environment
 variable `PAYDAY_SANDBOX_DIR`, the directory of the generation —
 `/payday-sandbox/payday/3f9c0a1e5b2d4c87`. Absent or empty, the server keeps
 everything in memory, which is `tab` mode and every sandbox before this. Set,
-it opens `file:<dir>/sandbox.db?vfs=opfs`, and puts the schema and the first
-rows only into a database with no table in it. That is the whole of payday's
-contract with a server, and every server honours it — one that is not Go,
-Paydirt, reads the same variable;
-`config/dbsqlite3wasm` has the two halves a Go server needs, `SandboxDsn` and
-`Empty`. The page owns the generations and everything above them; the server
+it opens `file:<dir>/sandbox.db?vfs=opfs`, puts the schema and the first
+rows only into a database with no table in it, and keeps its files under
+`<dir>/files`. That is the whole of payday's contract with a server, and every
+server honours it — one that is not Go, Paydirt, reads the same variable;
+`config/dbsqlite3wasm` has the three things a Go server needs, `SandboxDsn`,
+`SandboxFiles` and `Empty`. The page owns the generations and everything above them; the server
 owns what is inside the directory it is given.
 
 **The page's own values go beside it.** `start({ env })` hands the server
@@ -452,15 +462,35 @@ one is started for:
   mode it is the tab's own server started again.
 
 As it starts, the leader removes every other generation's directory under the
-name's. Best effort: one a dying worker still holds a file in refuses, and is
-removed the next time.
+name's, the files' store in it included. Best effort: one a worker still holds
+a file in refuses. The files' store holds its `LOCK` for as long as its server
+runs, and a reset removes the old directory the moment it has terminated that
+server's worker, which the browser lets go of a few milliseconds later; so a
+directory that refuses is tried again for up to two seconds, and one still held
+after that is removed the next time. (In the browser test the directory has
+been free by the time the sweep reached it.)
 
-**Files are kept in the database** when the database is kept — `assets.database`,
-flob's tables beside the app's — and in memory beside a database in memory. So
-a row and its bytes are kept, reset and removed together, and a kept row never
-outlives its file. The page's database is one connection, and the claim that
-writes a file runs inside the call using it; that works, and the browser test
-writes one.
+**Files are kept beside the database**, in the generation's directory, when the
+database is kept — flob's OPFS store under `files/` — and in memory beside a
+database in memory. A reset removes the directory, so a row and its bytes are
+kept, reset and removed together, and a kept row never outlives its file. They
+were in the database (`assets.database`, flob's tables beside the app's) until
+flob had a store for that directory, and that did the same job at a price:
+every upload a chunk a statement and every download a chunk a query, through
+the page's one connection to a SQLite in another worker, while the page's
+calls waited behind it. `assets.database` is still a configuration a server
+takes, and a sandbox's `wasm/main.go` written before keeps its files there
+until it changes (see `migrating.md`).
+
+The store is **one server's at a time**: the server that opens it holds an
+access handle on its `LOCK`, which the browser makes exclusive across every
+worker and tab of the origin, and a second opener is refused. A follower runs
+no server and never opens it. A new leader can find it still held for a few
+milliseconds by the worker of the leader before, which the browser releases
+a moment after the worker ends; `SandboxFiles` tries again for up to two
+seconds, and after that the server exits with the reason —
+`still held by another server` — in the console, and the page sees the start
+fail as it sees any server that exits on the way up.
 
 `state.generation` changing is the page's cue that what it kept is about data
 that is gone. The `sandbox.ts` `pd sandbox init` writes reloads the page, which

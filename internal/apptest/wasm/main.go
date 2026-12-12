@@ -47,7 +47,6 @@ import (
 	"log"
 	"os"
 
-	"github.com/lesomnus/flob"
 	drpc "github.com/lesomnus/grpc-dgram"
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
 
@@ -150,15 +149,24 @@ func main() {
 	//
 	// In memory beside a database in memory, handed in because no file could
 	// say it: a deployment that wrote `memory` would lose its files at its
-	// first restart. In the database beside a kept one (`assets.database`,
-	// flob's tables next to this app's), so that a row and its bytes are kept,
-	// reset and removed together, and a kept row never outlives its file --
-	// which memory beside a kept database would make the normal case after
-	// every reload.
-	if dir == "" {
-		c.AssetStores = flob.NewMemStores()
-	} else {
-		c.Assets = config.AssetsConfig{Database: true}
+	// first restart. Beside a kept one, flob's store in the origin's private
+	// file system, in a directory of its own inside the generation's
+	// (`dbsqlite3wasm.SandboxFiles`): the page removes that directory whole,
+	// so a row and its bytes are kept, reset and removed together, and a kept
+	// row never outlives its file -- which memory beside a kept database would
+	// make the normal case after every reload.
+	//
+	// They were in the database (`assets.database`) until flob had a store for
+	// that directory, which did the same job at a price: every upload a chunk
+	// a statement and every download a chunk a query, through the one
+	// connection the page's calls wait on, to a SQLite in another worker.
+	//
+	// The directory is one server's at a time. This waits a moment for the
+	// last leader's worker to let go of it, and fails the start with the
+	// reason if it does not.
+	c.AssetStores, err = dbsqlite3wasm.SandboxFiles(ctx, dir)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	s, err := cmd.Build(ctx, c)
@@ -169,7 +177,8 @@ func main() {
 
 	// The schema and the first rows, in one statement, from a script generated
 	// by `sandbox` -- into a database that is empty, which in memory is every
-	// one and kept is the first start of a generation; and the files' tables.
+	// one and kept is the first start of a generation; and the files' tables,
+	// where the files are kept in tables, which here they are not.
 	// `sandbox.Prepare` says how that is decided. Neither the schema nor the
 	// rows are created here, and both used to be.
 	//

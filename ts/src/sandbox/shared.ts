@@ -215,8 +215,10 @@ export interface Keep {
 
 	/**
 	 * sweep removes every generation's directory under the name's but
-	 * `keep`'s. Best effort: a directory a dying worker still holds a file of
-	 * refuses, and is removed the next time.
+	 * `keep`'s. Best effort: a directory a worker still holds a file of
+	 * refuses. One the page has just terminated lets go a moment later, so it
+	 * is tried again for that moment; one held after it is removed the next
+	 * time.
 	 */
 	sweep(name: string, keep: string): Promise<void>
 }
@@ -817,8 +819,11 @@ class Shared {
 
 		// Before the server opens anything, so a directory it is about to use
 		// is never the one being removed -- and best effort, because one a
-		// worker of the last leader still holds a file in refuses. It is tried
-		// again by the next leader.
+		// worker of the last leader still holds a file in refuses: the files'
+		// store holds its lock file for as long as its server runs, and a
+		// reset sweeps the moment it has terminated that server. The sweep
+		// waits a moment for it; what is still held is tried again by the next
+		// leader.
 		await this.keep.sweep(this.name, generation).catch(() => {})
 		if (this.term !== term) return
 

@@ -12,6 +12,59 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A shared sandbox keeps its files beside its database, not in it
+
+**It applies to you** if your app has a sandbox (`pd sandbox init`, a
+`wasm/main.go`) and keeps files. A sandbox that serves none asks nothing, and
+a server that is not a sandbox asks nothing: `assets.database` is the
+configuration it was.
+
+A kept sandbox's files are in flob's store in the origin's private file
+system now, under `files/` in the generation's directory, beside the database
+rather than in its tables; see
+[what a shared sandbox keeps](client.md#what-a-shared-sandbox-keeps). A reset
+still takes a row and its bytes together, because it removes the directory
+both are in. `wasm/main.go` from `pd sandbox init` does it; one written before
+keeps working as it was -- its files in the database, `assets.database` --
+until it changes these lines:
+
+```go
+// before
+if dir == "" {
+	c.AssetStores = flob.NewMemStores()
+} else {
+	c.Assets = config.AssetsConfig{Database: true}
+}
+
+// after
+c.AssetStores, err = dbsqlite3wasm.SandboxFiles(ctx, dir)
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+and drops the import of `github.com/lesomnus/flob` if nothing else in it uses
+it. `SandboxFiles` is memory for an empty `dir`, as before, and otherwise opens
+the store, waiting up to two seconds for the last leader's worker to let go of
+it. The block that calls `s.Assets.Init` may stay: it makes the tables of a
+store that has them, and this one has none. It needs a payday whose `go.mod`
+requires flob `v0.0.0-20261212083555-3b99bae74737` or later, the first with
+the store.
+
+Nothing is carried over, and nothing has to be: the changed module is a
+rebuilt one, which the page starts on a new generation, so the files that
+were in the old generation's database go with it.
+
+`Keep.sweep` in `@lesomnus/payday/sandbox` tries again, for up to two
+seconds, a generation's directory a just-terminated worker still holds: the
+store holds its lock file for as long as its server runs, and a reset sweeps
+right after it ends that server. The browser test has not met the hold yet --
+the old directory was free by the time the sweep reached it -- so this is for
+the run where the browser is slower. A page on `@lesomnus/payday` 0.1.12 or
+earlier tries once, and if it met the hold, a reset there would leave the old
+generation's directory behind until the next leader starts and removes it;
+the data is gone from the page either way.
+
 ## A page under the sandbox uploads and downloads its files
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`, a

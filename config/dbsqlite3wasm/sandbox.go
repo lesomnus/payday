@@ -3,8 +3,13 @@ package dbsqlite3wasm
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"time"
+
+	"github.com/lesomnus/otx/log"
 )
 
 // SandboxDir is the environment variable payday sets when the page starts
@@ -63,6 +68,82 @@ func SandboxDsn(dir string) (string, error) {
 	}
 
 	return "file:" + strings.TrimSuffix(dir, "/") + "/sandbox.db?vfs=opfs", nil
+}
+
+// SandboxFilesDir is the directory under [SandboxDir] a kept sandbox keeps its
+// files in: flob's OPFS store, beside the database rather than in it.
+//
+// Under the generation's directory and nowhere else, because that directory
+// is what a reset takes: the page removes the whole of it, so a row and its
+// bytes are kept, reset and removed together, and a kept row never outlives
+// its file -- which is what keeping the files in the database bought, without
+// every upload written a chunk a statement into a SQLite that runs on one JS
+// thread, between the page's calls. A directory of its own and not the
+// generation's itself, because the store sweeps what it finds under its root
+// as it opens: it leaves SQLite's `sandbox.db` and `sandbox.db-journal`
+// alone, as names not of its layout, but whether a name a later SQLite adds
+// is one of flob's (`LOCK`, `data`, `blob`, `refs`) is not a question anybody
+// should have to ask.
+const SandboxFilesDir = "files"
+
+// sandboxFiles is the directory of a kept sandbox's files: see
+// [SandboxFilesDir].
+func sandboxFiles(dir string) string {
+	return strings.TrimSuffix(dir, "/") + "/" + SandboxFilesDir
+}
+
+// Patience in taking the files' directory, which another server can hold: see
+// [SandboxFiles]. The first wait is about what Chromium took to release a
+// terminated worker's hold, and the bound is well past it -- what still holds
+// it after that is a server that is running, and waiting longer for one is a
+// page that shows nothing and says nothing.
+const (
+	takeFirst  = 5 * time.Millisecond
+	takeMost   = 200 * time.Millisecond
+	takeWithin = 2 * time.Second
+)
+
+// take is what `open` answers, tried again for a moment while what it says is
+// `held`: up to `within` after the first attempt, waiting `first`, then twice
+// as long each time since, up to `most`.
+//
+// Here and not in the store, because only the sandbox knows that the holder
+// it waits for is a worker the page has just ended. `config`'s patience with
+// a database coming up is the same shape and not the same thing: that waits
+// for a server to start, this for one to stop.
+func take[T any](ctx context.Context, what string, held error, first, most, within time.Duration, open func(context.Context) (T, error)) (T, error) {
+	l := log.From(ctx)
+
+	start := time.Now()
+	wait := first
+	for n := 1; ; n++ {
+		v, err := open(ctx)
+		if err == nil {
+			if n > 1 {
+				l.InfoContext(ctx, what+": taken",
+					slog.Int("attempts", n), slog.Duration("after", time.Since(start)))
+			}
+			return v, nil
+		}
+		if !errors.Is(err, held) || ctx.Err() != nil {
+			return v, err
+		}
+
+		after := time.Since(start)
+		left := within - after
+		if left <= 0 {
+			return v, fmt.Errorf("%s: still held by another server after %s and %d attempts: %w", what, after.Round(time.Millisecond), n, err)
+		}
+
+		t := time.NewTimer(min(wait, left))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return v, ctx.Err()
+		case <-t.C:
+		}
+		wait = min(2*wait, most)
+	}
 }
 
 // Empty reports whether db has no table in it yet: whether a sandbox's server

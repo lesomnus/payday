@@ -138,6 +138,7 @@ declare const navigator: { readonly locks?: Locks; readonly storage?: { getDirec
 declare const BroadcastChannel: (new (name: string) => Channel) | undefined
 declare const localStorage: { getItem(k: string): string | null; setItem(k: string, v: string): void } | undefined
 declare const console: { warn(...v: unknown[]): void }
+declare function setTimeout(f: () => void, ms: number): unknown
 
 /** Sandbox is the running instance, and the transport that reaches it. */
 export interface Sandbox {
@@ -605,10 +606,47 @@ function kept(store: NonNullable<typeof localStorage>, root: () => Promise<Dir>)
 
 			// Each on its own: one a dying worker still holds is no reason to
 			// keep the rest.
-			await Promise.all(gone.map((v) => dir.removeEntry(v, { recursive: true }).catch(() => {})))
+			await Promise.all(gone.map((v) => remove(dir, v)))
 		},
 	}
 }
+
+/**
+ * remove takes a generation's directory and everything in it, trying again
+ * for a moment while something in it is held, and gives up in silence after
+ * that: the next leader's sweep tries again.
+ *
+ * Held is what a reset can meet. The server keeps its files in a store that
+ * holds a file of the directory open for as long as it runs -- its lock, which
+ * is what makes it one server's at a time -- and a reset sweeps the moment it
+ * has terminated the last server's worker, which Chromium lets go of a few
+ * milliseconds later (flob measured about five). Tried once and refused, the
+ * directory a reset leaves behind would be the one it was asked to remove,
+ * there until the next tab takes over. The browser test has not met it: the
+ * sweep's own awaits have so far outlasted the release, and it passes with
+ * this tried once. This is for the run where they do not.
+ */
+async function remove(dir: Dir, name: string): Promise<void> {
+	const start = Date.now()
+	for (let wait = 5; ; wait = Math.min(wait * 2, 200)) {
+		try {
+			await dir.removeEntry(name, { recursive: true })
+			return
+		} catch (e) {
+			// Gone already is what was asked for.
+			if ((e as { name?: unknown } | null)?.name === 'NotFoundError') return
+			if (Date.now() - start >= SWEEP_WITHIN) return
+		}
+		await new Promise<void>((r) => setTimeout(r, wait))
+	}
+}
+
+/**
+ * SWEEP_WITHIN is how long [remove] keeps trying, in milliseconds: well past
+ * what a terminated worker takes to let go, and short, since a leader waits
+ * for its sweep before it starts its server.
+ */
+const SWEEP_WITHIN = 2000
 
 /**
  * probe asks whether the module the origin serves is still the build `v`

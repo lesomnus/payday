@@ -97,7 +97,8 @@ seed does not have, and checks:
 
 - one leader, and only it fetched the module (a `GET`; the follower asks
   whether the leader's build is still current with a `HEAD`, and nobody steps
-  down when it is);
+  down when it is) and runs a worker -- the follower's tab has none, so it
+  never opens the files' store, which is one server's at a time;
 - a robot written in one tab is read in the other;
 - the follower's write is on the trail as `op-000`, read by `admin` -- the
   relay carries each call's own `authorization`, not the leader's -- and the
@@ -105,24 +106,37 @@ seed does not have, and checks:
 - closing a follower leaves the leader serving;
 - closing the leader ends the follower's `Watch` in flight `unavailable`, the
   follower takes over -- `state` goes disconnected, then connected as the
-  leader -- on the same `generation`, and the rows written before are there.
+  leader -- on the same `generation`, and the rows written before are there,
+  and the file the follower uploaded downloads with the same bytes from the
+  server that is now its own. The test prints whether that server had to wait
+  for the last one's hold on the files' store (`takeover, the files' store:`).
 
 ## What a shared sandbox keeps
 
 In `shared` the page starts the server with `PAYDAY_SANDBOX_DIR`, a directory
 in the origin's private file system, and `wasm/main.go` keeps its database
-there (`file:<dir>/sandbox.db?vfs=opfs`), and its files in it:
+there (`file:<dir>/sandbox.db?vfs=opfs`) and its files beside it, in flob's
+OPFS store under `<dir>/files` (`dbsqlite3wasm.SandboxFiles`):
 `sandbox.Prepare` loads the script only into a database that is empty. The
 page names a directory per generation of data -- see `docs/client.md`, *What
 a shared sandbox keeps*. `npm run test:sandbox` opens `shared.html` in a
 context of its own and checks:
 
-- a row and a file written, every page closed, one opened again: the row is
-  there, on the same generation, and OPFS holds
-  `/payday-sandbox/payday/<generation>/sandbox.db` and nothing else;
+- a row, a file written inside a call and one of 3 MiB uploaded, the page
+  reloaded -- a new worker, the same generation -- and the rows are there and
+  the upload downloads with the same bytes; then every page closed and one
+  opened again, and the same again;
+- what OPFS holds, read from the page: one generation, and in it `files` and
+  `sandbox.db` (SQLite's journal aside); in `files`, the store's `LOCK`,
+  `blob`, `data` and `refs`; in `data`, two files, of 19 bytes and 3 MiB; and
+  a database smaller than the 3 MiB upload, which holds none of those bytes;
 - `reset()` from a follower: both tabs are on a new generation, the row is
-  gone, the seed's holders are there to call as, and the old directory is
-  gone;
+  gone, the seed's holders are there to call as, the file is `not_found`, and
+  the old generation's directory is gone from OPFS, the files' store in it
+  included -- the reset removes it right after it ended the server that
+  held the store; `Keep.sweep` would try again for a moment if the browser
+  had not let go yet, which this test has not met -- while the new one has
+  an empty store;
 - the same bytes served under another `ETag` -- the test moves
   `public/app.wasm`'s mtime, which is what Vite's weak `ETag` for a public file
   is made of, and reads the header to be sure -- is a new generation with none
@@ -131,6 +145,9 @@ context of its own and checks:
 The first run of it took nothing beyond the variable: the driver's `opfs` VFS
 made the directories, and a second worker opened the file the first had
 written.
+
+`sandbox.html`, a tab's own sandbox, writes its files and leaves the origin's
+private file system empty: the test lists it after the files are written.
 
 ## The server's log, in the console
 

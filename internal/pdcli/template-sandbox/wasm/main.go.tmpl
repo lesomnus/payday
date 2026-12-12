@@ -43,7 +43,6 @@ import (
 	"log"
 	"os"
 
-	"github.com/lesomnus/flob"
 	drpc "github.com/lesomnus/grpc-dgram"
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
 	"google.golang.org/grpc"
@@ -112,15 +111,18 @@ func main() {
 		Watch: config.WatchConfig{Broker: config.BrokerMemory},
 	}
 
-	// Files where the rows are: in memory beside a database in memory, and in
-	// the database beside a kept one (`assets.database`), so that a row and
-	// its file are kept and reset together and a kept row never outlives its
-	// bytes. There is no listener in a page; the page reaches the same
-	// handler over the bridge below instead.
-	if dir == "" {
-		c.AssetStores = flob.NewMemStores()
-	} else {
-		c.Assets = config.AssetsConfig{Database: true}
+	// Files where the rows are: in memory beside a database in memory, and
+	// beside a kept one in flob's store in the origin's private file system,
+	// in a directory of its own inside the generation's -- which the page
+	// removes whole, so that a row and its file are kept and reset together
+	// and a kept row never outlives its bytes. The directory is one server's
+	// at a time: this waits a moment for the last leader's worker to let go
+	// of it, and fails the start with the reason if it does not. There is no
+	// listener in a page; the page reaches the same handler over the bridge
+	// below instead.
+	c.AssetStores, err = dbsqlite3wasm.SandboxFiles(ctx, dir)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	s, err := cmd.Build(ctx, c)
@@ -163,9 +165,9 @@ func main() {
 		}
 	}
 
-	// The files' tables, where the files are kept in the database: made where
-	// the app's are, as `cli.Migrate` makes them, and a no-op once they are
-	// there.
+	// The files' tables, where the files are kept in the database
+	// (`assets.database`): made where the app's are, as `cli.Migrate` makes
+	// them, and a no-op once they are there. The store above has none.
 	if s.Assets != nil {
 		if err := s.Assets.Init(ctx); err != nil {
 			log.Fatal(err)
