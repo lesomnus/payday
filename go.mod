@@ -30,7 +30,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/go-tpm v0.9.8
 	github.com/jackc/pgx/v5 v5.10.0
-	github.com/lesomnus/flob v0.0.0-20261212083555-3b99bae74737
+	github.com/lesomnus/flob v0.0.0-20261212203925-69abd1e40043
 	github.com/lesomnus/mkot v0.0.0-20261013182918-46d8b05a79b3
 	github.com/lesomnus/mkot/mkotx v0.0.0-20261013182918-46d8b05a79b3
 	github.com/lesomnus/mkot/pretty v0.0.0-20261013182918-46d8b05a79b3
