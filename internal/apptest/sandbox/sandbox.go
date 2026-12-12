@@ -76,8 +76,11 @@ func Load(ctx context.Context, db *sql.DB) error {
 }
 
 // Prepare makes s's database the page's: the script, into a database that is
-// empty, and the files' tables, which are flob's and made on every start as
-// `cli.Migrate` makes them -- a no-op once they are there.
+// empty, and the files' tables, where its files are kept in the database
+// (`assets.database`) -- flob's, made on every start as `cli.Migrate` makes
+// them, and a no-op once they are there. `wasm/main.go` keeps them in a store
+// that has no tables, in memory or in the generation's directory, and asks
+// nothing of it here.
 //
 // Empty is every database in memory, and a kept one the first time a server
 // starts on it. Asked once, before anything is made: a second start on a kept

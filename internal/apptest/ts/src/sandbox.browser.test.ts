@@ -218,6 +218,22 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(say).toContain("cut upload: unavailable");
     expect(say).toContain("after the cut: how to keep a robot");
 
+    // And all of it in memory: a sandbox of a tab's own is handed no
+    // directory, and the files it took went where its database is, which
+    // leaves the origin's private file system as it found it.
+    expect(
+      await page.evaluate(async () => {
+        const out: string[] = [];
+        for await (const n of (
+          (await navigator.storage.getDirectory()) as unknown as {
+            keys(): AsyncIterable<string>;
+          }
+        ).keys())
+          out.push(n);
+        return out;
+      }),
+    ).toEqual([]);
+
     // A search, typed into the box as a person types one, through
     // `ResourceService/Search` in the page -- the search with no engine,
     // reading each type's List as this caller. `arm-01` is the robot the
@@ -281,22 +297,89 @@ describe.runIf(enabled)("the sandbox", () => {
         if (q.method() === "HEAD" && new URL(q.url()).pathname === "/app.wasm")
           heads.push(r.status());
       });
+      // The server's log lines about its files, which a worker's console
+      // hands the page's: how long a new server waited for the last one's
+      // hold on the files' store, when it had to.
+      const said: string[] = [];
+      page.on("console", (m) => {
+        if (m.text().includes("sandbox files")) said.push(m.text());
+      });
       await page.goto(`${origin}/shared.html?as=${as}`, { waitUntil: "load" });
-      await page.waitForFunction(
-        () => {
-          const w = window as never as Win;
-          return w.__ready === true || w.__failed !== undefined;
-        },
-        null,
-        { timeout: 240_000 },
-      );
-      expect(
-        await page.evaluate(() => (window as never as Win).__failed),
-        as,
-      ).toBeUndefined();
+      await ready(page, as);
 
-      return { page, gets: () => gets, heads: () => heads };
+      return { page, gets: () => gets, heads: () => heads, said };
     };
+
+  // A tab of `shared.html` that has started, or the test failed with what
+  // the page said instead.
+  const ready = async (page: Page, as: string) => {
+    await page.waitForFunction(
+      () => {
+        const w = window as never as Win;
+        return w.__ready === true || w.__failed !== undefined;
+      },
+      null,
+      { timeout: 240_000 },
+    );
+    expect(
+      await page.evaluate(() => (window as never as Win).__failed),
+      as,
+    ).toBeUndefined();
+  };
+
+  // The generations' directories the origin's private file system holds for
+  // the sandbox `payday`, read from a tab.
+  const generations = (t: Tab) =>
+    t.page.evaluate(async () => {
+      const out: string[] = [];
+      try {
+        const d = await (
+          await (await navigator.storage.getDirectory()).getDirectoryHandle(
+            "payday-sandbox",
+          )
+        ).getDirectoryHandle("payday");
+        for await (const n of (
+          d as unknown as { keys(): AsyncIterable<string> }
+        ).keys())
+          out.push(n);
+      } catch {
+        // Nothing kept, which is no generation.
+      }
+      return out.sort();
+    });
+
+  // What generation `g`'s directory holds: its own entries (SQLite's journal
+  // aside, which comes and goes), the files' store's, the sizes of the files
+  // whose bytes it keeps, and the database's size.
+  const kept = (t: Tab, g: string | undefined) =>
+    t.page.evaluate(async (g) => {
+      type D = FileSystemDirectoryHandle & {
+        keys(): AsyncIterable<string>;
+      };
+      const names = async (d: D) => {
+        const out: string[] = [];
+        for await (const n of d.keys()) out.push(n);
+        return out.sort();
+      };
+      const root = (await navigator.storage.getDirectory()) as D;
+      const at = (await (
+        await root.getDirectoryHandle("payday-sandbox")
+      ).getDirectoryHandle("payday")).getDirectoryHandle(g ?? "") as Promise<D>;
+      const dir = await at;
+      const files = (await dir.getDirectoryHandle("files")) as D;
+      const data = (await files.getDirectoryHandle("data")) as D;
+
+      const sizes: number[] = [];
+      for (const n of await names(data))
+        sizes.push((await (await data.getFileHandle(n)).getFile()).size);
+
+      return {
+        top: (await names(dir)).filter((v) => !v.endsWith("-journal")),
+        store: await names(files),
+        data: sizes.sort((a, b) => a - b),
+        db: (await (await dir.getFileHandle("sandbox.db")).getFile()).size,
+      };
+    }, g);
 
   const state = (t: Tab) =>
     t.page.evaluate(() => (window as never as Win).__box.state);
@@ -400,6 +483,11 @@ describe.runIf(enabled)("the sandbox", () => {
     expect((await state(op)).generation).toBe((await state(admin)).generation);
     expect(admin.gets()).toBe(1);
     expect(op.gets()).toBe(0);
+
+    // And only it runs a server, so only it opens the files' store, which is
+    // one opener's at a time: the follower's tab has no worker at all.
+    expect(op.page.workers()).toHaveLength(0);
+    expect(admin.page.workers().length).toBeGreaterThan(0);
 
     // The tab that arrived asked whether the leader's build is still the one
     // served -- a `HEAD`, no body -- and, it being so, nobody stepped down.
@@ -619,6 +707,11 @@ describe.runIf(enabled)("the sandbox", () => {
     );
     expect(await download(op, fromOp.robot)).toBe(fromOp.sent);
 
+    // Whether the new server had to wait for the last one's hold on the
+    // files' store: a line only when it did. Said rather than asserted, since
+    // how long the browser takes to let go is its own.
+    console.log(`takeover, the files' store: ${op.said.join(" | ") || "taken at once"}`);
+
     await ctx.close();
   }, 600_000);
 
@@ -637,10 +730,10 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(await robots(admin)).not.toContain("kept");
     await add(admin, "kept");
 
-    // A file, which is kept in the database beside its row: the page's
-    // database is one connection, and the claim that writes the bytes runs
-    // inside the call that holds it. Hung or refused here is the store not
-    // working under one connection.
+    // A file, which is kept beside its row, in the generation's directory:
+    // the claim that writes the bytes runs inside the call that holds the
+    // page's one connection to its database, and the bytes go to the files'
+    // store rather than to that connection.
     const filed = await admin.page.evaluate(async () => {
       const { __app: c, __embed: embed } = window as never as Win;
       const t = await c.tenant.get({
@@ -661,9 +754,24 @@ describe.runIf(enabled)("the sandbox", () => {
     });
     expect(filed).toBe("ref manual.txt 19");
 
-    // And one uploaded, through the page's `AssetClient`: its bytes are
-    // kept in the database too.
-    const uploaded = await upload(admin, "kept-uploaded", 1 << 20);
+    // And one of a few megabytes, uploaded through the page's `AssetClient`.
+    const uploaded = await upload(admin, "kept-uploaded", 3 << 20);
+
+    // The page reloaded: a new worker, a new server, on the same generation,
+    // and the row and the bytes are there -- which is the files' store opened
+    // again on the directory the last worker held until it was ended.
+    await admin.page.reload({ waitUntil: "load" });
+    await ready(admin.page, "admin, reloaded");
+    expect(await state(admin)).toMatchObject({
+      role: "leader",
+      connected: true,
+      generation: first,
+    });
+    expect(await robots(admin)).toEqual(
+      expect.arrayContaining(["kept", "kept-filed", "kept-uploaded"]),
+    );
+    expect(await download(admin, uploaded.robot)).toBe(uploaded.sent);
+    console.log(`reload, the files' store: ${admin.said.join(" | ") || "taken at once"}`);
 
     // Every page closed, and one opened again: the row is there, on the
     // same generation, and only the new tab loaded the module.
@@ -680,35 +788,30 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(await download(back, uploaded.robot)).toBe(uploaded.sent);
 
     // What is in the origin's private file system: one generation's
-    // directory, with the database in it.
-    const kept = () =>
-      back.page.evaluate(async () => {
-        const out: string[] = [];
-        const walk = async (d: FileSystemDirectoryHandle, at: string) => {
-          for await (const [n, h] of (
-            d as unknown as {
-              entries(): AsyncIterable<[string, FileSystemHandle]>;
-            }
-          ).entries()) {
-            out.push(at + n);
-            if (h.kind === "directory")
-              await walk(h as FileSystemDirectoryHandle, `${at}${n}/`);
-          }
-        };
-        await walk(await navigator.storage.getDirectory(), "/");
-        return out.filter((v) => !v.endsWith("-journal")).sort();
-      });
-    expect(await kept()).toEqual([
-      "/payday-sandbox",
-      "/payday-sandbox/payday",
-      `/payday-sandbox/payday/${first}`,
-      `/payday-sandbox/payday/${first}/sandbox.db`,
-    ]);
+    // directory, with the database in it and the files' store beside it --
+    // the two files' bytes, each in a file of its own, and a database
+    // smaller than the larger of them, which holds neither.
+    expect(await generations(back)).toEqual([first]);
+    expect(await kept(back, first)).toEqual({
+      top: ["files", "sandbox.db"],
+      store: ["LOCK", "blob", "data", "refs"],
+      data: [19, 3 << 20],
+      db: expect.any(Number),
+    });
+    // The seed alone is a megabyte or so; the 3 MiB upload in it would be
+    // more than the upload.
+    expect((await kept(back, first)).db).toBeLessThan(3 << 20);
 
     // Reset from a follower: every tab sees the first rows and a new
-    // generation, and the old one's directory is gone.
+    // generation, and the old one's directory is gone, files and all.
     const follower = await open("op-000");
     expect(await state(follower)).toMatchObject({ role: "follower" });
+
+    // Which has no server of its own, and so never opens the files' store:
+    // no worker in it, while the leader's tab has one.
+    expect(follower.page.workers()).toHaveLength(0);
+    expect(back.page.workers().length).toBeGreaterThan(0);
+
     await follower.page.evaluate(() => (window as never as Win).__box.reset());
     const second = (await state(follower)).generation;
     expect(second).not.toBe(first);
@@ -740,12 +843,29 @@ describe.runIf(enabled)("the sandbox", () => {
         }
       }),
     ).toBe("not_found");
-    expect(await kept()).toEqual([
-      "/payday-sandbox",
-      "/payday-sandbox/payday",
-      `/payday-sandbox/payday/${second}`,
-      `/payday-sandbox/payday/${second}/sandbox.db`,
-    ]);
+
+    // Read off the file system rather than inferred from the answer above:
+    // the reset removed the old generation's directory with the files' store
+    // in it, the moment after it ended the server that held that store.
+    expect(await generations(back)).toEqual([second]);
+    expect(
+      await back.page.evaluate(async () => {
+        const out: string[] = [];
+        for await (const n of (
+          (await navigator.storage.getDirectory()) as unknown as {
+            keys(): AsyncIterable<string>;
+          }
+        ).keys())
+          out.push(n);
+        return out;
+      }),
+    ).toEqual(["payday-sandbox"]);
+    expect(await kept(back, second)).toEqual({
+      top: ["files", "sandbox.db"],
+      store: ["LOCK", "blob", "data", "refs"],
+      data: [],
+      db: expect.any(Number),
+    });
 
     // A rebuilt module: the same bytes under another validator, which is
     // what a build that changed an entity looks like to the page. Vite's
@@ -787,4 +907,9 @@ type Win = {
   __upEnded?: Promise<string>;
 };
 
-type Tab = { page: Page; gets: () => number; heads: () => number[] };
+type Tab = {
+  page: Page;
+  gets: () => number;
+  heads: () => number[];
+  said: string[];
+};

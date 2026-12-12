@@ -134,8 +134,11 @@ memory for a page that is the whole server -- are handed in by the app,
 `c.Assets.On(stores)` in place of `c.Assets.In(db, dialect)`; `pd new` writes
 `cmd.Config.AssetStores` for it, a field set by code and never read from the
 file, which a test sets to `flob.NewMemStores()`, and so does a sandbox of a
-tab's own. A sandbox the tabs share keeps its database, and keeps its files in
-it, `database: true`, so that a row and its bytes are reset together. There is no
+tab's own. A sandbox the tabs share keeps its database in a directory of the
+browser's private file system, one per generation of data, and keeps its files
+in the same directory beside the database -- flob's OPFS store, under `files/`
+(`dbsqlite3wasm.SandboxFiles`) -- so that a row and its bytes are reset
+together: a reset removes the directory, and both go with it. There is no
 `memory` to write in the file: a deployment that wrote it by mistake would find
 out at the first restart.
 
