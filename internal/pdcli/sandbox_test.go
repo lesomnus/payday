@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,16 +135,11 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 
 	// What is left to type. The wasm build is not run here for the reason
 	// `pd new` does not run `go mod tidy`: it fetches a module and writes 65Mb.
+	// It is a command, and what it does is TestABuildWritesWhatThePageRuns.
 	joined := strings.Join(steps, "\n")
-	x.Contains(joined, "GOOS=js GOARCH=wasm go build")
-	x.Contains(joined, "wasm_exec.js")
-
-	// The tag, because a sandbox built without it carries `x/net/trace` and the
-	// `html/template` it renders `/debug/requests` with -- 1.4 MB for a handler
-	// nothing registers, in a page that serves with `grpc-dgram` and never
-	// reaches `grpc.Server` at all. Nothing else would report it: the module
-	// works either way and the only symptom is its size.
-	x.Contains(joined, "-tags grpcnotrace")
+	x.Contains(joined, "go tool pd sandbox build .")
+	x.NotContains(joined, "GOOS=js GOARCH=wasm go build", "the build is the command's, and written once")
+	x.Contains(joined, "wasm_exec.js", "what the build puts beside the module, and why it is copied")
 }
 
 // TestASecondSandboxIsRefused. There is one of these, which is why the verb is
@@ -271,4 +267,96 @@ func statements(s string) string {
 		out = append(out, v)
 	}
 	return strings.Join(out, "\n")
+}
+
+// standIn is a `wasm/main.go` that compiles in an app nobody has generated.
+//
+// The one `pd sandbox init` writes imports the app's generated packages and
+// `github.com/lesomnus/grpc-dgram`, so compiling it means a generation and a
+// module fetched -- CI's fresh-app job does both, and builds it with `pd sandbox
+// build`. What a test here holds is what the command does around the
+// compiler: which compiler, which files, where, and what it says.
+func standIn(t *testing.T, x *require.Assertions, dir string, src string) {
+	t.Helper()
+
+	x.NoError(os.WriteFile(filepath.Join(dir, "wasm", "main.go"), []byte("//go:build js && wasm\n\npackage main\n\n"+src), 0o644))
+}
+
+// TestABuildWritesWhatThePageRuns: both files, where the page asks for them,
+// and the toolchain's `wasm_exec.js` byte for byte -- so `pd doctor` has
+// nothing to say of it.
+func TestABuildWritesWhatThePageRuns(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	standIn(t, x, dir, "func main() {}\n")
+
+	// The tag, because a sandbox built without it carries `x/net/trace` and
+	// the `html/template` it renders `/debug/requests` with -- 1.4 MB for a
+	// handler nothing registers, in a page that serves with `grpc-dgram` and
+	// never reaches `grpc.Server` at all. Nothing else would report it: the
+	// module works either way and the only symptom is its size. So a file
+	// that compiles only without it.
+	x.NoError(os.WriteFile(filepath.Join(dir, "wasm", "traced.go"),
+		[]byte("//go:build js && wasm && !grpcnotrace\n\npackage main\n\nvar _ = builtWithoutTheTag\n"), 0o644))
+
+	var out, errOut strings.Builder
+	got, err := (pdcli.Sandbox{Layout: l}).Build(t.Context(), &out, &errOut)
+	x.NoError(err, "%s", errOut.String())
+
+	goroot, err := exec.CommandContext(t.Context(), "go", "env", "GOROOT").Output()
+	x.NoError(err)
+	want, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(goroot)), "lib", "wasm", "wasm_exec.js"))
+	x.NoError(err)
+	have, err := os.ReadFile(filepath.Join(dir, "ts", "public", "wasm_exec.js"))
+	x.NoError(err)
+	x.Equal(want, have, "wasm_exec.js is not the toolchain's")
+
+	// A module, and one built for the page: what the browser compiles starts
+	// with WebAssembly's magic.
+	b, err := os.ReadFile(filepath.Join(dir, "ts", "public", "app.wasm"))
+	x.NoError(err)
+	x.Equal([]byte("\x00asm"), b[:4])
+
+	x.Equal(filepath.ToSlash(filepath.Join("ts", "public", "wasm_exec.js")), got.Exec)
+	x.Equal(filepath.ToSlash(filepath.Join("ts", "public", "app.wasm")), got.Module)
+	x.Equal(int64(len(b)), got.Size)
+
+	x.NotContains(found(t, l), "wasm_exec.js")
+}
+
+// TestABuildThatFailsSaysWhyAndFails. The compiler's own words, on the stream
+// it was given, and an exit status that is not 0 -- which is all an install
+// step is read by.
+func TestABuildThatFailsSaysWhyAndFails(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	standIn(t, x, dir, "func main() { undefinedHere() }\n")
+
+	var out, errOut strings.Builder
+	_, err = (pdcli.Sandbox{Layout: l}).Build(t.Context(), &out, &errOut)
+	x.Error(err)
+	x.Contains(errOut.String(), "undefinedHere")
+
+	_, err = os.Stat(filepath.Join(dir, "ts", "public", "app.wasm"))
+	x.True(os.IsNotExist(err), "a failed build left a module")
+}
+
+// TestAnAppWithNoSandboxIsNotBuilt, and is told where one comes from.
+func TestAnAppWithNoSandboxIsNotBuilt(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+
+	var out, errOut strings.Builder
+	_, err := (pdcli.Sandbox{Layout: l}).Build(t.Context(), &out, &errOut)
+	x.ErrorContains(err, "pd sandbox init")
+
+	_, err = os.Stat(filepath.Join(dir, "ts", "public"))
+	x.True(os.IsNotExist(err), "a refusal wrote something")
 }

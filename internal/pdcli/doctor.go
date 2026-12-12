@@ -387,7 +387,12 @@ func sandboxWorkers(l Layout) (both []string, halves []half) {
 // what matters is that it is the same file the compiler that built the module
 // expects. So it is compared byte for byte against `$(go env GOROOT)`.
 func doctorWasmExec(ctx context.Context, l Layout) []Finding {
-	fix := `cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" ` + l.Rel("ts", "public") + "/"
+	// The build and not the copy alone: a `wasm_exec.js` that is not this
+	// toolchain's is beside a module that was not built by it either.
+	fix := "go tool pd sandbox build"
+	if r := l.Rel(); r != "." {
+		fix += " " + r
+	}
 
 	at := l.Path("ts", "public", "wasm_exec.js")
 	have, err := os.ReadFile(at)

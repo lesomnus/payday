@@ -630,7 +630,7 @@ jobs:
           cp "${GITHUB_WORKSPACE}/payday/.github/scaffold/store.test.ts" .
           npx vitest run store.test.ts
 
-      # Compile the rendered template against the pair sandbox init prints.
+      # Compile the rendered template with the build sandbox init names.
       # Building apptest alone cannot catch stale APIs in the sandbox template.
       - name: and its sandbox
         working-directory: widget
@@ -638,9 +638,9 @@ jobs:
           go tool pd sandbox init .
           go get github.com/lesomnus/grpc-dgram@latest
           go mod tidy
-          mkdir -p ts/public
-          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" ts/public/
-          GOOS=js GOARCH=wasm go build -tags grpcnotrace -o ts/public/app.wasm ./wasm
+          go tool pd sandbox build .
+          test -s ts/public/app.wasm
+          cmp ts/public/wasm_exec.js "$(go env GOROOT)/lib/wasm/wasm_exec.js"
 
   # The oldest versions payday holds a page to (`pd versions`), proved: the app
   # `pd new` writes, with every package with a floor written down at exactly

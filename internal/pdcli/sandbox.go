@@ -2,10 +2,14 @@ package pdcli
 
 import (
 	"bytes"
+	"context"
 	"embed"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -208,7 +212,8 @@ cross-origin isolation. `+"`pd doctor`"+` checks for both.`, s.Layout.Rel("ts", 
 //
 // The build is not run here for the reason [New.Setup] is a flag: it fetches a
 // module and writes 65Mb, and `pd sandbox init` should be able to write a tree
-// without doing either.
+// without doing either. It is a command of its own, [Sandbox.Build], so that
+// what is typed after this is typed again after every change.
 func (s Sandbox) steps(viteWhy string) []string {
 	vs := []string{
 		// npm 0.1.x speaks the current Go metadata wire format. Upgrade both
@@ -219,19 +224,11 @@ func (s Sandbox) steps(viteWhy string) []string {
 		"go mod tidy",
 		"cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor + " sqlite3-wasm-go && cd ..",
 		"",
-		"# the JS half of the Go runtime, which is version-coupled to the",
-		"# compiler that builds the module -- so it is copied and never vendored",
-		"mkdir -p ts/public",
-		`cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" ts/public/`,
-
-		// `grpcnotrace` is gRPC's own tag, and it drops
-		// `golang.org/x/net/trace` -- a ring buffer of recent RPCs, served at
-		// `/debug/requests` by a handler an app registers itself. It is off
-		// unless `grpc.EnableTracing` is set, nothing here registers that
-		// handler, and a sandbox serves with `grpc-dgram` rather than
-		// `grpc.Server` -- so the code is never reached. It renders its page
-		// with `html/template`, which is most of the 1.4 MB it costs.
-		"GOOS=js GOARCH=wasm go build -tags grpcnotrace -o ts/public/app.wasm ./" + DirWasm,
+		"# the module, in ts/public/app.wasm, and beside it wasm_exec.js: the JS",
+		"# half of the Go runtime, which is version-coupled to the compiler that",
+		"# builds the module -- so it is copied and never vendored. Again after",
+		"# every change to the Go, and after every toolchain bump.",
+		"go tool pd sandbox build .",
 		"",
 
 		// Both are about the one fact that the module is tens of megabytes,
@@ -250,6 +247,108 @@ func (s Sandbox) steps(viteWhy string) []string {
 	}
 
 	return vs
+}
+
+// Built is what [Sandbox.Build] wrote, as the working directory names it.
+type Built struct {
+	// Exec is `wasm_exec.js`, and Module the app compiled for the page, Size
+	// bytes of it.
+	Exec   string
+	Module string
+	Size   int64
+}
+
+// Build is `pd sandbox build`: what the page runs, built where it asks for it
+// -- the toolchain's `wasm_exec.js` copied into `ts/public/`, and the app's
+// [DirWasm] entry point compiled for `js/wasm` to `ts/public/app.wasm`.
+//
+// It is the two lines `pd sandbox init` used to print, and nothing more: the
+// same tag, the same paths. It is a command because a tool that starts the
+// page itself runs an install step and then the dev server, and two lines
+// with a `$(...)` in them are a script every app wrote for itself, or did
+// not.
+//
+// The compiler's output is passed on as it is, to stdout and stderr, and a
+// build that fails is its exit status: what an install step is read by.
+//
+// # Which go
+//
+// The one the app's directory resolves, so both are run there: the `go` on
+// PATH defers to the app's `toolchain` line, and the `wasm_exec.js` copied has
+// to be the one of the compiler that built the module -- which is the whole
+// of what `pd doctor` checks of it.
+func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) (Built, error) {
+	l := s.Layout
+
+	if _, err := os.Stat(l.Path(DirWasm, "main.go")); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return Built{}, err
+		}
+
+		init := "go tool pd sandbox init"
+		if r := l.Rel(); r != "." {
+			init += " " + r
+		}
+
+		return Built{}, ErrSandbox{
+			What: fmt.Sprintf("%s is not there, so this app has no sandbox to build", l.Rel(DirWasm, "main.go")),
+			Fix:  init + " writes one",
+		}
+	}
+
+	out := Built{
+		Exec:   l.Rel("ts", "public", "wasm_exec.js"),
+		Module: l.Rel("ts", "public", "app.wasm"),
+	}
+
+	env := exec.CommandContext(ctx, "go", "env", "GOROOT")
+	env.Dir = l.Root
+	env.Stderr = stderr
+	root, err := env.Output()
+	if err != nil {
+		return Built{}, fmt.Errorf("go env GOROOT: %w", err)
+	}
+
+	b, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(root)), "lib", "wasm", "wasm_exec.js"))
+	if err != nil {
+		return Built{}, err
+	}
+	if err := os.MkdirAll(l.Path("ts", "public"), 0o755); err != nil {
+		return Built{}, err
+	}
+	if err := os.WriteFile(l.Path("ts", "public", "wasm_exec.js"), b, 0o644); err != nil {
+		return Built{}, err
+	}
+
+	// `grpcnotrace` is gRPC's own tag, and it drops `golang.org/x/net/trace`
+	// -- a ring buffer of recent RPCs, served at `/debug/requests` by a
+	// handler an app registers itself. It is off unless `grpc.EnableTracing`
+	// is set, nothing here registers that handler, and a sandbox serves with
+	// `grpc-dgram` rather than `grpc.Server` -- so the code is never reached.
+	// It renders its page with `html/template`, which is most of the 1.4 MB
+	// it costs.
+	build := exec.CommandContext(ctx, "go", "build", "-tags", "grpcnotrace",
+		"-o", l.Path("ts", "public", "app.wasm"), "./"+DirWasm)
+	build.Dir = l.Root
+	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
+	build.Stdout = stdout
+	build.Stderr = stderr
+	if err := build.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.Exited() {
+			return Built{}, exitStatus(exit.ExitCode())
+		}
+
+		return Built{}, fmt.Errorf("go build: %w", err)
+	}
+
+	fi, err := os.Stat(l.Path("ts", "public", "app.wasm"))
+	if err != nil {
+		return Built{}, err
+	}
+	out.Size = fi.Size()
+
+	return out, nil
 }
 
 // name is a module's last segment, folded the way [New] folds it.

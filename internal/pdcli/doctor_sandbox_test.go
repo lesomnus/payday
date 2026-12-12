@@ -166,6 +166,7 @@ func TestTheFiveWaysASandboxGoesQuietlyWrong(t *testing.T) {
 
 		got := found(t, l)
 		x.Contains(got, "not the one this Go ships")
+		x.Contains(got, "go tool pd sandbox build")
 	})
 
 	t.Run("no wasm_exec.js at all", func(t *testing.T) {
@@ -176,7 +177,7 @@ func TestTheFiveWaysASandboxGoesQuietlyWrong(t *testing.T) {
 
 		got := found(t, l)
 		x.Contains(got, "is not there")
-		x.Contains(got, "go env GOROOT")
+		x.Contains(got, "go tool pd sandbox build")
 	})
 }
 
