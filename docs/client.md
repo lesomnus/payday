@@ -198,7 +198,8 @@ It copies the toolchain's `wasm_exec.js` into `ts/public/` and compiles
 `wasm/` for `js/wasm` to `ts/public/app.wasm`, with `-tags grpcnotrace`, using
 the `go` the app's directory resolves; the compiler's output is its own, and a
 build that fails is a non-zero exit. It is the second half of an install step,
-after the page's packages.
+after the page's packages ([a tool that starts the
+page](guide/client.md#a-tool-that-starts-the-page)).
 
 **`pd new` does not write it, and that is a decision.** `wasm/main.go` imports
 `github.com/lesomnus/grpc-dgram`, which becomes a *direct* requirement of your
