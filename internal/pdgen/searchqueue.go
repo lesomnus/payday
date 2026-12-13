@@ -703,4 +703,5 @@ func EmitSearchQueue(g *protogen.GeneratedFile, s *Schema, p Paths, root protoge
 	g.P("")
 
 	emitSearchRows(g, s, p, root)
+	emitSearcher(g, p, root)
 }

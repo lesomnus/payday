@@ -12,6 +12,76 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A search queue is wired with `pd.NewSearcher`
+
+**It applies to you** if your app keeps a search queue
+(`option (payday.app) = {search: {queue: N}}`). An app that declares a search
+and no queue, or none, asks nothing: it hands `pd.Search` nil as before.
+
+`pd gen` writes `pd.NewSearcher` and `pd.Searcher` for an app that keeps a
+queue: the engine the `search` block names and everything decided from it,
+made in one place ([the search guide](guide/search.md#in-servego)). The
+functions it is made of -- `pd.SearchRecorder`, `pd.SearchQueue`,
+`pd.SearchRows`, `pd.Search` -- stay, so a `serve.go` wired by hand keeps
+building and serving. `pd doctor` no longer checks the hand-built
+`search.Indexer`, `search.Unkept` and `search.Fresh` piece by piece; it asks
+for `pd.NewSearcher`, and for its `Recorder()` and `Loops`. To move:
+
+```go
+// before, in Build
+engine, err := c.Search.Build(ctx)
+if err != nil { /* … */ }
+content.Search = engine != nil
+rec := bare.Recorders{pd.Recorder(content), pd.SearchRecorder(content), /* … */}
+// …
+if engine != nil {
+	s.Index = &search.Indexer{Queue: pd.SearchQueue(client), Rows: pd.SearchRows(client), Engine: engine, Shape: search.ShapeOf(pd.SearchNames), Log: log.From(ctx)}
+	s.Spin = append(s.Spin, s.Index)
+	s.Fresh = &search.Fresh{Indexer: *s.Index}
+} else {
+	s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
+}
+// …
+if s.Index != nil {
+	s.Index.Lease = p.Lease
+}
+
+// in Grpc
+var fresh []grpc.UnaryServerInterceptor
+if s.Fresh != nil {
+	fresh = append(fresh, s.Fresh.Unary())
+}
+// … WithUnary(fresh...) …
+
+// in Resources
+searching, err := pd.Search(s.Walled, guard, s.searchEngine)
+if err != nil { /* … */ }
+searching.Log = log.From(ctx)
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), resource.WithSearch(searching))
+```
+
+```go
+// after, in Build
+searcher, err := pd.NewSearcher(ctx, c.Search, client, &content)
+if err != nil { /* … */ }
+rec := bare.Recorders{pd.Recorder(content), searcher.Recorder(), /* … */}
+// … once the lease is known
+s.Spin = append(s.Spin, searcher.Loops(p.Lease)...)
+
+// in Grpc
+// … WithUnary(searcher.Unary()...) …
+
+// in Resources
+searched, err := searcher.Search(ctx, s.Walled, guard)
+if err != nil { /* … */ }
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), searched)
+```
+
+Keep the searcher where `Grpc` and `Resources` reach it -- a field of
+`Server`; the test app embeds `*pd.Searcher`, so `s.Index` and `s.Fresh` are
+still there for what read them -- and delete the `Index`, `Fresh` and engine
+fields the hand wiring kept.
+
 ## A delegated call is held to `Covers` for every method
 
 **It applies to you** if your app has a `Presence` verifier that marks a frame
