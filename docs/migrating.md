@@ -12,6 +12,23 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## The gate clears what a field declared `secret` holds
+
+**It applies to you** if your schema declares a field
+`(payday.field) = {secret: true}`, or a layer of yours is stacked above
+`pd.SecretBuild()` and beneath `pd.GateBuild()`.
+
+**Nothing to do.** `pd.NewGate`, and so `pd.GateBuild()`, puts the Secret
+layer directly beneath the gate: every stack with a gate clears a secret out
+of whatever it answers, whatever its list of layers names. `pd.SecretBuild()`
+may go from a stack with a gate; left in, it clears what is already clear. It
+stacks the layer itself, for a stack with no gate that is to clear a secret
+all the same. A layer of yours stacked above `pd.SecretBuild()` and beneath
+the gate reads a secret as stored, as every layer beneath the Secret layer
+does, and what the gate answers is cleared. A stack with no gate -- the one a
+deployment does its own work through -- reads a secret as stored. See
+[the schema guide](guide/schema.md#a-field-about-a-person).
+
 ## A shared sandbox keeps its files beside its database, not in it
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`, a
