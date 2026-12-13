@@ -910,16 +910,21 @@ export type Field = Message<"payday.Field"> & {
    * A generated layer clears it on the way out: out of the entity message a
    * `Get` answers with, out of every item of a `List`, out of the one an `Add`
    * echoes back, and out of what a `Watch` streams -- which is the read nobody
-   * could have narrowed by asking, since a watch has no `Select`.
+   * could have narrowed by asking, since a watch has no `Select` -- and out of
+   * a row an edge carries and the answer of an RPC of the app's own.
+   *
+   * The generated gate stacks that layer directly beneath itself, so every
+   * stack that answers a caller clears it, and no line of an app's stack says
+   * so. A layer of the app's is beneath it and reads the value as stored, as
+   * one that verifies a secret has to; so does the stack without a gate that a
+   * deployment does its own work through.
    *
    * The field itself stays in the generated types, and that is not payday's to
    * change: the entity message and its `Select` come from the ORM's generators,
    * upstream of anything here. So a caller may still ask for the column and is
    * answered with nothing rather than refused -- `Select{All: true}` is how a
    * row is ordinarily asked for, and an error there would make the common call
-   * the failing one. What it costs is that this is a line in a deployment's
-   * stack rather than a property of the message: leave the layer out and the
-   * value goes out with the row.
+   * the failing one.
    *
    * The **write** side is untouched. It is still in `Add` and in `Patch`,
    * because writing is the half that works: somebody sets a password, and
