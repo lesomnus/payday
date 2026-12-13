@@ -1016,7 +1016,10 @@ its own words -- a recorder's failure, above, or one of yours that answers a
 `GRPCStatus()` and an `Unwrap()` -- has that error logged the same way, once,
 at `ERROR`, as `answered Internal over a cause its words do not say`, with the
 same attributes and the cause under `err`. A status of any other code, or one
-that keeps nothing beneath it, logs nothing here.
+that keeps nothing beneath it, logs nothing here. A route of yours answers by
+the same rule: `webcall.Refuse` (and `webcall.StatusOf`) logs the cause of
+such a status once -- not again when the chain `webcall.Call` ran it through
+already said it -- and a file route's store failure is said the same way.
 
 A cancelled call is the caller's, and is answered `Canceled` whatever the
 database said of the read it interrupted: PostgreSQL's driver wraps the

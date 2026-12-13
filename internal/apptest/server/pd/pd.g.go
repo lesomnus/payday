@@ -10749,7 +10749,8 @@ func (relationsScope) ThingScope(ctx context.Context) (predicate.Thing, error) {
 }
 
 // pdKeyOfCell is the key of the Cell `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`CellPickWithin`).
 func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]byte, bool, error) {
 	p, err := bare.CellPick(ref)
 	if err != nil {
@@ -10757,7 +10758,9 @@ func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]by
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.CellNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.CellPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Cell.Query().Where(p).OnlyId(ctx)
@@ -10772,7 +10775,8 @@ func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]by
 }
 
 // pdKeyOfFleet is the key of the Fleet `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`FleetPickWithin`).
 func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]byte, bool, error) {
 	p, err := bare.FleetPick(ref)
 	if err != nil {
@@ -10780,7 +10784,9 @@ func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.FleetNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.FleetPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Fleet.Query().Where(p).OnlyId(ctx)
@@ -10795,7 +10801,8 @@ func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]
 }
 
 // pdKeyOfHolder is the key of the Holder `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`HolderPickWithin`).
 func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) ([]byte, bool, error) {
 	p, err := bare.HolderPick(ref)
 	if err != nil {
@@ -10803,7 +10810,9 @@ func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) (
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.HolderNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.HolderPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Holder.Query().Where(p).OnlyId(ctx)
@@ -10818,7 +10827,8 @@ func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) (
 }
 
 // pdKeyOfJob is the key of the Job `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`JobPickWithin`).
 func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte, bool, error) {
 	p, err := bare.JobPick(ref)
 	if err != nil {
@@ -10826,7 +10836,9 @@ func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.JobNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.JobPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Job.Query().Where(p).OnlyId(ctx)
@@ -10841,7 +10853,8 @@ func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte
 }
 
 // pdKeyOfJoint is the key of the Joint `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`JointPickWithin`).
 func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]byte, bool, error) {
 	p, err := bare.JointPick(ref)
 	if err != nil {
@@ -10849,7 +10862,9 @@ func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.JointNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.JointPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Joint.Query().Where(p).OnlyId(ctx)
@@ -10864,7 +10879,8 @@ func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]
 }
 
 // pdKeyOfMachine is the key of the Machine `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`MachinePickWithin`).
 func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef) ([]byte, bool, error) {
 	p, err := bare.MachinePick(ref)
 	if err != nil {
@@ -10872,7 +10888,9 @@ func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef)
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.MachineNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.MachinePickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Machine.Query().Where(p).OnlyId(ctx)
@@ -10887,7 +10905,8 @@ func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef)
 }
 
 // pdKeyOfPairing is the key of the Pairing `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`PairingPickWithin`).
 func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef) ([]byte, bool, error) {
 	p, err := bare.PairingPick(ref)
 	if err != nil {
@@ -10895,7 +10914,9 @@ func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef)
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.PairingNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.PairingPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Pairing.Query().Where(p).OnlyId(ctx)
@@ -10910,7 +10931,8 @@ func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef)
 }
 
 // pdKeyOfPallet is the key of the Pallet `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`PalletPickWithin`).
 func pdKeyOfPallet(ctx context.Context, st bare.Store, ref *apptest.PalletRef) ([]byte, bool, error) {
 	p, err := bare.PalletPick(ref)
 	if err != nil {
@@ -10918,7 +10940,9 @@ func pdKeyOfPallet(ctx context.Context, st bare.Store, ref *apptest.PalletRef) (
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.PalletNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.PalletPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Pallet.Query().Where(p).OnlyId(ctx)
@@ -10933,7 +10957,8 @@ func pdKeyOfPallet(ctx context.Context, st bare.Store, ref *apptest.PalletRef) (
 }
 
 // pdKeyOfPlate is the key of the Plate `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`PlatePickWithin`).
 func pdKeyOfPlate(ctx context.Context, st bare.Store, ref *apptest.PlateRef) ([]byte, bool, error) {
 	p, err := bare.PlatePick(ref)
 	if err != nil {
@@ -10941,7 +10966,9 @@ func pdKeyOfPlate(ctx context.Context, st bare.Store, ref *apptest.PlateRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.PlateNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.PlatePickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Plate.Query().Where(p).OnlyId(ctx)
@@ -10956,7 +10983,8 @@ func pdKeyOfPlate(ctx context.Context, st bare.Store, ref *apptest.PlateRef) ([]
 }
 
 // pdKeyOfReading is the key of the Reading `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`ReadingPickWithin`).
 func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef) ([]byte, bool, error) {
 	p, err := bare.ReadingPick(ref)
 	if err != nil {
@@ -10964,7 +10992,9 @@ func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef)
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.ReadingNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.ReadingPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Reading.Query().Where(p).OnlyId(ctx)
@@ -10979,7 +11009,8 @@ func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef)
 }
 
 // pdKeyOfRobot is the key of the Robot `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`RobotPickWithin`).
 func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]byte, bool, error) {
 	p, err := bare.RobotPick(ref)
 	if err != nil {
@@ -10987,7 +11018,9 @@ func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.RobotNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.RobotPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Robot.Query().Where(p).OnlyId(ctx)
@@ -11002,7 +11035,8 @@ func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]
 }
 
 // pdKeyOfSeal is the key of the Seal `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`SealPickWithin`).
 func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]byte, bool, error) {
 	p, err := bare.SealPick(ref)
 	if err != nil {
@@ -11010,7 +11044,9 @@ func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]by
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.SealNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.SealPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Seal.Query().Where(p).OnlyId(ctx)
@@ -11025,7 +11061,8 @@ func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]by
 }
 
 // pdKeyOfStint is the key of the Stint `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`StintPickWithin`).
 func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]byte, bool, error) {
 	p, err := bare.StintPick(ref)
 	if err != nil {
@@ -11033,7 +11070,9 @@ func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.StintNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.StintPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Stint.Query().Where(p).OnlyId(ctx)
@@ -11048,7 +11087,8 @@ func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]
 }
 
 // pdKeyOfTenant is the key of the Tenant `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`TenantPickWithin`).
 func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) ([]byte, bool, error) {
 	p, err := bare.TenantPick(ref)
 	if err != nil {
@@ -11056,7 +11096,9 @@ func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) (
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.TenantNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.TenantPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Tenant.Query().Where(p).OnlyId(ctx)
@@ -11071,7 +11113,8 @@ func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) (
 }
 
 // pdKeyOfThing is the key of the Thing `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`ThingPickWithin`).
 func pdKeyOfThing(ctx context.Context, st bare.Store, ref *apptest.ThingRef) ([]byte, bool, error) {
 	p, err := bare.ThingPick(ref)
 	if err != nil {
@@ -11079,7 +11122,9 @@ func pdKeyOfThing(ctx context.Context, st bare.Store, ref *apptest.ThingRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.ThingNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.ThingPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Thing.Query().Where(p).OnlyId(ctx)

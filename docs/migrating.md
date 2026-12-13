@@ -12,6 +12,23 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A route's Internal status over a cause is logged as a call's is
+
+**It applies to you** if a log query or alert of yours matches
+`asset: the file store failed`, or code of yours compares the error
+`webcall.Call` answers with `==`. Code that reads it with `status.Code`,
+`errors.Is` or `errors.As` asks nothing.
+
+`webcall.Refuse` and `webcall.StatusOf` log the cause beneath an `Internal`
+status once at `ERROR`, as the gRPC chain does
+([what a handler's error becomes](guide/server.md#what-a-handlers-error-becomes)):
+`answered Internal over a cause its words do not say`, the cause under `err`.
+A file route's store failure is that line, where it was
+`asset: the file store failed`. An error `webcall.Call` answers whose cause
+the chain said already is handed back wrapped, so that it is not said twice:
+the same status, the same words, and the same error beneath for `errors.Is`
+and `errors.As`, but not `==` to the error the handler returned.
+
 ## A name is resolved within the wall by the server behind, for every verb
 
 **It applies to you** if an entity of yours is named through another row -- a
