@@ -239,7 +239,9 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	}
 
 	// The stack a caller reaches. `pd.Gate` is outermost, so nothing behind it
-	// asks again.
+	// asks again; and a field declared `(payday.field).secret` is cleared
+	// directly beneath it, out of everything it answers, so a layer of this
+	// app's added to this list reads a secret as it is stored.
 	stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
 	if err != nil {
 		db.Close()
