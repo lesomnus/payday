@@ -459,7 +459,7 @@ put in one happens for those too. What calls them, and what
 | what reads | through | `grpc.Method(ctx)` in your layer |
 | --- | --- | --- |
 | a caller, by the entity's own `Get` or `List` | every layer | that RPC: `/app.RobotService/Get` |
-| the gate, before a write: the row each edge it sets points at, and each row its name goes through ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)) | the layers behind the gate | the write: `/app.JointService/Add` |
+| the gate, before a write: the row each edge it sets points at ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)) | the layers behind the gate | the write: `/app.JointService/Add` |
 | a search: each candidate an engine answered, or each type's `List` page by page, every row the caller may read ([search](search.md#what-a-layers-read-is-called-for)) | every layer | `/payday.ResourceService/Search` |
 | the resource stream, and an entity's own `Watch` | none: each reads at the sink | |
 | your own code, in process: a job, a test | the stack it is handed | nothing; `ok` is false |

@@ -893,8 +893,10 @@ decides:
   in any file some build of the app could include. It reads the syntax, and
   does not see what only the types would show: a Guard built otherwise, or
   the function reached through another package that re-exports it.
-- **By name** (an alias, a slug): resolved once to a key through the wall,
-  inside the server, and checked whether or not it names a row -- a name of
+- **By name** (an alias, a slug): resolved once to a key through the wall --
+  the row and every row the name goes through, each narrowed by its own
+  entity's scope -- inside the server, and checked whether or not it names a
+  row -- a name of
   no row is checked as the entity's `pdid.None`, whose answer is not used, so
   an adapter will be asked about it. A name of a row the caller may not read
   is refused as its key is; otherwise the request goes on by that key, and a
@@ -924,7 +926,9 @@ open list: it needs a Lister, or a `Skip` of the methods it runs under.
 
 A row a request names of another entity by name -- a filter's tenant alias, a
 slug's tenant, an edge a write sets -- is resolved inside the sink as the
-caller would read it, through that entity's own narrowing: a row it may not
+caller would read it, through that entity's own narrowing, and so is every row
+a call's own name goes through when the server behind resolves it for the
+call itself: a row it may not
 read, or that is not there, becomes a reference to no row, which matches
 nothing. A name of a row a set or an account's declared reads hide no longer
 matches, as it did unscoped, even with a Guard that allows everything.
@@ -977,11 +981,12 @@ What it does not hide, or does not decide:
 - **That a name names a row the caller may not read**, in its own tenant: such
   a name is `PermissionDenied`, where a name nobody has -- or only another
   tenant has -- is `NotFound`. A unique name is told taken by `AlreadyExists`
-  anyway. By key nothing of the kind is told. And the gate's read of a row a
-  write's own name goes through -- a slug's tenant -- asks the relations
-  nothing: that is the wall's question
-  ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)), and
-  the name itself is decided here, in the sink, as with no gate in front.
+  anyway. By key nothing of the kind is told. And a row a call's own name
+  goes through -- a slug's tenant -- is not asked about on its account: it is
+  the wall's, held where the server resolves the name
+  ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)),
+  and the row the name names is decided here, in the sink, with or without
+  the gate in front.
 - **What the engine says of a key, before the request is validated.** A
   `Get`, `Patch`, `Apply` or `Erase` naming a key the engine refuses is
   `PermissionDenied` where it would be `InvalidArgument`. The same for any

@@ -185,9 +185,9 @@ func (b0 Cell_builder) Build() *Cell {
 //
 // It is here for the gate, whose rule for an Add is not its rule for a write:
 // an edge a Patch or an Apply moves onto a row behind the wall is read through
-// the wall, and so is every row the write's own name goes through, whether or
-// not the entity has an Add. `robot` is the edge that moves, and the slug names
-// a plate through its tenant.
+// the wall, whether or not the entity has an Add. `robot` is the edge that
+// moves. The slug names a plate through its tenant, which the server behind
+// resolves within the wall.
 type Plate struct {
 	state             protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Id     []byte                 `protobuf:"bytes,1,opt,name=id"`

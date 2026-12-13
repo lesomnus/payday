@@ -155,8 +155,8 @@ github.com/protobuf-orm/protobuf-merge v0.0.0-20261125032619-9acf880182c7 h1:8L6
 github.com/protobuf-orm/protobuf-merge v0.0.0-20261125032619-9acf880182c7/go.mod h1:gxSIttLrIbNDMqEDXqWMvtKWiW1izopNkZhmIj0PZ6A=
 github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430 h1:YZpLCoLe15n9MMYEfdVAhQbgCG6u3y9Vq1ORQesC/mM=
 github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430/go.mod h1:OYlbo4/9t+Hgj/XZwdgN8Z9MyViTLPHxBWLUR4+j52o=
-github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261213142531-731c971faae4 h1:F8l1HVbTwnI9C8/9jU4Li+Aqj0D+NjN1o4S7cedYNaA=
-github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261213142531-731c971faae4/go.mod h1:Zmn862e3wAl/hs1y/mFBrx8lQOwe1MRXkyaHSAhkkz8=
+github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261213143016-d9c87bb622ec h1:1ymaRUal6JvcuKkEcUiJYZNsJsN7RdvIzS7lo1n43yc=
+github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261213143016-d9c87bb622ec/go.mod h1:Zmn862e3wAl/hs1y/mFBrx8lQOwe1MRXkyaHSAhkkz8=
 github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828 h1:bkHSEwScS3JT7JGWZ8/tbuh5Cbc701i44dkwUxpEFVY=
 github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828/go.mod h1:dkteKuTW4jEsWi3GcItpwDVgN52XOKrYB7J/1DQb9IY=
 github.com/protobuf-orm/protoc-gen-orm-service v0.0.0-20261203111537-fbd22dfecfd7 h1:pmlNGI96U99qWLDV4j4iWqLp+g2U4t2+YElPmzIl6eA=

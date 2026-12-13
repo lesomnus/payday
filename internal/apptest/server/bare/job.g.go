@@ -274,11 +274,7 @@ func (s jobAddRuled) Add(ctx context.Context, req *apptest.JobAddRequest) (*appt
 }
 
 func (s JobServiceServer) Get(ctx context.Context, req *apptest.JobGetRequest) (*apptest.Job, error) {
-	p, err := JobPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := JobPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -418,6 +414,25 @@ var jobOrmEntity = ormpatch.MustEntityOf(apptest.File_app_job_proto, "Job")
 var jobPatchColumns = entpatch.Columns{
 	1: entJob.FieldId, 2: entJob.TenantColumn, 8: entJob.FieldRobotId, 9: entJob.FieldIssuerId, 10: entJob.FieldCompleted, 13: entJob.FieldDateUpdated, 15: entJob.FieldDateCreated}
 
+func (s JobServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.JobRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return JobGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := JobPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Job.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Job not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s JobServiceServer) apply(ctx context.Context, ref *apptest.JobRef, doc *patchpb.Patch, by string) (*apptest.Job, error) {
 	plan := &ormpatch.Plan{Entity: jobOrmEntity}
 	if doc != nil {
@@ -456,7 +471,7 @@ func (s JobServiceServer) apply(ctx context.Context, ref *apptest.JobRef, doc *p
 	st := s
 	st.Db = tx.Db
 
-	k, err := JobGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -562,11 +577,7 @@ func (s JobServiceServer) Erase(ctx context.Context, req *apptest.JobRef) (*appt
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := JobPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := JobPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -645,4 +656,16 @@ func JobPick(req *apptest.JobRef) (predicate.Job, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// JobPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Job is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func JobPickWithin(ctx context.Context, scope Scope, req *apptest.JobRef) (predicate.Job, error) {
+	p, err := JobPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return JobNarrow(ctx, scope, p)
 }

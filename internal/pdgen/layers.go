@@ -24,7 +24,6 @@ const (
 	pkgReflect = protogen.GoImportPath("google.golang.org/protobuf/reflect/protoreflect")
 
 	pkgOrmpatch = protogen.GoImportPath("github.com/protobuf-orm/protobuf-orm/ormpatch")
-	pkgAtomic   = protogen.GoImportPath("sync/atomic")
 	pkgAsset    = protogen.GoImportPath("github.com/lesomnus/payday/asset")
 )
 
@@ -254,8 +253,6 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("")
 
 	emitAdmitPatch(g, holder, s, root)
-
-	emitThrough(g, s, root)
 
 	emitTenantOf(g, s, root)
 
@@ -593,18 +590,20 @@ func (s *Schema) edgesBehind(v *Entity) bool {
 // of another tenant and read back through the caller's own. See
 // [emitAdmitApply].
 //
-// # And what its own name goes through
+// # Not what its own name goes through
 //
 // A write that names its row by name -- a slug, another unique index over an
-// edge -- names it through other rows, and each is read through the wall
-// before the write goes on; see [emitNames]. So an entity with no edge that can
-// move has a Patch and an Apply here all the same when it can be named that way.
+// edge -- names it through other rows. The server behind resolves that name
+// within the scope it is built with, every row the name goes through narrowed
+// as the row itself is (`<E>PickWithin`), so a name through a row the caller
+// cannot see is a name of no row there, as it is for a Get. Nothing is read
+// for it here.
 //
 // # Whether or not there is an Add
 //
 // Every entity that has the RPC is asked it, with an Add or without one: an
 // edge moved onto a row behind the wall is the same read whatever wrote the
-// row first, and so is a name. See [Schema.gated].
+// row first. See [Schema.gated].
 func emitAdmitPatch(g *protogen.GeneratedFile, v *Entity, s *Schema, root protogen.GoImportPath) {
 	w, ok := s.patched(v)
 	if !ok {
@@ -620,8 +619,7 @@ func emitAdmitPatch(g *protogen.GeneratedFile, v *Entity, s *Schema, root protog
 }
 
 // patched is what [emitAdmitPatch] asks of `v`'s Patch and Apply, and false
-// when there is nothing to ask: no general write, or nothing it could move or
-// be named through.
+// when there is nothing to ask: no general write, or nothing it could move.
 func (s *Schema) patched(v *Entity) (admitWrite, bool) {
 	// Nothing to override on a server that has no general write. Each is
 	// asked for on its own (`rpc.patch`, `rpc.apply`), so either may be there
@@ -660,304 +658,21 @@ func (s *Schema) patched(v *Entity) (admitWrite, bool) {
 
 		moves = append(moves, move{at: e.Name(), number: e.Number(), to: to})
 	}
-	names := s.namedThrough(v)
-	if len(moves) == 0 && !refuse && len(names) == 0 && len(assets) == 0 {
+	if len(moves) == 0 && !refuse && len(assets) == 0 {
 		return admitWrite{}, false
 	}
 
-	return admitWrite{moves: moves, names: names, refuse: refuse, assets: assets}, true
+	return admitWrite{moves: moves, refuse: refuse, assets: assets}, true
 }
 
 // admitWrite is what [emitAdmitPatch] asks of a write: the edges it can move,
-// the rows its own reference can be named through, and whether it is a
-// holder's whose account no request moves.
+// and whether it is a holder's whose account no request moves.
 type admitWrite struct {
 	moves  []move
-	names  []namedPart
 	refuse bool
 
 	// assets are the files it claims ([emitClaims]).
 	assets []string
-}
-
-// namedPart is a row a reference to an entity can be named through: a
-// reference to another row held by a member of `<E>Ref` -- the slug's tenant,
-// the parent a unique index names.
-type namedPart struct {
-	member string // the member of `<E>Ref`, which is named after its index
-	msg    string // the suffix of the member's message, `RefBy<Index>`
-	at     string // the field of that message that holds the reference
-	to     *Entity
-}
-
-// namedThrough is every row a reference to `v` can be named through, which
-// the gate reads before a write by that reference goes on ([emitNames]): the
-// references to other rows held by each unique index that is a member of the
-// reference ([naming]), in the order the schema declares them.
-//
-// A member that holds no reference -- a table-wide unique alias, an index of
-// scalars -- names nothing it could be read through, and a reference by key
-// names nothing at all. An edge to a global entity, or to one this schema
-// does not describe, is not read, as an edge a write sets is not ([others]):
-// there is no wall for it to be on the wrong side of. So a name through rows
-// that are all global names nothing to read either: it is unique over the
-// whole table, as a table-wide alias is. Nor is an edge read to a row that is
-// not named by an identifier, which no entity behind the wall is ([byKey]):
-// what such a name is sent on as is an identifier.
-func (s *Schema) namedThrough(v *Entity) []namedPart {
-	vs := []namedPart{}
-	for idx := range v.Entity.Indexes() {
-		if !naming(idx) {
-			continue
-		}
-		for p := range idx.Props() {
-			ed, ok := p.(graph.Edge)
-			if !ok {
-				continue
-			}
-			to, ok := s.of(ed.Target().FullName())
-			if !ok || to.IsGlobal || !byKey(to) {
-				continue
-			}
-			vs = append(vs, namedPart{member: idx.Name(), msg: "RefBy" + camel(idx.Name()), at: ed.Name(), to: to})
-		}
-	}
-
-	return vs
-}
-
-// emitNames writes, of a write whose own reference is `msg`'s `ref`, the read
-// of every row that reference is named through, before the write goes on;
-// each read is [emitThrough]'s.
-//
-// A name is a path. A slug names a robot through its tenant, and an index
-// over a parent through that parent, and the row at the end of it is found by
-// walking each step: every step is a read the caller makes. So each is asked
-// whether this caller's scope lets it see the row -- the wall's question, and
-// only that; see [emitThrough] -- once a transaction for a row named by key,
-// at the entrance, rather than left to whatever is behind it to walk.
-//
-// After the edges the write sets, and after a document is compiled, which is
-// the order the server behind finds a request's faults in before it looks
-// for the row; so a request with a second fault is answered for the one it
-// would be answered for with nothing in front.
-//
-// Of a Patch and an Apply, and not of a Get, an Erase, a List's filter or a
-// Watch: each of those matches the name and the wall in one query, so a name
-// through a row the caller cannot see already matches nothing there, and
-// reading its steps first would be a read for every call by name -- the most
-// common Get there is -- to answer what is answered anyway.
-func emitNames(g *protogen.GeneratedFile, root protogen.GoImportPath, v *Entity, msg string, names []namedPart) {
-	for i := 0; i < len(names); {
-		member := names[i].member
-		get := "req." + v.get(msg, "ref") + "()." + v.get("Ref", member) + "()"
-		g.P("	if n := ", get, "; n != nil {")
-		for ; i < len(names) && names[i].member == member; i++ {
-			at := names[i]
-			g.P("		if ref := n.", v.get(at.msg, at.at), "(); ref != nil {")
-			g.P("			to, err := s.Gate.through", at.to.GoName(), "(ctx, ref)")
-			g.P("			if err != nil {")
-			g.P("				return nil, err")
-			g.P("			}")
-			g.P("			if to != ref {")
-			g.P("				req = ", pkgProto.Ident("CloneOf"), "(req)")
-			g.P("				", get[:len(get)-len("()")], "().", v.set(at.msg, at.at), "(to)")
-			if i+1 < len(names) && names[i+1].member == member {
-				// The next step is read from the copy the write goes on with.
-				g.P("				n = ", get)
-			}
-			g.P("			}")
-			g.P("		}")
-		}
-		g.P("	}")
-		g.P("")
-	}
-}
-
-// steps is every entity a write's own name can go through, of the entities
-// the gate overrides a Patch or an Apply of: what [emitThrough] writes a read
-// of, and what the Sink's Get answers that read for ([emitSinkGet]). None in
-// a schema [EmitGate] writes no gate for.
-func (s *Schema) steps() []*Entity {
-	if !s.Has(pdpb.Own_OWN_TENANT) || !s.Has(pdpb.Own_OWN_HOLDER) {
-		return nil
-	}
-
-	tos := map[string]bool{}
-	for _, v := range s.Sorted() {
-		// The gate overrides no write of a tenant.
-		if v.IsTenant {
-			continue
-		}
-		w, ok := s.patched(v)
-		if !ok {
-			continue
-		}
-		for _, at := range w.names {
-			tos[at.to.GoName()] = true
-		}
-	}
-
-	vs := []*Entity{}
-	for _, v := range s.Sorted() {
-		if tos[v.GoName()] {
-			vs = append(vs, v)
-		}
-	}
-	return vs
-}
-
-// isStep is whether a write's own name can go through a row of `v`; see
-// [Schema.steps].
-func (s *Schema) isStep(v *Entity) bool {
-	return slices.Contains(s.steps(), v)
-}
-
-// emitThrough writes `Gate.through<E>`, the read of a row of `to` a name goes
-// through, and what the name is sent on with for it.
-//
-// # The scope, and nothing else
-//
-// What has to hold of a name is that it is followed inside what the caller
-// may see, because the server behind turns a name into a key with no scope
-// and only then works on that key with it. That is the scope's question --
-// the wall's, and the set's where the app declared one -- and it is the only
-// one this read asks. The relations decide the rows of the entity a call is
-// about, and what they do with the names a request carries is theirs, done
-// behind the gate as it is done with no gate in front (`pdNamed`). A step is
-// not a row the call reads or writes: asking an engine about it here would be
-// a Check for every write by name, about a row nobody is reading, and a
-// deployment that lets a caller write its robots and not read its tenant's
-// row would lose every write of a robot by name.
-//
-// So the read is marked as this read ([pdStep]), and the Sink's Get of the
-// step answers it from the server behind with the scope alone. And it is
-// remembered for the rest of a transaction apart from an edge's read of the
-// same row ([seen.Walled]): an edge a write sets is a read a `Select` walks,
-// and the relations are asked about it.
-//
-// # What the name is sent on with
-//
-// A step the caller may see is sent on as it was given, so that what is
-// behind does with the name what it does with no gate in front, and the
-// relations are asked what they are asked there. Sending the key it was read
-// as would spare what is behind the name's second resolving, and change what
-// a Guard that decides the step's entity is asked of a step given by name --
-// nothing, where it resolves the name and asks about the row.
-//
-// A step the caller may not see is sent on as the identifier of no row
-// (`pdid.None`), so the name names no row and is answered as one -- by each
-// verb in its own words and at its own point, a fault it finds first
-// included, by the relations as a name they resolve to no row is (`pdNamers`
-// sends such a step on the same way), and with nothing behind the wall
-// reached. Answering here instead was the alternative: it would have to say
-// each verb's answer for a name nobody has as the stack behind it says it --
-// an Erase answers otherwise with a recorder than without -- and it would
-// answer before the relations are asked about the call's own row, so a name
-// through such a row would cost the engine nothing where any other costs a
-// Check. Not the step's own NotFound either (`Tenant not found`), which would
-// say which step of the name could not be followed.
-//
-// A step that names nothing -- an empty reference, a key that is no key -- is
-// sent on as it is, and the server behind refuses it in its own words and
-// field path. Any other answer -- a refusal by a layer of the app's, a
-// failure -- is the write's, as it is of an edge's read.
-func emitThrough(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath) {
-	steps := s.steps()
-	if len(steps) == 0 {
-		return
-	}
-
-	emitStep(g)
-	for _, to := range steps {
-		e := to.GoName()
-		ref := root.Ident(e + "Ref")
-		g.P("// through", e, " is what a reference by name is sent on with for the ", e)
-		g.P("// `ref` it goes through: `ref` itself when this caller's scope lets it see")
-		g.P("// the row, and the identifier of no row when it does not. The scope is all")
-		g.P("// it asks; see [pdStep].")
-		g.P("func (s Gate) through", e, "(ctx ", pkgCtx.Ident("Context"), ", ref *", ref, ") (*", ref, ", error) {")
-		g.P("	err := ", pkgSeen.Ident("Walled"), "(ctx, s.drv, ", strconv.Quote(e), ", ref, func() error {")
-		g.P("		req := ", root.Ident(e+"GetRequest_builder"), "{Ref: ref}.Build()")
-		g.P("		_, err := s.Next().", e, "().Get(pdStep(ctx, req), req)")
-		g.P("		return err")
-		g.P("	})")
-		g.P("	switch ", pkgStatus.Ident("Code"), "(err) {")
-		g.P("	case ", pkgCodes.Ident("OK"), ", ", pkgCodes.Ident("InvalidArgument"), ":")
-		g.P("		// Seen, or naming nothing: what is behind does with it what it")
-		g.P("		// does with no gate in front.")
-		g.P("		return ref, nil")
-		g.P("	case ", pkgCodes.Ident("NotFound"), ":")
-		g.P("		return ", root.Ident(e+"Ref_builder"), "{Id: ", pkgPdid.Ident("None"), "(", e, "Domain).Bytes()}.Build(), nil")
-		g.P("	default:")
-		g.P("		return nil, err")
-		g.P("	}")
-		g.P("}")
-		g.P("")
-	}
-}
-
-// emitStep writes the mark the gate's read of a step of a name carries to the
-// Sink ([emitThrough]), once.
-//
-// A mark in the context rather than a server of its own, because the read has
-// to travel what any read of the gate's travels -- an app's layers, the
-// scopes installed on the Sink -- and leave out one thing at the very bottom.
-// Kept to that one read by the question it asks and by being answered once:
-// a read an app's layer makes while it is in flight that asks anything else
-// is another read, and so is anything the Sink reads for it; the write that
-// follows is made with the context the gate was called with, which carries
-// none.
-func emitStep(g *protogen.GeneratedFile) {
-	g.P("// pdStepKey is where [pdStep] keeps its mark: unexported, so that nothing")
-	g.P("// outside this package -- a request, an interceptor, an app's layer -- can")
-	g.P("// put one in a context.")
-	g.P("type pdStepKey struct{}")
-	g.P("")
-	g.P("// pdStepRead is the gate's read of a row a name goes through: the request it")
-	g.P("// sends, and whether the Sink has answered it.")
-	g.P("type pdStepRead struct {")
-	g.P("	req  ", pkgProto.Ident("Message"))
-	g.P("	done ", pkgAtomic.Ident("Bool"))
-	g.P("}")
-	g.P("")
-	g.P("// pdStep is `ctx` saying that `req` is the gate's read of a row a write's")
-	g.P("// own name goes through, which the Sink's Get of that row answers with the")
-	g.P("// scope alone, and asks the relations nothing about: a step of a name is")
-	g.P("// held to what the caller may see, and the relations decide the rows of the")
-	g.P("// entity a call is about.")
-	g.P("//")
-	g.P("// It is that one question, answered once ([pdStepOf]). A read an app's")
-	g.P("// layer makes while it is in flight that asks anything else is another")
-	g.P("// read, and so is anything the Sink reads for it; the write that follows is")
-	g.P("// made with the context the gate was called with. What the read answers")
-	g.P("// goes back to the gate, which takes from it whether the row was there and")
-	g.P("// nothing else.")
-	g.P("func pdStep(ctx ", pkgCtx.Ident("Context"), ", req ", pkgProto.Ident("Message"), ") ", pkgCtx.Ident("Context"), " {")
-	g.P("	return ", pkgCtx.Ident("WithValue"), "(ctx, pdStepKey{}, &pdStepRead{req: req})")
-	g.P("}")
-	g.P("")
-	g.P("// pdStepOf is whether `req` is the read [pdStep] marked, the first time it")
-	g.P("// is asked: that request, or one equal to it.")
-	g.P("//")
-	g.P("// Equal as well as the same, because a layer of an app's between the gate")
-	g.P("// and the Sink may send the read on as a copy, which is what Go does before")
-	g.P("// it changes a request, and a copy is still the gate's question. What")
-	g.P("// equality admits that identity did not is a read a layer makes itself")
-	g.P("// while the gate's is in flight, when it is the very same question -- the")
-	g.P("// same reference, no select: the scope's answer to it is the answer the")
-	g.P("// gate's own read would have had, and it goes back to that layer, inside a")
-	g.P("// call the gate takes only whether the row was there from. A read that asks")
-	g.P("// anything else of the row is another read, and the relations are asked")
-	g.P("// about it; so is a layer's that changes the gate's read before sending it")
-	g.P("// on. And once, so that a second read of the same question is one too.")
-	g.P("//")
-	g.P("// The pointer first: it is the common case, and costs nothing.")
-	g.P("func pdStepOf(ctx ", pkgCtx.Ident("Context"), ", req ", pkgProto.Ident("Message"), ") bool {")
-	g.P("	r, ok := ctx.Value(pdStepKey{}).(*pdStepRead)")
-	g.P("	return ok && (r.req == req || ", pkgProto.Ident("Equal"), "(r.req, req)) && r.done.CompareAndSwap(false, true)")
-	g.P("}")
-	g.P("")
 }
 
 // emitAdmitPatchOf is [emitAdmitPatch]'s `Patch`.
@@ -983,14 +698,6 @@ func emitAdmitPatchOf(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWr
 			"another account's membership is one Patch away otherwise.",
 		})
 	}
-	if len(w.names) > 0 {
-		says = append(says, []string{
-			"reads, through the wall, every row its own reference is named",
-			"through: a name is a path, followed only inside what this caller may",
-			"see. A name through a row this caller cannot see is a name of no row",
-			"it can reach, and is answered as one.",
-		})
-	}
 	if len(w.assets) > 0 {
 		says = append(says, []string{
 			"claims every file the request sets, for the tenant of the row, and",
@@ -1007,7 +714,6 @@ func emitAdmitPatchOf(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWr
 	for _, m := range w.moves {
 		seen(g, root, v, "PatchRequest", m.at, m.to)
 	}
-	emitNames(g, root, v, "PatchRequest", w.names)
 	emitPatchClaims(g, s, root, v, w.assets)
 	g.P("	return s.", name, "ServiceServer.Patch(ctx, req)")
 	g.P("}")
@@ -1076,13 +782,6 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrit
 			"document lands in the column, compiled the way the server behind will.",
 		})
 	}
-	if len(w.names) > 0 {
-		says = append(says, []string{
-			"reads, through the wall, every row its own reference is named",
-			"through, as Patch does: a name is a path, followed only inside what",
-			"this caller may see.",
-		})
-	}
 	if len(w.assets) > 0 {
 		says = append(says, []string{
 			"claims every file the document writes, for the tenant of the row,",
@@ -1099,13 +798,7 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrit
 	g.P("		return s.", name, "ServiceServer.Apply(ctx, req)")
 	g.P("	}")
 	g.P("")
-	// A write that moves no edge and is no holder's is here for its name
-	// alone: the plan is asked nothing, and is compiled for the refusal.
-	plan := "plan"
-	if len(moves) == 0 && !refuse && len(w.assets) == 0 {
-		plan = "_"
-	}
-	g.P("	", plan, ", err := ", pkgOrmpatch.Ident("Compile"), "(", entity, ", req.GetPatch())")
+	g.P("	plan, err := ", pkgOrmpatch.Ident("Compile"), "(", entity, ", req.GetPatch())")
 	g.P("	if err != nil {")
 	g.P("		// Refused here rather than passed on, in the codes the server behind")
 	g.P("		// gives the same document: one this layer cannot read is one it can")
@@ -1138,7 +831,6 @@ func emitAdmitApply(g *protogen.GeneratedFile, v *Entity, s *Schema, w admitWrit
 		g.P("	}")
 	}
 	g.P("")
-	emitNames(g, root, v, "ApplyRequest", w.names)
 	emitApplyClaims(g, v, w.assets)
 	g.P("	return s.", name, "ServiceServer.Apply(ctx, req)")
 	g.P("}")

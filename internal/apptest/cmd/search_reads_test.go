@@ -340,8 +340,10 @@ func (v *views) count(id pdid.Id) int {
 // TestALayerTellsACallersOwnReadByWhatWasDispatched: over the wire, what
 // `grpc.Method` answers inside a layer's read is the RPC gRPC dispatched --
 // the entity's own Get or List for a caller's call to it, Search for each read
-// a search makes, the write for each read the gate makes before it -- and
-// only the layers behind the gate see the gate's. The resource stream and an
+// a search makes, the write for each read the gate makes before it of an edge
+// the write sets -- and only the layers behind the gate see the gate's. A name
+// the write's own row is named by is resolved by the server behind, and no
+// layer is called for it. The resource stream and an
 // entity's own Watch call no layer at all. A call made in process, with no
 // gRPC, has no method. So the guide's view counter counts the caller's own Get
 // and nothing else; with the check taken out it counts the gate's read of the
@@ -418,9 +420,10 @@ func TestALayerTellsACallersOwnReadByWhatWasDispatched(t *testing.T) {
 				both("a search of joints", []passed{})
 			}
 
-			// The gate reads the robot a joint is added onto, and the tenant
-			// a robot patched by its slug is named through, by their Gets,
-			// through the layers behind it.
+			// The gate reads the robot a joint is added onto by its Get,
+			// through the layers behind it. The tenant a robot patched by its
+			// slug is named through it does not read: the server behind
+			// resolves the name within the wall.
 			_, err = client.Joint().Add(in, app.JointAddRequest_builder{Robot: ref, Alias: "md-k"}.Build())
 			x.NoError(err)
 			x.Equal([]passed{{"Robot.Get", 1, app.JointService_Add_FullMethodName}}, behind.take(), "the gate's read of an edge")
@@ -432,8 +435,7 @@ func TestALayerTellsACallersOwnReadByWhatWasDispatched(t *testing.T) {
 				Keeper:           z.Ptr("k"),
 			}.Build())
 			x.NoError(err)
-			x.Equal([]passed{{"Tenant.Get", 1, app.RobotService_Patch_FullMethodName}}, behind.take(), "the gate's read of a name's step")
-			x.Equal([]passed{}, above.take(), "the gate's read of a name's step, above the gate")
+			both("a Patch by a slug", []passed{})
 
 			// The resource stream and an entity's own Watch read at the sink,
 			// and call no layer: nothing goes through one while each sends its

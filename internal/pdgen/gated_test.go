@@ -107,7 +107,7 @@ func TestTheGateAsksAWriteOfEveryEntityThatHasIt(t *testing.T) {
 	for _, verb := range []string{"Patch", "Apply"} {
 		plate := body("func (s gate" + "Plate) " + verb + "(")
 		x.Contains(plate, reads("Robot"), "%s of a plate: the robot it moves onto", verb)
-		x.Contains(plate, "s.Gate.throughTenant(ctx, ref)", "%s of a plate: the tenant its slug goes through", verb)
+		x.NotContains(plate, "s.Gate.through", "%s of a plate: the tenant its slug goes through is the server behind's to narrow", verb)
 
 		shelf := body("func (s gate" + "Shelf) " + verb + "(")
 		x.Contains(shelf, reads("Robot"), "%s of a shelf, which is not behind the wall, onto a robot, which is", verb)

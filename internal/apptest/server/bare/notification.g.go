@@ -241,11 +241,7 @@ func (s notificationRecordAddRuled) Add(ctx context.Context, req *apptest.Notifi
 }
 
 func (s NotificationRecordServiceServer) Get(ctx context.Context, req *apptest.NotificationRecordGetRequest) (*apptest.NotificationRecord, error) {
-	p, err := NotificationRecordPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := NotificationRecordPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -360,4 +356,16 @@ func NotificationRecordPick(req *apptest.NotificationRecordRef) (predicate.Notif
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// NotificationRecordPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a NotificationRecord is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func NotificationRecordPickWithin(ctx context.Context, scope Scope, req *apptest.NotificationRecordRef) (predicate.NotificationRecord, error) {
+	p, err := NotificationRecordPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return NotificationRecordNarrow(ctx, scope, p)
 }
