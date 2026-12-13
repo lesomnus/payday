@@ -826,59 +826,6 @@ filtered by reference to it, one `Check` a type. `Skip` is asked with
 since a search reads every type under it. See
 [the search guide](search.md#the-path-a-search-takes).
 
-### Or ask the engine yourself
-
-An app with no `relation.Guard` can wrap the projector and ask its engine
-about what the projector let through:
-
-```go
-func viewable(e Engine, next resource.Project) resource.Project {
-	return func(ctx context.Context, m proto.Message) (proto.Message, error) {
-		v, err := next(ctx, m)
-		if v == nil || err != nil {
-			return v, err
-		}
-		r, ok := v.(*app.Robot)
-		if !ok {
-			return v, nil
-		}
-		id, err := pdid.From(r.GetId())
-		if err != nil {
-			return nil, err
-		}
-
-		f := frame.Must(ctx)
-		parties := []pdid.Id{f.Actor}
-		if f.Caller != nil && !f.Delegated {
-			parties = append(parties, f.Caller.Actor)
-		}
-		for _, p := range parties {
-			ok, err := e.Check(ctx, named(id), "view", named(p))
-			if err != nil {
-				return nil, status.Error(codes.Unavailable, "relationships are unavailable")
-			}
-			if !ok {
-				return nil, nil
-			}
-		}
-		return v, nil
-	}
-}
-
-project := viewable(engine, walled.ResourceProjector(c.Server.Guard(policy)))
-resources, err := pd.Resources(w, project)
-```
-
-The generated projector goes first, so the engine is not asked about a row the
-wall already hid, and nothing it says brings one back. An error ends the
-subscription, and `Unavailable` ends it as `Unavailable`; nil instead would be
-"may not view", and an engine that is down would quietly empty every stream
-rather than end it.
-
-On its own this narrows only the stream. The same Robot is still answered by
-`RobotService/Get` and `List` unless the sink asks too: that is what a
-`relation.Guard` on the sink is, above and below.
-
 ---
 
 ## A list with no container
