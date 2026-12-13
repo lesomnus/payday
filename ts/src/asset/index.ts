@@ -211,8 +211,9 @@ export interface UploadOptions {
 	/**
 	 * The tenant whose namespace the file goes to, as its identifier or its
 	 * bytes: for a row of a tenant other than the caller's own, or a caller
-	 * of none. None is the caller's own. It is the tenant of the row that will refer to the
-	 * file, since a row finds only what was uploaded for its own.
+	 * of none. None is the caller's own. A row of another tenant takes the file
+	 * from the store's pool where the store can, as payday's own stores do;
+	 * where it cannot, name the tenant of the row that will refer to the file.
 	 */
 	readonly tenant?: Uint8Array | string
 

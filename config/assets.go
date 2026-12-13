@@ -35,8 +35,12 @@ import (
 //
 // # What it does not say
 //
-// Anything of files nothing refers to: payday keeps them, and the store's own
-// reclaim, or a bucket's lifecycle rules, is the operator's to run. The keys
+// Anything of files nothing refers to: payday keeps them. The store's own
+// reclaim, or a bucket's lifecycle rules, is the operator's to run, and the
+// reclaim takes only bytes no namespace holds -- an upload straight to a
+// bucket that no row claimed, what an erasure left; a file in a tenant's
+// namespace, uploaded through the server or let go of by its row, stays
+// there until the app erases it ([asset.Store.Erase]). The keys
 // that said how long an upload waited for a row and how often the waiting
 // were erased, `hold` and `every`, are gone with the waiting; a file that
 // still writes either is refused as any key nothing reads is.

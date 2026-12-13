@@ -56,9 +56,12 @@
 //
 // Is kept. A file uploaded and never written on a row, and one a row let go of
 // -- the row erased, its field changed or cleared -- stays where it is. Which
-// files no row refers to is not a question this package asks: the store's own
-// tools answer it where they can ([flob.Reclaimer] for bytes no namespace
-// holds any more, a bucket's lifecycle rules), and the operator runs them.
+// files no row refers to is not a question this package asks, and the store's
+// own tools do not answer it either: [flob.Reclaimer], which the operator
+// runs, takes only bytes no namespace holds any more -- an upload straight to
+// a bucket that no row claimed, what an erasure left -- and a bucket's
+// lifecycle rules know nothing of rows. A file in a namespace, uploaded
+// through the server or let go of by its row, stays there until it is erased.
 //
 // An app that has to be rid of files now -- a person forgotten -- erases them
 // ([Store.Erase], through the generated `pd.AssetErase`, which asks the rows

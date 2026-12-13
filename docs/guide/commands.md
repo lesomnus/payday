@@ -412,8 +412,8 @@ $ app robot add --files-for 01a0011c-5078-8018-ad01-940b1f868ded @other/arm-01 '
 ```
 
 Without it the write is refused at `manual.ref.digest`, and the command says
-`--files-for`. An identifier and not `@alias`: the upload is not a call the
-server resolves a reference in. One of something other than a tenant is
+`--files-for`. An identifier and not `@alias`: the Go client names a tenant by
+its identifier (`assetclient.Tenant`). One of something other than a tenant is
 refused as a wrong flag is, before anything is uploaded.
 
 `--in protojson` reads no `@path`, as it reads no reference.
