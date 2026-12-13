@@ -340,10 +340,13 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	// it admits an `Add`, so from here that read and the write it guards are
 	// two calls with their own names rather than one `Add` on the wire. See
 	// [Slow].
+	//
+	// No layer here clears a field declared `secret`: the gate puts that
+	// layer beneath itself, so every layer listed reads a secret as stored
+	// and nothing the gate answers carries one.
 	stacked, err := app.Build(walled.WithWatch(w),
 		core.Build(drv, content),
 		pd.AuditBuild(),
-		pd.SecretBuild(),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{Slow(slowCall)}, nil),
 		pd.GateBuild(pd.GateAssets(assets)))
 	if err != nil {

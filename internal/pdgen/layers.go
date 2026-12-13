@@ -101,9 +101,24 @@ func EmitGate(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	g.P("	assets *", pkgAsset.Ident("Store"))
 	g.P("}")
 	g.P("")
-	g.P("func NewGate(next ", root.Ident("Server"), ") Gate {")
-	g.P("	return Gate{Overlay: ", root.Ident("NewOverlay"), "(next)}")
-	g.P("}")
+	// The Secret layer is the gate's own, directly beneath it, wherever a gate
+	// is made: every stack that answers a caller has a gate, and so every one
+	// clears a secret, with nothing in its list of layers to say so. Beneath
+	// and not above, so that the gate stays outermost; what the gate reads on
+	// its way in is whether a row is there, and never a secret of it.
+	// [Gate.WithDriver] rebinds what is behind the gate, which is this layer,
+	// so a transaction keeps it.
+	if s.hasSecretLayer() {
+		g.P("// NewGate puts the gate over `next`, with the Secret layer between them:")
+		g.P("// whatever this gate answers, a secret is not in it. See [Secret].")
+		g.P("func NewGate(next ", root.Ident("Server"), ") Gate {")
+		g.P("	return Gate{Overlay: ", root.Ident("NewOverlay"), "(NewSecret(next))}")
+		g.P("}")
+	} else {
+		g.P("func NewGate(next ", root.Ident("Server"), ") Gate {")
+		g.P("	return Gate{Overlay: ", root.Ident("NewOverlay"), "(next)}")
+		g.P("}")
+	}
 	g.P("")
 	g.P("var _ ", root.Ident("Server"), " = Gate{}")
 	g.P("")
@@ -2344,10 +2359,28 @@ func emitLeft(g *protogen.GeneratedFile, s *Schema, p Paths) {
 //
 // A layer is what payday can write, and what it buys is the same in practice --
 // nothing that goes out of this server carries the value. What it does not buy
-// is the field being *visibly* absent to somebody reading the generated types,
-// which is why this layer's presence is worth a line in an app's stack:
+// is the field being *visibly* absent to somebody reading the generated types.
 //
-//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+// # Why the gate stacks it
+//
+// The declaration is the schema's, so the clearing is not a line an app has
+// to remember: [EmitGate]'s `NewGate` puts this layer directly beneath the
+// gate, and every stack that answers a caller has a gate -- it is what decides
+// who the caller is allowed to be. So a stack is built with it whether or not
+// its list of layers names it:
+//
+//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild())
+//
+// The other places it could go were weighed. The sink is beneath every layer
+// of the app's, and a layer that verifies a secret has to read it, as does the
+// stack with no gate a deployment does its own work through; the sink is
+// also the ORM's, and answers the query it is asked. Registration is the
+// ORM's too, and an in-process call -- a route of the app's own calling the
+// walled stack -- never passes it. The gate is payday's, outermost, and on
+// both.
+//
+// `SecretBuild` stacks the layer as well: on a stack with a gate it clears what
+// is already clear, and on one without, it is the way to have it.
 //
 // # It is not a permission
 //
@@ -2378,7 +2411,13 @@ func EmitSecret(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("// this layer reads: an RPC of the app's own reads the secret and answers")
 	g.P("// with it, and this is where it stops.")
 	g.P("//")
-	g.P("//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())")
+	g.P("// [NewGate] puts it directly beneath the gate, so a stack with a gate has")
+	g.P("// it without naming it, and every layer of the app's is beneath it:")
+	g.P("//")
+	g.P("//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild())")
+	g.P("//")
+	g.P("// A stack with no gate -- the one a deployment does its own work through --")
+	g.P("// does not have it, and reads a secret as it is stored.")
 	g.P("//")
 	g.P("// It clears rather than refuses. A caller asking for a column that is not")
 	g.P("// answered has not done anything wrong -- `Select{All: true}` is the")
@@ -2407,6 +2446,9 @@ func EmitSecret(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("	return NewSecret(next), nil")
 	g.P("}")
 	g.P("")
+	g.P("// SecretBuild makes a builder of this layer, for a stack with no gate that")
+	g.P("// is to clear a secret all the same. A stack with a gate has the layer")
+	g.P("// already ([NewGate]), and naming it there clears what is already clear.")
 	g.P("func SecretBuild() ", root.Ident("Builder"), " { return secretBuilder{} }")
 	g.P("")
 	g.P("type secretBuilder struct{}")
@@ -2478,6 +2520,19 @@ func (s *Schema) secretRpcs(e *Entity) []interceptRpc {
 // service: whether anything that service answers can hold a secret.
 func (s *Schema) secretWraps(e *Entity) bool {
 	return len(s.secretVerbs(e)) > 0 || len(s.secretRpcs(e)) > 0
+}
+
+// hasSecretLayer answers whether [EmitSecret] writes a layer at all: whether
+// anything a service of this schema answers can hold a secret. [EmitGate]
+// asks it too, since the gate stacks the layer beneath itself.
+func (s *Schema) hasSecretLayer() bool {
+	for _, v := range s.Entities {
+		if s.secretWraps(v) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // emitSecretOf writes the wrapper around `e`'s service, and answers with every

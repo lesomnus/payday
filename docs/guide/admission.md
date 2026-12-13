@@ -36,7 +36,7 @@ walled := sink
 if err := bare.WithScope(pd.Wall())(&walled.Server); err != nil {
     return err
 }
-served, err := app.Build(walled, pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+served, err := app.Build(walled, pd.AuditBuild(), pd.GateBuild())
 ```
 
 Keep the app's existing recorders and layers. A copied sink retains admission,

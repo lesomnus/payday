@@ -11571,8 +11571,10 @@ type Gate struct {
 	assets *asset.Store
 }
 
+// NewGate puts the gate over `next`, with the Secret layer between them:
+// whatever this gate answers, a secret is not in it. See [Secret].
 func NewGate(next apptest.Server) Gate {
-	return Gate{Overlay: apptest.NewOverlay(next)}
+	return Gate{Overlay: apptest.NewOverlay(NewSecret(next))}
 }
 
 var _ apptest.Server = Gate{}
@@ -18092,7 +18094,13 @@ var _ *patchpb.Patch
 // this layer reads: an RPC of the app's own reads the secret and answers
 // with it, and this is where it stops.
 //
-//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+// [NewGate] puts it directly beneath the gate, so a stack with a gate has
+// it without naming it, and every layer of the app's is beneath it:
+//
+//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild())
+//
+// A stack with no gate -- the one a deployment does its own work through --
+// does not have it, and reads a secret as it is stored.
 //
 // It clears rather than refuses. A caller asking for a column that is not
 // answered has not done anything wrong -- `Select{All: true}` is the
@@ -18121,6 +18129,9 @@ func (s Secret) WithDriver(drv dialect.Driver) (apptest.Server, error) {
 	return NewSecret(next), nil
 }
 
+// SecretBuild makes a builder of this layer, for a stack with no gate that
+// is to clear a secret all the same. A stack with a gate has the layer
+// already ([NewGate]), and naming it there clears what is already clear.
 func SecretBuild() apptest.Builder { return secretBuilder{} }
 
 type secretBuilder struct{}
