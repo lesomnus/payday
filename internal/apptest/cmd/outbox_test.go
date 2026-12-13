@@ -234,18 +234,18 @@ func TestNoOutboxMeansNoRows(t *testing.T) {
 	x.NoError(err)
 	x.Zero(n)
 
-	// And no loop to run but the one saying it runs with no search engine,
-	// which this one has for keeping a search queue, the access record's,
-	// which every app has, the meters' reader, which this one has for
-	// declaring meters, and the notifications' expirer, for keeping them 90
-	// days. Keeping files runs none.
+	// And no loop to run but the access record's, which every app has, the
+	// meters' reader, which this one has for declaring meters, the
+	// notifications' expirer, for keeping them 90 days, and the one saying it
+	// runs with no search engine, which this one has for keeping a search
+	// queue. Keeping files runs none.
 	x.Len(b.Spin, 4)
-	_, ok := b.Spin[0].(search.Unkept)
-	x.True(ok, "%T is not the loop saying it runs with no engine", b.Spin[0])
-	x.Equal([]any{b.Access, b.Meters}, b.Spin[1:3])
-	e, ok := b.Spin[3].(notify.Expirer)
-	x.True(ok, "%T is not the notifications' expirer", b.Spin[3])
+	x.Equal([]any{b.Access, b.Meters}, b.Spin[0:2])
+	e, ok := b.Spin[2].(notify.Expirer)
+	x.True(ok, "%T is not the notifications' expirer", b.Spin[2])
 	x.Equal(pd.NotificationKeep, e.Keep)
+	_, ok = b.Spin[3].(search.Unkept)
+	x.True(ok, "%T is not the loop saying it runs with no engine", b.Spin[3])
 }
 
 // TestTheLoopIsFoundAndNotDeclared is `spin` over the app's own wiring.

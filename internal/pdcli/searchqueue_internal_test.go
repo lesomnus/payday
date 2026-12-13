@@ -148,8 +148,9 @@ func TestAQueueIsDeclaredOnceAtANumberOfItsOwn(t *testing.T) {
 }
 
 // TestAQueueNothingWritesIsSaid: `pd doctor` asks an app that declares a
-// queue for `pd.SearchRecorder` among its recorders, read off its own Go and
-// not its tests, and asks nothing of an app that declares none.
+// queue for `pd.NewSearcher`, its recorder among the recorders and its loops
+// in a spin list, read off its own Go and not its tests or what is generated,
+// and asks nothing of an app that declares none.
 func TestAQueueNothingWritesIsSaid(t *testing.T) {
 	wired := `package cmd
 
@@ -158,29 +159,34 @@ import (
 	"github.com/acme/thing/server/pd"
 )
 
-func stack(content any) bare.Recorders {
-	return bare.Recorders{pd.Recorder(content), pd.SearchRecorder(content), pd.AccessRecorder()}
+func build(ctx, c, client, content, lease any) ([]any, bare.Recorders) {
+	searcher, _ := pd.NewSearcher(ctx, c, client, &content)
+	return searcher.Loops(lease), bare.Recorders{pd.Recorder(content), searcher.Recorder(), pd.AccessRecorder()}
 }
 `
-	unwired := strings.Replace(wired, " pd.SearchRecorder(content),", "", 1)
-	named := strings.Replace(wired, "pd.SearchRecorder(content)", "pd.SearchRecorder", 1)
+	unbuilt := strings.Replace(wired, "pd.NewSearcher(ctx, c, client, &content)", "other(ctx)", 1)
+	unrecorded := strings.Replace(wired, " searcher.Recorder(),", "", 1)
+	named := strings.Replace(wired, "searcher.Recorder()", "searcher.Recorder", 1)
+	unlooped := strings.Replace(wired, "searcher.Loops(lease)", "nil", 1)
 	aliased := strings.ReplaceAll(wired, "pd.", "gen.")
 	aliased = strings.Replace(aliased, `"github.com/acme/thing/server/pd"`, `gen "github.com/acme/thing/server/pd"`, 1)
 
 	for name, v := range map[string]struct {
 		declared bool
 		files    map[string]string
-		said     bool
+		said     []string
 	}{
-		"wired":                       {true, map[string]string{"cmd/serve.go": wired}, false},
-		"wired under another name":    {true, map[string]string{"cmd/serve.go": aliased}, false},
-		"wired in another file":       {true, map[string]string{"cmd/serve.go": unwired, "cmd/stack.go": wired}, false},
-		"no recorder":                 {true, map[string]string{"cmd/serve.go": unwired}, true},
-		"named and never called":      {true, map[string]string{"cmd/serve.go": named}, true},
-		"only in a test":              {true, map[string]string{"cmd/serve.go": unwired, "cmd/serve_test.go": wired}, true},
-		"only in generated ent":       {true, map[string]string{"cmd/serve.go": unwired, "internal/ent/x.go": wired}, true},
-		"no queue, no recorder":       {false, map[string]string{"cmd/serve.go": unwired}, false},
-		"no queue and a recorder too": {false, map[string]string{"cmd/serve.go": wired}, false},
+		"wired":                      {true, map[string]string{"cmd/serve.go": wired}, nil},
+		"wired under another name":   {true, map[string]string{"cmd/serve.go": aliased}, nil},
+		"built in another file":      {true, map[string]string{"cmd/serve.go": unbuilt, "cmd/search.go": "package cmd\n\nvar _ = pd.NewSearcher(nil, nil, nil, nil)\n"}, nil},
+		"no searcher":                {true, map[string]string{"cmd/serve.go": unbuilt}, []string{"builds no pd.NewSearcher", "searcher.Loops(lease)"}},
+		"a searcher only in a test":  {true, map[string]string{"cmd/serve.go": unbuilt, "cmd/serve_test.go": wired}, []string{"builds no pd.NewSearcher"}},
+		"generated is not the app's": {true, map[string]string{"cmd/serve.go": unbuilt, "server/pd/pd.g.go": wired}, []string{"builds no pd.NewSearcher"}},
+		"no recorder":                {true, map[string]string{"cmd/serve.go": unrecorded}, []string{"Recorder() is among no recorders", "searcher.Recorder()"}},
+		"named and never called":     {true, map[string]string{"cmd/serve.go": named}, []string{"Recorder() is among no recorders"}},
+		"no loops":                   {true, map[string]string{"cmd/serve.go": unlooped}, []string{"Loops are in no spin list", "searcher.Loops(lease)"}},
+		"no queue, nothing wired":    {false, map[string]string{"cmd/serve.go": unbuilt}, nil},
+		"no queue and a searcher":    {false, map[string]string{"cmd/serve.go": wired}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := require.New(t)
@@ -201,13 +207,15 @@ func stack(content any) bare.Recorders {
 			for _, f := range doctorSearchQueue(l) {
 				said = append(said, f.String())
 			}
-			if !v.said {
+			if v.said == nil {
 				x.Empty(said)
 				return
 			}
 			x.Len(said, 1)
 			x.Contains(said[0], "proto/thing/thing.proto declares a search queue")
-			x.Contains(said[0], "pd.SearchRecorder(content)", "the fix is what to type")
+			for _, w := range v.said {
+				x.Contains(said[0], w)
+			}
 		})
 	}
 }

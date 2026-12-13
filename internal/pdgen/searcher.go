@@ -1,0 +1,135 @@
+package pdgen
+
+import (
+	"google.golang.org/protobuf/compiler/protogen"
+)
+
+const pkgConfig = protogen.GoImportPath("github.com/lesomnus/payday/config")
+
+// emitSearcher writes `Searcher` and `NewSearcher`: everything an app that
+// keeps a search queue wires its search with, made from the one value a
+// deployment's `search` block is (`config.SearchConfig`).
+//
+// The engine that block names -- or none -- decides three things that must
+// agree: whether a write is queued (`audit.Contents.Search`), which loop runs
+// (the `search.Indexer` that takes the queue, or the `search.Unkept` that says
+// on it that a server runs with none), and what a search asks. Written out by
+// hand they were seven pieces in an app's `serve.go`, each a place to wire
+// half of it, and `pd doctor` asked about each. Made here, they come from one
+// engine and cannot disagree; what is left to the app is where each goes --
+// the recorder's place among the recorders, the loops' in the spin list, the
+// interceptor's in the chain, the search's on the resource server -- since
+// those orders and lifecycles are the app's own.
+//
+// Only for an app that keeps a queue: one that declares a search and no queue
+// searches with no engine, and hands `pd.Search` nil.
+func emitSearcher(g *protogen.GeneratedFile, p Paths, root protogen.GoImportPath) {
+	db := "*" + g.QualifiedGoIdent(p.Ent.Ident("Client"))
+	contents := pkgAudit.Ident("Contents")
+
+	g.P("// Searcher is this app's search as a deployment's `search` block makes it:")
+	g.P("// the engine it names, or none, and everything decided from that one value")
+	g.P("// -- whether a write is queued, the loop that keeps the engine's index or")
+	g.P("// the one that says a server runs with none, what puts a call's writes in")
+	g.P("// the index before it answers, and what a search asks. Made by")
+	g.P("// [NewSearcher]; each method is one place in `serve.go`:")
+	g.P("//")
+	g.P("//	searcher, err := pd.NewSearcher(ctx, c.Search, client, &content)")
+	g.P("//	rec := bare.Recorders{pd.Recorder(content), searcher.Recorder(), ...}")
+	g.P("//	s.Spin = append(s.Spin, searcher.Loops(lease)...)")
+	g.P("//	chain = chain.WithUnary(searcher.Unary()...) // inside the gate and the watch")
+	g.P("//	searched, err := searcher.Search(ctx, s.Walled, guard)")
+	g.P("//	resources, err := pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), searched)")
+	g.P("type Searcher struct {")
+	g.P("	// Index keeps the engine's index in step with the database, and is nil")
+	g.P("	// with no engine. What it says of how far behind the index is")
+	g.P("	// (`search.Indexer.Behind`), and an index made again on an operator's")
+	g.P("	// word (`Reindex`), are any process's to ask.")
+	g.P("	Index *", pkgSearch.Ident("Indexer"))
+	g.P("")
+	g.P("	// Fresh puts the documents of what a call wrote into the engine before")
+	g.P("	// the call answers, and is nil with no engine. [Searcher.Unary] reads it")
+	g.P("	// as the chain is built.")
+	g.P("	Fresh *", pkgSearch.Ident("Fresh"))
+	g.P("")
+	g.P("	engine  ", pkgSearch.Ident("Engine"))
+	g.P("	content ", contents)
+	g.P("	unkept  ", pkgSearch.Ident("Unkept"))
+	g.P("}")
+	g.P("")
+	g.P("// NewSearcher builds the engine `c` names -- none when it names none -- and")
+	g.P("// everything decided from it, on `db`. It sets `content.Search`, which every")
+	g.P("// writer of the queue reads -- the recorder, `Record`, `SearchTenantErased`")
+	g.P("// and `SearchTenantRestored` -- so it is called before the recorders are")
+	g.P("// made from `content`. What the loops say is said to the logger `ctx`")
+	g.P("// carries.")
+	g.P("func NewSearcher(ctx ", pkgCtx.Ident("Context"), ", c ", pkgConfig.Ident("SearchConfig"), ", db ", db, ", content *", contents, ") (*Searcher, error) {")
+	g.P("	engine, err := c.Build(ctx)")
+	g.P("	if err != nil {")
+	g.P("		return nil, err")
+	g.P("	}")
+	g.P("	content.Search = engine != nil")
+	g.P("	l := ", pkgLog.Ident("From"), "(ctx)")
+	g.P("	s := &Searcher{engine: engine, content: *content}")
+	g.P("	if engine == nil {")
+	g.P("		s.unkept = ", pkgSearch.Ident("Unkept"), "{Queue: SearchQueue(db), Log: l}")
+	g.P("		return s, nil")
+	g.P("	}")
+	g.P("	s.Index = &", pkgSearch.Ident("Indexer"), "{")
+	g.P("		Queue:  SearchQueue(db),")
+	g.P("		Rows:   SearchRows(db),")
+	g.P("		Engine: engine,")
+	g.P("		Shape:  ", pkgSearch.Ident("ShapeOf"), "(SearchNames),")
+	g.P("		Log:    l,")
+	g.P("	}")
+	g.P("	s.Fresh = &", pkgSearch.Ident("Fresh"), "{Indexer: *s.Index}")
+	g.P("	return s, nil")
+	g.P("}")
+	g.P("")
+	g.P("// Engine is the engine the deployment named, and nil for none.")
+	g.P("func (s *Searcher) Engine() ", pkgSearch.Ident("Engine"), " { return s.engine }")
+	g.P("")
+	g.P("// Recorder puts a line on the search queue for each write of a searched")
+	g.P("// entity, in the write's transaction, when there is an engine to take it:")
+	g.P("// [SearchRecorder] of the content [NewSearcher] was given. Its place among")
+	g.P("// the recorders is beside the trail's, before the access record's.")
+	g.P("func (s *Searcher) Recorder() ", p.Bare.Ident("Recorder"), " { return SearchRecorder(s.content) }")
+	g.P("")
+	g.P("// Loops is what this process runs for the search, for its spin list: with")
+	g.P("// an engine the loop that keeps the index, which a lease runs in one process")
+	g.P("// of the deployment, and is handed `lease` to keep two reindexes apart")
+	g.P("// across them (nil keeps them apart within this one); with none, the loop")
+	g.P("// each process runs to say on the queue that it writes no line.")
+	g.P("func (s *Searcher) Loops(lease ", pkgSearch.Ident("Lease"), ") []any {")
+	g.P("	if s.Index == nil {")
+	g.P("		return []any{s.unkept}")
+	g.P("	}")
+	g.P("	s.Index.Lease = lease")
+	g.P("	return []any{s.Index}")
+	g.P("}")
+	g.P("")
+	g.P("// Unary is the interceptor that puts what a call wrote in the index before")
+	g.P("// the call answers -- inside the gate, since only a call that ran wrote")
+	g.P("// anything, and inside the watch's, so that a subscriber told of a write")
+	g.P("// who searches for it at once finds it -- and none with no engine, or with")
+	g.P("// [Searcher.Fresh] set to nil.")
+	g.P("func (s *Searcher) Unary() []", pkgGrpc.Ident("UnaryServerInterceptor"), " {")
+	g.P("	if s.Fresh == nil {")
+	g.P("		return nil")
+	g.P("	}")
+	g.P("	return []", pkgGrpc.Ident("UnaryServerInterceptor"), "{s.Fresh.Unary()}")
+	g.P("}")
+	g.P("")
+	g.P("// Search is ResourceService.Search as [Search] makes it, asking this")
+	g.P("// searcher's engine, as an option of the resource server. What a search")
+	g.P("// says of its engine is said to the logger `ctx` carries: the server's.")
+	g.P("func (s *Searcher) Search(ctx ", pkgCtx.Ident("Context"), ", stack ", root.Ident("Server"), ", guard ", pkgResource.Ident("Guard"), ") (", pkgResource.Ident("Option"), ", error) {")
+	g.P("	x, err := Search(stack, guard, s.engine)")
+	g.P("	if err != nil {")
+	g.P("		return nil, err")
+	g.P("	}")
+	g.P("	x.Log = ", pkgLog.Ident("From"), "(ctx)")
+	g.P("	return ", pkgResource.Ident("WithSearch"), "(x), nil")
+	g.P("}")
+	g.P("")
+}
