@@ -105,7 +105,6 @@ import (
 	sort "sort"
 	strings "strings"
 	sync "sync"
-	atomic "sync/atomic"
 	time "time"
 	uuid "uuid"
 )
@@ -8593,15 +8592,9 @@ func filterTenant(f *apptest.TenantFilter) (predicate.Tenant, error) {
 
 // Get answers with the Tenant as the generated one reads it, and without
 // what its select did not ask for; see [pdUnselect].
-//
-// The gate's read of a Tenant a name goes through ([pdStep]) it answers
-// with the scope alone.
 func (s sinkTenant) Get(ctx context.Context, req *apptest.TenantGetRequest) (*apptest.Tenant, error) {
 	if err := pdSelectDepthOf(req.GetSelect().ProtoReflect()); err != nil {
 		return nil, err
-	}
-	if pdStepOf(ctx, req) {
-		return s.TenantServiceServer.Get(ctx, req)
 	}
 	if s.relations != nil {
 		ctx = pdDecide(ctx)
@@ -11842,11 +11835,6 @@ func (s gateHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 // membership of, which is what a call is resolved by: taking over
 // another account's membership is one Patch away otherwise.
 //
-// And it reads, through the wall, every row its own reference is named
-// through: a name is a path, followed only inside what this caller may
-// see. A name through a row this caller cannot see is a name of no row
-// it can reach, and is answered as one.
-//
 // And it claims every file the request sets, for the tenant of the row, and
 // sends on a copy of the request with what each claim answered. A file
 // cleared, or not mentioned, is passed as it is.
@@ -11867,19 +11855,6 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 			}
 
 			return nil, err
-		}
-	}
-
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
 		}
 	}
 
@@ -11920,10 +11895,6 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 // behind writes that key into the column as it is -- compiling a document
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
-//
-// And it reads, through the wall, every row its own reference is named
-// through, as Patch does: a name is a path, followed only inside what
-// this caller may see.
 //
 // And it claims every file the document writes, for the tenant of the row,
 // and sends on a copy of the document that writes what each claim
@@ -11969,19 +11940,6 @@ func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 		}
 	}
 
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
-		}
-	}
-
 	{
 		var tenant pdid.Id
 		of := func(ctx context.Context) (pdid.Id, error) {
@@ -12014,77 +11972,6 @@ func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 // gateHolderEntity is what a Holder document is compiled against: the entity
 // parsed from the file that declares it, as the server behind parses it.
 var gateHolderEntity = ormpatch.MustEntityOf((*apptest.Holder)(nil).ProtoReflect().Descriptor().ParentFile(), "Holder")
-
-// pdStepKey is where [pdStep] keeps its mark: unexported, so that nothing
-// outside this package -- a request, an interceptor, an app's layer -- can
-// put one in a context.
-type pdStepKey struct{}
-
-// pdStepRead is the gate's read of a row a name goes through: the request it
-// sends, and whether the Sink has answered it.
-type pdStepRead struct {
-	req  proto.Message
-	done atomic.Bool
-}
-
-// pdStep is `ctx` saying that `req` is the gate's read of a row a write's
-// own name goes through, which the Sink's Get of that row answers with the
-// scope alone, and asks the relations nothing about: a step of a name is
-// held to what the caller may see, and the relations decide the rows of the
-// entity a call is about.
-//
-// It is that one question, answered once ([pdStepOf]). A read an app's
-// layer makes while it is in flight that asks anything else is another
-// read, and so is anything the Sink reads for it; the write that follows is
-// made with the context the gate was called with. What the read answers
-// goes back to the gate, which takes from it whether the row was there and
-// nothing else.
-func pdStep(ctx context.Context, req proto.Message) context.Context {
-	return context.WithValue(ctx, pdStepKey{}, &pdStepRead{req: req})
-}
-
-// pdStepOf is whether `req` is the read [pdStep] marked, the first time it
-// is asked: that request, or one equal to it.
-//
-// Equal as well as the same, because a layer of an app's between the gate
-// and the Sink may send the read on as a copy, which is what Go does before
-// it changes a request, and a copy is still the gate's question. What
-// equality admits that identity did not is a read a layer makes itself
-// while the gate's is in flight, when it is the very same question -- the
-// same reference, no select: the scope's answer to it is the answer the
-// gate's own read would have had, and it goes back to that layer, inside a
-// call the gate takes only whether the row was there from. A read that asks
-// anything else of the row is another read, and the relations are asked
-// about it; so is a layer's that changes the gate's read before sending it
-// on. And once, so that a second read of the same question is one too.
-//
-// The pointer first: it is the common case, and costs nothing.
-func pdStepOf(ctx context.Context, req proto.Message) bool {
-	r, ok := ctx.Value(pdStepKey{}).(*pdStepRead)
-	return ok && (r.req == req || proto.Equal(r.req, req)) && r.done.CompareAndSwap(false, true)
-}
-
-// throughTenant is what a reference by name is sent on with for the Tenant
-// `ref` it goes through: `ref` itself when this caller's scope lets it see
-// the row, and the identifier of no row when it does not. The scope is all
-// it asks; see [pdStep].
-func (s Gate) throughTenant(ctx context.Context, ref *apptest.TenantRef) (*apptest.TenantRef, error) {
-	err := seen.Walled(ctx, s.drv, "Tenant", ref, func() error {
-		req := apptest.TenantGetRequest_builder{Ref: ref}.Build()
-		_, err := s.Next().Tenant().Get(pdStep(ctx, req), req)
-		return err
-	})
-	switch status.Code(err) {
-	case codes.OK, codes.InvalidArgument:
-		// Seen, or naming nothing: what is behind does with it what it
-		// does with no gate in front.
-		return ref, nil
-	case codes.NotFound:
-		return apptest.TenantRef_builder{Id: pdid.None(TenantDomain).Bytes()}.Build(), nil
-	default:
-		return nil, err
-	}
-}
 
 // tenantOfHolderViaTenant is the tenant of the Holder `ref` names,
 // reached by `tenant` and read through the wall: what a
@@ -12714,11 +12601,6 @@ func (s Gate) Plate() apptest.PlateServiceServer {
 // write points **at**. An edge is a read -- a `Select` walks it -- so one
 // moved out of the caller's scope is a way through the wall one hop later,
 // exactly as it would have been at `Add`.
-//
-// And it reads, through the wall, every row its own reference is named
-// through: a name is a path, followed only inside what this caller may
-// see. A name through a row this caller cannot see is a name of no row
-// it can reach, and is answered as one.
 func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
 	if ref := req.GetRobot(); ref != nil {
 		if err := seen.Visible(ctx, s.Gate.drv, "Robot", ref, func() error {
@@ -12735,19 +12617,6 @@ func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*
 		}
 	}
 
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
-		}
-	}
-
 	return s.PlateServiceServer.Patch(ctx, req)
 }
 
@@ -12758,10 +12627,6 @@ func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*
 // behind writes that key into the column as it is -- compiling a document
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
-//
-// And it reads, through the wall, every row its own reference is named
-// through, as Patch does: a name is a path, followed only inside what
-// this caller may see.
 func (s gatePlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
 	if !req.HasPatch() {
 		// Nothing written, and the server behind refuses it in its own words.
@@ -12793,19 +12658,6 @@ func (s gatePlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*
 				}
 
 				return nil, err
-			}
-		}
-	}
-
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
 			}
 		}
 	}
@@ -13000,11 +12852,6 @@ func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 // moved out of the caller's scope is a way through the wall one hop later,
 // exactly as it would have been at `Add`.
 //
-// And it reads, through the wall, every row its own reference is named
-// through: a name is a path, followed only inside what this caller may
-// see. A name through a row this caller cannot see is a name of no row
-// it can reach, and is answered as one.
-//
 // And it claims every file the request sets, for the tenant of the row, and
 // sends on a copy of the request with what each claim answered. A file
 // cleared, or not mentioned, is passed as it is.
@@ -13021,19 +12868,6 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 			}
 
 			return nil, err
-		}
-	}
-
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
 		}
 	}
 
@@ -13075,10 +12909,6 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
 //
-// And it reads, through the wall, every row its own reference is named
-// through, as Patch does: a name is a path, followed only inside what
-// this caller may see.
-//
 // And it claims every file the document writes, for the tenant of the row,
 // and sends on a copy of the document that writes what each claim
 // answered in its place: the document is what the server behind
@@ -13114,19 +12944,6 @@ func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 				}
 
 				return nil, err
-			}
-		}
-	}
-
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
 			}
 		}
 	}

@@ -43,12 +43,6 @@
 // the wall, and the set at field 3 when the app declared one. So what it found
 // is that the row was inside both.
 //
-// The gate's read of a row a name goes through asks the scope alone and not
-// the relations ([Walled]), and is remembered apart. A row found through
-// everything the stack asks is found through the scope, so a [Visible] answer
-// answers it; its own answer never answers a Visible read, which is one the
-// relations may refuse.
-//
 // # What a write makes it forget
 //
 // A write the generated servers make to a row -- a Patch, an Apply, an Erase
@@ -138,31 +132,6 @@ type Ref interface {
 // `ask` is the read through the wall, and its error is answered as it is: a
 // refusal is not remembered, so it is asked again next time.
 func Visible(ctx context.Context, drv dialect.Driver, entity string, ref Ref, ask func() error) error {
-	return remembered(ctx, drv, entity, ref, ask, visible)
-}
-
-// Walled is [Visible] for a read that asks the caller's scope alone -- the
-// wall, and the set at field 3 when the app declared one -- and not the
-// relations a stack may also ask about its rows: the gate's read of a row a
-// name goes through, which is held to the scope and nothing else.
-//
-// It is a narrower question than Visible's, so a row Visible found for a
-// frame answers it too; what it finds itself is kept apart and never answers
-// Visible. One memory for both would answer a read the relations must be
-// asked -- an edge a write sets onto that row -- from one they were not.
-func Walled(ctx context.Context, drv dialect.Driver, entity string, ref Ref, ask func() error) error {
-	return remembered(ctx, drv, entity, ref, ask, walled)
-}
-
-// question is which of the gate's two reads an answer is to.
-type question int
-
-const (
-	visible question = iota // [Visible]'s: through everything the stack asks
-	walled                  // [Walled]'s: through the scope alone
-)
-
-func remembered(ctx context.Context, drv dialect.Driver, entity string, ref Ref, ask func() error, q question) error {
 	m, ok := memoOf(drv)
 	if !ok || !ref.HasId() {
 		return ask()
@@ -178,14 +147,14 @@ func remembered(ctx context.Context, drv dialect.Driver, entity string, ref Ref,
 	}
 
 	at := row{entity: entity, id: string(ref.GetId())}
-	if m.saw(at, f, q) {
+	if m.saw(at, f) {
 		return nil
 	}
 	if err := ask(); err != nil {
 		return err
 	}
 
-	m.see(at, f, q)
+	m.see(at, f)
 	return nil
 }
 
@@ -258,7 +227,6 @@ func memoOf(drv dialect.Driver) (*memo, bool) {
 	return k.Value(key{}, func() any {
 		return &memo{
 			visible: map[row]map[*frame.Frame]struct{}{},
-			walled:  map[row]map[*frame.Frame]struct{}{},
 			tenant:  map[row]map[string][]byte{},
 		}
 	}).(*memo), true
@@ -276,10 +244,6 @@ type memo struct {
 	// visible is the frames each row was found by, through the wall.
 	visible map[row]map[*frame.Frame]struct{}
 
-	// walled is the frames each row was found by through the scope alone
-	// ([Walled]), apart from visible so that it answers no read of it.
-	walled map[row]map[*frame.Frame]struct{}
-
 	// tenant is the tenant each walk from a row arrives at, by the walk.
 	tenant map[row]map[string][]byte
 }
@@ -290,32 +254,22 @@ type row struct {
 	id     string
 }
 
-func (m *memo) saw(at row, f *frame.Frame, q question) bool {
+func (m *memo) saw(at row, f *frame.Frame) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.visible[at][f]; ok {
-		return true
-	}
-	if q == walled {
-		_, ok := m.walled[at][f]
-		return ok
-	}
-	return false
+	_, ok := m.visible[at][f]
+	return ok
 }
 
-func (m *memo) see(at row, f *frame.Frame, q question) {
+func (m *memo) see(at row, f *frame.Frame) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	frames := m.visible
-	if q == walled {
-		frames = m.walled
-	}
-	fs, ok := frames[at]
+	fs, ok := m.visible[at]
 	if !ok {
 		fs = map[*frame.Frame]struct{}{}
-		frames[at] = fs
+		m.visible[at] = fs
 	}
 	fs[f] = struct{}{}
 }
@@ -345,7 +299,6 @@ func (m *memo) forget(at row) {
 	defer m.mu.Unlock()
 
 	delete(m.visible, at)
-	delete(m.walled, at)
 	delete(m.tenant, at)
 }
 
@@ -356,11 +309,6 @@ func (m *memo) forgetAll(entity string) {
 	for at := range m.visible {
 		if at.entity == entity {
 			delete(m.visible, at)
-		}
-	}
-	for at := range m.walled {
-		if at.entity == entity {
-			delete(m.walled, at)
 		}
 	}
 	for at := range m.tenant {

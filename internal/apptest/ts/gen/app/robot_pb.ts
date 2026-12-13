@@ -77,9 +77,9 @@ export const CellSchema: GenMessage<Cell> = /*@__PURE__*/
  *
  * It is here for the gate, whose rule for an Add is not its rule for a write:
  * an edge a Patch or an Apply moves onto a row behind the wall is read through
- * the wall, and so is every row the write's own name goes through, whether or
- * not the entity has an Add. `robot` is the edge that moves, and the slug names
- * a plate through its tenant.
+ * the wall, whether or not the entity has an Add. `robot` is the edge that
+ * moves. The slug names a plate through its tenant, which the server behind
+ * resolves within the wall.
  *
  * @generated from message app.Plate
  */

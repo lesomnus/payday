@@ -228,11 +228,7 @@ func (s sealAddRuled) Add(ctx context.Context, req *apptest.SealAddRequest) (*ap
 }
 
 func (s SealServiceServer) Get(ctx context.Context, req *apptest.SealGetRequest) (*apptest.Seal, error) {
-	p, err := SealPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := SealPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -357,6 +353,25 @@ var sealOrmEntity = ormpatch.MustEntityOf(apptest.File_app_seal_proto, "Seal")
 var sealPatchColumns = entpatch.Columns{
 	1: entSeal.FieldId, 4: entSeal.FieldAlias, 8: entSeal.FieldSecret, 9: entSeal.FieldCode, 14: entSeal.FieldDateErased, 15: entSeal.FieldDateCreated}
 
+func (s SealServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.SealRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return SealGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := SealPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Seal.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Seal not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s SealServiceServer) apply(ctx context.Context, ref *apptest.SealRef, doc *patchpb.Patch, by string) (*apptest.Seal, error) {
 	plan := &ormpatch.Plan{Entity: sealOrmEntity}
 	if doc != nil {
@@ -395,7 +410,7 @@ func (s SealServiceServer) apply(ctx context.Context, ref *apptest.SealRef, doc 
 	st := s
 	st.Db = tx.Db
 
-	k, err := SealGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -494,11 +509,7 @@ func (s SealServiceServer) Erase(ctx context.Context, req *apptest.SealRef) (*ap
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := SealPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := SealPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -594,4 +605,16 @@ func pickSeal(req *apptest.SealRef) (predicate.Seal, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// SealPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Seal is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func SealPickWithin(ctx context.Context, scope Scope, req *apptest.SealRef) (predicate.Seal, error) {
+	p, err := SealPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return SealNarrow(ctx, scope, p)
 }

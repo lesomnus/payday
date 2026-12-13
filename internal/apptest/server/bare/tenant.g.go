@@ -249,11 +249,7 @@ func (s tenantAddRuled) Add(ctx context.Context, req *apptest.TenantAddRequest) 
 }
 
 func (s TenantServiceServer) Get(ctx context.Context, req *apptest.TenantGetRequest) (*apptest.Tenant, error) {
-	p, err := TenantPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := TenantPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -387,6 +383,25 @@ var tenantOrmEntity = ormpatch.MustEntityOf(apptest.File_app_payday_tenant_proto
 var tenantPatchColumns = entpatch.Columns{
 	1: entTenant.FieldId, 4: entTenant.FieldAlias, 5: entTenant.FieldName, 6: entTenant.FieldDesc, 7: entTenant.FieldLabels, 13: entTenant.FieldDateUpdated, 15: entTenant.FieldDateCreated, 8: entTenant.FieldRegion, 9: entTenant.FieldLogo}
 
+func (s TenantServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.TenantRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return TenantGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := TenantPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Tenant.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Tenant not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s TenantServiceServer) apply(ctx context.Context, ref *apptest.TenantRef, doc *patchpb.Patch, by string) (*apptest.Tenant, error) {
 	plan := &ormpatch.Plan{Entity: tenantOrmEntity}
 	if doc != nil {
@@ -425,7 +440,7 @@ func (s TenantServiceServer) apply(ctx context.Context, ref *apptest.TenantRef, 
 	st := s
 	st.Db = tx.Db
 
-	k, err := TenantGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -542,4 +557,16 @@ func TenantPick(req *apptest.TenantRef) (predicate.Tenant, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// TenantPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Tenant is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func TenantPickWithin(ctx context.Context, scope Scope, req *apptest.TenantRef) (predicate.Tenant, error) {
+	p, err := TenantPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return TenantNarrow(ctx, scope, p)
 }

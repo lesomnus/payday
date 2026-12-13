@@ -324,11 +324,7 @@ func (s machineAddRuled) Add(ctx context.Context, req *apptest.MachineAddRequest
 }
 
 func (s MachineServiceServer) Get(ctx context.Context, req *apptest.MachineGetRequest) (*apptest.Machine, error) {
-	p, err := MachinePick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := MachinePickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -529,6 +525,25 @@ var machineOrmEntity = ormpatch.MustEntityOf(apptest.File_app_machine_proto, "Ma
 var machinePatchColumns = entpatch.Columns{
 	1: entMachine.FieldId, 2: entMachine.TenantColumn, 4: entMachine.FieldAlias, 8: entMachine.FieldModel, 9: entMachine.FieldHours, 10: entMachine.FieldLoad, 11: entMachine.FieldRunning, 12: entMachine.FieldFirmware, 16: entMachine.FieldCycles, 17: entMachine.FieldMakerId, 18: entMachine.RobotColumn, 19: entMachine.FieldMode, 20: entMachine.FieldDateServiced, 21: entMachine.FieldSpec, 22: entMachine.FieldTags, 23: entMachine.FieldSettings, 24: entMachine.FieldOperator, 13: entMachine.FieldDateUpdated, 14: entMachine.FieldDateErased, 15: entMachine.FieldDateCreated}
 
+func (s MachineServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.MachineRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return MachineGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := MachinePickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Machine.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Machine not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s MachineServiceServer) apply(ctx context.Context, ref *apptest.MachineRef, doc *patchpb.Patch, by string) (*apptest.Machine, error) {
 	plan := &ormpatch.Plan{Entity: machineOrmEntity}
 	if doc != nil {
@@ -567,7 +582,7 @@ func (s MachineServiceServer) apply(ctx context.Context, ref *apptest.MachineRef
 	st := s
 	st.Db = tx.Db
 
-	k, err := MachineGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -673,11 +688,7 @@ func (s MachineServiceServer) Erase(ctx context.Context, req *apptest.MachineRef
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := MachinePick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := MachinePickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -778,4 +789,16 @@ func pickMachine(req *apptest.MachineRef) (predicate.Machine, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// MachinePickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Machine is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func MachinePickWithin(ctx context.Context, scope Scope, req *apptest.MachineRef) (predicate.Machine, error) {
+	p, err := MachinePick(req)
+	if err != nil {
+		return nil, err
+	}
+	return MachineNarrow(ctx, scope, p)
 }

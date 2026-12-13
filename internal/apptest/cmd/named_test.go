@@ -3,14 +3,10 @@ package cmd_test
 import (
 	"context"
 	"fmt"
-	"strings"
-	"sync"
 	"testing"
 
 	"github.com/lesomnus/protobuf-patch/patch"
 	"github.com/lesomnus/z"
-	"github.com/protobuf-orm/ent/dialect"
-	"github.com/protobuf-orm/protoc-gen-orm-ent/runtime/enttx"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -28,39 +24,6 @@ import (
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
-// stepsRead counts the gate's reads of a tenant a name goes through, read off
-// the driver: a statement of its own that selects a tenant, which a name the
-// server behind matches in its own query never is.
-//
-// Quotes are taken out first, so that SQLite's and PostgreSQL's spellings of
-// it are one.
-type stepsRead struct {
-	mu sync.Mutex
-	n  int
-}
-
-func (r *stepsRead) on(drv dialect.Driver) dialect.Driver {
-	unquote := strings.NewReplacer("`", "", `"`, "")
-	return dialect.DebugWithContext(drv, func(_ context.Context, vs ...any) {
-		q := unquote.Replace(fmt.Sprint(vs...))
-		if !strings.Contains(q, "query=SELECT tenant.id,") || !strings.Contains(q, "FROM tenant WHERE") {
-			return
-		}
-
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.n++
-	})
-}
-
-func (r *stepsRead) take() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	n := r.n
-	r.n = 0
-	return n
-}
-
 // wholeAnswer is the whole of what a caller is answered: the status, code,
 // message and details, or the response, as bytes.
 func wholeAnswer(t *testing.T) func(v proto.Message, err error) []byte {
@@ -77,11 +40,17 @@ func wholeAnswer(t *testing.T) func(v proto.Message, err error) []byte {
 }
 
 // namedThroughStacks are the stacks a name through another tenant is tried
-// on, each with the gate in front: what is behind it decides how much of a
-// write it does before it looks for the row, and every one of them answers
-// alike.
+// on: what is in them decides how much of a write they do before they look
+// for the row, and every one of them answers alike -- the walled sink with
+// nothing in front among them, since the name is resolved within the wall by
+// the server behind.
 func namedThroughStacks(t *testing.T) map[string]func(b *built) app.Server {
 	return map[string]func(b *built) app.Server{
+		"the walled sink alone": func(b *built) app.Server {
+			sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(audit.Contents{})), bare.WithScope(pd.Wall()))
+			require.NoError(t, err)
+			return sink
+		},
 		"walled, with the trail and the watch recording": func(b *built) app.Server {
 			return walledRecording(t, b, nil, bare.Recorders{pd.Recorder(audit.Contents{}), pd.WatchRecorder(b.Watch)})
 		},
@@ -127,8 +96,8 @@ const nobodyHere = "a name nobody has in the caller's tenant"
 // answers a name nobody has in the caller's own tenant, the same bytes --
 // code, message and details, or an Erase's response -- whether the other
 // tenant has that name, has not, or is not there at all, and however the
-// tenant is named; on every stack the gate is in front of, whatever it does
-// before it looks for the row. And the row behind the wall is not touched.
+// tenant is named; on every stack, whatever it does before it looks for the
+// row. And the row behind the wall is not touched.
 //
 // A robot and a holder, the two entities of this app named by a slug: each
 // is named through its tenant.
@@ -280,85 +249,14 @@ func TestAFilterOrAWatchByANameThroughAnotherTenantIsANameOfNoRow(t *testing.T) 
 	require.Empty(t, res.GetItems())
 }
 
-// TestARowANameGoesThroughIsReadOnceATransaction: what the gate reads of a
-// write by name is one read for each row the name goes through -- a robot's
-// slug, its tenant -- and nothing for a write by key, which names nothing it
-// could be read through. Remembered as an edge's read is, for the rest of a
-// transaction begun with `dialect.BeginTx`, of a tenant named by key; read
-// every time otherwise, and of a tenant named by its alias, which may be
-// another tenant's by the next write.
-//
-// A Get and an Erase are not read for: their own query is the name and the
-// wall together.
-func TestARowANameGoesThroughIsReadOnceATransaction(t *testing.T) {
-	b, ctx := build(t)
-	robot := b.robot(t, ctx, b.Tenant, "arm")
-	in := b.as(ctx)
-	byKey := app.RobotRef_builder{Id: robot}.Build()
-	slug := func(tenant *app.TenantRef) *app.RobotRef {
-		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: tenant, Alias: z.Ptr("arm")}.Build()}.Build()
-	}
-	bySlug := slug(app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build())
-	byAlias := slug(app.TenantRef_builder{Alias: z.Ptr("acme")}.Build())
-	patch := func(s app.Server, ref *app.RobotRef) {
-		t.Helper()
-		_, err := s.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: z.Ptr(true), Keeper: z.Ptr("k")}.Build())
-		require.NoError(t, err)
-	}
-
-	for _, tc := range []struct {
-		what  string
-		begun bool
-		ref   *app.RobotRef
-		want  int
-	}{
-		{"by key, in no transaction", false, byKey, 0},
-		{"by key, in a transaction", true, byKey, 0},
-		{"by a slug, its tenant by key, in no transaction", false, bySlug, 3},
-		{"by a slug, its tenant by key, in a transaction", true, bySlug, 1},
-		{"by a slug, its tenant by alias, in a transaction", true, byAlias, 3},
-	} {
-		t.Run(tc.what, func(t *testing.T) {
-			x := require.New(t)
-			r := &stepsRead{}
-			drv := r.on(b.Drv)
-			if tc.begun {
-				v, tx, err := dialect.BeginTx(ctx, drv)
-				x.NoError(err)
-				defer tx.Commit()
-				drv = v
-			}
-			s, err := enttx.Rebind(b.Walled, drv)
-			x.NoError(err)
-
-			for range 3 {
-				patch(s, tc.ref)
-			}
-			x.Equal(tc.want, r.take(), "the gate's reads of the tenant")
-		})
-	}
-
-	t.Run("a Get and an Erase by a slug", func(t *testing.T) {
-		x := require.New(t)
-		r := &stepsRead{}
-		s, err := enttx.Rebind(b.Walled, r.on(b.Drv))
-		x.NoError(err)
-
-		_, err = s.Robot().Get(in, app.RobotGetRequest_builder{Ref: bySlug}.Build())
-		x.NoError(err)
-		_, err = s.Robot().Erase(in, bySlug)
-		x.NoError(err)
-		x.Equal(0, r.take())
-	})
-}
-
-// TestASinkWithNoGateInFrontDoesNotReadWhatANameGoesThrough is the limit the
-// permissions guide gives a stack with no gate in front: it is the gate that
-// reads the rows a write's own reference is named through, so the walled sink
-// alone reads none of them, and what a write by name through a row the caller
-// cannot see is answered there is the server's. What it writes is still the
-// wall's: the row behind it is not touched.
-func TestASinkWithNoGateInFrontDoesNotReadWhatANameGoesThrough(t *testing.T) {
+// TestAWalledSinkWithNoGateAnswersANameThroughAnotherTenantAsNoRow: a name is
+// resolved within the scope by the server behind, every row it goes through
+// narrowed by the wall as the row is, so the walled sink with nothing in front
+// answers a write by a name through a tenant the caller cannot see as it
+// answers one nobody has -- the same bytes as with the gate in front -- whether
+// the tenant is named by key or by its own name, its alias; and so it answers a
+// write of that tenant's robot by key. The row behind the wall is not touched.
+func TestAWalledSinkWithNoGateAnswersANameThroughAnotherTenantAsNoRow(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
@@ -369,30 +267,39 @@ func TestASinkWithNoGateInFrontDoesNotReadWhatANameGoesThrough(t *testing.T) {
 	}.Build())
 	x.NoError(err)
 
-	r := &stepsRead{}
 	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(audit.Contents{})), bare.WithScope(pd.Wall()))
-	x.NoError(err)
-	ungated, err := enttx.Rebind[app.Server](sink, r.on(b.Drv))
 	x.NoError(err)
 	gated, err := app.Build(sink, gateBuild())
 	x.NoError(err)
-	gated, err = enttx.Rebind(gated, r.on(b.Drv))
-	x.NoError(err)
+	in := b.as(ctx)
 
-	for _, tenant := range [][]byte{other.GetId(), b.Tenant.Bytes()} {
-		ref := app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{
-			Tenant: app.TenantRef_builder{Id: tenant}.Build(),
-			Alias:  z.Ptr("x"),
-		}.Build()}.Build()
-		req := app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: z.Ptr(true), Keeper: z.Ptr("k")}.Build()
+	slug := func(tenant *app.TenantRef, alias string) *app.RobotRef {
+		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: tenant, Alias: z.Ptr(alias)}.Build()}.Build()
+	}
+	nobody := slug(app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), "nobody")
+	refs := map[string]*app.RobotRef{
+		"through the tenant by key":   slug(app.TenantRef_builder{Id: other.GetId()}.Build(), "x"),
+		"through the tenant by alias": slug(app.TenantRef_builder{Alias: z.Ptr("other")}.Build(), "x"),
+		"its robot by key":            app.RobotRef_builder{Id: theirs.GetId()}.Build(),
+	}
+	writes := map[string]func(s app.Server, ref *app.RobotRef) (proto.Message, error){
+		"Patch": func(s app.Server, ref *app.RobotRef) (proto.Message, error) {
+			return s.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: z.Ptr(true), Keeper: z.Ptr("k")}.Build())
+		},
+		"Apply": func(s app.Server, ref *app.RobotRef) (proto.Message, error) {
+			return s.Robot().Apply(in, app.RobotApplyRequest_builder{Ref: ref,
+				Patch: patch.MustNewUntyped(patch.Target(patch.Name("keeper")).Assign(patch.Str("k")))}.Build())
+		},
+	}
+	for verb, write := range writes {
+		want := wholeAnswer(t)(write(sink, nobody))
+		_, err := write(sink, nobody)
+		x.Equal(codes.NotFound, status.Code(err), "%s: %v", verb, err)
 
-		_, err = ungated.Robot().Patch(b.as(ctx), req)
-		x.Equal(codes.NotFound, status.Code(err), "%v", err)
-		x.Equal(0, r.take(), "the sink alone read what the name goes through")
-
-		_, err = gated.Robot().Patch(b.as(ctx), req)
-		x.Equal(codes.NotFound, status.Code(err), "%v", err)
-		x.Equal(1, r.take(), "the gate read what the name goes through")
+		for what, ref := range refs {
+			x.Equal(want, wholeAnswer(t)(write(sink, ref)), "%s %s, by the sink alone", verb, what)
+			x.Equal(want, wholeAnswer(t)(write(gated, ref)), "%s %s, through the gate", verb, what)
+		}
 	}
 
 	got, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: theirs.GetId()}.Build()}.Build())
@@ -586,246 +493,4 @@ func TestACallerRefusedItsTenantsRowWritesItsRobotsByName(t *testing.T) {
 	// And the tenant itself is still refused it.
 	_, err = s.Tenant().Get(in, app.TenantGetRequest_builder{Ref: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build()}.Build())
 	x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
-}
-
-// TestWhatAStepsReadFoundAnswersNoReadOfAnEdge: in one transaction, a write
-// by a name through a tenant -- whose read the gate makes with the scope
-// alone, and remembers -- and then a write that sets an edge onto that
-// tenant, which the relations refuse this caller a read of. The edge is a
-// read a `Select` walks, and the relations are asked about it as ever: the
-// second write is refused.
-func TestWhatAStepsReadFoundAnswersNoReadOfAnEdge(t *testing.T) {
-	x := require.New(t)
-	b, ctx := build(t)
-	b.robot(t, ctx, b.Tenant, "arm")
-	d := pdtest.NewEngine(t)
-	d.RefuseActionOf(relation.Read, "app.Tenant")
-	stack := guarded(t, b, d, relation.Options{Entities: []string{"app.Tenant"}})
-	in := b.as(ctx)
-
-	drv, tx, err := dialect.BeginTx(ctx, b.Drv)
-	x.NoError(err)
-	defer tx.Rollback()
-	s, err := enttx.Rebind(stack, drv)
-	x.NoError(err)
-
-	_, err = s.Robot().Patch(in, app.RobotPatchRequest_builder{
-		Ref: app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{
-			Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
-			Alias:  z.Ptr("arm"),
-		}.Build()}.Build(),
-		DateUpdatedForce: z.Ptr(true),
-		Keeper:           z.Ptr("k"),
-	}.Build())
-	x.NoError(err, "a write by a name through the tenant")
-
-	_, err = s.Robot().Add(in, app.RobotAddRequest_builder{
-		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
-		Alias:  "another",
-	}.Build())
-	x.Equal(codes.PermissionDenied, status.Code(err), "a write that sets an edge onto the tenant: %v", err)
-}
-
-// peeking is a layer of an app's between the gate and the Sink that, whenever
-// it is asked for a tenant, reads that tenant itself first -- with the
-// context it was given and a request of its own, `own` -- and keeps what it
-// was answered, then sends the request it was given on.
-type peeking struct {
-	app.Overlay
-	own     func(req *app.TenantGetRequest) *app.TenantGetRequest
-	answers *[]error
-}
-
-func (s peeking) Tenant() app.TenantServiceServer {
-	return peekingTenant{s.Next().Tenant(), s.own, s.answers}
-}
-
-type peekingTenant struct {
-	app.TenantServiceServer
-	own     func(req *app.TenantGetRequest) *app.TenantGetRequest
-	answers *[]error
-}
-
-func (s peekingTenant) Get(ctx context.Context, req *app.TenantGetRequest) (*app.Tenant, error) {
-	_, err := s.TenantServiceServer.Get(ctx, s.own(req))
-	*s.answers = append(*s.answers, err)
-	return s.TenantServiceServer.Get(ctx, req)
-}
-
-// copying is a layer of an app's between the gate and the Sink that sends
-// every read of a tenant on as copies of the request it was given, `n` of
-// them one after another, keeping what each was answered, and answers with
-// the first.
-type copying struct {
-	app.Overlay
-	n       int
-	answers *[]error
-}
-
-func (s copying) Tenant() app.TenantServiceServer {
-	return copyingTenant{s.Next().Tenant(), s.n, s.answers}
-}
-
-type copyingTenant struct {
-	app.TenantServiceServer
-	n       int
-	answers *[]error
-}
-
-func (s copyingTenant) Get(ctx context.Context, req *app.TenantGetRequest) (*app.Tenant, error) {
-	var (
-		first *app.Tenant
-		err0  error
-	)
-	for i := range s.n {
-		v, err := s.TenantServiceServer.Get(ctx, proto.CloneOf(req))
-		*s.answers = append(*s.answers, err)
-		if i == 0 {
-			first, err0 = v, err
-		}
-	}
-	return first, err0
-}
-
-// withLayer is the walled stack of `b`, with the relations of `entities` on `d`
-// installed in the Sink, and `layer` between the Sink's layers and the gate.
-func withLayer(t *testing.T, b *built, d relation.Checker, layer func(next app.Server) app.Server, entities ...string) app.Server {
-	t.Helper()
-	g, err := pd.NewRelations(d, relation.Options{Entities: entities})
-	require.NoError(t, err)
-	sink, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithRecorder(pd.Recorder(audit.Contents{})), bare.WithScope(pd.Wall()))
-	require.NoError(t, err)
-	s, err := app.Build(sink.WithRelations(g), pd.SecretBuild(), app.BuilderFunc(func(next app.Server) (app.Server, error) {
-		return layer(next), nil
-	}), gateBuild())
-	require.NoError(t, err)
-	return s
-}
-
-// ownSlug is the caller's robot `alias`, by its slug through the caller's
-// tenant by key.
-func ownSlug(b *built, alias string) *app.RobotRef {
-	return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{
-		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
-		Alias:  z.Ptr(alias),
-	}.Build()}.Build()
-}
-
-// TestOnlyTheGatesReadOfAStepIsTheScopesAlone: what the gate's read of a row
-// a name goes through is answered with is that one read's. A read an app's
-// layer makes while it is in flight, in the same context, that asks something
-// else of the row -- here, everything it holds -- is any other read: the
-// relations are asked about it, and refuse it here, while the gate's own is
-// answered by the scope and the write goes on. And one that asks the very
-// same question is answered as the gate's own would have been, once: the
-// mark answers one read, so the gate's, sent on after it, is then asked of
-// the relations like any other, and their refusal is the write's answer.
-func TestOnlyTheGatesReadOfAStepIsTheScopesAlone(t *testing.T) {
-	b, ctx := build(t)
-	b.robot(t, ctx, b.Tenant, "arm")
-	write := func(s app.Server) error {
-		_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: ownSlug(b, "arm"), DateUpdatedForce: z.Ptr(true)}.Build())
-		return err
-	}
-
-	t.Run("another question", func(t *testing.T) {
-		x := require.New(t)
-		d := pdtest.NewEngine(t)
-		d.Refuse(b.Tenant)
-		answers := []error{}
-		s := withLayer(t, b, d, func(next app.Server) app.Server {
-			return peeking{app.NewOverlay(next), func(req *app.TenantGetRequest) *app.TenantGetRequest {
-				return app.TenantGetRequest_builder{Ref: req.GetRef(), Select: app.TenantSelect_builder{All: z.Ptr(true)}.Build()}.Build()
-			}, &answers}
-		}, "app.Tenant")
-
-		x.NoError(write(s))
-		x.Len(answers, 1, "the gate read the tenant once")
-		x.Equal(codes.PermissionDenied, status.Code(answers[0]), "the layer's own read went round the relations: %v", answers[0])
-	})
-	t.Run("the same question", func(t *testing.T) {
-		x := require.New(t)
-		d := pdtest.NewEngine(t)
-		d.Refuse(b.Tenant)
-		answers := []error{}
-		s := withLayer(t, b, d, func(next app.Server) app.Server {
-			return peeking{app.NewOverlay(next), func(req *app.TenantGetRequest) *app.TenantGetRequest {
-				return app.TenantGetRequest_builder{Ref: req.GetRef()}.Build()
-			}, &answers}
-		}, "app.Tenant")
-
-		err := write(s)
-		x.Len(answers, 1, "the gate read the tenant once")
-		x.NoError(answers[0], "the layer's read of the very same question was asked of the relations")
-		x.Equal(codes.PermissionDenied, status.Code(err), "the gate's read, sent on after it, went round the relations: %v", err)
-	})
-}
-
-// TestAStepsReadSentOnAsACopyIsTheGatesRead: a layer of an app's between the
-// gate and the Sink may send a read on as a copy of the request it was given,
-// which is what Go does before it changes one. A copy of the gate's read of a
-// row a name goes through is that read: answered by the scope, and the
-// relations asked nothing about it. So with a Guard of the tenant, or of
-// everything, and an engine that refuses the caller its own tenant's row, a
-// Get, a Patch and an Apply of the caller's robot by its slug are made, as
-// they are with no such layer.
-func TestAStepsReadSentOnAsACopyIsTheGatesRead(t *testing.T) {
-	b, ctx := build(t)
-	b.robot(t, ctx, b.Tenant, "arm")
-	in := b.as(ctx)
-	ref := ownSlug(b, "arm")
-
-	for _, entities := range [][]string{{"*.*"}, {"app.Tenant"}} {
-		t.Run(fmt.Sprint(entities), func(t *testing.T) {
-			x := require.New(t)
-			d := pdtest.NewEngine(t)
-			d.Refuse(b.Tenant)
-			answers := []error{}
-			s := withLayer(t, b, d, func(next app.Server) app.Server {
-				return copying{app.NewOverlay(next), 1, &answers}
-			}, entities...)
-
-			_, err := s.Robot().Get(in, app.RobotGetRequest_builder{Ref: ref}.Build())
-			x.NoError(err, "Get")
-			_, err = s.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: ref, DateUpdatedForce: z.Ptr(true), Keeper: z.Ptr("k")}.Build())
-			x.NoError(err, "Patch")
-			_, err = s.Robot().Apply(in, app.RobotApplyRequest_builder{Ref: ref,
-				Patch: patch.MustNewUntyped(patch.Target(patch.Name("keeper")).Assign(patch.Str("k2")))}.Build())
-			x.NoError(err, "Apply")
-
-			for _, q := range d.Take() {
-				x.NotEqual(app.TenantService_Get_FullMethodName, q.By, "the engine was asked about the step: %v", q)
-			}
-		})
-	}
-}
-
-// TestTheGatesReadOfAStepIsAnsweredOnce: the mark is the gate's read of a
-// step, answered once. A layer that sends it on twice, as two copies, has the
-// first answered by the scope and the second asked of the relations like any
-// other read -- refused here -- and the write goes on with the first.
-func TestTheGatesReadOfAStepIsAnsweredOnce(t *testing.T) {
-	x := require.New(t)
-	b, ctx := build(t)
-	b.robot(t, ctx, b.Tenant, "arm")
-	d := pdtest.NewEngine(t)
-	d.Refuse(b.Tenant)
-	answers := []error{}
-	s := withLayer(t, b, d, func(next app.Server) app.Server {
-		return copying{app.NewOverlay(next), 2, &answers}
-	}, "app.Tenant")
-
-	_, err := s.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: ownSlug(b, "arm"), DateUpdatedForce: z.Ptr(true)}.Build())
-	x.NoError(err)
-	x.Len(answers, 2)
-	x.NoError(answers[0], "the first copy")
-	x.Equal(codes.PermissionDenied, status.Code(answers[1]), "the second copy went round the relations: %v", answers[1])
-
-	asked := 0
-	for _, q := range d.Take() {
-		if q.By == app.TenantService_Get_FullMethodName {
-			asked++
-		}
-	}
-	x.Equal(1, asked, "the engine was asked about the second copy, and only it")
 }

@@ -12,6 +12,35 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A name is resolved within the wall by the server behind, for every verb
+
+**It applies to you** if an entity of yours is named through another row -- a
+unique index over an edge, such as a slug through its tenant -- and a layer of
+yours behind the gate reads, counts or refuses the `Get`s it is called with, or
+you serve a walled sink with no gate in front. Otherwise nothing is asked.
+
+The server behind resolves a reference by name within the scope it is built
+with: the row and every row the name goes through, each narrowed by its own
+entity's scope (`bare.<Entity>PickWithin`), in a `Get`, an `Erase`, a `Patch`
+and an `Apply` alike. A name through a row the caller cannot see is a name of
+no row, answered as a name nobody has is answered. So:
+
+- The gate reads nothing for a call's own name. A `Patch` or an `Apply` by
+  name calls no `Get` of the rows the name goes through on the layers behind
+  the gate, and the relations are asked about the call's own row only, as
+  ever. An entity whose only question at the gate was its name -- no edge that
+  moves, no file, not a holder -- has no `Patch` or `Apply` of the gate's.
+- A walled sink with no gate in front answers a write by a name through
+  another tenant as the gated stack does: as a name nobody has. A write of
+  yours through such a sink needs no read of its own for it.
+- `seen.Walled` is gone: nothing asks it. `seen.Visible` is the one question
+  a transaction remembers.
+
+Nothing in your code is to be changed unless it called `seen.Walled`. It
+needs a payday whose `go.mod` requires
+`github.com/protobuf-orm/protoc-gen-orm-ent`
+`v0.0.0-20261213143016-d9c87bb622ec` or later, and `pd gen` run again.
+
 ## A row's version never goes back
 
 **It applies to you** if your app has an entity with a version field
