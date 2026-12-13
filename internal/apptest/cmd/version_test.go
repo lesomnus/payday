@@ -20,18 +20,17 @@ import (
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
-// A row's version is a time, stamped by the process that writes, and read
-// before the statement is sent (payday#386). So it orders two states of a row
-// only as well as the writes were checked and the writers' clocks agree; these
-// are the documented limits, in docs/guide/schema.md at the version field.
+// A row's version never goes back: a write stamps the later of its clock and a
+// microsecond past the version the row holds, read under the write's own lock
+// (docs/guide/schema.md, at the version field). So a replica whose clock is
+// behind, and a write that read its time before another that was executed
+// first, leave a version later than the one before it.
 //
-// A clock handed in (`bare.WithClock`) makes each order of stamps that two
-// processes, or two racing writes, can arrive at, without a race: a write
-// stamped at `t1` whose UPDATE waits on a row lock while another, stamped at
-// `t2` after it, commits first, is executed in the order a second process
-// whose clock answers `t1` gives when it writes after the first. That two
-// checked writes of one state are one applied and one refused is
-// TestAPatchWhoseVersionMovedIsRefused.
+// A clock handed in (`bare.WithClock`) makes a replica whose clock is behind
+// without a race. The race itself -- a write held after it read its time while
+// another of the row commits -- is the generator's to hold, and its own tests
+// hold it on PostgreSQL. That two checked writes of one state are one applied
+// and one refused is TestAPatchWhoseVersionMovedIsRefused.
 
 // replica is the app's walled stack on `b`'s database as a second process
 // serves it, whose clock answers `clock`: what a replica of the deployment
@@ -83,14 +82,12 @@ func versionIs(v *timestamppb.Timestamp) patch.Op {
 	))
 }
 
-// TestAVersionGoesBackByAWriteThatChecksNothing: a write that checks nothing
-// of the version -- a Patch with `date_updated_force`, an Apply whose document
-// tests nothing, a soft Erase -- stamped by a clock behind the row's version
-// is applied, and leaves the row with what it wrote and a version earlier
-// than the one it held before. Two such writes racing arrive at the same
-// statement order: each reads its stamp before its UPDATE, and the one
-// stamped first can be executed last.
-func TestAVersionGoesBackByAWriteThatChecksNothing(t *testing.T) {
+// TestAVersionNeverGoesBackByAWriteThatChecksNothing: a write that checks
+// nothing of the version -- a Patch with `date_updated_force`, an Apply whose
+// document tests nothing, a soft Erase -- from a replica whose clock is behind
+// the row's version is applied, and stamps a microsecond past the version the
+// row held.
+func TestAVersionNeverGoesBackByAWriteThatChecksNothing(t *testing.T) {
 	b, ctx := build(t)
 	in := b.as(ctx)
 	for _, tc := range []struct {
@@ -125,19 +122,16 @@ func TestAVersionGoesBackByAWriteThatChecksNothing(t *testing.T) {
 			} else {
 				x.NotNil(row.DateErased, "erased")
 			}
-			x.True(row.DateUpdated.Equal(behind), "stamped %s", row.DateUpdated)
-			x.True(row.DateUpdated.Before(was), "the version went back: %s, and before it %s", row.DateUpdated, was)
+			x.True(row.DateUpdated.Equal(was.Add(time.Microsecond)), "stamped %s, and before it %s", row.DateUpdated, was)
 		})
 	}
 }
 
-// TestAVersionGoesBackByACheckedWriteFromAClockBehind: a check does not keep
-// the version from going back when the writer's clock is behind -- a Patch
-// naming the version the row holds, and an Apply whose document tests it, are
-// applied and stamp an earlier time. What a check still holds is whether the
-// row changed since it was read: the version the row held before is refused
-// afterwards, and the earlier one it holds now is taken.
-func TestAVersionGoesBackByACheckedWriteFromAClockBehind(t *testing.T) {
+// TestACheckedWriteFromAClockBehindStepsPastTheVersion: a Patch naming the
+// version the row holds, and an Apply whose document tests it, from a replica
+// whose clock is behind, are applied and stamp a later version. The version
+// they named is refused afterwards, and the one the row holds now is taken.
+func TestACheckedWriteFromAClockBehindStepsPastTheVersion(t *testing.T) {
 	b, ctx := build(t)
 	in := b.as(ctx)
 	for _, tc := range []struct {
@@ -160,25 +154,23 @@ func TestAVersionGoesBackByACheckedWriteFromAClockBehind(t *testing.T) {
 			got, err := tc.write(replica(t, b, func() time.Time { return behind }), v)
 			x.NoError(err, "the check held: the row is in the state the write named")
 			x.Equal("vc-checked", got.GetAlias())
-			x.True(got.GetDateUpdated().AsTime().Equal(behind))
-			x.True(got.GetDateUpdated().AsTime().Before(was), "the version went back")
+			x.True(got.GetDateUpdated().AsTime().After(was), "the version is %s, and before it %s", got.GetDateUpdated().AsTime(), was)
 
 			_, err = b.Walled.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: v.Ref(), DateUpdated: v.GetDateUpdated(), Alias: z.Ptr("vc-stale-" + tc.short)}.Build())
 			x.Equal(codes.FailedPrecondition, status.Code(err), "the row changed since that version was read")
 			_, err = b.Walled.Robot().Apply(in, app.RobotApplyRequest_builder{Ref: v.Ref(), Patch: patch.MustNewUntyped(versionIs(v.GetDateUpdated()), aliasTo("vc-stale-"+tc.short))}.Build())
 			x.Equal(codes.FailedPrecondition, status.Code(err), "and so does a document that tests it")
 			_, err = b.Walled.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: v.Ref(), DateUpdated: got.GetDateUpdated(), Alias: z.Ptr("vc-fresh-" + tc.short)}.Build())
-			x.NoError(err, "and the version it holds now, earlier, is the one a write names")
+			x.NoError(err, "and the version it holds now is the one a write names")
 		})
 	}
 }
 
-// TestAVersionThatComesBackToOneAReaderHoldsIsNoChange: the check is that the
-// row holds the version the write names, and nothing more. A writer whose
-// clock is behind by exactly the time between two writes stamps a version the
-// row held before, and a reader still holding that one -- read two states
-// ago -- has its write applied over both changes, refused by nothing.
-func TestAVersionThatComesBackToOneAReaderHoldsIsNoChange(t *testing.T) {
+// TestAVersionNeverComesBackToOneAReaderHolds: a writer whose clock is behind
+// by exactly the time between two writes stamps past the version the row
+// holds, not the one it held before; so a reader still holding that one --
+// read two states ago -- is refused.
+func TestAVersionNeverComesBackToOneAReaderHolds(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
 	in := b.as(ctx)
@@ -188,75 +180,50 @@ func TestAVersionThatComesBackToOneAReaderHoldsIsNoChange(t *testing.T) {
 	later, err := b.Walled.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: v.Ref(), DateUpdated: read, Alias: z.Ptr("vd-second")}.Build())
 	x.NoError(err)
 	x.True(later.GetDateUpdated().AsTime().After(read.AsTime()))
-	_, err = replica(t, b, func() time.Time { return read.AsTime() }).Robot().Patch(in, app.RobotPatchRequest_builder{
+	third, err := replica(t, b, func() time.Time { return read.AsTime() }).Robot().Patch(in, app.RobotPatchRequest_builder{
 		Ref: v.Ref(), DateUpdated: later.GetDateUpdated(), Alias: z.Ptr("vd-third"),
 	}.Build())
 	x.NoError(err)
+	x.True(third.GetDateUpdated().AsTime().After(later.GetDateUpdated().AsTime()), "the version is %s, and before it %s",
+		third.GetDateUpdated().AsTime(), later.GetDateUpdated().AsTime())
 
-	got, err := b.Walled.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: v.Ref(), DateUpdated: read, Alias: z.Ptr("vd-stale")}.Build())
-	x.NoError(err, "a version read two states ago is taken")
-	x.Equal("vd-stale", got.GetAlias())
+	_, err = b.Walled.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: v.Ref(), DateUpdated: read, Alias: z.Ptr("vd-stale")}.Build())
+	x.Equal(codes.FailedPrecondition, status.Code(err), "a version read two states ago is refused")
 }
 
-// TestIndexKeepsTheEarlierDocumentWhenAVersionGoesBack: a row written twice,
-// the second write stamped earlier than the first, leaves the engine holding
-// the first write's document -- the second's put is older and dropped. A
-// search in a literal mode does not show the stale text as a match: the
-// candidate it makes is read back as the row is and matched again, and
-// dropped. In the unspecified mode the engine's word stands, and the row is
-// found by what it used to say and shown as it is. The row's next write, or
-// the index made again, puts it right.
-func TestIndexKeepsTheEarlierDocumentWhenAVersionGoesBack(t *testing.T) {
+// TestIndexFollowsAWriteFromAClockBehind: a row written from a replica whose
+// clock is behind the one that stamped it is put at a later version, so the
+// engine takes the new document and a search finds the row by what it says
+// now. That an engine drops an older put is the engine's contract
+// (pdtest.TestASearchEngineKeepsTheNewestWrite); a version that never goes
+// back is what keeps a write from being one.
+func TestIndexFollowsAWriteFromAClockBehind(t *testing.T) {
 	x := require.New(t)
 	b, ctx, e := keptIndex(t)
 	in := b.as(ctx)
 	srv, err := b.Resources(ctx, cmd0)
 	x.NoError(err)
 	contains := matching(pdpb.SearchMatch_SEARCH_MATCH_CONTAINS)
-	found := func(q string, f ...func(*pdpb.SearchRequest_builder)) []string {
+	found := func(q string) []string {
 		t.Helper()
-		res, err := srv.Search(in, searchFor(q, append(f, ofTypes("app.Robot"))...))
+		res, err := srv.Search(in, searchFor(q, contains, ofTypes("app.Robot")))
 		x.NoError(err)
 		return foundNames(t, res)
-	}
-	indexed := func(id []byte) []string {
-		t.Helper()
-		d, ok := e.Doc("robot", idOf(t, id))
-		x.True(ok)
-		return texts(d)
-	}
-	back := func(v *app.Robot, alias string) {
-		t.Helper()
-		behind := b.robotNow(t, ctx, v).GetDateUpdated().AsTime().Add(-time.Second)
-		_, err := replica(t, b, func() time.Time { return behind }).Robot().Patch(in, app.RobotPatchRequest_builder{
-			Ref: v.Ref(), DateUpdatedForce: z.Ptr(true), Alias: z.Ptr(alias),
-		}.Build())
-		x.NoError(err)
-		drain(t, ctx, *b.Index)
 	}
 
 	v := b.armAt(t, ctx, "ve-first")
 	drain(t, ctx, *b.Index)
-	x.Equal([]string{"ve-first"}, indexed(v.GetId()))
 
-	back(v, "ve-second")
-	x.Equal([]string{"ve-first"}, indexed(v.GetId()), "the put of the second write is older, and dropped")
-	x.Empty(found("ve-second", contains), "the engine holds nothing of the second write")
-	x.Empty(found("ve-first", contains), "read back as it is, the row does not match again")
-	x.Equal([]string{"ve-second"}, found("ve-first"), "the engine's word stands, and the row is shown as it is")
-
-	// The row's next write, on a clock that agrees with the first's.
-	_, err = b.Walled.Robot().Patch(in, app.RobotPatchRequest_builder{Ref: v.Ref(), DateUpdatedForce: z.Ptr(true), Alias: z.Ptr("ve-third")}.Build())
+	behind := b.robotNow(t, ctx, v).GetDateUpdated().AsTime().Add(-time.Second)
+	_, err = replica(t, b, func() time.Time { return behind }).Robot().Patch(in, app.RobotPatchRequest_builder{
+		Ref: v.Ref(), DateUpdatedForce: z.Ptr(true), Alias: z.Ptr("ve-second"),
+	}.Build())
 	x.NoError(err)
 	drain(t, ctx, *b.Index)
-	x.Equal([]string{"ve-third"}, indexed(v.GetId()))
-	x.Equal([]string{"ve-third"}, found("ve-third", contains))
 
-	// Behind again, and the index made again from the rows.
-	back(v, "ve-fourth")
-	x.Equal([]string{"ve-third"}, indexed(v.GetId()))
-	_, err = b.Index.Reindex(ctx)
-	x.NoError(err)
-	x.Equal([]string{"ve-fourth"}, indexed(v.GetId()))
-	x.Equal([]string{"ve-fourth"}, found("ve-fourth", contains))
+	d, ok := e.Doc("robot", idOf(t, v.GetId()))
+	x.True(ok)
+	x.Equal([]string{"ve-second"}, texts(d), "the put of the second write is the newer")
+	x.Equal([]string{"ve-second"}, found("ve-second"))
+	x.Empty(found("ve-first"))
 }

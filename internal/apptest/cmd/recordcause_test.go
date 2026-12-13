@@ -30,7 +30,8 @@ import (
 // An app that tries again a transaction the store aborted reads the driver's
 // error with errors.As, and it reads it whichever statement was aborted: the
 // write's answer keeps what the recorder returned beneath this server's own
-// words (payday#325). What a client is told does not move.
+// words (payday#325). What a client is told is those words alone, which name
+// the RPC and nothing of the cause; the cause is on the server's log.
 
 // aborted is a driver's error for a transaction the database gave up on, as a
 // type of its own, which is how an app recognises one.
@@ -126,11 +127,24 @@ func callLog(w *said) []string {
 	return vs
 }
 
-func TestARecordersFailureKeepsItsCause(t *testing.T) {
-	// Read off `main` before the cause was kept, and held byte for byte.
-	const words = "record the write by /app.RobotService/Add: ERROR: deadlock detected (SQLSTATE 40P01)"
+// beneath is the lines of `w` that say the cause beneath an Internal status.
+func beneath(w *said) []string {
+	vs := []string{}
+	for _, l := range strings.Split(w.String(), "\n") {
+		if strings.Contains(l, "answered Internal over a cause its words do not say") {
+			vs = append(vs, l)
+		}
+	}
+	return vs
+}
 
-	t.Run("a driver's error is Internal in the same words, and an app reaches it", func(t *testing.T) {
+func TestARecordersFailureKeepsItsCause(t *testing.T) {
+	// The words are the server's: the RPC the write was, and nothing the
+	// recorder said.
+	const words = "record the write by " + app.RobotService_Add_FullMethodName
+	cause := (&aborted{state: "40P01"}).Error()
+
+	t.Run("a driver's error is Internal in the server's words, on the log, and an app reaches it", func(t *testing.T) {
 		x := require.New(t)
 		c, w, ctx, b, inner, outer := serveRecording(t, recording(func(context.Context) error {
 			return &aborted{state: "40P01"}
@@ -140,7 +154,10 @@ func TestARecordersFailureKeepsItsCause(t *testing.T) {
 		s, ok := status.FromError(err)
 		x.True(ok)
 		x.Equal(codes.Internal, s.Code(), err)
-		x.Equal(words, s.Message(), "a client reads what it read before")
+		x.Equal(words, s.Message(), "a client reads the server's words")
+		x.NotContains(err.Error(), "deadlock", "and nothing of the cause")
+		x.NotContains(err.Error(), "40P01")
+		x.Empty(s.Details())
 
 		for name, v := range map[string]*seen{"beneath the gate": inner, "outside the whole chain": outer} {
 			err := v.of(app.RobotService_Add_FullMethodName)
@@ -154,6 +171,13 @@ func TestARecordersFailureKeepsItsCause(t *testing.T) {
 
 		x.Eventually(func() bool { return len(callLog(w)) > 0 }, 10*time.Second, 10*time.Millisecond)
 		x.Contains(callLog(w)[0], "rpc.grpc.status=Internal")
+
+		// The cause is on the log, once, at ERROR, under the method.
+		lines := beneath(w)
+		x.Len(lines, 1, w.String())
+		x.Contains(lines[0], "level=ERROR")
+		x.Contains(lines[0], "grpc.method="+app.RobotService_Add_FullMethodName)
+		x.Contains(lines[0], cause)
 	})
 
 	t.Run("a caller who left while it was written is Canceled, and nothing blames the store", func(t *testing.T) {
@@ -193,6 +217,7 @@ func TestARecordersFailureKeepsItsCause(t *testing.T) {
 		x.Contains(lines[0], "rpc.grpc.status=Canceled")
 		x.Contains(lines[0], "level=WARN")
 		x.Empty(logged(w), "a caller who left is no fault of the server's")
+		x.Empty(beneath(w))
 		x.NotContains(w.String(), "level=ERROR")
 	})
 }

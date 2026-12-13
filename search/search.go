@@ -135,7 +135,9 @@
 //     `date_updated`, which every write of the row stamps -- Add, Patch,
 //     Apply, a soft Erase, and a write of the app's own through the sink. The
 //     same state is the same version wherever it is read, and a later state a
-//     later one. A clock read when the row is read would not do: two
+//     later one: a write stamps past the version the row holds, whatever its
+//     clock says, so a version never goes back. A clock read when the row is
+//     read would not do: two
 //     processes' clocks disagree, and of two reads one of an older state can
 //     take its time after one of a newer state takes its own.
 //   - The removal of a row erased softly is versioned by the row's own state
@@ -168,12 +170,6 @@
 //     `d` later, puts it right, and so does making the index again. A search
 //     reads every candidate back, so a stale document finds a row by what it
 //     held and shows it as it is.
-//   - A row's version is stamped by the clock of the process that wrote it.
-//     Two writes of one row from two processes, closer together than their
-//     clocks are apart, may stamp the later state with the earlier time, and
-//     its document then waits for the row's next write. The version is the
-//     row's compare-and-swap token, and what a `Watch` orders by: this is
-//     their edge too.
 //   - A row that comes back after its document was removed -- written again
 //     beneath the servers and put on the trail with `pd.Record` -- is put at
 //     the version it carries. If that is not past the removal -- a row put

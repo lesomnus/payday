@@ -19,6 +19,7 @@ import (
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
+	time "time"
 	uuid "uuid"
 )
 
@@ -99,6 +100,22 @@ func (s TenantServiceServer) image(v *apptest.Tenant) *apptest.Tenant {
 	}
 	out := proto.Clone(v).(*apptest.Tenant)
 	return out
+}
+func (s TenantServiceServer) stamp(ctx context.Context, p predicate.Tenant) (time.Time, error) {
+	q := s.Db.Tenant.Query().Where(p).Select(entTenant.FieldDateUpdated)
+	q.Modify(func(q *sql.Selector) {
+		if s.Db.Dialect() != dialect.SQLite {
+			q.ForUpdate()
+		}
+	})
+	v, err := q.Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return s.now(), nil
+		}
+		return time.Time{}, err
+	}
+	return stampAfter(s.now(), v.DateUpdated), nil
 }
 
 // create is the row an Add of `req` writes, as a builder not yet saved,
@@ -455,7 +472,11 @@ func (s TenantServiceServer) apply(ctx context.Context, ref *apptest.TenantRef, 
 		}
 		q.Modify(mod)
 		if !plan.WritesTo(13) {
-			q.SetDateUpdated(st.now())
+			next, err := st.stamp(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			q.SetDateUpdated(next)
 		}
 		tx.Writing()
 		if n, err := q.Save(ctx); err != nil {
