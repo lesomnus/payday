@@ -15,9 +15,9 @@ it, by URLs the server hands out once its interceptors have admitted the call
 call the upload and download methods, can write the file on a row and download
 it. **An app that needs access decided file by file builds it itself**: payday
 does not decide it. And **payday does not remove a file nothing refers to**:
-one uploaded and never written on a row, or let go of by its row, stays until
-the operator reclaims it with the store's own tools
-([section 9](#9-when-a-file-goes)).
+one uploaded and never written on a row, or let go of by its row, stays in its
+namespace until the app erases it; the store's own reclaim takes only bytes no
+namespace holds ([section 9](#9-when-a-file-goes)).
 
 The runtime is the [`asset`](../../asset) package; its comments are the detail.
 The snippets use `pd` for your generated `server/pd` package and `acme` for
@@ -146,7 +146,10 @@ out at the first restart.
 tenant's files are the flob namespace `asset-<tenant>` (`asset.NamespaceOf`),
 the same tenant that is the segment of a file's URL before its digest, and the
 store asks the stores to `Use` that name. The name says where a file is, not
-who may have it. A deployment that keeps some tenants' files in another bucket
+who may have it, and it is not a permission boundary either: whoever may call
+`asset.MethodUpload` may name any tenant in the path, so an app that routes
+names to separate buckets should know that an upload can be addressed to any
+of them. A deployment that keeps some tenants' files in another bucket
 hands in stores whose `Use` routes by it, through `c.Assets.On(stores)`; payday
 has nothing to be told about it.
 
@@ -358,8 +361,8 @@ not mention it, and an `Apply` that does not write it, ask the store nothing.
 The claim asks whether the row's tenant's namespace holds the digest -- or,
 where it does not, whether the store's pool does, uploaded for another tenant
 or straight to a bucket, and then takes it into the namespace (flob's
-`PoolLinker`, which its memory, directory, database and S3 stores have) -- and
-whether its size is what the request said; nothing else. Whoever knows the
+`PoolLinker`, which its memory, directory, database, S3 and OPFS stores have)
+-- and whether its size is what the request said; nothing else. Whoever knows the
 digest may write it on a row. A refusal is at the field: a digest the store
 holds nowhere -- never uploaded, or erased from every namespace -- is
 `FailedPrecondition` at `file.ref.digest`, and in an `AddMany` at
@@ -581,7 +584,10 @@ in the database (`assets.database`) and in a bucket, and a bucket has its
 lifecycle rules. A file uploaded straight to a bucket is held by no namespace
 until a row claims it, so a reclaim takes it once it is older than the
 reclaim's grace; a claim after that is refused, and the client uploads it
-again.
+again. What a reclaim does not take is a file a namespace holds: one uploaded
+through the server, which lands in the namespace its path names, and one a row
+claimed and then let go of both stay in that namespace, whatever their age,
+until the app erases them (below).
 Neither knows which files rows refer to; a rule that expires what a row still
 refers to leaves the row's file downloading nothing.
 
@@ -950,9 +956,7 @@ exists.
 A file in a list, a map or a nested message, and one on an entity whose tenant
 can change, are refused by `pd gen` until a claim of them is written. Which row
 a downloaded file belongs to is not asked: the digest is the access right, and
-there is no index from a digest to the rows that hold it. An upload straight
-to the bucket, without the bytes passing through the server, is not here yet
-(payday#447).
+there is no index from a digest to the rows that hold it.
 
 The page `pd new` writes makes a file client and draws no file with it: its
 `Thing` has no `payday.Asset` field until the app declares one. An upload is

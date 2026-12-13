@@ -10,9 +10,10 @@ option go_package = "github.com/lesomnus/payday/pdpb";
 //
 // # The bytes do not travel in it
 //
-// A file is uploaded over HTTP, to the server's own store, and the answer is
-// its digest; a request that is about the file then carries an Asset naming
-// that digest. Carried in a message the bytes would be held whole in memory,
+// A file is uploaded over HTTP -- to the server, or straight to a bucket by a
+// URL the server hands out where its store signs one -- and is named by its
+// digest; a request that is about the file then carries an Asset naming that
+// digest. Carried in a message the bytes would be held whole in memory,
 // capped at the call's message size, and a third larger again in a browser's
 // JSON -- which is why nearly every field here is about bytes that are
 // somewhere else. `embedded` is the one way to send them in the call, and it is
@@ -21,8 +22,9 @@ option go_package = "github.com/lesomnus/payday/pdpb";
 // # A request says which file; an answer says where it is
 //
 // The server turns one into the other, and the Go package
-// `github.com/lesomnus/payday/asset` is where it does: it finds the digest
-// among what was uploaded for the row's tenant, or stores `embedded`, and
+// `github.com/lesomnus/payday/asset` is where it does: it finds the digest in
+// the row's tenant's namespace, or in the store's pool, wherever the bytes
+// were uploaded, and takes it in from there, or it stores `embedded`; and it
 // answers with a `ref` of its own writing. What the row keeps, and every read
 // answers with, is that `ref`. So `ref.url` and `ref.size` are the server's,
 // and a request's are never what a row holds.
@@ -35,9 +37,10 @@ message Asset {
   // Ref is a file already in the server's store, by its digest.
   message Ref {
     // The digest of the bytes, as "sha256:" and 64 lower-case hex digits: what
-    // the upload answered with. It is the one field of a request's `ref` the
-    // server reads, and a digest nothing was uploaded under is refused rather
-    // than kept for a file that may arrive later.
+    // the upload answered with, or what the client hashed and asked with. It
+    // is the one field of a request's `ref` the server reads, and a digest
+    // nothing was uploaded under is refused rather than kept for a file that
+    // may arrive later.
     //
     // It names the bytes and nothing else. Two uploads of the same bytes are
     // one file, whoever uploaded them and whatever they were called.

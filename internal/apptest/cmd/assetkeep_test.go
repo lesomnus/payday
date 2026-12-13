@@ -80,7 +80,8 @@ func (k *keep) robot(t *testing.T, alias string, content string) (*app.Robot, st
 
 // TestAFileARowLetGoOfStays: a row erased for good lets go of its file, and
 // the file is downloaded all the same. payday does not remove a file nothing
-// refers to; the store's own reclaim, run by the operator, does.
+// refers to, and the store's own reclaim does not either: the file is in the
+// tenant's namespace, and a reclaim takes only bytes no namespace holds.
 func TestAFileARowLetGoOfStays(t *testing.T) {
 	x := require.New(t)
 	k := keeping416(t)

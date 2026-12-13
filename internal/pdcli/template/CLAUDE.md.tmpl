@@ -163,11 +163,11 @@ cd ts && npm install && npm run dev
 ## Files are not uploaded through an RPC
 
 What to do instead, first. Declare the field as a `payday.Asset` on the entity.
-The page uploads with an `AssetClient` (`@lesomnus/payday/asset`, 0.1.8)
-that `main.tsx` and `session.tsx` make next to the transport and hand to
-`Page` as `files` -- the same address, the same `fetch`, and under a cookie
-session the `payday-identity` header the query layer sends (`IDENTITY_HEADER`,
-with the store's identity); keep the three together if you change one. A page
+The page uploads with an `AssetClient` (`@lesomnus/payday/asset`, at the
+version `ts/package.json` asks for) that `main.tsx` and `session.tsx` make
+next to the transport and hand to `Page` as `files` -- the same address, the
+same `fetch`, and under a cookie session the `payday-identity` header the
+query layer sends (`IDENTITY_HEADER`, with the store's identity); keep the three together if you change one. A page
 made before `pd new` wrote this makes none, and adds the import, the client
 and the prop as payday's `docs/guide/files.md` section 10 shows. The page
 calls `files.upload(file)`, writes the row with what the upload answered, and
@@ -186,9 +186,12 @@ entity, an RPC that streams a file in chunks, or an upload route of your own on
 the mux: each is a second door the chain, the limit and the gate's claim are
 not on. payday's `docs/guide/files.md` sections 10 to 13 say why for each.
 
-No `bytes` field on a request for a file, and no RPC that takes one. A file is
-`POST`ed over HTTP to `assets.path` (`/assets/`), which answers its digest; the
-row is written with that digest in a `payday.Asset` field of the entity, and
+No `bytes` field on a request for a file, and no RPC that takes one. A client
+hashes the file and asks `assets.path` (`/assets/`) where to send it, with a
+JSON `POST` of its digest and size; the answer is that the store holds it
+already, a URL a bucket signed (on S3) or the server's own path, where the
+bytes are `POST`ed. The clients above do all of it. The row is written with
+that digest in a `payday.Asset` field of the entity, and
 the generated gate claims it, for the tenant **of the row**, on the Add, Patch
 or Apply that sets it. A write that does not pass the gate -- through
 `Ungated`, or a layer of yours -- hands it to `s.Assets.Claim` itself, with the
@@ -207,7 +210,10 @@ the config and the two methods a policy is asked about.
 The digest is the access right: whoever knows it, and may call the upload and
 download methods, can write the file on a row and download it. A file that
 needs access decided file by file is yours to build. payday removes no file
-nothing refers to; the operator reclaims them with the store's own tools. To
+nothing refers to, and the store's own reclaim (flob's `Reclaim`, the
+operator's to run) takes only bytes no namespace holds -- an upload straight
+to a bucket that no row claimed, what an erasure left. A file in a tenant's
+namespace, uploaded through the server or let go of by its row, stays. To
 forget a person's files now, erase their rows, commit, then `pd.AssetErase`
 the digests; a tenant that leaves is `s.Assets.Empty`.
 

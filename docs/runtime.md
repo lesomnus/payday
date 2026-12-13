@@ -1698,7 +1698,10 @@ rows of one tenant share one, so no row's letting go is the file's end. And no
 loop compares the rows with the store: a file nothing refers to -- an upload
 never written on a row, a file a row let go of -- stays. Room is the
 operator's to reclaim with the store's own tools, flob's `Reclaim` and a
-bucket's lifecycle rules, which know nothing of the rows.
+bucket's lifecycle rules, which know nothing of the rows; and a reclaim takes
+only bytes no namespace holds -- an upload straight to a bucket that no row
+claimed, what an erasure left -- so a file in a tenant's namespace stays there
+until the app erases it.
 
 That is the decision payday#447 made against the pass payday#416 had built,
 which read every row's file each hour, moved what nothing referred to into an

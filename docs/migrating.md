@@ -224,7 +224,9 @@ Nothing kept moves: the URL a row holds and the namespaces are as they were.
   `Store.Compare`, `Store.Tidy`, `Compared`, `Tidied`, `DefaultHold`,
   `DefaultEvery`, `Options.Hold` and `Options.Now`. `pd doctor` no longer asks
   about the loop. Room is reclaimed by the operator with the store's own
-  tools: flob's `Reclaim`, a bucket's lifecycle rules.
+  tools: flob's `Reclaim`, a bucket's lifecycle rules. A reclaim takes only
+  bytes no namespace holds; a file in a tenant's namespace stays until the app
+  erases it.
 - **`assets.hold` and `assets.every` are gone.** A configuration that still
   writes either does not load -- `nothing reads this key` -- rather than be
   taken as though files still went; delete the line. `assets.redirect_ttl` is
