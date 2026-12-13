@@ -23,6 +23,7 @@ import (
 	asset "github.com/lesomnus/payday/asset"
 	audit "github.com/lesomnus/payday/audit"
 	auth "github.com/lesomnus/payday/auth"
+	config "github.com/lesomnus/payday/config"
 	entitle "github.com/lesomnus/payday/entitle"
 	frame "github.com/lesomnus/payday/frame"
 	gate "github.com/lesomnus/payday/gate"
@@ -26233,4 +26234,109 @@ func searchThingRows(ctx context.Context, s bare.Server, vs []*ent.Thing) ([]sea
 	}
 
 	return out, nil
+}
+
+// Searcher is this app's search as a deployment's `search` block makes it:
+// the engine it names, or none, and everything decided from that one value
+// -- whether a write is queued, the loop that keeps the engine's index or
+// the one that says a server runs with none, what puts a call's writes in
+// the index before it answers, and what a search asks. Made by
+// [NewSearcher]; each method is one place in `serve.go`:
+//
+//	searcher, err := pd.NewSearcher(ctx, c.Search, client, &content)
+//	rec := bare.Recorders{pd.Recorder(content), searcher.Recorder(), ...}
+//	s.Spin = append(s.Spin, searcher.Loops(lease)...)
+//	chain = chain.WithUnary(searcher.Unary()...) // inside the gate and the watch
+//	searched, err := searcher.Search(ctx, s.Walled, guard)
+//	resources, err := pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), searched)
+type Searcher struct {
+	// Index keeps the engine's index in step with the database, and is nil
+	// with no engine. What it says of how far behind the index is
+	// (`search.Indexer.Behind`), and an index made again on an operator's
+	// word (`Reindex`), are any process's to ask.
+	Index *search.Indexer
+
+	// Fresh puts the documents of what a call wrote into the engine before
+	// the call answers, and is nil with no engine. [Searcher.Unary] reads it
+	// as the chain is built.
+	Fresh *search.Fresh
+
+	engine  search.Engine
+	content audit.Contents
+	unkept  search.Unkept
+}
+
+// NewSearcher builds the engine `c` names -- none when it names none -- and
+// everything decided from it, on `db`. It sets `content.Search`, which every
+// writer of the queue reads -- the recorder, `Record`, `SearchTenantErased`
+// and `SearchTenantRestored` -- so it is called before the recorders are
+// made from `content`. What the loops say is said to the logger `ctx`
+// carries.
+func NewSearcher(ctx context.Context, c config.SearchConfig, db *ent.Client, content *audit.Contents) (*Searcher, error) {
+	engine, err := c.Build(ctx)
+	if err != nil {
+		return nil, err
+	}
+	content.Search = engine != nil
+	l := log.From(ctx)
+	s := &Searcher{engine: engine, content: *content}
+	if engine == nil {
+		s.unkept = search.Unkept{Queue: SearchQueue(db), Log: l}
+		return s, nil
+	}
+	s.Index = &search.Indexer{
+		Queue:  SearchQueue(db),
+		Rows:   SearchRows(db),
+		Engine: engine,
+		Shape:  search.ShapeOf(SearchNames),
+		Log:    l,
+	}
+	s.Fresh = &search.Fresh{Indexer: *s.Index}
+	return s, nil
+}
+
+// Engine is the engine the deployment named, and nil for none.
+func (s *Searcher) Engine() search.Engine { return s.engine }
+
+// Recorder puts a line on the search queue for each write of a searched
+// entity, in the write's transaction, when there is an engine to take it:
+// [SearchRecorder] of the content [NewSearcher] was given. Its place among
+// the recorders is beside the trail's, before the access record's.
+func (s *Searcher) Recorder() bare.Recorder { return SearchRecorder(s.content) }
+
+// Loops is what this process runs for the search, for its spin list: with
+// an engine the loop that keeps the index, which a lease runs in one process
+// of the deployment, and is handed `lease` to keep two reindexes apart
+// across them (nil keeps them apart within this one); with none, the loop
+// each process runs to say on the queue that it writes no line.
+func (s *Searcher) Loops(lease search.Lease) []any {
+	if s.Index == nil {
+		return []any{s.unkept}
+	}
+	s.Index.Lease = lease
+	return []any{s.Index}
+}
+
+// Unary is the interceptor that puts what a call wrote in the index before
+// the call answers -- inside the gate, since only a call that ran wrote
+// anything, and inside the watch's, so that a subscriber told of a write
+// who searches for it at once finds it -- and none with no engine, or with
+// [Searcher.Fresh] set to nil.
+func (s *Searcher) Unary() []grpc.UnaryServerInterceptor {
+	if s.Fresh == nil {
+		return nil
+	}
+	return []grpc.UnaryServerInterceptor{s.Fresh.Unary()}
+}
+
+// Search is ResourceService.Search as [Search] makes it, asking this
+// searcher's engine, as an option of the resource server. What a search
+// says of its engine is said to the logger `ctx` carries: the server's.
+func (s *Searcher) Search(ctx context.Context, stack apptest.Server, guard resource.Guard) (resource.Option, error) {
+	x, err := Search(stack, guard, s.engine)
+	if err != nil {
+		return nil, err
+	}
+	x.Log = log.From(ctx)
+	return resource.WithSearch(x), nil
 }

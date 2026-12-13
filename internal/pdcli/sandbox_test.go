@@ -252,8 +252,13 @@ func TestTheSearchGuideIsWhatIsWritten(t *testing.T) {
 	}
 
 	x.Contains(read(dir, "cmd", "serve.go"), blocks[0], "what a new app's Resources ends with")
-	x.Contains(read("..", "apptest", "cmd", "serve.go"), strings.Replace(blocks[1], "guard, nil)", "guard, s.searchEngine)", 1),
-		"what it becomes, which is the test app's")
+	// What it becomes for an app that declares a search and keeps no queue:
+	// no app here is one -- the test app keeps a queue, and its lines are
+	// § 12's searcher (TestTheQueueGuideIsWhatIsWritten) -- so what is held
+	// is that it is what the generated Searcher.Search does with an engine.
+	x.Contains(blocks[1], "searching, err := pd.Search(s.Walled, guard, nil)")
+	x.Contains(blocks[1], "searching.Log = log.From(ctx)")
+	x.Contains(blocks[1], "resource.WithSearch(searching))")
 	x.Contains(read(dir, "wasm", "main.go"), blocks[2], "the sandbox's interceptor")
 	x.Contains(read(dir, "wasm", "main.go"), blocks[3], "the sandbox's service")
 }

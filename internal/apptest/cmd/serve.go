@@ -160,26 +160,16 @@ type Server struct {
 	// one has none of its own, and a test names one.
 	Downloads []string
 
-	// searchEngine is the engine the deployment named ([Config.Search]), and
-	// nil for none; see [Server.SearchEngine]. Unexported, and set by [Build]
-	// alone, because it is one value that three things were decided from as
-	// the server was built -- whether a write is queued, whether the index is
-	// kept, and what a search asks -- and one handed over after would reach
-	// the last and not the first two: a search asking an index nothing keeps.
-	searchEngine search.Engine
-
-	// Index keeps the search engine's index in step with the database
-	// (payday#379), and is nil with no engine. Its loop is in [Server.Spin],
-	// and a lease runs it in one process of the deployment; what it says of
-	// how far behind the index is, [search.Indexer.Behind], is any process's
-	// to ask.
-	Index *search.Indexer
-
-	// Fresh puts the documents of what a call wrote into the engine before
-	// the call answers (payday#379), and is nil with no engine. It is in the
-	// chain [Server.Grpc] builds; a test that wants a call's writes found only
-	// after a pass sets it to nil before building that.
-	Fresh *search.Fresh
+	// Searcher is this app's search as the deployment's `search` block makes
+	// it (payday#379): the engine it names, or none, and everything decided
+	// from that one value -- whether a write is queued, the loop that keeps
+	// the index ([pd.Searcher.Index]) or the one that says a server runs with
+	// none, what puts a call's writes in the index before it answers
+	// ([pd.Searcher.Fresh], which a test that wants them found only after a
+	// pass sets to nil before [Server.Grpc]), and what a search asks. Set by
+	// [Build] alone: an engine handed to a built server would reach the search
+	// and not the queue's switch or the loop.
+	*pd.Searcher
 
 	// Assets is where the files rows refer to are kept (payday#410), and nil
 	// when the `assets` block names nowhere -- which this app's schema, with
@@ -263,23 +253,23 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
-	// The search engine the deployment names (payday#379), and nil for none:
-	// one value, from which everything about an index is decided here and
-	// nowhere else -- whether a write is queued for it, whether the loop that
-	// keeps it runs, and what a search asks.
+	// The search, from the engine the deployment names (payday#379), and none
+	// when it names none: one value, from which everything about an index is
+	// decided -- whether a write is queued for it, which loop runs, and what
+	// a search asks.
 	//
 	// Whether a write is queued is said on the content, which only a
 	// deployment with an engine to drain the queue says yes to: one with none
 	// would grow it by a line a write, for nobody. On the content because
 	// every write beneath the servers is handed that too -- a restore through
 	// `pd.Record`, a tenant through `pd.SearchTenantRestored` -- and one
-	// answer for all of them is what keeps them from disagreeing.
-	engine, err := c.Search.Build(ctx)
+	// answer for all of them is what keeps them from disagreeing. So it is
+	// made before the recorders are.
+	searcher, err := pd.NewSearcher(ctx, c.Search, client, &content)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	content.Search = engine != nil
 	// The access record's is last: what it writes at the commit is of the
 	// data the call's writes wrote, so it is told of each and writes once.
 	// The search queue's is before it, beside the trail's: required as the
@@ -287,7 +277,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	// with nothing to say so.
 	rec := bare.Recorders{
 		pd.Recorder(content),
-		pd.SearchRecorder(content),
+		searcher.Recorder(),
 		pd.ResourceRecorder(w, c.Watch.Outbox, nil, resource.RecorderOptions{}),
 		pd.AccessRecorder(),
 	}
@@ -365,38 +355,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Contents: content, Assets: assets, searchEngine: engine}
-
-	// What the queue says is stale, made again from the rows and written to
-	// the engine (payday#379), by a loop a lease runs in one process. With no
-	// engine there is no queue to take, and a loop of each process's own says
-	// so.
-	//
-	// The loop is told the shape of the index this build makes, and makes the
-	// index again by itself as it starts when the engine's is of another, or
-	// there is none. What a call wrote is put in the index before the call
-	// answers, by the same reader and engine, sooner than the loop does.
-	if engine != nil {
-		s.Index = &search.Indexer{
-			Queue:  pd.SearchQueue(client),
-			Rows:   pd.SearchRows(client),
-			Engine: engine,
-			Shape:  search.ShapeOf(pd.SearchNames),
-			Log:    log.From(ctx),
-		}
-		s.Spin = append(s.Spin, s.Index)
-		s.Fresh = &search.Fresh{Indexer: *s.Index}
-	} else {
-		// With none, each process says on the queue, once a minute for as
-		// long as it runs, that it writes no line for what changes: so a
-		// loop with an engine -- an old build's, in a rolling deploy to none,
-		// or this deployment's once it names one again -- leaves its index
-		// alone while any such process runs, and makes it again once the last
-		// is gone. A loop, and not a line written once as `serve` starts,
-		// because a line written once is taken out by the first loop with an
-		// engine that reads it, whoever is still running.
-		s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
-	}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Contents: content, Assets: assets, Searcher: searcher}
 
 	// The access record's reads are written a second at a time, by a loop of
 	// each process's own that writes what it holds once more as it stops.
@@ -483,13 +442,18 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 			return nil, err
 		}
 
-		// The same lease keeps a reindex an operator asks for apart from the
-		// loop's own as it starts, in whichever processes they are; see
-		// `search.ReindexName`.
-		if s.Index != nil {
-			s.Index.Lease = p.Lease
-		}
 	}
+
+	// The search's loop: with an engine, what the queue says is stale made
+	// again from the rows and written to the engine, by a loop a lease runs
+	// in one process -- told the deployment's lease, which keeps a reindex an
+	// operator asks for apart from the loop's own as it starts, in whichever
+	// processes they are (`search.ReindexName`). With none, each process says
+	// on the queue, once a minute for as long as it runs, that it writes no
+	// line for what changes, so that a loop with an engine leaves its index
+	// alone while any such process runs and makes it again once the last is
+	// gone.
+	s.Spin = append(s.Spin, s.Searcher.Loops(p.Lease)...)
 	if p.On() {
 		log.From(ctx).InfoContext(ctx, "trail: retention", "policy", p.String())
 
@@ -501,8 +465,8 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 }
 
 // SearchEngine is the engine the deployment named in [Config.Search], and nil
-// for none: what a search asks, whose index [Server.Index] keeps.
-func (s *Server) SearchEngine() search.Engine { return s.searchEngine }
+// for none: what a search asks, whose index [pd.Searcher.Index] keeps.
+func (s *Server) SearchEngine() search.Engine { return s.Searcher.Engine() }
 
 func (s *Server) Close() error {
 	if s.grants != nil {
@@ -559,10 +523,6 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	// inside the gate -- only a call that ran wrote anything -- and inside the
 	// watch's, so that a subscriber told of a write who searches for it at once
 	// finds it too.
-	var fresh []grpc.UnaryServerInterceptor
-	if s.Fresh != nil {
-		fresh = append(fresh, s.Fresh.Unary())
-	}
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 		WithUnary(auth.InterceptorUnary(h, r, s.Public)).
 		WithStream(auth.InterceptorStream(h, r, s.Public)).
@@ -570,7 +530,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor()).
-		WithUnary(fresh...).
+		WithUnary(s.Searcher.Unary()...).
 		WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
 	s.unary = grpcx.ChainUnary(chain.Unary)
 
@@ -650,16 +610,12 @@ func (s *Server) Resources(ctx context.Context, c Config) (*resource.Server, err
 	// sink, and not a second stack made for it -- so that what a List hides,
 	// a search does not find. With no engine it reads each type's List itself;
 	// with one, it asks the engine [Build] made from the configuration.
-	searching, err := pd.Search(s.Walled, guard, s.searchEngine)
+	searched, err := s.Searcher.Search(ctx, s.Walled, guard)
 	if err != nil {
 		return nil, err
 	}
-	// The server's logger, and not each request's: what a search says is of
-	// the engine, which every search shares, and `resource` is handed a
-	// logger rather than reading one off a request.
-	searching.Log = log.From(ctx)
 
-	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), resource.WithSearch(searching))
+	return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), searched)
 }
 
 // Http is what the second listener serves: `g` to a browser, the files at

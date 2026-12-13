@@ -520,10 +520,10 @@ record of what it answered, one call charged for each type searched -- is in
 ### Who a search answers
 
 Step 1 asks again, for each type's `List`, everything decided of a call --
-including the two things `auth` decided of `Search` alone, before there was a
-frame: whether the method is served to a caller with no credential, and
-whether a delegation covers it. Asked of `Search`, neither says anything of a
-`List`, so neither answer is reused. What each was decided from is handed to
+including two things decided of `Search` alone: whether the method is served
+to a caller with no credential, which `auth` decided before there was a frame,
+and whether a delegation covers it, which the gate asked of `Search`. Asked of
+`Search`, neither says anything of a `List`, so neither answer is reused. What each was decided from is handed to
 the guard instead, as a value, and asked of the `List`:
 
 - **the public set** -- the one the authentication interceptor is given
@@ -532,8 +532,9 @@ the guard instead, as a value, and asked of the `List`:
 - **what a delegation covers** -- what the app's verifier says on the frame it
   marks `Delegated`, `frame.Frame.Covers` ([representing](representing.md)). A
   delegated call is read for by a type's `List` only where the delegation
-  covers it. The verifier is not asked again: a proof it checks may be good
-  once, and a search would ask it once a type.
+  covers it, as it is served `Search` only where it covers `Search`. The
+  verifier is not asked again: a proof it checks may be good once, and a
+  search would ask it once a type.
 
 By default neither names any `List`, and so:
 
@@ -722,10 +723,11 @@ public set; see [who a search answers](#who-a-search-answers).
 
 `stack` is the served stack, standing on the walled sink: the relations
 installed on it are what an engine's query is narrowed by. A server given no
-search -- an app that declares none -- answers `Search` `Unimplemented`. An
-engine reaches it only as the value passed here: a deployment names one in its
-configuration, and the value built from that is passed here and to what keeps
-its index (section 13).
+search -- an app that declares none -- answers `Search` `Unimplemented`. These
+lines are a search with no engine (section 8). An app that keeps a queue, and
+so can be deployed with an engine, makes this option with its searcher
+instead -- `searcher.Search(ctx, stack, guard)`, section 12 -- which hands
+`pd.Search` the engine the deployment names, the one its index is kept in.
 
 `searching.Log` is where a search says that its engine failed or that every
 call to it the server allows is still waiting, and never what was typed; nil
@@ -754,11 +756,17 @@ names it.
 With an engine, a type an app's own scope narrows for the caller is read the
 same way, and said in `incomplete` the same way (section 7).
 
-It is for the browser sandbox, a development server and a test: a few hundred
-rows. It splits no words, forgives no typo, and ranks by section 2's degrees
-only -- the whole value, then its start, then anywhere -- then by the types'
-order, then by each `List`'s own. A deployment with rows to search names an
-engine.
+**It is for the browser sandbox, development and tests, not for a production
+deployment.** Its cost grows with the rows rather than the matches: every
+search reads each type's rows the caller may list, a page at a time, up to
+1000 of a type and 5000 of the whole search, and matches each in this
+process -- so a search takes longer, and reads more of the database, the more
+rows there are, and past those limits it says it did not finish
+(`incomplete`) rather than find what lies beyond them. It splits no words,
+forgives no typo, and ranks by section 2's degrees only -- the whole value,
+then its start, then anywhere -- then by the types' order, then by each
+`List`'s own. A few hundred rows are what it is for. A production deployment
+keeps a queue (section 12) and names an engine (section 13).
 
 What it does not read it says, in `incomplete`; it never cuts a type short
 silently:
@@ -887,9 +895,10 @@ return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard
 `nil` is no engine. `ctx` is the server's, which `Server.Grpc` and the sandbox
 hand `Resources`, and `searching.Log` is where a search says its engine failed
 (section 7): left nil it is `slog.Default()`, and an app that configured a
-logger wants those lines with the rest of its own. The test app's
-`cmd/serve.go` is this, with the engine its configuration names in place of
-`nil` (section 13).
+logger wants those lines with the rest of its own. An app that keeps a queue
+makes the option with its searcher instead, which asks the engine its
+configuration names and says what it has to of it to the logger of the `ctx`
+it is given (section 12); the test app's `cmd/serve.go` does.
 
 ### The sandbox
 
@@ -1004,6 +1013,7 @@ line -- and no relation or search selects it.
 | `pd.SearchTenantErased(ctx, db, content, tenant) error` | one line: every document of `tenant` removed |
 | `pd.SearchTenantRestored(ctx, db, content, tenant) error` | one line: every document of `tenant` made again from its rows |
 | `pd.SearchQueue(db *ent.Client) search.Queue` | the queue as what takes it reads it: `Now(ctx)`, the database's clock, which every time below is on; `Due(ctx, now, n)`, at most `n` lines due at `now` -- half of them never looked at, the least keys first, and half put off and due again, the earliest first, either taking what the other leaves (`search.DueSplit`); `PutOff(ctx, ids, until, why)`, those lines due at `until`, their count up for a failure, down below none for a wait on a fill, set back to none for a second write, or left as it is; `Remove(ctx, ids)`, those lines taken out; `OfKind(ctx, kind)`, every line of a kind, for lines about a whole tenant; `Count(ctx, now)`, how many are due, put off for failing, waiting a removal's second write, and waiting on a fill. And the one line saying a server runs with no engine: `Mark(ctx)`, at the database's now, `Marked(ctx)`, `Unmark(ctx, at)`, at one key, the least of the queue's domain. No wall |
+| `pd.NewSearcher(ctx, c config.SearchConfig, db *ent.Client, content *audit.Contents) (*pd.Searcher, error)` | everything below, made from the deployment's `search` block: the engine it names, or none, and `content.Search` set from it. Its methods are the places `serve.go` puts each; see [in `serve.go`](#in-servego) |
 | `pd.SearchRows(db *ent.Client) search.Rows` | the rows each line names as they are now, for the loop of section 13: each made into its document, or said erased; every row of a tenant, and every row of a type, a page at a time; and how many of a type are not erased (section 14). No wall |
 
 Every one that writes a line writes it only when `content.Search` is true.
@@ -1031,30 +1041,90 @@ with no engine keeps (below) stale while that server was alive.
 
 ### In `serve.go`
 
-The recorder goes in the servers' stack, beside the trail's, and is told by
-the trail's content whether the deployment names an engine (section 13):
+`pd.NewSearcher` makes the app's search from the one value a deployment's
+`search` block is: the engine it names, or none (section 13), and everything
+that must agree with that -- whether a write is queued, which loop runs, what
+puts a call's writes in the index before it answers, and what a search asks.
+The app says where each goes, in a handful of lines. A new app from `pd new` declares
+no search, and these are what it adds once it keeps a queue:
 
 ```go
-engine, err := c.Search.Build(ctx)
+// cmd/config.go, in Config
+Search config.SearchConfig `yaml:"search"`
+```
+
+```go
+// cmd/serve.go, Server: kept here so that Grpc and Resources reach it, and
+// its Index -- how far behind the index is, a reindex an operator asks for --
+// is there for commands
+*pd.Searcher
+```
+
+```go
+// Build: after c.Audit.Contents(), before the recorders
+searcher, err := pd.NewSearcher(ctx, c.Search, client, &content)
 if err != nil {
 	db.Close()
 	return nil, err
 }
-content.Search = engine != nil
 rec := bare.Recorders{
 	pd.Recorder(content),
-	pd.SearchRecorder(content),
+	searcher.Recorder(),
 	pd.ResourceRecorder(w, c.Watch.Outbox, nil, resource.RecorderOptions{}),
 	pd.AccessRecorder(),
 }
 ```
 
-and, with no engine, a loop of each process's own that says so on the queue
-(below, and section 13's wiring). That is the test app's. A new app keeps no queue, so `pd new` writes none of
-these lines; an app that turns the queue on adds them, and `pd doctor` says when an
-app that declares one calls `pd.SearchRecorder` nowhere in its own Go. It reads
-syntax, so it cannot say whether the recorder is in the stack the servers are
-built with, or whether `content.Search` is ever true.
+with `Searcher: searcher` where `Build` makes the `Server`, and, once the
+deployment's lease is known (nil where it names none):
+
+```go
+s.Spin = append(s.Spin, s.Searcher.Loops(p.Lease)...)
+```
+
+In `Server.Grpc`, in the chain, inside the gate and the watch's interceptor:
+
+```go
+With(s.Watch.Interceptor()).
+WithUnary(s.Searcher.Unary()...).
+```
+
+And in `Server.Resources`, in place of `pd.Search(s.Walled, guard, nil)`:
+
+```go
+searched, err := s.Searcher.Search(ctx, s.Walled, guard)
+if err != nil {
+	return nil, err
+}
+
+return pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), searched)
+```
+
+What each is:
+
+| | |
+| --- | --- |
+| `NewSearcher` | builds the engine `c` names (section 13) and sets `content.Search` to whether there is one. So it comes before the recorders, and before anything else is handed `content` -- `pd.Record`, `pd.SearchTenantErased` -- read whether to write a line |
+| `Recorder()` | `pd.SearchRecorder(content)`: beside the trail's, before the access record's, as the order of `bare.Recorders` says |
+| `Loops(lease)` | with an engine, the loop that keeps the index (section 13), handed the lease that keeps two reindexes apart across processes; with none, the loop that says so on the queue (below). Where the deployment's lease is built, since that lifecycle is the app's |
+| `Unary()` | `search.Fresh` (section 14), and nothing with no engine |
+| `Search(ctx, stack, guard)` | `pd.Search` with the same engine, as a `resource.Option`; what a search says of its engine goes to the logger `ctx` carries |
+
+Which places are left to the app, and why: the order of the recorders, the
+spin list and the chain are the app's to read in one place each, and the
+lease and the server's logger are made where `serve.go` makes them. What
+cannot be got wrong any more is what each is made of: they are one engine,
+and none is built without its parts.
+
+`pd doctor` says when an app that keeps a queue builds no `pd.NewSearcher`,
+or never calls its `Recorder()` or its `Loops`. It reads syntax, so it cannot
+say whether the recorder is in the stack the servers are built with, whether
+the loops reach the `spin.Run` that runs them, or whether `Unary()` and
+`Search` are placed.
+
+The functions the searcher is made of stay exported (above); an app that
+wired them by hand keeps building, and `pd doctor` asks it to use the
+searcher.
 
 ### With no engine, one line kept
 
@@ -1210,48 +1280,88 @@ The browser sandbox names none and can name none: it links no adapter, and
 
 ### The three places it reaches
 
-The engine is one value, built where the server is (section 12's lines), and
-it reaches three things that must agree: whether a write is queued
-(`content.Search`), the loop that takes the queue, and what a search asks. The
+The engine is one value, built by `pd.NewSearcher` from the configuration
+(section 12), and it reaches three things that must agree: whether a write is
+queued (`content.Search`), the loop that takes the queue, and what a search
+asks. The searcher makes all three from it, so they cannot be handed two. The
 loop indexes every searched type; a search asks the engine only about the
 types not narrowed for its caller by more than the query says, and reads the
-others by their `List`s (section 7). The loop is in the spin list, and only
-with an engine; with none, the loop that keeps the line of section 12 is, which
-each process runs for itself:
+others by their `List`s (section 7). With an engine its `Loops` is the
+`search.Indexer`, a loop a lease runs in one process; with none, the loop
+that keeps the line of section 12, which each process runs for itself.
+
+The indexer is told the process's logger, which it says what it does in, and
+`Shape`, what this build makes an index for (section 14). `searcher.Index` is
+it, for what any process asks of it -- how far behind it is, an index made
+again on an operator's word -- and `searcher.Fresh` puts what a call wrote in
+the index before it answers (section 14).
+
+### Asking the engine from an app's own RPC
+
+`ResourceService.Search` is one way to search; an RPC of the app's own that
+asks the engine is another, and a supported one -- for an entity's own search
+box, with its own request and its own answer. Hand
+the layer the engine (`searcher.Engine()`, nil with none), ask it with a
+`search.Query`, and read each candidate back through the stack, as the
+caller:
 
 ```go
-if engine != nil {
-	s.Index = &search.Indexer{
-		Queue:  pd.SearchQueue(client),
-		Rows:   pd.SearchRows(client),
-		Engine: engine,
-		Shape:  search.ShapeOf(pd.SearchNames),
-		Log:    log.From(ctx),
+// A layer of the app's, behind the gate: the frame holds the tenants the
+// gate decided this call sees.
+func (s robots) Find(ctx context.Context, req *app.RobotFindRequest) (*app.RobotFindResponse, error) {
+	if s.engine == nil {
+		return nil, status.Error(codes.Unimplemented, "find needs a search engine")
 	}
-	s.Spin = append(s.Spin, s.Index)
-	s.Fresh = &search.Fresh{Indexer: *s.Index}
-} else {
-	s.Spin = append(s.Spin, search.Unkept{Queue: pd.SearchQueue(client), Log: log.From(ctx)})
+	name, _ := pd.SearchNames.Entity("app.Robot")
+	tenants := search.Every()
+	vs, all, err := frame.Narrow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !all {
+		ids := make([]pdid.Id, len(vs))
+		for i, v := range vs {
+			ids[i] = pdid.Id(v)
+		}
+		tenants = search.Only(ids...)
+	}
+	hits, _, err := s.engine.Find(ctx, search.Query{
+		Text: search.Fold(req.GetText()),
+		Mode: search.Prefix,
+		Kinds: []search.Kind{{
+			Type:     name.Type,
+			Tenants:  tenants,
+			Readable: search.Every(),
+			Fields:   []int32{name.Fields[0].Number},
+		}},
+		Limit: 20,
+	})
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "search is unavailable; try again")
+	}
+
+	// A candidate is the engine's word: read it back as the caller, so that
+	// the wall, the policy and the app's own layers decide what is answered.
+	fs := make([]*app.RobotFilter, len(hits))
+	for i, h := range hits {
+		fs[i] = app.RobotFilter_builder{Ref: app.RobotRef_builder{Id: h.ID.Bytes()}.Build()}.Build()
+	}
+	rows, err := s.Next().Robot().List(ctx, app.RobotListRequest_builder{Filters: fs}.Build())
+	if err != nil {
+		return nil, err
+	}
+	return app.RobotFindResponse_builder{Items: rows.GetItems()}.Build(), nil
 }
 ```
 
-`Log` is the process's logger, which the loop says what it does in; nil is
-`slog.Default()`. `Shape` is what this build makes an index for, and
-`s.Fresh` puts what a call wrote in the index before it answers: both are
-section 14. And `Server.Resources` hands the same value to `pd.Search` where section 10
-has `nil`. The test app keeps it in an unexported field set by `Build` alone,
-read with `Server.SearchEngine()`: an engine handed to a built server would
-reach the search and not the queue's switch or the loop, which is a search
-asking an index nothing keeps.
-
-`pd doctor` says when an app that keeps a queue builds no `search.Indexer`,
-builds one without its `Queue`, `Rows`, `Engine` or `Shape`, never hands it to
-the spin list, or builds no `search.Fresh`; and when it runs no `search.Unkept`
-with its `Queue`. It reads syntax, so it cannot say whether the engine the loop
-is given is the one the other two were, nor whether the `search.Unkept` runs
-exactly when no engine is named -- one run beside an engine keeps saying a
-server with no engine runs, and the index is never made again for it, which
-the loop says at ERROR once a minute.
+`Tenants` is what the wall would narrow a read of the type to, and the query
+is the engine's to hold to it; the read back holds every row to everything a
+`List` is held to, whatever the engine answered. With relations on
+the sink, `Readable` is what the relations list of the type
+(`relation.Lister`) rather than `search.Every()`, as `ResourceService.Search`
+puts it (section 7): otherwise the engine's page holds candidates the read
+back drops, and a short page says they were there. The read back keeps the
+engine's order only if the app puts the rows back in it.
 
 ### How the index follows the rows
 
@@ -1568,19 +1678,13 @@ returned without an error, and its transaction has committed, the interceptor
 reads those rows as they are now and writes their documents, as a pass would
 (`Indexer.Refresh`); only then does the answer go.
 
-```go
-var fresh []grpc.UnaryServerInterceptor
-if s.Fresh != nil {
-	fresh = append(fresh, s.Fresh.Unary())
-}
-```
-
-and in the chain, inside the gate and the watch's interceptor:
+It is the searcher's `Unary()`, in the chain inside the gate and the watch's
+interceptor:
 
 ```text
 ...With(gate.Interceptor(s.Policy)).
    With(s.Watch.Interceptor()).
-   WithUnary(fresh...).
+   WithUnary(s.Searcher.Unary()...).
    WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
 ```
 
@@ -1602,7 +1706,8 @@ It is the sooner way, never the only one, and **never the call's failure**:
   indexed here -- not the first 500, which would be a save found in part --
   and the loop does them all. A stream has nothing indexed.
 
-With no engine, `s.Fresh` is nil and nothing is noted.
+With no engine, `searcher.Fresh` is nil, `Unary()` is nothing, and nothing is
+noted.
 
 ### Making the index again
 

@@ -72,6 +72,11 @@ func Decide(ctx context.Context, p Policy, method string) (context.Context, erro
 	if err := Direct(ctx, method); err != nil {
 		return nil, err
 	}
+	// A delegated caller acts within what its delegation covers, and this is
+	// the method being decided: asked of every one, as Direct is.
+	if err := Covered(ctx, method); err != nil {
+		return nil, err
+	}
 
 	c := Call{Actor: f.Actor, Tenant: f.Tenant, Name: f.Name, Row: f.Row, Action: method, Account: f.Account, AsAccount: f.AsAccount()}
 	if f.Caller != nil {
