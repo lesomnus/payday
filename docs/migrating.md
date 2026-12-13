@@ -12,6 +12,41 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A delegated call is held to `Covers` for every method
+
+**It applies to you** if your app has a `Presence` verifier that marks a frame
+`Delegated` ([representing](guide/representing.md#let-a-delegation-be-an-agents-whole-authority)).
+One that never sets `Delegated` asks nothing.
+
+`gate.Decide` asks `frame.Frame.Covers` of every method it decides for a
+delegated call -- the method gRPC dispatched, unary or stream, the file
+methods `/payday.AssetService/Upload` and `/Download` included -- as it does
+of the per-type reads of `ResourceService/Watch` and `Search`. A
+method `Covers` does not cover is refused, `PermissionDenied`, before the
+policy is asked; a verifier that sets no `Covers` has every call it lets in
+refused.
+
+A verifier that sets `Covers` from the delegation's own list keeps working.
+The check it made of `c.Method` against the same list can go:
+
+```go
+// before
+if !delegation.Covers(c.Method) {
+	return nil, status.Error(codes.PermissionDenied, "not delegated")
+}
+...
+person.Covers = delegation.Covers
+
+// after
+person.Covers = delegation.Covers
+```
+
+A verifier that held the method itself and set no `Covers` sets it now, to
+the same list, or every delegated call is refused. A `Covers` that named only
+the reads made under other names -- a type's `Get` or `List` -- names the
+methods the agent calls as well: `ResourceService/Watch` or `Search`, and each
+entity method it is delegated.
+
 ## A shared sandbox keeps its files beside its database, not in it
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`, a

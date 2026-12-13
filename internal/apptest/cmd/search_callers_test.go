@@ -91,10 +91,10 @@ func TestSearchServedToAnybodyFindsNothing(t *testing.T) {
 
 // TestSearchByADelegationFindsNothing: an agent holding a delegation -- the
 // app's verifier, which marks its frame Delegated and is then all that stands
-// between the agent and what its person may do -- is refused every type,
-// PermissionDenied: whether the delegation covers Search or not, and whether
-// or not it covers the List each type is read by. Its verifier was asked about
-// the method dispatched, and is not asked again.
+// between the agent and what its person may do -- whose verifier said nothing
+// of what the delegation covers is refused every method, PermissionDenied:
+// the List and Search themselves, whatever the verifier let in, and the
+// engine is never asked.
 func TestSearchByADelegationFindsNothing(t *testing.T) {
 	w := newSearched(t)
 	w.robot(t, w.Tenant, "dg-robot", "")
@@ -116,27 +116,24 @@ func TestSearchByADelegationFindsNothing(t *testing.T) {
 			conn := w.served(t, w.stack, e, auth.Represent(cmd.Resolver(w.Ungated), verify), auth.PublicDefault)
 			ctx := metadata.AppendToOutgoingContext(w.travels(w.ctx), auth.PresenceHeader, "delegation-1", auth.SubjectHeader, w.Holder.String())
 
-			listed, err := app.NewRobotServiceClient(conn).List(ctx, app.RobotListRequest_builder{}.Build())
+			_, err := app.NewRobotServiceClient(conn).List(ctx, app.RobotListRequest_builder{}.Build())
+			x.Equal(codes.PermissionDenied, status.Code(err))
 			if covers[app.RobotService_List_FullMethodName] {
-				x.NoError(err)
-				x.Len(listed.GetItems(), 1)
-			} else {
-				x.Equal(codes.PermissionDenied, status.Code(err), "the delegation does not cover List")
+				x.Contains(status.Convert(err).Message(), "delegation", "let in by the verifier, refused by what it said the delegation covers")
 			}
 
 			client := pdpb.NewResourceServiceClient(conn)
-			_, err = client.Search(ctx, searchFor("dg", ofTypes("app.Robot")))
-			x.Equal(codes.PermissionDenied, status.Code(err))
-			x.Contains(status.Convert(err).Message(), "delegation")
-			res, err := client.Search(ctx, searchFor("dg"))
-			x.NoError(err)
-			x.Empty(res.GetHits())
+			for _, req := range []*pdpb.SearchRequest{searchFor("dg", ofTypes("app.Robot")), searchFor("dg")} {
+				_, err = client.Search(ctx, req)
+				x.Equal(codes.PermissionDenied, status.Code(err))
+				x.Contains(status.Convert(err).Message(), "delegation")
+			}
 			if e != nil {
 				x.Empty(e.Queries())
 			}
 
 			// Undelegated, the same holder finds it.
-			res, err = client.Search(w.travels(w.ctx), searchFor("dg"))
+			res, err := client.Search(w.travels(w.ctx), searchFor("dg"))
 			x.NoError(err)
 			x.Equal([]string{"dg-robot"}, foundNames(t, res))
 		})

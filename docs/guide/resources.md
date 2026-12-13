@@ -160,9 +160,8 @@ covers the stream says so of the stream. So:
 each of its rows would have been refused with, rather than left open and
 silent: a subscriber with no credential where the guard was told no public set
 (`Unauthenticated`), and a delegated one whose verifier said nothing of what
-its delegation covers (`PermissionDenied`: watch each entity by its own
-`Watch`, which its verifier is asked of, or have the delegation say what it
-covers). The server learns that of the guard it is handed with
+its delegation covers (`PermissionDenied`, as the gate refuses every method
+such a delegation is used for). The server learns that of the guard it is handed with
 `resource.WithGuard` -- the same value the projector is made with -- and one
 handed none refuses a stream for nobody. A subscriber some type may be read
 for opens, and a type it may not read is not sent, as a type the policy refuses

@@ -47,16 +47,15 @@ type PresenceCall struct {
 //
 // A verifier whose Caller acts by a delegation it has held this call to -- an
 // agent with no authority of its own -- sets [frame.Frame.Delegated] on the
-// frame it answers, and the gate and the wall then ask the person alone. It is
-// then the only check between the agent and all the person may do, so it holds
-// the method to the delegation before it answers. Left unset, both are asked.
+// frame it answers, and the gate and the wall then ask the person alone. It
+// also says on the frame what the delegation covers, [frame.Frame.Covers], and
+// the gate holds every method it decides for the call to that: the one gRPC
+// dispatched, and the reads a few methods make under other names inside the
+// one call -- `ResourceService/Watch` each row by its type's Get,
+// `ResourceService/Search` each type by its List. Saying nothing covers none
+// of them. Left unset, both parties are asked.
 //
-// It is asked of the method gRPC dispatched and of no other, and a few methods
-// read under other names inside the one call -- `ResourceService/Watch` each
-// row by its type's Get, `ResourceService/Search` each type by its List. For
-// those it is not asked again: it says on the frame what the delegation
-// covers, [frame.Frame.Covers], and they are held to that. Saying nothing
-// covers none of them.
+// It is asked of the method gRPC dispatched and of no other, once.
 type Presence func(context.Context, PresenceCall) (*frame.Frame, error)
 
 type authenticationCall struct {
