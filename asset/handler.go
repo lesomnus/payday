@@ -704,18 +704,11 @@ func isMaxBytes(err error) bool {
 	return errors.As(err, &e)
 }
 
-// fail answers `err` as [webcall.Refuse] does, with two things of this
-// package's own: a [StoreError]'s cause is logged, and never answered; and an
-// upload larger than the store takes is 413, not the 429 its code is given.
+// fail answers `err` as [webcall.Refuse] does, and an upload larger than the
+// store takes is 413, not the 429 its code is given. A [StoreError] is an
+// Internal status over the store's error, so its cause is logged where every
+// such cause is, once ([webcall.StatusOf]), and never answered.
 func fail(ctx context.Context, w http.ResponseWriter, method string, err error) {
-	var se *StoreError
-	if errors.As(err, &se) {
-		log.From(ctx).ErrorContext(ctx, "asset: the file store failed",
-			slog.String("grpc.method", method),
-			slog.Any("err", se.Err),
-		)
-	}
-
 	st := webcall.StatusOf(ctx, method, err)
 	code := webcall.HTTPStatus(st.Code())
 	if errors.Is(err, ErrTooLarge) {

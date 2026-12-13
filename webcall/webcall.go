@@ -149,12 +149,20 @@ func Call[I, O any](d *Door, w http.ResponseWriter, r *http.Request, method stri
 	ctx = metadata.NewIncomingContext(ctx, md)
 	ctx = peer.NewContext(ctx, peerOf(r))
 	ctx = grpc.NewContextWithServerTransportStream(ctx, st)
+	ctx, said := grpcx.TrackCauses(ctx)
 
 	v, err := grpcx.RunUnary(ctx, d.chain, nil, method, req, next)
 
 	// What the chain said, on the response, before anything else is: a
 	// refusal carries it as much as an answer does.
 	st.writeTo(w.Header())
+
+	if err != nil && said() {
+		// The chain answered it and said its cause ([grpcx.RecordCause]);
+		// [StatusOf] does not say it again. Anything else is left as it is,
+		// and [StatusOf] answers it as it would.
+		err = &chained{err: err}
+	}
 
 	return v, err
 }

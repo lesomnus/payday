@@ -1,19 +1,25 @@
 package webcall_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/lesomnus/otx/log"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/webcall"
 )
 
@@ -116,4 +122,60 @@ func TestRecoverAnswersWhatNothingWasWrittenOf(t *testing.T) {
 		_, _ = rw.Write([]byte("half"))
 		panic("a bug")
 	})
+}
+
+// over is a status in words of its own over the error that is why, as a
+// store's failure is answered.
+type over struct{ cause error }
+
+func (e *over) Error() string              { return e.GRPCStatus().Err().Error() }
+func (e *over) GRPCStatus() *status.Status { return status.New(codes.Internal, "the store failed") }
+func (e *over) Unwrap() error              { return e.cause }
+
+// TestACauseBeneathAnInternalStatusIsLoggedOnce: a route answers an Internal
+// status over a cause in its words, and the cause is on the log once, at
+// ERROR -- whether the chain answered it first, which says it, or the route
+// answers it of its own, which [webcall.StatusOf] says. Through the chain it
+// is still the error it was: its status, and its cause by errors.As.
+func TestACauseBeneathAnInternalStatusIsLoggedOnce(t *testing.T) {
+	const method = "/app.GreetService/Greet"
+	disk := errors.New("open /srv/files/ab/cd: no space left on device")
+
+	for _, through := range []bool{true, false} {
+		t.Run(map[bool]string{true: "through the chain", false: "the route's own"}[through], func(t *testing.T) {
+			x := require.New(t)
+			b := &bytes.Buffer{}
+			ctx := log.Into(context.Background(), slog.New(slog.NewTextHandler(b, nil)))
+			door := webcall.New(ctx, grpcx.ChainUnary(grpcx.Serving(ctx).Unary))
+
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodGet, "/greet", nil)
+			var err error = &over{cause: disk}
+			if through {
+				_, err = webcall.Call(door, w, r, method, &asked{Name: "kim"}, func(context.Context, *asked) (*answered, error) {
+					return nil, &over{cause: disk}
+				})
+				var o *over
+				x.True(errors.As(err, &o), "the error the handler answered is reachable")
+				x.ErrorIs(err, disk)
+				x.Equal("the store failed", status.Convert(err).Message())
+			}
+			webcall.Refuse(door.Context(r), w, method, err)
+
+			x.Equal(http.StatusInternalServerError, w.Code)
+			x.JSONEq(`{"code":"internal","message":"the store failed"}`, w.Body.String())
+			x.NotContains(w.Body.String(), "no space")
+
+			lines := []string{}
+			for _, l := range strings.Split(b.String(), "\n") {
+				if strings.Contains(l, "answered Internal over a cause its words do not say") {
+					lines = append(lines, l)
+				}
+			}
+			x.Len(lines, 1, b.String())
+			x.Contains(lines[0], "level=ERROR")
+			x.Contains(lines[0], "grpc.method="+method)
+			x.Contains(lines[0], "no space left on device")
+		})
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/lesomnus/otx/log"
@@ -73,7 +74,7 @@ func answerStream() grpc.StreamServerInterceptor {
 //     handler meant to say, and nothing here rewrites that. One that is
 //     `Internal` over an error of its own -- one that says its own words and
 //     keeps why beneath them, for errors.As, as a store's recorder does -- has
-//     that error logged once at ERROR ([recordBeneath]): the words are what
+//     that error logged once at ERROR ([RecordCause]): the words are what
 //     the caller is told, and the log is where the cause is.
 //   - A call whose context has ended -- its caller hung up, or the deadline
 //     the caller set passed -- is the context's: `Canceled` or
@@ -93,7 +94,7 @@ func answerStream() grpc.StreamServerInterceptor {
 // this is the one line that says why.
 func answered(ctx context.Context, method string, err error) error {
 	if _, ok := status.FromError(err); ok {
-		recordBeneath(ctx, method, err)
+		RecordCause(ctx, method, err)
 		return err
 	}
 
@@ -159,14 +160,19 @@ func recordAnswered(ctx context.Context, method string, answer, err error) {
 	log.From(ctx).ErrorContext(ctx, "answered an error that carries no status", attrs...)
 }
 
-// recordBeneath logs, once at ERROR, the cause beneath `err`'s status when the
-// status is `Internal`: the error the status is read from (as gRPC reads it,
+// RecordCause logs, once at ERROR, the cause beneath `err`'s status when the
+// status is `Internal`, as the chain's answer does of every call ([answered]): the error the status is read from (as gRPC reads it,
 // [status.FromError]) is one that wraps another, and that one is the cause.
 // A status that wraps nothing, or wraps only to be read through, has none,
 // and nothing is logged. Nor of any other code: a status that is not
 // `Internal` is what the handler meant to say, the call log's record says
 // it, and its cause, if it keeps one, is the handler's to log.
-func recordBeneath(ctx context.Context, method string, err error) {
+//
+// Exported for what answers an error outside a gRPC server's chain -- a
+// route's (`webcall`) -- so that a cause is said the same way wherever it is
+// answered. What it logged on a context [TrackCauses] made is said there, so
+// that an error the chain answered is not handed to it again.
+func RecordCause(ctx context.Context, method string, err error) {
 	var said interface{ GRPCStatus() *status.Status }
 	if !errors.As(err, &said) || said.GRPCStatus().Code() != codes.Internal {
 		return
@@ -193,6 +199,24 @@ func recordBeneath(ctx context.Context, method string, err error) {
 		attrs = append(attrs, slog.String("network.peer.address", p.Addr.String()))
 	}
 	log.From(ctx).ErrorContext(ctx, "answered Internal over a cause its words do not say", attrs...)
+	if t, ok := ctx.Value(causesKey{}).(*causes); ok {
+		t.said.Store(true)
+	}
+}
+
+// causesKey is where [TrackCauses] keeps its record.
+type causesKey struct{}
+
+type causes struct{ said atomic.Bool }
+
+// TrackCauses is `ctx` keeping a record of whether [RecordCause] logged a
+// cause on it, or on a context made from it, and the function that reads it.
+// What runs a call through a chain outside a gRPC server (`webcall.Call`)
+// makes one, so that whoever answers the call's error knows whether its
+// cause was said.
+func TrackCauses(ctx context.Context) (context.Context, func() bool) {
+	t := &causes{}
+	return context.WithValue(ctx, causesKey{}, t), t.said.Load
 }
 
 // unreachable is whether `err` is that something the server leans on could
