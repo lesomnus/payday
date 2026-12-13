@@ -640,16 +640,20 @@ recorder rather than to an option on `WithRecorder`. Give `WithRecorder` one
 neither dropping one nor appending in call order is a thing a framework should
 decide quietly.
 
-The write a recorder undid answers `Internal`, *record the write by <the RPC>:
-<the recorder's error>*, whatever code the recorder's error carried: a conflict
-on the trail's row is not the caller's conflict. Where the call's own context
-ended while the recorder wrote, and the recorder's error is that context's, it
-answers `Canceled` or `DeadlineExceeded` in the same words, as a write whose own
-statement was interrupted does. Beneath those words the error is still the
-recorder's: code of yours around the store, in the same process -- a layer, an
-interceptor -- reaches the driver's error with `errors.As`, so a transaction the
-database aborted reads the same whether it aborted the row's statement or the
-trail's. A client sees only the code and the words.
+The write a recorder undid answers `Internal`, *record the write by <the RPC>*,
+whatever code the recorder's error carried: a conflict on the trail's row is
+not the caller's conflict. The words name the RPC and nothing of what the
+recorder said, which is the store's and not the caller's to read. Where the
+call's own context ended while the recorder wrote, and the recorder's error is
+that context's, it answers `Canceled` or `DeadlineExceeded` in the same words,
+as a write whose own statement was interrupted does. Beneath those words the
+error is still the recorder's: code of yours around the store, in the same
+process -- a layer, an interceptor -- reaches the driver's error with
+`errors.As`, so a transaction the database aborted reads the same whether it
+aborted the row's statement or the trail's. A client sees only the code and the
+words; the recorder's error is on the server's log, once, at `ERROR` (see
+[what a handler's error becomes](#what-a-handlers-error-becomes)). Read
+the code and not the words: they are for a person.
 
 What to decide on is in `bare.Change` and in the frame:
 
@@ -1006,6 +1010,13 @@ error under `err`, beside the service and method the logger of the call
 carries. The record of the call that follows it (`gRPC out`) says what the
 caller was told. So a call that failed is two lines on purpose: one says why,
 in words kept from the caller, and one says the call.
+
+A status passes as it is, and an `Internal` one that keeps an error beneath
+its own words -- a recorder's failure, above, or one of yours that answers a
+`GRPCStatus()` and an `Unwrap()` -- has that error logged the same way, once,
+at `ERROR`, as `answered Internal over a cause its words do not say`, with the
+same attributes and the cause under `err`. A status of any other code, or one
+that keeps nothing beneath it, logs nothing here.
 
 A cancelled call is the caller's, and is answered `Canceled` whatever the
 database said of the read it interrupted: PostgreSQL's driver wraps the

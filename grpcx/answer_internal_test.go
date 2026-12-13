@@ -171,3 +171,72 @@ func TestACallerWhoLeftIsAnsweredByTheContext(t *testing.T) {
 		x.Empty(b.String())
 	})
 }
+
+// over is a status in words of its own over the error that is why, as a
+// store's recorder answers a write it undid.
+type over struct {
+	code  codes.Code
+	cause error
+}
+
+func (e *over) Error() string { return e.GRPCStatus().Err().Error() }
+func (e *over) GRPCStatus() *status.Status {
+	return status.New(e.code, "record the write by /app.RobotService/Add")
+}
+func (e *over) Unwrap() error { return e.cause }
+
+// TestAnInternalStatusOverACauseHasItOnTheLog is a status that says words of
+// its own over an error that says why: the caller is told the words, as they
+// are, and the cause is on the log, once, at ERROR -- for `Internal` only, and
+// only where there is a cause beneath the status.
+func TestAnInternalStatusOverACauseHasItOnTheLog(t *testing.T) {
+	unary := &grpc.UnaryServerInfo{FullMethod: "/app.RobotService/Add"}
+	deadlock := errors.New("ERROR: deadlock detected (SQLSTATE 40P01)")
+
+	answer := func(t *testing.T, err error) (error, string) {
+		ctx, b := written(t.Context())
+		_, answered := answerUnary()(ctx, nil, unary, func(context.Context, any) (any, error) {
+			return nil, err
+		})
+		return answered, b.String()
+	}
+
+	t.Run("Internal over a cause: the words to the caller, the cause to the log", func(t *testing.T) {
+		x := require.New(t)
+
+		for name, err := range map[string]error{
+			"as it is":   &over{codes.Internal, deadlock},
+			"wrapped":    fmt.Errorf("serve: %w", &over{codes.Internal, deadlock}),
+			"of several": &over{codes.Internal, errors.Join(deadlock, errors.New("and"))},
+		} {
+			got, said := answer(t, err)
+			x.Equal(err, got, "%s: the status passes as it is", name)
+			x.Equal(codes.Internal, status.Code(got), name)
+			x.True(strings.HasSuffix(status.Convert(got).Message(), "record the write by /app.RobotService/Add"), "%s: %v", name, got)
+			x.NotContains(status.Convert(got).Message(), "deadlock", "%s: the cause is not in the words", name)
+
+			x.Equal(1, strings.Count(said, "\n"), "%s: %s", name, said)
+			x.Contains(said, "level=ERROR", name)
+			x.Contains(said, "answered Internal over a cause its words do not say", name)
+			x.Contains(said, "grpc.method=/app.RobotService/Add", name)
+			x.Contains(said, "rpc.grpc.status=Internal", name)
+			x.Contains(said, "deadlock detected (SQLSTATE 40P01)", "%s: the cause is on the log", name)
+		}
+	})
+
+	t.Run("nothing is logged of a status with no cause, or not Internal", func(t *testing.T) {
+		x := require.New(t)
+
+		for name, err := range map[string]error{
+			"Internal over nothing":       &over{codes.Internal, nil},
+			"a status error":              status.Error(codes.Internal, "no"),
+			"a status error wrapped":      fmt.Errorf("serve: %w", status.Error(codes.Internal, "no")),
+			"Canceled over a cause":       &over{codes.Canceled, context.Canceled},
+			"FailedPrecondition over one": &over{codes.FailedPrecondition, deadlock},
+		} {
+			got, said := answer(t, err)
+			x.Equal(err, got, name)
+			x.Empty(said, name)
+		}
+	})
+}

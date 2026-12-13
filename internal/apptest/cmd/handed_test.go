@@ -141,7 +141,10 @@ func TestTheTrailIsTheRowTheWriteRead(t *testing.T) {
 			Alias:       z.Ptr("leg"),
 		}.Build())
 		x.NoError(err)
-		x.Equal(1, r.count(), "the robot was read again after the read the write answered with")
+		// Two: the version the write reads under its own lock to stamp the
+		// next one, and the read it answers with. A third would be the
+		// recorder reading the row again.
+		x.Equal(2, r.count(), "the robot was read again after the read the write answered with")
 
 		read, err := bare.NewServer(b.Ent)
 		x.NoError(err)

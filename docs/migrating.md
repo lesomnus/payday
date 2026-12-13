@@ -12,6 +12,58 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A row's version never goes back
+
+**It applies to you** if your app has an entity with a version field
+(`date_updated`, `(orm.field).version`) and something of yours compares two
+versions of a row, or relies on a write stamping exactly what its clock says
+-- a test with `bare.WithClock`, most often. An app that only hands a version
+back in a `Patch` or an `Apply` asks nothing.
+
+A `Patch`, an `Apply` and a soft `Erase` stamp the later of the clock and a
+microsecond past the version the row holds, read under the write's own lock;
+see [what a version orders](guide/schema.md#what-a-version-orders-and-what-it-does-not).
+What changes for code that leaned on the clock alone:
+
+- A write from a clock behind the row's version, or in the same microsecond
+  as the last write, stamps a microsecond past the version, not the clock. A
+  test that hands in a constant clock and expects each write to stamp it
+  expects the step instead, or moves its clock.
+- A soft `Erase` stamps its erased field with the same time as the version,
+  so with a clock that has not moved since the last write, both are a
+  microsecond past it.
+- A version a row held is never the one it holds again, so a checked write
+  naming one read two states ago is `FailedPrecondition`, whatever the
+  clocks of the writes between.
+- A soft `Erase` of a versioned entity is one transaction, and every write of
+  a versioned row reads the version first: one statement more each.
+
+Nothing is to be done to the rows: what is stored keeps its shape. It needs a
+payday whose `go.mod` requires `github.com/protobuf-orm/protoc-gen-orm-ent`
+`v0.0.0-20261213142531-731c971faae4` or later, and `pd gen` run again.
+
+## A recorder's failure answers fixed words
+
+**It applies to you** if code of yours reads the words of the error a write
+answers when a recorder fails -- the trail, the outbox, the access record, or
+one of yours -- a test that compares them most often. Code that reads the code,
+or reaches the recorder's error with `errors.As` or `errors.Is`, asks nothing.
+
+The words are *record the write by <the RPC>*, and nothing of what the
+recorder said: that is the store's, and not the caller's to read. The code is
+what it was -- `Internal`, or `Canceled` or `DeadlineExceeded` for a call
+whose context ended -- and in the same process the error still unwraps to the
+recorder's. The recorder's error is on the server's log: an `Internal` status
+that keeps an error beneath its words is logged once, at `ERROR`, as
+`answered Internal over a cause its words do not say`, with the cause under
+`err` ([what a handler's error becomes](guide/server.md#what-a-handlers-error-becomes)).
+A test that held the words with the cause in them holds the fixed words, or
+the code, and reads the cause with `errors.As`.
+
+It needs a payday whose `go.mod` requires
+`github.com/protobuf-orm/protoc-gen-orm-ent`
+`v0.0.0-20261213142531-731c971faae4` or later, and `pd gen` run again.
+
 ## A search queue is wired with `pd.NewSearcher`
 
 **It applies to you** if your app keeps a search queue
@@ -2017,9 +2069,8 @@ the recorder wrote is answered `Canceled`, or `DeadlineExceeded` for a deadline
 that passed, where it was `Internal`; a context's error from a recorder on a
 call still live stays `Internal`.
 
-Nothing on the wire moves otherwise: the code is `Internal` and the words are
-*record the write by <the RPC>: <the recorder's error>*, byte for byte as
-before.
+Nothing on the wire moves otherwise: the code is `Internal`. What its words
+are is [a recorder's failure answers fixed words](#a-recorders-failure-answers-fixed-words).
 
 ## A server's `Close` closes its `Watch`
 

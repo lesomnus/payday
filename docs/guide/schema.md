@@ -855,8 +855,8 @@ A watch sends state, so a client replaces what it holds -- and two answers about
 A version field is stamped on every write and refused to a patch document. That
 is what makes it a version rather than a field somebody can set. It is stamped at
 the microsecond, as every time the store writes is, on SQLite as on PostgreSQL,
-so the version an `Add` answers is the one a read gives, and two writes of one
-row within one microsecond leave the same version. A time is compared as it is
+so the version an `Add` answers is the one a read gives; a second write of one
+row within one microsecond is stamped a microsecond past the first. A time is compared as it is
 sent, so look a row up by its key or by the time the store answered, not by a
 time you handed in with digits below the microsecond. Only a time can be a
 version: `pd gen` refuses one on any other type (`currently, only the time
@@ -901,55 +901,53 @@ caller goes on holding it for as long as the stream is open.
 
 ### What a version orders, and what it does not
 
-**A version is a time, and it orders two states of a row only as well as the
-writes were checked and the clocks that stamped them agree.** It is the clock
-of the process making the write, read before the write's statement is sent, so
-it can go back two ways:
+**A row's version never goes back.** A write stamps the later of its clock and
+a microsecond past the version the row holds, and reads that version under the
+write's own lock -- `FOR UPDATE` on PostgreSQL; on SQLite a transaction that
+has read cannot write over a commit it did not see. So of two states of a row,
+the later one has the later version, whatever the writers' clocks say and in
+whichever order they read them:
 
 - **Writes that check nothing, racing.** A `Patch` with `date_updated_force`,
-  an `Apply` whose document tests nothing of the version, a soft `Erase`, a
-  write beneath the servers: one reads its time, a second reads a later one
-  and is executed first, and the first is executed last with the earlier time.
-  The row holds what the last write wrote, which is right; its version is
-  earlier than the one it held before.
-- **Clocks that disagree.** Two replicas whose clocks are further apart than
-  two writes of one row: the later write stamps the earlier time, checked or
-  not. A check does not prevent this one. It holds only that the write was
-  made against the state it named.
+  an `Apply` whose document tests nothing, a soft `Erase`: the one executed
+  last stamps past the one before it, even when it read its clock first.
+- **Clocks that disagree.** A replica whose clock is behind stamps a
+  microsecond past the version the row holds, checked or not, until its clock
+  passes it.
+- **Two writes in one microsecond** leave two versions, a microsecond apart.
 
-What a version still tells is whether the row changed since it was read, which
-is all a checked write asks: a version the row held before is refused after
-the row was written, even by a write that stamped an earlier time. The one
-exception is a version that comes back to exactly one the row held before --
-a writer behind by exactly the time between two writes, or two writes in one
-microsecond, above -- and a write naming it is then taken, refused by nothing.
+So a version the row held is never the one it holds again, and a write naming
+one it held before is refused (`FailedPrecondition`), however many states ago
+it was read. A version is a time and also a token: it is never earlier than the
+clock of the write that stamped it, and later than it by as much as that clock
+is behind the last writer's.
 
-So:
+What a version does not order is two states of a row written **beneath the
+servers** -- an `UPDATE` of a migration, a row put back by hand -- since those
+stamp what they say. A version is stamped at the microsecond, so a writer
+beneath the servers that wants its state ordered after the row's stamps a time
+past it.
 
-- **Write with the check** wherever two writers can meet a row -- a `Patch`
-  with `date_updated`, an `Apply` whose document tests `date_updated`. Of two
-  checked writes of one state, one is applied and the other is
-  `FailedPrecondition`; `date_updated_force` gives that up.
-- **Keep the replicas' clocks together.** The second way is as large as their
-  difference, and nothing in payday corrects it.
-- **Do not order two states of a row by their versions** across writers that
-  do neither. Two things that do order by it are the search index, whose
-  document of the row stays the earlier state until the row's next write or
-  the index made again ([search](search.md#versions-1)), and a client that
-  keeps the newer of two answers about a row by comparing versions, which
-  takes the later state for the stale one until a write stamps a later time.
+Two things order by it: the search index, whose document of a row is the one
+of the latest version it was given ([search](search.md#versions-1)), and a
+client that keeps the newer of two answers about a row by comparing versions.
 
-Why it is not otherwise: the time is stamped by the generated `bare` server,
-which the upstream generator writes, in the process and before the statement.
-Stamping it inside the statement -- from the database's clock, or one past the
-value stored -- is the alternative, and that generator's to make (payday#386).
+**Write with the check** wherever two writers can meet a row -- a `Patch` with
+`date_updated`, an `Apply` whose document tests `date_updated`. Of two checked
+writes of one state, one is applied and the other is `FailedPrecondition`;
+`date_updated_force` gives that up, and the later write's state is kept.
 
-The test app holds each of these with a clock handed in (`bare.WithClock`)
-rather than a race: `TestAVersionGoesBackByAWriteThatChecksNothing`,
-`TestAVersionGoesBackByACheckedWriteFromAClockBehind`,
-`TestAVersionThatComesBackToOneAReaderHoldsIsNoChange` and
-`TestIndexKeepsTheEarlierDocumentWhenAVersionGoesBack`; two checked writes of
-one state, `TestAPatchWhoseVersionMovedIsRefused`.
+It costs a write of a versioned row one read of the version, made inside the
+write's transaction, and makes a soft `Erase` of a versioned entity one
+transaction; an `Erase` stamps its mark with the same time as the version.
+
+The test app holds it with a clock handed in (`bare.WithClock`):
+`TestAVersionNeverGoesBackByAWriteThatChecksNothing`,
+`TestACheckedWriteFromAClockBehindStepsPastTheVersion`,
+`TestAVersionNeverComesBackToOneAReaderHolds` and
+`TestIndexFollowsAWriteFromAClockBehind`; two checked writes of one state,
+`TestAPatchWhoseVersionMovedIsRefused`. The race itself is held by the
+generator's own tests, on PostgreSQL.
 
 ---
 
