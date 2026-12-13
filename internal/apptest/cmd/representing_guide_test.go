@@ -54,11 +54,14 @@ func (guideHolders) ResolveDelegation(_ context.Context, d *guideDelegation) (*f
 	return frame.New(d.person, d.tenant, frame.Whole()), nil
 }
 
-// TestRepresentingGuideDelegationCoversWhatItNames: the guide's verifier
-// gives an agent whose delegation covers `ResourceService.Watch` and a
-// Robot's Get a stream of robots, and nothing of a Thing; and one whose
-// delegation covers `ResourceService.Search` and the Robot List, robots
-// found and Things not.
+// TestRepresentingGuideDelegationCoversWhatItNames: the guide's verifier,
+// which holds no method to the delegation itself, gives an agent whose
+// delegation covers `ResourceService.Watch` and a Robot's Get a stream of
+// robots, and nothing of a Thing; and one whose delegation covers
+// `ResourceService.Search` and the Robot List, robots found and Things not.
+// Every method dispatched is held to the same list: one it covers is served,
+// and one it does not -- unary or stream, an entity's own or the resource
+// service's -- is refused PermissionDenied, as a read under another name is.
 func TestRepresentingGuideDelegationCoversWhatItNames(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -86,18 +89,14 @@ func TestRepresentingGuideDelegationCoversWhatItNames(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		// The delegation names the methods it covers. Hold this one to it here:
-		// nothing after this asks the agent.
-		if !delegation.Covers(c.Method) {
-			return nil, status.Error(codes.PermissionDenied, "not delegated")
-		}
 		person, err := holders.ResolveDelegation(ctx, delegation)
 		if err != nil {
 			return nil, err
 		}
 		person.Delegated = true
-		// And what it covers, for the reads made inside a call under other
-		// methods' names: a resource stream's rows, a search's types.
+		// The methods the delegation names. The gate holds every method it
+		// decides for this call to it: the one dispatched, and each read a
+		// resource stream or a search makes under another method's name.
 		person.Covers = delegation.Covers
 		person.PresenceExpires = delegation.End()
 		person.PresenceChanged = delegation.Revoked()
@@ -131,4 +130,38 @@ func TestRepresentingGuideDelegationCoversWhatItNames(t *testing.T) {
 	found, err := res.GetHits()[0].GetValue().UnmarshalNew()
 	x.NoError(err)
 	x.Equal(robot.GetId(), found.(*app.Robot).GetId())
+
+	refused := func(err error, method string) {
+		t.Helper()
+		x.Equal(codes.PermissionDenied, status.Code(err), method)
+		x.Equal(method+": a delegation is held to the methods it covers, and this one does not cover that", status.Convert(err).Message())
+	}
+
+	// Dispatched: covered, served; not covered, refused.
+	listed, err := c.Robot().List(agent, app.RobotListRequest_builder{}.Build())
+	x.NoError(err)
+	x.Len(listed.GetItems(), 1)
+	_, err = c.Robot().Get(agent, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Id: robot.GetId()}.Build()}.Build())
+	refused(err, app.RobotService_Get_FullMethodName)
+	_, err = c.Thing().List(agent, app.ThingListRequest_builder{}.Build())
+	refused(err, app.ThingService_List_FullMethodName)
+	_, err = c.Robot().Add(agent, app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "rg-refused"}.Build())
+	refused(err, app.RobotService_Add_FullMethodName)
+	err = refusedAtOpen(sctx, conn)
+	refused(err, pdpb.ResourceService_Watch_FullMethodName)
+	watched, err := c.Robot().Watch(sctx, app.RobotWatchRequest_builder{}.Build())
+	x.NoError(err)
+	_, err = watched.Recv()
+	refused(err, app.RobotService_Watch_FullMethodName)
+
+	// And covered, an entity's own stream is served.
+	delegations["delegation-1"].methods = []string{app.RobotService_Watch_FullMethodName}
+	wctx, wcancel := context.WithCancel(agent)
+	defer wcancel()
+	watched, err = c.Robot().Watch(wctx, app.RobotWatchRequest_builder{}.Build())
+	x.NoError(err)
+	_, err = watched.Header()
+	x.NoError(err)
+	_, err = pdpb.NewResourceServiceClient(conn).Search(agent, searchFor("rg"))
+	refused(err, pdpb.ResourceService_Search_FullMethodName)
 }

@@ -458,7 +458,7 @@ func (p policy) May(ctx context.Context, c gate.Call) error {
 ```
 
 and a role in a [file policy](file-policy.md) lists them as it lists any
-other. The handler adds nothing to what the chain admits: the tenant in the
+other, as does a delegation's `Covers` ([representing](representing.md)). The handler adds nothing to what the chain admits: the tenant in the
 path is not held to what `Where` answers, since it says where the file is and
 the digest is the access right. The request an interceptor is handed is a
 `payday.Asset` whose `ref.url` is the path the request was sent to -- the

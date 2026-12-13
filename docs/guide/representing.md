@@ -100,18 +100,14 @@ resolver := auth.Represent(holderResolver, func(ctx context.Context, c auth.Pres
     if err != nil {
         return nil, err
     }
-    // The delegation names the methods it covers. Hold this one to it here:
-    // nothing after this asks the agent.
-    if !delegation.Covers(c.Method) {
-        return nil, status.Error(codes.PermissionDenied, "not delegated")
-    }
     person, err := holders.ResolveDelegation(ctx, delegation)
     if err != nil {
         return nil, err
     }
     person.Delegated = true
-    // And what it covers, for the reads made inside a call under other
-    // methods' names: a resource stream's rows, a search's types.
+    // The methods the delegation names. The gate holds every method it
+    // decides for this call to it: the one dispatched, and each read a
+    // resource stream or a search makes under another method's name.
     person.Covers = delegation.Covers
     person.PresenceExpires = delegation.End()
     person.PresenceChanged = delegation.Revoked()
@@ -130,25 +126,28 @@ builds the frame itself sets the field where it sets `Caller`.
 
 Use it only where the agent's authority for this person is a delegation the
 verifier checked: issued to this agent, by this person, method by method, with an
-end and a revocation. **The verifier is then the only thing between the agent and
-everything the person may do**, so it holds the method against the delegation
-before it answers. A delegation that names no methods is a copy of the person's
+end and a revocation. **The verifier and the methods it says the delegation
+covers are then the only things between the agent and everything the person may
+do.** A delegation that covers every method is a copy of the person's
 credential.
 
-The verifier is asked about the method dispatched and no other. Two methods
-read under other names inside the one call: `ResourceService.Watch`, each row
-it sends a read of its type's `Get`, and `ResourceService.Search`, each type it
-searches a read of its `List`. For those reads payday asks `Covers`, the
-delegation's own answer the verifier set above, and not the verifier again --
-a proof it checks may be good once. So a delegation that covers
-`ResourceService.Watch` gives the agent a stream of the types whose `Get` it
-also covers, and nothing of any other type; one that covers
+`Covers` is the one list. `gate.Decide` asks it of every method it decides for
+a delegated call, before the policy: the method gRPC dispatched -- unary or
+stream, an entity's own or one written by hand, the file methods
+([files](files.md)) included -- and, inside the one call, the reads two methods
+make under other names: `ResourceService.Watch`, each row it sends a read of
+its type's `Get`, and `ResourceService.Search`, each type it searches a read of
+its `List`. A method it does not cover is refused, `PermissionDenied`. So a
+delegation that covers `ResourceService.Watch` gives the agent a stream of the
+types whose `Get` it also covers, and nothing of any other type; one that covers
 `ResourceService.Search` finds the types whose `List` it also covers
 ([the search guide](search.md#who-a-search-answers)). A verifier that sets no
-`Covers` covers none of those reads: such a `Watch` is refused as it opens,
-`PermissionDenied`, and such a `Search` finds nothing. An entity's own
-`Watch`, `Get` and `List` are the method dispatched, and the verifier's, as
-before.
+`Covers` covers nothing, and every call it lets in is refused.
+
+The verifier is asked about the method dispatched and no other, once, as the
+call arrives -- a proof it checks may be good once, and a stream reads a row
+per event. It may refuse the call for reasons of its own; it need not hold the
+method to the delegation a second time.
 
 `Covers` is the verifier's to set. The frame the call is served with is built
 from the one the verifier answers, so a value on the credential holder's own

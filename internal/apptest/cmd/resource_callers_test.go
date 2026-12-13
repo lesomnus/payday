@@ -147,8 +147,8 @@ func valueSent(t *testing.T, stream grpc.ServerStreamingClient[pdpb.WatchEvent])
 // TestResourceWatchHoldsADelegationToWhatItCovers: an agent whose delegation
 // covers `ResourceService/Watch` is sent a row only of a type whose Get the
 // delegation covers too, as its verifier said. A verifier that said nothing
-// covers nothing, and the stream is refused as it opens. The verifier is
-// asked once, of the stream, and never of a row.
+// covers nothing, the stream included, and it is refused as it opens. The
+// verifier is asked once, of the stream, and never of a row.
 func TestResourceWatchHoldsADelegationToWhatItCovers(t *testing.T) {
 	b, ctx := build(t)
 	person, err := b.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{
@@ -215,7 +215,7 @@ func TestResourceWatchHoldsADelegationToWhatItCovers(t *testing.T) {
 			if c.delegated && c.says == nil {
 				err := refusedAtOpen(sctx, conn)
 				x.Equal(codes.PermissionDenied, status.Code(err))
-				x.Contains(status.Convert(err).Message(), "own Watch")
+				x.Contains(status.Convert(err).Message(), "a delegation is held to the methods it covers")
 				return
 			}
 			stream, err := opened(sctx, conn)

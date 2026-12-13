@@ -888,20 +888,23 @@ func TestSearchWithNoFrameFindsNothing(t *testing.T) {
 // TestSearchAsARepresentedCaller: a call made by a device on behalf of a
 // person, and not by a delegation, is searched as that call's List reads --
 // what both may see, each asked by the policy and the wall. A delegated call
-// whose verifier said nothing of what the delegation covers is refused every
-// type, PermissionDenied, where its List -- a call the verifier held to the
-// delegation as it arrived -- answers what the person sees: a delegation is
-// verified for the method it was made for, and covers of the Lists a search
-// reads only what the verifier said it does (see
+// is held to what its delegation covers, of the method decided and of each
+// List a search reads: one covering the Robot List lists what the person
+// sees, one covering Search and not that List finds no Robot, PermissionDenied
+// where the request names the type, and one whose verifier said nothing of
+// what it covers is refused the List itself (see
 // TestSearchByADelegationFindsWhatItCovers).
 func TestSearchAsARepresentedCaller(t *testing.T) {
 	w := newSearched(t)
 	w.robot(t, w.Tenant, "rp-mine", "")
 	w.robot(t, w.other, "rp-theirs", "")
-	represented := func(by pdid.Id, delegated bool) context.Context {
+	represented := func(by pdid.Id, delegated bool, covers ...string) context.Context {
 		f := frame.New(w.Holder, w.Tenant, frame.Whole()).WithScope(frame.Only(w.Tenant))
 		f.Caller = &frame.Principal{Actor: pdid.New(pd.HolderDomain), Tenant: by}
 		f.Delegated = delegated
+		if covers != nil {
+			f.Covers = func(m string) bool { return slices.Contains(covers, m) }
+		}
 		return frame.Into(w.ctx, f)
 	}
 
@@ -932,17 +935,18 @@ func TestSearchAsARepresentedCaller(t *testing.T) {
 			x.Equal(want, foundNames(t, res))
 		}
 
-		// Delegated: its List answers the person's robots, and Search none.
-		// Each decided as the gate decides a call the verifier let in, and
-		// not by the guard, which holds a delegation to what it covers of a
-		// read made under another method's name -- and this one says nothing.
-		delegated := represented(w.other, true)
-		lctx, err := gate.Decide(delegated, nil, app.RobotService_List_FullMethodName)
+		// Delegated: each decided as the gate decides a call the verifier let
+		// in. Covering the List, it answers the person's robots; covering
+		// Search and not the List, Search finds none.
+		lctx, err := gate.Decide(represented(w.other, true, app.RobotService_List_FullMethodName), nil, app.RobotService_List_FullMethodName)
 		x.NoError(err)
 		listed, err := w.stack.Robot().List(lctx, app.RobotListRequest_builder{}.Build())
 		x.NoError(err)
 		x.Len(listed.GetItems(), 1)
-		sctx, err := gate.Decide(delegated, nil, pdpb.ResourceService_Search_FullMethodName)
+		_, err = gate.Decide(represented(w.other, true), nil, app.RobotService_List_FullMethodName)
+		x.Equal(codes.PermissionDenied, status.Code(err), "a verifier that said nothing covers nothing")
+		x.Contains(status.Convert(err).Message(), "delegation")
+		sctx, err := gate.Decide(represented(w.other, true, pdpb.ResourceService_Search_FullMethodName), nil, pdpb.ResourceService_Search_FullMethodName)
 		x.NoError(err)
 		srv := w.server(t, w.stack, e, nil, resource.SearchLimits{})
 		if e != nil {

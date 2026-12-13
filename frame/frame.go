@@ -116,9 +116,10 @@ type Frame struct {
 	// deliberately given nothing of its own, so that its key alone opens
 	// nothing. Asked as a party, it would have to be bound everything its
 	// people do through it, which is the authority the design kept from it.
-	// What bounds it instead is the verifier, which held the method to the
-	// delegation before it answered; this is a claim about that verifier, so
-	// only it, or whatever builds the frame in its place, sets this.
+	// What bounds it instead is the verifier and what it says the delegation
+	// covers ([Frame.Covers]), which every method decided for the call is held
+	// to; this is a claim about that verifier, so only it, or whatever builds
+	// the frame in its place, sets this.
 	//
 	// The credential's grant still narrows a delegated call, and a method
 	// marked direct is still refused to it: neither is a question asked of
@@ -129,16 +130,15 @@ type Frame struct {
 	Delegated bool
 
 	// Covers is which methods the delegation a [Frame.Delegated] caller acts
-	// by covers, by the names gRPC knows them by: what the verifier held the
-	// dispatched method to, said so that a read made under another method's
-	// name can be held to it too. Nil covers nothing.
+	// by covers, by the names gRPC knows them by. Nil covers nothing.
 	//
-	// It is asked only of such reads -- the per-type reads of
-	// `ResourceService/Watch` and `ResourceService/Search`, each held to the
-	// `Get` or `List` it stands for (`resource.Guard`). The method gRPC
-	// dispatched is not asked about here: the verifier refused it at
-	// authentication or it would not have run. Nor is it asked of a frame
-	// that is not delegated, whose two parties the gate asks for every read.
+	// It is the one list a delegated call is held to (`gate.Covered`), asked
+	// of every method `gate.Decide` decides: the one gRPC dispatched, and the
+	// per-type reads of `ResourceService/Watch` and `ResourceService/Search`,
+	// each held to the `Get` or `List` it stands for (`resource.Guard`). A
+	// method it does not cover is refused, PermissionDenied. It is not asked
+	// of a frame that is not delegated, whose two parties the gate asks for
+	// every read.
 	//
 	// Nil covers nothing: a verifier that said nothing has not said
 	// everything its person may do. The verifier sets it, from the delegation's own

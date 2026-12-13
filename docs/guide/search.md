@@ -520,10 +520,10 @@ record of what it answered, one call charged for each type searched -- is in
 ### Who a search answers
 
 Step 1 asks again, for each type's `List`, everything decided of a call --
-including the two things `auth` decided of `Search` alone, before there was a
-frame: whether the method is served to a caller with no credential, and
-whether a delegation covers it. Asked of `Search`, neither says anything of a
-`List`, so neither answer is reused. What each was decided from is handed to
+including two things decided of `Search` alone: whether the method is served
+to a caller with no credential, which `auth` decided before there was a frame,
+and whether a delegation covers it, which the gate asked of `Search`. Asked of
+`Search`, neither says anything of a `List`, so neither answer is reused. What each was decided from is handed to
 the guard instead, as a value, and asked of the `List`:
 
 - **the public set** -- the one the authentication interceptor is given
@@ -532,8 +532,9 @@ the guard instead, as a value, and asked of the `List`:
 - **what a delegation covers** -- what the app's verifier says on the frame it
   marks `Delegated`, `frame.Frame.Covers` ([representing](representing.md)). A
   delegated call is read for by a type's `List` only where the delegation
-  covers it. The verifier is not asked again: a proof it checks may be good
-  once, and a search would ask it once a type.
+  covers it, as it is served `Search` only where it covers `Search`. The
+  verifier is not asked again: a proof it checks may be good once, and a
+  search would ask it once a type.
 
 By default neither names any `List`, and so:
 

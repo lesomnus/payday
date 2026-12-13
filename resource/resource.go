@@ -195,8 +195,10 @@ func (g Guard) Allow(ctx context.Context, method string) (context.Context, error
 		if g.Public == nil || !g.Public(method) {
 			return nil, status.Errorf(codes.Unauthenticated, "%s is not served to a caller with no credential", method)
 		}
-	} else if f.Delegated && (f.Covers == nil || !f.Covers(method)) {
-		return nil, status.Errorf(codes.PermissionDenied, "%s: a delegation is held to the methods it covers, and this one does not cover that", method)
+	} else if err := gate.Covered(ctx, method); err != nil {
+		// What `gate.Decide` asks below as well; asked first here, where
+		// authentication stands, so that it refuses before the grant does.
+		return nil, err
 	}
 
 	// The credential next: a token attenuated to some methods says so
@@ -231,7 +233,7 @@ func (g Guard) opens(ctx context.Context) error {
 	case !ok && g.Public == nil:
 		return status.Error(codes.Unauthenticated, "watch: this stream sends rows read as somebody, and nobody is calling")
 	case ok && f.Delegated && f.Covers == nil:
-		return status.Error(codes.PermissionDenied, "watch: a delegation is held to the methods it covers, and this one says of none that it covers it; watch each entity by its own Watch, or have the delegation say what it covers")
+		return status.Error(codes.PermissionDenied, "watch: a delegation is held to the methods it covers, and this one says of none that it covers it; have the delegation say what it covers")
 	}
 	return nil
 }

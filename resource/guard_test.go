@@ -130,7 +130,7 @@ func TestAWatchThatCouldBeSentNothingIsRefusedAsItOpens(t *testing.T) {
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 	err = refusedAs(t, s, "", delegated(t.Context(), nil))
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
-	require.Contains(t, status.Convert(err).Message(), "own Watch")
+	require.Contains(t, status.Convert(err).Message(), "says of none that it covers it")
 
 	start(t, s, "", newStreamAs(t, delegated(t.Context(), only(getRobot))))
 	start(t, s, "", newStream(t))

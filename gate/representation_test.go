@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"uuid"
@@ -114,6 +115,7 @@ func TestADelegatedCallIsAskedOfThePersonAlone(t *testing.T) {
 	f.Caller = &frame.Principal{Actor: agent, Tenant: hooli}
 	f.Presence = "delegation-a"
 	f.Delegated = true
+	f.Covers = func(m string) bool { return m == "/app.RobotService/Add" }
 	p := &holdsNothing{agent: agent, person: frame.Only(acme, hooli, actor)}
 	got, err := gate.Decide(frame.Into(t.Context(), f), p, "/app.RobotService/Add")
 	require.NoError(t, err)
@@ -136,6 +138,81 @@ func TestADelegatedCallIsAskedOfThePersonAlone(t *testing.T) {
 	p.asked = nil
 	_, err = gate.Decide(frame.Into(t.Context(), &asked), p, "/app.RobotService/Add")
 	require.Equal(t, codes.PermissionDenied, status.Code(err), "unmarked, the agent is asked and holds nothing")
+}
+
+// delegatedFor is a call an agent makes by a delegation for actor, which
+// covers what `covers` says; nil is a verifier that said nothing of it.
+func delegatedFor(ctx context.Context, covers func(string) bool) context.Context {
+	f := frame.New(actor, acme, frame.Whole())
+	f.Caller = &frame.Principal{Actor: pdid.New(domain), Tenant: hooli}
+	f.Presence = "delegation-a"
+	f.Delegated = true
+	f.Covers = covers
+	return frame.Into(ctx, f)
+}
+
+// TestADelegatedCallIsHeldToWhatItsDelegationCovers: the method decided --
+// the one gRPC dispatched, unary or stream -- is asked of the delegation's
+// Covers, and one it does not cover is refused before any policy is asked,
+// PermissionDenied with the words a read under another name is refused with
+// (`resource.Guard`). A verifier that set no Covers covers nothing. A
+// represented call that is not delegated is not asked.
+func TestADelegatedCallIsHeldToWhatItsDelegationCovers(t *testing.T) {
+	const add, erase, watch = "/app.RobotService/Add", "/app.RobotService/Erase", "/app.RobotService/Watch"
+	covers := func(m string) bool { return m == add || m == watch }
+
+	refused := func(t *testing.T, err error, method string) {
+		t.Helper()
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Equal(t, method+": a delegation is held to the methods it covers, and this one does not cover that", status.Convert(err).Message())
+	}
+
+	t.Run("decide", func(t *testing.T) {
+		p := &policy{where: frame.Only(acme)}
+		_, err := gate.Decide(delegatedFor(t.Context(), covers), p, add)
+		require.NoError(t, err)
+
+		_, err = gate.Decide(delegatedFor(t.Context(), covers), p, erase)
+		refused(t, err, erase)
+		_, err = gate.Decide(delegatedFor(t.Context(), nil), p, add)
+		refused(t, err, add)
+		_, err = gate.Decide(delegatedFor(t.Context(), nil), nil, add)
+		refused(t, err, add)
+		require.Len(t, p.asked, 1, "a refused method never reaches the policy")
+
+		// Represented and not delegated: both parties are the policy's, and
+		// what the frame carries of a delegation is not asked.
+		f := *frame.Must(delegatedFor(t.Context(), nil))
+		f.Delegated = false
+		_, err = gate.Decide(frame.Into(t.Context(), &f), p, erase)
+		require.NoError(t, err)
+	})
+
+	t.Run("unary", func(t *testing.T) {
+		served := false
+		handler := func(context.Context, any) (any, error) { served = true; return nil, nil }
+		_, err := gate.Unary(nil)(delegatedFor(t.Context(), covers), nil, &grpc.UnaryServerInfo{FullMethod: add}, handler)
+		require.NoError(t, err)
+		require.True(t, served)
+
+		served = false
+		_, err = gate.Unary(nil)(delegatedFor(t.Context(), covers), nil, &grpc.UnaryServerInfo{FullMethod: erase}, handler)
+		refused(t, err, erase)
+		require.False(t, served)
+	})
+
+	t.Run("stream", func(t *testing.T) {
+		served := false
+		handler := func(any, grpc.ServerStream) error { served = true; return nil }
+		err := gate.Stream(nil)(nil, stream{ctx: delegatedFor(t.Context(), covers)}, &grpc.StreamServerInfo{FullMethod: watch}, handler)
+		require.NoError(t, err)
+		require.True(t, served)
+
+		served = false
+		err = gate.Stream(nil)(nil, stream{ctx: delegatedFor(t.Context(), func(m string) bool { return m == add })}, &grpc.StreamServerInfo{FullMethod: watch}, handler)
+		refused(t, err, watch)
+		require.False(t, served)
+	})
 }
 
 func TestADelegatedCallSeesThePersonsSets(t *testing.T) {
