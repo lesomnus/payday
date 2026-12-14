@@ -117,6 +117,14 @@ Steps 3, 5 and 6 run the payday that step 1 fetched, not the one you started
 with. Code that payday's generator writes is the only code its runtime accepts
 (`version.Same`), and its floors are the ones the page has to meet.
 
+That is the app's own generated code. Another app's Go client the app links
+-- roster's `rstr` -- is not generated again by this, and runs on the payday
+the app moves to as far as payday's own schema goes: what that schema keeps
+for such a client, and what it does not, is in
+[migrating](../migrating.md#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
+where a payday that breaks it is entered as one that asks the other app to be
+upgraded first.
+
 The generation comes before `go mod tidy` because tidy reads every import, and
 until the new payday writes it again the generated code imports what the old
 one had. tidy does not leave an import of a package the new payday no longer
