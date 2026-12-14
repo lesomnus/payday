@@ -47,6 +47,33 @@ read by nothing payday has. In a represented call it is the caller's. See
   scope it is the credential's and not the person's: keep none of it in
   anything kept by `frame.Actor`.
 
+## `pd gen` stamps a client, and `pd doctor` says whether another app's generated code fits
+
+**It applies to you** if your app links Go code another app generated with
+payday -- its client, as an app calling roster links `rstr`, or its server --
+or if another app links yours.
+
+`pd gen` writes one more file into each Go package of the schema,
+`payday.stamp.g.go`: the payday that generated it, and the number of payday's
+own schema it was generated against (`version.Schema`). Two unexported
+constants; nothing reads them at run time. Commit it with the rest -- `pd gen
+--check` asks for it.
+
+`pd doctor` reads, for each package another app generated that your app builds
+with, whether it fits the payday your app links, and names the module to
+upgrade first when it does not:
+
+- **Another app's server** fits only the payday that generated it, which its
+  `NewSink` refuses otherwise ([upgrading](guide/upgrading.md#4-upgrading-payday)).
+  Nothing is said of it while your payday is replaced or in a workspace,
+  where `Check` says nothing either.
+- **Another app's client** fits any payday at the schema number it was written
+  at ([what payday's own schema keeps](#what-paydays-own-schema-keeps-for-a-client-another-app-generated)).
+  One generated before this payday has no stamp, and is reported as one whose
+  fit cannot be told until that app generates with this payday or a later one.
+
+Nothing in your code is to be changed.
+
 ## A row's version is read under the lock its write takes
 
 **It applies to you** if your app runs on PostgreSQL and has an entity with a
@@ -2590,6 +2617,13 @@ it here, newest first, naming each file the exception names, in this form:
 for a file under `proto/` that no entry here names together with *upgrade that
 app first*. The exception comes out of `buf.yaml` once main and the registry's
 `dev` both have the change; the entry stays.
+
+The same pull request raises `version.Schema` by one, the number of payday's
+own schema: `TestTheSchemaNumberCountsTheBreaks` holds it to one more than the
+entries here that say *upgrade that app first*. `pd gen` writes the number into
+every client it generates (`payday.stamp.g.go`), and `pd doctor`, in an app
+that links a client written at a lower number, says it does not fit and names
+the module to upgrade first.
 
 ## A rename is moved before the migration looks for it
 

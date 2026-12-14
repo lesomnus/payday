@@ -10,6 +10,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/lesomnus/payday/pdpb"
+	"github.com/lesomnus/payday/version"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -64,18 +65,57 @@ const standing = "## What payday's own schema keeps for a client another app gen
 // upgradeFirst is what an entry for a break of payday's own schema says.
 const upgradeFirst = "upgrade that app first"
 
-// unentered answers with each file of payday's own schema that `b` excepts
-// from `buf breaking` and no entry of `migrating` names together with
-// [upgradeFirst].
-func unentered(b breaking, migrating string) []string {
-	var entries []string
+// entries are the sections of `migrating` that are entries, which is every
+// one but [standing].
+func entries(migrating string) []string {
+	var vs []string
 	for _, v := range strings.Split("\n"+migrating, "\n## ")[1:] {
 		v = "## " + v
 		if strings.HasPrefix(v, standing+"\n") {
 			continue
 		}
-		entries = append(entries, v)
+		vs = append(vs, v)
 	}
+
+	return vs
+}
+
+// breaks counts the entries of `migrating` that enter a break of payday's own
+// schema.
+func breaks(migrating string) int {
+	n := 0
+	for _, v := range entries(migrating) {
+		if strings.Contains(strings.ToLower(v), upgradeFirst) {
+			n++
+		}
+	}
+
+	return n
+}
+
+// TestTheSchemaNumberCountsTheBreaks.
+//
+// `version.Schema` is what a client another app generated is stamped with, and
+// what `pd doctor` compares it to: a client at a lower number was generated
+// before a break and does not fit. So it moves at every break and at nothing
+// else, and a break is what `docs/migrating.md` enters as one -- which
+// [TestABreakOfPaydaysSchemaIsEntered] makes an exception in `buf.yaml` wait
+// for.
+func TestTheSchemaNumberCountsTheBreaks(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(root, "docs", "migrating.md"))
+	require.NoError(t, err)
+
+	n := breaks(string(b))
+	require.Equal(t, 1+n, version.Schema,
+		"docs/migrating.md enters %d breaks of payday's own schema, so version.Schema is %d: "+
+			"a break raises it by one in the pull request that enters it, and nothing else moves it", n, 1+n)
+}
+
+// unentered answers with each file of payday's own schema that `b` excepts
+// from `buf breaking` and no entry of `migrating` names together with
+// [upgradeFirst].
+func unentered(b breaking, migrating string) []string {
+	entries := entries(migrating)
 
 	var paths []string
 	paths = append(paths, b.Ignore...)
@@ -147,6 +187,10 @@ payday.
 	t.Run("an entry that does not say to upgrade the other app", func(t *testing.T) {
 		v := strings.ReplaceAll(entry, "**Upgrade that app first**", "Generate again")
 		require.Equal(t, []string{"proto/payday/token.proto"}, unentered(b, page+v))
+	})
+	t.Run("an entry is a break of payday's schema when it says so", func(t *testing.T) {
+		require.Equal(t, 0, breaks(page))
+		require.Equal(t, 1, breaks(page+entry))
 	})
 	t.Run("an exception of the whole module", func(t *testing.T) {
 		b := breaking{Ignore: []string{"./proto/"}}
