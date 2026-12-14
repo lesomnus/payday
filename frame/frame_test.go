@@ -381,3 +381,42 @@ func TestACredentialIdIsCarriedThroughACopy(t *testing.T) {
 	x.Nil(f.WithCredentialId(nil).CredentialId())
 	x.Nil(f.WithCredentialId([]byte{}).CredentialId())
 }
+
+// A context without its frame is the same context in every other way: what
+// it is called with keeps its deadline, its cancellation and its values, so
+// that a call into another app's server is bounded as the caller's own call is.
+func TestWithoutTakesTheFrameAndNothingElse(t *testing.T) {
+	x := require.New(t)
+
+	type mark struct{}
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+
+	base, cancel := context.WithCancel(context.WithValue(t.Context(), mark{}, "kept"))
+	ctx := frame.Into(base, frame.New(actor, tenant, frame.Whole()))
+	_, ok := frame.From(ctx)
+	x.True(ok)
+
+	gone := frame.Without(ctx)
+	f, ok := frame.From(gone)
+	x.False(ok)
+	x.Nil(f)
+	_, ok = frame.AccountOf(gone)
+	x.False(ok)
+	x.Panics(func() { frame.Must(gone) })
+
+	x.Equal("kept", gone.Value(mark{}))
+	cancel()
+	x.ErrorIs(gone.Err(), context.Canceled, "cancelled with the caller's")
+
+	// The context it was taken from still has it.
+	got, ok := frame.From(ctx)
+	x.True(ok)
+	x.Equal(actor, got.Actor)
+
+	// One that had none is answered as it was, and a frame put back is read.
+	x.Equal(base, frame.Without(base))
+	again := frame.Into(gone, frame.New(tenant, tenant, frame.Whole()))
+	got, ok = frame.From(again)
+	x.True(ok)
+	x.Equal(tenant, got.Actor)
+}
