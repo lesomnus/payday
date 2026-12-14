@@ -111,8 +111,9 @@ const (
 	// token's.
 	WrongAccessHash
 
-	// IdTokenAsAccess answers the ID token in the `access_token` field, as an
-	// issuer does that has no access tokens of its own.
+	// IdTokenAsAccess answers the ID token in the `access_token` field, and
+	// with no `at_hash`, as an issuer does that has no access tokens of its
+	// own.
 	IdTokenAsAccess
 
 	// NoIdToken answers a token response without an ID token.
@@ -161,6 +162,7 @@ type Issuer struct {
 	now      func() time.Time
 	reuse    bool
 	quietIss bool
+	keep     bool
 
 	codes   map[string]*grant
 	devices map[string]*device // by device code
@@ -391,6 +393,16 @@ func (is *Issuer) AnnounceIss(v bool) {
 	is.mu.Lock()
 	defer is.mu.Unlock()
 	is.quietIss = !v
+}
+
+// KeepRefreshToken is whether a refresh answers no new refresh token and the
+// one presented stays good, as an issuer does that does not rotate them (RFC
+// 6749 §6 lets it). False, the default, rotates: each refresh answers a new
+// refresh token and spends the one presented.
+func (is *Issuer) KeepRefreshToken(v bool) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.keep = v
 }
 
 // Clock replaces the issuer's clock, which stamps `iat`, `exp` and
@@ -840,7 +852,7 @@ func (is *Issuer) exchange(w http.ResponseWriter, r *http.Request, c Client) {
 
 	family := random()
 	g.families = append(g.families, family)
-	is.issue(w, c, g.subject, g.scope, g.resource, g.nonce, g.authTime, family)
+	is.issue(w, c, g.subject, g.scope, g.resource, g.nonce, g.authTime, family, true)
 }
 
 func (is *Issuer) refreshed(w http.ResponseWriter, r *http.Request, c Client) {
@@ -857,7 +869,7 @@ func (is *Issuer) refreshed(w http.ResponseWriter, r *http.Request, c Client) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the refresh token was used")
 		return
 	}
-	v.spent = true
+	v.spent = !is.keep
 	scope := v.scope
 	if s := r.PostForm.Get("scope"); s != "" {
 		// Narrower or the same, never wider (RFC 6749 §6).
@@ -869,7 +881,7 @@ func (is *Issuer) refreshed(w http.ResponseWriter, r *http.Request, c Client) {
 		}
 		scope = s
 	}
-	is.issue(w, c, v.subject, scope, v.resource, "", v.authTime, v.family)
+	is.issue(w, c, v.subject, scope, v.resource, "", v.authTime, v.family, !is.keep)
 }
 
 func (is *Issuer) polled(w http.ResponseWriter, r *http.Request, c Client) {
@@ -910,7 +922,7 @@ func (is *Issuer) polled(w http.ResponseWriter, r *http.Request, c Client) {
 		return
 	}
 	d.done = true
-	is.issue(w, c, d.approved, d.scope, d.resource, "", is.signedIn(), random())
+	is.issue(w, c, d.approved, d.scope, d.resource, "", is.signedIn(), random(), true)
 }
 
 // deviceAuthorize starts a device grant. RFC 8628 §3.1 gives the request two
@@ -1095,7 +1107,7 @@ func (is *Issuer) audienceOf(raw string) (string, bool) {
 // issue answers a token response: an access token in the RFC 9068 profile, an
 // ID token, and with `offline_access` -- or Hydra's `offline` -- a refresh
 // token, each bent by whatever [Fault] is on.
-func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resource, nonce string, authTime time.Time, family string) {
+func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resource, nonce string, authTime time.Time, family string, refreshes bool) {
 	now := is.now()
 	exp := now.Add(is.lifetime)
 	iat := now
@@ -1143,6 +1155,10 @@ func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resourc
 	if is.faults[WrongAccessHash] {
 		claims["at_hash"] = accessHash(access + "x")
 	}
+	if is.faults[IdTokenAsAccess] {
+		// An issuer with no access tokens of its own has none to hash.
+		delete(claims, "at_hash")
+	}
 	for k, v := range is.claims {
 		claims[k] = v
 	}
@@ -1167,7 +1183,7 @@ func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resourc
 	if is.faults[IdTokenAsAccess] {
 		res["access_token"] = id
 	}
-	if fs := strings.Fields(scope); slices.Contains(fs, "offline_access") || slices.Contains(fs, "offline") {
+	if fs := strings.Fields(scope); refreshes && (slices.Contains(fs, "offline_access") || slices.Contains(fs, "offline")) {
 		rt := random()
 		is.refresh[rt] = &refresh{client: c.Id, scope: scope, resource: resource, subject: subject, authTime: authTime, family: family}
 		res["refresh_token"] = rt

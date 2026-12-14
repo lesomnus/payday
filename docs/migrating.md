@@ -18,6 +18,29 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A terminal signs in through the issuer with `authoidc.Terminal`
+
+**It applies to you** if your app's command line signs in through an OIDC
+issuer with code of its own -- a loopback listener or a device-code poll, a
+file the tokens are kept in, a refresh, a revocation on logout.
+
+Nothing breaks and nothing is to be changed. What you may delete: that code,
+for an `authoidc.TerminalConfig` in your configuration, `pdcmd.NewCmdLogin` and
+`pdcmd.NewCmdLogout` on your root, and `Terminal.Credentials()` on the
+connection your `pdcmd.Connector` dials; see [signing a terminal in through the
+issuer](guide/signing-in.md#signing-a-terminal-in-through-the-issuer). A
+terminal login the app approves itself, rather than the issuer, is not this and
+stays.
+
+What it does that yours may not, and which a person signing in may meet: the
+login file is `<user config dir>/<app>/login.json` unless `file` says another,
+so a login kept elsewhere is not found and the person signs in once more; a
+file another user can read, or a link or anything but a regular file at the
+path, is refused rather than used; the client is a public
+one with `http://127.0.0.1/callback` and `http://[::1]/callback` as redirects;
+and what is presented to the API is the access token, never the ID token, so an
+API that took the ID token takes `Config.AccessToken` instead.
+
 ## A page signs in through the issuer with `authoidc.Page`
 
 **It applies to you** if your app signs a browser in through an OIDC issuer

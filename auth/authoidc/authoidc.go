@@ -20,7 +20,10 @@
 // connection -- is the issuer's and none of this package's; what is this
 // package's is that the round trip is the browser's own and finished once,
 // and that what comes back is checked the way OIDC Core asks a relying party
-// to check it. `oidctest` is an issuer to try it against.
+// to check it. [Terminal] is the same for a command line: a sign-in on
+// loopback or by device code, a login file, an access token renewed before it
+// ends, and a sign-out that revokes; `pdcmd` mounts it as `login` and
+// `logout`. `oidctest` is an issuer to try both against.
 //
 // # What it does not do
 //

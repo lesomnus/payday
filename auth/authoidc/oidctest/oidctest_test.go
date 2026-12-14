@@ -324,6 +324,20 @@ func TestARefreshTokenIsSpentOnce(t *testing.T) {
 		x.Equal("invalid_grant", oauthCode(err))
 		x.True(is.Live(second.RefreshToken))
 	})
+	t.Run("or is kept, when told so", func(t *testing.T) {
+		x := require.New(t)
+		is.KeepRefreshToken(true)
+		defer is.KeepRefreshToken(false)
+		first, err := signIn(t, cfg, "n")
+		x.NoError(err)
+		for range 2 {
+			_, err := refresh(first.RefreshToken)
+			x.NoError(err)
+		}
+		x.True(is.Live(first.RefreshToken))
+		_, ok := is.TokenRequests()[len(is.TokenRequests())-1].Form["refresh_token"]
+		x.True(ok)
+	})
 	t.Run("and keeps the time of the sign-in", func(t *testing.T) {
 		x := require.New(t)
 		at := time.Now().Add(-3 * time.Hour).Truncate(time.Second)
