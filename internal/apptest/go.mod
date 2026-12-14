@@ -23,7 +23,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.35.3
 	github.com/protobuf-orm/ent v0.0.0-20261203085750-c79547f25d0a
 	github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430
-	github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261128022808-7cf4f3348db4
+	github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261214031950-348288ed9ecf
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/otel/trace v1.47.0
 	golang.org/x/sync v0.25.0

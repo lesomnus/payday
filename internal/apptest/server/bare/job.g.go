@@ -120,7 +120,11 @@ func (s JobServiceServer) image(v *apptest.Job) *apptest.Job {
 func (s JobServiceServer) stamp(ctx context.Context, p predicate.Job) (time.Time, error) {
 	q := s.Db.Job.Query().Where(p).Select(entJob.FieldDateUpdated)
 	q.Modify(func(q *sql.Selector) {
-		if s.Db.Dialect() != dialect.SQLite {
+		switch s.Db.Dialect() {
+		case dialect.SQLite:
+		case dialect.Postgres:
+			q.For(sql.LockNoKeyUpdate)
+		default:
 			q.ForUpdate()
 		}
 	})

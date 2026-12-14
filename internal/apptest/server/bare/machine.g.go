@@ -139,7 +139,11 @@ func (s MachineServiceServer) image(v *apptest.Machine) *apptest.Machine {
 func (s MachineServiceServer) stamp(ctx context.Context, p predicate.Machine) (time.Time, error) {
 	q := s.Db.Machine.Query().Where(p).Select(entMachine.FieldDateUpdated)
 	q.Modify(func(q *sql.Selector) {
-		if s.Db.Dialect() != dialect.SQLite {
+		switch s.Db.Dialect() {
+		case dialect.SQLite:
+		case dialect.Postgres:
+			q.For(sql.LockNoKeyUpdate)
+		default:
 			q.ForUpdate()
 		}
 	})

@@ -903,9 +903,9 @@ caller goes on holding it for as long as the stream is open.
 
 **A row's version never goes back.** A write stamps the later of its clock and
 a microsecond past the version the row holds, and reads that version under the
-write's own lock -- `FOR UPDATE` on PostgreSQL; on SQLite a transaction that
-has read cannot write over a commit it did not see. So of two states of a row,
-the later one has the later version, whatever the writers' clocks say and in
+write's own lock -- `FOR NO KEY UPDATE` on PostgreSQL; on SQLite a transaction
+that has read cannot write over a commit it did not see. So of two states of a
+row, the later one has the later version, whatever the writers' clocks say and in
 whichever order they read them:
 
 - **Writes that check nothing, racing.** A `Patch` with `date_updated_force`,
@@ -941,13 +941,28 @@ It costs a write of a versioned row one read of the version, made inside the
 write's transaction, and makes a soft `Erase` of a versioned entity one
 transaction; an `Erase` stamps its mark with the same time as the version.
 
+`FOR NO KEY UPDATE` is the lock the write's `UPDATE` takes anyway, taken one
+statement earlier. Two writers of a row still go one at a time. A transaction
+that has added a row referring to this one -- a robot to its tenant, a booking
+to what it books -- holds `FOR KEY SHARE` on it until it ends, for the foreign
+key, and that does not hold the write up. Two such transactions that each then
+write the row both commit, one after the other. A write that changes a column
+a foreign key could name, one under a unique index that is not partial (a
+tenant's `alias`), is given `FOR UPDATE` by PostgreSQL for its `UPDATE`, read
+or no read, and waits for those transactions as any `UPDATE` of it does. So
+does a write whose recorders or admission ask for the row as it was
+(`SnapshotOptions.Previous`, as an `Erase` of an entity holding personal data
+does): that row is read `FOR UPDATE`.
+
 The test app holds it with a clock handed in (`bare.WithClock`):
 `TestAVersionNeverGoesBackByAWriteThatChecksNothing`,
 `TestACheckedWriteFromAClockBehindStepsPastTheVersion`,
 `TestAVersionNeverComesBackToOneAReaderHolds` and
 `TestIndexFollowsAWriteFromAClockBehind`; two checked writes of one state,
-`TestAPatchWhoseVersionMovedIsRefused`. The race itself is held by the
-generator's own tests, on PostgreSQL.
+`TestAPatchWhoseVersionMovedIsRefused`; two transactions each adding a robot
+to a tenant and then writing the tenant, on PostgreSQL,
+`TestTwoTransactionsAddingToATenantBothWriteIt`. The race itself is held by
+the generator's own tests, on PostgreSQL.
 
 ---
 
