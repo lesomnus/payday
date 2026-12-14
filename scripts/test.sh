@@ -40,7 +40,7 @@ go run ./scripts/renovate-go-common.go -check
 # protobuf-patch, which `audit` imports, and apptest's named the payday of
 # 1 September.
 echo "== each go.mod, without go.work"
-for m in . internal/apptest trail/trailawskms relation/relationspicedb search/searchopensearch; do
+for m in . internal/apptest internal/apptest/second trail/trailawskms relation/relationspicedb search/searchopensearch; do
 	if ! (cd "${__root}/${m}" && GOWORK=off go mod tidy -diff); then
 		echo "${m}/go.mod is not what that module builds with on its own:" >&2
 		echo >&2
@@ -67,6 +67,15 @@ go test -timeout "${timeout}" "$@" ./...
 
 echo "== the app it is tried against"
 cd internal/apptest
+go build ./...
+go vet ./...
+go test -timeout "${timeout}" "$@" ./...
+
+# And the second app, a module of its own so that the test app's generation
+# leaves its files alone: two apps in one process, and what one's frame is to
+# the other (`docs/guide/packages.md` §3).
+echo "== a second app beside it"
+cd "${__root}/internal/apptest/second"
 go build ./...
 go vet ./...
 go test -timeout "${timeout}" "$@" ./...
@@ -121,3 +130,8 @@ if [ ! -x internal/apptest/ts/node_modules/.bin/protoc-gen-es ]; then
 	exit 1
 fi
 go tool pd gen --check --ts internal/apptest
+
+# And the second app, linked into the first's process for what two apps in one
+# process do to each other (`internal/apptest/second`). It has no page, so no
+# TypeScript half.
+go tool pd gen --check internal/apptest/second

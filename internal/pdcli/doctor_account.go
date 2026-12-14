@@ -153,8 +153,8 @@ docs/guide/accounts.md has the rest.`, m.Const, m.Const),
 			Fix: `r := pd.AccountResolver(client, "acme-workspace", namesAnAccount, Resolver(ungated))
 
 chain := grpcx.Serving(ctx, ...).
-	WithUnary(auth.InterceptorUnary(handler, r, auth.PublicDefault)).
-	WithStream(auth.InterceptorStream(handler, r, auth.PublicDefault)).
+	WithUnary(auth.InterceptorUnary(pd.App, handler, r, auth.PublicDefault)).
+	WithStream(auth.InterceptorStream(pd.App, handler, r, auth.PublicDefault)).
 	...
 
 where namesAnAccount says which credentials are an account's -- a session minted for one.`,

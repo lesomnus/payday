@@ -1,0 +1,215 @@
+edition = "2023";
+package second;
+
+import "google/protobuf/timestamp.proto";
+import "orm.proto";
+import "second/payday/holder.proto";
+import "second/payday/tenant_svc.g.proto";
+
+option go_package = "github.com/lesomnus/payday/internal/apptest/second";
+
+service HolderService {
+  // Add creates a new Holder
+  rpc Add(HolderAddRequest) returns (Holder);
+  // Get retrieves a Holder
+  rpc Get(HolderGetRequest) returns (Holder);
+  // Patch updates an existing Holder
+  rpc Patch(HolderPatchRequest) returns (Holder);
+  // Erase deletes a Holder
+  rpc Erase(HolderRef) returns (HolderEraseResponse);
+  // List reads Holders a page at a time.
+  rpc List(HolderListRequest) returns (HolderListResponse);
+  // Watch the Holders this caller may see, as they are now and as they change.
+  //
+  // What arrives is **state and never a delta**: an item is the whole of a row
+  // as this caller's Get reads it when the item is sent, and a client replaces
+  // what it held of that row. An item is sent when a write touches a row the
+  // stream is about, so a row erased, or taken out of this caller's sight by a
+  // write, arrives with no value. A row that leaves this caller's sight with no
+  // write to it -- what they may see changed, not the row -- is not said, and a
+  // client goes on holding it for as long as the stream is open.
+  //
+  // A stream that cannot keep up is ended, and is not let skip: an open stream
+  // has missed nothing. One that ended has, and asking again is how it is put
+  // right, since the first message of the new one is everything that matches
+  // then; a row that stopped matching in between is in no message of either.
+  //
+  // The first message is everything that matches right now, so a client does
+  // not have to List first and race the subscription. A row may arrive twice --
+  // once in that first message and once as a change that happened while it was
+  // being read -- and that is harmless, since each is the whole row.
+  rpc Watch(HolderWatchRequest) returns (stream HolderWatchResponse);
+}
+
+message HolderAddRequest {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
+  TenantRef tenant = 2;
+  string alias = 4 [features.field_presence = IMPLICIT];
+  string name = 5 [features.field_presence = IMPLICIT];
+  string desc = 6 [features.field_presence = IMPLICIT];
+  map<string, string> labels = 7;
+  google.protobuf.Timestamp date_created = 15;
+}
+
+message HolderGetRequest {
+  HolderRef ref = 1;
+  HolderSelect select = 2;
+}
+
+message HolderRef {
+  oneof key {
+    bytes id = 1 [(orm.field) = {type: TYPE_UUID}];
+    HolderRefBySlug slug = 4;
+  }
+}
+
+message HolderRefBySlug {
+  string alias = 4;
+  TenantRef tenant = 2;
+}
+
+message HolderSelect {
+  bool all = 1;
+  TenantSelect tenant = 2;
+  bool alias = 4;
+  bool name = 5;
+  bool desc = 6;
+  bool labels = 7;
+  bool date_updated = 13;
+  bool date_erased = 14;
+  bool date_created = 15;
+}
+
+message HolderPatchRequest {
+  HolderRef ref = 1;
+  string alias = 8;
+  string name = 10;
+  string desc = 12;
+  map<string, string> labels = 14;
+  // The version this update requires the stored date_updated to be.
+  // It is a precondition, not a write: the update applies only if the row
+  // still holds this value, and the server stamps the new version itself.
+  // Setting it together with date_updated_force is an error --
+  // the version is the token every client's compare-and-swap is measured
+  // against, so it is not the caller's to choose.
+  google.protobuf.Timestamp date_updated = 26;
+  // Update whatever the stored date_updated is, with no precondition.
+  // The server still stamps a new version, so other clients' tokens are
+  // invalidated as usual; this declines the check for THIS update only.
+  // One of date_updated or this must be set. An omitted version is
+  // refused rather than assumed, because an unset field cannot be told
+  // apart from a caller who never considered locking at all.
+  bool date_updated_force = 27;
+}
+
+message HolderEraseResponse {
+  // Erased is whether this call is the one that erased the row.
+  //
+  // False for a row that was already gone, was never there, or is out
+  // of this caller's reach -- which are one answer on purpose, and the
+  // reason the RPC does not fail instead.
+  bool erased = 1;
+}
+
+message HolderListRequest {
+  // Bounded because the work is: each filter is a predicate in the same query,
+  // so this is what says how much of the database one request may read.
+  repeated HolderFilter filters = 1;
+
+  // How many to answer with. Nothing said is what the schema declared, and more
+  // than the cap is the cap -- a caller asking for more than there is meant no
+  // harm, so it is not an error and it is not the whole table either.
+  int32 size = 2 [features.field_presence = IMPLICIT];
+
+  // Where to carry on from: the "next" of the answer before. It names the last
+  // row of that page rather than counting rows from the start, so a row added
+  // ahead of the page does not shift it and a caller reading through never sees
+  // one twice or misses one.
+  string after = 3 [features.field_presence = IMPLICIT];
+
+  // Read the order the other way round, every column of it at once -- newest
+  // first where it is oldest first -- which the index the order walks walks
+  // from the other end. A cursor is of the way it was read, so the next page
+  // carries on that way, and one of the other way is refused.
+  bool reverse = 4 [features.field_presence = IMPLICIT];
+
+  // Which fields of each row to answer with, and which edges filled and how
+  // deep, as a Get's select says it. Unset is what a list answers without
+  // one. Each row is read as a Get of it with this select would read it, each
+  // edge through what the caller may see of its entity; a list costs one
+  // read for the rows and one for each edge selected, at any depth, however
+  // many rows the page holds.
+  //
+  // Field 6 in every entity: 5 is the order's, declared or not.
+  HolderSelect select = 6;
+}
+
+message HolderListResponse {
+  repeated Holder items = 1;
+
+  // What to ask for next, and empty when this was the last of them.
+  //
+  // Empty means there is no more *for now*: a list is read as it is, and one
+  // that has grown since answers a fresh call. It is not empty merely because
+  // the page came back short -- a page is short when the last row of it was the
+  // last row there was, which is a thing the server can only know by having
+  // looked.
+  string next = 2 [features.field_presence = IMPLICIT];
+}
+
+message HolderFilter {
+  HolderRef ref = 1;
+  TenantRef tenant = 2;
+  map<string, string> labels = 3;
+}
+
+message HolderWatchRequest {
+  // Which rows to watch, each named by its filter's ref. A filter that names
+  // no row is refused, though List takes it: what a stream is about is the
+  // rows its filters name, resolved once when it opens, and not what a List
+  // of the same filters would answer later. The first message is that List's
+  // answer now.
+  //
+  // Required, and bounded as a List's filters are. A watch with no filters
+  // would be the whole table, forever, which is the one shape that has no cap
+  // at all.
+  repeated HolderFilter filters = 1;
+
+  // Skip what is there now and send only what changes from here.
+  //
+  // Off by default, and the default is the safe one: a client that does not
+  // know the current state and did not ask for it holds something wrong until
+  // the next write happens to correct it.
+  bool skip_snapshot = 2 [features.field_presence = IMPLICIT];
+}
+
+message HolderWatchResponse {
+  // What changed, or -- in the first message -- everything that matches.
+  repeated HolderWatchItem items = 1;
+}
+
+message HolderWatchItem {
+  // Which row. Always said, since one that is gone still has to be named.
+  bytes id = 1;
+
+  // The row as it is now, and **absent when it is no longer one this caller may
+  // see** as a write to it left it: erased, or out of this caller's sight.
+  //
+  // Absence is the whole of how a removal is said. There is no flag for it, and
+  // there is deliberately no way to tell those two apart -- a stream that
+  // distinguished "erased" from "no longer yours" would be telling a caller
+  // about rows that stopped being theirs, which is the thing the wall is for.
+  //
+  // It is only ever said about a row this stream has already carried. One that
+  // never matched is not news. And only of a row a write touched: a row that
+  // left this caller's sight because what they may see changed is not said.
+  Holder value = 2;
+
+  // The RPC that changed it, by the name gRPC knows it by. It is what the
+  // caller of *that* RPC asked for and not the write it became, so an RPC
+  // written by hand is here under its own name.
+  //
+  // Empty in the first message, which is not something anybody asked for -- it
+  // is what is already there.
+  string action = 3 [features.field_presence = IMPLICIT];
+}

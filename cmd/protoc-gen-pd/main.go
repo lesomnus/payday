@@ -255,7 +255,8 @@ func run(ctx context.Context, p *protogen.Plugin, o opts) error {
 	out.P("package ", pkgName(o.Out))
 	out.P("")
 
-	pdgen.EmitPayday(out, o.Payday)
+	pdgen.EmitPayday(out, o.Payday, dir)
+	pdgen.EmitApp(out, s, root)
 	pdgen.EmitMoment(out)
 	pdgen.EmitDomains(out, s)
 	pdgen.EmitEventKinds(out, s)

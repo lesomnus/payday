@@ -352,3 +352,111 @@ func TestATokenScopeIsCarriedThroughACopy(t *testing.T) {
 	x.Equal("cameras:01", f.WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).TokenScope())
 	x.Empty(f.WithTokenScope("").TokenScope())
 }
+
+// Which credential a call came with is carried as a token's scope is, and its
+// bytes are the frame's own: neither what it was given nor what it answers is
+// shared with whoever holds the frame, so no copy of it can be written into
+// another's.
+func TestACredentialIdIsCarriedThroughACopy(t *testing.T) {
+	x := require.New(t)
+
+	var none *frame.Frame
+	x.Nil(none.CredentialId())
+
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+	kept := frame.New(actor, tenant, frame.Whole())
+	x.Nil(kept.CredentialId())
+
+	given := []byte("key-07")
+	f := kept.WithCredentialId(given)
+	x.Equal([]byte("key-07"), f.CredentialId())
+	x.Nil(kept.CredentialId())
+
+	given[0] = 'X'
+	x.Equal([]byte("key-07"), f.CredentialId(), "what it was given is copied")
+	f.CredentialId()[0] = 'X'
+	x.Equal([]byte("key-07"), f.CredentialId(), "what it answers is a copy")
+
+	x.Equal([]byte("key-07"), f.WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).WithTokenScope("s").CredentialId())
+	x.Nil(f.WithCredentialId(nil).CredentialId())
+	x.Nil(f.WithCredentialId([]byte{}).CredentialId())
+}
+
+// A context without its frame is the same context in every other way: what
+// it is called with keeps its deadline, its cancellation and its values, so
+// that a call into another app's server is bounded as the caller's own call is.
+func TestWithoutTakesTheFrameAndNothingElse(t *testing.T) {
+	x := require.New(t)
+
+	type mark struct{}
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+
+	base, cancel := context.WithCancel(context.WithValue(t.Context(), mark{}, "kept"))
+	ctx := frame.Into(base, frame.New(actor, tenant, frame.Whole()))
+	_, ok := frame.From(ctx)
+	x.True(ok)
+
+	gone := frame.Without(ctx)
+	f, ok := frame.From(gone)
+	x.False(ok)
+	x.Nil(f)
+	_, ok = frame.AccountOf(gone)
+	x.False(ok)
+	x.Panics(func() { frame.Must(gone) })
+
+	x.Equal("kept", gone.Value(mark{}))
+	cancel()
+	x.ErrorIs(gone.Err(), context.Canceled, "cancelled with the caller's")
+
+	// The context it was taken from still has it.
+	got, ok := frame.From(ctx)
+	x.True(ok)
+	x.Equal(actor, got.Actor)
+
+	// One that had none is answered as it was, and a frame put back is read.
+	x.Equal(base, frame.Without(base))
+	again := frame.Into(gone, frame.New(tenant, tenant, frame.Whole()))
+	got, ok = frame.From(again)
+	x.True(ok)
+	x.Equal(tenant, got.Actor)
+}
+
+// For is how an app's servers read a context: their own frame as it is, a
+// frame of no app as it is, another app's as none, and no frame as none.
+func TestForReadsOnlyThisAppsFrame(t *testing.T) {
+	x := require.New(t)
+
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+	base := frame.New(actor, tenant, frame.Whole())
+	x.Empty(base.App())
+	var none *frame.Frame
+	x.Empty(none.App())
+
+	// Its own, as it is.
+	own := frame.Into(t.Context(), base.WithApp("fleet"))
+	x.Equal(own, frame.For(own, "fleet"))
+
+	// Another app's, none -- and the context it came from keeps it.
+	other := frame.For(own, "directory")
+	_, ok := frame.From(other)
+	x.False(ok)
+	_, ok = frame.Of(own, "directory")
+	x.False(ok)
+	x.Equal("fleet", frame.Must(own).App())
+
+	// No app's, read as it is by any app: the same context, the same frame.
+	bare := frame.Into(t.Context(), base)
+	x.Equal(bare, frame.For(bare, "fleet"))
+	x.Equal(bare, frame.For(bare, "directory"))
+	f, ok := frame.Of(bare, "fleet")
+	x.True(ok)
+	x.Same(base, f)
+	x.Equal(actor, f.Actor)
+
+	// No frame, none.
+	x.Equal(t.Context(), frame.For(t.Context(), "fleet"))
+
+	// Every copy keeps it.
+	g := base.WithApp("fleet").WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).WithTokenScope("s")
+	x.Equal("fleet", g.App())
+}

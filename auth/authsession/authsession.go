@@ -88,6 +88,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -163,6 +164,19 @@ type Session struct {
 	// TenantId is who holds them. They are what a [auth.Resolver] is given.
 	Id       string
 	TenantId string
+
+	// CredentialId is which session this is: the identifier of the row a
+	// [Store] keeps it as, which [Sessions.Handler] carries to the frame as
+	// the credential's ([auth.Identity.CredentialId], read by a handler as
+	// [frame.Frame.CredentialId]) -- so that an app can name this session, to
+	// end it, say. [Sessions.Mint] fills it with a fresh identifier when it
+	// is given none, and a store keeps it as it keeps the rest; one that
+	// answers none is a session the frame says nothing about.
+	//
+	// Not the [Session.Key], and nothing made from it: the key is the
+	// credential and this only names it, so it is no secret and it opens
+	// nothing.
+	CredentialId []byte
 
 	// Grant is what this session allows, which is at most what the actor does.
 	// The zero value is nothing; a [Verify] that means "everything this person
@@ -543,6 +557,7 @@ func (s *Sessions) handler(read func(context.Context, string) (Session, error), 
 			Id:                v.Id,
 			TenantId:          v.TenantId,
 			Grant:             v.Grant,
+			CredentialId:      v.CredentialId,
 
 			// Carried so that a **stream** ends when the session does, by
 			// whichever clock runs out first. A call presents its cookie every
@@ -861,6 +876,13 @@ func (s *Sessions) Mint(ctx context.Context, v Session) (Session, *http.Cookie, 
 		if v.Idle.After(v.Expires) {
 			v.Idle = v.Expires
 		}
+	}
+
+	// Which session this is, before the key for the clocks' reason. Fresh,
+	// and nothing of the key: it names the session and opens nothing.
+	if len(v.CredentialId) == 0 {
+		u := uuid.NewV7()
+		v.CredentialId = u[:]
 	}
 
 	// The clocks before the key, because a [Sealer]'s key is the session and

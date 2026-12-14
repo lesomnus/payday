@@ -14,8 +14,8 @@ and where sessions live.
 sessions := authsession.New(store)
 
 chain := grpcx.Serving(ctx).
-	WithUnary(auth.InterceptorUnary(sessions.Handler(), Resolver(s.Ungated), public)).
-	WithStream(auth.InterceptorStream(sessions.Handler(), Resolver(s.Ungated), public))
+	WithUnary(auth.InterceptorUnary(pd.App, sessions.Handler(), Resolver(s.Ungated), public)).
+	WithStream(auth.InterceptorStream(pd.App, sessions.Handler(), Resolver(s.Ungated), public))
 
 // ... and on the HTTP listener, which is the mux `web.New` answered:
 h.Handle("GET /session", sessions.Serve(login))
@@ -332,6 +332,7 @@ operator decides which of them may ask.
 | | |
 | --- | --- |
 | who the bearer is | an identifier, or a `tenant`/`alias` pair |
+| which credential it is | the identifier of the store's row for it, opaque to payday |
 | what the token was narrowed to | the three axes of a `frame.Grant` |
 | when it stops working | so that a stream is cut by it |
 | **what they may do in your app** | **does not cross.** Your policy decides, unchanged |
@@ -371,6 +372,13 @@ token is minted. A store that keeps none leaves it empty, and the app reads an
 empty scope; see [a token that reaches some of your
 rows](permissions.md#a-token-that-reaches-some-of-your-rows).
 
+Which credential the token is goes in `Identity.CredentialId`: the identifier
+of the store's row for the key or the delegation, so that the calling app can
+name it back — to end it, say. It is not a secret and must not be the token or
+anything made from it. A store that leaves it empty is one the app reads no
+credential from; see [which credential a call came
+with](permissions.md#which-credential-a-call-came-with).
+
 ### It asks on every request
 
 There is no cache, deliberately: a token revoked a second ago stops working now,
@@ -400,6 +408,13 @@ type Store interface {
 A store may forget a session whenever it likes. Expiry is checked by the handler
 regardless, so a cache with a TTL is a legitimate store and a table you never
 sweep is too.
+
+A store keeps `Session.CredentialId` as it keeps the rest; a table may make it
+the row's identifier. `Mint` fills it with a fresh UUID when the session it is
+given has none, and a sign-in that already knows its row sets it. It is what a
+call made with the session carries as `frame.Frame.CredentialId`, so an app can
+name "this session". It is never the key. A store that answers none is a
+session the frame says nothing about.
 
 ### Checking an open stream again
 

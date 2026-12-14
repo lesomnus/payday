@@ -124,7 +124,35 @@ const Payday = "(devel)"
 // It says nothing when either side cannot be named: a development build, a
 // `replace`, a workspace. Refusing those would be refusing every `go test`
 // in every app that develops against a checkout of payday.
-func Check() error { return version.Same(Payday) }
+//
+// Refusing, it names this package and what to upgrade first: a binary may
+// hold another app's generated servers beside its own.
+func Check() error {
+	return version.SameIn(Payday, "github.com/lesomnus/payday/internal/apptest/server/pd")
+}
+
+// App is this app, by its proto package: the name `pdcmd.NewIn` takes, and
+// what its authentication chain is told (`auth.Interceptor`), so that every
+// frame it makes says it is this app's (`frame.Frame.App`).
+const App = "app"
+
+// served is `next` entered as this app's servers read a context
+// (`frame.For`): a frame of another app in the same process is no frame
+// here, and this app's own and one of no app are read as they are.
+// [GateBuild] and [AuditBuild] put it over what they build, so every
+// stack built with either -- the walled one and the ungated one -- reads
+// what reaches it this way, every layer beneath included, whoever calls it.
+func served(next apptest.Server) apptest.Server {
+	return NewIntercept(next, []grpc.UnaryServerInterceptor{servedUnary}, []grpc.StreamServerInterceptor{servedStream})
+}
+
+func servedUnary(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	return next(frame.For(ctx, App), req)
+}
+
+func servedStream(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, next grpc.StreamHandler) error {
+	return next(srv, grpcx.StreamWithContext(ss, frame.For(ss.Context(), App)))
+}
 
 // moment is `at` as a time is written to a database here: UTC, and cut
 // to the microsecond, which is what PostgreSQL keeps -- on SQLite too, so
@@ -11672,7 +11700,8 @@ func (b gateBuilder) Build(next apptest.Server) (apptest.Server, error) {
 	v := NewGate(next)
 	v.assets = b.assets
 
-	return v, nil
+	// Entered as this app's: see [served].
+	return served(v), nil
 }
 
 // claim is the store's claim of `a` for `tenant`: what a row of that tenant
@@ -14420,7 +14449,10 @@ func AuditBuild() apptest.Builder { return auditBuilder{} }
 type auditBuilder struct{}
 
 func (auditBuilder) Build(next apptest.Server) (apptest.Server, error) {
-	return NewAudit(next), nil
+	// Entered as this app's: see [served]. The ungated stack is built with
+	// this and not with the gate, and is the one another app's code is most
+	// often handed.
+	return served(NewAudit(next)), nil
 }
 
 type auditService struct {
@@ -18125,16 +18157,33 @@ func (s secretRobot) Watch(req *apptest.RobotWatchRequest, out grpc.ServerStream
 // sends whenever it has something, and there is no single place a
 // message passes through on the way back -- which is the difference
 // between a stream and a call.
+//
+// Both ways out are wrapped, as the hiding streams wrap them: a layer
+// beneath this one may hold the stream as a `grpc.ServerStream` and send
+// with SendMsg, which the typed Send it was handed would otherwise not
+// see -- an Intercept layer does, with any stream interceptor in it.
 type secretRobotStream struct {
 	grpc.ServerStreamingServer[apptest.RobotWatchResponse]
 }
 
 func (s secretRobotStream) Send(v *apptest.RobotWatchResponse) error {
+	s.hide(v)
+
+	return s.ServerStreamingServer.Send(v)
+}
+
+func (s secretRobotStream) SendMsg(m any) error {
+	if v, ok := m.(*apptest.RobotWatchResponse); ok {
+		s.hide(v)
+	}
+
+	return s.ServerStreamingServer.SendMsg(m)
+}
+
+func (secretRobotStream) hide(v *apptest.RobotWatchResponse) {
 	for _, w := range v.GetItems() {
 		hideRobot(w.GetValue())
 	}
-
-	return s.ServerStreamingServer.Send(v)
 }
 
 // Move clears the secrets its answer can carry.
@@ -18346,16 +18395,33 @@ func (s secretHolder) Watch(req *apptest.HolderWatchRequest, out grpc.ServerStre
 // sends whenever it has something, and there is no single place a
 // message passes through on the way back -- which is the difference
 // between a stream and a call.
+//
+// Both ways out are wrapped, as the hiding streams wrap them: a layer
+// beneath this one may hold the stream as a `grpc.ServerStream` and send
+// with SendMsg, which the typed Send it was handed would otherwise not
+// see -- an Intercept layer does, with any stream interceptor in it.
 type secretHolderStream struct {
 	grpc.ServerStreamingServer[apptest.HolderWatchResponse]
 }
 
 func (s secretHolderStream) Send(v *apptest.HolderWatchResponse) error {
+	s.hide(v)
+
+	return s.ServerStreamingServer.Send(v)
+}
+
+func (s secretHolderStream) SendMsg(m any) error {
+	if v, ok := m.(*apptest.HolderWatchResponse); ok {
+		s.hide(v)
+	}
+
+	return s.ServerStreamingServer.SendMsg(m)
+}
+
+func (secretHolderStream) hide(v *apptest.HolderWatchResponse) {
 	for _, w := range v.GetItems() {
 		hideHolder(w.GetValue())
 	}
-
-	return s.ServerStreamingServer.Send(v)
 }
 
 // Memberships clears the secrets its answer can carry.

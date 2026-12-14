@@ -27,9 +27,9 @@ func TestAuthenticationFactsReachUnaryAndStreamFrames(t *testing.T) {
 		// A header about proof is not proof. Only the verified identity reaches it.
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("auth_time", now.Format(time.RFC3339), "auth_method", "oidc"))
 		var unary, stream *frame.Frame
-		_, err := auth.InterceptorUnary(handle, resolve, nil)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { unary, _ = frame.From(ctx); return nil, nil })
+		_, err := auth.InterceptorUnary("app", handle, resolve, nil)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { unary, _ = frame.From(ctx); return nil, nil })
 		require.NoError(t, err)
-		err = auth.InterceptorStream(handle, resolve, nil)(nil, fakeStream{ctx: ctx}, &grpc.StreamServerInfo{FullMethod: getMethod}, func(_ any, s grpc.ServerStream) error { stream, _ = frame.From(s.Context()); return nil })
+		err = auth.InterceptorStream("app", handle, resolve, nil)(nil, fakeStream{ctx: ctx}, &grpc.StreamServerInfo{FullMethod: getMethod}, func(_ any, s grpc.ServerStream) error { stream, _ = frame.From(s.Context()); return nil })
 		require.NoError(t, err)
 		for _, got := range []*frame.Frame{unary, stream} {
 			require.Equal(t, identity.Authentication(), got.Authentication)
@@ -54,7 +54,7 @@ func TestRepresentedPartiesKeepSeparateAuthenticationFacts(t *testing.T) {
 	})
 	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(auth.PresenceHeader, "presence", auth.SubjectHeader, person.String(), auth.RecordedHeader, now.Format(time.RFC3339Nano)))
 	var got *frame.Frame
-	_, err := auth.InterceptorUnary(handler, resolver, nil)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
+	_, err := auth.InterceptorUnary("app", handler, resolver, nil)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
 	require.NoError(t, err)
 	require.Equal(t, personFrame.Authentication, got.Authentication)
 	require.Equal(t, identity.Authentication(), got.Caller.Authentication)

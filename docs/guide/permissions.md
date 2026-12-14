@@ -342,7 +342,7 @@ answers with the frame the request is served as — and what it answers comes fr
 the database, never from the caller.
 
 ```go
-srv := grpc.NewServer(auth.Interceptor(handler, resolver, auth.PublicDefault)...)
+srv := grpc.NewServer(auth.Interceptor(pd.App, handler, resolver, auth.PublicDefault)...)
 ```
 
 `PublicDefault` is health and reflection: served to anybody, because neither says
@@ -542,6 +542,30 @@ It is beside the grant and not a fourth axis because payday cannot apply it: an
 axis is a promise that payday narrowed the call, and this is one only your code
 can keep. A header, a certificate and a session carry none; only a
 `TokenStore` fills `Identity.Scope`.
+
+### Which credential a call came with
+
+A handler that has to name the credential itself — to end the key a task was
+given once the task is done, to show a person which of their sessions this is
+— reads it off the frame too:
+
+```go
+f.CredentialId() // nil when the store did not say, and for a header or a certificate
+```
+
+It is the identifier of the row the store keeps the credential as: the key or
+the delegation an identity store answers in `TokenIntrospectResponse.credential_id`
+(`Identity.CredentialId` in process), and for a session `authsession`'s own
+(`Session.CredentialId`, which `Mint` fills). payday reads nothing of it and
+compares it with nothing; what the bytes mean, and what a call naming them is
+answered, is the store's. It is not a secret — it names a row and opens
+nothing — so a store answers an identifier of its own and never the token.
+
+In a represented call it is the credential the **caller** presented, the
+device's or the agent's: that is what admitted the call, and the person is
+there by `f.Presence`. Like the scope it is the credential's and not the
+person's, put on each call's frame over whatever your resolver answered, so
+whatever you keep by `frame.Actor` keeps none of it.
 
 ---
 
@@ -772,8 +796,8 @@ own, err := app.Build(ungated.WithWatch(w), pd.AuditBuild())
 // Who is calling comes first: everything after it reads the frame.
 h := auth.Seq(auth.Bearer(sessions), auth.MTLS())
 chain := grpcx.Serving(ctx).
-	WithUnary(auth.InterceptorUnary(h, resolver, auth.PublicDefault)).
-	WithStream(auth.InterceptorStream(h, resolver, auth.PublicDefault)).
+	WithUnary(auth.InterceptorUnary(pd.App, h, resolver, auth.PublicDefault)).
+	WithStream(auth.InterceptorStream(pd.App, h, resolver, auth.PublicDefault)).
 	With(gate.Interceptor(policy))
 
 g := grpc.NewServer(chain.ServerOptions()...)

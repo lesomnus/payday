@@ -159,7 +159,7 @@ var ErrNoAudience = errors.New("authoidc: no audience; a token for any relying p
 //		Audience: "widget",
 //	})
 //	...
-//	chain.WithUnary(auth.InterceptorUnary(auth.Seq(h, auth.MTls()), Resolver(s.Ungated), auth.PublicDefault))
+//	chain.WithUnary(auth.InterceptorUnary(pd.App, auth.Seq(h, auth.MTls()), Resolver(s.Ungated), auth.PublicDefault))
 func New(ctx context.Context, c Config) (auth.Handler, error) {
 	if c.Audience == "" {
 		return nil, ErrNoAudience
