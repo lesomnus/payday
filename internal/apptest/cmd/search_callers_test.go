@@ -44,7 +44,7 @@ func (w *searched) served(t *testing.T, stack app.Server, e *pdtest.SearchEngine
 func (w *searched) servedTold(t *testing.T, stack app.Server, e *pdtest.SearchEngine, r auth.Resolver, public, told func(string) bool) *grpc.ClientConn {
 	t.Helper()
 	g := grpc.NewServer(grpc.ChainUnaryInterceptor(
-		auth.InterceptorUnary(auth.Plain(), r, public),
+		auth.InterceptorUnary(pd.App, auth.Plain(), r, public),
 		gate.Unary(nil),
 	))
 	app.RegisterServer(g, stack)

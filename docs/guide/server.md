@@ -891,8 +891,8 @@ The chain is built in `cmd/serve.go` and the order is readable there:
 
 ```go
 chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
-	WithUnary(auth.InterceptorUnary(h, Resolver(s.Ungated), s.Public)).
-	WithStream(auth.InterceptorStream(h, Resolver(s.Ungated), s.Public)).
+	WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
+	WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
 	WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 	With(s.accessed().Interceptor()).
 	With(gate.Interceptor(s.Policy)).

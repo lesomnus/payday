@@ -34,7 +34,7 @@ func TestConfiguredIdentityCanEndItsStreams(t *testing.T) {
 	ready := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- auth.InterceptorStream(h, r, nil)(nil, changedStream{ctx: t.Context()}, &grpc.StreamServerInfo{FullMethod: getMethod}, func(_ any, ss grpc.ServerStream) error {
+		done <- auth.InterceptorStream("app", h, r, nil)(nil, changedStream{ctx: t.Context()}, &grpc.StreamServerInfo{FullMethod: getMethod}, func(_ any, ss grpc.ServerStream) error {
 			f := frame.Must(ss.Context())
 			require.Equal(t, "@acme/robot", f.Name)
 			require.True(t, f.Actor.IsZero())

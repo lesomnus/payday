@@ -18,6 +18,44 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A frame is one app's
+
+**It applies to you** if your app builds its authentication chain with
+`auth.Interceptor`, `auth.InterceptorUnary` or `auth.InterceptorStream` --
+every app `pd new` wrote does, in `cmd/serve.go` and the sandbox's
+`wasm/main.go` -- and it does not compile until it is told which app it
+serves:
+
+```go
+WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
+WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
+```
+
+`pd.App` is generated: the app's proto package, the name `pdcmd.NewIn` takes.
+Run `pd gen` first. An empty app panics as the chain is built.
+
+What changes, for an app with one payday app in its process: nothing it can
+see. Every frame its chain makes says it is of the app (`frame.Frame.App`),
+and its stacks read their own frames as before. For one that links another
+payday app into its process (`docs/guide/packages.md` §3):
+
+- A stack built with `pd.GateBuild()` or `pd.AuditBuild()` reads a frame of
+  another app as no frame, so a handler of yours that calls the other app's
+  `Walled` or `Ungated` with its own `ctx` calls it as nobody; see
+  [a frame is one app's](guide/packages.md#a-frame-is-one-apps). A helper that
+  took the frame off before such a call (`unframed` in loft and shale) is no
+  longer needed for a call into those stacks. It is still needed -- as
+  `frame.Without` -- for a call into code of the other app that reads the
+  frame without passing through one: a hand-written service, its policy, its
+  resolver.
+- A call that reaches your chain with a frame another app's chain made is
+  served as nobody: a public method as nobody, any other refused with
+  `Unauthenticated`. The credential in its context is not read.
+- A frame built by hand (`frame.New`, `frame.Into`) records no app, and is
+  read as it is by any app, as every frame was. Nothing is asked of a test or
+  of code that builds one; code that builds one for its own app and then calls
+  the other app's servers calls them with `frame.Without(ctx)`.
+
 ## An embedded app is called without the caller's frame
 
 **It applies to you** if your app links another payday app into its process
@@ -29,7 +67,7 @@ Such a call is made with `frame.Without(ctx)`: the context with the frame of
 your request taken off and the rest -- deadline, cancellation, values -- kept.
 Made with `ctx` itself, the embedded app reads your request's frame as one of
 its own, and acts as the person signed in to your app; see
-[a call into the other app goes without your frame](guide/packages.md#a-call-into-the-other-app-goes-without-your-frame).
+[a frame is one app's](guide/packages.md#a-frame-is-one-apps).
 A helper of your own that does this -- a context made from
 `context.Background()` with the deadline carried over -- can become
 `frame.Without`, which also keeps the cancellation and the values.

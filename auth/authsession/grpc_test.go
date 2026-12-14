@@ -173,7 +173,7 @@ func TestACookieTheServerHasForgottenIsNobodyAtTheDoor(t *testing.T) {
 		return frame.New(who, pdid.New(2), frame.Whole()), nil
 	})
 
-	g := grpc.NewServer(auth.Interceptor(sessions.Handler(), resolver, public)...)
+	g := grpc.NewServer(auth.Interceptor("app", sessions.Handler(), resolver, public)...)
 	pdpb.RegisterTokenServiceServer(g, signer{sessions: sessions, who: who})
 	healthpb.RegisterHealthServer(g, health.NewServer())
 
@@ -262,7 +262,7 @@ func TestACallForAnotherStoreIsRefusedAtTheDoor(t *testing.T) {
 		return frame.New(who, pdid.New(2), frame.Whole()), nil
 	})
 
-	g := grpc.NewServer(auth.Interceptor(sessions.Handler(), resolver, public)...)
+	g := grpc.NewServer(auth.Interceptor("app", sessions.Handler(), resolver, public)...)
 	pdpb.RegisterTokenServiceServer(g, signer{sessions: sessions, who: who})
 	healthpb.RegisterHealthServer(g, health.NewServer())
 

@@ -242,6 +242,10 @@ jobs:
       - name: the app it is tried against
         run: go test ./... -count=1 -timeout 25m
         working-directory: internal/apptest
+      # The second app beside it, whose test is two apps in one process.
+      - name: a second app
+        run: go test ./... -count=1 -timeout 25m
+        working-directory: internal/apptest/second
       # And its files in this database, as the step of `go` above does on
       # SQLite: a chunk is BYTEA here and a BLOB there.
       - name: the app, its files in its database

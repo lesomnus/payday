@@ -153,6 +153,44 @@ func EmitStamp(g *protogen.GeneratedFile, pkg protogen.GoPackageName, v string) 
 	g.P(")")
 }
 
+// EmitApp writes which app this package is, and what every stack it builds
+// is entered through so that it reads no other app's frame.
+//
+// Two payday apps can be linked into one process (`docs/guide/packages.md`
+// §3), and both read payday's one frame type out of a context. A handler of
+// one that called the other's servers in Go with its own context would make
+// the other read its frame as one of its own -- the same identifiers, so the
+// person signed in to the first, acting in the second. The chain that makes a
+// frame records its app (`auth.Interceptor`), and this is the other half: the
+// stacks [GateBuild] and [AuditBuild] build -- every one an app is written
+// with, the walled one and the ungated one -- are entered through `served`,
+// which reads the context as this app's (`frame.For`).
+func EmitApp(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath) {
+	g.P("// App is this app, by its proto package: the name `pdcmd.NewIn` takes, and")
+	g.P("// what its authentication chain is told (`auth.Interceptor`), so that every")
+	g.P("// frame it makes says it is this app's (`frame.Frame.App`).")
+	g.P("const App = ", strconv.Quote(string(s.App)))
+	g.P("")
+	g.P("// served is `next` entered as this app's servers read a context")
+	g.P("// (`frame.For`): a frame of another app in the same process is no frame")
+	g.P("// here, and this app's own and one of no app are read as they are.")
+	g.P("// [GateBuild] and [AuditBuild] put it over what they build, so every")
+	g.P("// stack built with either -- the walled one and the ungated one -- reads")
+	g.P("// what reaches it this way, every layer beneath included, whoever calls it.")
+	g.P("func served(next ", root.Ident("Server"), ") ", root.Ident("Server"), " {")
+	g.P("	return NewIntercept(next, []", pkgGrpc.Ident("UnaryServerInterceptor"), "{servedUnary}, []", pkgGrpc.Ident("StreamServerInterceptor"), "{servedStream})")
+	g.P("}")
+	g.P("")
+	g.P("func servedUnary(ctx ", pkgCtx.Ident("Context"), ", req any, _ *", pkgGrpc.Ident("UnaryServerInfo"), ", next ", pkgGrpc.Ident("UnaryHandler"), ") (any, error) {")
+	g.P("	return next(", pkgFrame.Ident("For"), "(ctx, App), req)")
+	g.P("}")
+	g.P("")
+	g.P("func servedStream(srv any, ss ", pkgGrpc.Ident("ServerStream"), ", _ *", pkgGrpc.Ident("StreamServerInfo"), ", next ", pkgGrpc.Ident("StreamHandler"), ") error {")
+	g.P("	return next(srv, ", pkgGrpcx.Ident("StreamWithContext"), "(ss, ", pkgFrame.Ident("For"), "(ss.Context(), App)))")
+	g.P("}")
+	g.P("")
+}
+
 // EmitMoment writes `moment`, which is what every time the generated package
 // writes to a database goes through: the trail's archive rows and its
 // counter, what is owed an erasure, an entitlement's row, the outbox's, the
