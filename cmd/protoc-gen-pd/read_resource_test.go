@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"maps"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/bufbuild/protocompile"
+	"github.com/lesomnus/payday/internal/pdgen"
 	"github.com/lesomnus/payday/pdpb"
 	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/proto"
@@ -112,11 +116,19 @@ func TestReadResourceOnlyGoHelpersHaveNoPersistenceImports(t *testing.T) {
 	if err := run(t.Context(), plugin, opts{Stage: "go"}); err != nil {
 		t.Fatal(err)
 	}
-	files := plugin.Response().GetFile()
-	if len(files) != 1 {
-		t.Fatalf("resource-only generation produced %d files, want only read helpers", len(files))
+	// The read helpers, and the stamp every package of a schema carries
+	// (pdgen.EmitStamp), which imports nothing.
+	files := map[string]string{}
+	for _, f := range plugin.Response().GetFile() {
+		files[path.Base(f.GetName())] = f.GetContent()
 	}
-	content := files[0].GetContent()
+	if len(files) != 2 || files["read_resources.g.go"] == "" || files[pdgen.StampName] == "" {
+		t.Fatalf("resource-only generation produced %v, want only read helpers and the stamp", slices.Sorted(maps.Keys(files)))
+	}
+	if strings.Contains(files[pdgen.StampName], "import") {
+		t.Errorf("the stamp imports something:\n%s", files[pdgen.StampName])
+	}
+	content := files["read_resources.g.go"]
 	for _, text := range []string{"type ResourceServer interface", "type ServerWithResources interface", "func ComposeServer", "func RegisterServerWithResources", "UnimplementedReadingServiceServer", "ReadResources"} {
 		if !strings.Contains(content, text) {
 			t.Errorf("missing generated helper %q", text)

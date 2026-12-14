@@ -123,7 +123,10 @@ the app moves to as far as payday's own schema goes: what that schema keeps
 for such a client, and what it does not, is in
 [migrating](../migrating.md#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 where a payday that breaks it is entered as one that asks the other app to be
-upgraded first.
+upgraded first. `pd doctor` says of each package another app generated that the
+app builds with -- its client, and its server where the app runs it in its own
+process -- whether it fits the payday the app links, and which module to
+upgrade first when it does not.
 
 The generation comes before `go mod tidy` because tidy reads every import, and
 until the new payday writes it again the generated code imports what the old
