@@ -144,6 +144,7 @@ func Doctor(ctx context.Context, l Layout) []Finding {
 	vs = append(vs, doctorPage(l)...)
 	vs = append(vs, doctorVersions(ctx, l)...)
 	vs = append(vs, doctorPrinter(ctx, l)...)
+	vs = append(vs, doctorLinked(ctx, l)...)
 
 	return vs
 }
