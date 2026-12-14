@@ -102,6 +102,7 @@ type TokenIntrospectResponse struct {
 	xxx_hidden_DateExpired       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=date_expired,json=dateExpired"`
 	xxx_hidden_DateAuthenticated *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=date_authenticated,json=dateAuthenticated"`
 	xxx_hidden_Scope             string                 `protobuf:"bytes,8,opt,name=scope"`
+	xxx_hidden_CredentialId      []byte                 `protobuf:"bytes,9,opt,name=credential_id,json=credentialId"`
 	unknownFields                protoimpl.UnknownFields
 	sizeCache                    protoimpl.SizeCache
 }
@@ -187,6 +188,13 @@ func (x *TokenIntrospectResponse) GetScope() string {
 	return ""
 }
 
+func (x *TokenIntrospectResponse) GetCredentialId() []byte {
+	if x != nil {
+		return x.xxx_hidden_CredentialId
+	}
+	return nil
+}
+
 func (x *TokenIntrospectResponse) SetId(v []byte) {
 	if v == nil {
 		v = []byte{}
@@ -223,6 +231,13 @@ func (x *TokenIntrospectResponse) SetDateAuthenticated(v *timestamppb.Timestamp)
 
 func (x *TokenIntrospectResponse) SetScope(v string) {
 	x.xxx_hidden_Scope = v
+}
+
+func (x *TokenIntrospectResponse) SetCredentialId(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_CredentialId = v
 }
 
 func (x *TokenIntrospectResponse) HasGrant() bool {
@@ -321,6 +336,21 @@ type TokenIntrospectResponse_builder struct {
 	// off this answer and gone with the call. The store that keeps it has the
 	// column, and bounds its length there, when the token is minted.
 	Scope string
+	// Which credential this is: the identifier of the row the store keeps the
+	// token as -- the key, the delegation -- so that the calling app can name it
+	// back to the store, to end it, say. Empty is a store that does not say.
+	//
+	// **Opaque here.** payday reads nothing of it and compares it with nothing:
+	// it reaches the app's handlers on the frame (`frame.Frame.CredentialId`) as
+	// it came. What it is, and what a call naming it is answered, is the store's.
+	//
+	// **Not a secret.** It names a row and opens nothing: presenting it is not
+	// presenting the token. So a store answers an identifier of its own here,
+	// and never the token or anything a token could be made from.
+	//
+	// It is the token's and not the actor's, as `scope` is: two keys of one
+	// person answer two.
+	CredentialId []byte
 }
 
 func (b0 TokenIntrospectResponse_builder) Build() *TokenIntrospectResponse {
@@ -335,6 +365,7 @@ func (b0 TokenIntrospectResponse_builder) Build() *TokenIntrospectResponse {
 	x.xxx_hidden_DateExpired = b.DateExpired
 	x.xxx_hidden_DateAuthenticated = b.DateAuthenticated
 	x.xxx_hidden_Scope = b.Scope
+	x.xxx_hidden_CredentialId = b.CredentialId
 	return m0
 }
 
@@ -505,7 +536,7 @@ const file_payday_token_proto_rawDesc = "" +
 	"\n" +
 	"\x12payday/token.proto\x12\x06payday\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\".\n" +
 	"\x16TokenIntrospectRequest\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"\xb9\x02\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"\xde\x02\n" +
 	"\x17TokenIntrospectResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\fR\x02id\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\fR\btenantId\x12\x16\n" +
@@ -514,7 +545,8 @@ const file_payday_token_proto_rawDesc = "" +
 	"\x05grant\x18\x05 \x01(\v2\r.payday.GrantR\x05grant\x12=\n" +
 	"\fdate_expired\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vdateExpired\x12I\n" +
 	"\x12date_authenticated\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x11dateAuthenticated\x12\x14\n" +
-	"\x05scope\x18\b \x01(\tR\x05scope\"\xb6\x01\n" +
+	"\x05scope\x18\b \x01(\tR\x05scope\x12#\n" +
+	"\rcredential_id\x18\t \x01(\fR\fcredentialId\"\xb6\x01\n" +
 	"\x05Grant\x12\x1d\n" +
 	"\n" +
 	"any_tenant\x18\x01 \x01(\bR\tanyTenant\x12 \n" +

@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file payday/token.proto.
  */
 export const file_payday_token: GenFile = /*@__PURE__*/
-  fileDesc("ChJwYXlkYXkvdG9rZW4ucHJvdG8SBnBheWRheSInChZUb2tlbkludHJvc3BlY3RSZXF1ZXN0Eg0KBXRva2VuGAEgASgJIu4BChdUb2tlbkludHJvc3BlY3RSZXNwb25zZRIKCgJpZBgBIAEoDBIRCgl0ZW5hbnRfaWQYAiABKAwSDgoGdGVuYW50GAMgASgJEg0KBWFsaWFzGAQgASgJEhwKBWdyYW50GAUgASgLMg0ucGF5ZGF5LkdyYW50EjAKDGRhdGVfZXhwaXJlZBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNgoSZGF0ZV9hdXRoZW50aWNhdGVkGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVzY29wZRgIIAEoCSKAAQoFR3JhbnQSEgoKYW55X3RlbmFudBgBIAEoCBIXCgd0ZW5hbnRzGAIgAygMQgbqghYCEEASDwoHYW55X3NldBgDIAEoCBIUCgRzZXRzGAQgAygMQgbqghYCEEASEgoKYW55X2FjdGlvbhgFIAEoCBIPCgdhY3Rpb25zGAYgAygJMl0KDFRva2VuU2VydmljZRJNCgpJbnRyb3NwZWN0Eh4ucGF5ZGF5LlRva2VuSW50cm9zcGVjdFJlcXVlc3QaHy5wYXlkYXkuVG9rZW5JbnRyb3NwZWN0UmVzcG9uc2VCJlofZ2l0aHViLmNvbS9sZXNvbW51cy9wYXlkYXkvcGRwYpIDAggCYghlZGl0aW9uc3DoBw", [file_google_protobuf_timestamp, file_orm]);
+  fileDesc("ChJwYXlkYXkvdG9rZW4ucHJvdG8SBnBheWRheSInChZUb2tlbkludHJvc3BlY3RSZXF1ZXN0Eg0KBXRva2VuGAEgASgJIoUCChdUb2tlbkludHJvc3BlY3RSZXNwb25zZRIKCgJpZBgBIAEoDBIRCgl0ZW5hbnRfaWQYAiABKAwSDgoGdGVuYW50GAMgASgJEg0KBWFsaWFzGAQgASgJEhwKBWdyYW50GAUgASgLMg0ucGF5ZGF5LkdyYW50EjAKDGRhdGVfZXhwaXJlZBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNgoSZGF0ZV9hdXRoZW50aWNhdGVkGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVzY29wZRgIIAEoCRIVCg1jcmVkZW50aWFsX2lkGAkgASgMIoABCgVHcmFudBISCgphbnlfdGVuYW50GAEgASgIEhcKB3RlbmFudHMYAiADKAxCBuqCFgIQQBIPCgdhbnlfc2V0GAMgASgIEhQKBHNldHMYBCADKAxCBuqCFgIQQBISCgphbnlfYWN0aW9uGAUgASgIEg8KB2FjdGlvbnMYBiADKAkyXQoMVG9rZW5TZXJ2aWNlEk0KCkludHJvc3BlY3QSHi5wYXlkYXkuVG9rZW5JbnRyb3NwZWN0UmVxdWVzdBofLnBheWRheS5Ub2tlbkludHJvc3BlY3RSZXNwb25zZUImWh9naXRodWIuY29tL2xlc29tbnVzL3BheWRheS9wZHBikgMCCAJiCGVkaXRpb25zcOgH", [file_google_protobuf_timestamp, file_orm]);
 
 /**
  * @generated from message payday.TokenIntrospectRequest
@@ -150,6 +150,26 @@ export type TokenIntrospectResponse = Message<"payday.TokenIntrospectResponse"> 
    * @generated from field: string scope = 8;
    */
   scope: string;
+
+  /**
+   * Which credential this is: the identifier of the row the store keeps the
+   * token as -- the key, the delegation -- so that the calling app can name it
+   * back to the store, to end it, say. Empty is a store that does not say.
+   *
+   * **Opaque here.** payday reads nothing of it and compares it with nothing:
+   * it reaches the app's handlers on the frame (`frame.Frame.CredentialId`) as
+   * it came. What it is, and what a call naming it is answered, is the store's.
+   *
+   * **Not a secret.** It names a row and opens nothing: presenting it is not
+   * presenting the token. So a store answers an identifier of its own here,
+   * and never the token or anything a token could be made from.
+   *
+   * It is the token's and not the actor's, as `scope` is: two keys of one
+   * person answer two.
+   *
+   * @generated from field: bytes credential_id = 9;
+   */
+  credentialId: Uint8Array;
 };
 
 /**
@@ -274,9 +294,10 @@ export const GrantSchema: GenMessage<Grant> = /*@__PURE__*/
  * # What it does not do
  *
  * It does not answer what the bearer may do **in the calling app**. It answers
- * who they are, what the token was narrowed to and the app's own word about it
- * (`scope`, which only the app reads), and the app applies its own
- * rules to that, unchanged, the way it does for every other credential. An
+ * who they are, which credential it is (`credential_id`), what the token was
+ * narrowed to and the app's own word about it (`scope`, which only the app
+ * reads), and the app applies its own rules to that, unchanged, the way it
+ * does for every other credential. An
  * identity store that decided what a caller may do in somebody else's app would
  * need to hold that app's rules, and then there is one place that has to know
  * every app's permissions and no app that can be reasoned about on its own.

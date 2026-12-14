@@ -334,6 +334,11 @@ func authenticate(h Handler, r Resolver, public Public) func(ctx context.Context
 				// credential did not carry is empty, whatever the resolver said.
 				v = *v.WithTokenScope(id.Scope)
 
+				// And which credential it is, for the same reason. In a
+				// represented call that is the caller's: the credential read
+				// here is what the caller presented.
+				v = *v.WithCredentialId(id.CredentialId)
+
 				md, _ := metadata.FromIncomingContext(ctx)
 				if (len(md.Get(PresenceHeader)) > 0 || len(md.Get(SubjectHeader)) > 0 || len(md.Get(RecordedHeader)) > 0) && f.Caller == nil {
 					return nil, Identity{}, status.Error(codes.Unauthenticated, "this call's presence was not verified")

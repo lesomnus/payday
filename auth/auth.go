@@ -219,6 +219,22 @@ type Identity struct {
 	// answered: a resolver that keeps frames by actor would otherwise hand
 	// one token's to the next token of the same person.
 	Scope string
+
+	// CredentialId is which credential this is: the identifier of the row the
+	// store keeps it as -- a key, a delegation, a session -- and nil for a
+	// store that does not say or a credential that has no row, a header or a
+	// certificate. A [TokenStore] fills it, and `authsession` with the
+	// session's (`authsession.Session.CredentialId`).
+	//
+	// payday does not read it. The interceptor puts it on the frame, where a
+	// handler reads it as [frame.Frame.CredentialId], for Scope's reason and
+	// in Scope's way: it is the credential's and not the actor's. See
+	// `payday.TokenIntrospectResponse.credential_id`.
+	//
+	// Not a secret: it names a row and opens nothing. A store fills it with an
+	// identifier of its own, never with the token or anything a token could
+	// be made from.
+	CredentialId []byte
 }
 
 // Authentication returns the verified facts that travel with this party.

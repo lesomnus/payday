@@ -143,6 +143,8 @@ func (r Resolver) Resolve(ctx context.Context, id auth.Identity) (*frame.Frame, 
 		Grant:       id.Grant,
 		DateExpired: id.DateExpired,
 		Scope:       id.Scope,
+
+		CredentialId: id.CredentialId,
 	})
 	if err != nil {
 		return nil, err
