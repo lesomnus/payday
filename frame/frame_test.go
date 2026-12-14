@@ -352,3 +352,32 @@ func TestATokenScopeIsCarriedThroughACopy(t *testing.T) {
 	x.Equal("cameras:01", f.WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).TokenScope())
 	x.Empty(f.WithTokenScope("").TokenScope())
 }
+
+// Which credential a call came with is carried as a token's scope is, and its
+// bytes are the frame's own: neither what it was given nor what it answers is
+// shared with whoever holds the frame, so no copy of it can be written into
+// another's.
+func TestACredentialIdIsCarriedThroughACopy(t *testing.T) {
+	x := require.New(t)
+
+	var none *frame.Frame
+	x.Nil(none.CredentialId())
+
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+	kept := frame.New(actor, tenant, frame.Whole())
+	x.Nil(kept.CredentialId())
+
+	given := []byte("key-07")
+	f := kept.WithCredentialId(given)
+	x.Equal([]byte("key-07"), f.CredentialId())
+	x.Nil(kept.CredentialId())
+
+	given[0] = 'X'
+	x.Equal([]byte("key-07"), f.CredentialId(), "what it was given is copied")
+	f.CredentialId()[0] = 'X'
+	x.Equal([]byte("key-07"), f.CredentialId(), "what it answers is a copy")
+
+	x.Equal([]byte("key-07"), f.WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).WithTokenScope("s").CredentialId())
+	x.Nil(f.WithCredentialId(nil).CredentialId())
+	x.Nil(f.WithCredentialId([]byte{}).CredentialId())
+}

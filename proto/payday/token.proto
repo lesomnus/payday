@@ -42,9 +42,10 @@ option go_package = "github.com/lesomnus/payday/pdpb";
 // # What it does not do
 //
 // It does not answer what the bearer may do **in the calling app**. It answers
-// who they are, what the token was narrowed to and the app's own word about it
-// (`scope`, which only the app reads), and the app applies its own
-// rules to that, unchanged, the way it does for every other credential. An
+// who they are, which credential it is (`credential_id`), what the token was
+// narrowed to and the app's own word about it (`scope`, which only the app
+// reads), and the app applies its own rules to that, unchanged, the way it
+// does for every other credential. An
 // identity store that decided what a caller may do in somebody else's app would
 // need to hold that app's rules, and then there is one place that has to know
 // every app's permissions and no app that can be reasoned about on its own.
@@ -146,6 +147,22 @@ message TokenIntrospectResponse {
   // off this answer and gone with the call. The store that keeps it has the
   // column, and bounds its length there, when the token is minted.
   string scope = 8;
+
+  // Which credential this is: the identifier of the row the store keeps the
+  // token as -- the key, the delegation -- so that the calling app can name it
+  // back to the store, to end it, say. Empty is a store that does not say.
+  //
+  // **Opaque here.** payday reads nothing of it and compares it with nothing:
+  // it reaches the app's handlers on the frame (`frame.Frame.CredentialId`) as
+  // it came. What it is, and what a call naming it is answered, is the store's.
+  //
+  // **Not a secret.** It names a row and opens nothing: presenting it is not
+  // presenting the token. So a store answers an identifier of its own here,
+  // and never the token or anything a token could be made from.
+  //
+  // It is the token's and not the actor's, as `scope` is: two keys of one
+  // person answer two.
+  bytes credential_id = 9;
 }
 
 // Grant is `frame.Grant` as it crosses: three axes, each either narrowed to a

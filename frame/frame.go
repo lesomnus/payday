@@ -180,6 +180,50 @@ type Frame struct {
 	// resolver sets by mistake -- from a frame it keeps by actor, which is
 	// another token's. A copy of a frame keeps it, as it keeps the rest.
 	tokenScope string
+
+	// credentialId is which credential this call came with; see
+	// [Frame.CredentialId]. Unexported for tokenScope's reason, and a string
+	// rather than bytes so that the copies of a frame share nothing anybody
+	// could write to.
+	credentialId string
+}
+
+// CredentialId is which credential this call came with, as whatever keeps it
+// answered (`payday.TokenIntrospectResponse.credential_id`): the identifier of
+// its row for the key, the delegation, the session -- what the app names back
+// to the store to end it, say. Nil is a credential whose store did not say,
+// or one that has no row: a header, a certificate.
+//
+// payday does not read it and compares it with nothing; what it identifies is
+// the store's. It is not a secret: it names a row and opens nothing.
+//
+// In a represented call ([Frame.Caller] set) it is the credential the caller
+// presented -- the device's, the agent's -- since that is what admitted the
+// call; the person's side of it is [Frame.Presence].
+//
+// It is the credential's and not the actor's, as [Frame.TokenScope] is: two
+// keys of one person answer two, so whatever an app keeps by [Frame.Actor]
+// must not keep this.
+//
+// The answer is a copy, and may be written to.
+func (f *Frame) CredentialId() []byte {
+	if f == nil || f.credentialId == "" {
+		return nil
+	}
+
+	return []byte(f.credentialId)
+}
+
+// WithCredentialId answers with this frame carrying `id` as its credential's;
+// see [Frame.CredentialId]. `auth` calls it with what the credential said,
+// over whatever the resolver answered, so a resolver that calls it changes
+// nothing; a test or an in-process caller calls it to frame a call as a
+// credential's. `id` is copied.
+func (f *Frame) WithCredentialId(id []byte) *Frame {
+	v := *f
+	v.credentialId = string(id)
+
+	return &v
 }
 
 // TokenScope is the app's own word about the token this call came with: what
