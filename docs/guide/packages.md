@@ -199,6 +199,32 @@ package, even though it has only one. That is not a workaround; it is the same
 sentence the option always says — *this package is the app's own* — being useful
 in a second place.
 
+### A call into the other app goes without your frame
+
+**An embedded app called directly is called without the caller's frame:**
+
+```go
+// in a handler of dispatch's, serving a person signed in to dispatch
+_, err := e.Ungated.Holder().Get(frame.Without(ctx), req)
+```
+
+Both apps read payday's one frame type out of the context, and the frame of
+the request a handler is serving is in its `ctx`. Called over the `bufconn`, it
+stays behind: a context's values do not cross a connection. Called as Go — the
+embedded app's `Walled` or `Ungated`, a layer of it, anything of it that reads
+the frame — the embedded app reads that frame as one of its own. The two share
+identifiers, so it recognises the person signed in to `dispatch` as one of its
+own people and acts as them, with the tenants `dispatch` worked out for them:
+what `dispatch` meant to do as the deployment is done, and recorded on the
+trail, as that person — or refused as them, which is the luckier way for it to
+go wrong.
+
+`frame.Without` takes the frame off and leaves the rest — the deadline, the
+cancellation, the logger — so the call is bounded as the request is. The
+embedded app is then called by nobody: its walled server refuses it, as it
+refuses any call nobody vouched for, and its ungated one is the deployment's
+own door, which is what `dispatch`'s own work there is.
+
 ---
 
 ## What is refused
