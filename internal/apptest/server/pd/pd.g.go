@@ -124,7 +124,12 @@ const Payday = "(devel)"
 // It says nothing when either side cannot be named: a development build, a
 // `replace`, a workspace. Refusing those would be refusing every `go test`
 // in every app that develops against a checkout of payday.
-func Check() error { return version.Same(Payday) }
+//
+// Refusing, it names this package and what to upgrade first: a binary may
+// hold another app's generated servers beside its own.
+func Check() error {
+	return version.SameIn(Payday, "github.com/lesomnus/payday/internal/apptest/server/pd")
+}
 
 // moment is `at` as a time is written to a database here: UTC, and cut
 // to the microsecond, which is what PostgreSQL keeps -- on SQLite too, so
