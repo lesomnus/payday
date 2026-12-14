@@ -18,6 +18,36 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A page signs in through the issuer with `authoidc.Page`
+
+**It applies to you** if your app signs a browser in through an OIDC issuer
+with handlers of its own -- a login that redirects to the issuer, a callback
+that exchanges the code, a logout that sends the browser to the issuer's
+end-session endpoint -- or keeps a fake issuer for its tests.
+
+Nothing breaks and nothing is to be changed. What you may delete: the three
+handlers and what they carry (the state cookie, the nonce, the PKCE verifier,
+the client secret in the header, the ID token kept for `id_token_hint`), for
+an `authoidc.PageConfig` in your configuration, `authoidc.NewPage` and
+`page.Mount` -- with `WithPageSession` for who `sub` is in your rows and
+`WithAuthParams` for anything you add to the authorization request, such as
+`connection=`; see [signing a page in through the issuer](guide/signing-in.md#signing-a-page-in-through-the-issuer).
+And your test issuer, for `auth/authoidc/oidctest`
+([testing §11](guide/testing.md#11-an-issuer-for-a-test)).
+
+If your app shares its issuer with other apps, pass `WithPageSession`: without
+it, everybody the issuer signs in is served as their `sub` with the whole
+grant.
+
+What it does that a hand-written one may not have, and which a page of yours
+may meet: the routes are `/oidc/...` unless `path` says another, so a link to
+`/sso/login` either moves or the path is configured; the sign-out is a POST
+from the app's own origin, so a link that signed out by GET becomes a form; the
+flow's cookie is `__Host-pd_oidc`, sealed under a key drawn from the client's
+secret, so it is a confidential client; it is one per browser, so a sign-in
+begun in a second tab ends the first's; and a response without `iss` from an
+issuer that announces it is refused.
+
 ## `Check` says whose generated code is behind, and what to upgrade first
 
 **It applies to you** if your app runs another app's server in its process --

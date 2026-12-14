@@ -129,6 +129,107 @@ So the question is not "password or OIDC" and not even "one relying party or
 many". It is **who is holding the credential** — a browser being sent somewhere
 to sign in, or a caller presenting a string.
 
+## Signing a page in through the issuer
+
+`authoidc.Page` is the relying party: the sign-in that goes to the issuer, the
+callback that comes back from it, and the sign-out, ending in the same session
+`Serve` mints. What an app writes is its configuration and one function:
+
+```go
+// auth:
+//   oidc:
+//     issuer: https://sso.example.com
+//     client_id: widget
+//     client_secret: ${env:WIDGET_OIDC_SECRET}
+//     origin: https://widget.example.com
+var c authoidc.PageConfig // read from the app's file, as its other blocks are
+
+sessions := authsession.New(store)
+page, err := authoidc.NewPage(c, sessions,
+	authoidc.WithPageSession(func(ctx context.Context, s authoidc.PageSignedIn) (authsession.Session, error) {
+		// Who `sub` is here, and whether this app serves them.
+		h, err := holders.BySubject(ctx, s.IdToken.Subject)
+		if err != nil {
+			return authsession.Session{}, err
+		}
+		return authsession.Session{Id: h.Id, TenantId: h.Tenant, Grant: frame.Whole()}, nil
+	}))
+if err != nil {
+	return err
+}
+page.Mount(h) // the mux web.New answered, beside sessions.Serve
+```
+
+```
+GET  /oidc/login?next=/somewhere   to the issuer: state, nonce, PKCE
+GET  /oidc/callback                the code exchanged, the ID token checked, a session
+POST /oidc/logout                  the session ended here, then at the issuer
+```
+
+The client is a confidential one with the authorization code grant, registered
+with `client_secret_basic`, `page.Redirect()` (`<origin>/oidc/callback`) as its
+redirect and `<origin>/` as where a sign-out may come back to.
+
+**Who it serves.** Without `WithPageSession`, everybody the issuer signs in is
+served, as their `sub`, with the whole grant. An app behind an issuer it
+shares with other apps says who it serves with `WithPageSession`, and refuses
+the rest there.
+
+A button that names an issuer's connection, or a `login_hint`, is
+`WithAuthParams`; the parameters a sign-in is held by -- `state`, `nonce`,
+`redirect_uri` and the rest -- are not an app's to set, and a parameter given
+twice refuses the sign-in, since an authorization request may not carry one
+twice and an issuer reads it as it pleases.
+
+**What it holds a sign-in to.** The round trip is carried in a cookie of its
+own, `__Host-pd_oidc`, sealed under a key drawn from the client's secret: the
+state the issuer must send back, the nonce the ID token must carry, the PKCE
+verifier (S256) the code must be redeemed with, and where to land. It is
+`HttpOnly`, `Secure` and `SameSite=Lax` -- not `Strict`, because the browser
+comes back from the issuer by a redirect from another site, which carries a
+`Lax` cookie and not a `Strict` one. A callback is refused without that
+cookie, which is what stops somebody else's callback signing this browser in
+as them (login CSRF); the callback clears it whatever it answers, and the code
+is spent at the issuer, so a flow finishes once. It is one cookie per browser,
+so one sign-in at a time: a second begun in another tab replaces the first's
+flow, and the first's callback is refused. A response that names another
+issuer as `iss`, or names none when the issuer's discovery says it always
+does (RFC 9207), is refused before its code is redeemed. The ID token is
+go-oidc's to verify -- signature, issuer, audience, expiry -- and then `azp`,
+the nonce, `at_hash` when present, `sub`, and `auth_time` when `max_age` was
+asked for. A session the browser held before is ended, not left beside the new
+one.
+
+**Where it lands.** `next` is a path on this origin and nothing else: an
+absolute URL, `//elsewhere` and `/\elsewhere` land on `/`.
+
+**The issuer.** HTTPS, or HTTP on a loopback address -- and the same of every
+endpoint discovery publishes, since that is where the code, the verifier and
+the secret go. The secret is sent in the `Authorization` header and nowhere
+else. Every call has a deadline (ten seconds unless the client given with
+`WithPageClient` says another), an answer is read to 1 MiB, and a redirect is
+not followed. Nothing is asked until the first browser comes, so an app whose
+issuer is down still starts; what discovery found is then kept for the life
+of the process -- keys rotate under it, an endpoint the issuer moves takes a
+restart. An issuer that did not answer is asked once for all the sign-ins
+waiting on it, and remembered as down for five seconds (`IssuerRetry`), so a
+burst is told at once rather than queueing. What a refused sign-in says to the browser is one
+sentence; why, without any code or token, goes to the log.
+
+**Signing out** is a form that posts to `/oidc/logout` from the app's own page:
+
+```html
+<form method="post" action="/oidc/logout"><button>Sign out</button></form>
+```
+
+It ends the session here, then sends the browser to the issuer's end-session
+endpoint with the ID token as `id_token_hint` -- kept in `Session.Held` for that
+and nothing else -- and back to `post_logout`. Ended here alone, the next
+sign-in would find the issuer still remembering the browser and come back
+signed in without asking anybody. It is refused from another origin: a cross-site
+POST carries no `Lax` cookie, but its answer would still clear the cookie, which
+is a sign-out any page could cause.
+
 ## Accepting a token another server issued
 
 An opaque token carries nothing. That is what makes it revocable and it is also
