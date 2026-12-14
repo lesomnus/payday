@@ -35,12 +35,18 @@ an `authoidc.PageConfig` in your configuration, `authoidc.NewPage` and
 And your test issuer, for `auth/authoidc/oidctest`
 ([testing §11](guide/testing.md#11-an-issuer-for-a-test)).
 
-Three things it does that a hand-written one may not have, and which a page of
-yours may meet: the routes are `/oidc/...` unless `path` says another, so a
-link to `/sso/login` either moves or the path is configured; the sign-out is a
-POST from the app's own origin, so a link that signed out by GET becomes a form;
-and the flow's cookie is `__Host-pd_oidc`, sealed under a key drawn from the
-client's secret, so it is a confidential client.
+If your app shares its issuer with other apps, pass `WithPageSession`: without
+it, everybody the issuer signs in is served as their `sub` with the whole
+grant.
+
+What it does that a hand-written one may not have, and which a page of yours
+may meet: the routes are `/oidc/...` unless `path` says another, so a link to
+`/sso/login` either moves or the path is configured; the sign-out is a POST
+from the app's own origin, so a link that signed out by GET becomes a form; the
+flow's cookie is `__Host-pd_oidc`, sealed under a key drawn from the client's
+secret, so it is a confidential client; it is one per browser, so a sign-in
+begun in a second tab ends the first's; and a response without `iss` from an
+issuer that announces it is refused.
 
 ## A row's version is read under the lock its write takes
 

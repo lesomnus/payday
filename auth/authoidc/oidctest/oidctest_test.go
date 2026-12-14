@@ -172,6 +172,27 @@ func TestAnAuthorizationRequestIsHeldToItsRegistration(t *testing.T) {
 	t.Run("the authorization response names the issuer", func(t *testing.T) {
 		back, _ := visit(t, pageConfig(p).AuthCodeURL("s", oauth2.S256ChallengeOption(oauth2.GenerateVerifier())))
 		require.Equal(t, is.URL, back.Query().Get("iss"))
+		var doc struct {
+			Announced *bool `json:"authorization_response_iss_parameter_supported"`
+		}
+		require.NoError(t, provider(t, is).Claims(&doc))
+		require.NotNil(t, doc.Announced)
+		require.True(t, *doc.Announced, "and discovery says so")
+	})
+	t.Run("or does not, when told", func(t *testing.T) {
+		is.Fault(oidctest.NoIss)
+		defer is.Clear()
+		back, _ := visit(t, pageConfig(p).AuthCodeURL("s", oauth2.S256ChallengeOption(oauth2.GenerateVerifier())))
+		require.False(t, back.Query().Has("iss"))
+		require.NotEmpty(t, back.Query().Get("code"))
+
+		is.AnnounceIss(false)
+		defer is.AnnounceIss(true)
+		var doc struct {
+			Announced bool `json:"authorization_response_iss_parameter_supported"`
+		}
+		require.NoError(t, provider(t, is).Claims(&doc))
+		require.False(t, doc.Announced)
 	})
 	t.Run("an audience the client may not ask for is refused", func(t *testing.T) {
 		back, _ := visit(t, pageConfig(p).AuthCodeURL("s", oauth2.S256ChallengeOption(oauth2.GenerateVerifier()), oauth2.SetAuthURLParam("audience", "another-api")))

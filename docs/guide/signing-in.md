@@ -168,11 +168,18 @@ POST /oidc/logout                  the session ended here, then at the issuer
 
 The client is a confidential one with the authorization code grant, registered
 with `client_secret_basic`, `page.Redirect()` (`<origin>/oidc/callback`) as its
-redirect and `<origin>/` as where a sign-out may come back to. Without
-`WithPageSession`, `sub` is the actor, as `authoidc.Subject` reads it. A
-button that names an issuer's connection, or a `login_hint`, is
+redirect and `<origin>/` as where a sign-out may come back to.
+
+**Who it serves.** Without `WithPageSession`, everybody the issuer signs in is
+served, as their `sub`, with the whole grant. An app behind an issuer it
+shares with other apps says who it serves with `WithPageSession`, and refuses
+the rest there.
+
+A button that names an issuer's connection, or a `login_hint`, is
 `WithAuthParams`; the parameters a sign-in is held by -- `state`, `nonce`,
-`redirect_uri` and the rest -- are not an app's to set.
+`redirect_uri` and the rest -- are not an app's to set, and a parameter given
+twice refuses the sign-in, since an authorization request may not carry one
+twice and an issuer reads it as it pleases.
 
 **What it holds a sign-in to.** The round trip is carried in a cookie of its
 own, `__Host-pd_oidc`, sealed under a key drawn from the client's secret: the
@@ -183,10 +190,15 @@ comes back from the issuer by a redirect from another site, which carries a
 `Lax` cookie and not a `Strict` one. A callback is refused without that
 cookie, which is what stops somebody else's callback signing this browser in
 as them (login CSRF); the callback clears it whatever it answers, and the code
-is spent at the issuer, so a flow finishes once. The ID token is go-oidc's to
-verify -- signature, issuer, audience, expiry -- and then `azp`, the nonce,
-`at_hash` when present, `sub`, and `auth_time` when `max_age` was asked for. A
-session the browser held before is ended, not left beside the new one.
+is spent at the issuer, so a flow finishes once. It is one cookie per browser,
+so one sign-in at a time: a second begun in another tab replaces the first's
+flow, and the first's callback is refused. A response that names another
+issuer as `iss`, or names none when the issuer's discovery says it always
+does (RFC 9207), is refused before its code is redeemed. The ID token is
+go-oidc's to verify -- signature, issuer, audience, expiry -- and then `azp`,
+the nonce, `at_hash` when present, `sub`, and `auth_time` when `max_age` was
+asked for. A session the browser held before is ended, not left beside the new
+one.
 
 **Where it lands.** `next` is a path on this origin and nothing else: an
 absolute URL, `//elsewhere` and `/\elsewhere` land on `/`.
@@ -197,7 +209,11 @@ the secret go. The secret is sent in the `Authorization` header and nowhere
 else. Every call has a deadline (ten seconds unless the client given with
 `WithPageClient` says another), an answer is read to 1 MiB, and a redirect is
 not followed. Nothing is asked until the first browser comes, so an app whose
-issuer is down still starts. What a refused sign-in says to the browser is one
+issuer is down still starts; what discovery found is then kept for the life
+of the process -- keys rotate under it, an endpoint the issuer moves takes a
+restart. An issuer that did not answer is asked once for all the sign-ins
+waiting on it, and remembered as down for five seconds (`IssuerRetry`), so a
+burst is told at once rather than queueing. What a refused sign-in says to the browser is one
 sentence; why, without any code or token, goes to the log.
 
 **Signing out** is a form that posts to `/oidc/logout` from the app's own page:

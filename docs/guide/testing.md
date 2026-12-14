@@ -773,8 +773,10 @@ verification address to be opened -- or approves itself after
 `WrongNonce`, `WrongAudience`, `WrongIssuer`, `WrongParty` (the client among
 two audiences, `azp` the other), `SeveralAudiences` (the same, and no `azp`),
 `Expired`, `WrongAccessHash`,
-`IdTokenAsAccess`, `NoIdToken`, `UnknownKey`, `Deny`. `Rotate()` signs with a
-new key published beside the old, `Retire()` drops the old,
+`IdTokenAsAccess`, `NoIdToken`, `UnknownKey`, `Deny`, `NoIss` (an
+authorization response without `iss`, which discovery says it sends;
+`AnnounceIss(false)` is an issuer from before RFC 9207). `Rotate()` signs with
+a new key published beside the old, `Retire()` drops the old,
 `SignedInAt(t)` is an issuer remembering a sign-in from `t`, and
 `Intercept(f)` answers any request instead -- a stall, a body too large.
 `Authorizations()`, `DeviceAuthorizations()`, `TokenRequests()`,

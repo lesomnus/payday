@@ -125,6 +125,12 @@ const (
 	// does whose user said no, and a device code with the same once it is
 	// polled.
 	Deny
+
+	// NoIss answers an authorization response without `iss`, though discovery
+	// says one is sent (RFC 9207 §3): a response that is not this issuer's,
+	// or one an attacker took `iss` off. With [Issuer.AnnounceIss] false it is
+	// an issuer from before RFC 9207 instead.
+	NoIss
 )
 
 // Issuer is the issuer, and its server.
@@ -154,6 +160,7 @@ type Issuer struct {
 	slowDown int
 	now      func() time.Time
 	reuse    bool
+	quietIss bool
 
 	codes   map[string]*grant
 	devices map[string]*device // by device code
@@ -376,6 +383,16 @@ func (is *Issuer) RefreshReuseEndsFamily(v bool) {
 	is.reuse = v
 }
 
+// AnnounceIss is whether discovery says
+// `authorization_response_iss_parameter_supported`, which binds a relying
+// party to refuse an authorization response without `iss` (RFC 9207 §2.4).
+// True unless said.
+func (is *Issuer) AnnounceIss(v bool) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.quietIss = !v
+}
+
 // Clock replaces the issuer's clock, which stamps `iat`, `exp` and
 // `auth_time` and expires device codes.
 func (is *Issuer) Clock(now func() time.Time) {
@@ -584,7 +601,11 @@ func (is *Issuer) handler() http.Handler {
 }
 
 func (is *Issuer) discovery(w http.ResponseWriter, _ *http.Request) {
+	is.mu.Lock()
+	announce := !is.quietIss
+	is.mu.Unlock()
 	reply(w, http.StatusOK, map[string]any{
+		"authorization_response_iss_parameter_supported": announce,
 		"issuer":                                     is.URL,
 		"authorization_endpoint":                     is.URL + pathAuthorize,
 		"token_endpoint":                             is.URL + pathToken,
@@ -641,7 +662,9 @@ func (is *Issuer) authorize(w http.ResponseWriter, r *http.Request) {
 		if s := q.Get("state"); s != "" {
 			v.Set("state", s)
 		}
-		v.Set("iss", is.URL) // RFC 9207
+		if !is.faults[NoIss] {
+			v.Set("iss", is.URL) // RFC 9207
+		}
 		u.RawQuery = v.Encode()
 		http.Redirect(w, r, u.String(), http.StatusFound)
 	}

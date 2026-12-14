@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,6 +275,28 @@ func TestACallbackIsThisBrowsersOwn(t *testing.T) {
 		q.Set("iss", "https://elsewhere.test")
 		x.Equal(http.StatusBadRequest, a.callback(c, q))
 		x.Empty(a.held(t))
+	})
+	t.Run("the response does not name the issuer, which says it always does", func(t *testing.T) {
+		x := require.New(t)
+		a := defaultApp(t)
+		a.is.Fault(oidctest.NoIss)
+		c := a.browser()
+		q := a.codeFor(a.begin(c))
+		x.False(q.Has("iss"))
+		x.Equal(http.StatusBadRequest, a.callback(c, q))
+		x.Empty(a.held(t))
+		x.Empty(a.is.TokenRequests(), "its code is not redeemed")
+	})
+	t.Run("but may not name it, from an issuer that never said it would", func(t *testing.T) {
+		x := require.New(t)
+		a := defaultApp(t)
+		a.is.Fault(oidctest.NoIss)
+		a.is.AnnounceIss(false)
+		c := a.browser()
+		q := a.codeFor(a.begin(c))
+		x.False(q.Has("iss"))
+		x.Equal(http.StatusOK, a.callback(c, q))
+		x.Len(a.held(t), 1)
 	})
 	t.Run("a flow is finished once", func(t *testing.T) {
 		x := require.New(t)
@@ -564,6 +587,9 @@ func TestAnAppAddsParametersButNotTheOnesASignInIsHeldBy(t *testing.T) {
 		if r.URL.Query().Has("sneak") {
 			v.Set("state", "chosen")
 		}
+		if r.URL.Query().Has("twice") {
+			v["login_hint"] = []string{"alice", "mallory"}
+		}
 		return v, nil
 	}))
 	status, _, _ := a.get(a.browser(), a.srv.URL+"/oidc/login?with=google")
@@ -571,6 +597,12 @@ func TestAnAppAddsParametersButNotTheOnesASignInIsHeldBy(t *testing.T) {
 	x.Equal("google", a.is.Authorizations()[0].Get("connection"))
 
 	status, _, _ = a.get(a.browser(), a.srv.URL+"/oidc/login?sneak")
+	x.Equal(http.StatusBadRequest, status)
+	x.Len(a.is.Authorizations(), 1)
+
+	// Neither the first nor the last of two: an issuer reads them as it
+	// pleases.
+	status, _, _ = a.get(a.browser(), a.srv.URL+"/oidc/login?twice")
 	x.Equal(http.StatusBadRequest, status)
 	x.Len(a.is.Authorizations(), 1)
 }
@@ -715,4 +747,68 @@ func TestTheIssuerIsCalledWithinBounds(t *testing.T) {
 		require.Equal(t, authoidc.IssuerTimeout, authoidc.IssuerClient(nil).Timeout)
 		require.Equal(t, time.Second, authoidc.IssuerClient(&http.Client{Timeout: time.Second}).Timeout)
 	})
+}
+
+// An issuer that does not answer is asked once for a burst of sign-ins, which
+// all have its answer when it comes, and the ones that arrive within
+// IssuerRetry of it are told at once. The first after asks again.
+func TestAnIssuerThatIsDownIsAskedOnceForABurst(t *testing.T) {
+	x := require.New(t)
+	a := newApp(t, authoidc.PageConfig{}, authoidc.WithPageClient(&http.Client{Timeout: 300 * time.Millisecond}))
+	var mu sync.Mutex
+	now := time.Now()
+	authoidc.DiscoveryClock(a.page, func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var asked atomic.Int32
+	down := atomic.Bool{}
+	down.Store(true)
+	a.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/.well-known/openid-configuration" {
+			return false
+		}
+		asked.Add(1)
+		if !down.Load() {
+			return false
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		return true
+	})
+
+	burst := func() time.Duration {
+		const n = 20
+		began := time.Now()
+		var wg sync.WaitGroup
+		statuses := make([]int, n)
+		for i := range n {
+			wg.Go(func() { statuses[i], _, _ = a.get(a.browser(), a.srv.URL+"/oidc/login") })
+		}
+		wg.Wait()
+		for _, s := range statuses {
+			x.Equal(http.StatusBadGateway, s)
+		}
+		return time.Since(began)
+	}
+
+	// One question, whose 300ms everybody shares -- not twenty in a line.
+	x.Less(burst(), 3*time.Second)
+	x.EqualValues(1, asked.Load())
+
+	// Within IssuerRetry, answered without asking.
+	x.Less(burst(), time.Second)
+	x.EqualValues(1, asked.Load())
+
+	// After it, asked again, and an issuer that came up is found.
+	down.Store(false)
+	mu.Lock()
+	now = now.Add(authoidc.IssuerRetry)
+	mu.Unlock()
+	status, _ := a.signIn(a.browser(), "/")
+	x.Equal(http.StatusOK, status)
+	x.EqualValues(2, asked.Load())
+	a.clean(t)
 }

@@ -27,6 +27,12 @@ const (
 	IssuerLimit   = 1 << 20
 )
 
+// IssuerRetry is how long an issuer that could not be asked is remembered as
+// down: the sign-ins that arrive meanwhile are answered at once that it is,
+// rather than each waiting [IssuerTimeout] on an issuer that just did not
+// answer. The first after it asks again.
+const IssuerRetry = 5 * time.Second
+
 // ErrInsecureIssuer is an issuer, or an endpoint it published, that is not
 // HTTPS.
 var ErrInsecureIssuer = errors.New("authoidc: the issuer is not HTTPS")
@@ -124,19 +130,33 @@ type published struct {
 	endpoint   oauth2.Endpoint
 	endSession string
 	revocation string
+
+	// issInResponse is an issuer that said it names itself in every
+	// authorization response (RFC 9207 §3), so one without `iss` is not its.
+	issInResponse bool
 }
 
 // issuerDiscovery asks the issuer once it is needed and keeps what it answered.
 //
 // Not at construction, so an app whose issuer is down as it starts still
-// starts and serves everything else; and kept only once it worked, so an
-// issuer that comes up later is asked again rather than remembered as down.
+// starts and serves everything else. What it found is kept for the life of the
+// process: the keys rotate under it, since go-oidc's key set fetches a key it
+// has not seen, but an endpoint the issuer moves is found by a restart.
+//
+// One question at a time, whose answer everybody waiting shares, success or
+// not; and a failure is kept for [IssuerRetry], so a burst of sign-ins on an
+// issuer that is down is told so at once instead of queueing behind one
+// another's [IssuerTimeout].
 type issuerDiscovery struct {
 	issuer string
 	client *http.Client
+	now    func() time.Time
 
-	mu    sync.Mutex
-	found *published
+	mu       sync.Mutex
+	found    *published
+	asking   chan struct{} // closed when the question in flight is answered
+	failed   error
+	failedAt time.Time
 }
 
 func (d *issuerDiscovery) context(ctx context.Context) context.Context {
@@ -144,16 +164,53 @@ func (d *issuerDiscovery) context(ctx context.Context) context.Context {
 }
 
 func (d *issuerDiscovery) get(ctx context.Context) (*published, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.found != nil {
-		return d.found, nil
+	now := time.Now
+	if d.now != nil {
+		now = d.now
 	}
+	for {
+		d.mu.Lock()
+		if d.found != nil {
+			d.mu.Unlock()
+			return d.found, nil
+		}
+		if d.failed != nil && now().Before(d.failedAt.Add(IssuerRetry)) {
+			err := d.failed
+			d.mu.Unlock()
+			return nil, err
+		}
+		if wait := d.asking; wait != nil {
+			d.mu.Unlock()
+			select {
+			case <-wait:
+				continue // its answer, read above
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		asking := make(chan struct{})
+		d.asking = asking
+		d.mu.Unlock()
 
+		p, err := d.discover(ctx)
+
+		d.mu.Lock()
+		d.asking = nil
+		if err == nil {
+			d.found, d.failed = p, nil
+		} else {
+			d.failed, d.failedAt = err, now()
+		}
+		close(asking)
+		d.mu.Unlock()
+
+		return p, err
+	}
+}
+
+func (d *issuerDiscovery) discover(ctx context.Context) (*published, error) {
 	// Its own deadline and not the request's: a browser that gave up half way
-	// should not leave the next one to ask again. Held under the lock, so the
-	// requests that arrive meanwhile wait for this answer rather than each
-	// asking.
+	// should not leave the ones waiting on this answer without one.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), IssuerTimeout)
 	defer cancel()
 	p, err := oidc.NewProvider(d.context(ctx), d.issuer)
@@ -163,8 +220,9 @@ func (d *issuerDiscovery) get(ctx context.Context) (*published, error) {
 
 	// The two go-oidc does not read.
 	var doc struct {
-		EndSession string `json:"end_session_endpoint"`
-		Revocation string `json:"revocation_endpoint"`
+		EndSession    string `json:"end_session_endpoint"`
+		Revocation    string `json:"revocation_endpoint"`
+		IssInResponse bool   `json:"authorization_response_iss_parameter_supported"`
 	}
 	if err := p.Claims(&doc); err != nil {
 		return nil, fmt.Errorf("authoidc: discovery at %s: %w", d.issuer, err)
@@ -185,8 +243,7 @@ func (d *issuerDiscovery) get(ctx context.Context) (*published, error) {
 		}
 	}
 
-	d.found = &published{provider: p, endpoint: ep, endSession: doc.EndSession, revocation: doc.Revocation}
-	return d.found, nil
+	return &published{provider: p, endpoint: ep, endSession: doc.EndSession, revocation: doc.Revocation, issInResponse: doc.IssInResponse}, nil
 }
 
 // checkIssuer is an issuer address a deployment may name: HTTPS, or HTTP on

@@ -118,7 +118,8 @@ type PageSignedIn struct {
 type PageSession func(ctx context.Context, s PageSignedIn) (authsession.Session, error)
 
 // SubjectSession is the [PageSession] that reads `sub` as the actor, with
-// the whole of what they may do: [Subject] for a session.
+// the whole of what they may do: [Subject] for a session. It serves everybody
+// the issuer signs in; see [Page] on who it serves.
 func SubjectSession(_ context.Context, s PageSignedIn) (authsession.Session, error) {
 	if s.IdToken.Subject == "" {
 		return authsession.Session{}, fmt.Errorf("%s: the token names nobody", Method)
@@ -146,11 +147,35 @@ func SubjectSession(_ context.Context, s PageSignedIn) (authsession.Session, err
 // a login CSRF. The cookie is cleared by the callback whatever it answers,
 // and the code it names is spent at the issuer, so a flow is finished once.
 //
+// It is one cookie per browser, and so one sign-in at a time: a second begun
+// in another tab replaces the first's flow, and the first's callback, when it
+// comes, is refused. The person signs in from the second tab, or again.
+//
+// The response is the issuer's by `iss` (RFC 9207): one that names another
+// issuer is refused, and so is one without `iss` from an issuer whose
+// discovery says `authorization_response_iss_parameter_supported`.
+//
 // The ID token is verified by go-oidc -- signature, issuer, audience, expiry
 // -- and then here: `azp` is this client when it is present and must be when
 // the token names more than one audience; the nonce is the flow's; `at_hash`,
 // when present, is the access token's; `sub` names somebody; and with
 // [PageConfig.MaxAge], `auth_time` is recent enough.
+//
+// # Who it serves
+//
+// Without [WithPageSession], everybody the issuer signs in is served, as
+// their `sub`, with the whole grant ([SubjectSession]). That is right for an
+// issuer that knows this app's people and nobody else's; an app behind an
+// issuer it shares with other apps says who it serves with [WithPageSession],
+// and refuses the rest there.
+//
+// # The issuer
+//
+// Discovery is asked when the first browser comes, and what it found is kept
+// for the life of the process: keys rotate under it, since go-oidc fetches a
+// key it has not seen, but an endpoint the issuer moves is found by a
+// restart. An issuer that could not be asked is remembered as down for
+// [IssuerRetry], and the sign-ins that arrive meanwhile are answered at once.
 //
 // # Signing out
 //
@@ -185,8 +210,9 @@ type Page struct {
 type PageOption func(*Page)
 
 // WithPageSession is how a sign-in becomes a session; [SubjectSession] when
-// not said. It is where an app finds who `sub` is in its own rows, and refuses
-// somebody it does not serve.
+// not said, which serves everybody the issuer signs in. It is where an app
+// finds who `sub` is in its own rows, and refuses somebody it does not serve
+// -- which an app behind an issuer it shares with other apps has to.
 func WithPageSession(f PageSession) PageOption { return func(p *Page) { p.session = f } }
 
 // WithAuthParams adds parameters to the authorization request from the
@@ -194,7 +220,10 @@ func WithPageSession(f PageSession) PageOption { return func(p *Page) { p.sessio
 // `prompt`. The ones a sign-in is held by are this package's, and a hook that
 // names one of them refuses the sign-in: `client_id`, `redirect_uri`,
 // `response_type`, `scope`, `state`, `nonce`, `code_challenge`,
-// `code_challenge_method`, `max_age`, `audience`.
+// `code_challenge_method`, `max_age`, `audience`. So does a parameter given
+// more than once, which an authorization request may not carry (RFC 6749
+// §3.1) and an issuer reads as it pleases: the first, the last, or a refusal.
+// A list is one value, spaced as the parameter says.
 func WithAuthParams(f func(r *http.Request) (url.Values, error)) PageOption {
 	return func(p *Page) { p.params = f }
 }
@@ -410,9 +439,13 @@ func (p *Page) login(w http.ResponseWriter, r *http.Request) {
 			p.refuse(w, r, "the app refused the request", fmt.Errorf("%w: %w", ErrSignInRefused, err))
 			return
 		}
-		for k := range v {
+		for k, vs := range v {
 			if slices.Contains(reserved, k) {
 				p.refuse(w, r, "an app's parameter names one this package sets: "+k, ErrSignInRefused)
+				return
+			}
+			if len(vs) > 1 {
+				p.refuse(w, r, "an app's parameter is given more than once: "+k, ErrSignInRefused)
 				return
 			}
 		}
@@ -501,6 +534,21 @@ func (p *Page) flowOf(r *http.Request) string {
 	return v
 }
 
+// issResponse is why an authorization response is not the issuer's by its
+// `iss` (RFC 9207), or nothing. One that names an issuer names this one, or it
+// is another issuer's response mixed up with ours; and one from an issuer that
+// said it always names itself has to, or `iss` was taken off it on the way.
+func issResponse(q url.Values, issuer string, pub *published) string {
+	switch {
+	case q.Has("iss") && q.Get("iss") != issuer:
+		return "the response names another issuer"
+	case !q.Has("iss") && pub.issInResponse:
+		return "the response does not name the issuer, which says it always does"
+	}
+
+	return ""
+}
+
 func (p *Page) callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	w.Header().Set("Cache-Control", "no-store")
@@ -520,11 +568,18 @@ func (p *Page) callback(w http.ResponseWriter, r *http.Request) {
 	case subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(f.State)) != 1:
 		p.refuse(w, r, "the state is not this browser's flow's", ErrSignInRefused)
 		return
-	case q.Has("iss") && q.Get("iss") != p.config.Issuer:
-		// RFC 9207: an issuer that names itself in the response names this
-		// one, or the response is another issuer's, mixed up with ours.
-		p.refuse(w, r, "the response names another issuer", ErrSignInRefused)
+	}
+
+	pub, err := p.disc.get(ctx)
+	if err != nil {
+		p.refuse(w, r, err.Error(), ErrIssuerUnavailable)
 		return
+	}
+	if why := issResponse(q, p.config.Issuer, pub); why != "" {
+		p.refuse(w, r, why, ErrSignInRefused)
+		return
+	}
+	switch {
 	case q.Get("error") != "":
 		p.refuse(w, r, "the issuer answered "+safe(q.Get("error")), ErrSignInRefused)
 		return
@@ -533,11 +588,6 @@ func (p *Page) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pub, err := p.disc.get(ctx)
-	if err != nil {
-		p.refuse(w, r, err.Error(), ErrIssuerUnavailable)
-		return
-	}
 	tok, err := p.oauth(pub).Exchange(p.disc.context(ctx), q.Get("code"), oauth2.VerifierOption(f.Verifier))
 	if err != nil {
 		why, cause := exchangeFailed(err)
