@@ -771,7 +771,8 @@ verification address to be opened -- or approves itself after
 
 **Misbehaving.** `Fault(...)` bends every token from then on until `Clear()`:
 `WrongNonce`, `WrongAudience`, `WrongIssuer`, `WrongParty` (the client among
-two audiences, `azp` the other), `Expired`, `WrongAccessHash`,
+two audiences, `azp` the other), `SeveralAudiences` (the same, and no `azp`),
+`Expired`, `WrongAccessHash`,
 `IdTokenAsAccess`, `NoIdToken`, `UnknownKey`, `Deny`. `Rotate()` signs with a
 new key published beside the old, `Retire()` drops the old,
 `SignedInAt(t)` is an issuer remembering a sign-in from `t`, and

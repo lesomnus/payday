@@ -551,6 +551,14 @@ func TestEachFaultIsCaughtByItsCheck(t *testing.T) {
 		require.NoError(t, id.Claims(&c))
 		require.NotEqual(t, page, c.Azp)
 	})
+	t.Run("SeveralAudiences", func(t *testing.T) {
+		id, err := verify(idToken(t, with(t, oidctest.SeveralAudiences)))
+		require.NoError(t, err)
+		require.Len(t, id.Audience, 2)
+		var c map[string]any
+		require.NoError(t, id.Claims(&c))
+		require.NotContains(t, c, "azp")
+	})
 	t.Run("WrongAccessHash", func(t *testing.T) {
 		tok := with(t, oidctest.WrongAccessHash)
 		id, err := verify(idToken(t, tok))

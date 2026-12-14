@@ -18,6 +18,30 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A page signs in through the issuer with `authoidc.Page`
+
+**It applies to you** if your app signs a browser in through an OIDC issuer
+with handlers of its own -- a login that redirects to the issuer, a callback
+that exchanges the code, a logout that sends the browser to the issuer's
+end-session endpoint -- or keeps a fake issuer for its tests.
+
+Nothing breaks and nothing is to be changed. What you may delete: the three
+handlers and what they carry (the state cookie, the nonce, the PKCE verifier,
+the client secret in the header, the ID token kept for `id_token_hint`), for
+an `authoidc.PageConfig` in your configuration, `authoidc.NewPage` and
+`page.Mount` -- with `WithPageSession` for who `sub` is in your rows and
+`WithAuthParams` for anything you add to the authorization request, such as
+`connection=`; see [signing a page in through the issuer](guide/signing-in.md#signing-a-page-in-through-the-issuer).
+And your test issuer, for `auth/authoidc/oidctest`
+([testing §11](guide/testing.md#11-an-issuer-for-a-test)).
+
+Three things it does that a hand-written one may not have, and which a page of
+yours may meet: the routes are `/oidc/...` unless `path` says another, so a
+link to `/sso/login` either moves or the path is configured; the sign-out is a
+POST from the app's own origin, so a link that signed out by GET becomes a form;
+and the flow's cookie is `__Host-pd_oidc`, sealed under a key drawn from the
+client's secret, so it is a confidential client.
+
 ## A row's version is read under the lock its write takes
 
 **It applies to you** if your app runs on PostgreSQL and has an entity with a

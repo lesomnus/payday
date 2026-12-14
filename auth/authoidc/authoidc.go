@@ -12,14 +12,19 @@
 // no reason to carry. `config/dbpgx` is here for the same reason: a thing you
 // import when you have decided to use it.
 //
+// # Signing in through the issuer
+//
+// [Page] is the relying party for a browser: the round trip to the issuer and
+// back, ending in an [authsession] session, and the sign-out that ends both.
+// What the issuer asks of the person -- a password, a second factor, which
+// connection -- is the issuer's and none of this package's; what is this
+// package's is that the round trip is the browser's own and finished once,
+// and that what comes back is checked the way OIDC Core asks a relying party
+// to check it. `oidctest` is an issuer to try it against.
+//
 // # What it does not do
 //
-// Anything about logging in. Whoever issued the token asked for a password, ran
-// an OIDC dance, checked a second factor, and decided the answer -- and none of
-// that has a right answer a framework can pick. What arrives here is the
-// conclusion, signed.
-//
-// It also does not decide who the token names. It reads claims into an
+// It does not decide who the token names. It reads claims into an
 // [auth.Identity], which is text, and an app's `Resolver` looks that up against
 // its own rows. That is the same boundary every handler in `auth` sits on.
 //

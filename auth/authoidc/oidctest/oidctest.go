@@ -103,6 +103,10 @@ const (
 	// Expired answers tokens that ran out a minute ago.
 	Expired
 
+	// SeveralAudiences answers an ID token whose `aud` names the client and
+	// another beside it, and that has no `azp` to say which it was issued to.
+	SeveralAudiences
+
 	// WrongAccessHash answers an ID token whose `at_hash` is not the access
 	// token's.
 	WrongAccessHash
@@ -1085,6 +1089,8 @@ func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resourc
 		aud, azp, resource = []string{"somebody-else"}, "somebody-else", "somebody-else"
 	case is.faults[WrongParty]:
 		aud, azp = []string{c.Id, "somebody-else"}, "somebody-else"
+	case is.faults[SeveralAudiences]:
+		aud, azp = []string{c.Id, "somebody-else"}, ""
 	}
 
 	jti := random()
@@ -1098,9 +1104,12 @@ func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resourc
 	}
 
 	claims := map[string]any{
-		"iss": iss, "sub": subject, "aud": aud, "azp": azp,
+		"iss": iss, "sub": subject, "aud": aud,
 		"iat": iat.Unix(), "exp": exp.Unix(), "auth_time": authTime.Unix(),
 		"at_hash": accessHash(access),
+	}
+	if azp != "" {
+		claims["azp"] = azp
 	}
 	if nonce != "" {
 		claims["nonce"] = nonce
