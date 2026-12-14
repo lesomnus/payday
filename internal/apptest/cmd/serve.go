@@ -524,8 +524,8 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	// watch's, so that a subscriber told of a write who searches for it at once
 	// finds it too.
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
-		WithUnary(auth.InterceptorUnary(h, r, s.Public)).
-		WithStream(auth.InterceptorStream(h, r, s.Public)).
+		WithUnary(auth.InterceptorUnary(pd.App, h, r, s.Public)).
+		WithStream(auth.InterceptorStream(pd.App, h, r, s.Public)).
 		WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).

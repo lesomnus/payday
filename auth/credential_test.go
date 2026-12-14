@@ -114,7 +114,7 @@ func TestACredentialIdReachesTheHandler(t *testing.T) {
 				h := store(t)
 
 				var got []byte
-				err := auth.InterceptorStream(h, said, nil)(
+				err := auth.InterceptorStream("app", h, said, nil)(
 					nil,
 					fakeStream{ctx: incoming("Bearer rk_doors")},
 					&grpc.StreamServerInfo{FullMethod: getMethod},
@@ -189,7 +189,7 @@ func TestARepresentedCallCarriesTheCallersCredential(t *testing.T) {
 
 	md := metadata.Pairs(auth.PresenceHeader, "session-a", auth.SubjectHeader, person.String())
 	var got *frame.Frame
-	_, err := auth.InterceptorUnary(h, auth.Represent(base, verify), nil)(
+	_, err := auth.InterceptorUnary("app", h, auth.Represent(base, verify), nil)(
 		metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod},
 		func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
 	x.NoError(err)

@@ -26,7 +26,7 @@ import (
 // Every other credential is [Resolver.Next]'s, as it was before there were
 // accounts, so this goes in front of the resolver an app already has:
 //
-//	auth.Interceptor(handler, pd.AccountResolver(client, "acme-workspace", signedIn, Resolver(ungated)), public)
+//	auth.Interceptor(pd.App, handler, pd.AccountResolver(client, "acme-workspace", signedIn, Resolver(ungated)), public)
 //
 // # What it does not decide
 //

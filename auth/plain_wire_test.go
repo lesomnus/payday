@@ -35,7 +35,7 @@ import (
 func TestPlainInProcessIsBelievedOnlyOverBufconn(t *testing.T) {
 	var who pdid.Id
 	g := grpc.NewServer(grpc.ChainUnaryInterceptor(
-		auth.InterceptorUnary(auth.PlainInProcess(), known(), nil),
+		auth.InterceptorUnary("app", auth.PlainInProcess(), known(), nil),
 		func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 			if f, ok := frame.From(ctx); ok {
 				who = f.Actor

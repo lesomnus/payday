@@ -166,7 +166,7 @@ func TestRemoteOverTheWire(t *testing.T) {
 			x.False(id.Valid(at.Add(time.Second)))
 
 			// And the stream it was handed to ends by itself.
-			err = auth.InterceptorStream(auth.Bearer(auth.Remote(c)), known(), nil)(
+			err = auth.InterceptorStream("app", auth.Bearer(auth.Remote(c)), known(), nil)(
 				nil,
 				fakeStream{ctx: incoming("Bearer rk_short")},
 				&grpc.StreamServerInfo{FullMethod: getMethod},

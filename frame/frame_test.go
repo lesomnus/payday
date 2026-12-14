@@ -420,3 +420,43 @@ func TestWithoutTakesTheFrameAndNothingElse(t *testing.T) {
 	x.True(ok)
 	x.Equal(tenant, got.Actor)
 }
+
+// For is how an app's servers read a context: their own frame as it is, a
+// frame of no app as it is, another app's as none, and no frame as none.
+func TestForReadsOnlyThisAppsFrame(t *testing.T) {
+	x := require.New(t)
+
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+	base := frame.New(actor, tenant, frame.Whole())
+	x.Empty(base.App())
+	var none *frame.Frame
+	x.Empty(none.App())
+
+	// Its own, as it is.
+	own := frame.Into(t.Context(), base.WithApp("fleet"))
+	x.Equal(own, frame.For(own, "fleet"))
+
+	// Another app's, none -- and the context it came from keeps it.
+	other := frame.For(own, "directory")
+	_, ok := frame.From(other)
+	x.False(ok)
+	_, ok = frame.Of(own, "directory")
+	x.False(ok)
+	x.Equal("fleet", frame.Must(own).App())
+
+	// No app's, read as it is by any app: the same context, the same frame.
+	bare := frame.Into(t.Context(), base)
+	x.Equal(bare, frame.For(bare, "fleet"))
+	x.Equal(bare, frame.For(bare, "directory"))
+	f, ok := frame.Of(bare, "fleet")
+	x.True(ok)
+	x.Same(base, f)
+	x.Equal(actor, f.Actor)
+
+	// No frame, none.
+	x.Equal(t.Context(), frame.For(t.Context(), "fleet"))
+
+	// Every copy keeps it.
+	g := base.WithApp("fleet").WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).WithTokenScope("s")
+	x.Equal("fleet", g.App())
+}
