@@ -99,7 +99,9 @@ const (
 // dependency and did not regenerate **compiles, links and serves** -- on the
 // domain table, the minter and the wall that the older payday wrote, read by a
 // runtime that believes they are its own.
-func EmitPayday(g *protogen.GeneratedFile, v string) {
+//
+// `pkg` is the package this file is in, which the refusal names.
+func EmitPayday(g *protogen.GeneratedFile, v string, pkg protogen.GoImportPath) {
 	g.P("// Payday is the payday `pd gen` was run from.")
 	g.P("//")
 	g.P("// It is \"(devel)\" for a generation from a checkout or a workspace, where")
@@ -116,7 +118,10 @@ func EmitPayday(g *protogen.GeneratedFile, v string) {
 	g.P("// It says nothing when either side cannot be named: a development build, a")
 	g.P("// `replace`, a workspace. Refusing those would be refusing every `go test`")
 	g.P("// in every app that develops against a checkout of payday.")
-	g.P("func Check() error { return ", pkgVersion.Ident("Same"), "(Payday) }")
+	g.P("//")
+	g.P("// Refusing, it names this package and what to upgrade first: a binary may")
+	g.P("// hold another app's generated servers beside its own.")
+	g.P("func Check() error { return ", pkgVersion.Ident("SameIn"), "(Payday, ", strconv.Quote(string(pkg)), ") }")
 	g.P("")
 }
 
