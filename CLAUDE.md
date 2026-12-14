@@ -73,6 +73,14 @@ buf breaking proto --against buf.build/payday/payday:dev
 A break that is meant goes in `buf.yaml`'s `breaking.ignore_only`, for that one
 change, and comes out once main and the registry's `dev` both have it.
 
+`proto/` is kept for the Go client another app generated with an earlier
+payday: an addition passes, anything else is a break, and a break of a file
+there is also entered in `docs/migrating.md` as one that asks an app to
+upgrade the other app first -- `go test ./internal/compat` refuses the
+exception without it, and holds each option to its number, which buf does not
+see. The rule is
+[there](docs/migrating.md#what-paydays-own-schema-keeps-for-a-client-another-app-generated).
+
 The buf every generation runs is pinned: `pdcli.BufVersion`, and beside it in
 `bufSums` the digest of each file of that release, from its `sha256.txt`.
 Moving it is those two and the `version:` CI gives buf-action, which
