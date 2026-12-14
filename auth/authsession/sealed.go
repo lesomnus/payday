@@ -83,6 +83,7 @@ type sealed struct {
 	Grant             []byte            `json:"grant,omitempty"`
 	Expires           int64             `json:"exp,omitempty"`
 	Held              map[string]string `json:"held,omitempty"`
+	CredentialId      []byte            `json:"cred,omitempty"`
 }
 
 // Seal answers with the session as a key.
@@ -96,7 +97,7 @@ func (s *Sealed) Seal(v Session) (string, error) {
 		return "", err
 	}
 
-	body := sealed{Id: v.Id, TenantId: v.TenantId, Grant: grant, Held: v.Held}
+	body := sealed{Id: v.Id, TenantId: v.TenantId, Grant: grant, Held: v.Held, CredentialId: v.CredentialId}
 	if !v.DateAuthenticated.IsZero() {
 		body.DateAuthenticated = &v.DateAuthenticated
 	}
@@ -149,7 +150,7 @@ func (s *Sealed) Get(ctx context.Context, key string) (Session, error) {
 		return Session{}, ErrNoSession
 	}
 
-	v := Session{Key: key, Id: body.Id, TenantId: body.TenantId, Held: body.Held}
+	v := Session{Key: key, Id: body.Id, TenantId: body.TenantId, Held: body.Held, CredentialId: body.CredentialId}
 	if body.DateAuthenticated != nil {
 		v.DateAuthenticated = *body.DateAuthenticated
 	}

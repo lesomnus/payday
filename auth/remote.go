@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -102,6 +103,13 @@ func IdentityFrom(v *pdpb.TokenIntrospectResponse) (Identity, error) {
 		id.TenantId = k.String()
 	}
 
+	// Taken as it came, for the scope's reason: it is the store's word about
+	// its own row, and nothing here could check it. Copied, so that the
+	// identity shares nothing with the message it was read from.
+	if b := v.GetCredentialId(); len(b) > 0 {
+		id.CredentialId = bytes.Clone(b)
+	}
+
 	g, err := grantFrom(v.GetGrant())
 	if err != nil {
 		return Identity{}, err
@@ -134,6 +142,8 @@ func Introspection(id Identity) (*pdpb.TokenIntrospectResponse, error) {
 		Alias:  id.Alias,
 		Grant:  grantOf(id.Grant),
 		Scope:  id.Scope,
+
+		CredentialId: bytes.Clone(id.CredentialId),
 	}
 	if !id.DateAuthenticated.IsZero() {
 		res.DateAuthenticated = timestamppb.New(id.DateAuthenticated)

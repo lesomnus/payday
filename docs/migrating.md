@@ -48,6 +48,35 @@ secret, so it is a confidential client; it is one per browser, so a sign-in
 begun in a second tab ends the first's; and a response without `iss` from an
 issuer that announces it is refused.
 
+## A call says which credential it came with
+
+**It applies to you** if your app is an identity store that answers
+`TokenService/Introspect` or keeps a `TokenStore`, keeps sessions in an
+`authsession.Store` of its own, or has a handler that would name the
+credential a call came with. Otherwise nothing is asked: the change only adds.
+
+`TokenIntrospectResponse` has `credential_id` (bytes, optional),
+`auth.Identity` has `CredentialId` and the frame answers it as
+`frame.Frame.CredentialId()`: the identifier of the store's row for the key,
+the delegation or the session the call was made with, carried as it came and
+read by nothing payday has. In a represented call it is the caller's. See
+[which credential a call came with](guide/permissions.md#which-credential-a-call-came-with).
+
+- **A store answering `Introspect`** (roster, say) fills it to be read: set
+  `Identity.CredentialId` to the row's identifier -- the key's, not the
+  token's, and nothing made from the token -- in what it hands
+  `auth.Introspection`, or `CredentialId` in a message it builds itself. One
+  that does not answers what it answered before, and the apps in front of it
+  read nil.
+- **An `authsession.Store` of your own** keeps `Session.CredentialId` as it
+  keeps the rest and answers it from `Get`; `Mint` fills it with a fresh UUID
+  when the session has none, and a table may make it the row's identifier. A
+  store that drops it is a session whose calls carry none. `MemStore` and
+  `Sealed` keep it; a cookie sealed before this carries none.
+- **A handler** reads `frame.Must(ctx).CredentialId()`. Like the token's
+  scope it is the credential's and not the person's: keep none of it in
+  anything kept by `frame.Actor`.
+
 ## `pd gen` stamps a client, and `pd doctor` says whether another app's generated code fits
 
 **It applies to you** if your app links Go code another app generated with
