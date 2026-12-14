@@ -230,6 +230,80 @@ signed in without asking anybody. It is refused from another origin: a cross-sit
 POST carries no `Lax` cookie, but its answer would still clear the cookie, which
 is a sign-out any page could cause.
 
+## Signing a terminal in through the issuer
+
+`authoidc.Terminal` is the same sign-in for the app's command line: `<app>
+login`, the login file, the access token every command presents, and `<app>
+logout`. What an app writes is its configuration, two commands, and the
+credentials on the connection its `pdcmd.Connector` makes:
+
+```go
+// auth:
+//   oidc:
+//     issuer: https://sso.example.com
+//     client_id: widget-cli
+//     audience: widget
+var c authoidc.TerminalConfig // read from the app's file, as its other blocks are
+
+terminal := func(ctx context.Context) (*authoidc.Terminal, error) {
+	if c.File == "" {
+		f, err := authoidc.DefaultLoginFile("widget") // <user config dir>/widget/login.json
+		if err != nil {
+			return nil, err
+		}
+		c.File = f
+	}
+	return authoidc.NewTerminal(c)
+}
+root.Commands = append(root.Commands, pdcmd.NewCmdLogin(terminal), pdcmd.NewCmdLogout(terminal))
+
+// and where the Connector dials:
+t, err := terminal(ctx)
+conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(tlsCreds), grpc.WithPerRPCCredentials(t.Credentials()))
+```
+
+The client is a public one -- a terminal keeps no secret -- registered with the
+authorization code grant and `http://127.0.0.1/callback` (and
+`http://[::1]/callback`) as its redirect, any port, with the device grant, and
+with refresh; the access tokens are for the API, which reads them with
+`Config.AccessToken`.
+
+**Two ways in.** With a browser on this machine, `login` opens it, and the
+issuer sends it back to a listener on loopback on a port the system chose, with
+a code redeemed by PKCE (RFC 8252). The listener binds `127.0.0.1` or `[::1]`
+and nothing else, answers only its own host name, takes the one callback that
+carries this sign-in's state -- and names the issuer, as the page's must -- and
+closes; the page the browser is shown says signed in -- once the login is
+kept, not when the code arrives -- or not, and nothing more. Over SSH or with
+no display -- or with `--device` -- it is the device grant (RFC 8628): a code
+to approve in a browser anywhere, polled for no faster than the issuer's `interval`, five seconds
+slower each time it says `slow_down`. The device authorization is sent
+`client_id`, `scope` and `audience` and nothing else; never `max_age`, which
+the grant has no way to honour.
+
+**What it keeps.** The access, refresh and ID tokens, in the login file: 0600,
+in a directory held to 0700, written to a temporary file and renamed over the
+old one, and never printed. A file another user could read is refused rather
+than used. A token that is the ID token, or an ID token that does not verify,
+is for another client, carries another nonce or after a renewal names somebody
+else, is refused at sign-in and kept nowhere.
+
+**Renewal.** An access token is renewed a minute before it ends, holding a lock
+on the file and reading it again under the lock: two commands at once spend the
+refresh token once, and the second finds the first's renewal rather than
+presenting a refresh token the issuer has already rotated -- which an issuer
+that detects reuse answers by ending the whole sign-in. A refresh token the
+issuer refuses forgets the login, and the next command says to sign in again.
+
+**Signing out** removes the file first, whatever the issuer says, then revokes
+the refresh token and the access token (RFC 7009) within ten seconds. `logout`
+says whether the issuer took it, since a refresh token it did not take is still
+good there until it expires.
+
+**The issuer** is held as the page's is: HTTPS or loopback HTTP, every endpoint
+it publishes too, a deadline on every call, 1 MiB to an answer, no redirect
+followed, and no token or code in any error.
+
 ## Accepting a token another server issued
 
 An opaque token carries nothing. That is what makes it revocable and it is also
