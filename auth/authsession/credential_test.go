@@ -29,7 +29,7 @@ func framed(t *testing.T, h auth.Handler, c *http.Cookie) *frame.Frame {
 	})
 
 	var got *frame.Frame
-	_, err := auth.InterceptorUnary(h, r, nil)(carrying(c), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: "/app.RobotService/Get"},
+	_, err := auth.InterceptorUnary("app", h, r, nil)(carrying(c), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: "/app.RobotService/Get"},
 		func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
 	require.NoError(t, err)
 	require.NotNil(t, got)

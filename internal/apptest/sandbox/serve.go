@@ -13,6 +13,7 @@ import (
 
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
+	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
 // Chain is what every call the page answers passes through, in the order it
@@ -52,8 +53,8 @@ func Chain(s *cmd.Server) grpcx.Chain {
 	r := cmd.Resolver(s.Ungated)
 
 	return grpcx.Chain{}.
-		WithUnary(auth.InterceptorUnary(auth.Plain(), r, s.Public)).
-		WithStream(auth.InterceptorStream(auth.Plain(), r, s.Public)).
+		WithUnary(auth.InterceptorUnary(pd.App, auth.Plain(), r, s.Public)).
+		WithStream(auth.InterceptorStream(pd.App, auth.Plain(), r, s.Public)).
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor())
 }

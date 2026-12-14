@@ -342,7 +342,7 @@ answers with the frame the request is served as — and what it answers comes fr
 the database, never from the caller.
 
 ```go
-srv := grpc.NewServer(auth.Interceptor(handler, resolver, auth.PublicDefault)...)
+srv := grpc.NewServer(auth.Interceptor(pd.App, handler, resolver, auth.PublicDefault)...)
 ```
 
 `PublicDefault` is health and reflection: served to anybody, because neither says
@@ -796,8 +796,8 @@ own, err := app.Build(ungated.WithWatch(w), pd.AuditBuild())
 // Who is calling comes first: everything after it reads the frame.
 h := auth.Seq(auth.Bearer(sessions), auth.MTLS())
 chain := grpcx.Serving(ctx).
-	WithUnary(auth.InterceptorUnary(h, resolver, auth.PublicDefault)).
-	WithStream(auth.InterceptorStream(h, resolver, auth.PublicDefault)).
+	WithUnary(auth.InterceptorUnary(pd.App, h, resolver, auth.PublicDefault)).
+	WithStream(auth.InterceptorStream(pd.App, h, resolver, auth.PublicDefault)).
 	With(gate.Interceptor(policy))
 
 g := grpc.NewServer(chain.ServerOptions()...)

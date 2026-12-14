@@ -40,7 +40,7 @@ func TestPresenceIsVerifiedAgainstTheCredentialHolder(t *testing.T) {
 	}
 	call := func(md metadata.MD, r auth.Resolver) (*frame.Frame, error) {
 		var got *frame.Frame
-		_, err := auth.InterceptorUnary(h, r, nil)(metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
+		_, err := auth.InterceptorUnary("app", h, r, nil)(metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
 		return got, err
 	}
 	r := auth.Represent(base, verify)
@@ -109,7 +109,7 @@ func TestPresenceBoundsTheStreamIndependentlyOfTheDeviceCredential(t *testing.T)
 				if revoke {
 					time.AfterFunc(time.Minute, func() { close(changed) })
 				}
-				err := auth.InterceptorStream(h, r, nil)(nil, fakeStream{ctx: ctx}, &grpc.StreamServerInfo{FullMethod: getMethod}, func(_ any, s grpc.ServerStream) error { <-s.Context().Done(); return s.Context().Err() })
+				err := auth.InterceptorStream("app", h, r, nil)(nil, fakeStream{ctx: ctx}, &grpc.StreamServerInfo{FullMethod: getMethod}, func(_ any, s grpc.ServerStream) error { <-s.Context().Done(); return s.Context().Err() })
 				require.Equal(t, codes.Unauthenticated, status.Code(err))
 				want := 10 * time.Minute
 				if revoke {
@@ -131,7 +131,7 @@ func TestRepresentCarriesTheVerifiersMarkOfADelegationAndDoesNotInventIt(t *test
 	})
 	call := func(md metadata.MD, r auth.Resolver) (*frame.Frame, error) {
 		var got *frame.Frame
-		_, err := auth.InterceptorUnary(h, r, nil)(metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
+		_, err := auth.InterceptorUnary("app", h, r, nil)(metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
 		return got, err
 	}
 	md := metadata.Pairs(auth.PresenceHeader, "delegation-a", auth.SubjectHeader, person.String())
@@ -185,7 +185,7 @@ func TestRepresentCarriesWhatTheVerifierSaysADelegationCovers(t *testing.T) {
 		t.Helper()
 		var got *frame.Frame
 		md := metadata.Pairs(auth.PresenceHeader, "delegation-a", auth.SubjectHeader, person.String())
-		_, err := auth.InterceptorUnary(h, r, nil)(metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
+		_, err := auth.InterceptorUnary("app", h, r, nil)(metadata.NewIncomingContext(t.Context(), md), &emptypb.Empty{}, &grpc.UnaryServerInfo{FullMethod: getMethod}, func(ctx context.Context, _ any) (any, error) { got, _ = frame.From(ctx); return nil, nil })
 		require.NoError(t, err)
 		return got
 	}

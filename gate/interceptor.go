@@ -118,7 +118,7 @@ func Decide(ctx context.Context, p Policy, method string) (context.Context, erro
 	// still handed Caller, Subject and Presence, so it can tell this call from
 	// a direct one and from a station's.
 	if f.Caller != nil && !f.Delegated {
-		caller := f.Caller.Frame(f.Grant)
+		caller := f.Caller.Frame(f.Grant).WithApp(f.App())
 		as := frame.Into(ctx, caller)
 		other := c
 		other.Actor, other.Tenant, other.Name, other.Row, other.Account = caller.Actor, caller.Tenant, caller.Name, caller.Row, caller.Account

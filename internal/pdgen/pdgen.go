@@ -266,6 +266,13 @@ type Schema struct {
 	// operation. Empty for nearly every app, and refused in one with no past.
 	Events []*Event
 
+	// App is the app this generation is of, by its proto package: the one a
+	// file declares with `option (payday.app)`, or the one package that holds
+	// the entities when none does -- the name `pdcmd.NewIn` takes. The
+	// generated code says it as `App`, and reads a frame of any other app as
+	// no frame (`frame.For`).
+	App protoreflect.FullName
+
 	// Payloads are the app's notification payloads -- `option
 	// (payday.notification)` -- by full name: the messages a notification may
 	// carry, and the only ones `NotificationService.Add` takes (payday#193).
@@ -457,6 +464,7 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 		return nil, err
 	}
 
+	s.App = readApp(s, files)
 	s.nameOrders()
 	s.rpcs = interceptRpcs(s, files, true)
 	s.hiding = readHiding(s, files)
@@ -2571,4 +2579,21 @@ func named(e graph.Entity, ref *ormpb.Ref, what string) (string, error) {
 	}
 
 	return "", fmt.Errorf("list: %s: %s has nothing at %d", what, e.FullName(), number)
+}
+
+// readApp is [Schema.App]: the package a file declared as the app's own, and
+// otherwise the package of payday's tenant, which is copied into the app's
+// package, or of the first entity. A generation that holds entities in two
+// packages and declares neither was refused before this is asked.
+func readApp(s *Schema, files []*protogen.File) protoreflect.FullName {
+	for _, f := range files {
+		if f.Generate && proto.HasExtension(f.Desc.Options(), pdpb.E_App) {
+			return f.Desc.Package()
+		}
+	}
+	if s.Tenant != nil {
+		return s.Tenant.FullName().Parent()
+	}
+
+	return s.Entities[0].FullName().Parent()
 }

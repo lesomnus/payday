@@ -60,8 +60,8 @@ func (b *built) acrossResolved(t *testing.T, r auth.Resolver, public, told auth.
 	x := require.New(t)
 	h := auth.Plain()
 	chain := grpcx.Serving(t.Context(), grpcx.WithDeadline(cmd0.Server.CallTimeout())).
-		WithUnary(auth.InterceptorUnary(h, r, public)).
-		WithStream(auth.InterceptorStream(h, r, public)).
+		WithUnary(auth.InterceptorUnary(pd.App, h, r, public)).
+		WithStream(auth.InterceptorStream(pd.App, h, r, public)).
 		WithUnary(grpcx.LimitUnary(cmd0.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 		With(access.Config{Subjects: pd.Subjects, Refs: pd.SubjectRefs, Address: access.Peer, Downloads: b.Downloads, Writer: b.Access}.Interceptor()).
 		With(gate.Interceptor(b.Policy)).

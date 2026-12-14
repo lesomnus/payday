@@ -135,7 +135,8 @@ func emitGateBuild(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 	g.P("	v := NewGate(next)")
 	g.P("	v.assets = b.assets")
 	g.P("")
-	g.P("	return v, nil")
+	g.P("	// Entered as this app's: see [served].")
+	g.P("	return served(v), nil")
 	g.P("}")
 	g.P("")
 

@@ -206,7 +206,7 @@ func NarrowSet(ctx context.Context, of Sets) (vs []uuid.UUID, all bool, err erro
 		// The person's sets alone when the caller is delegated, for the reason
 		// `gate.Decide` asks the person alone; see [Frame.Delegated].
 		if f.Caller != nil && !f.Delegated {
-			other, every, err := of(Into(ctx, f.Caller.Frame(f.Grant).WithScope(f.Scope)))
+			other, every, err := of(Into(ctx, f.Caller.Frame(f.Grant).WithScope(f.Scope).WithApp(f.app)))
 			if err != nil {
 				return nil, false, err
 			}

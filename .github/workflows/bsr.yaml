@@ -93,10 +93,10 @@ jobs:
           version: 1.72.0
           setup_only: true
 
-      # What the README says, and what was run by hand before this. The
-      # workspace is two modules and only `proto/` has a name; the other is
-      # the test app's (`internal/apptest/proto`), which nobody depends on, and
-      # `--exclude-unnamed` leaves it out.
+      # What the README says, and what was run by hand before this. Of the
+      # workspace's modules only `proto/` has a name; the others are the test
+      # apps' (`internal/apptest/proto`, `internal/apptest/second/proto`), which
+      # nobody depends on, and `--exclude-unnamed` leaves them out.
       #
       # Pushing what the label's head already has is no new commit -- the
       # registry calls it a no-op -- so a run with nothing to push, a dispatch,

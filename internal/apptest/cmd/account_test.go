@@ -417,8 +417,8 @@ func TestAnAccountFrameReadsNoTenantsRowsThroughAnyMethod(t *testing.T) {
 			return frame.OfAccount(w.both, frame.Grant{}, func(string) bool { return true }), nil
 		})
 		chain := []grpc.ServerOption{
-			grpc.ChainUnaryInterceptor(auth.InterceptorUnary(accountsSignIn(), anybody, nil), gate.Unary(nil)),
-			grpc.ChainStreamInterceptor(auth.InterceptorStream(accountsSignIn(), anybody, nil), gate.Stream(nil)),
+			grpc.ChainUnaryInterceptor(auth.InterceptorUnary(pd.App, accountsSignIn(), anybody, nil), gate.Unary(nil)),
+			grpc.ChainStreamInterceptor(auth.InterceptorStream(pd.App, accountsSignIn(), anybody, nil), gate.Stream(nil)),
 		}
 		g := grpc.NewServer(chain...)
 		app.RegisterServer(g, w.Walled)
@@ -437,8 +437,8 @@ func TestAnAccountFrameReadsNoTenantsRowsThroughAnyMethod(t *testing.T) {
 
 		// Without the interceptors the gate refuses it itself.
 		bare := grpc.NewServer(
-			grpc.ChainUnaryInterceptor(auth.InterceptorUnary(accountsSignIn(), anybody, nil)),
-			grpc.ChainStreamInterceptor(auth.InterceptorStream(accountsSignIn(), anybody, nil)))
+			grpc.ChainUnaryInterceptor(auth.InterceptorUnary(pd.App, accountsSignIn(), anybody, nil)),
+			grpc.ChainStreamInterceptor(auth.InterceptorStream(pd.App, accountsSignIn(), anybody, nil)))
 		app.RegisterServer(bare, w.Walled)
 		_, err = app.NewTenantServiceClient(pdtest.Serve(t, bare)).List(as, app.TenantListRequest_builder{}.Build())
 		x.Equal(codes.PermissionDenied, status.Code(err))

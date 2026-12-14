@@ -113,8 +113,8 @@ A layer below the gate writes through the servers below it and is not asked.
 r := pd.AccountResolver(client, "acme-workspace", namesAnAccount, Resolver(s.Ungated))
 
 chain := grpcx.Serving(ctx, ...).
-	WithUnary(auth.InterceptorUnary(handler, r, auth.PublicDefault)).
-	WithStream(auth.InterceptorStream(handler, r, auth.PublicDefault)).
+	WithUnary(auth.InterceptorUnary(pd.App, handler, r, auth.PublicDefault)).
+	WithStream(auth.InterceptorStream(pd.App, handler, r, auth.PublicDefault)).
 	...
 ```
 
