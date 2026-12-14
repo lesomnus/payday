@@ -409,6 +409,32 @@ func From(ctx context.Context) (*Frame, bool) {
 	return v, ok
 }
 
+// none is what [Without] puts where a frame would be: a value of another type,
+// so that [From] finds nothing there and does not look further out.
+type none struct{}
+
+// Without answers with `ctx` carrying no frame, and everything else it
+// carries: its deadline, its cancellation, its logger and every other value.
+//
+// It is what a call into **another app's server in this process** is made
+// with (`docs/guide/packages.md` §3). Both apps read this one frame type, and
+// the two share identifiers -- a person is one identifier in both -- so a
+// server handed the caller's context would read the caller's frame as one of
+// its own: it would act as the person signed in to the calling app, with the
+// tenants that app worked out for them. Called without it, the other app's
+// server is called by nobody, which is what the calling app's own work there
+// is: its walled server refuses it, and its ungated one is the deployment's
+// own door, as for any call the calling app makes with no request behind it.
+//
+// A context with no frame is answered as it is.
+func Without(ctx context.Context) context.Context {
+	if _, ok := From(ctx); !ok {
+		return ctx
+	}
+
+	return context.WithValue(ctx, key{}, none{})
+}
+
 // Must is [From] for the places that are only reached behind authentication, so
 // a missing frame is a wiring mistake rather than a request to refuse.
 func Must(ctx context.Context) *Frame {

@@ -48,6 +48,22 @@ secret, so it is a confidential client; it is one per browser, so a sign-in
 begun in a second tab ends the first's; and a response without `iss` from an
 issuer that announces it is refused.
 
+## An embedded app is called without the caller's frame
+
+**It applies to you** if your app links another payday app into its process
+and calls that app's servers in Go -- its `Walled`, its `Ungated`, a layer of
+it -- from code that can be serving a request of yours. Otherwise nothing is
+asked.
+
+Such a call is made with `frame.Without(ctx)`: the context with the frame of
+your request taken off and the rest -- deadline, cancellation, values -- kept.
+Made with `ctx` itself, the embedded app reads your request's frame as one of
+its own, and acts as the person signed in to your app; see
+[a call into the other app goes without your frame](guide/packages.md#a-call-into-the-other-app-goes-without-your-frame).
+A helper of your own that does this -- a context made from
+`context.Background()` with the deadline carried over -- can become
+`frame.Without`, which also keeps the cancellation and the values.
+
 ## A call says which credential it came with
 
 **It applies to you** if your app is an identity store that answers
