@@ -27,6 +27,16 @@
 // and [OfAccount] is their frame: the account where a holder would be, and no
 // tenant. It sees nothing until the layer serving it says what it reads, and
 // it may be of no method but the ones it was made for; see [OfAccount].
+//
+// # One app's
+//
+// Two payday apps can share a process (`docs/guide/packages.md` §3), and both
+// read this one type out of a context. So a frame says which app it is of
+// ([Frame.App]): the chain that makes it records the app it serves, and an
+// app's generated stacks read a frame of another app as no frame ([For]).
+// [From] answers whatever frame the context holds; behind an app's stacks
+// that is the app's own or none, and code that can be reached with another
+// app's context without passing through them reads with [Of].
 package frame
 
 import (
@@ -186,6 +196,12 @@ type Frame struct {
 	// rather than bytes so that the copies of a frame share nothing anybody
 	// could write to.
 	credentialId string
+
+	// app is the app this frame is of; see [Frame.App]. Unexported for
+	// tokenScope's reason: `auth` sets it as it makes the frame, and generated
+	// code as it reads one, and a resolver that set it would be saying which
+	// app it serves -- which it does not know.
+	app string
 }
 
 // CredentialId is which credential this call came with, as whatever keeps it
@@ -224,6 +240,71 @@ func (f *Frame) WithCredentialId(id []byte) *Frame {
 	v.credentialId = string(id)
 
 	return &v
+}
+
+// App is the app this frame is of, by its proto package (the name
+// `pdcmd.NewIn` takes), and empty for a frame no authentication chain made: one
+// built by hand, which every app reads as it is ([For]).
+//
+// It is what keeps two payday apps in one process from reading each other's
+// frames (`docs/guide/packages.md` §3). The authentication chain records the
+// app it serves on every frame it makes (`auth.Interceptor`), and an app's
+// generated servers read a frame of another app as no frame ([For]). A frame
+// copied by any With method keeps it, as it keeps the rest.
+func (f *Frame) App() string {
+	if f == nil {
+		return ""
+	}
+
+	return f.app
+}
+
+// WithApp answers with this frame saying it is of `app`; see [Frame.App].
+// `auth` calls it as it makes a frame, and `gate` and [Narrow] for the
+// caller's frame of a represented call, which is of the app its person's is.
+// A test, or app code that builds a frame by hand, has no need to: a frame
+// with none is read as it is ([For]).
+func (f *Frame) WithApp(app string) *Frame {
+	v := *f
+	v.app = app
+
+	return &v
+}
+
+// For answers with `ctx` as the servers of `app` read it, which is what every
+// stack an app's generated code builds is entered with:
+//
+//   - a frame of `app` is left as it is, and so is a context with no frame;
+//   - a frame of **another app** is taken off ([Without]): what that app's
+//     authentication made is nothing this one vouched for, however much its
+//     identifiers look like this app's own;
+//   - a frame of **no app** -- one built by hand, by a test or by app code,
+//     rather than by an authentication chain -- is left as it is, and read as
+//     it always was. What was built by hand was built on purpose, by code
+//     that holds the servers it hands it to; taking it off would not be
+//     safer, since a server called by nobody is the deployment's own door
+//     wherever the wall is not installed. Nor is it given `app`: that would
+//     be another frame on every call, and what is kept by frame -- `seen`'s
+//     answers within a transaction -- would be asked again on each.
+//
+// Two instances of one app share its name, and read each other's frames as
+// they always have.
+func For(ctx context.Context, app string) context.Context {
+	f, ok := From(ctx)
+	switch {
+	case !ok || f == nil || f.app == app || f.app == "":
+		return ctx
+	default:
+		return Without(ctx)
+	}
+}
+
+// Of is [From] as the servers of `app` read it; see [For]. It is for code of
+// an app's own that can be entered with another app's context without
+// passing through that app's generated servers -- a service written by hand,
+// handed to the other app -- and is not needed anywhere behind them.
+func Of(ctx context.Context, app string) (*Frame, bool) {
+	return From(For(ctx, app))
 }
 
 // TokenScope is the app's own word about the token this call came with: what
@@ -404,6 +485,10 @@ func Into(ctx context.Context, v *Frame) context.Context {
 	return context.WithValue(ctx, key{}, v)
 }
 
+// From answers the frame `ctx` holds, whichever app's it is: behind an app's
+// generated stacks, which pass on only their own ([For]), that is the app's
+// own or none. Code that can be reached with another app's context without
+// passing through them reads with [Of].
 func From(ctx context.Context) (*Frame, bool) {
 	v, ok := ctx.Value(key{}).(*Frame)
 	return v, ok

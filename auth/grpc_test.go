@@ -64,7 +64,7 @@ func known() auth.Resolver {
 // handler was served with, which is what the interceptor is for.
 func serve(h auth.Handler, r auth.Resolver, public auth.Public, ctx context.Context, method string) (context.Context, error) {
 	var served context.Context
-	_, err := auth.InterceptorUnary(h, r, public)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: method}, func(ctx context.Context, _ any) (any, error) {
+	_, err := auth.InterceptorUnary("app", h, r, public)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: method}, func(ctx context.Context, _ any) (any, error) {
 		served = ctx
 		return nil, nil
 	})
@@ -335,7 +335,7 @@ func TestInterceptor(t *testing.T) {
 	t.Run("a call that already has a frame is left alone", func(t *testing.T) {
 		x := require.New(t)
 
-		f := frame.New(erlichId, hooli, frame.Whole())
+		f := frame.New(erlichId, hooli, frame.Whole()).WithApp("app")
 		ctx := frame.Into(incoming("Plain @acme/admin"), f)
 
 		served, err := serve(auth.Plain(), known(), nil, ctx, getMethod)
@@ -344,13 +344,21 @@ func TestInterceptor(t *testing.T) {
 		v, ok := frame.From(served)
 		x.True(ok)
 		x.Same(f, v, "the frame it arrived with, and not one worked out again")
+
+		// And one of no app, built by hand.
+		g := frame.New(erlichId, hooli, frame.Whole())
+		served, err = serve(auth.Plain(), known(), nil, frame.Into(incoming("Plain @acme/admin"), g), getMethod)
+		x.NoError(err)
+		v, ok = frame.From(served)
+		x.True(ok)
+		x.Same(g, v, "the frame it arrived with, and not one worked out again")
 	})
 
 	t.Run("a stream is served the same way a call is", func(t *testing.T) {
 		x := require.New(t)
 
 		var served context.Context
-		err := auth.InterceptorStream(auth.Plain(), known(), nil)(
+		err := auth.InterceptorStream("app", auth.Plain(), known(), nil)(
 			nil,
 			fakeStream{ctx: incoming("Plain @acme/admin")},
 			&grpc.StreamServerInfo{FullMethod: getMethod},
@@ -366,7 +374,7 @@ func TestInterceptor(t *testing.T) {
 		x.Equal(adminId, f.Actor)
 
 		// And refused the same way, before the handler runs.
-		err = auth.InterceptorStream(auth.Plain(), known(), nil)(
+		err = auth.InterceptorStream("app", auth.Plain(), known(), nil)(
 			nil,
 			fakeStream{ctx: incoming()},
 			&grpc.StreamServerInfo{FullMethod: getMethod},
@@ -398,7 +406,7 @@ func TestACallerWhoLeftIsAnsweredByTheContext(t *testing.T) {
 		ctx = log.Into(ctx, slog.New(slog.NewTextHandler(b, nil)))
 
 		ran := false
-		_, err := auth.InterceptorUnary(h, r, auth.PublicDefault)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) {
+		_, err := auth.InterceptorUnary("app", h, r, auth.PublicDefault)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) {
 			ran = true
 			return nil, nil
 		})
@@ -550,7 +558,7 @@ func TestAStoreThatIsNotThereSaysSo(t *testing.T) {
 		return auth.Identity{}, err
 	})
 
-	_, got := auth.InterceptorUnary(h, auth.ResolverFunc(
+	_, got := auth.InterceptorUnary("app", h, auth.ResolverFunc(
 		func(ctx context.Context, id auth.Identity) (*frame.Frame, error) {
 			return nil, errors.New("never reached")
 		}), nil)(

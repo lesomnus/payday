@@ -14,8 +14,8 @@ and where sessions live.
 sessions := authsession.New(store)
 
 chain := grpcx.Serving(ctx).
-	WithUnary(auth.InterceptorUnary(sessions.Handler(), Resolver(s.Ungated), public)).
-	WithStream(auth.InterceptorStream(sessions.Handler(), Resolver(s.Ungated), public))
+	WithUnary(auth.InterceptorUnary(pd.App, sessions.Handler(), Resolver(s.Ungated), public)).
+	WithStream(auth.InterceptorStream(pd.App, sessions.Handler(), Resolver(s.Ungated), public))
 
 // ... and on the HTTP listener, which is the mux `web.New` answered:
 h.Handle("GET /session", sessions.Serve(login))

@@ -214,6 +214,11 @@ func TestTheGeneratedMarkerStaysInTheSchema(t *testing.T) {
 			if d.Name() == "node_modules" {
 				return filepath.SkipDir
 			}
+			// Another app (`second`), a module of its own: its schema is
+			// below its own directory, not this one's.
+			if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil && p != root {
+				return filepath.SkipDir
+			}
 
 			return nil
 		}
