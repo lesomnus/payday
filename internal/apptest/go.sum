@@ -147,8 +147,8 @@ github.com/protobuf-orm/ent v0.0.0-20261203085750-c79547f25d0a h1:BUJtvx+2AJFsnp
 github.com/protobuf-orm/ent v0.0.0-20261203085750-c79547f25d0a/go.mod h1:JKSVsmxOY0wMq7X+n6Kikb9T20FZHhXYwbY31ijmoM0=
 github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430 h1:YZpLCoLe15n9MMYEfdVAhQbgCG6u3y9Vq1ORQesC/mM=
 github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430/go.mod h1:OYlbo4/9t+Hgj/XZwdgN8Z9MyViTLPHxBWLUR4+j52o=
-github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261128022808-7cf4f3348db4 h1:Tco3Gv3pAPKVlDkGnGYxteUReRyN+A0ciRI6TVHwGoc=
-github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261128022808-7cf4f3348db4/go.mod h1:9qiBCu1UYB0l5NVyU70mOjwqR0+JiM1EvO97iie01Pc=
+github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261214031950-348288ed9ecf h1:CMbuws6pBycEXhHBsM6/NQukQQY1T/uROwbCZT4TiV8=
+github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261214031950-348288ed9ecf/go.mod h1:9qiBCu1UYB0l5NVyU70mOjwqR0+JiM1EvO97iie01Pc=
 github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828 h1:bkHSEwScS3JT7JGWZ8/tbuh5Cbc701i44dkwUxpEFVY=
 github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828/go.mod h1:dkteKuTW4jEsWi3GcItpwDVgN52XOKrYB7J/1DQb9IY=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=

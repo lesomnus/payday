@@ -120,7 +120,11 @@ func (s FactServiceServer) image(v *apptest.Fact) *apptest.Fact {
 func (s FactServiceServer) stamp(ctx context.Context, p predicate.Fact) (time.Time, error) {
 	q := s.Db.Fact.Query().Where(p).Select(entFact.FieldDateUpdated)
 	q.Modify(func(q *sql.Selector) {
-		if s.Db.Dialect() != dialect.SQLite {
+		switch s.Db.Dialect() {
+		case dialect.SQLite:
+		case dialect.Postgres:
+			q.For(sql.LockNoKeyUpdate)
+		default:
 			q.ForUpdate()
 		}
 	})

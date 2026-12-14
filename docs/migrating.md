@@ -12,6 +12,27 @@ that asks something of an app is entered here.
 
 What holds for every version is how a rename is carried, below.
 
+## A row's version is read under the lock its write takes
+
+**It applies to you** if your app runs on PostgreSQL and has an entity with a
+version field that another entity refers to by an edge -- payday's own
+`Tenant`, which every row of a tenant refers to, among them. On SQLite, or
+with no such pair, nothing is asked.
+
+A `Patch`, an `Apply` and a soft `Erase` of a versioned row read its version
+under `FOR NO KEY UPDATE`, the lock their `UPDATE` takes anyway; see
+[what a version orders](guide/schema.md#what-a-version-orders-and-what-it-does-not).
+A transaction that has added a row referring to it does not hold such a write
+up, and two transactions that each add a row referring to it and then each
+write it both commit, one after the other, unless the write changes a column
+under a unique index that is not partial or its recorders ask for the row as
+it was. The payday before this one read the version under `FOR UPDATE`, under
+which those two were `deadlock detected` (40P01) every time.
+
+Nothing in your code is to be changed. It needs a payday whose `go.mod`
+requires `github.com/protobuf-orm/protoc-gen-orm-ent`
+`v0.0.0-20261214031950-348288ed9ecf` or later, and `pd gen` run again.
+
 ## A route's Internal status over a cause is logged as a call's is
 
 **It applies to you** if a log query or alert of yours matches
@@ -67,8 +88,8 @@ versions of a row, or relies on a write stamping exactly what its clock says
 back in a `Patch` or an `Apply` asks nothing.
 
 A `Patch`, an `Apply` and a soft `Erase` stamp the later of the clock and a
-microsecond past the version the row holds, read under the write's own lock;
-see [what a version orders](guide/schema.md#what-a-version-orders-and-what-it-does-not).
+microsecond past the version the row holds, read under the write's own lock
+(`FOR NO KEY UPDATE` on PostgreSQL); see [what a version orders](guide/schema.md#what-a-version-orders-and-what-it-does-not).
 What changes for code that leaned on the clock alone:
 
 - A write from a clock behind the row's version, or in the same microsecond

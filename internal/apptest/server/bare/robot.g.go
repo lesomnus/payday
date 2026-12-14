@@ -1706,7 +1706,11 @@ func (s RobotServiceServer) image(v *apptest.Robot) *apptest.Robot {
 func (s RobotServiceServer) stamp(ctx context.Context, p predicate.Robot) (time.Time, error) {
 	q := s.Db.Robot.Query().Where(p).Select(entRobot.FieldDateUpdated)
 	q.Modify(func(q *sql.Selector) {
-		if s.Db.Dialect() != dialect.SQLite {
+		switch s.Db.Dialect() {
+		case dialect.SQLite:
+		case dialect.Postgres:
+			q.For(sql.LockNoKeyUpdate)
+		default:
 			q.ForUpdate()
 		}
 	})
