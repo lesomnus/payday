@@ -35,7 +35,8 @@ stays.
 What it does that yours may not, and which a person signing in may meet: the
 login file is `<user config dir>/<app>/login.json` unless `file` says another,
 so a login kept elsewhere is not found and the person signs in once more; a
-file another user can read is refused rather than used; the client is a public
+file another user can read, or a link or anything but a regular file at the
+path, is refused rather than used; the client is a public
 one with `http://127.0.0.1/callback` and `http://[::1]/callback` as redirects;
 and what is presented to the API is the access token, never the ID token, so an
 API that took the ID token takes `Config.AccessToken` instead.

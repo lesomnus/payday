@@ -277,14 +277,18 @@ closes; the page the browser is shown says signed in -- once the login is
 kept, not when the code arrives -- or not, and nothing more. Over SSH or with
 no display -- or with `--device` -- it is the device grant (RFC 8628): a code
 to approve in a browser anywhere, polled for no faster than the issuer's `interval`, five seconds
-slower each time it says `slow_down`. The device authorization is sent
+slower each time it says `slow_down`. The address and the code it prints are
+the issuer's answer and are held before they are printed: the address HTTPS
+(or HTTP on loopback), and neither with a control or format character in it,
+or the sign-in is refused. The device authorization is sent
 `client_id`, `scope` and `audience` and nothing else; never `max_age`, which
 the grant has no way to honour.
 
 **What it keeps.** The access, refresh and ID tokens, in the login file: 0600,
 in a directory held to 0700, written to a temporary file and renamed over the
-old one, and never printed. A file another user could read is refused rather
-than used. A token that is the ID token, or an ID token that does not verify,
+old one, and never printed. It is opened once and what was opened is checked:
+anything but a regular file -- a link at the path, say -- and a file another
+user could read are refused rather than used. A token that is the ID token, or an ID token that does not verify,
 is for another client, carries another nonce or after a renewal names somebody
 else, is refused at sign-in and kept nowhere.
 

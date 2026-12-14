@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -90,32 +91,45 @@ func (f loginFile) dir() error {
 // read is the login in the file, or [ErrNotSignedIn].
 //
 // A file others can read is not read: it is a login somebody else may hold a
-// copy of, and the person who signs in again gets one nobody else has.
+// copy of, and the person who signs in again gets one nobody else has. Nor is
+// anything but a regular file -- a link at the path is somebody's choice of
+// what this reads. The file is opened once, and what is checked is the file
+// opened, not a second look at the path, which could be another file by then.
 func (f loginFile) read() (login, error) {
-	b, err := os.ReadFile(f.path)
+	fd, err := os.OpenFile(f.path, os.O_RDONLY|oNoFollow, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return login{}, ErrNotSignedIn
 	}
 	if err != nil {
+		return login{}, fmt.Errorf("authoidc: the login file %s: %w", f.path, err)
+	}
+	defer fd.Close()
+
+	st, err := fd.Stat()
+	if err != nil {
 		return login{}, fmt.Errorf("authoidc: the login file: %w", err)
 	}
-	if runtime.GOOS != "windows" {
-		st, err := os.Stat(f.path)
-		if err != nil {
-			return login{}, fmt.Errorf("authoidc: the login file: %w", err)
-		}
-		if st.Mode().Perm()&0o077 != 0 {
-			return login{}, fmt.Errorf("authoidc: the login file %s may be read by others than you; remove it and sign in again", f.path)
-		}
+	if !st.Mode().IsRegular() {
+		return login{}, fmt.Errorf("authoidc: the login file %s is not a file; remove it and sign in again", f.path)
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
+		return login{}, fmt.Errorf("authoidc: the login file %s may be read by others than you; remove it and sign in again", f.path)
+	}
+	b, err := io.ReadAll(io.LimitReader(fd, loginFileLimit+1))
+	if err != nil {
+		return login{}, fmt.Errorf("authoidc: the login file: %w", err)
 	}
 	var v login
-	if err := json.Unmarshal(b, &v); err != nil {
+	if len(b) > loginFileLimit || json.Unmarshal(b, &v) != nil {
 		// Not the error's text: it may quote what it could not read.
 		return login{}, fmt.Errorf("authoidc: the login file %s does not read; sign in again", f.path)
 	}
 
 	return v, nil
 }
+
+// loginFileLimit is more than any login: three tokens of a few KiB each.
+const loginFileLimit = 1 << 20
 
 func (f loginFile) write(v login) error {
 	if err := f.dir(); err != nil {

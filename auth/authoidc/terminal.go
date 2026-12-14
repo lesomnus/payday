@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -103,7 +105,10 @@ const TerminalLoginTimeout = 10 * time.Minute
 //
 // No browser here -- over SSH, in a container: the device grant (RFC 8628). A
 // code is shown, approved in a browser anywhere, and polled for no faster than
-// the issuer's interval, five seconds slower each time it says `slow_down`. A
+// the issuer's interval, five seconds slower each time it says `slow_down`.
+// The address and the code shown are the issuer's answer, and are held as an
+// endpoint is before they are: an address is HTTPS, or HTTP on loopback, and
+// neither carries a control or format character. A
 // device authorization takes `client_id`, `scope` and `audience` and nothing
 // else; `max_age` above all is not sent, since the grant cannot demand a fresh
 // sign-in and an issuer that takes it either refuses the request or ignores
@@ -437,6 +442,20 @@ func (t *Terminal) device(ctx context.Context, pub *published, o LoginOptions) (
 	if status != http.StatusOK || da.DeviceCode == "" || da.UserCode == "" || da.VerificationURI == "" {
 		return nil, fmt.Errorf("authoidc: the issuer would not begin a device sign-in: %d %s", status, safe(errCode))
 	}
+	// What is printed for the person to act on is held as an endpoint is:
+	// an address they are sent to sign in at is HTTPS, and nothing printed
+	// moves the cursor, rewrites the line or reorders what they read.
+	if err := shownAddress(da.VerificationURI); err != nil {
+		return nil, fmt.Errorf("authoidc: the issuer's verification_uri: %w", err)
+	}
+	if da.VerificationURIComplete != "" {
+		if err := shownAddress(da.VerificationURIComplete); err != nil {
+			return nil, fmt.Errorf("authoidc: the issuer's verification_uri_complete: %w", err)
+		}
+	}
+	if !printable(da.UserCode) {
+		return nil, errors.New("authoidc: the issuer's user_code is not text to show")
+	}
 
 	to := da.VerificationURIComplete
 	if to == "" {
@@ -486,6 +505,35 @@ func (t *Terminal) device(ctx context.Context, pub *published, o LoginOptions) (
 			return nil, fmt.Errorf("authoidc: the issuer answered %d %s", status, safe(errCode))
 		}
 	}
+}
+
+// shownAddress is an address a person may be told to open: absolute, HTTPS or
+// HTTP on loopback as [secureURL] holds an endpoint, and printable.
+func shownAddress(v string) error {
+	if !printable(v) {
+		return errors.New("not text to show")
+	}
+	u, err := url.Parse(v)
+	if err != nil || u.Host == "" {
+		return errors.New("not an address")
+	}
+
+	return secureURL(u)
+}
+
+// printable is text with no control or format character in it: nothing a
+// terminal reads as an instruction, and no direction override.
+func printable(v string) bool {
+	if !utf8.ValidString(v) {
+		return false
+	}
+	for _, c := range v {
+		if unicode.IsControl(c) || unicode.Is(unicode.Cf, c) {
+			return false
+		}
+	}
+
+	return true
 }
 
 type tokenResponse struct {

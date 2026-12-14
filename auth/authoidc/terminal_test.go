@@ -230,6 +230,24 @@ func TestTheLoginFileIsTheOwnersAlone(t *testing.T) {
 	x.NoError(os.Chmod(tm.file, 0o644))
 	_, err = tm.terminal().Token(t.Context())
 	x.ErrorContains(err, "read by others")
+	x.NoError(os.Chmod(tm.file, 0o600))
+
+	// Nor is a link at the path, to a file that would pass on its own.
+	real := filepath.Join(t.TempDir(), "elsewhere.json")
+	b, err := os.ReadFile(tm.file)
+	x.NoError(err)
+	x.NoError(os.WriteFile(real, b, 0o600))
+	x.NoError(os.Remove(tm.file))
+	x.NoError(os.Symlink(real, tm.file))
+	_, err = tm.terminal().Token(t.Context())
+	x.Error(err)
+	x.NotErrorIs(err, authoidc.ErrNotSignedIn)
+
+	// Nor a directory.
+	x.NoError(os.Remove(tm.file))
+	x.NoError(os.Mkdir(tm.file, 0o700))
+	_, err = tm.terminal().Token(t.Context())
+	x.ErrorContains(err, "not a file")
 }
 
 func TestTheLoopbackListenerTakesOnlyThisSignInsCallback(t *testing.T) {
@@ -388,6 +406,59 @@ func TestATerminalRefusesWhatAPageRefuses(t *testing.T) {
 			x.Contains(page, "The sign-in did not complete.")
 		})
 	}
+}
+
+// What a device authorization answers is printed for the person to act on,
+// so it is held as an endpoint is: an address to sign in at is HTTPS (or HTTP
+// on loopback), and nothing printed carries a control or format character.
+// One that is not is refused before anything is printed or polled.
+func TestADeviceAuthorizationIsHeldBeforeItIsShown(t *testing.T) {
+	for name, answer := range map[string]map[string]any{
+		"an address over HTTP":             {"verification_uri": "http://sso.example.test/device"},
+		"an address that is not one":       {"verification_uri": "sso.example.test/device"},
+		"an address with no host":          {"verification_uri": "https:sso.example.test/device"},
+		"a script for an address":          {"verification_uri": "javascript:alert(1)"},
+		"an escape in the address":         {"verification_uri": "https://sso.example.test/\x1b[2Jdevice"},
+		"a complete address over HTTP":     {"verification_uri_complete": "http://sso.example.test/device?user_code=ABCD"},
+		"a direction override in the URI":  {"verification_uri_complete": "https://sso.example.test/device?c=\u202eDCBA"},
+		"an escape in the code":            {"user_code": "AB\x1b[31mCD"},
+		"a line break in the code":         {"user_code": "ABCD\rEFGH"},
+		"a direction override in the code": {"user_code": "AB\u202eCD"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := require.New(t)
+			tm := newTerm(t)
+			term, _ := tm.deviceTerminal()
+			tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/device_authorization" {
+					return false
+				}
+				res := map[string]any{
+					"device_code": "dc", "user_code": "ABCD-EFGH",
+					"verification_uri": "https://sso.example.test/device",
+					"expires_in":       600, "interval": 1,
+				}
+				for k, v := range answer {
+					res[k] = v
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(res)
+				return true
+			})
+			err := term.Login(t.Context(), authoidc.LoginOptions{Out: tm.out, Device: true})
+			x.Error(err)
+			x.Empty(tm.out.String(), "nothing printed")
+			x.Zero(tm.is.Polls())
+		})
+	}
+	t.Run("and one that is held to it is shown", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		term, _ := tm.deviceTerminal()
+		tm.is.ApproveAfter(1)
+		x.NoError(term.Login(t.Context(), authoidc.LoginOptions{Out: tm.out, Device: true}))
+		x.Contains(tm.out.String(), tm.is.URL)
+	})
 }
 
 func TestADeviceSignInIsPolledAtTheIssuersPace(t *testing.T) {
