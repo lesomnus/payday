@@ -97,8 +97,18 @@ jobs:
       # workspace: break a shipped entity, and the copy moves. `pd gen --check`
       # below is what keeps the copy honest enough for this to mean anything.
       #
-      # `ref=origin/main` rather than `branch=main`: a pull request is checked
-      # out detached and has no local `main`.
+      # The main before the change: for a pull request its base, `origin/main`
+      # rather than `branch=main` because a pull request is checked out
+      # detached and has no local `main`; for a push to main the commit main
+      # was before it, where `origin/main` is the push itself and compares
+      # nothing.
+      #
+      # It is also what keeps a client another app generated running on a
+      # later payday: the `FILE` rules are the strictest buf has, and
+      # docs/migrating.md#what-paydays-own-schema-keeps-for-a-client-another-app-generated
+      # says why nothing weaker does. `internal/compat` holds what buf does
+      # not see -- an option's number -- and refuses an exception below for a
+      # file under `proto/` that the page does not enter as a break.
       #
       # A change that breaks the wire on purpose is a migration, and it fails
       # here. That is the point -- it should be argued for in a review rather
@@ -115,7 +125,10 @@ jobs:
       # it is out of reach of an exception made for payday's own module. And
       # the registry holds payday's module and nothing else, so that module is
       # what is compared with it.
-      - run: buf breaking --against '.git#ref=origin/main' --exclude-imports
+      - name: buf breaking, against the main before this
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+        run: buf breaking --against ".git#ref=${BEFORE}" --exclude-imports
       - run: buf breaking proto --against buf.build/payday/payday:dev
 
       # Before the suite, because the suite ends by regenerating the app from

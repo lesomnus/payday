@@ -32,5 +32,11 @@ lint:
     - RPC_RESPONSE_STANDARD_NAME
     - RPC_REQUEST_RESPONSE_UNIQUE
 breaking:
+  # FILE, and nothing weaker: it is what keeps a client another app generated
+  # with an earlier payday running on a later one, and each weaker category lets
+  # through a change that does not (docs/migrating.md, "What payday's own
+  # schema keeps for a client another app generated"). An exception here for a
+  # file under proto/ is a break of that, and internal/compat refuses it unless
+  # docs/migrating.md enters it.
   use:
     - FILE
