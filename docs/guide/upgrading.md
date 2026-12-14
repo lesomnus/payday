@@ -115,7 +115,11 @@ to, each of which says how to tell whether it applies.
 
 Steps 3, 5 and 6 run the payday that step 1 fetched, not the one you started
 with. Code that payday's generator writes is the only code its runtime accepts
-(`version.Same`), and its floors are the ones the page has to meet.
+(`version.SameIn`), and its floors are the ones the page has to meet. That
+holds for another app's server the app runs in its process too -- shale and
+loft run roster's -- so the two move with exactly the same payday: roster
+first, to its version generated with the payday the app moves to. A refusal
+names the package that is behind and what to upgrade first.
 
 That is the app's own generated code. Another app's Go client the app links
 -- roster's `rstr` -- is not generated again by this, and runs on the payday
