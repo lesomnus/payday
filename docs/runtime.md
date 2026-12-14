@@ -193,7 +193,7 @@ Everything payday enforces is placed as far left as it goes.
 | the watch broker is named | required config field — an unnamed one is right for one replica and silently wrong for two |
 | the spin lease is named | required config field, for the same reason: without one every process runs every loop — every sweep twice once there are two |
 | a loop one process of a deployment runs has a name of its own | `spin.Run` refuses it under a lease, before anything starts — the name is what the processes agree on |
-| generated code and linked payday agree | `version.Same`, refused at `NewSink` |
+| generated code and linked payday agree | `version.Fits`, refused at `NewSink`: the same contract (`version.Contract`), which CI's contract guard makes a change to what generated code relies on raise or answer for |
 | the database is not behind the schema | `entschema.Check`, before anything is served on it |
 | the runtime assumes no file system | CI builds `GOOS=js GOARCH=wasm` |
 | a sandbox links no engine only a process uses | `TestTheSandboxCarriesNoEngine` lists payday's own sandbox under `GOOS=js` — no driver, migration engine or filter language — and `pd new`'s tests hold the template's `cmd` to naming none of them |

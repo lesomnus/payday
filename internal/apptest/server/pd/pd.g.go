@@ -112,19 +112,22 @@ import (
 // Payday is the payday `pd gen` was run from.
 //
 // It is "(devel)" for a generation from a checkout or a workspace, where
-// there is no version to name -- see [Check], which reads that as silence
-// rather than as a mismatch.
+// there is no version to name.
 const Payday = "(devel)"
 
-// Check refuses a binary whose payday is not the one this file came out of.
+// Contract is what this file relies on in payday's runtime, as a number:
+// the runtime's `version.Contract` when it was generated. Any payday at the
+// same number runs it; see [Check].
+const Contract = 1
+
+// Check refuses a binary whose payday is at another contract than the one
+// this file came out of.
 //
 // [NewSink] calls it, so an app that builds its stack the ordinary way has
 // nothing to do. An app that assembles a Sink by hand calls it itself.
-//
-// It says nothing when either side cannot be named: a development build, a
-// `replace`, a workspace. Refusing those would be refusing every `go test`
-// in every app that develops against a checkout of payday.
-func Check() error { return version.Same(Payday) }
+func Check() error {
+	return version.Fits(Payday, Contract, "github.com/lesomnus/payday/internal/apptest/server/pd")
+}
 
 // moment is `at` as a time is written to a database here: UTC, and cut
 // to the microsecond, which is what PostgreSQL keeps -- on SQLite too, so
@@ -1056,8 +1059,8 @@ type Sink struct {
 
 func NewSink(db *ent.Client, opts ...bare.Option) (Sink, error) {
 	// Before anything is built on it. What this refuses is a binary whose
-	// payday is not the one that wrote this file, which is a thing that
-	// compiles and serves and is wrong; see [Check].
+	// payday relies on another contract than the one that wrote this file,
+	// which is a thing that compiles and serves and is wrong; see [Check].
 	if err := Check(); err != nil {
 		return Sink{}, err
 	}

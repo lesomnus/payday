@@ -18,6 +18,26 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A server's code runs on any payday at the contract it was generated at
+
+**It applies to you** if your app runs another app's server in its process --
+shale and loft run roster's -- or calls a generated `Check` itself, or reads
+the error `NewSink` answers with. Otherwise nothing is asked.
+
+`pd gen` writes `Contract` beside `Payday` in `server/pd`, and `Check` calls
+`version.Fits` where it called `version.Same`: it refuses a runtime at another
+contract (`version.Contract`) rather than any other payday, and answers in a
+checkout, under a `replace` and in a workspace too. Code generated before this
+calls `version.Same` still and is held to its payday as before, so an app
+whose servers share a process generates each with this payday or a later one
+-- roster first -- and from then on moves its payday without the other, until
+a payday raises the contract. That one is entered here, and refuses every
+server generated before it.
+
+The refusal is still `version.ErrStale`, and its words now name the package,
+both contracts, and what to upgrade first; see
+[upgrading](guide/upgrading.md#the-contract).
+
 ## `pd gen` stamps a client, and `pd doctor` says whether another app's generated code fits
 
 **It applies to you** if your app links Go code another app generated with

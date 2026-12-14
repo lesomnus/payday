@@ -131,6 +131,7 @@ jobs:
         run: buf breaking --against ".git#ref=${BEFORE}" --exclude-imports
       - run: buf breaking proto --against buf.build/payday/payday:dev
 
+
       # Before the suite, because the suite ends by regenerating the app from
       # its schema and the TypeScript half of that needs the plugin. A run
       # without it is a run that says the generated code is fine having looked
@@ -170,6 +171,57 @@ jobs:
       # The workspace pattern above does not enter the app's separate module.
       - run: GOOS=js GOARCH=wasm go build -tags grpcnotrace -o /tmp/apptest.wasm ./wasm
         working-directory: internal/apptest
+
+  # What code payday generated relies on in payday's runtime, against the main
+  # before the change, as the buf step of `go` reads the schema against it.
+  # The generated `Check` accepts any payday at the same `version.Contract`,
+  # so a change to what that code relies on that neither raises the number nor
+  # says why it need not (internal/compat/compatible.md) is one an app finds
+  # out about by running on it. A job of its own because both steps rewrite
+  # internal/apptest.
+  contract:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: ./.github/actions/modules
+      # For `-regen`, which runs `pd gen`.
+      - uses: ./.github/actions/buf
+
+      # The shape: what the generator writes for the reference app's schema as
+      # it was on that main, the runtime's exported API that code imports
+      # (internal/compat/testdata/surface.txt, which `TestTheSurfaceIsRecorded`
+      # keeps current in `go`), and protobuf-orm's modules.
+      - name: what generated code relies on, against the main before this
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+        run: go run ./internal/compat/cmd/contractguard -base "${BEFORE}" -regen
+
+      # And what the shape does not show: the reference app as that main had
+      # it -- its generated code and its tests -- run on this runtime, which is
+      # the one direction a binary has. Not when the contract is raised: then
+      # this runtime refuses that code, as it should. A test that fails here
+      # for a reason generated code does not meet is named in the record's
+      # entry, `skip: TestName`, with the reason.
+      - name: what the main before generated, on this runtime
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+        run: |
+          git checkout -q -- . && git clean -fdq -- internal/apptest
+          if go run ./internal/compat/cmd/contractguard -base "${BEFORE}" -raised; then
+            echo "version.Contract is raised: code generated before is refused, and not run"
+            exit 0
+          fi
+          skip="$(go run ./internal/compat/cmd/contractguard -base "${BEFORE}" -skips)"
+          rm -rf internal/apptest
+          git archive "${BEFORE}" internal/apptest | tar -x
+          cd internal/apptest
+          go test -count=1 -timeout 25m ${skip:+-skip "${skip}"} ./...
 
   # The same suite, on the database an app is actually deployed on.
   #

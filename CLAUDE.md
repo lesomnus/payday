@@ -88,6 +88,21 @@ Moving it is those two and the `version:` CI gives buf-action, which
 alone (`renovate/base.json`). CI keeps the binary between runs, under its
 version (`.github/actions/buf`), so a new one is fetched once.
 
+`version.Contract` is what code `pd gen` writes for a server relies on in the
+runtime, and a generated `Check` accepts any payday at the same number. So a
+change to what the generator writes for `internal/apptest`, or one that takes
+away or changes something of the runtime's exported API that generated code
+imports (`internal/compat/testdata/surface.txt`, rewritten with
+`PDTEST_UPDATE=1 go test ./internal/compat`), either raises the number or adds
+an entry to `internal/compat/compatible.md` saying why earlier generated code
+runs on it as it did. CI's `contract` job runs the guard against the main
+before the change, and then that main's `internal/apptest` -- generated code
+and tests -- on this runtime. The first, before a pull request:
+
+```sh
+go run ./internal/compat/cmd/contractguard -base origin/main
+```
+
 ## Until the first app launches, nothing is kept for an earlier payday
 
 The owner decided it on 2026-11-09: until the first app built on payday

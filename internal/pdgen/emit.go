@@ -88,35 +88,40 @@ const (
 	pkgAnypb   = protogen.GoImportPath("google.golang.org/protobuf/types/known/anypb")
 )
 
-// EmitPayday writes which payday this file came out of, and the check that
-// refuses a binary linking a different one.
+// EmitPayday writes which payday this file came out of, the contract it
+// relies on in payday's runtime ([version.Contract]), and the check that
+// refuses a binary linking a runtime at another contract.
 //
 // It is the only artefact of a generation payday writes the bytes of and the
 // runtime can read: everything else here is protoc-gen-go's, protobuf-orm's or
 // ent's. So this one file carries the stamp for the whole app.
 //
 // The failure it closes has no other symptom. An app that upgraded its payday
-// dependency and did not regenerate **compiles, links and serves** -- on the
-// domain table, the minter and the wall that the older payday wrote, read by a
-// runtime that believes they are its own.
-func EmitPayday(g *protogen.GeneratedFile, v string) {
+// dependency past a change in what generated code relies on, and did not
+// regenerate, **compiles, links and serves** -- on the domain table, the
+// minter and the wall that the older payday wrote, read by a runtime that
+// believes they are its own.
+//
+// `pkg` is this file's own package, which the refusal names: in a binary
+// holding two apps' servers, it says whose code is behind.
+func EmitPayday(g *protogen.GeneratedFile, v string, pkg protogen.GoImportPath) {
 	g.P("// Payday is the payday `pd gen` was run from.")
 	g.P("//")
 	g.P("// It is \"(devel)\" for a generation from a checkout or a workspace, where")
-	g.P("// there is no version to name -- see [Check], which reads that as silence")
-	g.P("// rather than as a mismatch.")
+	g.P("// there is no version to name.")
 	g.P("const Payday = ", strconv.Quote(v))
 	g.P("")
-
-	g.P("// Check refuses a binary whose payday is not the one this file came out of.")
+	g.P("// Contract is what this file relies on in payday's runtime, as a number:")
+	g.P("// the runtime's `version.Contract` when it was generated. Any payday at the")
+	g.P("// same number runs it; see [Check].")
+	g.P("const Contract = ", strconv.Itoa(version.Contract))
+	g.P("")
+	g.P("// Check refuses a binary whose payday is at another contract than the one")
+	g.P("// this file came out of.")
 	g.P("//")
 	g.P("// [NewSink] calls it, so an app that builds its stack the ordinary way has")
 	g.P("// nothing to do. An app that assembles a Sink by hand calls it itself.")
-	g.P("//")
-	g.P("// It says nothing when either side cannot be named: a development build, a")
-	g.P("// `replace`, a workspace. Refusing those would be refusing every `go test`")
-	g.P("// in every app that develops against a checkout of payday.")
-	g.P("func Check() error { return ", pkgVersion.Ident("Same"), "(Payday) }")
+	g.P("func Check() error { return ", pkgVersion.Ident("Fits"), "(Payday, Contract, ", strconv.Quote(string(pkg)), ") }")
 	g.P("")
 }
 
