@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/audit"
+	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -69,4 +70,34 @@ func TestALineSaysWhyTheContextSays(t *testing.T) {
 		x.Equal("the arm was moved by hand", v.Reason)
 		x.Equal("the arm was moved by hand", *v.ReasonValue())
 	}
+}
+
+// Why a call was made and what a layer said it concerns are one app's call's,
+// as its frame is: a server of another app in the same process, entered with
+// the context of this app's call, writes neither on its trail. What is said
+// to it on that context is its own.
+func TestAReasonIsOneAppsCall(t *testing.T) {
+	x := require.New(t)
+
+	said, err := audit.Because(frame.Serving(t.Context(), "app"), "a ticket")
+	x.NoError(err)
+	said = audit.Concerning(said, pdid.New(1))
+	key := pdid.New(2)
+
+	v, err := audit.Of(frame.For(said, "app"), "/app.People/Patch", key, nil)
+	x.NoError(err)
+	x.Equal("a ticket", v.Reason)
+	x.False(v.Counterpart.IsZero())
+
+	other := frame.For(said, "other")
+	v, err = audit.Of(other, "/other.People/Patch", key, nil)
+	x.NoError(err)
+	x.Empty(v.Reason, "the other app's trail says this app's call's reason")
+	x.True(v.Counterpart.IsZero(), "the other app's trail says what this app's layer said")
+
+	to, err := audit.Because(other, "linking")
+	x.NoError(err)
+	v, err = audit.Of(frame.For(to, "other"), "/other.People/Patch", key, nil)
+	x.NoError(err)
+	x.Equal("linking", v.Reason)
 }

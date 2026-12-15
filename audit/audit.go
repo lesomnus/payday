@@ -187,6 +187,11 @@ func Reason(ctx context.Context) string {
 // concerning is where [Concerning] keeps it.
 type concerning struct{}
 
+// Why a call was made and what a layer said it concerns are the call's, and
+// so one app's as its frame is: another app's servers in the same process
+// read a context of this app's call with neither ([frame.For]).
+func init() { frame.OfTheCall(because{}, concerning{}) }
+
 // Concerning says that the write about to happen is about `id` as well as
 // whatever it is written on.
 //

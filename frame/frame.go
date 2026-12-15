@@ -37,6 +37,11 @@
 // [From] answers whatever frame the context holds; behind an app's stacks
 // that is the app's own or none, and code that can be reached with another
 // app's context without passing through them reads with [Of].
+//
+// What else a call carries for the app serving it -- its access record's
+// call, its reason, what it wrote -- is one app's in the same way: the chain
+// says which app serves the call ([Serving]), and those stacks read a call
+// another app serves with none of it ([For], [OfTheCall]).
 package frame
 
 import (
@@ -287,22 +292,34 @@ func (f *Frame) WithApp(app string) *Frame {
 //     be another frame on every call, and what is kept by frame -- `seen`'s
 //     answers within a transaction -- would be asked again on each.
 //
+// And what else is one app's call goes with it: a call **another app serves**
+// ([Serving]) is read here with none of the values [OfTheCall] names -- its
+// access record's call, its reason, what it wrote -- whatever its frame, and
+// as served by no app. Those are that app's, put there by its chain and its
+// layers for its own to read. A call no chain served is read as it is, as a
+// frame of no app is.
+//
 // Two instances of one app share its name, and read each other's frames as
 // they always have.
 func For(ctx context.Context, app string) context.Context {
 	f, ok := From(ctx)
-	switch {
-	case !ok || f == nil || f.app == app || f.app == "":
-		return ctx
-	default:
+	switch s := servedBy(ctx); {
+	case ok && f != nil && f.app != "" && f.app != app:
 		return Without(ctx)
+	case s != "" && s != app:
+		return taken{ctx, false}
+	default:
+		return ctx
 	}
 }
 
 // Of is [From] as the servers of `app` read it; see [For]. It is for code of
 // an app's own that can be entered with another app's context without
 // passing through that app's generated servers -- a service written by hand,
-// handed to the other app -- and is not needed anywhere behind them.
+// handed to the other app -- and is not needed anywhere behind them. Such code
+// that goes on to write through the app's own sink, rather than its stacks,
+// enters it with [For] instead, which takes off the rest of the other app's
+// call too.
 func Of(ctx context.Context, app string) (*Frame, bool) {
 	return From(For(ctx, app))
 }
@@ -494,30 +511,37 @@ func From(ctx context.Context) (*Frame, bool) {
 	return v, ok
 }
 
-// none is what [Without] puts where a frame would be: a value of another type,
-// so that [From] finds nothing there and does not look further out.
+// none is what [Without] answers where a frame would be: a value of another
+// type, so that [From] finds nothing there and does not look further out.
 type none struct{}
 
-// Without answers with `ctx` carrying no frame, and everything else it
-// carries: its deadline, its cancellation, its logger and every other value.
+// Without answers with `ctx` carrying nothing of the call it is part of: no
+// frame, and none of what is one app's call as its frame is -- the app serving
+// it ([Serving]) and the values [OfTheCall] names, which are its access
+// record's call, its reason, what it wrote. Everything else it carries stays:
+// its deadline, its cancellation, its logger and every other value.
 //
 // It is what a call into **another app's server in this process** is made
 // with (`docs/guide/packages.md` §3). Both apps read this one frame type, and
 // the two share identifiers -- a person is one identifier in both -- so a
 // server handed the caller's context would read the caller's frame as one of
 // its own: it would act as the person signed in to the calling app, with the
-// tenants that app worked out for them. Called without it, the other app's
-// server is called by nobody, which is what the calling app's own work there
-// is: its walled server refuses it, and its ungated one is the deployment's
-// own door, as for any call the calling app makes with no request behind it.
+// tenants that app worked out for them. And what the call carries for the app
+// serving it is that app's to read, which the other app's would read as its
+// own. Called without them, the other app's server is called by nobody,
+// which is what the calling app's own work there is: its walled server
+// refuses it, and its ungated one is the deployment's own door, as for any
+// call the calling app makes with no request behind it. What is put on the
+// context afterwards -- a reason for the other app's trail -- is the other
+// app's to read.
 //
-// A context with no frame is answered as it is.
+// A context that carries none of it is answered as it is.
 func Without(ctx context.Context) context.Context {
-	if _, ok := From(ctx); !ok {
+	if !carries(ctx) {
 		return ctx
 	}
 
-	return context.WithValue(ctx, key{}, none{})
+	return taken{ctx, true}
 }
 
 // Must is [From] for the places that are only reached behind authentication, so
