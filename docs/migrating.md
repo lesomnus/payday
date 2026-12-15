@@ -18,6 +18,38 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A Watch takes a `ref` and nothing beside it
+
+**It applies to you** if a generated `Watch` of yours is called with a filter
+that names its row by `ref` and sets another field too -- a tenant, an edge, a
+map, a range bound -- or if a page lists by such a filter and counts on it
+being live. Search for `Watch(` and for lists whose filters carry a `ref` beside
+anything else. A filter of a `ref` alone is answered as before.
+
+The `List` reads every field a filter sets as one more condition, and the
+`Watch` read the `ref` alone and dropped the rest, so one filter meant two
+things. It is refused now, `InvalidArgument`, naming the lowest-numbered field
+set beside the `ref` (payday#494):
+
+```
+filters[0]: a watch takes a ref and nothing beside it, and this filter also sets tenant, which only a List applies
+```
+
+"Sets" is presence: `0`, `""` or `false` given on purpose is set, and a map or
+a list is set when it holds something. It is not a permission -- the `Watch`
+reads the row through its `Get` either way -- and the `List` is unchanged.
+
+What you may see:
+
+- **A watch over such a filter ends at once.** Name the rows by `ref` alone; a
+  condition beside it is the `List`'s, and a row the condition would have left
+  out is one the watch now does not carry.
+- **The page package from 0.1.14 does not open one** for such a list, so it is
+  current by the re-reads after this client's own writes, as a list over a
+  tenant is. At an earlier version it opens a stream that is refused and falls
+  back to the same re-reads.
+- **Paydirt** carries this rule once its baseline is moved past this payday.
+
 ## A list may be filtered by a range of a field it declares
 
 **It applies to you** if you want a generated `List` to answer "rows whose

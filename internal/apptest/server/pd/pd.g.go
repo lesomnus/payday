@@ -3873,6 +3873,17 @@ func (s sinkHolder) watchHolderKeys(
 			return nil, status.Errorf(codes.InvalidArgument,
 				"filters[%d]: a watch says which rows it is about by naming them", i)
 		}
+		var also protoreflect.FieldDescriptor
+		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if d.Name() != "ref" && (also == nil || d.Number() < also.Number()) {
+				also = d
+			}
+			return true
+		})
+		if also != nil {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
+		}
 
 		v, err := s.Get(ctx, apptest.HolderGetRequest_builder{Ref: f.GetRef()}.Build())
 		if err != nil {
@@ -7368,13 +7379,20 @@ func (s sinkRobot) watchRobotKeys(
 ) ([]pdid.Id, error) {
 	ks := make([]pdid.Id, 0, len(fs))
 	for i, f := range fs {
-		if f.HasDateCreatedFrom() || f.HasDateCreatedUntil() || f.HasDateAttestedFrom() || f.HasDateAttestedUntil() || f.HasRunsFrom() || f.HasRunsUntil() {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters[%d]: a watch is about the rows it names, and a range names none; List asks for an interval", i)
-		}
 		if !f.HasRef() {
 			return nil, status.Errorf(codes.InvalidArgument,
 				"filters[%d]: a watch says which rows it is about by naming them", i)
+		}
+		var also protoreflect.FieldDescriptor
+		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if d.Name() != "ref" && (also == nil || d.Number() < also.Number()) {
+				also = d
+			}
+			return true
+		})
+		if also != nil {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
 		}
 
 		v, err := s.Get(ctx, apptest.RobotGetRequest_builder{Ref: f.GetRef()}.Build())

@@ -922,8 +922,9 @@ states of a row only so far -- see
 
 **A caller has to say which rows, and names them to say so.** A watch is a set
 of rows, resolved from the filters when the stream opens and compared identifier
-against identifier from then on — so **every** filter has to carry a `ref`. Two
-refusals at the call, both `InvalidArgument`. Filters that are empty:
+against identifier from then on — so **every** filter has to carry a `ref`, and
+nothing beside it. Three refusals at the call, all `InvalidArgument`. Filters
+that are empty:
 
 ```
 filters: a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open
@@ -944,6 +945,21 @@ and a row that came to match it after the stream opened would be one nothing had
 ever told the stream about. Resolving the references at the open is also what
 makes a name that names nothing an answer rather than a stream quietly watching
 none, and what keeps a row renamed mid-stream the row that was asked for.
+
+And a filter that names its row and says something beside it — an edge, a map,
+a range bound, whatever else the entity's filter has:
+
+```
+filters[0]: a watch takes a ref and nothing beside it, and this filter also sets tenant, which only a List applies
+```
+
+The `List` reads every field a filter sets as one more condition: `{ref: X,
+tenant: T}` is X *if* it is in T. A watch that went on the `ref` and dropped the
+rest would be the same filter meaning something else, so it is refused rather
+than half-read (payday#494). It is not a permission: the watch reads X through
+the `Get` either way. "Sets" is presence, not value — a bound of `0`, a `""` or
+a `false` given on purpose is set, and a map or a list is set when it holds
+something — and the field named is the lowest-numbered one set.
 
 **A watch says a row is gone by naming it with no value.** The item carries the
 identifier, an absent value, and the RPC that did it. There are no tombstones,
