@@ -21,14 +21,10 @@ and how a rename is carried.
 ## A list may be filtered by a range of a field it declares
 
 **It applies to you** if you want a generated `List` to answer "rows whose
-time, or whose count, is in this interval", or to read your trail by period.
-Otherwise nothing is asked: a schema of your own that declares no `range`
-generates the same filters as before. `pd gen` writes two fields more on
-`AuditFilter`, `date_created_from` (1030) and `date_created_until` (1031) --
-payday declares the range on its `Audit` -- and the copy of payday's options
-under `ts/gen/payday/` (`Entity.List.range`, which an app's own code does not
-read). Its fields 1 to 9 keep their numbers, so a client generated before
-sends what it sent and is answered as it was.
+time, or whose count, is in this interval". Otherwise nothing is asked: a
+schema that declares no `range` generates the same filters as before, and
+`pd gen` changes only the copy of payday's options under `ts/gen/payday/`
+(`Entity.List.range`, which an app's own code does not read).
 
 Declare it beside `by`, field by field, as
 [the schema guide](guide/schema.md#5-list--the-page) shows:

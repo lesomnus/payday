@@ -606,15 +606,6 @@ message Audit {
         // for. Empty is not an identifier, and is refused.
         {name: "caller_id"}
       ]
-
-      // What happened in an interval, `[date_created_from,
-      // date_created_until)` -- the trail read by period, which is the first
-      // question asked of it (payday#491). No index is added: behind the wall
-      // `date_created` is the second column of the three indexes the wall
-      // reads by (`tenant_id`, `actor_tenant_id`, `counterpart_tenant_id`,
-      // each then `date_created`). The filter fields are 1030 and 1031,
-      // numbered from the field's 15, so `by` grows without moving them.
-      range: [{name: "date_created"}]
       size: 50
       max: 200
     }

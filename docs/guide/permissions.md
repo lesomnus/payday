@@ -709,19 +709,6 @@ deployment adds the index in its `audit.ext.proto`
 compared whole is missed by one letter, and lines that belong together are an
 entity of the app's, with a key.
 
-And by period: `dateCreatedFrom` and `dateCreatedUntil` are the interval
-`[from, until)` of when a line was written (payday#491), either side alone or
-both, ANDed with the rest of the filter --
-
-```json
-{"filters": [{"actorId": "<holder>", "dateCreatedFrom": "2026-12-01T00:00:00Z", "dateCreatedUntil": "2027-01-01T00:00:00Z"}]}
-```
-
-is what that holder did in December. `date_created` is the second column of
-each index the wall reads by, so the interval costs no index of its own. A
-`from` not before its `until` is refused; see
-[a list's ranges](schema.md#5-list--the-page).
-
 With [relations](relationships.md) installed, who may read the trail is a
 role's question and not the engine's. The trail is not narrowed by them: a
 holder the engine refuses a row reads that row's trail as any holder of its

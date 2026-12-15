@@ -139,9 +139,4 @@ message AuditFilter {
   uint32 domain = 7;
   bytes trace_id = 8;
   bytes caller_id = 9 [(orm.field) = {type: TYPE_UUID}];
-
-  // date_created in [from, until): from is in the interval and until is not.
-  // Either alone bounds one side; a row with no date_created is in none.
-  google.protobuf.Timestamp date_created_from = 1030;
-  google.protobuf.Timestamp date_created_until = 1031;
 }

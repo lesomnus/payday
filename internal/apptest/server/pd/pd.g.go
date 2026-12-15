@@ -1734,21 +1734,6 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 
 		ps = append(ps, entAudit.CallerIdEQ(k))
 	}
-	if f.HasDateCreatedFrom() {
-		if err := f.GetDateCreatedFrom().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_from: %s", err)
-		}
-		ps = append(ps, entAudit.DateCreatedGTE(f.GetDateCreatedFrom().AsTime()))
-	}
-	if f.HasDateCreatedUntil() {
-		if err := f.GetDateCreatedUntil().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_until: %s", err)
-		}
-		ps = append(ps, entAudit.DateCreatedLT(f.GetDateCreatedUntil().AsTime()))
-	}
-	if f.HasDateCreatedFrom() && f.HasDateCreatedUntil() && !f.GetDateCreatedFrom().AsTime().Before(f.GetDateCreatedUntil().AsTime()) {
-		return nil, status.Error(codes.InvalidArgument, "date_created: date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
-	}
 	if len(ps) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
 	}
