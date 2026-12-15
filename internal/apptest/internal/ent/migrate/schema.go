@@ -748,6 +748,7 @@ var (
 		{Name: "keeper", Type: field.TypeString},
 		{Name: "owner_id", Type: field.TypeUuid, Nullable: true},
 		{Name: "manual", Type: field.TypeJson, Nullable: true},
+		{Name: "runs", Type: field.TypeInt64},
 		{Name: "date_updated", Type: field.TypeTime},
 		{Name: "date_created", Type: field.TypeTime, Nullable: true},
 		{Name: "date_erased", Type: field.TypeTime, Nullable: true},
@@ -763,19 +764,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "robot_tenant_tenant",
-				Columns:    []*schema.Column{RobotColumns[10]},
+				Columns:    []*schema.Column{RobotColumns[11]},
 				RefColumns: []*schema.Column{TenantColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "robot_thing_thing",
-				Columns:    []*schema.Column{RobotColumns[11]},
+				Columns:    []*schema.Column{RobotColumns[12]},
 				RefColumns: []*schema.Column{ThingColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "robot_cell_cell",
-				Columns:    []*schema.Column{RobotColumns[12]},
+				Columns:    []*schema.Column{RobotColumns[13]},
 				RefColumns: []*schema.Column{CellColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -784,12 +785,12 @@ var (
 			{
 				Name:    "robot_page",
 				Unique:  false,
-				Columns: []*schema.Column{RobotColumns[10], RobotColumns[8], RobotColumns[0]},
+				Columns: []*schema.Column{RobotColumns[11], RobotColumns[9], RobotColumns[0]},
 			},
 			{
 				Name:    "robot_slug",
 				Unique:  true,
-				Columns: []*schema.Column{RobotColumns[1], RobotColumns[10]},
+				Columns: []*schema.Column{RobotColumns[1], RobotColumns[11]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "date_erased IS NULL",
 				},
@@ -797,7 +798,7 @@ var (
 			{
 				Name:    "robot_by_alias",
 				Unique:  false,
-				Columns: []*schema.Column{RobotColumns[10], RobotColumns[1], RobotColumns[0]},
+				Columns: []*schema.Column{RobotColumns[11], RobotColumns[1], RobotColumns[0]},
 			},
 		},
 	}

@@ -762,7 +762,7 @@ func emitDecideList(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	g.P("// it named, never on what the rows hold.")
 	g.P("func (s sink", e, ") decideList(ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"ListRequest"), ") (", pkgCtx.Ident("Context"), ", *", root.Ident(e+"ListRequest"), ", error) {")
 	g.P("	ctx = pdDecide(ctx)")
-	if len(l.By) == 0 {
+	if !l.Filtered() {
 		g.P("	return ctx, req, pdLimit(ctx, s.relations, ", by, ", ", strconv.Quote(string(v.FullName())), ")")
 		g.P("}")
 		g.P("")

@@ -18,6 +18,32 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A list may be filtered by a range of a field it declares
+
+**It applies to you** if you want a generated `List` to answer "rows whose
+time, or whose count, is in this interval". Otherwise nothing is asked: a
+schema that declares no `range` generates the same filters as before, and
+`pd gen` changes only the copy of payday's options under `ts/gen/payday/`
+(`Entity.List.range`, which an app's own code does not read).
+
+Declare it beside `by`, field by field, as
+[the schema guide](guide/schema.md#5-list--the-page) shows:
+`range: [{name: "date_created"}]`. The filter gains `date_created_from` and
+`date_created_until`, the interval `[from, until)`, numbered `1000 + 2n` and
+`1001 + 2n` from the field's number `n`, so no number your filter had moves.
+`pd doctor` says when the field is in no index of the entity.
+
+What you may see:
+
+- **A Watch refuses a filter that bounds a range**, `InvalidArgument`, alone
+  or beside its `ref`. The page package from 0.1.14 does not open one for a
+  list that does; at an earlier version such a list opens a stream that is
+  refused, and is current by its re-reads, as a list over a tenant is.
+- **A filter whose `from` is not before its `until` is refused**,
+  `InvalidArgument`: it can match no row.
+- **Paydirt** answers these filters once its baseline is moved past this
+  payday; until then, an app served by Paydirt declares no `range`.
+
 ## The trail is listed by `action`, `domain`, `trace_id` and `caller_id`
 
 **It applies to you** if your app reads its trail with `AuditService.List`, in

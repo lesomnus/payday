@@ -1917,6 +1917,7 @@ type Entity_List struct {
 	xxx_hidden_Max     uint32                 `protobuf:"varint,5,opt,name=max"`
 	xxx_hidden_Filters uint32                 `protobuf:"varint,6,opt,name=filters"`
 	xxx_hidden_Orders  *[]*Entity_NamedOrder  `protobuf:"bytes,7,rep,name=orders"`
+	xxx_hidden_Range   *[]*ormpb.Ref          `protobuf:"bytes,8,rep,name=range"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -2003,6 +2004,15 @@ func (x *Entity_List) GetOrders() []*Entity_NamedOrder {
 	return nil
 }
 
+func (x *Entity_List) GetRange() []*ormpb.Ref {
+	if x != nil {
+		if x.xxx_hidden_Range != nil {
+			return *x.xxx_hidden_Range
+		}
+	}
+	return nil
+}
+
 func (x *Entity_List) SetOrder(v []*Entity_Order) {
 	x.xxx_hidden_Order = &v
 }
@@ -2029,6 +2039,10 @@ func (x *Entity_List) SetFilters(v uint32) {
 
 func (x *Entity_List) SetOrders(v []*Entity_NamedOrder) {
 	x.xxx_hidden_Orders = &v
+}
+
+func (x *Entity_List) SetRange(v []*ormpb.Ref) {
+	x.xxx_hidden_Range = &v
 }
 
 type Entity_List_builder struct {
@@ -2091,6 +2105,22 @@ type Entity_List_builder struct {
 	// at once (the request's `reverse`), which the same index walks from the
 	// other end; that one needs declaring nowhere.
 	Orders []*Entity_NamedOrder
+	// Range names the fields a filter may bound: a time or an integer, each
+	// asked as a half-open interval -- `<field>_from`, which the interval holds,
+	// and `<field>_until`, which it does not -- so that intervals laid end to
+	// end neither overlap nor leave a gap. Either side alone bounds that side,
+	// and a row whose field is NULL is in no interval.
+	//
+	// Declared field by field, as `by` is, because a declaration is what says
+	// the list answers the question. A string or bytes is refused: its order is
+	// the database's collation, and an answer that differs between deployments
+	// is not one a declaration can promise.
+	//
+	// The two filter fields are numbered from the entity field's own number
+	// `n`, `1000 + 2n` and `1001 + 2n`, and not from where the entry is
+	// written: `by` numbers its fields `1, 2, ...` in its order, so neither list
+	// moves a number of the other's when an entry is added, removed or moved.
+	Range []*ormpb.Ref
 }
 
 func (b0 Entity_List_builder) Build() *Entity_List {
@@ -2104,6 +2134,7 @@ func (b0 Entity_List_builder) Build() *Entity_List {
 	x.xxx_hidden_Max = b.Max
 	x.xxx_hidden_Filters = b.Filters
 	x.xxx_hidden_Orders = &b.Orders
+	x.xxx_hidden_Range = &b.Range
 	return m0
 }
 
@@ -2438,7 +2469,7 @@ var File_payday_entity_proto protoreflect.FileDescriptor
 
 const file_payday_entity_proto_rawDesc = "" +
 	"\n" +
-	"\x13payday/entity.proto\x12\x06payday\x1a\rorm/ref.proto\"\xa0\v\n" +
+	"\x13payday/entity.proto\x12\x06payday\x1a\rorm/ref.proto\"\xc0\v\n" +
 	"\x06Entity\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\rR\x06domain\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -2480,7 +2511,7 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\x06Global\x1a0\n" +
 	"\x05Erase\x12'\n" +
 	"\x04hard\x18\x01 \x01(\v2\x13.payday.Entity.HardR\x04hard\x1a\x06\n" +
-	"\x04Hard\x1a\xdd\x01\n" +
+	"\x04Hard\x1a\xfd\x01\n" +
 	"\x04List\x12*\n" +
 	"\x05order\x18\x01 \x03(\v2\x14.payday.Entity.OrderR\x05order\x12\x1c\n" +
 	"\x04with\x18\x02 \x03(\v2\b.orm.RefR\x04with\x12\x18\n" +
@@ -2488,7 +2519,8 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\x04size\x18\x04 \x01(\rR\x04size\x12\x10\n" +
 	"\x03max\x18\x05 \x01(\rR\x03max\x12\x18\n" +
 	"\afilters\x18\x06 \x01(\rR\afilters\x121\n" +
-	"\x06orders\x18\a \x03(\v2\x19.payday.Entity.NamedOrderR\x06orders\x1aL\n" +
+	"\x06orders\x18\a \x03(\v2\x19.payday.Entity.NamedOrderR\x06orders\x12\x1e\n" +
+	"\x05range\x18\b \x03(\v2\b.orm.RefR\x05range\x1aL\n" +
 	"\n" +
 	"NamedOrder\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12*\n" +
@@ -2568,13 +2600,14 @@ var file_payday_entity_proto_depIdxs = []int32{
 	18, // 15: payday.Entity.List.with:type_name -> orm.Ref
 	18, // 16: payday.Entity.List.by:type_name -> orm.Ref
 	13, // 17: payday.Entity.List.orders:type_name -> payday.Entity.NamedOrder
-	15, // 18: payday.Entity.NamedOrder.order:type_name -> payday.Entity.Order
-	18, // 19: payday.Entity.Order.field:type_name -> orm.Ref
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	18, // 18: payday.Entity.List.range:type_name -> orm.Ref
+	15, // 19: payday.Entity.NamedOrder.order:type_name -> payday.Entity.Order
+	18, // 20: payday.Entity.Order.field:type_name -> orm.Ref
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_payday_entity_proto_init() }

@@ -1,6 +1,8 @@
 package pdgen
 
 import (
+	"strings"
+
 	"google.golang.org/protobuf/compiler/protogen"
 )
 
@@ -210,6 +212,19 @@ func emitWatch(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoIm
 	g.P(") ([]", pkgPdid.Ident("Id"), ", error) {")
 	g.P("	ks := make([]", pkgPdid.Ident("Id"), ", 0, len(fs))")
 	g.P("	for i, f := range fs {")
+	if len(v.List.Range) > 0 {
+		// Refused rather than left out of the comparison: a watch is about
+		// the rows it names, and a bound beside the name is a question the
+		// List answers and a stream would silently not.
+		has := []string{}
+		for _, r := range v.List.Range {
+			has = append(has, "f."+v.has("Filter", r.FromName())+"()", "f."+v.has("Filter", r.UntilName())+"()")
+		}
+		g.P("		if ", strings.Join(has, " || "), " {")
+		g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ",")
+		g.P("				\"filters[%d]: a watch is about the rows it names, and a range names none; List asks for an interval\", i)")
+		g.P("		}")
+	}
 	g.P("		if !f.HasRef() {")
 	g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ",")
 	g.P("				\"filters[%d]: a watch says which rows it is about by naming them\", i)")

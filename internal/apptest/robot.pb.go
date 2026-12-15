@@ -416,6 +416,7 @@ type Robot struct {
 	xxx_hidden_Keeper       string                 `protobuf:"bytes,32,opt,name=keeper"`
 	xxx_hidden_OwnerId      []byte                 `protobuf:"bytes,33,opt,name=owner_id,json=ownerId"`
 	xxx_hidden_Manual       *pdpb.Asset            `protobuf:"bytes,34,opt,name=manual"`
+	xxx_hidden_Runs         int64                  `protobuf:"varint,35,opt,name=runs"`
 	xxx_hidden_DateUpdated  *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	xxx_hidden_DateErased   *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=date_erased,json=dateErased"`
@@ -518,6 +519,13 @@ func (x *Robot) GetManual() *pdpb.Asset {
 	return nil
 }
 
+func (x *Robot) GetRuns() int64 {
+	if x != nil {
+		return x.xxx_hidden_Runs
+	}
+	return 0
+}
+
 func (x *Robot) GetDateUpdated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -586,6 +594,10 @@ func (x *Robot) SetOwnerId(v []byte) {
 
 func (x *Robot) SetManual(v *pdpb.Asset) {
 	x.xxx_hidden_Manual = v
+}
+
+func (x *Robot) SetRuns(v int64) {
+	x.xxx_hidden_Runs = v
 }
 
 func (x *Robot) SetDateUpdated(v *timestamppb.Timestamp) {
@@ -757,6 +769,10 @@ type Robot_builder struct {
 	// tenant's own and `Holder.portrait` a personal one. About no one: a
 	// manual is the robot's.
 	Manual *pdpb.Asset
+	// How many runs it has made: an integer a list bounds by a range
+	// (payday#491), beside the two times it bounds -- `date_created`, which
+	// the list's index holds, and `date_attested`, which may be NULL.
+	Runs int64
 	// Stamped on every write and refused to a patch document, so it is a version
 	// and not a field. It is here because this entity declares a `watch:`, and
 	// the generator refuses one without it: a watch sends state, so a client
@@ -784,6 +800,7 @@ func (b0 Robot_builder) Build() *Robot {
 	x.xxx_hidden_Keeper = b.Keeper
 	x.xxx_hidden_OwnerId = b.OwnerId
 	x.xxx_hidden_Manual = b.Manual
+	x.xxx_hidden_Runs = b.Runs
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	x.xxx_hidden_DateCreated = b.DateCreated
 	x.xxx_hidden_DateErased = b.DateErased
@@ -1498,7 +1515,7 @@ const file_app_robot_proto_rawDesc = "" +
 	"\x05robot\x18\b \x01(\v2\n" +
 	".app.RobotB\x06\xf2\x82\x16\x028\x01R\x05robot:\x1a\xca\xfc\x15\n" +
 	"\x12\b\x82\x01\x02\x12\x00\x8a\x01\x00\x8a\xbb\x16\b\b\x18B\x02\n" +
-	"\x00*\x00\"\xc7\a\n" +
+	"\x00*\x00\"\x84\b\n" +
 	"\x05Robot\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12+\n" +
@@ -1509,11 +1526,12 @@ const file_app_robot_proto_rawDesc = "" +
 	"\rdate_attested\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x10\x01R\fdateAttested\x12\x1e\n" +
 	"\x06keeper\x18  \x01(\tB\x06\xaa\xc1\x16\x02\x18\x01R\x06keeper\x12#\n" +
 	"\bowner_id\x18! \x01(\fB\b\xea\x82\x16\x04\x10@8\x01R\aownerId\x123\n" +
-	"\x06manual\x18\" \x01(\v2\r.payday.AssetB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x00R\x06manual\x12F\n" +
+	"\x06manual\x18\" \x01(\v2\r.payday.AssetB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x00R\x06manual\x12\x12\n" +
+	"\x04runs\x18# \x01(\x03R\x04runs\x12F\n" +
 	"\fdate_updated\x18\r \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x8a\x01\x00R\vdateUpdated\x12H\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated\x12D\n" +
 	"\vdate_erased\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x92\x01\x00R\n" +
-	"dateErased:\xb9\x02\xca\xfc\x15\x8d\x01\x12\x11\x82\x01\x02\x12\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x00\xa2\x01\x00\x1a,\x12\x04page\x1a\n" +
+	"dateErased:\xe2\x02\xca\xfc\x15\x8d\x01\x12\x11\x82\x01\x02\x12\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x00\xa2\x01\x00\x1a,\x12\x04page\x1a\n" +
 	"\n" +
 	"\x06tenant\x10\x02\x1a\x10\n" +
 	"\fdate_created\x10\x0f\x1a\x06\n" +
@@ -1524,7 +1542,7 @@ const file_app_robot_proto_rawDesc = "" +
 	"\n" +
 	"\x06tenant\x10\x02\x1a\t\n" +
 	"\x05alias\x10\x04\x1a\x06\n" +
-	"\x02id\x10\x01\x8a\xbb\x16\xa2\x01\b\a2\x81\x01\n" +
+	"\x02id\x10\x01\x8a\xbb\x16\xcb\x01\b\a2\xaa\x01\n" +
 	"\x10\n" +
 	"\x0e\n" +
 	"\fdate_created\n" +
@@ -1545,7 +1563,10 @@ const file_app_robot_proto_rawDesc = "" +
 	"\a\n" +
 	"\x05alias\x10\x01\x12\x06\n" +
 	"\x04\n" +
-	"\x02id:\x00Z\a\n" +
+	"\x02idB\x0e\n" +
+	"\fdate_createdB\x0f\n" +
+	"\rdate_attestedB\x06\n" +
+	"\x04runs:\x00Z\a\n" +
 	"\x05Droidj\x0f\n" +
 	"\x05alias\n" +
 	"\x06keeper\"X\n" +

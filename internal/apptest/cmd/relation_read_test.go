@@ -1530,7 +1530,7 @@ func TestNoRowHoldsTheIdentifierOfNoRow(t *testing.T) {
 	x.Equal(codes.InvalidArgument, status.Code(err), "%v", err)
 
 	// Planted around the servers.
-	b.Ent.Robot.Create().SetId(none.Uuid()).SetTenantId(b.Tenant.Uuid()).SetAlias("planted").SetSecret([]byte{}).SetKeeper("").SetDateUpdated(time.Now()).SetDateCreated(time.Now()).SaveX(ctx)
+	b.Ent.Robot.Create().SetId(none.Uuid()).SetTenantId(b.Tenant.Uuid()).SetAlias("planted").SetSecret([]byte{}).SetKeeper("").SetRuns(0).SetDateUpdated(time.Now()).SetDateCreated(time.Now()).SaveX(ctx)
 	slug := func(alias string) *app.RobotRef {
 		return app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: z.Ptr(alias)}.Build()}.Build()
 	}

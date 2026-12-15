@@ -721,6 +721,62 @@ Three things it is worth knowing the answer to before asking:
 No selector grammar — `k in (...)`, `!k`. That is a language, and a language in
 a generator is where an `Rpc` somebody wrote is the better answer.
 
+**`range` is what a caller may bound.** A time or an integer, field by field,
+beside `by`:
+
+```proto
+list: {
+  by:    [{name: "ref"}, {name: "tenant"}]
+  range: [{name: "date_created"}, {name: "date_due"}]
+}
+```
+
+Each gives the filter two fields, `<field>_from` and `<field>_until`, asked as
+the half-open interval `[from, until)`: `from` is in it and `until` is not, so
+intervals laid end to end neither overlap nor leave a gap. Either alone bounds
+one side; neither constrains nothing. It combines as the rest of a filter
+does — `{actor: A, date_created_from: …, date_created_until: …}` is "A, in this
+interval", and two filters are either one.
+
+- **A bound is a bound when it is said.** The fields have presence, so an
+  integer's `0` and the Unix epoch are bounds like any other value and never
+  "not said".
+- **`from` not before `until` is refused**, `InvalidArgument`, equal included:
+  `[from, until)` then holds no value, so the request can match no row, and an
+  empty page would read as "there are none".
+- **A row whose field is NULL is in no interval**, of either side or both.
+- **A time is compared with what the column keeps.** Precision is not a
+  contract: a bound finer than the database stores is compared with the value
+  it stored, so keep bounds coarser than a microsecond.
+- **A Watch refuses a filter that bounds a range**, alone or beside its `ref`:
+  a watch is about the rows it names, and an interval names none.
+
+Generation refuses what it cannot bound, each with a sentence that says why: a
+string or bytes (its order is the database's collation, so the same interval
+would answer differently between deployments), a bool or an enum (asking for
+one of its values is equality, which is `by`), a message, a map, a repeated
+field, an edge, a field that does not exist, the same field twice, and a field
+whose `_from` or `_until` would be the name of another field of the filter.
+A payday entity's `list` takes nothing from an app's overlay; its ranges are
+payday's to declare.
+
+**The numbers are kept.** `by`'s fields are numbered `1, 2, …` in the order
+`by` is written. A range's two are numbered from the entity field's own number
+`n`: `<field>_from` is `1000 + 2n` and `<field>_until` is `1001 + 2n`. Adding,
+removing or reordering a `by` entry or a `range` entry moves no other filter
+field's number, so a client generated before the change asks what it asked.
+Generation refuses a `by` of a thousand entries, and a field whose two numbers
+would fall where protobuf allows none (19000–19999, or past the largest);
+bound a field numbered below 9000. A page tells a range's fields by that
+block, too: a filter field numbered 1000 or above bounds a range.
+
+**No index is required**, and `pd doctor` says when a range's field is in no
+index of the entity. Behind the wall the database has already narrowed to one
+tenant's rows when the bound is asked, and which index would serve it depends
+on that shape — so the generator does not judge it, and you do: an index that
+holds the field after what the wall narrows by, or nothing, for a table that
+stays small.
+
 **Declare an index that covers the order.** Generation *warns* rather than
 refuses — it is not wrong, only slow — but the read it names would scan the one
 table that never stops growing and sort what it found. Covered means some index
@@ -1476,6 +1532,7 @@ only test for whether it belongs on this list.
 | `list:` with no `max` | an answer with no cap |
 | `list:` order not ending in the key | a cursor that repeats or skips a row |
 | `list:` order over a nullable, `secret:`, list, map, JSON or bytes column | a cursor that skips a row, or carries what is never answered with |
+| `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow; a `by` of a thousand entries | an interval each deployment answers differently, or a filter field that means two things |
 | `watch:` with no `list:` | nothing to order, filter or cap |
 | `watch:` with no `ref` in `by:` | no way to name the rows it is about |
 | `watch:` with no version field | a late answer overwriting a fresh one |

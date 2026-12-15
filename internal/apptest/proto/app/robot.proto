@@ -336,6 +336,11 @@ message Robot {
     (payday.field) = {personal: false}
   ];
 
+  // How many runs it has made: an integer a list bounds by a range
+  // (payday#491), beside the two times it bounds -- `date_created`, which
+  // the list's index holds, and `date_attested`, which may be NULL.
+  int64 runs = 35;
+
   // Stamped on every write and refused to a patch document, so it is a version
   // and not a field. It is here because this entity declares a `watch:`, and
   // the generator refuses one without it: a watch sends state, so a client
@@ -444,6 +449,9 @@ message Robot {
       // makes this a test: the filter has to name `shared.ThingRef` and not
       // `ThingRef`, which would not resolve from here.
       by: [{name: "ref"}, {name: "tenant"}, {name: "thing"}]
+      // Bounded by intervals, numbered from each field's own number, so that
+      // the `by` above can grow without moving them (payday#491).
+      range: [{name: "date_created"}, {name: "date_attested"}, {name: "runs"}]
       size: 50
       max: 100
       // Orders a request may name beside the one above: `alias` reads robots

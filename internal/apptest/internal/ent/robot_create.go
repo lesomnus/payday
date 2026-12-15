@@ -79,6 +79,12 @@ func (_c *RobotCreate) SetManual(v *pdpb.Asset) *RobotCreate {
 	return _c
 }
 
+// SetRuns sets the "runs" field.
+func (_c *RobotCreate) SetRuns(v int64) *RobotCreate {
+	_c.mutation.SetRuns(v)
+	return _c
+}
+
 // SetDateUpdated sets the "date_updated" field.
 func (_c *RobotCreate) SetDateUpdated(v time.Time) *RobotCreate {
 	_c.mutation.SetDateUpdated(v)
@@ -211,6 +217,9 @@ func (_c *RobotCreate) check() error {
 	if _, ok := _c.mutation.Keeper(); !ok {
 		return &ValidationError{Name: "keeper", err: errors.New(`ent: missing required field "Robot.keeper"`)}
 	}
+	if _, ok := _c.mutation.Runs(); !ok {
+		return &ValidationError{Name: "runs", err: errors.New(`ent: missing required field "Robot.runs"`)}
+	}
 	if _, ok := _c.mutation.DateUpdated(); !ok {
 		return &ValidationError{Name: "date_updated", err: errors.New(`ent: missing required field "Robot.date_updated"`)}
 	}
@@ -304,6 +313,10 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec, error) {
 		}
 		_spec.SetField(entrobot.FieldManual, field.TypeJson, vv)
 		_node.Manual = value
+	}
+	if value, ok := _c.mutation.Runs(); ok {
+		_spec.SetField(entrobot.FieldRuns, field.TypeInt64, value)
+		_node.Runs = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
