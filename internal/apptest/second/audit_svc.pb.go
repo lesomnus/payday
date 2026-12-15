@@ -1586,6 +1586,8 @@ type AuditFilter struct {
 	xxx_hidden_Domain              uint32                 `protobuf:"varint,7,opt,name=domain"`
 	xxx_hidden_TraceId             []byte                 `protobuf:"bytes,8,opt,name=trace_id,json=traceId"`
 	xxx_hidden_CallerId            []byte                 `protobuf:"bytes,9,opt,name=caller_id,json=callerId"`
+	xxx_hidden_DateCreatedFrom     *timestamppb.Timestamp `protobuf:"bytes,1030,opt,name=date_created_from,json=dateCreatedFrom"`
+	xxx_hidden_DateCreatedUntil    *timestamppb.Timestamp `protobuf:"bytes,1031,opt,name=date_created_until,json=dateCreatedUntil"`
 	XXX_raceDetectHookData         protoimpl.RaceDetectHookData
 	XXX_presence                   [1]uint32
 	unknownFields                  protoimpl.UnknownFields
@@ -1683,12 +1685,26 @@ func (x *AuditFilter) GetCallerId() []byte {
 	return nil
 }
 
+func (x *AuditFilter) GetDateCreatedFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_DateCreatedFrom
+	}
+	return nil
+}
+
+func (x *AuditFilter) GetDateCreatedUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_DateCreatedUntil
+	}
+	return nil
+}
+
 func (x *AuditFilter) SetObjectId(v []byte) {
 	if v == nil {
 		v = []byte{}
 	}
 	x.xxx_hidden_ObjectId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 11)
 }
 
 func (x *AuditFilter) SetActorId(v []byte) {
@@ -1696,7 +1712,7 @@ func (x *AuditFilter) SetActorId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_ActorId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 11)
 }
 
 func (x *AuditFilter) SetTenantId(v []byte) {
@@ -1704,7 +1720,7 @@ func (x *AuditFilter) SetTenantId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_TenantId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 11)
 }
 
 func (x *AuditFilter) SetActorTenantId(v []byte) {
@@ -1712,7 +1728,7 @@ func (x *AuditFilter) SetActorTenantId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_ActorTenantId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 11)
 }
 
 func (x *AuditFilter) SetCounterpartTenantId(v []byte) {
@@ -1720,17 +1736,17 @@ func (x *AuditFilter) SetCounterpartTenantId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_CounterpartTenantId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 11)
 }
 
 func (x *AuditFilter) SetAction(v string) {
 	x.xxx_hidden_Action = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 11)
 }
 
 func (x *AuditFilter) SetDomain(v uint32) {
 	x.xxx_hidden_Domain = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 11)
 }
 
 func (x *AuditFilter) SetTraceId(v []byte) {
@@ -1738,7 +1754,7 @@ func (x *AuditFilter) SetTraceId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_TraceId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 11)
 }
 
 func (x *AuditFilter) SetCallerId(v []byte) {
@@ -1746,7 +1762,15 @@ func (x *AuditFilter) SetCallerId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_CallerId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 9)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 11)
+}
+
+func (x *AuditFilter) SetDateCreatedFrom(v *timestamppb.Timestamp) {
+	x.xxx_hidden_DateCreatedFrom = v
+}
+
+func (x *AuditFilter) SetDateCreatedUntil(v *timestamppb.Timestamp) {
+	x.xxx_hidden_DateCreatedUntil = v
 }
 
 func (x *AuditFilter) HasObjectId() bool {
@@ -1812,6 +1836,20 @@ func (x *AuditFilter) HasCallerId() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 8)
 }
 
+func (x *AuditFilter) HasDateCreatedFrom() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_DateCreatedFrom != nil
+}
+
+func (x *AuditFilter) HasDateCreatedUntil() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_DateCreatedUntil != nil
+}
+
 func (x *AuditFilter) ClearObjectId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_ObjectId = nil
@@ -1857,6 +1895,14 @@ func (x *AuditFilter) ClearCallerId() {
 	x.xxx_hidden_CallerId = nil
 }
 
+func (x *AuditFilter) ClearDateCreatedFrom() {
+	x.xxx_hidden_DateCreatedFrom = nil
+}
+
+func (x *AuditFilter) ClearDateCreatedUntil() {
+	x.xxx_hidden_DateCreatedUntil = nil
+}
+
 type AuditFilter_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -1869,6 +1915,10 @@ type AuditFilter_builder struct {
 	Domain              *uint32
 	TraceId             []byte
 	CallerId            []byte
+	// date_created in [from, until): from is in the interval and until is not.
+	// Either alone bounds one side; a row with no date_created is in none.
+	DateCreatedFrom  *timestamppb.Timestamp
+	DateCreatedUntil *timestamppb.Timestamp
 }
 
 func (b0 AuditFilter_builder) Build() *AuditFilter {
@@ -1876,41 +1926,43 @@ func (b0 AuditFilter_builder) Build() *AuditFilter {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.ObjectId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 11)
 		x.xxx_hidden_ObjectId = b.ObjectId
 	}
 	if b.ActorId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 11)
 		x.xxx_hidden_ActorId = b.ActorId
 	}
 	if b.TenantId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 11)
 		x.xxx_hidden_TenantId = b.TenantId
 	}
 	if b.ActorTenantId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 11)
 		x.xxx_hidden_ActorTenantId = b.ActorTenantId
 	}
 	if b.CounterpartTenantId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 11)
 		x.xxx_hidden_CounterpartTenantId = b.CounterpartTenantId
 	}
 	if b.Action != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 11)
 		x.xxx_hidden_Action = b.Action
 	}
 	if b.Domain != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 11)
 		x.xxx_hidden_Domain = *b.Domain
 	}
 	if b.TraceId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 11)
 		x.xxx_hidden_TraceId = b.TraceId
 	}
 	if b.CallerId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 9)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 11)
 		x.xxx_hidden_CallerId = b.CallerId
 	}
+	x.xxx_hidden_DateCreatedFrom = b.DateCreatedFrom
+	x.xxx_hidden_DateCreatedUntil = b.DateCreatedUntil
 	return m0
 }
 
@@ -1975,7 +2027,7 @@ const file_second_payday_audit_svc_g_proto_rawDesc = "" +
 	"\x06select\x18\x06 \x01(\v2\x13.second.AuditSelectR\x06select\"S\n" +
 	"\x11AuditListResponse\x12#\n" +
 	"\x05items\x18\x01 \x03(\v2\r.second.AuditR\x05items\x12\x19\n" +
-	"\x04next\x18\x02 \x01(\tB\x05\xaa\x01\x02\b\x02R\x04next\"\xd6\x02\n" +
+	"\x04next\x18\x02 \x01(\tB\x05\xaa\x01\x02\b\x02R\x04next\"\xea\x03\n" +
 	"\vAuditFilter\x12#\n" +
 	"\tobject_id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\bobjectId\x12!\n" +
 	"\bactor_id\x18\x02 \x01(\fB\x06\xea\x82\x16\x02\x10@R\aactorId\x12#\n" +
@@ -1985,7 +2037,9 @@ const file_second_payday_audit_svc_g_proto_rawDesc = "" +
 	"\x06action\x18\x06 \x01(\tR\x06action\x12\x16\n" +
 	"\x06domain\x18\a \x01(\rR\x06domain\x12\x19\n" +
 	"\btrace_id\x18\b \x01(\fR\atraceId\x12#\n" +
-	"\tcaller_id\x18\t \x01(\fB\x06\xea\x82\x16\x02\x10@R\bcallerId2\xa9\x01\n" +
+	"\tcaller_id\x18\t \x01(\fB\x06\xea\x82\x16\x02\x10@R\bcallerId\x12G\n" +
+	"\x11date_created_from\x18\x86\b \x01(\v2\x1a.google.protobuf.TimestampR\x0fdateCreatedFrom\x12I\n" +
+	"\x12date_created_until\x18\x87\b \x01(\v2\x1a.google.protobuf.TimestampR\x10dateCreatedUntil2\xa9\x01\n" +
 	"\fAuditService\x12-\n" +
 	"\x03Add\x12\x17.second.AuditAddRequest\x1a\r.second.Audit\x12-\n" +
 	"\x03Get\x12\x17.second.AuditGetRequest\x1a\r.second.Audit\x12;\n" +
@@ -2004,23 +2058,25 @@ var file_second_payday_audit_svc_g_proto_goTypes = []any{
 	(*Audit)(nil),                 // 8: second.Audit
 }
 var file_second_payday_audit_svc_g_proto_depIdxs = []int32{
-	7, // 0: second.AuditAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	2, // 1: second.AuditGetRequest.ref:type_name -> second.AuditRef
-	3, // 2: second.AuditGetRequest.select:type_name -> second.AuditSelect
-	6, // 3: second.AuditListRequest.filters:type_name -> second.AuditFilter
-	3, // 4: second.AuditListRequest.select:type_name -> second.AuditSelect
-	8, // 5: second.AuditListResponse.items:type_name -> second.Audit
-	0, // 6: second.AuditService.Add:input_type -> second.AuditAddRequest
-	1, // 7: second.AuditService.Get:input_type -> second.AuditGetRequest
-	4, // 8: second.AuditService.List:input_type -> second.AuditListRequest
-	8, // 9: second.AuditService.Add:output_type -> second.Audit
-	8, // 10: second.AuditService.Get:output_type -> second.Audit
-	5, // 11: second.AuditService.List:output_type -> second.AuditListResponse
-	9, // [9:12] is the sub-list for method output_type
-	6, // [6:9] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	7,  // 0: second.AuditAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	2,  // 1: second.AuditGetRequest.ref:type_name -> second.AuditRef
+	3,  // 2: second.AuditGetRequest.select:type_name -> second.AuditSelect
+	6,  // 3: second.AuditListRequest.filters:type_name -> second.AuditFilter
+	3,  // 4: second.AuditListRequest.select:type_name -> second.AuditSelect
+	8,  // 5: second.AuditListResponse.items:type_name -> second.Audit
+	7,  // 6: second.AuditFilter.date_created_from:type_name -> google.protobuf.Timestamp
+	7,  // 7: second.AuditFilter.date_created_until:type_name -> google.protobuf.Timestamp
+	0,  // 8: second.AuditService.Add:input_type -> second.AuditAddRequest
+	1,  // 9: second.AuditService.Get:input_type -> second.AuditGetRequest
+	4,  // 10: second.AuditService.List:input_type -> second.AuditListRequest
+	8,  // 11: second.AuditService.Add:output_type -> second.Audit
+	8,  // 12: second.AuditService.Get:output_type -> second.Audit
+	5,  // 13: second.AuditService.List:output_type -> second.AuditListResponse
+	11, // [11:14] is the sub-list for method output_type
+	8,  // [8:11] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_second_payday_audit_svc_g_proto_init() }
