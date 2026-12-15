@@ -30,6 +30,13 @@ under `ts/gen/payday/` (`Entity.List.range`, which an app's own code does not
 read). Its fields 1 to 9 keep their numbers, so a client generated before
 sends what it sent and is answered as it was.
 
+**Move your pin of payday's options** with the upgrade: `go tool pd upgrade
+--payday` moves `buf.build/payday/payday` in `buf.lock` to its label's newest,
+which carries `Entity.List.range` (see [`pd upgrade --payday` moves
+`buf.lock`](#pd-upgrade---payday-moves-buflock)). Payday's `Audit` says
+`range:`, so an app whose pin is older than that option fails its next
+generation on the copy of `audit.proto`, and `pd gen` says the pin is behind.
+
 Declare it beside `by`, field by field, as
 [the schema guide](guide/schema.md#5-list--the-page) shows:
 `range: [{name: "date_created"}]`. The filter gains `date_created_from` and
