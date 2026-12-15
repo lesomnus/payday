@@ -44,6 +44,27 @@ What you may see:
 - **Paydirt** answers these filters once its baseline is moved past this
   payday; until then, an app served by Paydirt declares no `range`.
 
+## The trail is listed by `action`, `domain`, `trace_id` and `caller_id`
+
+**It applies to you** if your app reads its trail with `AuditService.List`, in
+Go or in a page.
+
+Nothing is to be changed. `pd gen` writes four fields more on `AuditFilter`
+(payday#489): `action` at 6, `domain` at 7, `trace_id` at 8 and `caller_id` at
+9, each an equality, ANDed within a filter and ORed between filters as the five
+before them. The five keep their numbers, so a client generated before -- your
+own not yet regenerated, or another app's linked in -- sends what it sent and
+is answered as it was: a field it does not know is a condition it does not set.
+Regenerate (`pd gen`, and `--ts` for a page) to ask by the four. What they
+answer, and what a read with no wall costs by one, is in
+[the permissions guide](guide/permissions.md#8-the-audit-trail).
+
+Two things to know before asking. A field a filter sets is a condition even at
+its zero -- `domain: 0` is the lines about no object and an empty `trace_id`
+the untraced ones -- so a filter narrows by every field it sets, whatever the
+value. And a direct call's line has no `caller_id`: no filter on one matches
+it.
+
 ## A call's access record is one app's, as its frame is
 
 **It applies to you** if your app links another payday app into its process

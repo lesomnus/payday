@@ -680,7 +680,34 @@ it. That is right for every column but a verifier, which in the trail would be a
 second copy of itself, in the one table nothing erases.
 
 Reads go through `AuditService.List`, filtered by object, actor, object tenant,
-actor tenant, or counterpart tenant.
+actor tenant, or counterpart tenant, and by what a line says about itself: the
+RPC that did it (`action`), the kind of thing it was about (`domain`), the
+request it belonged to (`trace_id`), and the credential that made a
+represented call (`caller_id`). Each is an equality; the fields of one filter
+are ANDed and the filters of one request ORed, so
+
+```json
+{"filters": [{"actorId": "<holder>", "action": "/app.PostService/Publish"}]}
+```
+
+is what that holder published. A field a filter sets is a condition even at
+its zero -- `"domain": 0` is the lines about no object, an empty `traceId` the
+lines nobody traced -- and a field it leaves out asks nothing. A direct call's
+line has no `caller_id`, and a filter on one never matches it: ask for direct
+calls by `actorId`. An empty `callerId` is refused, as an empty identifier is
+in every filter.
+
+The four are conditions on what the wall leaves, and no index was added for
+them: a caller's read is narrowed first by the indexes on the tenant columns,
+and the four filter that. A read **with no wall** -- the ungated server, a
+scope over every tenant -- by `action`, `trace_id` or `caller_id` alone has
+nothing to narrow it first, and reads the trail until it has a page: the whole
+table when nothing matches. An app that asks such a question of a whole
+deployment adds the index in its `audit.ext.proto`
+([adding to payday's entities](schema.md#7-adding-to-paydays-entities)).
+`reason`, `caller_tenant_id` and `presence` are not filters: a sentence
+compared whole is missed by one letter, and lines that belong together are an
+entity of the app's, with a key.
 
 With [relations](relationships.md) installed, who may read the trail is a
 role's question and not the engine's. The trail is not narrowed by them: a

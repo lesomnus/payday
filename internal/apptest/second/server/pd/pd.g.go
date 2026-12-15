@@ -1031,6 +1031,23 @@ func filterAudit(f *second.AuditFilter) (predicate.Audit, error) {
 
 		ps = append(ps, entAudit.CounterpartTenantIdEQ(k))
 	}
+	if f.HasAction() {
+		ps = append(ps, entAudit.ActionEQ(f.GetAction()))
+	}
+	if f.HasDomain() {
+		ps = append(ps, entAudit.DomainEQ(f.GetDomain()))
+	}
+	if f.HasTraceId() {
+		ps = append(ps, entAudit.TraceIdEQ(f.GetTraceId()))
+	}
+	if f.HasCallerId() {
+		k, err := entuuid.FromBytes(f.GetCallerId())
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "caller_id: %s", err)
+		}
+
+		ps = append(ps, entAudit.CallerIdEQ(k))
+	}
 	if len(ps) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
 	}
