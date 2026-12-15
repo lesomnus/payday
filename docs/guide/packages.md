@@ -249,10 +249,56 @@ have read it anyway:
 _, err := e.Policy.Check(frame.Without(ctx), req)
 ```
 
-`frame.Without` takes the frame off and leaves the rest — the deadline, the
-cancellation, the logger — so the call is bounded as the request is. Code of
-an app's own that may be entered with another app's context reads its frame
-with `frame.Of(ctx, pd.App)`, which answers none for another app's.
+`frame.Without` takes the frame off, and what else is your call's (below), and
+leaves the rest — the deadline, the cancellation, the logger — so the call is
+bounded as the request is. Code of an app's own that may be entered with
+another app's context reads its frame with `frame.Of(ctx, pd.App)`, which
+answers none for another app's; code of its own that writes through its sink
+rather than a stack enters with `frame.For(ctx, pd.App)`.
+
+### A call is one app's
+
+The frame is not all a request carries for the app serving it. Its context
+holds the access record's call (`access.Call`), which the generated recorder
+adds every write of the call to, and the interceptor writes the call's rows
+from; the reason the caller gave (`audit.Because`) and what a layer said the
+write concerns (`audit.Concerning`), which the trail's recorder writes on its
+lines; and what the call wrote, which the watch announces and search indexes
+before it answers. Each is found by a key of payday's, the same in both apps.
+
+So **a call's access record is one app's, as its frame is**, and so is the
+rest. `auth.Interceptor` says which app serves every call it lets through,
+framed or not (`frame.Serving`), and a stack built with `pd.GateBuild()` or
+`pd.AuditBuild()` reads a call another app serves with none of it — the same
+entry that reads that app's frame as none (`frame.For`). A handler of
+`dispatch` that calls the embedded app's stack with its own `ctx`:
+
+- **adds nothing to `dispatch`'s access record.** What `dispatch`'s call
+  showed and wrote is on `dispatch`'s record, written as it would be had the
+  call not been made. What the embedded app wrote is on its trail, made by
+  nobody, as any call through its own door is; it keeps no access record of
+  the call, since the call is not its own. Whose data `dispatch` shows from
+  what the embedded app answered is `dispatch`'s to record: read off its own
+  answer by its own `personal` declarations, or said with
+  `access.Saw(ctx, ...)` where it shows what no declaration of its own
+  describes.
+- **puts neither `dispatch`'s reason nor what `dispatch`'s layer said it
+  concerns on the embedded app's trail.** What `dispatch` wants that trail to
+  say, it says on the context it calls with, after the frame is off:
+
+  ```go
+  to, err := audit.Because(frame.Without(ctx), "linking the person")
+  ```
+
+- **announces nothing on `dispatch`'s watch, and has `dispatch`'s index asked
+  about none of the embedded app's rows.**
+
+`frame.Without` takes all of it off too, so the hand-written code above —
+reached without passing through a stack — reads none of it either.
+
+The transaction a write joins is not one of these: a server joins the one its
+own database client is in, whatever the context says, so the embedded app's
+writes commit with its own database and `dispatch`'s with `dispatch`'s.
 
 ---
 

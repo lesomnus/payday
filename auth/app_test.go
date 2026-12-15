@@ -75,3 +75,36 @@ func TestAChainServesAnApp(t *testing.T) {
 	require.Panics(t, func() { auth.InterceptorUnary("", auth.Plain(), known(), nil) })
 	require.Panics(t, func() { auth.InterceptorStream("", auth.Plain(), known(), nil) })
 }
+
+// Every call the chain lets through is said to be the app's, framed or not,
+// so that what it carries for the app besides its frame is read by no other
+// app's servers. A call another app served comes with none of that app's.
+func TestTheChainSaysWhichAppServesTheCall(t *testing.T) {
+	x := require.New(t)
+	public := func(string) bool { return true }
+
+	ctx, err := serve(auth.Plain(), known(), nil, incoming("Plain @acme/admin"), getMethod)
+	x.NoError(err)
+	x.Equal("app", frame.ServedBy(ctx))
+
+	ctx, err = serve(auth.Plain(), known(), public, incoming(""), getMethod)
+	x.NoError(err)
+	_, ok := frame.From(ctx)
+	x.False(ok)
+	x.Equal("app", frame.ServedBy(ctx), "a call nobody made is the app's too")
+
+	other := frame.Into(frame.Serving(incoming("Plain @acme/admin"), "directory"), frame.New(adminId, acme, frame.Whole()).WithApp("directory"))
+	ctx, err = serve(auth.Plain(), known(), public, other, getMethod)
+	x.NoError(err)
+	x.Equal("app", frame.ServedBy(ctx))
+
+	// And a stream's.
+	var got string
+	err = auth.InterceptorStream("app", auth.Plain(), known(), nil)(nil, fakeStream{ctx: incoming("Plain @acme/admin")},
+		&grpc.StreamServerInfo{FullMethod: getMethod}, func(_ any, ss grpc.ServerStream) error {
+			got = frame.ServedBy(ss.Context())
+			return nil
+		})
+	x.NoError(err)
+	x.Equal("app", got)
+}

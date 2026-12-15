@@ -595,3 +595,33 @@ func TestAnyCallMaySayWhy(t *testing.T) {
 		x.Equal("not called", got)
 	})
 }
+
+// The call is one app's, as its frame is: a server of another app in the same
+// process, entered with the context of this app's call, finds no call to add
+// to, and what it says it showed is not this app's call's.
+func TestTheCallIsOneAppsCall(t *testing.T) {
+	x := require.New(t)
+
+	s := &sink{}
+	actor, held := pdid.New(2), pdid.New(1)
+	shown, theirs := access.Subject{Id: pdid.New(2), Tenant: held}, access.Subject{Id: pdid.New(2), Tenant: held}
+	ctx := frame.Serving(frame.Into(t.Context(), frame.New(actor, held, frame.Whole()).WithApp("app")), "app")
+
+	c := access.Config{AtOnce: true, Writer: &access.Writer{Sink: s.write}}
+	_, err := c.Unary()(ctx, nil, &grpc.UnaryServerInfo{FullMethod: "/app.People/Get"}, func(ctx context.Context, _ any) (any, error) {
+		other := frame.For(ctx, "other")
+		_, ok := access.Of(other)
+		x.False(ok, "the other app's servers found this app's call")
+		access.Saw(other, theirs)
+
+		_, ok = access.Of(frame.For(ctx, "app"))
+		x.True(ok)
+		access.Saw(ctx, shown)
+		return nil, nil
+	})
+	x.NoError(err)
+
+	rs := s.written()
+	x.Len(rs, 1)
+	x.Equal([]pdid.Id{shown.Id}, rs[0].Subjects)
+}

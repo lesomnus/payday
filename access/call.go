@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -54,6 +55,10 @@ type carried struct {
 }
 
 type callKey struct{}
+
+// The call is one app's, as its frame is: another app's servers in the same
+// process read a context of this app's call with none ([frame.For]).
+func init() { frame.OfTheCall(callKey{}) }
 
 // Into answers with a context that carries a new [Call] for `method`.
 func Into(ctx context.Context, method string) (context.Context, *Call) {

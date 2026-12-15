@@ -51,6 +51,11 @@ func PublicDefault(method string) bool {
 // another app's server in Go with its own context does not make that app act
 // as the person signed in here (`docs/guide/packages.md` §3).
 //
+// And every call it lets through, framed or not, is said to be that app's
+// ([frame.Serving]): what the call carries for the app besides its frame --
+// its access record's call, its reason, what it wrote -- is that app's, and
+// another app's servers read a context of it with none of that either.
+//
 // It is an argument and not an option because there is nothing safe for it
 // to default to: a chain that recorded no app would make frames every app
 // reads as its own, which is the thing it is for. An empty one panics as the
@@ -78,7 +83,7 @@ func InterceptorUnary(app string, h Handler, r Resolver, public Public) grpc.Una
 			return nil, err
 		}
 
-		return handler(ctx, req)
+		return handler(frame.Serving(ctx, app), req)
 	}
 }
 
@@ -124,6 +129,7 @@ func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.St
 		if err != nil {
 			return err
 		}
+		ctx = frame.Serving(ctx, app)
 
 		expires := id.DateExpired
 		var presenceChanged <-chan struct{}

@@ -18,6 +18,42 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A call's access record is one app's, as its frame is
+
+**It applies to you** if your app links another payday app into its process
+and calls that app's servers in Go -- its `Walled`, its `Ungated`, a layer of
+it, a service of it written by hand -- from code that can be serving a request
+of yours. shale and loft call roster's. Otherwise nothing is asked.
+
+Nothing is to be changed, and nothing is generated differently: no `pd gen`.
+What your request carries for your app besides its frame -- the access
+record's call, the reason its caller gave, what a layer said the write
+concerns, what it wrote for the watch and for search -- is your app's, and the
+other app's servers read your call with none of it, as they read your frame
+as none; see [a call is one app's](guide/packages.md#a-call-is-one-apps).
+`auth.Interceptor` says which app serves each call it lets through, and the
+stacks `pd.GateBuild()` and `pd.AuditBuild()` build read that; `frame.Without`
+takes all of it off as well as the frame.
+
+What you may see:
+
+- **Your access record** says what your call showed and wrote, whatever the
+  other app did on the way. What the other app wrote is on its trail, made by
+  nobody, and on no access record: say on your call what you show of it
+  (`access.Saw`), as for anything no `personal` declaration of yours
+  describes.
+- **The other app's access record** has no rows of your calls.
+- **The other app's trail** does not say your caller's reason, nor what a
+  layer of yours said a write concerns. Say what it should on the context you
+  call it with, after `frame.Without`: `audit.Because(frame.Without(ctx), ...)`.
+- **A helper of your own** that called the other app with a context of its own
+  making, to leave all of this behind (`unframed` in loft), may become
+  `frame.Without(ctx)`, which keeps the cancellation, the logger and the
+  trace too.
+- **Code of your app's own** that the other app's context can reach without
+  passing through one of your stacks, and that writes through your sink,
+  enters with `frame.For(ctx, pd.App)`, as the stacks do.
+
 ## A terminal signs in through the issuer with `authoidc.Terminal`
 
 **It applies to you** if your app's command line signs in through an OIDC
@@ -141,13 +177,16 @@ it -- from code that can be serving a request of yours. Otherwise nothing is
 asked.
 
 Such a call is made with `frame.Without(ctx)`: the context with the frame of
-your request taken off and the rest -- deadline, cancellation, values -- kept.
+your request taken off and the rest -- deadline, cancellation, values -- kept,
+all but what is your call's besides its frame ([a call's access record is one
+app's](#a-calls-access-record-is-one-apps-as-its-frame-is)).
 Made with `ctx` itself, the embedded app reads your request's frame as one of
 its own, and acts as the person signed in to your app; see
 [a frame is one app's](guide/packages.md#a-frame-is-one-apps).
 A helper of your own that does this -- a context made from
 `context.Background()` with the deadline carried over -- can become
-`frame.Without`, which also keeps the cancellation and the values.
+`frame.Without`, which also keeps the cancellation and the values that are
+not your call's.
 
 ## A call says which credential it came with
 
