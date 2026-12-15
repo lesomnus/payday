@@ -1037,7 +1037,7 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	g.P("	}")
 	g.P("")
 
-	if len(l.By) > 0 {
+	if l.Filtered() {
 		g.P("	if fs := req.GetFilters(); len(fs) > 0 {")
 		g.P("		if len(fs) > ", e, "FilterLimit {")
 		g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ",")
@@ -1180,7 +1180,7 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	g.P("}")
 	g.P("")
 
-	if len(l.By) > 0 {
+	if l.Filtered() {
 		emitFilter(g, v, p, root)
 	}
 	if v.Watch {
@@ -1317,6 +1317,9 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 		}
 		g.P("	}")
 	}
+	for _, r := range v.List.Range {
+		emitRangeFilter(g, v, r, entPkg)
+	}
 	g.P("	if len(ps) == 0 {")
 	g.P("		return nil, ", pkgStatus.Ident("Error"), "(", pkgCodes.Ident("InvalidArgument"), ", \"a filter that names nothing\")")
 	g.P("	}")
@@ -1324,6 +1327,58 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 	g.P("	return ", entPkg.Ident("And"), "(ps...), nil")
 	g.P("}")
 	g.P("")
+}
+
+// emitRangeFilter writes the predicates of one range of a filter: the column
+// at or after `<field>_from`, and before `<field>_until`, each where it is
+// said ([Range]).
+//
+// Presence is what says a bound is there, never its value: an integer's zero
+// and the Unix epoch are bounds a caller may mean, and a filter that read
+// either as "not said" would widen the answer instead of bounding it.
+//
+// Both said and `from` not before `until` is refused, rather than answered
+// with nothing: `[from, until)` then holds no value at all, so the request
+// can match no row whatever the table holds, and a caller who sent it made a
+// mistake worth telling them about -- an empty page would read as "there are
+// none".
+//
+// A row whose column is NULL is in no interval, which is what SQL's comparison
+// with NULL answers already: it is neither at or after a bound nor before one.
+func emitRangeFilter(g *protogen.GeneratedFile, v *Entity, r Range, entPkg protogen.GoImportPath) {
+	col := pascal(r.Field)
+	hasFrom, getFrom := v.has("Filter", r.FromName()), v.get("Filter", r.FromName())
+	hasUntil, getUntil := v.has("Filter", r.UntilName()), v.get("Filter", r.UntilName())
+	invalid := func(format string, args ...any) {
+		g.P(append([]any{"		return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", ", strconv.Quote(format)}, append(args, ")")...)...)
+	}
+
+	if r.Type == ormpb.Type_TYPE_TIME {
+		for _, b := range []struct{ name, has, get, pred string }{
+			{r.FromName(), hasFrom, getFrom, "GTE"},
+			{r.UntilName(), hasUntil, getUntil, "LT"},
+		} {
+			g.P("	if f.", b.has, "() {")
+			g.P("		if err := f.", b.get, "().CheckValid(); err != nil {")
+			invalid(b.name+": %s", ", err")
+			g.P("		}")
+			g.P("		ps = append(ps, ", entPkg.Ident(col+b.pred), "(f.", b.get, "().AsTime()))")
+			g.P("	}")
+		}
+		g.P("	if f.", hasFrom, "() && f.", hasUntil, "() && !f.", getFrom, "().AsTime().Before(f.", getUntil, "().AsTime()) {")
+	} else {
+		g.P("	if f.", hasFrom, "() {")
+		g.P("		ps = append(ps, ", entPkg.Ident(col+"GTE"), "(f.", getFrom, "()))")
+		g.P("	}")
+		g.P("	if f.", hasUntil, "() {")
+		g.P("		ps = append(ps, ", entPkg.Ident(col+"LT"), "(f.", getUntil, "()))")
+		g.P("	}")
+		g.P("	if f.", hasFrom, "() && f.", hasUntil, "() && f.", getFrom, "() >= f.", getUntil, "() {")
+	}
+	g.P("		return nil, ", pkgStatus.Ident("Error"), "(", pkgCodes.Ident("InvalidArgument"), ", ", strconv.Quote(fmt.Sprintf(
+		"%s: %s is not before %s, and the interval is [%s, %s): it holds nothing, so no row could match",
+		r.Field, r.FromName(), r.UntilName(), r.FromName(), r.UntilName())), ")")
+	g.P("	}")
 }
 
 // emitMapFilter writes the predicate for a `map<string, string>` filter: every

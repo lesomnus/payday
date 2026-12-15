@@ -455,8 +455,15 @@ remember to bump a version: change the schema and the mirror is discarded.
 ## 6. What is not here
 
 **No client-side query language.** The filters are the ones the schema declared
-in `list.by`, checked at generation. A filter the server cannot answer is not
-something to find out in a browser.
+in `list.by` and `list.range`, checked at generation. A filter the server
+cannot answer is not something to find out in a browser.
+
+A list is watched only when every filter names its row by `ref` and bounds no
+range, since that is what a generated `Watch` takes; any other list is current
+by the re-reads a write of this client's makes. A range's fields are told by
+their numbers, 1000 and above ([the numbers are kept](schema.md#5-list--the-page)),
+so a filter `create` made and an init object are read alike: a bound of `0n`
+is a bound.
 
 **No optimistic update API.** The answer to a write *is* the row, so the store
 has the truth about as fast as an optimistic guess would have had a guess —

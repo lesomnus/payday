@@ -26,6 +26,8 @@ const (
 	FieldOwnerId = "owner_id"
 	// FieldManual holds the string denoting the manual field in the database.
 	FieldManual = "manual"
+	// FieldRuns holds the string denoting the runs field in the database.
+	FieldRuns = "runs"
 	// FieldDateUpdated holds the string denoting the date_updated field in the database.
 	FieldDateUpdated = "date_updated"
 	// FieldDateCreated holds the string denoting the date_created field in the database.
@@ -78,6 +80,7 @@ var Columns = []string{
 	FieldKeeper,
 	FieldOwnerId,
 	FieldManual,
+	FieldRuns,
 	FieldDateUpdated,
 	FieldDateCreated,
 	FieldDateErased,
@@ -129,6 +132,11 @@ func ByKeeper(opts ...sql.OrderTermOption) OrderOption {
 // ByOwnerId orders the results by the owner_id field.
 func ByOwnerId(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOwnerId, opts...).ToFunc()
+}
+
+// ByRuns orders the results by the runs field.
+func ByRuns(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRuns, opts...).ToFunc()
 }
 
 // ByDateUpdated orders the results by the date_updated field.

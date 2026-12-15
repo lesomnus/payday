@@ -1208,7 +1208,8 @@ export class Queries {
 	 * below, and the list was read a second time to be refused again: a query
 	 * that was never live, for two calls more. So such a list is not watched,
 	 * as a filterless one is not, and is current by the re-reads a write of
-	 * this client's makes.
+	 * this client's makes. So is one whose filter bounds a range, beside its
+	 * `ref` or not, which the `Watch` refuses as well.
 	 */
 	private watch(v: Live): void {
 		if (v.stop !== undefined) return
@@ -1230,7 +1231,7 @@ export class Queries {
 		const filters = (v.input as unknown as Record<string, unknown>)['filters']
 		const filterless = filters === undefined || (Array.isArray(filters) && filters.length === 0)
 		if (filterless && v.opts.watch !== true) return
-		if (!namesRows(filters) && v.opts.watch !== true) return
+		if (!namesRows(filters, filterOf(m)) && v.opts.watch !== true) return
 
 		const stop = new AbortController()
 		v.stop = stop
@@ -1653,13 +1654,41 @@ async function exclusive<T>(name: string, f: () => Promise<T>): Promise<T> {
 }
 
 /**
- * namesRows is whether every filter of a list names a row by `ref`, which is
- * what a generated `Watch` takes. `[]` names none.
+ * RANGE_BASE is where the fields of a filter that bound a range are numbered
+ * from: `1000 + 2n` and `1001 + 2n` for the entity field numbered `n`, in a
+ * block a filter's other fields never reach (payday#491). It is how a range
+ * is known from the descriptor alone.
  */
-function namesRows(filters: unknown): boolean {
+const RANGE_BASE = 1000
+
+/**
+ * namesRows is whether every filter of a list names a row by `ref` and bounds
+ * no range, which is what a generated `Watch` takes: it refuses a range, alone
+ * or beside a name, as a question the List answers and a stream would not.
+ * `[]` names none. `desc` is the filter's descriptor, which is what says which
+ * of its fields bound a range.
+ */
+function namesRows(filters: unknown, desc: DescMessage | undefined): boolean {
 	if (!Array.isArray(filters) || filters.length === 0) return false
 
-	return filters.every((f) => (f as Record<string, unknown> | undefined)?.['ref'] !== undefined)
+	const bounds = desc?.fields.filter((f) => f.number >= RANGE_BASE) ?? []
+	return filters.every((f) => {
+		const v = f as Record<string, unknown> | undefined
+		if (v?.['ref'] === undefined) return false
+
+		// A message made by `create` keeps an unset field with presence on its
+		// prototype, so it reads as its zero; an init object has no such
+		// field at all. Either way, set is set.
+		const made = desc !== undefined && typeof v['$typeName'] === 'string'
+		return bounds.every((b) => (made ? !isFieldSet(v as never, b) : v[b.localName] === undefined))
+	})
+}
+
+/** filterOf is the message of the filters a `Watch` takes, if it takes any. */
+function filterOf(watch: DescMethod): DescMessage | undefined {
+	const fs = watch.input.fields.find((f) => f.localName === 'filters')
+
+	return fs === undefined ? undefined : messageOf(fs)
 }
 
 /**

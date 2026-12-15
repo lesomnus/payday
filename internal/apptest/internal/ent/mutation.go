@@ -6010,6 +6010,23 @@ func (m *RobotMutation) OldManual(ctx context.Context) (v *pdpb.Asset, err error
 	return oldValue.Manual, nil
 }
 
+// OldRuns returns the old "runs" field's value of the Robot entity.
+// If the Robot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RobotMutation) OldRuns(ctx context.Context) (v int64, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldRuns is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldRuns requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRuns: %w", err)
+	}
+	return oldValue.Runs, nil
+}
+
 // OldDateUpdated returns the old "date_updated" field's value of the Robot entity.
 // If the Robot object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -6129,6 +6146,8 @@ func (m *RobotMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldOwnerId(ctx)
 	case entrobot.FieldManual:
 		return m.OldManual(ctx)
+	case entrobot.FieldRuns:
+		return m.OldRuns(ctx)
 	case entrobot.FieldDateUpdated:
 		return m.OldDateUpdated(ctx)
 	case entrobot.FieldDateCreated:

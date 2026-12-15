@@ -24,6 +24,8 @@ type Mutation struct {
 	keeper        *string
 	owner_id      *uuid.UUID
 	manual        **pdpb.Asset
+	runs          *int64
+	addruns       *int64
 	date_updated  *time.Time
 	date_created  *time.Time
 	date_erased   *time.Time
@@ -236,6 +238,47 @@ func (m *Mutation) ResetManual() {
 	m.manual = nil
 	delete(m.clearedFields, FieldManual)
 	delete(m.exprs, FieldManual)
+}
+
+// SetRuns sets the "runs" field.
+func (m *Mutation) SetRuns(i int64) {
+	m.runs = &i
+	m.addruns = nil
+	delete(m.exprs, FieldRuns)
+}
+
+// Runs returns the value of the "runs" field in the mutation.
+func (m *Mutation) Runs() (r int64, exists bool) {
+	v := m.runs
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// AddRuns adds i to the "runs" field.
+func (m *Mutation) AddRuns(i int64) {
+	if m.addruns != nil {
+		*m.addruns += i
+	} else {
+		m.addruns = &i
+	}
+}
+
+// AddedRuns returns the value that was added to the "runs" field in this mutation.
+func (m *Mutation) AddedRuns() (r int64, exists bool) {
+	v := m.addruns
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRuns resets all changes to the "runs" field.
+func (m *Mutation) ResetRuns() {
+	m.runs = nil
+	m.addruns = nil
+	delete(m.exprs, FieldRuns)
 }
 
 // SetDateUpdated sets the "date_updated" field.
@@ -528,7 +571,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.alias != nil || m.exprs[FieldAlias] != nil {
 		fields = append(fields, FieldAlias)
 	}
@@ -546,6 +589,9 @@ func (m *Mutation) Fields() []string {
 	}
 	if m.manual != nil || m.exprs[FieldManual] != nil {
 		fields = append(fields, FieldManual)
+	}
+	if m.runs != nil || m.exprs[FieldRuns] != nil {
+		fields = append(fields, FieldRuns)
 	}
 	if m.date_updated != nil || m.exprs[FieldDateUpdated] != nil {
 		fields = append(fields, FieldDateUpdated)
@@ -591,6 +637,8 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.OwnerId()
 	case FieldManual:
 		return m.Manual()
+	case FieldRuns:
+		return m.Runs()
 	case FieldDateUpdated:
 		return m.DateUpdated()
 	case FieldDateCreated:
@@ -681,6 +729,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetManual(v)
+		return nil
+	case FieldRuns:
+		v, ok := value.(int64)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRuns(v)
 		return nil
 	case FieldDateUpdated:
 		v, ok := value.(time.Time)
@@ -776,6 +834,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		m.ResetOwnerId()
 	case FieldManual:
 		m.ResetManual()
+	case FieldRuns:
+		m.ResetRuns()
 	case FieldDateUpdated:
 		m.ResetDateUpdated()
 	case FieldDateCreated:
@@ -827,6 +887,9 @@ func (m *Mutation) ExprFields() []string {
 	if _, ok := m.exprs[FieldManual]; ok {
 		fields = append(fields, FieldManual)
 	}
+	if _, ok := m.exprs[FieldRuns]; ok {
+		fields = append(fields, FieldRuns)
+	}
 	if _, ok := m.exprs[FieldDateUpdated]; ok {
 		fields = append(fields, FieldDateUpdated)
 	}
@@ -839,13 +902,21 @@ func (m *Mutation) ExprFields() []string {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *Mutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addruns != nil {
+		fields = append(fields, FieldRuns)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *Mutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case FieldRuns:
+		return m.AddedRuns()
+	}
 	return nil, false
 }
 
@@ -854,6 +925,13 @@ func (m *Mutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *Mutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case FieldRuns:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRuns(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Robot numeric field %s", name)
 }
@@ -949,6 +1027,9 @@ func (m *Mutation) ResetField(name string) error {
 		return nil
 	case FieldManual:
 		m.ResetManual()
+		return nil
+	case FieldRuns:
+		m.ResetRuns()
 		return nil
 	case FieldDateUpdated:
 		m.ResetDateUpdated()

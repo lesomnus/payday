@@ -148,6 +148,7 @@ func (Robot) Fields() []ent.Field {
 			Optional(),
 		field.Json("manual", &pdpb.Asset{}).ValueScanner(entpb.ValueScanner[*pdpb.Asset]{}).
 			Optional(),
+		field.Int64("runs"),
 		field.Time("date_updated"),
 		field.Time("date_created").
 			Immutable().

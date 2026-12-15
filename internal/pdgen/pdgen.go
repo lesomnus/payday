@@ -1499,7 +1499,55 @@ type List struct {
 	// Orders are the other orders a request may name, in the order they were
 	// declared; `Order` is the one it gets by naming none.
 	Orders []NamedOrder
+
+	// Range is what a filter may bound, in the order it was declared; see
+	// [Range].
+	Range []Range
 }
+
+// Filtered is whether a list takes filters at all: it declared something a
+// filter may be about, by equality (`by`) or by an interval (`range`). Every
+// part of a List that reads a filter asks this rather than either list, so an
+// entity that declares only a range is filtered everywhere one that declares
+// `by` is.
+func (l *List) Filtered() bool {
+	return l != nil && (len(l.By) > 0 || len(l.Range) > 0)
+}
+
+// Range is a field a filter may bound by a half-open interval: `From`, which
+// the interval holds, and `Until`, which it does not.
+//
+// # How its fields are numbered
+//
+// The filter fields of `by` are numbered `1, 2, ...` in the order `by` is
+// written. A range's two are numbered from the entity field's own number `n`
+// -- `From` is `1000 + 2n`, `Until` is `1001 + 2n` -- in a block `by` does
+// not reach (generation refuses a `by` of 1000 entries). So a `by` entry
+// added, removed or moved moves no range field's number, a range entry added,
+// removed or moved moves no other field's, and a client generated before
+// either reads every field it knew where it was. An app may rely on this; it
+// is written in docs/guide/schema.md.
+type Range struct {
+	// Field is the entity field bounded, and Number its number.
+	Field  string
+	Number int
+
+	// Type is the column's: a time or an integer, which are what an order the
+	// database does not borrow from a collation is defined for.
+	Type ormpb.Type
+}
+
+// rangeBase is where a range's filter fields are numbered from; see [Range].
+const rangeBase = 1000
+
+// FromNumber and UntilNumber are the numbers of the two filter fields of the
+// range; see [Range].
+func (r Range) FromNumber() int  { return rangeBase + 2*r.Number }
+func (r Range) UntilNumber() int { return rangeBase + 2*r.Number + 1 }
+
+// FromName and UntilName are the names of the two filter fields of the range.
+func (r Range) FromName() string  { return r.Field + "_from" }
+func (r Range) UntilName() string { return r.Field + "_until" }
 
 // NamedOrder is an order of a list a request names.
 type NamedOrder struct {
@@ -1729,6 +1777,10 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 		v.By = append(v.By, By{Field: name, Type: f.Type()})
 	}
 
+	if err := readRange(e, v, opts.GetRange()); err != nil {
+		return err
+	}
+
 	for _, name := range v.With {
 		if _, ok := edge(e.Entity, name); !ok {
 			return fmt.Errorf("list: with: %s has no edge %q", e.FullName(), name)
@@ -1737,6 +1789,115 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 
 	e.List = v
 	return nil
+}
+
+// rangeTypes are the columns a range may bound: a time, and an integer of the
+// four kinds a filter writes. Each is ordered by its value on every engine; a
+// string or bytes is ordered by the database's collation, so the same interval
+// would answer differently between deployments, and nothing else has an order
+// a caller could mean.
+var rangeTypes = map[ormpb.Type]bool{
+	ormpb.Type_TYPE_TIME:   true,
+	ormpb.Type_TYPE_INT32:  true,
+	ormpb.Type_TYPE_INT64:  true,
+	ormpb.Type_TYPE_UINT32: true,
+	ormpb.Type_TYPE_UINT64: true,
+}
+
+// maxFieldNumber is the largest number a protobuf field may have.
+const maxFieldNumber = 536870911
+
+// readRange reads `range` onto `v`, whose `by` is read already, and refuses
+// what would be wrong: a field that is not there, an edge, a repeated field,
+// a type with no order to ask about, the same field twice, a filter field
+// numbered where protobuf does not allow it, and a filter field name another
+// filter field has.
+func readRange(e *Entity, v *List, refs []*ormpb.Ref) error {
+	if len(v.By) >= rangeBase {
+		// What keeps `by`'s numbers below the block a range is numbered in.
+		return fmt.Errorf("list: by: %d entries, and a filter's fields from %d up are a range's; "+
+			"a filter about that many things is an RPC somebody writes", len(v.By), rangeBase)
+	}
+
+	// Every name the filter message has so far, and what it is.
+	taken := map[string]string{}
+	for _, by := range v.By {
+		switch {
+		case by.Ref:
+			taken["ref"] = "`by`'s \"ref\""
+		case by.Edge != "":
+			taken[by.Edge] = fmt.Sprintf("`by`'s %q", by.Edge)
+		default:
+			taken[by.Field] = fmt.Sprintf("`by`'s %q", by.Field)
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, w := range refs {
+		name, err := named(e.Entity, w, "range")
+		if err != nil {
+			return err
+		}
+		if seen[name] {
+			return fmt.Errorf("list: range: %q is named twice, and one field has one interval to ask about", name)
+		}
+		seen[name] = true
+
+		if _, ok := edge(e.Entity, name); ok {
+			return fmt.Errorf(
+				"list: range: %q is an edge, and an edge names a row rather than holding a value in order; "+
+					"bound one of this entity's own fields, or filter by the edge with `by`", name)
+		}
+		f, ok := field(e.Entity, name)
+		if !ok {
+			return fmt.Errorf("list: range: %s has no field %q", e.FullName(), name)
+		}
+		if d := f.Descriptor(); d.IsList() || d.IsMap() {
+			return fmt.Errorf(
+				"list: range: %q holds %s, and an interval bounds one value; "+
+					"of many, it would have to say which of them falls in it", name, fieldType(d))
+		}
+		if !rangeTypes[f.Type()] {
+			return fmt.Errorf(
+				"list: range: %q is %s, and a range bounds a time or an integer: %s",
+				name, f.Type(), rangeWhy(f.Type()))
+		}
+
+		r := Range{Field: name, Number: int(f.Number()), Type: f.Type()}
+		for _, n := range []int{r.FromNumber(), r.UntilNumber()} {
+			if n > maxFieldNumber || (n >= 19000 && n <= 19999) {
+				return fmt.Errorf(
+					"list: range: %q is field %d, and its filter fields are numbered 1000 + 2n and 1001 + 2n -- "+
+						"%d is not a number protobuf allows a field; bound a field numbered below 9000",
+					name, r.Number, n)
+			}
+		}
+		for _, n := range []string{r.FromName(), r.UntilName()} {
+			if was, ok := taken[n]; ok {
+				return fmt.Errorf(
+					"list: range: %q makes a filter field %q, and %s is called that already; "+
+						"one name cannot be two fields of a filter", name, n, was)
+			}
+			taken[n] = fmt.Sprintf("range %q's", name)
+		}
+
+		v.Range = append(v.Range, r)
+	}
+
+	return nil
+}
+
+// rangeWhy is why a type is not a range's, for the sentence that refuses it.
+func rangeWhy(t ormpb.Type) string {
+	switch t {
+	case ormpb.Type_TYPE_STRING, ormpb.Type_TYPE_BYTES, ormpb.Type_TYPE_UUID:
+		return "its order is the database's collation, so the same interval would answer " +
+			"differently between deployments"
+	case ormpb.Type_TYPE_BOOL, ormpb.Type_TYPE_ENUM:
+		return "it holds a few values, and asking for one of them is equality -- which is `by`"
+	}
+
+	return "nothing else has an order a caller could mean and every engine agrees on"
 }
 
 // orderName is what a request names an order by, which becomes a value of an

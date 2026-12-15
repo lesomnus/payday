@@ -81,6 +81,11 @@ func OwnerId(v uuid.UUID) predicate.Robot {
 	return predicate.Robot(sql.FieldEQ(FieldOwnerId, v))
 }
 
+// Runs applies equality check predicate on the "runs" field. It's identical to RunsEQ.
+func Runs(v int64) predicate.Robot {
+	return predicate.Robot(sql.FieldEQ(FieldRuns, v))
+}
+
 // DateUpdated applies equality check predicate on the "date_updated" field. It's identical to DateUpdatedEQ.
 func DateUpdated(v time.Time) predicate.Robot {
 	return predicate.Robot(sql.FieldEQ(FieldDateUpdated, v))
@@ -399,6 +404,46 @@ func ManualIsNil() predicate.Robot {
 // ManualNotNil applies the NotNil predicate on the "manual" field.
 func ManualNotNil() predicate.Robot {
 	return predicate.Robot(sql.FieldNotNull(FieldManual))
+}
+
+// RunsEQ applies the EQ predicate on the "runs" field.
+func RunsEQ(v int64) predicate.Robot {
+	return predicate.Robot(sql.FieldEQ(FieldRuns, v))
+}
+
+// RunsNEQ applies the NEQ predicate on the "runs" field.
+func RunsNEQ(v int64) predicate.Robot {
+	return predicate.Robot(sql.FieldNEQ(FieldRuns, v))
+}
+
+// RunsIn applies the In predicate on the "runs" field.
+func RunsIn(vs ...int64) predicate.Robot {
+	return predicate.Robot(sql.FieldIn(FieldRuns, vs...))
+}
+
+// RunsNotIn applies the NotIn predicate on the "runs" field.
+func RunsNotIn(vs ...int64) predicate.Robot {
+	return predicate.Robot(sql.FieldNotIn(FieldRuns, vs...))
+}
+
+// RunsGT applies the GT predicate on the "runs" field.
+func RunsGT(v int64) predicate.Robot {
+	return predicate.Robot(sql.FieldGT(FieldRuns, v))
+}
+
+// RunsGTE applies the GTE predicate on the "runs" field.
+func RunsGTE(v int64) predicate.Robot {
+	return predicate.Robot(sql.FieldGTE(FieldRuns, v))
+}
+
+// RunsLT applies the LT predicate on the "runs" field.
+func RunsLT(v int64) predicate.Robot {
+	return predicate.Robot(sql.FieldLT(FieldRuns, v))
+}
+
+// RunsLTE applies the LTE predicate on the "runs" field.
+func RunsLTE(v int64) predicate.Robot {
+	return predicate.Robot(sql.FieldLTE(FieldRuns, v))
 }
 
 // DateUpdatedEQ applies the EQ predicate on the "date_updated" field.

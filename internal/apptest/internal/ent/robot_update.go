@@ -125,6 +125,27 @@ func (_u *RobotUpdate) ClearManual() *RobotUpdate {
 	return _u
 }
 
+// SetRuns sets the "runs" field.
+func (_u *RobotUpdate) SetRuns(v int64) *RobotUpdate {
+	_u.mutation.ResetRuns()
+	_u.mutation.SetRuns(v)
+	return _u
+}
+
+// SetNillableRuns sets the "runs" field if the given value is not nil.
+func (_u *RobotUpdate) SetNillableRuns(v *int64) *RobotUpdate {
+	if v != nil {
+		_u.SetRuns(*v)
+	}
+	return _u
+}
+
+// AddRuns adds value to the "runs" field.
+func (_u *RobotUpdate) AddRuns(v int64) *RobotUpdate {
+	_u.mutation.AddRuns(v)
+	return _u
+}
+
 // SetDateUpdated sets the "date_updated" field.
 func (_u *RobotUpdate) SetDateUpdated(v time.Time) *RobotUpdate {
 	_u.mutation.SetDateUpdated(v)
@@ -334,6 +355,15 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ManualCleared() {
 		_spec.ClearField(entrobot.FieldManual, field.TypeJson)
 	}
+	if value, ok := _u.mutation.Runs(); ok {
+		_spec.SetField(entrobot.FieldRuns, field.TypeInt64, value)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldRuns); ok {
+		_spec.SetField(entrobot.FieldRuns, field.TypeInt64, e)
+	}
+	if value, ok := _u.mutation.AddedRuns(); ok {
+		_spec.AddField(entrobot.FieldRuns, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
 	}
@@ -521,6 +551,27 @@ func (_u *RobotUpdateOne) SetManual(v *pdpb.Asset) *RobotUpdateOne {
 // ClearManual clears the value of the "manual" field.
 func (_u *RobotUpdateOne) ClearManual() *RobotUpdateOne {
 	_u.mutation.ClearManual()
+	return _u
+}
+
+// SetRuns sets the "runs" field.
+func (_u *RobotUpdateOne) SetRuns(v int64) *RobotUpdateOne {
+	_u.mutation.ResetRuns()
+	_u.mutation.SetRuns(v)
+	return _u
+}
+
+// SetNillableRuns sets the "runs" field if the given value is not nil.
+func (_u *RobotUpdateOne) SetNillableRuns(v *int64) *RobotUpdateOne {
+	if v != nil {
+		_u.SetRuns(*v)
+	}
+	return _u
+}
+
+// AddRuns adds value to the "runs" field.
+func (_u *RobotUpdateOne) AddRuns(v int64) *RobotUpdateOne {
+	_u.mutation.AddRuns(v)
 	return _u
 }
 
@@ -762,6 +813,15 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 	}
 	if _u.mutation.ManualCleared() {
 		_spec.ClearField(entrobot.FieldManual, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Runs(); ok {
+		_spec.SetField(entrobot.FieldRuns, field.TypeInt64, value)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldRuns); ok {
+		_spec.SetField(entrobot.FieldRuns, field.TypeInt64, e)
+	}
+	if value, ok := _u.mutation.AddedRuns(); ok {
+		_spec.AddField(entrobot.FieldRuns, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)

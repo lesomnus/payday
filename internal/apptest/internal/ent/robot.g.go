@@ -100,6 +100,7 @@ func (e *Robot) Proto() *apptest.Robot {
 	if e.Manual != nil {
 		x.SetManual(e.Manual)
 	}
+	x.SetRuns(e.Runs)
 	x.SetDateUpdated(timestamppb.New(e.DateUpdated))
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
 	if e.DateErased != nil {

@@ -7116,6 +7116,45 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 			ps = append(ps, entRobot.HasThingWith(q))
 		}
 	}
+	if f.HasDateCreatedFrom() {
+		if err := f.GetDateCreatedFrom().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_created_from: %s", err)
+		}
+		ps = append(ps, entRobot.DateCreatedGTE(f.GetDateCreatedFrom().AsTime()))
+	}
+	if f.HasDateCreatedUntil() {
+		if err := f.GetDateCreatedUntil().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_created_until: %s", err)
+		}
+		ps = append(ps, entRobot.DateCreatedLT(f.GetDateCreatedUntil().AsTime()))
+	}
+	if f.HasDateCreatedFrom() && f.HasDateCreatedUntil() && !f.GetDateCreatedFrom().AsTime().Before(f.GetDateCreatedUntil().AsTime()) {
+		return nil, status.Error(codes.InvalidArgument, "date_created: date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
+	}
+	if f.HasDateAttestedFrom() {
+		if err := f.GetDateAttestedFrom().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_attested_from: %s", err)
+		}
+		ps = append(ps, entRobot.DateAttestedGTE(f.GetDateAttestedFrom().AsTime()))
+	}
+	if f.HasDateAttestedUntil() {
+		if err := f.GetDateAttestedUntil().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_attested_until: %s", err)
+		}
+		ps = append(ps, entRobot.DateAttestedLT(f.GetDateAttestedUntil().AsTime()))
+	}
+	if f.HasDateAttestedFrom() && f.HasDateAttestedUntil() && !f.GetDateAttestedFrom().AsTime().Before(f.GetDateAttestedUntil().AsTime()) {
+		return nil, status.Error(codes.InvalidArgument, "date_attested: date_attested_from is not before date_attested_until, and the interval is [date_attested_from, date_attested_until): it holds nothing, so no row could match")
+	}
+	if f.HasRunsFrom() {
+		ps = append(ps, entRobot.RunsGTE(f.GetRunsFrom()))
+	}
+	if f.HasRunsUntil() {
+		ps = append(ps, entRobot.RunsLT(f.GetRunsUntil()))
+	}
+	if f.HasRunsFrom() && f.HasRunsUntil() && f.GetRunsFrom() >= f.GetRunsUntil() {
+		return nil, status.Error(codes.InvalidArgument, "runs: runs_from is not before runs_until, and the interval is [runs_from, runs_until): it holds nothing, so no row could match")
+	}
 	if len(ps) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
 	}
@@ -7297,6 +7336,10 @@ func (s sinkRobot) watchRobotKeys(
 ) ([]pdid.Id, error) {
 	ks := make([]pdid.Id, 0, len(fs))
 	for i, f := range fs {
+		if f.HasDateCreatedFrom() || f.HasDateCreatedUntil() || f.HasDateAttestedFrom() || f.HasDateAttestedUntil() || f.HasRunsFrom() || f.HasRunsUntil() {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"filters[%d]: a watch is about the rows it names, and a range names none; List asks for an interval", i)
+		}
 		if !f.HasRef() {
 			return nil, status.Errorf(codes.InvalidArgument,
 				"filters[%d]: a watch says which rows it is about by naming them", i)
@@ -23917,6 +23960,7 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 				{Number: 4, Name: entRobot.FieldAlias, Type: 9, Nullable: false, Key: 0},
 				{Number: 31, Name: entRobot.FieldDateAttested, Type: 65, Nullable: true, Key: 0},
 				{Number: 32, Name: entRobot.FieldKeeper, Type: 9, Nullable: false, Key: 0},
+				{Number: 35, Name: entRobot.FieldRuns, Type: 3, Nullable: false, Key: 0},
 				{Number: 13, Name: entRobot.FieldDateUpdated, Type: 65, Nullable: false, Key: 0},
 				{Number: 15, Name: entRobot.FieldDateCreated, Type: 65, Nullable: false, Key: 0},
 				{Number: 14, Name: entRobot.FieldDateErased, Type: 65, Nullable: true, Key: 0},
