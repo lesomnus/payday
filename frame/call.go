@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 )
 
 // A call's values, which are one app's as its frame is.
@@ -24,9 +25,24 @@ import (
 // servingKey is where [Serving] keeps the app.
 type servingKey struct{}
 
+// ofTheCall is the keys [OfTheCall] was given: a list that is never changed
+// once it is published, and replaced whole by each registration, so that
+// reading it -- every `Value` asked of a context [For] or [Without] made --
+// takes no lock. Registrations, which happen in `init`, are serialised by mu.
 var ofTheCall struct {
-	mu   sync.RWMutex
-	keys []any
+	mu   sync.Mutex
+	keys atomic.Pointer[[]any]
+}
+
+// callKeys is the keys [OfTheCall] was given, none before anything was. A
+// list compared with ==, as a context compares its keys, and not a map, which
+// would panic on a key of a type that cannot be one.
+func callKeys() []any {
+	if v := ofTheCall.keys.Load(); v != nil {
+		return *v
+	}
+
+	return nil
 }
 
 // OfTheCall says the values `ctx.Value(key)` answers for each of `keys` are
@@ -38,11 +54,13 @@ func OfTheCall(keys ...any) {
 	ofTheCall.mu.Lock()
 	defer ofTheCall.mu.Unlock()
 
+	next := slices.Clone(callKeys())
 	for _, k := range keys {
-		if !slices.Contains(ofTheCall.keys, k) {
-			ofTheCall.keys = append(ofTheCall.keys, k)
+		if !slices.Contains(next, k) {
+			next = append(next, k)
 		}
 	}
+	ofTheCall.keys.Store(&next)
 }
 
 // Serving answers with `ctx` as the call the app `app` serves: what its
@@ -78,9 +96,7 @@ func carries(ctx context.Context) bool {
 		return true
 	}
 
-	ofTheCall.mu.RLock()
-	defer ofTheCall.mu.RUnlock()
-	for _, k := range ofTheCall.keys {
+	for _, k := range callKeys() {
 		if ctx.Value(k) != nil {
 			return true
 		}
@@ -109,10 +125,7 @@ func (c taken) Value(k any) any {
 		}
 	}
 
-	ofTheCall.mu.RLock()
-	cut := slices.Contains(ofTheCall.keys, k)
-	ofTheCall.mu.RUnlock()
-	if cut {
+	if slices.Contains(callKeys(), k) {
 		return nil
 	}
 
