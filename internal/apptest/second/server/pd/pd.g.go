@@ -1691,6 +1691,17 @@ func (s sinkHolder) watchHolderKeys(
 			return nil, status.Errorf(codes.InvalidArgument,
 				"filters[%d]: a watch says which rows it is about by naming them", i)
 		}
+		var also protoreflect.FieldDescriptor
+		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if d.Name() != "ref" && (also == nil || d.Number() < also.Number()) {
+				also = d
+			}
+			return true
+		})
+		if also != nil {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
+		}
 
 		v, err := s.Get(ctx, second.HolderGetRequest_builder{Ref: f.GetRef()}.Build())
 		if err != nil {

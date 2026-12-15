@@ -259,23 +259,28 @@ func TestARangeNotDeclaredIsNotAsked(t *testing.T) {
 }
 
 // TestAWatchRefusesARange: a watch is about the rows it names, so a filter
-// that bounds a range is refused -- alone, and beside a name, where the
-// stream would otherwise have watched the name and dropped the bound.
+// that bounds a range is refused -- alone, where it names nothing, and beside
+// a name, where the stream would otherwise have watched the name and dropped
+// the bound. The second is the rule of watch_ref_test.go: a ref and nothing
+// beside it.
 func TestAWatchRefusesARange(t *testing.T) {
 	b, ctx := build(t)
 	vs := b.ranged(t, ctx, b.Tenant, "")
 	in := b.as(ctx)
 
-	for name, f := range map[string]app.RobotFilter_builder{
-		"alone":        {DateCreatedFrom: hour(0)},
-		"beside a ref": {Ref: vs[0].Ref(), DateCreatedUntil: hour(6)},
-		"an integer":   {Ref: vs[0].Ref(), RunsFrom: z.Ptr[int64](0)},
-		"attested":     {Ref: vs[0].Ref(), DateAttestedFrom: hour(0)},
+	for name, c := range map[string]struct {
+		f    app.RobotFilter_builder
+		want string
+	}{
+		"alone":        {app.RobotFilter_builder{DateCreatedFrom: hour(0)}, "a watch says which rows it is about by naming them"},
+		"beside a ref": {app.RobotFilter_builder{Ref: vs[0].Ref(), DateCreatedUntil: hour(6)}, "this filter also sets date_created_until,"},
+		"an integer":   {app.RobotFilter_builder{Ref: vs[0].Ref(), RunsFrom: z.Ptr[int64](0)}, "this filter also sets runs_from,"},
+		"attested":     {app.RobotFilter_builder{Ref: vs[0].Ref(), DateAttestedFrom: hour(0)}, "this filter also sets date_attested_from,"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := b.Walled.Robot().Watch(app.RobotWatchRequest_builder{Filters: []*app.RobotFilter{filter(f)}}.Build(), newFakeStream(in))
+			err := b.Walled.Robot().Watch(app.RobotWatchRequest_builder{Filters: []*app.RobotFilter{filter(c.f)}}.Build(), newFakeStream(in))
 			require.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
-			require.Contains(t, status.Convert(err).Message(), "a watch is about the rows it names, and a range names none")
+			require.Contains(t, status.Convert(err).Message(), c.want)
 		})
 	}
 }

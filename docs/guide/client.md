@@ -160,7 +160,18 @@ or a field, which the `List` takes, is refused by the `Watch`:
 filters[0]: a watch says which rows it is about by naming them
 ```
 
-and the client does not open it, for the reason above. Such a list is current
+and so is one that names its row by `ref` and sets anything beside it — a
+tenant, an edge, a map, a range bound — since the `List` reads that as one more
+condition and the `Watch` would have read the `ref` alone (payday#494):
+
+```
+filters[0]: a watch takes a ref and nothing beside it, and this filter also sets tenant, which only a List applies
+```
+
+The client does not open either, for the reason above. It reads a filter as the
+server does, by presence: `0`, `""` or `false` given on purpose is set, a field
+left `undefined` is not, and a map is set when it holds something — whether the
+request is an init object or a message `create` made. Such a list is current
 by the re-reads after this client's own writes; a page that wants other
 people's writes live lists the rows it is about by `ref`
 ([what a watch takes](schema.md#6-watch--the-page-kept-current)).

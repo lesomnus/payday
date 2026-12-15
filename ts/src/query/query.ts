@@ -1654,33 +1654,31 @@ async function exclusive<T>(name: string, f: () => Promise<T>): Promise<T> {
 }
 
 /**
- * RANGE_BASE is where the fields of a filter that bound a range are numbered
- * from: `1000 + 2n` and `1001 + 2n` for the entity field numbered `n`, in a
- * block a filter's other fields never reach (payday#491). It is how a range
- * is known from the descriptor alone.
- */
-const RANGE_BASE = 1000
-
-/**
- * namesRows is whether every filter of a list names a row by `ref` and bounds
- * no range, which is what a generated `Watch` takes: it refuses a range, alone
- * or beside a name, as a question the List answers and a stream would not.
- * `[]` names none. `desc` is the filter's descriptor, which is what says which
- * of its fields bound a range.
+ * namesRows is whether every filter of a list sets its `ref` and nothing
+ * beside it, which is what a generated `Watch` takes (payday#494): the List
+ * reads every field a filter sets as one more condition, and the Watch refuses
+ * a filter it would have read as the ref alone -- a range bound, an edge, a
+ * map, anything. `[]` names none.
+ *
+ * Set is presence, as the server reads it: a field given `0`, `""` or `false`
+ * on purpose is set where the field has presence, and a map or a list is set
+ * when it holds something. `isFieldSet` reads an init object as it reads a
+ * message `create` made -- a field left `undefined` is not set, and neither is
+ * one a message keeps unset on its prototype. `desc` is the filter's
+ * descriptor; without one, an init object's own keys are what there is to go
+ * by.
  */
 function namesRows(filters: unknown, desc: DescMessage | undefined): boolean {
 	if (!Array.isArray(filters) || filters.length === 0) return false
 
-	const bounds = desc?.fields.filter((f) => f.number >= RANGE_BASE) ?? []
 	return filters.every((f) => {
-		const v = f as Record<string, unknown> | undefined
-		if (v?.['ref'] === undefined) return false
+		if (typeof f !== 'object' || f === null) return false
+		const v = f as Record<string, unknown>
+		if (desc === undefined) {
+			return v['ref'] !== undefined && Object.entries(v).every(([k, x]) => k === 'ref' || k === '$typeName' || x === undefined)
+		}
 
-		// A message made by `create` keeps an unset field with presence on its
-		// prototype, so it reads as its zero; an init object has no such
-		// field at all. Either way, set is set.
-		const made = desc !== undefined && typeof v['$typeName'] === 'string'
-		return bounds.every((b) => (made ? !isFieldSet(v as never, b) : v[b.localName] === undefined))
+		return desc.fields.every((d) => isFieldSet(v as never, d) === (d.localName === 'ref'))
 	})
 }
 
