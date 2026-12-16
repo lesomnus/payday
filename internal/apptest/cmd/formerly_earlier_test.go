@@ -191,6 +191,13 @@ func copyInto(t *testing.T, from, to *sql.DB, d string, tables, into []*entschem
 					ps[j] = &vs[j]
 				}
 				x.NoError(rows.Scan(ps...))
+				for j, v := range vs {
+					// Scanning a zero-length BLOB can return a typed nil slice.
+					// Bind an empty BLOB again and leave SQL NULL as an untyped nil.
+					if blob, ok := v.([]byte); ok && blob == nil {
+						vs[j] = []byte{}
+					}
+				}
 				_, err := to.ExecContext(ctx, insert, vs...)
 				x.NoError(err, insert)
 			}
