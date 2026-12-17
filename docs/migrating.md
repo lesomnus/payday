@@ -575,6 +575,49 @@ does, and what the gate answers is cleared. A stack with no gate -- the one a
 deployment does its own work through -- reads a secret as stored. See
 [the schema guide](guide/schema.md#a-field-about-a-person).
 
+## The dev server takes its port from `PORT`
+
+**It applies to you** if a tool starts your page's dev server and tells it a
+port: one that copies the repository, runs an install step, and starts
+`npm run dev` in `ts/` with `PORT` set. Run by a person, nothing changes.
+
+The `ts/vite.config.ts` that `pd new` and `pd sandbox init` write from now on
+listens where `PORT` says, where it is set, and strictly: a port in use is a
+start that fails rather than one that moves to the next free port, which is a
+frame on a port nothing answers on; and a value that is not a port is refused,
+naming the variable. Where it is not set, the port is Vite's, as it was, and
+`--port` on the command line wins over both. One written before adds the
+import, the function, and the line in `server`:
+
+```ts
+import { env } from 'node:process'
+
+function port(): { port: number; strictPort: true } | undefined {
+	const v = env['PORT']
+	if (v === undefined) return undefined
+
+	const n = Number(v)
+	if (!/^[0-9]+$/.test(v) || n < 1 || n > 65535) {
+		throw new Error(`PORT is ${JSON.stringify(v)}, which is not a port: the dev server listens on the port PORT names, from 1 to 65535`)
+	}
+
+	return { port: n, strictPort: true }
+}
+
+export default defineConfig({
+	// ...
+	server: {
+		...port(),
+		// ...
+	},
+})
+```
+
+`pd doctor` does not look for it. What such a tool's install step and start
+are, with a sandbox, is [a tool that starts the
+page](guide/client.md#a-tool-that-starts-the-page); the build in it is
+`pd sandbox build`, which is new and asks nothing of an app.
+
 ## A shared sandbox keeps its files beside its database, not in it
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`, a

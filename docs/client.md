@@ -186,8 +186,20 @@ $ go tool pd sandbox init .
 It writes `wasm/main.go` — the second entry point — and the page's half:
 `ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, and a `ts/vite.config.ts`
 carrying the two settings the page needs plus the compression a demo build
-wants. Then it prints the build, which is not run for you because it fetches a
-module and writes tens of megabytes.
+wants. Then it prints what is left to type, the build among it, which is not run
+for you because it fetches a module and writes tens of megabytes. The build is
+a command of its own, run again after every change to the Go:
+
+```sh
+$ go tool pd sandbox build .
+```
+
+It copies the toolchain's `wasm_exec.js` into `ts/public/` and compiles
+`wasm/` for `js/wasm` to `ts/public/app.wasm`, with `-tags grpcnotrace`, using
+the `go` the app's directory resolves; the compiler's output is its own, and a
+build that fails is a non-zero exit. It is the second half of an install step,
+after the page's packages ([a tool that starts the
+page](guide/client.md#a-tool-that-starts-the-page)).
 
 **`pd new` does not write it, and that is a decision.** `wasm/main.go` imports
 `github.com/lesomnus/grpc-dgram`, which becomes a *direct* requirement of your

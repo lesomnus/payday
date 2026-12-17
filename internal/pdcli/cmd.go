@@ -428,7 +428,7 @@ func NewCmdSandbox() *xli.Command {
 		Brief: "run this app inside the page it serves",
 		Synop: "pd sandbox <command>",
 
-		Commands: []*xli.Command{NewCmdSandboxInit()},
+		Commands: []*xli.Command{NewCmdSandboxInit(), NewCmdSandboxBuild()},
 
 		Handler: xli.RequireSubcommand(),
 	}
@@ -473,6 +473,39 @@ func NewCmdSandboxInit() *xli.Command {
 			for _, v := range vs {
 				cmd.Printf("    %s\n", v)
 			}
+
+			return nil
+		}),
+	}
+}
+
+// NewCmdSandboxBuild is `pd sandbox build`.
+//
+// No flags. What it builds and where are what the page `pd sandbox init`
+// writes asks for, and a flag that moved either would be a page that asks for
+// one thing and a build that writes another.
+func NewCmdSandboxBuild() *xli.Command {
+	return &xli.Command{
+		Name:  "build",
+		Brief: "build what the page runs: the app for js/wasm, and the toolchain's wasm_exec.js",
+		Synop: "pd sandbox build [DIR]",
+
+		Args: arg.Args{
+			&arg.String{Name: "DIR", Brief: "the app; the working directory by default", Optional: true},
+		},
+
+		Handler: xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
+			l, err := discover(cmd)
+			if err != nil {
+				return err
+			}
+
+			v, err := (Sandbox{Layout: l}).Build(ctx, cmd.Writer, cmd.ErrWriter)
+			if err != nil {
+				return err
+			}
+
+			cmd.Printf("pd: wrote %s and %s, %.1f MB\n", v.Exec, v.Module, float64(v.Size)/(1<<20))
 
 			return nil
 		}),

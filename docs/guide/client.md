@@ -630,6 +630,75 @@ visit. Three of the four fields are worth putting on the screen:
 `internal/apptest/ts/src/devtools-page.tsx` in this repository draws all of it,
 in about forty lines.
 
+### A tool that starts the page
+
+More and more of the tools somebody works on a page with start the project
+themselves: a design canvas, a coding agent's preview, a cloud workspace. Each
+does the same three things. It copies the repository's tracked files somewhere;
+it runs **an install step**, once, with minutes to spare; and it starts **the
+dev server as a foreground command with no terminal**, telling it its port in
+`PORT`, and expects one process to be listening there within a minute. Whoever
+configures it -- often an agent reading the app's `CLAUDE.md` -- needs those two
+commands to exist and to be said. With a sandbox, the page needs no backend
+for either, and an app gives:
+
+```sh
+# the install step, from the app's root: the page's packages, then what the page runs
+cd ts && npm ci && cd .. && go tool pd sandbox build .
+
+# the start, in ts/
+npm run dev
+```
+
+`npm ci` installs what `ts/package-lock.json` holds, so the lock is one of the
+tracked files. `pd sandbox build` puts `app.wasm` and the toolchain's
+`wasm_exec.js` in `ts/public/` -- tens of megabytes built from the tracked Go,
+which is why they are built here rather than committed -- so the machine it
+runs on has Go. It fails with the compiler's words and a non-zero exit, which
+is what an install step is read by.
+
+The directory the dev server runs in is `ts/`, and it is one foreground
+process. The `vite.config.ts` that `pd new` and `pd sandbox init` write takes
+its port from `PORT` where it is set, and strictly: a port in use is a start
+that fails rather than one that moves to the next, and a value that is not a
+port is refused naming the variable. With no `PORT` it is 5173, as it was; a
+`--port` on the command line wins over both. An app written before adds the
+lines ([migrating](../migrating.md#the-dev-server-takes-its-port-from-port)).
+
+What somebody working in it meets:
+
+- **A reload is a fresh server.** New instance, new database, the seed and
+  nothing else, and the tool's own reload after an edit is one too -- unless
+  the frames share one, next.
+- **Frames and tabs share nothing, unless asked.** Several frames or tabs on
+  one origin share one server and its data with `VITE_PAYDAY_SANDBOX=shared`
+  in the start's environment, which the `sandbox.ts` `pd sandbox init` writes
+  reads ([one server for every tab](#two-people-at-once-one-server-for-every-tab)).
+  Each frame can then call as somebody else, the way each tab does. Sharing
+  needs a secure context: `localhost` or `https://`.
+- **A state worth showing is one a URL reaches.** A frame is opened at a URL
+  and reloaded at will, so a screen that is only reached by clicking through
+  is one the tool cannot show again.
+
+How the page chooses the sandbox over a server is the app's own. payday writes
+`ts/src/sandbox.ts` and does not edit a `main.tsx` a person wrote, so the
+choice is a few lines there, decided by whatever the app likes that the tool's
+start reaches -- a file it copies, or the URL it opens. Where `main.tsx` makes
+its transport and its file client:
+
+```ts
+import { start } from './sandbox.js'
+
+const sb = await start()
+// in place of createConnectTransport({ baseUrl: ADDR, ... }); it says who is
+// calling by being wrapped, as above
+const transport = sb.transport
+const files = new AssetClient({ ...sb.assets, headers: { authorization: `Plain ${who}` }, blobSrc: true })
+```
+
+The rest of the page is the code that runs against a server, which is the
+reason the sandbox is worth having.
+
 ### The registry a Connect transport is handed
 
 A transport that speaks Connect's JSON -- `createConnectTransport`, which is
