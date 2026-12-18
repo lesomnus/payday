@@ -119,6 +119,97 @@ func (h hop) Do(req *http.Request) (*http.Response, error) {
 	return res, err
 }
 
+// closedAfterSend keeps a forward's `Close` from overtaking its `Send`
+// (payday#497).
+//
+// # What it stands in front of
+//
+// vanguard's forward sends on one goroutine and, once the answer has ended --
+// a page that went away ends it with no answer at all -- closes the stream on
+// another without waiting for the first, where connect's [connect.ClientStream]
+// lets `Close` run alongside `Receive` and nothing else. A `Close` before
+// anything was sent starts the request (connect's `CloseWrite` does), and that
+// request's header is the map the first `Send` then writes into -- while [hop]
+// has handed the same map to grpc-go, which reads it: a concurrent map read and
+// write, which the runtime ends the process for. One page that leaves at the
+// wrong instant is every caller's server gone.
+//
+// It is vanguard's to mend and is reported there
+// (connectrpc/vanguard-go#219): it shows with vanguard, connect and `net/http`
+// alone, and no hop. This goes when a vanguard that waits for its sender is
+// the one payday builds with, and
+// `TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace` under the race
+// detector is what says so.
+//
+// # Why here
+//
+// So the two take turns: `Close` waits for a `Send` already under way, and a
+// `Send` after it is the end of the stream. It is the narrowest place that
+// holds both calls, and an app gets it with payday and nothing else.
+//
+//   - A vanguard of payday's own, by `replace`, mends payday's tests and no
+//     app: a `replace` is read only in the module being built, and an app
+//     builds payday as a dependency.
+//   - A later connect (v2.2.0) was not seen to race on the header, and still
+//     races on the request's body between the same two calls.
+//
+// # What a `Close` waits for
+//
+// No longer than the call. A `Send` under way ends when its request does, and
+// the hop ends that when the server has answered or the caller has gone,
+// closing the body it was given either way
+// (`TestTheHopClosesTheBodyItWasGiven`).
+func closedAfterSend(next connect.ClientFunc) connect.ClientFunc {
+	return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+		s, err := next(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+
+		return &turns{ClientStream: s}, nil
+	}
+}
+
+// turns is a client stream whose sending side and whose `Close` are never
+// under way together. `Receive` is not held: connect lets `Close` run beside
+// it, and a `Close` is what unblocks one.
+type turns struct {
+	connect.ClientStream
+
+	mu     sync.Mutex
+	closed bool
+}
+
+func (t *turns) SendHeaders() error {
+	return t.sending(t.ClientStream.SendHeaders)
+}
+
+func (t *turns) Send(msg any) error {
+	return t.sending(func() error { return t.ClientStream.Send(msg) })
+}
+
+func (t *turns) CloseSend() error {
+	return t.sending(t.ClientStream.CloseSend)
+}
+
+func (t *turns) sending(f func() error) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return io.EOF
+	}
+
+	return f()
+}
+
+func (t *turns) Close() error {
+	t.mu.Lock()
+	t.closed = true
+	t.mu.Unlock()
+
+	return t.ClientStream.Close()
+}
+
 // made is the response once its head is ready, or the error of a call that
 // ended with none: a caller that went away first.
 //

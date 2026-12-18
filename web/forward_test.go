@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -1011,4 +1012,91 @@ func TestAServerThatEndsFirstEndsTheCall(t *testing.T) {
 				"a goroutine of the hop or the forward outlived its call")
 		})
 	}
+}
+
+// TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace: pages that go away at
+// once, or a moment into the call, in every wire the entrance speaks -- and
+// the forward's `Close` never meets its `Send`, nothing of a call is left
+// behind, and the server answers the next one (payday#497).
+//
+// **It is the race detector that fails this**, which is why CI runs it once
+// more under `-race`: the two calls meeting is a read and a write of one map,
+// which with no detector is nothing at all on most runs and the process gone
+// on the rest. Without the detector it still holds the other two.
+//
+// A page leaves between at once and two milliseconds in because that is where
+// the two meet: the forward closes the stream when the answer ends, and a page
+// that has gone is an answer that ended before the request was sent. Three in
+// four leave, and the fourth is read to its end, so that the calls that go
+// well are among the ones that do not.
+func TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace(t *testing.T) {
+	x := require.New(t)
+	e := enter(t, false)
+
+	msg, err := proto.Marshal(sampleOf(t, `{"text":"two"}`))
+	x.NoError(err)
+
+	shapes := []struct {
+		method, ct string
+		body       []byte
+	}{
+		{"Echo", "application/json", []byte(`{"text":"two"}`)},
+		{"Echo", "application/proto", msg},
+		{"Count", "application/connect+json", framed(0, []byte(`{"text":"two"}`))},
+		{"Count", "application/grpc-web+proto", framed(0, msg)},
+		{"Echo", "application/grpc-web+proto", framed(0, msg)},
+	}
+
+	// Two thousand, because the two meet only now and then: with nothing
+	// between them, four hundred such calls met in half the runs under the
+	// detector, and this many in nearly all.
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 32)
+	for i := range 2000 {
+		limit <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-limit }()
+
+			sh := shapes[i%len(shapes)]
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			r, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url+"/payday.webtest.Samples/"+sh.method, bytes.NewReader(sh.body))
+			if err != nil {
+				return
+			}
+			r.Header.Set("Content-Type", sh.ct)
+			if strings.HasPrefix(sh.ct, "application/json") || sh.ct == "application/proto" {
+				r.Header.Set("Connect-Protocol-Version", "1")
+			}
+			if i%4 != 0 {
+				go func() {
+					time.Sleep(time.Duration(rand.IntN(2000)) * time.Microsecond)
+					cancel()
+				}()
+			}
+
+			res, err := e.client.Do(r)
+			if err != nil {
+				return
+			}
+			_, _ = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+		})
+	}
+	wg.Wait()
+
+	x.Eventually(func() bool { return hops() == 0 }, 5*time.Second, 10*time.Millisecond,
+		"a goroutine of the hop or the forward outlived a page that left")
+
+	res := e.post(t, t.Context(), "Echo", "application/json", []byte(`{"text":"two"}`))
+	x.Equal(http.StatusOK, res.StatusCode)
+	b, err := io.ReadAll(res.Body)
+	x.NoError(err)
+
+	var got struct {
+		Text string `json:"text"`
+	}
+	x.NoError(json.Unmarshal(b, &got), "%s", b)
+	x.Equal("two", got.Text)
 }

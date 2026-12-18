@@ -349,7 +349,7 @@ func Transcode(s *grpc.Server, opts ...Option) (http.Handler, error) {
 	client := connect.NewClient(connecthttp.NewTransport(hop{s}, inProcess,
 		connecthttp.WithGRPC(),
 		connecthttp.WithReadMaxBytes(0),
-	))
+	), closedAfterSend)
 
 	front := connect.NewServer(readably(limit))
 	for _, name := range names {
