@@ -194,6 +194,27 @@ jobs:
       # both file stores. The pdcli job runs the remaining root tests.
       - run: ./scripts/test.sh --ci-database
 
+      # The one test here that asks for the race detector, run with it
+      # (payday#497). vanguard's forward closes a stream it may still be
+      # sending on (connectrpc/vanguard-go#219), and `web` keeps the two apart
+      # (`closedAfterSend`). The two meeting is a read and a write of one map:
+      # the suite, run with no detector, passes over it on most runs and
+      # loses the process to it on the rest, so there this test says only that
+      # the server still answers.
+      #
+      # Ten times, because one run does not always meet it: without the guard
+      # one in seven met nothing on four processors and one in two on two. Ten
+      # together missed it in no process of twelve, and are a few seconds.
+      # And this test, not the suite under the detector: that is several times
+      # the suite, for the one place where two goroutines of somebody else's
+      # are known to share a stream of ours. `-v` and the `grep` because a
+      # test renamed is a `-run` that matches nothing, which passes.
+      - name: a page that leaves early, under the race detector
+        shell: bash
+        run: |
+          go test -race -count=10 -run '^TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace$' -v ./web/ | tee "$RUNNER_TEMP/race.out"
+          [ "$(grep -c -- '^--- PASS: TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace (' "$RUNNER_TEMP/race.out")" = 10 ]
+
       # And that payday still builds for the browser, which is a promise about
       # the runtime -- no file system, no listener, no network assumed -- that
       # is only kept by being checked.
