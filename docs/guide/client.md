@@ -525,7 +525,13 @@ committed before its answer was lost.
 Caller cancellation still reports cancellation and ordinary server refusals
 keep their codes. `box.close()` stops the server permanently; reachability
 cannot reopen a closed instance. The switch applies to `box.transport`, not to
-a separate connection an application opens directly from `box.sock`.
+a separate connection an application opens directly from `box.sock`, and to
+this tab alone: with the tabs sharing a server, the others keep calling.
+
+A server of the tab's own that stops on its own — a panic, a `log.Fatal` after
+it was up — is `state.connected: false` with the reason in `state.error`, told
+to `watch`, and its calls fail `Unavailable`. Nothing starts it again but
+`box.reset()`.
 
 ### Two people at once: one server for every tab
 
@@ -567,6 +573,14 @@ tab:
 await box.reset()   // every tab: a disconnection, then a new generation
 ```
 
+It rejects, with why, in the tab that asked when the new generation's server
+does not start, and calling it again asks again. A follower learns that from a
+leader of this payday or later; under a tab opened before a deploy, its reset
+waits for a server of another generation, as it used to. What it starts again
+is the server's database and files. The module kept in the Cache API stays, and
+so does the page's IndexedDB mirror unless it is opened with the generation in
+its identity.
+
 `generation` changing means the data is not the data any more: a reset, or a
 module rebuilt since the data was made, which starts afresh on its own because
 there is no migration in a page. A change of leader does not change it. A page
@@ -601,6 +615,7 @@ page decides:
 const box = await start({
 	worker: new URL('./sandbox-worker.ts', import.meta.url),
 	onProgress: (v) => setGot(v),   // { loaded, total, from, keeping }
+	onBoot: (v) => setStep(v),      // loading, compiling, starting, waiting, retrying, ready
 })
 ```
 
@@ -627,7 +642,28 @@ visit. Three of the four fields are worth putting on the screen:
   `http://172.17.0.2:5173` — by address rather than through a forwarded port —
   has nowhere to keep anything.
 
-`internal/apptest/ts/src/devtools-page.tsx` in this repository draws all of it,
+**Draw what comes after the bytes.** The bar is full, or never fills — `total`
+is 0 for the `.br` a static host serves — and the server still has to start:
+the compiler finishes, a worker starts, the program seeds an empty database.
+`onBoot` says each step, from the moment `start` is called, so the page can say
+`compiling`, `starting`, or in `shared` `waiting` for another tab's server, and
+show `retrying` with its `error` rather than a spinner. `ready` means a call
+made now is answered; there is no need to make one to find out. In `shared` the
+same steps come again mid-session, when the tab running the server goes and
+this one takes over — which is also when `onProgress` is told again.
+
+**Raise `readyTimeoutMs` for a large seed.** Starting is held to ten seconds,
+and the seed is in them: the program seeds before it serves. A first visit that
+fails with `no globalThis.drpcServe after 10000 ms` while a reload on the kept
+database starts fine is this.
+
+**Pass a `signal` from an effect.** React runs an effect twice under
+StrictMode; aborting the first run's start rejects it with the reason and takes
+its worker and, in `shared`, its locks with it, so the second run's start is a
+first one. Once `start` has answered it is `close()` that stops it — see
+[client.md §2](../client.md#saying-how-far-along-it-is-and-not-fetching-it-twice).
+
+`internal/apptest/ts/src/devtools-page.tsx` in this repository draws the bytes,
 in about forty lines.
 
 ### The registry a Connect transport is handed
