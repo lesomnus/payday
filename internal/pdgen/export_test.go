@@ -13,3 +13,7 @@ var PaydayCalls = paydayCalls
 
 // ContractForms is [contractForms], for the test that says the whole set.
 var ContractForms = contractForms
+
+// Holds is [Entity.holds], for the test of which columns hold files rather
+// than being one.
+func (v *Entity) Holds(name string) bool { return v.holds(name) }
