@@ -663,7 +663,111 @@ first one. Once `start` has answered it is `close()` that stops it — see
 [client.md §2](../client.md#saying-how-far-along-it-is-and-not-fetching-it-twice).
 
 `internal/apptest/ts/src/devtools-page.tsx` in this repository draws the bytes,
-in about forty lines.
+in about forty lines. Or let payday draw all of it, below.
+
+### A loading screen and an overlay, ready-made
+
+`@lesomnus/payday/react/sandbox` draws what the two sections above describe:
+a screen for the wait before there is a server, and a corner of the running
+app with the sandbox's controls in it. It is in three layers, so an app with
+its own design takes the part it wants:
+
+| | |
+| --- | --- |
+| `useSandboxStart(opts)` | calls `start` and answers the phase: `{ boot, load, retried, sandbox, error, retry }` |
+| `useSandboxState(box)` | `box.state`, kept current through `watch` |
+| `useSandboxReset(box)` | `{ reset, pending, error }`: one reset at a time, and a failure kept rather than thrown |
+| `<SandboxScreen opts children>` | the wait, drawn with the first hook; then `children(box, phase)` |
+| `<SandboxOverlay sandbox boot? corner? onGeneration?>` | the toggle and its panel |
+
+The hooks draw nothing. The two components bring their own look, as
+[the panel](#8-the-panel) does — inline styles, no stylesheet — and follow the
+viewer's light or dark theme; `className` and `style` on each are the way to
+move or adjust one.
+
+Wire it outside everything else, because nothing else can exist before the
+transport does, and behind the app's own switch, so that a build for a real
+server imports none of it:
+
+```tsx
+// main.tsx
+if (import.meta.env.VITE_PAYDAY_SANDBOX) {
+	const { SandboxOverlay, SandboxScreen } = await import('@lesomnus/payday/react/sandbox')
+	const opts = { worker: new URL('./sandbox-worker.ts', import.meta.url), mode: 'shared' as const }
+
+	root.render(
+		<SandboxScreen opts={opts}>
+			{(box, phase) => (
+				<>
+					<App transport={box.transport} />
+					<SandboxOverlay sandbox={box} boot={phase.boot} onGeneration={() => location.reload()} />
+				</>
+			)}
+		</SandboxScreen>,
+	)
+} else {
+	root.render(<App transport={createConnectTransport({ baseUrl: ADDR })} />)
+}
+```
+
+**The screen** says which step the start is at: the module being read — and
+whether it is downloading or coming from the last visit, with a bar when the
+length is known and a count when it is not — compiling, starting the server,
+which on a first visit includes the seed, waiting for another tab's server, a
+retry with its reason, and a start that failed, with its cause and a Retry
+button that starts again in the same page. A tab that waits for another tab's
+server draws no download, because it does none. `keeping: false` gets its line,
+about the secure context. Once `start` answers it renders `children`, and a
+later step — another tab taking over, a reset — leaves the app where it is: that
+is the overlay's to say.
+
+**The options are read once per attempt**, on mount and on each Retry, and not
+compared: they are a new object every render, and a start is a server and a
+seed. To start with other options, call `retry()` from the hook, or remount
+with a `key`. Under StrictMode the first start is abandoned with `signal` and
+never becomes a second server; unmounting the screen closes the sandbox it
+started. `onBoot`, `onProgress` and `signal` given in `opts` are told too, beside
+the hook's own.
+
+**The overlay** renders nothing at all for `sandbox={undefined}`; there is no
+sandbox flag to check, and a page against a real server has no sandbox to
+hand it. Open, it says where the data is — this tab's memory when
+`state.role` is `solo`, the browser's storage shared by the origin's tabs when
+it is `leader` or `follower` — whether the tab is connected and who runs the
+server, a server that stopped (`state.error`), and a start in the middle of the
+session when given `boot`. Its toggle sits in the top right unless `corner`
+says otherwise: the bottom edge is Devtools' handle and sheet, and the right
+edge its bytes view only when that is open.
+
+- **Simulate offline** is `box.reachable`, and it is labelled as **this tab
+  only**, because it is: the other tabs keep calling, through this one if it
+  runs the server.
+- **Reset sandbox** asks first, and says what is erased: the server's database
+  and files, for every tab of the origin that shares the sandbox — or this
+  tab's own, for `solo`. The cached module stays, and so does anything the page
+  keeps itself, such as an IndexedDB mirror. Cancel changes nothing. While the
+  reset is in flight the button does nothing more; a failure shows its cause and
+  a Try again.
+
+What a page does with **a new generation** is its own: `onGeneration` is told
+it, from a reset in any tab or a rebuilt module, and not the generation the page
+started on. Reloading, as above, drops every cache and every path to a row that
+no longer exists in one line.
+
+Every string is in `labels`, one prop per component, typed, with a function
+where a value goes into it; `defaultScreenLabels` and `defaultOverlayLabels` are
+the English:
+
+```tsx
+<SandboxOverlay sandbox={box} labels={{ reset: t('sandbox.reset'), confirmBody: (shared) => t(shared ? 'sandbox.all' : 'sandbox.one') }} />
+```
+
+The overlay and the dialog are fixed-positioned, so they take no space from the
+app and opening one moves nothing; an ancestor with a `transform` makes
+`fixed` relative to it, so mount them outside one. Keyboard: the toggle is a
+button, Escape closes the panel or the dialog and returns to the toggle, and the
+dialog keeps focus until it is answered. `internal/apptest/ts/src/ui-page.tsx`
+in this repository is a page wired this way.
 
 ### The registry a Connect transport is handed
 

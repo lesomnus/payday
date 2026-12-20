@@ -376,6 +376,42 @@ start left running would be a second server in the page, and in `shared` one
 holding the files' store the second is about to open. Once `start` has
 answered, the signal does nothing; `close()` stops a sandbox that started.
 
+### A screen and an overlay payday draws
+
+Every app that ran in the sandbox was drawing the same wait and the same
+controls — a loading screen, a start deadline and its retry, a reset button —
+and guessing at the parts the runtime did not say yet, such as estimating
+"starting" from a byte count. `@lesomnus/payday/react/sandbox` is that, drawn
+once over what is above: `onBoot` and `onProgress` for the wait, `state` and
+`watch` for where a tab stands, `reset` and `reachable` for the controls. [The
+guide](guide/client.md#a-loading-screen-and-an-overlay-ready-made) is how to
+mount it. Three things about it are decisions:
+
+**Hooks under components, labels over both.** The logic — the start under
+StrictMode, one reset at a time, the state through `watch` — is hooks that draw
+nothing, and the two components draw them in inline styles, as Devtools does.
+An app with its own design system takes the hooks; one with its own
+translations hands each component its `labels`. Neither forks the part that is
+not about looks.
+
+**"Only in the sandbox" is a `Sandbox`, not a flag.** The overlay takes the
+sandbox and renders nothing without one, and the runtime has no mode to ask —
+an app called `start` or it did not. A build for a real server keeps the import
+behind its own switch, as a dynamic `import()`, and carries none of it.
+
+**What it says is what the runtime can say.** Storage is read off `state.role`:
+`solo` is a server of the tab's own, in memory; `leader` and `follower` are the
+shared server, which keeps its database in the origin's private file system.
+`solo` does not say whether `tab` was asked for or `shared` was and could not be
+had — the runtime says that once, on the console — so the overlay says what is
+true either way: in memory, until a reload. The reset's confirmation states the
+scope `reset()` has: the server's database and files, in every tab sharing it,
+and not the cached module or what the page keeps itself. And the offline switch
+is labelled as this tab's, because `reachable` is.
+
+What a page does on a new generation is not decided inside it: the overlay
+tells `onGeneration`, and the app chooses — the template reloads.
+
 ### What the sandbox is not
 
 It is not the local store. They get confused because both put data in the
