@@ -26,7 +26,7 @@ import { ResourceService, SearchResponseSchema } from '../../gen/payday/resource
 import { WatchEventSchema } from '../../gen/payday/watch_pb.js'
 import { CHUNK, METHOD } from './assets.js'
 import type { Sandbox } from './index.js'
-import { backoff, begin, channelName, differs, dirName, dirOf, envOf, leaderLock, SANDBOX_DIR, tabLock, type Channel, type Deps, type Host, type Keep, type Kept, type Locks, type Message, type State, type Validator } from './shared.js'
+import { backoff, begin, channelName, differs, dirName, dirOf, envOf, leaderLock, SANDBOX_DIR, tabLock, type AbortSignal, type Boot, type Channel, type Deps, type Host, type How, type Keep, type Kept, type Locks, type Message, type State, type Validator } from './shared.js'
 
 declare function structuredClone<T>(v: T): T
 declare function queueMicrotask(f: () => void): void
@@ -41,6 +41,7 @@ declare const MessageChannel: { new (): { port1: Port; port2: Port } }
 declare const Headers: { new (init?: Record<string, string>): Record<string, unknown> }
 declare const TextEncoder: { new (): { encode(v: string): Uint8Array } }
 declare const TextDecoder: { new (): { decode(v: Uint8Array): string } }
+declare const AbortController: { new (): { readonly signal: AbortSignal; abort(reason?: unknown): void } }
 
 // ---------------------------------------------------------------------------
 // the origin: a lock manager and a channel, both shared by every tab
@@ -193,6 +194,9 @@ interface Live {
 	// The signal of every Watch it is serving, to see one end.
 	readonly watches: { caller: string; signal: { aborted: boolean } }[]
 	closed: boolean
+	// die is the program ending on its own, as a panic or a `log.Fatal` does:
+	// nothing in the tab asked for it.
+	die(cause: unknown): void
 }
 
 // Store is the origin's `localStorage` and private file system, as far as a
@@ -243,9 +247,16 @@ class Origin {
 	// What the next server says it runs, and whether a probe says it changed.
 	build = 'v1'
 	failing = false
+	// How many of the next servers fail to start, as `failing` does for all.
+	failNext = 0
 	hanging = false
+	// A load that never answers until it is abandoned.
+	stalling = false
 	boots = 0
 	loads = 0
+	// The signal every load and every start was handed, in order.
+	readonly loadSignals: (AbortSignal | undefined)[] = []
+	readonly bootSignals: (AbortSignal | undefined)[] = []
 	probes: Validator[] = []
 	readonly store = new Store()
 	// Settled once a server is holding a file's request half way, to be in
@@ -253,20 +264,33 @@ class Origin {
 	held!: () => void
 	readonly holding = new Promise<void>((r) => { this.held = r })
 
-	load() {
+	load(how?: { compiling?: () => void; signal?: AbortSignal }) {
 		this.loads++
+		this.loadSignals.push(how?.signal)
 		const validator = { etag: this.build }
-		return Promise.resolve({ validator, start: (env?: Record<string, string>) => this.boot(validator, env) })
+		const mod = { validator, start: (env?: Record<string, string>, signal?: AbortSignal) => this.boot(validator, env, signal) }
+		if (this.stalling) {
+			// As a fetch handed the signal does: nothing until it is aborted,
+			// and then the reason.
+			return new Promise<typeof mod>((_, reject) => how?.signal?.addEventListener('abort', () => reject(how.signal!.reason), { once: true }))
+		}
+		how?.compiling?.()
+		return Promise.resolve(mod)
 	}
 
-	boot(validator: Validator, env: Record<string, string> | undefined): Promise<Host> {
+	boot(validator: Validator, env: Record<string, string> | undefined, signal?: AbortSignal): Promise<Host> {
 		this.boots++
+		this.bootSignals.push(signal)
 		if (this.failing) return Promise.reject(new Error('the module would not start'))
+		if (this.failNext > 0) {
+			this.failNext--
+			return Promise.reject(new Error('the module would not start'))
+		}
 		if (this.hanging) return new Promise(() => {})
 
 		const gw = new PortGateway()
 		const server = new Server(gw)
-		const live: Live = { n: this.servers.length + 1, host: undefined as never, env, watches: [], closed: false }
+		const live: Live = { n: this.servers.length + 1, host: undefined as never, env, watches: [], closed: false, die: () => {} }
 		const caller = (ctx: ServerContext) => ctx.metadata?.['authorization']?.[0] ?? 'nobody'
 
 		// The server's database: in the directory it was handed, which
@@ -340,13 +364,19 @@ class Origin {
 				exit('closed')
 			},
 		}
+		live.die = (cause) => {
+			if (live.closed) return
+			live.closed = true
+			gw.close()
+			exit(cause)
+		}
 		this.servers.push(live)
 		return Promise.resolve(live.host)
 	}
 
 	deps(warn: (m: string) => void = () => {}): Deps {
 		return {
-			load: () => this.load(),
+			load: (how) => this.load(how),
 			probe: async (v) => {
 				this.probes.push(v)
 				return v.etag !== this.build
@@ -356,9 +386,11 @@ class Origin {
 		}
 	}
 
-	tab(name = 'payday', env?: Record<string, string>): Tab {
-		const owner = new Owner()
+	// tab is a page of the origin starting a sandbox. Given `owner`, it is
+	// another start in a page that already made one.
+	tab(name = 'payday', env?: Record<string, string>, how: How = {}, owner = new Owner()): Tab {
 		const channels: FakeChannel[] = []
+		const steps: Boot[] = []
 		const deps: Deps = {
 			...this.deps(),
 			sharing: () => ({
@@ -371,13 +403,15 @@ class Origin {
 				keep: this.store,
 			}),
 		}
-		const box = begin('shared', name, deps, env)
+		const box = begin('shared', name, deps, env, { ...how, onBoot: (v) => { steps.push(v); how.onBoot?.(v) } })
 		void box.catch(() => {})
 		const states: State[] = []
 		const t: Tab = {
 			box,
 			owner,
 			states,
+			steps,
+			channels,
 			ready: async () => {
 				const b = await box
 				b.watch((s) => states.push(s))
@@ -403,6 +437,9 @@ interface Tab {
 	box: Promise<Sandbox>
 	owner: Owner
 	states: State[]
+	// Every step [Opts.onBoot] was told, in order.
+	steps: Boot[]
+	channels: FakeChannel[]
 	ready(): Promise<Sandbox>
 	crash(): void
 }
@@ -1045,5 +1082,364 @@ describe('what the page hands the server', () => {
 		// The prefix is the sandbox's, and nothing else of payday's name is.
 		await begin('tab', 'payday', o.deps(), { PAYDAY_OTHER: '1' })
 		expect(o.servers[0]?.env).toEqual({ PAYDAY_OTHER: '1' })
+	})
+})
+
+// What a page is told before `start` answers, and whenever the server is
+// being put up again after it: see [Boot].
+describe('the steps of a start', () => {
+	const names = (v: Boot[]) => v.map((b) => b.step)
+
+	it('says each, in a tab of its own', async () => {
+		const o = origin()
+		const steps: Boot[] = []
+		const box = begin('tab', 'payday', o.deps(), undefined, { onBoot: (v) => steps.push(v) })
+
+		// From the moment it is called, and not once it answers. (This
+		// module loads at once, so `compiling` follows in the same turn.)
+		expect(steps[0]?.step).toBe('loading')
+		await box
+		expect(names(steps)).toEqual(['loading', 'compiling', 'starting', 'ready'])
+
+		// A reset starts the module already compiled: no bytes, and no
+		// compile.
+		await (await box).reset()
+		expect(names(steps)).toEqual(['loading', 'compiling', 'starting', 'ready', 'starting', 'ready'])
+	})
+
+	it('says nothing more, and calls nothing, once the page\'s callback threw', async () => {
+		const o = origin()
+		let told = 0
+		const box = await begin('tab', 'payday', o.deps(), undefined, { onBoot: () => { told++; throw new Error('the page\'s own') } })
+		expect(told).toBe(4)
+		expect(box.state.connected).toBe(true)
+	})
+
+	it('says a leader loads and a follower waits', async () => {
+		const o = origin()
+		const a = o.tab()
+		await a.ready()
+		const b = o.tab()
+		await b.ready()
+
+		expect(names(a.steps)).toEqual(['waiting', 'loading', 'compiling', 'starting', 'ready'])
+		// The follower read no bytes and compiled nothing: the other tab did.
+		expect(names(b.steps)).toEqual(['waiting', 'ready'])
+	})
+
+	it('says it again in the tab that takes over mid-session, which loads the module again', async () => {
+		const o = origin()
+		const a = await o.tab().ready()
+		const b = o.tab()
+		await b.ready()
+		const c = o.tab()
+		await c.ready()
+		expect(o.loads).toBe(1)
+
+		a.close()
+		await until('b to lead', () => b.steps.at(-1)?.step === 'ready' && b.steps.length > 2)
+		await until('c to follow it', () => c.steps.at(-1)?.step === 'ready' && c.steps.length > 2)
+
+		// The tab that took over is told why its bytes are being read again;
+		// the other waited and is back.
+		expect(names(b.steps)).toEqual(['waiting', 'ready', 'waiting', 'loading', 'compiling', 'starting', 'ready'])
+		expect(names(c.steps)).toEqual(['waiting', 'ready', 'waiting', 'ready'])
+		expect(o.loads).toBe(2)
+	})
+
+	it('says a reset, in the leader and the followers', async () => {
+		const o = origin()
+		const a = o.tab()
+		const leader = await a.ready()
+		const b = o.tab()
+		await b.ready()
+
+		await leader.reset()
+		await until('the follower back', () => b.steps.length === 4)
+		expect(names(a.steps).slice(-2)).toEqual(['starting', 'ready'])
+		expect(names(b.steps)).toEqual(['waiting', 'ready', 'waiting', 'ready'])
+	})
+
+	it('says a start that failed and when this tab tries again, and what a tab that waits can know', async () => {
+		const o = origin()
+		const a = await o.tab().ready()
+		// `b` asks for the lock before `c`, so it takes over and fails.
+		const b = o.tab()
+		await b.ready()
+		const c = o.tab()
+		await c.ready()
+
+		o.failNext = 1
+		const before = Date.now()
+		a.close()
+		await until('b to fail', () => b.steps.some((v) => v.step === 'retrying'))
+
+		// The tab whose server failed knows its own wait.
+		const own = b.steps.find((v) => v.step === 'retrying')
+		expect(own).toMatchObject({ error: { message: 'the module would not start' } })
+		const at = own?.step === 'retrying' ? own.at : undefined
+		expect(at).toBeGreaterThanOrEqual(before + backoff(1))
+		expect(at).toBeLessThanOrEqual(Date.now() + backoff(1))
+
+		// A tab that waits is told the reason the failing tab posted, and not
+		// when: any tab that asks for the lock may take it first and try at
+		// once, which `c` is about to.
+		await until('c to hear it', () => c.steps.some((v) => v.step === 'retrying'))
+		expect(c.steps.find((v) => v.step === 'retrying')).toMatchObject({ error: { message: 'the module would not start' }, at: undefined })
+		await until('c to lead', () => c.steps.at(-1)?.step === 'ready' && o.servers.some((v) => !v.closed))
+		expect(names(c.steps).slice(-5)).toEqual(['retrying', 'loading', 'compiling', 'starting', 'ready'])
+	})
+
+	it('says nothing once the sandbox is closed', async () => {
+		const o = origin()
+		const a = o.tab()
+		const box = await a.ready()
+		const n = a.steps.length
+		box.close()
+		await new Promise<void>((r) => { setTimeout(() => r(), 20) })
+		expect(a.steps.length).toBe(n)
+	})
+})
+
+describe('a start abandoned', () => {
+	const reason = new Error('the component went away')
+
+	it('rejects with the reason before anything is asked for, when it was aborted already', async () => {
+		const o = origin()
+		const stop = new AbortController()
+		stop.abort(reason)
+		await expect(begin('tab', 'payday', o.deps(), undefined, { signal: stop.signal })).rejects.toBe(reason)
+		await expect(o.tab('payday', undefined, { signal: stop.signal }).box).rejects.toBe(reason)
+		expect(o.loads).toBe(0)
+		expect(o.locks.asked).toEqual([])
+		expect(o.hub.opened).toEqual([])
+	})
+
+	it('stops the download, in a tab of its own, and starts again in the same page', async () => {
+		const o = origin()
+		o.stalling = true
+		const stop = new AbortController()
+		const steps: Boot[] = []
+		const box = begin('tab', 'payday', o.deps(), undefined, { signal: stop.signal, onBoot: (v) => steps.push(v) })
+		await until('a load', () => o.loads === 1)
+		stop.abort(reason)
+
+		await expect(within(box, 'the start')).rejects.toBe(reason)
+		expect(o.loadSignals[0]?.aborted).toBe(true)
+		expect(o.boots).toBe(0)
+
+		o.stalling = false
+		const again = await begin('tab', 'payday', o.deps())
+		expect(await whoAnswered(again, 'Plain @acme/me')).toBe('Plain @acme/me@1')
+		expect(steps.map((v) => v.step)).toEqual(['loading'])
+	})
+
+	it('takes down a server still starting, in a tab of its own', async () => {
+		const o = origin()
+		let up!: () => void
+		const boot = o.boot.bind(o)
+		o.boot = (v, env, signal) => new Promise<Host>((resolve, reject) => { up = () => boot(v, env, signal).then(resolve, reject) })
+		const stop = new AbortController()
+		const box = begin('tab', 'payday', o.deps(), undefined, { signal: stop.signal })
+		await until('a start', () => up !== undefined)
+		stop.abort(reason)
+		await expect(within(box, 'the start')).rejects.toBe(reason)
+
+		// The start was handed the signal -- the page's worker ends on it --
+		// and a server that came up anyway, for nobody, is stopped.
+		up()
+		await until('the server', () => o.servers.length === 1)
+		await until('it stopped', () => o.servers[0]?.closed === true)
+	})
+
+	it('does nothing once the start answered', async () => {
+		const o = origin()
+		const stop = new AbortController()
+		const box = await begin('tab', 'payday', o.deps(), undefined, { signal: stop.signal })
+		stop.abort(reason)
+		expect(box.state.connected).toBe(true)
+		expect(await whoAnswered(box, 'Plain @acme/me')).toBe('Plain @acme/me@1')
+
+		const shared = await o.tab('payday', undefined, { signal: stop.signal }).box.catch((e) => e)
+		expect(shared).toBe(reason)
+	})
+
+	it('lets go of everything a follower that waits took, and the page starts again', async () => {
+		const o = origin()
+		o.hanging = true
+		// A leader whose server never comes up, so the next tab waits.
+		void o.tab().box
+		await until('a start', () => o.boots === 1)
+
+		const page = new Owner()
+		const stop = new AbortController()
+		const b = o.tab('payday', undefined, { signal: stop.signal }, page)
+		await until('b to wait', () => b.steps.length === 1 && o.locks.asked.filter((n) => n === leaderLock('payday')).length === 2)
+		stop.abort(reason)
+		await expect(within(b.box, 'the start')).rejects.toBe(reason)
+
+		// Its own lock let go, its ask for the leader's withdrawn, its channel
+		// closed -- and it never loaded anything.
+		expect([...o.locks.held.keys()].some((n) => n.startsWith(tabLock('payday', '')) && o.locks.held.get(n)?.owner === page)).toBe(false)
+		expect(b.channels.every((c) => c.closed)).toBe(true)
+		expect(o.loads).toBe(1)
+
+		// The same page, again: it waits as the first did, and leads once the
+		// leader goes.
+		o.hanging = false
+		const c = o.tab('payday', undefined, {}, page)
+		await until('c to wait', () => c.steps.length === 1)
+		o.locks.crash([...o.locks.held.values()].find((a) => a.owner !== page)!.owner)
+		const box = await within(c.box, 'the second start', 3000)
+		expect(box.state).toMatchObject({ role: 'leader', connected: true })
+	})
+
+	it('takes down the leader\'s server still starting, and lets the lock go', async () => {
+		const o = origin()
+		o.hanging = true
+		const stop = new AbortController()
+		const a = o.tab('payday', undefined, { signal: stop.signal })
+		await until('a start', () => o.boots === 1)
+		stop.abort(reason)
+		await expect(within(a.box, 'the start')).rejects.toBe(reason)
+
+		// The start was handed what ends it, and it ended; nothing is held.
+		expect(o.bootSignals[0]?.aborted).toBe(true)
+		await until('every lock let go', () => o.locks.held.size === 0)
+
+		o.hanging = false
+		const next = await o.tab().ready()
+		expect(next.state).toMatchObject({ role: 'leader', connected: true })
+	})
+
+	it('stops the leader\'s download', async () => {
+		const o = origin()
+		o.stalling = true
+		const stop = new AbortController()
+		const a = o.tab('payday', undefined, { signal: stop.signal })
+		await until('a load', () => o.loads === 1)
+		stop.abort(reason)
+		await expect(within(a.box, 'the start')).rejects.toBe(reason)
+		expect(o.loadSignals[0]?.aborted).toBe(true)
+		await until('every lock let go', () => o.locks.held.size === 0)
+	})
+})
+
+describe('a reset that fails', () => {
+	it('rejects in the leader that asked, which goes on as a failed leader does', async () => {
+		const o = origin()
+		const a = o.tab()
+		const leader = await a.ready()
+		const was = leader.state.generation
+
+		o.failNext = 1
+		await expect(within(leader.reset(), 'the reset')).rejects.toThrow('the module would not start')
+		expect(leader.state).toMatchObject({ role: 'follower', connected: false, error: { message: 'the module would not start' } })
+
+		// It waits and starts again, on a generation that is not the one it
+		// was asked to reset -- the one that failed was never up.
+		await until('a server again', () => leader.state.connected, 5000)
+		expect(leader.state.generation).not.toBe(was)
+		expect(leader.state.error).toBeUndefined()
+
+		// And asking again asks again.
+		const now = leader.state.generation
+		await within(leader.reset(), 'the second reset')
+		expect(leader.state.generation).not.toBe(now)
+	})
+
+	it('rejects in the follower that asked, with the cause the leader posted', async () => {
+		const o = origin()
+		const a = o.tab()
+		await a.ready()
+		const b = o.tab()
+		const follower = await b.ready()
+		const was = follower.state.generation
+
+		o.failNext = 1
+		await expect(within(follower.reset(), 'the reset')).rejects.toThrow('the module would not start')
+		expect(o.hub.seen.find((m) => m.pdsandbox === 'going' && m.reset !== undefined)).toMatchObject({ error: 'the module would not start', reset: was })
+
+		// The follower takes over at once, being next for the lock, on a new
+		// generation; and asking again asks again.
+		await until('a server again', () => follower.state.connected)
+		const now = follower.state.generation
+		expect(now).not.toBe(was)
+		await within(follower.reset(), 'the second reset')
+		expect(follower.state.generation).not.toBe(now)
+	})
+
+	it('waits as it always did under a leader that does not say which reset failed', async () => {
+		// A leader of a build from before `going` carried `reset`: a tab
+		// opened before a deploy.
+		const o = origin()
+		const old = o.hub.channel(channelName('payday'), new Owner())
+		const asked: Message[] = []
+		old.addEventListener('message', (ev) => {
+			const m = ev.data as Message
+			asked.push(m)
+			if (m.pdsandbox === 'who') old.postMessage({ pdsandbox: 'up', leader: 'old', generation: 'g1' } satisfies Message)
+		})
+		// It holds the lock, as a leader does, so the tab follows it.
+		void o.locks.for(new Owner()).request(leaderLock('payday'), {}, () => new Promise(() => {}))
+
+		const b = o.tab()
+		const follower = await b.ready()
+		expect(follower.state).toMatchObject({ role: 'follower', generation: 'g1' })
+
+		let settled = false
+		const reset = follower.reset().then(() => { settled = true })
+		await until('the reset asked', () => asked.some((m) => m.pdsandbox === 'reset'))
+		old.postMessage({ pdsandbox: 'going', leader: 'old' } satisfies Message)
+		old.postMessage({ pdsandbox: 'going', leader: 'old', error: 'the module would not start' } satisfies Message)
+		await new Promise<void>((r) => { setTimeout(() => r(), 20) })
+		expect(settled).toBe(false)
+		expect(follower.state.error?.message).toBe('the module would not start')
+
+		old.postMessage({ pdsandbox: 'up', leader: 'old', generation: 'g2' } satisfies Message)
+		await within(reset, 'the reset')
+	})
+
+	it('answers the same promise while one is in progress', async () => {
+		const o = origin()
+		const box = await o.tab().ready()
+		const one = box.reset()
+		expect(box.reset()).toBe(one)
+		await one
+	})
+})
+
+describe('a server of its own that stops on its own', () => {
+	it('says so in state, ends its calls, and is started again only by a reset', async () => {
+		const o = origin()
+		const box = await begin('tab', 'payday', o.deps())
+		const seen: State[] = []
+		box.watch((s) => seen.push(s))
+
+		const pending = client(box, 'Plain @acme/me').search({ query: 'hang' })
+		o.servers[0]?.die(new Error('the wasm instance exited'))
+
+		await expect(within(pending, 'the call')).rejects.toMatchObject({ code: Code.Unavailable })
+		await until('the state', () => !box.state.connected)
+		expect(box.state).toMatchObject({ role: 'solo', connected: false, error: { message: 'the wasm instance exited' } })
+		expect(seen).toEqual([expect.objectContaining({ connected: false, error: expect.objectContaining({ message: 'the wasm instance exited' }) })])
+		await expect(client(box, 'Plain @acme/me').search({ query: 'x' })).rejects.toMatchObject({ code: Code.Unavailable, message: expect.stringContaining('the wasm instance exited') })
+		expect(o.boots).toBe(1)
+
+		await box.reset()
+		expect(box.state).toMatchObject({ connected: true, error: undefined })
+		expect(await whoAnswered(box, 'Plain @acme/me')).toBe('Plain @acme/me@2')
+	})
+
+	it('is not a server that stopped on its own when this tab stopped it', async () => {
+		const o = origin()
+		const box = await begin('tab', 'payday', o.deps())
+		await box.reset()
+		await new Promise<void>((r) => { setTimeout(() => r(), 10) })
+		expect(box.state).toMatchObject({ connected: true, error: undefined })
+
+		box.close()
+		await new Promise<void>((r) => { setTimeout(() => r(), 10) })
+		expect(box.state.error).toBeUndefined()
 	})
 })

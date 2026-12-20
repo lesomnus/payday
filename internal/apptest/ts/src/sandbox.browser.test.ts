@@ -20,7 +20,9 @@
  * @module
  */
 
-import { utimes } from "node:fs/promises";
+import { readFile, utimes } from "node:fs/promises";
+import { promisify } from "node:util";
+import { brotliCompress, constants } from "node:zlib";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { AssetClient } from "@lesomnus/payday/asset";
 import type { Asset } from "@lesomnus/payday/pdpb";
@@ -52,6 +54,7 @@ describe.runIf(enabled)("the sandbox", () => {
     // one that applies, headers and all.
     vite = await createServer({
       server: { host: "127.0.0.1", port, strictPort: true },
+      plugins: [lengthless()],
     });
     await vite.listen();
 
@@ -277,6 +280,98 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(log).toContain("%c");
     expect(log).toContain("color:");
     expect(log).not.toContain("[");
+  }, 300_000);
+
+  // A page of `boot.html`, ready to be asked to start.
+  const booting = async (ctx?: BrowserContext): Promise<Page> => {
+    const page = await (ctx ?? browser).newPage();
+    await page.goto(`${origin}/boot.html`, { waitUntil: "load" });
+    await page.waitForFunction(() => (window as never as BootWin).__ready === true, null, { timeout: 60_000 });
+    return page;
+  };
+  const begin = (page: Page, o: Record<string, unknown> = {}) =>
+    page.evaluate((o) => (window as never as BootWin).__start(o), o);
+
+  // What a page is told while a sandbox starts, on the module the template's
+  // build deploys: a `.br`, whose length no count can reach. `starting` has
+  // to be said anyway, after the bytes and before `ready` -- and a call made
+  // the moment `start` answers is answered.
+  it("says it is starting when the module's length is not knowable, and is then ready", async () => {
+    const page = await booting();
+    for (const url of ["/encoded/app.wasm", "/chunked/app.wasm"]) {
+      const got = await begin(page, { url, cache: false });
+      expect(got, url).toMatchObject({ told: ["loading", "bytes ?", "compiling", "starting", "ready"], first: "acme", role: "solo" });
+      await page.evaluate(() => (window as never as BootWin).__box.close());
+    }
+    // And a length that is knowable, for the difference.
+    expect(await begin(page, { url: "/app.wasm", cache: false })).toMatchObject({ told: ["loading", "bytes n", "compiling", "starting", "ready"], first: "acme" });
+    await page.close();
+  }, 300_000);
+
+  // A start that fails says why and leaves nothing behind it: the next one in
+  // the same page starts as the first would have. Two ways to fail: a
+  // `wasm_exec.js` that is not there, and a ready timeout the program cannot
+  // meet -- which is also the option being honoured.
+  it("rejects a start that fails with why, and starts again in the same page", async () => {
+    const page = await booting();
+
+    // Vite answers a path it has no file for with the page, so what the
+    // worker reads as `wasm_exec.js` is HTML; a host that answers 404 is
+    // told `GET /nowhere/wasm_exec.js failed`. Either is said at once, and
+    // neither is the ready timeout.
+    const missing = await begin(page, { url: "/app.wasm", wasmExec: "/nowhere/wasm_exec.js" });
+    expect(missing.failed).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
+    expect(missing.failed).not.toContain("drpcServe after");
+    expect(missing.told).toEqual(["loading", "bytes n", "compiling", "starting"]);
+
+    const hurried = await begin(page, { url: "/app.wasm", readyTimeoutMs: 1 });
+    expect(hurried.failed).toContain("after 1 ms");
+
+    // Neither left a worker behind.
+    await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+
+    const patient = await begin(page, { url: "/app.wasm", readyTimeoutMs: 120_000 });
+    expect(patient).toMatchObject({ first: "acme", role: "solo" });
+    expect(page.workers().length).toBeGreaterThan(0);
+    await page.close();
+  }, 300_000);
+
+  // A start abandoned -- as React's StrictMode abandons the first run of an
+  // effect -- rejects with the reason and takes its worker with it, whether
+  // it was reading the module or starting the server; the next start in the
+  // page is a sandbox like any other.
+  it("abandons a start and starts again in the same page", async () => {
+    const ctx = await browser.newContext();
+    const page = await booting(ctx);
+
+    expect(await begin(page, { url: "/app.wasm", cache: false, abortOn: "loading" })).toMatchObject({ told: ["loading"], failed: "abandoned" });
+    const starting = await begin(page, { url: "/app.wasm", abortOn: "starting" });
+    expect(starting).toMatchObject({ failed: "abandoned" });
+    expect(starting.told.at(-1)).toBe("starting");
+    await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+
+    // Shared too: the lock it held is let go, so this start takes it.
+    expect(await begin(page, { url: "/app.wasm", mode: "shared", name: "abandoned", abortOn: "starting" })).toMatchObject({ failed: "abandoned" });
+    await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+    // Its worker, and the ones SQLite starts from it for the origin's file
+    // system: none of them the abandoned start's, which were all gone above.
+    expect(await begin(page, { url: "/app.wasm", mode: "shared", name: "abandoned" })).toMatchObject({ first: "acme", role: "leader" });
+    expect(page.workers().length).toBeGreaterThan(0);
+    await ctx.close();
+  }, 300_000);
+
+  // `start` answering is a server answering, in each place a tab can stand:
+  // the first call made in the same turn is served, by a server of the tab's
+  // own, by the one it leads, and through the relay to another tab's.
+  it("answers the first call made the moment it starts, in a leader and a follower", async () => {
+    const ctx = await browser.newContext();
+    const one = await booting(ctx);
+    const two = await booting(ctx);
+    const shared = { url: "/app.wasm", mode: "shared", name: "first-call" };
+
+    expect(await begin(one, shared)).toMatchObject({ told: ["waiting", "loading", "bytes n", "compiling", "starting", "ready"], first: "acme", role: "leader" });
+    expect(await begin(two, shared)).toMatchObject({ told: ["waiting", "ready"], first: "acme", role: "follower" });
+    await ctx.close();
   }, 300_000);
 
   // A tab of `shared.html`, calling as `as`, and how many times it fetched
@@ -892,6 +987,47 @@ describe.runIf(enabled)("the sandbox", () => {
   }, 600_000);
 });
 
+// lengthless serves the module the two ways a page cannot count to the end of:
+// `/encoded/app.wasm` as brotli with `content-encoding: br`, which is what a
+// static host negotiates for the `.br` the template's build writes, and
+// `/chunked/app.wasm` with no `content-length` at all. Over real HTTP, so the
+// browser decodes the first as it would from a CDN -- a route fulfilled by
+// Playwright would not be the same response.
+function lengthless() {
+  const file = new URL("../public/app.wasm", import.meta.url);
+  let encoded: Promise<Buffer> | undefined;
+  return {
+    name: "pdtest-lengthless",
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use(async (req, res, next) => {
+        const path = (req.url ?? "").split("?")[0];
+        if (path !== "/encoded/app.wasm" && path !== "/chunked/app.wasm") return next();
+        try {
+          res.setHeader("content-type", "application/wasm");
+          if (path === "/encoded/app.wasm") {
+            // Quality 1: this is about the header, not the ratio, and the
+            // template's 9 is seconds on a module this size.
+            encoded ??= readFile(file).then((b) =>
+              promisify(brotliCompress)(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } }),
+            );
+            const b = await encoded;
+            res.setHeader("content-encoding", "br");
+            res.setHeader("content-length", String(b.length));
+            res.end(b);
+            return;
+          }
+          // Written in pieces with no length said, which node sends chunked.
+          const b = await readFile(file);
+          for (let i = 0; i < b.length; i += 1 << 20) res.write(b.subarray(i, i + (1 << 20)));
+          res.end();
+        } catch (e) {
+          next(e);
+        }
+      });
+    },
+  };
+}
+
 // What `shared.html` leaves on its window, for the test above.
 type Win = {
   __ready?: boolean;
@@ -905,6 +1041,13 @@ type Win = {
   __files: AssetClient;
   __kept?: Asset | undefined;
   __upEnded?: Promise<string>;
+};
+
+// What `boot.html` leaves on its window.
+type BootWin = {
+  __ready?: boolean;
+  __box: Sandbox;
+  __start(o: Record<string, unknown>): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
 };
 
 type Tab = {
