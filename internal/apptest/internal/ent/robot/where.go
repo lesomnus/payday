@@ -476,6 +476,16 @@ func SheetsNotNil() predicate.Robot {
 	return predicate.Robot(sql.FieldNotNull(FieldSheets))
 }
 
+// PortraitIsNil applies the IsNil predicate on the "portrait" field.
+func PortraitIsNil() predicate.Robot {
+	return predicate.Robot(sql.FieldIsNull(FieldPortrait))
+}
+
+// PortraitNotNil applies the NotNil predicate on the "portrait" field.
+func PortraitNotNil() predicate.Robot {
+	return predicate.Robot(sql.FieldNotNull(FieldPortrait))
+}
+
 // DateUpdatedEQ applies the EQ predicate on the "date_updated" field.
 func DateUpdatedEQ(v time.Time) predicate.Robot {
 	return predicate.Robot(sql.FieldEQ(FieldDateUpdated, v))

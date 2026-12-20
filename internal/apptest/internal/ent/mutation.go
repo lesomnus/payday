@@ -6078,6 +6078,23 @@ func (m *RobotMutation) OldSheets(ctx context.Context) (v map[string]*pdpb.Asset
 	return oldValue.Sheets, nil
 }
 
+// OldPortrait returns the old "portrait" field's value of the Robot entity.
+// If the Robot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RobotMutation) OldPortrait(ctx context.Context) (v *pdpb.EditableImage, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldPortrait is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldPortrait requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPortrait: %w", err)
+	}
+	return oldValue.Portrait, nil
+}
+
 // OldDateUpdated returns the old "date_updated" field's value of the Robot entity.
 // If the Robot object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -6205,6 +6222,8 @@ func (m *RobotMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldPhotos(ctx)
 	case entrobot.FieldSheets:
 		return m.OldSheets(ctx)
+	case entrobot.FieldPortrait:
+		return m.OldPortrait(ctx)
 	case entrobot.FieldDateUpdated:
 		return m.OldDateUpdated(ctx)
 	case entrobot.FieldDateCreated:

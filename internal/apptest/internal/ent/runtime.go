@@ -74,6 +74,9 @@ func init() {
 	// robotDescSheets is the schema descriptor for sheets field.
 	robotDescSheets := robotFields[10].Descriptor()
 	entrobot.ValueScanner.Sheets = robotDescSheets.ValueScanner.(field.TypeValueScanner[map[string]*pdpb.Asset])
+	// robotDescPortrait is the schema descriptor for portrait field.
+	robotDescPortrait := robotFields[11].Descriptor()
+	entrobot.ValueScanner.Portrait = robotDescPortrait.ValueScanner.(field.TypeValueScanner[*pdpb.EditableImage])
 	searchstaleFields := schema.SearchStale{}.Fields()
 	_ = searchstaleFields
 	// searchstaleDescFailed is the schema descriptor for failed field.

@@ -11787,7 +11787,7 @@ func (b gateBuilder) Build(next apptest.Server) (apptest.Server, error) {
 		// Refused here, as the server starts, rather than at the first
 		// write of a file: a gate with nowhere to claim one could only
 		// refuse it, or store it unclaimed.
-		return nil, errors.New("gate: app.Holder.portrait, app.Pairing.plan, app.Robot.manual, app.Robot.picture, app.Robot.photos, app.Robot.sheets, app.Tenant.logo are files, or hold files, the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets")
+		return nil, errors.New("gate: app.Holder.portrait, app.Pairing.plan, app.Robot.manual, app.Robot.picture, app.Robot.photos, app.Robot.sheets, app.Robot.portrait, app.Tenant.logo are files, or hold files, the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets")
 	}
 
 	v := NewGate(next)
@@ -13088,6 +13088,34 @@ func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 				return nil, err
 			}
 		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("portrait"); asset.Holds(req.ProtoReflect(), fd) {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
 		if out != nil {
 			req = out
 		}
@@ -13195,6 +13223,23 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 				return nil, err
 			}
 		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("portrait"); asset.Holds(req.ProtoReflect(), fd) && !req.GetPortraitNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfRobotViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
 		if out != nil {
 			req = out
 		}
@@ -13282,6 +13327,11 @@ func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 		}
 		if plan.WritesTo(38) {
 			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 38, of); err != nil {
+				return nil, err
+			}
+		}
+		if plan.WritesTo(39) {
+			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 39, of); err != nil {
 				return nil, err
 			}
 		}
@@ -14471,6 +14521,7 @@ var assetColumns = []assetColumn{
 	{Table: entRobot.Table, Column: entRobot.FieldPicture, read: assetRefsRobotPicture},
 	{Table: entRobot.Table, Column: entRobot.FieldPhotos, read: assetRefsRobotPhotos},
 	{Table: entRobot.Table, Column: entRobot.FieldSheets, read: assetRefsRobotSheets},
+	{Table: entRobot.Table, Column: entRobot.FieldPortrait, read: assetRefsRobotPortrait},
 	{Table: entTenant.Table, Column: entTenant.FieldLogo, read: assetRefsTenantLogo},
 }
 
@@ -14637,6 +14688,34 @@ func assetRefsRobotSheets(ctx context.Context, db *ent.Client, yield func(asset.
 				if !assetRefsIn(e, yield) {
 					return false
 				}
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefsRobotPortrait yields the file each row of robot refers to
+// by `portrait`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsRobotPortrait(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Robot.Query().
+			Where(entRobot.IdGT(after)).
+			Order(entRobot.ById()).
+			Limit(assetPage).
+			Select(entRobot.FieldId, entRobot.FieldPortrait).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entRobot.Table, entRobot.FieldPortrait, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefsIn(v.Portrait, yield) {
+				return false
 			}
 		}
 		if len(vs) < assetPage {

@@ -104,6 +104,12 @@ func (_c *RobotCreate) SetSheets(v map[string]*pdpb.Asset) *RobotCreate {
 	return _c
 }
 
+// SetPortrait sets the "portrait" field.
+func (_c *RobotCreate) SetPortrait(v *pdpb.EditableImage) *RobotCreate {
+	_c.mutation.SetPortrait(v)
+	return _c
+}
+
 // SetDateUpdated sets the "date_updated" field.
 func (_c *RobotCreate) SetDateUpdated(v time.Time) *RobotCreate {
 	_c.mutation.SetDateUpdated(v)
@@ -369,6 +375,17 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec, error) {
 		}
 		_spec.SetField(entrobot.FieldSheets, field.TypeJson, vv)
 		_node.Sheets = value
+	}
+	if value, ok := _c.mutation.Portrait(); ok {
+		vv, err := entrobot.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, vv)
+		_node.Portrait = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)

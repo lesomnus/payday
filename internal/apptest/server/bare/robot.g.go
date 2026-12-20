@@ -1801,6 +1801,9 @@ func (st RobotServiceServer) create(ctx context.Context, req *apptest.RobotAddRe
 	if u := req.GetSheets(); len(u) > 0 {
 		q.SetSheets(u)
 	}
+	if req.HasPortrait() {
+		q.SetPortrait(req.GetPortrait())
+	}
 	q.SetDateUpdated(st.now())
 	if req.HasDateCreated() {
 		q.SetDateCreated(written(req.GetDateCreated().AsTime()))
@@ -2094,6 +2097,9 @@ func RobotSelectedFields(m *apptest.RobotSelect) []string {
 	if m.GetSheets() {
 		vs = append(vs, entRobot.FieldSheets)
 	}
+	if m.GetPortrait() {
+		vs = append(vs, entRobot.FieldPortrait)
+	}
 	if m.GetDateUpdated() {
 		vs = append(vs, entRobot.FieldDateUpdated)
 	}
@@ -2239,7 +2245,7 @@ func RobotGetKey(ctx context.Context, db *ent.Client, ref *apptest.RobotRef) (uu
 var robotOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Robot")
 
 var robotPatchColumns = entpatch.Columns{
-	1: entRobot.FieldId, 2: entRobot.TenantColumn, 30: entRobot.ThingColumn, 3: entRobot.CellColumn, 4: entRobot.FieldAlias, 8: entRobot.FieldSecret, 31: entRobot.FieldDateAttested, 32: entRobot.FieldKeeper, 33: entRobot.FieldOwnerId, 34: entRobot.FieldManual, 35: entRobot.FieldRuns, 36: entRobot.FieldPicture, 37: entRobot.FieldPhotos, 38: entRobot.FieldSheets, 13: entRobot.FieldDateUpdated, 15: entRobot.FieldDateCreated, 14: entRobot.FieldDateErased}
+	1: entRobot.FieldId, 2: entRobot.TenantColumn, 30: entRobot.ThingColumn, 3: entRobot.CellColumn, 4: entRobot.FieldAlias, 8: entRobot.FieldSecret, 31: entRobot.FieldDateAttested, 32: entRobot.FieldKeeper, 33: entRobot.FieldOwnerId, 34: entRobot.FieldManual, 35: entRobot.FieldRuns, 36: entRobot.FieldPicture, 37: entRobot.FieldPhotos, 38: entRobot.FieldSheets, 39: entRobot.FieldPortrait, 13: entRobot.FieldDateUpdated, 15: entRobot.FieldDateCreated, 14: entRobot.FieldDateErased}
 
 func (s RobotServiceServer) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
 	if s.admission != nil {

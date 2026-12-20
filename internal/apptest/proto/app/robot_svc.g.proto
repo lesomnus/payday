@@ -9,6 +9,7 @@ import "orm.proto";
 import "patch/patch.proto";
 import "payday.proto";
 import "payday/asset.proto";
+import "payday/image.proto";
 import "shared/thing_svc.g.proto";
 
 option go_package = "github.com/lesomnus/payday/internal/apptest";
@@ -282,6 +283,7 @@ message RobotSelect {
   bool picture = 36;
   bool photos = 37;
   bool sheets = 38;
+  bool portrait = 39;
   bool date_updated = 13;
   bool date_created = 15;
   bool date_erased = 14;
@@ -359,6 +361,7 @@ message RobotAddRequest {
   Picture picture = 36;
   repeated payday.Asset photos = 37;
   map<string, payday.Asset> sheets = 38;
+  payday.EditableImage portrait = 39;
   google.protobuf.Timestamp date_created = 15;
 }
 
@@ -419,6 +422,12 @@ message RobotPatchRequest {
   bool picture_null = 73;
   repeated payday.Asset photos = 74;
   map<string, payday.Asset> sheets = 76;
+  payday.EditableImage portrait = 78;
+  // Clear portrait instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and portrait clears.
+  bool portrait_null = 79;
   // The version this update requires the stored date_updated to be.
   // It is a precondition, not a write: the update applies only if the row
   // still holds this value, and the server stamps the new version itself.

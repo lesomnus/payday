@@ -31,6 +31,7 @@ type Mutation struct {
 	photos        *[]*pdpb.Asset
 	appendphotos  []*pdpb.Asset
 	sheets        *map[string]*pdpb.Asset
+	portrait      **pdpb.EditableImage
 	date_updated  *time.Time
 	date_created  *time.Time
 	date_erased   *time.Time
@@ -410,6 +411,42 @@ func (m *Mutation) ResetSheets() {
 	delete(m.exprs, FieldSheets)
 }
 
+// SetPortrait sets the "portrait" field.
+func (m *Mutation) SetPortrait(pi *pdpb.EditableImage) {
+	m.portrait = &pi
+	delete(m.clearedFields, FieldPortrait)
+	delete(m.exprs, FieldPortrait)
+}
+
+// Portrait returns the value of the "portrait" field in the mutation.
+func (m *Mutation) Portrait() (r *pdpb.EditableImage, exists bool) {
+	v := m.portrait
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (m *Mutation) ClearPortrait() {
+	m.portrait = nil
+	delete(m.exprs, FieldPortrait)
+	m.clearedFields[FieldPortrait] = struct{}{}
+}
+
+// PortraitCleared returns if the "portrait" field was cleared in this mutation.
+func (m *Mutation) PortraitCleared() bool {
+	_, ok := m.clearedFields[FieldPortrait]
+	return ok
+}
+
+// ResetPortrait resets all changes to the "portrait" field.
+func (m *Mutation) ResetPortrait() {
+	m.portrait = nil
+	delete(m.clearedFields, FieldPortrait)
+	delete(m.exprs, FieldPortrait)
+}
+
 // SetDateUpdated sets the "date_updated" field.
 func (m *Mutation) SetDateUpdated(t time.Time) {
 	m.date_updated = &t
@@ -700,7 +737,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 16)
+	fields := make([]string, 0, 17)
 	if m.alias != nil || m.exprs[FieldAlias] != nil {
 		fields = append(fields, FieldAlias)
 	}
@@ -730,6 +767,9 @@ func (m *Mutation) Fields() []string {
 	}
 	if m.sheets != nil || m.exprs[FieldSheets] != nil {
 		fields = append(fields, FieldSheets)
+	}
+	if m.portrait != nil || m.exprs[FieldPortrait] != nil {
+		fields = append(fields, FieldPortrait)
 	}
 	if m.date_updated != nil || m.exprs[FieldDateUpdated] != nil {
 		fields = append(fields, FieldDateUpdated)
@@ -783,6 +823,8 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.Photos()
 	case FieldSheets:
 		return m.Sheets()
+	case FieldPortrait:
+		return m.Portrait()
 	case FieldDateUpdated:
 		return m.DateUpdated()
 	case FieldDateCreated:
@@ -914,6 +956,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSheets(v)
 		return nil
+	case FieldPortrait:
+		v, ok := value.(*pdpb.EditableImage)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPortrait(v)
+		return nil
 	case FieldDateUpdated:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -1016,6 +1068,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		m.ResetPhotos()
 	case FieldSheets:
 		m.ResetSheets()
+	case FieldPortrait:
+		m.ResetPortrait()
 	case FieldDateUpdated:
 		m.ResetDateUpdated()
 	case FieldDateCreated:
@@ -1078,6 +1132,9 @@ func (m *Mutation) ExprFields() []string {
 	}
 	if _, ok := m.exprs[FieldSheets]; ok {
 		fields = append(fields, FieldSheets)
+	}
+	if _, ok := m.exprs[FieldPortrait]; ok {
+		fields = append(fields, FieldPortrait)
 	}
 	if _, ok := m.exprs[FieldDateUpdated]; ok {
 		fields = append(fields, FieldDateUpdated)
@@ -1150,6 +1207,9 @@ func (m *Mutation) ClearedFields() []string {
 	if m.FieldCleared(FieldSheets) {
 		fields = append(fields, FieldSheets)
 	}
+	if m.FieldCleared(FieldPortrait) {
+		fields = append(fields, FieldPortrait)
+	}
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
 	}
@@ -1196,6 +1256,9 @@ func (m *Mutation) ClearField(name string) error {
 		return nil
 	case FieldSheets:
 		m.ClearSheets()
+		return nil
+	case FieldPortrait:
+		m.ClearPortrait()
 		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
@@ -1246,6 +1309,9 @@ func (m *Mutation) ResetField(name string) error {
 		return nil
 	case FieldSheets:
 		m.ResetSheets()
+		return nil
+	case FieldPortrait:
+		m.ResetPortrait()
 		return nil
 	case FieldDateUpdated:
 		m.ResetDateUpdated()

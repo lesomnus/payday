@@ -156,6 +156,8 @@ func (Robot) Fields() []ent.Field {
 			Optional(),
 		field.Json("sheets", map[string]*pdpb.Asset{}).ValueScanner(entpb.MapValueScanner[string, *pdpb.Asset]{}).
 			Optional(),
+		field.Json("portrait", &pdpb.EditableImage{}).ValueScanner(entpb.ValueScanner[*pdpb.EditableImage]{}).
+			Optional(),
 		field.Time("date_updated"),
 		field.Time("date_created").
 			Immutable().

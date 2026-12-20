@@ -190,6 +190,18 @@ func (_u *RobotUpdate) ClearSheets() *RobotUpdate {
 	return _u
 }
 
+// SetPortrait sets the "portrait" field.
+func (_u *RobotUpdate) SetPortrait(v *pdpb.EditableImage) *RobotUpdate {
+	_u.mutation.SetPortrait(v)
+	return _u
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (_u *RobotUpdate) ClearPortrait() *RobotUpdate {
+	_u.mutation.ClearPortrait()
+	return _u
+}
+
 // SetDateUpdated sets the "date_updated" field.
 func (_u *RobotUpdate) SetDateUpdated(v time.Time) *RobotUpdate {
 	_u.mutation.SetDateUpdated(v)
@@ -461,6 +473,22 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.SheetsCleared() {
 		_spec.ClearField(entrobot.FieldSheets, field.TypeJson)
 	}
+	if value, ok := _u.mutation.Portrait(); ok {
+		vv, err := entrobot.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPortrait); ok {
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, e)
+	}
+	if _u.mutation.PortraitCleared() {
+		_spec.ClearField(entrobot.FieldPortrait, field.TypeJson)
+	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
 	}
@@ -711,6 +739,18 @@ func (_u *RobotUpdateOne) SetSheets(v map[string]*pdpb.Asset) *RobotUpdateOne {
 // ClearSheets clears the value of the "sheets" field.
 func (_u *RobotUpdateOne) ClearSheets() *RobotUpdateOne {
 	_u.mutation.ClearSheets()
+	return _u
+}
+
+// SetPortrait sets the "portrait" field.
+func (_u *RobotUpdateOne) SetPortrait(v *pdpb.EditableImage) *RobotUpdateOne {
+	_u.mutation.SetPortrait(v)
+	return _u
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (_u *RobotUpdateOne) ClearPortrait() *RobotUpdateOne {
+	_u.mutation.ClearPortrait()
 	return _u
 }
 
@@ -1014,6 +1054,22 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 	}
 	if _u.mutation.SheetsCleared() {
 		_spec.ClearField(entrobot.FieldSheets, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Portrait(); ok {
+		vv, err := entrobot.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPortrait); ok {
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, e)
+	}
+	if _u.mutation.PortraitCleared() {
+		_spec.ClearField(entrobot.FieldPortrait, field.TypeJson)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)

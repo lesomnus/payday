@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "payday.proto";
 import "payday/asset.proto";
+import "payday/image.proto";
 
 option features.field_presence = IMPLICIT;
 option go_package = "github.com/lesomnus/payday/internal/apptest";
@@ -356,6 +357,17 @@ message Robot {
   ];
   repeated payday.Asset photos = 37 [(payday.field) = {personal: false}];
   map<string, payday.Asset> sheets = 38 [(payday.field) = {personal: false}];
+
+  // The robot's portrait, as payday's own editable image (payday#499): the
+  // message an app imports from `payday/image.proto` rather than declares, so
+  // that what `picture` proves of a message of the app's is proved of the one
+  // payday ships -- an original, a crop and the variants, claimed file by file
+  // and written whole. `picture` stays for what this has not: a value beside
+  // the files, in a message the app declared.
+  payday.EditableImage portrait = 39 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: false}
+  ];
 
   // Stamped on every write and refused to a patch document, so it is a version
   // and not a field. It is here because this entity declares a `watch:`, and

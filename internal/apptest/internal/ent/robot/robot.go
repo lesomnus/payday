@@ -35,6 +35,8 @@ const (
 	FieldPhotos = "photos"
 	// FieldSheets holds the string denoting the sheets field in the database.
 	FieldSheets = "sheets"
+	// FieldPortrait holds the string denoting the portrait field in the database.
+	FieldPortrait = "portrait"
 	// FieldDateUpdated holds the string denoting the date_updated field in the database.
 	FieldDateUpdated = "date_updated"
 	// FieldDateCreated holds the string denoting the date_created field in the database.
@@ -91,6 +93,7 @@ var Columns = []string{
 	FieldPicture,
 	FieldPhotos,
 	FieldSheets,
+	FieldPortrait,
 	FieldDateUpdated,
 	FieldDateCreated,
 	FieldDateErased,
@@ -112,10 +115,11 @@ func ValidColumn(column string) bool {
 var (
 	// ValueScanner of all Robot fields.
 	ValueScanner struct {
-		Manual  field.TypeValueScanner[*pdpb.Asset]
-		Picture field.TypeValueScanner[*apptest.Picture]
-		Photos  field.TypeValueScanner[[]*pdpb.Asset]
-		Sheets  field.TypeValueScanner[map[string]*pdpb.Asset]
+		Manual   field.TypeValueScanner[*pdpb.Asset]
+		Picture  field.TypeValueScanner[*apptest.Picture]
+		Photos   field.TypeValueScanner[[]*pdpb.Asset]
+		Sheets   field.TypeValueScanner[map[string]*pdpb.Asset]
+		Portrait field.TypeValueScanner[*pdpb.EditableImage]
 	}
 )
 

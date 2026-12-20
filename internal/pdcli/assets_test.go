@@ -24,8 +24,9 @@ func TestASchemaWithNoFileErasesWhatItIsTold(t *testing.T) {
 	l := genApp(t)
 
 	// A field that is a file, a list or a map of them, the file inside
-	// `Picture`, and `Robot.picture` that holds it (payday#510).
-	field := regexp.MustCompile(`\n[ \t]*(repeated |map<\w+, )?payday\.Asset>? \w+ = \d+( \[[^\]]*\])?;|\n[ \t]*Picture picture = \d+ \[[^\]]*\];`)
+	// `Picture`, and `Robot.picture` that holds it (payday#510); and
+	// `Robot.portrait`, payday's own `EditableImage` (payday#499).
+	field := regexp.MustCompile(`\n[ \t]*(repeated |map<\w+, )?payday\.Asset>? \w+ = \d+( \[[^\]]*\])?;|\n[ \t]*Picture picture = \d+ \[[^\]]*\];|\n[ \t]*payday\.EditableImage \w+ = \d+ \[[^\]]*\];`)
 	for _, f := range []string{
 		filepath.Join("proto", "app", "robot.proto"),
 		filepath.Join("proto", "ext", "payday", "holder.ext.proto"),
@@ -35,7 +36,7 @@ func TestASchemaWithNoFileErasesWhatItIsTold(t *testing.T) {
 		b, err := os.ReadFile(at)
 		x.NoError(err)
 		v := field.ReplaceAll(b, nil)
-		v = regexp.MustCompile(`(?m)^import "payday/asset\.proto";\n`).ReplaceAll(v, nil)
+		v = regexp.MustCompile(`(?m)^import "payday/(asset|image)\.proto";\n`).ReplaceAll(v, nil)
 		x.NotEqual(string(b), string(v), "%s held no file to take out", f)
 		x.NoError(os.WriteFile(at, v, 0o644))
 	}

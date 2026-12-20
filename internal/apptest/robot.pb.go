@@ -420,6 +420,7 @@ type Robot struct {
 	xxx_hidden_Picture      *Picture               `protobuf:"bytes,36,opt,name=picture"`
 	xxx_hidden_Photos       *[]*pdpb.Asset         `protobuf:"bytes,37,rep,name=photos"`
 	xxx_hidden_Sheets       map[string]*pdpb.Asset `protobuf:"bytes,38,rep,name=sheets" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	xxx_hidden_Portrait     *pdpb.EditableImage    `protobuf:"bytes,39,opt,name=portrait"`
 	xxx_hidden_DateUpdated  *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	xxx_hidden_DateErased   *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=date_erased,json=dateErased"`
@@ -552,6 +553,13 @@ func (x *Robot) GetSheets() map[string]*pdpb.Asset {
 	return nil
 }
 
+func (x *Robot) GetPortrait() *pdpb.EditableImage {
+	if x != nil {
+		return x.xxx_hidden_Portrait
+	}
+	return nil
+}
+
 func (x *Robot) GetDateUpdated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -638,6 +646,10 @@ func (x *Robot) SetSheets(v map[string]*pdpb.Asset) {
 	x.xxx_hidden_Sheets = v
 }
 
+func (x *Robot) SetPortrait(v *pdpb.EditableImage) {
+	x.xxx_hidden_Portrait = v
+}
+
 func (x *Robot) SetDateUpdated(v *timestamppb.Timestamp) {
 	x.xxx_hidden_DateUpdated = v
 }
@@ -692,6 +704,13 @@ func (x *Robot) HasPicture() bool {
 	return x.xxx_hidden_Picture != nil
 }
 
+func (x *Robot) HasPortrait() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Portrait != nil
+}
+
 func (x *Robot) HasDateUpdated() bool {
 	if x == nil {
 		return false
@@ -735,6 +754,10 @@ func (x *Robot) ClearManual() {
 
 func (x *Robot) ClearPicture() {
 	x.xxx_hidden_Picture = nil
+}
+
+func (x *Robot) ClearPortrait() {
+	x.xxx_hidden_Portrait = nil
 }
 
 func (x *Robot) ClearDateUpdated() {
@@ -834,6 +857,13 @@ type Robot_builder struct {
 	Picture *Picture
 	Photos  []*pdpb.Asset
 	Sheets  map[string]*pdpb.Asset
+	// The robot's portrait, as payday's own editable image (payday#499): the
+	// message an app imports from `payday/image.proto` rather than declares, so
+	// that what `picture` proves of a message of the app's is proved of the one
+	// payday ships -- an original, a crop and the variants, claimed file by file
+	// and written whole. `picture` stays for what this has not: a value beside
+	// the files, in a message the app declared.
+	Portrait *pdpb.EditableImage
 	// Stamped on every write and refused to a patch document, so it is a version
 	// and not a field. It is here because this entity declares a `watch:`, and
 	// the generator refuses one without it: a watch sends state, so a client
@@ -865,6 +895,7 @@ func (b0 Robot_builder) Build() *Robot {
 	x.xxx_hidden_Picture = b.Picture
 	x.xxx_hidden_Photos = &b.Photos
 	x.xxx_hidden_Sheets = b.Sheets
+	x.xxx_hidden_Portrait = b.Portrait
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	x.xxx_hidden_DateCreated = b.DateCreated
 	x.xxx_hidden_DateErased = b.DateErased
@@ -1755,7 +1786,7 @@ var File_app_robot_proto protoreflect.FileDescriptor
 
 const file_app_robot_proto_rawDesc = "" +
 	"\n" +
-	"\x0fapp/robot.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x12shared/thing.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x12payday/asset.proto\"\xf1\x01\n" +
+	"\x0fapp/robot.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x12shared/thing.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x12payday/asset.proto\x1a\x12payday/image.proto\"\xf1\x01\n" +
 	"\x04Cell\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12\x14\n" +
@@ -1779,7 +1810,8 @@ const file_app_robot_proto_rawDesc = "" +
 	"\x05robot\x18\b \x01(\v2\n" +
 	".app.RobotB\x06\xf2\x82\x16\x028\x01R\x05robot:\x1a\xca\xfc\x15\n" +
 	"\x12\b\x82\x01\x02\x12\x00\x8a\x01\x00\x8a\xbb\x16\b\b\x18B\x02\n" +
-	"\x00*\x00\"\xeb\t\n" +
+	"\x00*\x00\"\xac\n" +
+	"\n" +
 	"\x05Robot\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12+\n" +
@@ -1794,7 +1826,8 @@ const file_app_robot_proto_rawDesc = "" +
 	"\x04runs\x18# \x01(\x03R\x04runs\x124\n" +
 	"\apicture\x18$ \x01(\v2\f.app.PictureB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x00R\apicture\x12-\n" +
 	"\x06photos\x18% \x03(\v2\r.payday.AssetB\x06\xaa\xc1\x16\x02\x18\x00R\x06photos\x126\n" +
-	"\x06sheets\x18& \x03(\v2\x16.app.Robot.SheetsEntryB\x06\xaa\xc1\x16\x02\x18\x00R\x06sheets\x12F\n" +
+	"\x06sheets\x18& \x03(\v2\x16.app.Robot.SheetsEntryB\x06\xaa\xc1\x16\x02\x18\x00R\x06sheets\x12?\n" +
+	"\bportrait\x18' \x01(\v2\x15.payday.EditableImageB\f\xea\x82\x16\x028\x01\xaa\xc1\x16\x02\x18\x00R\bportrait\x12F\n" +
 	"\fdate_updated\x18\r \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x8a\x01\x00R\vdateUpdated\x12H\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated\x12D\n" +
 	"\vdate_erased\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x92\x01\x00R\n" +
@@ -1947,6 +1980,7 @@ var file_app_robot_proto_goTypes = []any{
 	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
 	(*Thing)(nil),                 // 14: shared.Thing
 	(*pdpb.Asset)(nil),            // 15: payday.Asset
+	(*pdpb.EditableImage)(nil),    // 16: payday.EditableImage
 }
 var file_app_robot_proto_depIdxs = []int32{
 	12, // 0: app.Cell.tenant:type_name -> app.Tenant
@@ -1963,27 +1997,28 @@ var file_app_robot_proto_depIdxs = []int32{
 	5,  // 11: app.Robot.picture:type_name -> app.Picture
 	15, // 12: app.Robot.photos:type_name -> payday.Asset
 	10, // 13: app.Robot.sheets:type_name -> app.Robot.SheetsEntry
-	13, // 14: app.Robot.date_updated:type_name -> google.protobuf.Timestamp
-	13, // 15: app.Robot.date_created:type_name -> google.protobuf.Timestamp
-	13, // 16: app.Robot.date_erased:type_name -> google.protobuf.Timestamp
-	11, // 17: app.Picture.original:type_name -> app.Picture.Image
-	11, // 18: app.Picture.variants:type_name -> app.Picture.Image
-	3,  // 19: app.Pairing.lead:type_name -> app.Robot
-	3,  // 20: app.Pairing.follow:type_name -> app.Robot
-	15, // 21: app.Pairing.plan:type_name -> payday.Asset
-	13, // 22: app.Pairing.date_created:type_name -> google.protobuf.Timestamp
-	3,  // 23: app.Joint.robot:type_name -> app.Robot
-	13, // 24: app.Joint.date_erased:type_name -> google.protobuf.Timestamp
-	13, // 25: app.Fleet.date_erased:type_name -> google.protobuf.Timestamp
-	3,  // 26: app.Reading.robot:type_name -> app.Robot
-	13, // 27: app.Reading.date_created:type_name -> google.protobuf.Timestamp
-	15, // 28: app.Robot.SheetsEntry.value:type_name -> payday.Asset
-	15, // 29: app.Picture.Image.file:type_name -> payday.Asset
-	30, // [30:30] is the sub-list for method output_type
-	30, // [30:30] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	16, // 14: app.Robot.portrait:type_name -> payday.EditableImage
+	13, // 15: app.Robot.date_updated:type_name -> google.protobuf.Timestamp
+	13, // 16: app.Robot.date_created:type_name -> google.protobuf.Timestamp
+	13, // 17: app.Robot.date_erased:type_name -> google.protobuf.Timestamp
+	11, // 18: app.Picture.original:type_name -> app.Picture.Image
+	11, // 19: app.Picture.variants:type_name -> app.Picture.Image
+	3,  // 20: app.Pairing.lead:type_name -> app.Robot
+	3,  // 21: app.Pairing.follow:type_name -> app.Robot
+	15, // 22: app.Pairing.plan:type_name -> payday.Asset
+	13, // 23: app.Pairing.date_created:type_name -> google.protobuf.Timestamp
+	3,  // 24: app.Joint.robot:type_name -> app.Robot
+	13, // 25: app.Joint.date_erased:type_name -> google.protobuf.Timestamp
+	13, // 26: app.Fleet.date_erased:type_name -> google.protobuf.Timestamp
+	3,  // 27: app.Reading.robot:type_name -> app.Robot
+	13, // 28: app.Reading.date_created:type_name -> google.protobuf.Timestamp
+	15, // 29: app.Robot.SheetsEntry.value:type_name -> payday.Asset
+	15, // 30: app.Picture.Image.file:type_name -> payday.Asset
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_app_robot_proto_init() }

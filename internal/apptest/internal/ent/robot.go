@@ -43,6 +43,8 @@ type Robot struct {
 	Photos []*pdpb.Asset `json:"photos,omitempty"`
 	// Sheets holds the value of the "sheets" field.
 	Sheets map[string]*pdpb.Asset `json:"sheets,omitempty"`
+	// Portrait holds the value of the "portrait" field.
+	Portrait *pdpb.EditableImage `json:"portrait,omitempty"`
 	// DateUpdated holds the value of the "date_updated" field.
 	DateUpdated time.Time `json:"date_updated,omitempty"`
 	// DateCreated holds the value of the "date_created" field.
@@ -132,6 +134,8 @@ func (*Robot) scanValues(columns []string) ([]any, error) {
 			values[i] = entrobot.ValueScanner.Photos.ScanValue()
 		case entrobot.FieldSheets:
 			values[i] = entrobot.ValueScanner.Sheets.ScanValue()
+		case entrobot.FieldPortrait:
+			values[i] = entrobot.ValueScanner.Portrait.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -214,6 +218,12 @@ func (_m *Robot) assignValues(columns []string, values []any) error {
 				return err
 			} else {
 				_m.Sheets = value
+			}
+		case entrobot.FieldPortrait:
+			if value, err := entrobot.ValueScanner.Portrait.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Portrait = value
 			}
 		case entrobot.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -336,6 +346,9 @@ func (_m *Robot) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("sheets=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Sheets))
+	builder.WriteString(", ")
+	builder.WriteString("portrait=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Portrait))
 	builder.WriteString(", ")
 	builder.WriteString("date_updated=")
 	builder.WriteString(_m.DateUpdated.Format(time.ANSIC))
