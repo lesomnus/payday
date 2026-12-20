@@ -55,6 +55,10 @@ func (s *Store) ClaimPatch(ctx context.Context, doc *patchpb.Patch, plan *ormpat
 	}
 	at := -1
 	for i, e := range doc.GetDelta().GetEntries() {
+		if opaque(md, e) {
+			return nil, status.Errorf(codes.Unimplemented,
+				"%s: the document has an entry this server cannot tell does not write the file, so it cannot claim what that entry writes; write the file in an entry of its own that names it by its field", fd.Name())
+		}
 		if len(e.GetPath().GetSegments()) > 0 || e.WhichScope() != patchpb.Entry_Targets_case {
 			// Inside another column, or the container it names: neither is
 			// this one, which is a single column with nothing to address
@@ -162,6 +166,9 @@ func (s *Store) claimPatchIn(ctx context.Context, doc *patchpb.Patch, w ormpatch
 
 	at := -1
 	for i, e := range doc.GetDelta().GetEntries() {
+		if opaque(md, e) {
+			return nil, whole()
+		}
 		if segs := e.GetPath().GetSegments(); len(segs) > 0 {
 			// A path is followed one column deep, so its first segment is
 			// the column; anything under this one is inside it.
@@ -246,4 +253,51 @@ func (s *Store) claimPatchIn(ctx context.Context, doc *patchpb.Patch, w ormpatch
 	out.GetDelta().GetEntries()[at].GetAssign().SetValue(v)
 
 	return out, nil
+}
+
+// opaque is whether the entry `e` at the root of a document is one that could
+// write a column without naming it where [Store.ClaimPatch] reads:
+// by a field key, at the root, that resolves against `md`. The value claimed
+// is the plan's, which holds one write a column, and the entry rewritten is
+// the one the scan found; an entry that wrote the column unseen beside it
+// would be applied after the claimed one, unclaimed.
+//
+// The engine compiles no such entry today. A path starts at a field key
+// (`ormpatch` `compiler.walk`); a container scope at the root, a `move`, a
+// `copy`, and a selector at the root that is a range, an append, every entry,
+// the set member of a oneof or a key that is not a field are all refused
+// (`compiler.container`, `compiler.targets`, `compiler.atColumn`). This is
+// the same rule said here, so that an engine that came to compile one is a
+// document refused and not a file stored unclaimed; `TestClaimPatchReadsEveryEntry`
+// holds the engine to it. A target that is vacant is no column, and is passed
+// over, as `on_missing: SKIP` asks; a path into no column, and a key that
+// does not resolve, are ones this function cannot say are not the column.
+func opaque(md protoreflect.MessageDescriptor, e *patchpb.Entry) bool {
+	resolves := func(k *patchpb.Key, vacancy bool) bool {
+		if k.WhichKind() != patchpb.Key_Field_case {
+			return false
+		}
+		_, vacant, err := patch.ResolveField(md, k.GetField(), "")
+		return err == nil && (vacancy || !vacant)
+	}
+
+	if segs := e.GetPath().GetSegments(); len(segs) > 0 {
+		// A path never tolerates a miss, so one into no column is no
+		// document the engine compiles either.
+		return !resolves(segs[0], false)
+	}
+	if e.WhichScope() != patchpb.Entry_Targets_case {
+		return true
+	}
+	switch e.WhichKind() {
+	case patchpb.Entry_Move_case, patchpb.Entry_Copy_case:
+		return true
+	}
+	for _, sel := range e.GetTargets().GetSelectors() {
+		if sel.WhichKind() != patchpb.Selector_Key_case || !resolves(sel.GetKey(), true) {
+			return true
+		}
+	}
+
+	return false
 }
