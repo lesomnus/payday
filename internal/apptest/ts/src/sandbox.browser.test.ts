@@ -985,6 +985,172 @@ describe.runIf(enabled)("the sandbox", () => {
 
     await ctx.close();
   }, 600_000);
+
+  // `ui.html`: the app as an app wires the sandbox's own UI, the loading
+  // screen around it and the overlay inside, from
+  // `@lesomnus/payday/react/sandbox`. What is asserted is what the page
+  // draws, read off the page as somebody would read it.
+  const ui = async (ctx: BrowserContext, query = ""): Promise<Page> => {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}/ui.html${query}`, { waitUntil: "load" });
+    return page;
+  };
+
+  // The app is up: the screen handed over and the list of robots answered.
+  const shown = (page: Page) =>
+    page.waitForFunction(
+      () => {
+        const t = document.getElementById("robots")?.textContent;
+        return t !== undefined && t !== "…";
+      },
+      null,
+      { timeout: 240_000 },
+    );
+  const seen = (page: Page) =>
+    page.evaluate(() => (window as never as UiWin).__seen);
+  const listed = (page: Page) =>
+    page.evaluate(async () =>
+      (await (window as never as UiWin).__app.robot.list({ filters: [] })).items.map((v) => v.alias),
+    );
+
+  it("draws a first visit as a download and a reload as the last visit's module", async () => {
+    const ctx = await browser.newContext();
+    const page = await ui(ctx);
+    await shown(page);
+    const first = await seen(page);
+    expect(first).toContain("Downloading the app");
+    expect(first).toContain("Starting the server");
+    expect(first).not.toContain("Reading the app kept from your last visit");
+
+    await page.reload({ waitUntil: "load" });
+    await shown(page);
+    const again = await seen(page);
+    expect(again).toContain("Reading the app kept from your last visit");
+    expect(again).not.toContain("Downloading the app");
+    await ctx.close();
+  }, 300_000);
+
+  it("reaches the app when the module's length is not knowable", async () => {
+    const ctx = await browser.newContext();
+    for (const url of ["/encoded/app.wasm", "/chunked/app.wasm"]) {
+      // At 50 MB/s rather than at loopback's speed, at which the whole
+      // module is in before React has drawn a count of it.
+      const page = await ctx.newPage();
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 50e6, uploadThroughput: -1 });
+      await page.goto(`${origin}/ui.html?url=${url}`, { waitUntil: "load" });
+      await shown(page);
+      expect(await page.evaluate(() => (window as never as UiWin).__read), url).toBe(true);
+      await page.close();
+    }
+    await ctx.close();
+  }, 300_000);
+
+  it("shows why a start failed, and Retry starts it in the same page", async () => {
+    const ctx = await browser.newContext();
+    const page = await ui(ctx, "?fail=1");
+    const alert = page.getByRole("alert");
+    await alert.waitFor({ timeout: 240_000 });
+    expect(await alert.textContent()).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
+    expect(await page.getByRole("status").textContent()).toBe("The sandbox did not start");
+
+    const before = page.url();
+    await page.getByRole("button", { name: "Retry" }).click();
+    await shown(page);
+    expect(page.url()).toBe(before);
+    await ctx.close();
+  }, 300_000);
+
+  it("resets every tab when one confirms, and none when it cancels", async () => {
+    const ctx = await browser.newContext();
+    const q = "?mode=shared&name=ui-reset";
+    const one = await ui(ctx, q);
+    await shown(one);
+    const two = await ui(ctx, q);
+    await shown(two);
+
+    await one.evaluate(async () => {
+      const c = (window as never as UiWin).__app;
+      const tenant = await c.tenant.get({ ref: { key: { case: "alias", value: "acme" } } });
+      await c.robot.add({ tenant: { key: { case: "id", value: tenant.id } }, alias: "kept-1" });
+    });
+    expect(await listed(two)).toContain("kept-1");
+
+    // From the second tab, which does not run the server.
+    expect(await two.evaluate(() => (window as never as UiWin).__box.state.role)).toBe("follower");
+    await two.getByRole("button", { name: "Sandbox", exact: true }).click();
+    await two.getByRole("button", { name: "Reset sandbox" }).click();
+    const dialog = two.getByRole("dialog", { name: "Reset the sandbox?" });
+    expect(await dialog.textContent()).toContain("for every tab of this site that shares this sandbox");
+    await two.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "detached" });
+
+    expect(await listed(one)).toContain("kept-1");
+    expect(await listed(two)).toContain("kept-1");
+    for (const t of [one, two]) expect(await t.evaluate(() => (window as never as UiWin).__generations)).toEqual([]);
+
+    await two.getByRole("button", { name: "Reset sandbox" }).click();
+    await two.getByRole("button", { name: "Reset", exact: true }).click();
+
+    // Both tabs: a new generation, and the list each draws read again from it.
+    for (const t of [one, two]) {
+      await t.waitForFunction(() => (window as never as UiWin).__generations.length === 1, null, { timeout: 120_000 });
+      await t.waitForFunction(
+        () => {
+          const v = document.getElementById("robots")?.textContent;
+          return v !== undefined && v !== "…" && !v.includes("kept-1");
+        },
+        null,
+        { timeout: 120_000 },
+      );
+      expect(await listed(t)).not.toContain("kept-1");
+    }
+    await ctx.close();
+  }, 600_000);
+
+  it("opens and closes the overlay without moving the app", async () => {
+    const ctx = await browser.newContext();
+    const page = await ui(ctx);
+    const asked: string[] = [];
+    page.on("request", (r) => asked.push(r.url()));
+    await page.reload({ waitUntil: "load" });
+    await shown(page);
+    const app = page.locator("#app");
+    const at = await app.boundingBox();
+
+    const toggle = page.getByRole("button", { name: "Sandbox", exact: true });
+    await toggle.click();
+    await page.getByRole("region", { name: "Sandbox" }).waitFor();
+    expect(await app.boundingBox()).toEqual(at);
+
+    await page.getByRole("button", { name: "Reset sandbox" }).click();
+    await page.getByRole("dialog").waitFor();
+    expect(await app.boundingBox()).toEqual(at);
+
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    expect(await page.getByRole("region", { name: "Sandbox" }).count()).toBe(0);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Sandbox");
+    expect(await app.boundingBox()).toEqual(at);
+
+    // The control for the page below: the sandbox's UI was fetched here.
+    expect(asked.some((u) => u.includes("react/sandbox"))).toBe(true);
+    await ctx.close();
+  }, 300_000);
+
+  it("is not in a page against a real server, not even as a download", async () => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    const asked: string[] = [];
+    page.on("request", (r) => asked.push(r.url()));
+    await page.goto(`${origin}/ui.html?real=1`, { waitUntil: "load" });
+    await page.getByText("real server").waitFor();
+
+    expect(await page.getByRole("button", { name: "Sandbox" }).count()).toBe(0);
+    expect(await page.locator('[role="dialog"], [aria-controls]').count()).toBe(0);
+    expect(asked.filter((u) => u.includes("react/sandbox") || u.includes("app.wasm"))).toEqual([]);
+    await ctx.close();
+  }, 120_000);
 });
 
 // lengthless serves the module the two ways a page cannot count to the end of:
@@ -1048,6 +1214,15 @@ type BootWin = {
   __ready?: boolean;
   __box: Sandbox;
   __start(o: Record<string, unknown>): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
+};
+
+// What `ui.html` leaves on its window.
+type UiWin = {
+  __seen: string[];
+  __read: boolean;
+  __app: App;
+  __box: Sandbox;
+  __generations: string[];
 };
 
 type Tab = {
