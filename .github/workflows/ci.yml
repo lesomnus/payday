@@ -697,6 +697,23 @@ jobs:
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" ts/public/
           GOOS=js GOARCH=wasm go build -tags grpcnotrace -o ts/public/app.wasm ./wasm
 
+      # And the page it wires, built both ways. For a real server the branch on
+      # VITE_PAYDAY_SANDBOX is dropped, so none of the sandbox is in the build:
+      # not its page, not the runtime, not the glue. Looked for by what each
+      # of those says, since a build that kept it would still pass. With the
+      # variable set, the sandbox's page is a chunk of its own.
+      - name: and the page on it
+        working-directory: widget/ts
+        run: |
+          npm install "@lesomnus/grpc-dgram@^0.1.1" sqlite3-wasm-go
+          sandbox='Reset sandbox|app\.wasm|sandboxed|payday-sandbox|wasm_exec'
+          npm run build
+          if grep -rlE "$sandbox" dist; then echo 'a build for a real server carries the sandbox' >&2; exit 1; fi
+          rm -rf dist
+          VITE_PAYDAY_SANDBOX=tab npm run build
+          ls dist/assets | grep -q '^sandbox-page-' || { echo 'a build with VITE_PAYDAY_SANDBOX has no page on the sandbox' >&2; exit 1; }
+          grep -rqE "$sandbox" dist || { echo 'the check above looks for nothing a sandbox build has' >&2; exit 1; }
+
   # The oldest versions payday holds a page to (`pd versions`), proved: the app
   # `pd new` writes, with every package with a floor written down at exactly
   # its floor and installed from nothing, on the oldest Node, generated and

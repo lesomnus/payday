@@ -39,7 +39,9 @@ import { entities } from '../gen/entities.js'
  * `session.tsx`, signed in by a cookie it cannot read, is told the name by the
  * server (`GET /session`) -- one name for every sign-in that sees the same
  * things, so a session that idled out is the same store once its person signs
- * in again.
+ * in again. Under the sandbox `main.tsx` puts the sandbox's generation in it as
+ * well: a reset or a rebuilt module takes away the data a mirror is of, so the
+ * next generation opens a mirror of its own and the sweep below takes the old.
  *
  * The mirror is what makes a reload draw the page it had rather than a spinner
  * for it. Delete the disk and everything still works -- the store is a store

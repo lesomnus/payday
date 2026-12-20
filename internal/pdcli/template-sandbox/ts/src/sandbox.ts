@@ -3,7 +3,9 @@
  *
  * Almost all of this is `@lesomnus/payday/sandbox`. What is left is the two
  * things payday cannot know: which services this app has, and where this app's
- * worker file is.
+ * worker file is -- and what the page does when the data is not the data any
+ * more, [follow]. `sandbox-page.tsx` beside it is the page's half, the screen
+ * and the corner `main.tsx` reaches the app through.
  *
  * A reload is a fresh server: new instance, new database, nothing left over.
  * Somebody working on the front end starts no backend, migrates nothing, and
@@ -24,14 +26,21 @@
  * @module
  */
 
-import { start as open, type Load, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
+import { start as open, type Load, type Opts, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
 
 import { app, type App } from './client.js'
 
 /**
  * Whether the tabs of this origin share one server, from the dev
- * configuration: `VITE_PAYDAY_SANDBOX=shared` in `.env.local`, or on the
- * command line of `npm run dev`. Anything else is a server per tab.
+ * configuration: `VITE_PAYDAY_SANDBOX=shared` in `.env.development.local`, or
+ * on the command line of `npm run dev`. Anything else is a server per tab.
+ *
+ * The same variable, set at all, is what makes `main.tsx` reach the app
+ * through the sandbox rather than a server -- so `tab` is the sandbox with a
+ * server per tab, and `start()` here, called by a page of its own without it,
+ * is a server per tab too. `.env.development.local` rather than `.env.local`
+ * because `vite build` reads the second as well, and a build for a real
+ * server would be a sandbox.
  *
  * Shared, one tab runs the server and the others reach it through that tab, so
  * a row written in one is read in another and each tab can call as somebody
@@ -48,6 +57,51 @@ import { app, type App } from './client.js'
  * nothing, as it starts it.
  */
 const SHARED = import.meta.env['VITE_PAYDAY_SANDBOX'] === 'shared'
+
+/**
+ * opts is how this app's sandbox starts, for whatever starts it: [start]
+ * below, and `SandboxScreen` in `sandbox-page.tsx`.
+ *
+ * The worker URL is resolved against **this** module rather than passed in,
+ * because `sandbox-worker.ts` sits beside this file and a bundler rewrites
+ * where it lands. It is this file's to know and not the package's: a default
+ * inside `@lesomnus/payday` would resolve against `node_modules`.
+ */
+export const opts: Opts = {
+	url: '/app.wasm',
+	worker: new URL('./sandbox-worker.ts', import.meta.url),
+	mode: SHARED ? 'shared' : 'tab',
+}
+
+/**
+ * follow takes the page to its root when the data is not the data it started
+ * on, and answers with what stops it.
+ *
+ * A new generation is data that is not the data this page drew, wrote or
+ * kept anything about: a reset, from this tab or another, or a module rebuilt
+ * since. What the page holds -- its store, the writes it has not sent -- is
+ * about rows that are gone, and the simplest thing that is correct is to
+ * start the page again. A change of the tab that runs the server keeps the
+ * generation, and is a disconnection and nothing more.
+ *
+ * Again **at the root** (`import.meta.env.BASE_URL`), and not `reload()`:
+ * the URL can name a row -- a detail page at `/things/<id>` -- and the new
+ * generation has none of the old one's rows, so a reload to it is a page
+ * about something that is not there. A page that arrives at such a URL
+ * cold, on a generation the URL was not made in, meets what it meets against
+ * a real server for a row somebody deleted: a `NotFound`.
+ *
+ * The mirror of the store survives a reload, and `main.tsx` opens it with the
+ * generation in its identity, so the next one is a new mirror and the old
+ * one goes (`deleteOtherDisks`).
+ */
+export function follow(box: Instance): () => void {
+	const seen = box.state.generation
+
+	return box.watch((s) => {
+		if (s.generation !== undefined && s.generation !== seen) location.replace(import.meta.env.BASE_URL)
+	})
+}
 
 /** Sandbox is this app, and the instance it is running inside. */
 export interface Sandbox extends Instance {
@@ -76,7 +130,9 @@ export interface Sandbox extends Instance {
 }
 
 /**
- * start compiles the app into the page and answers with a client for it.
+ * start compiles the app into the page and answers with a client for it, for
+ * a page that draws its own wait or none -- a script, a test. The page
+ * `main.tsx` reaches through `sandbox-page.tsx` draws payday's.
  *
  * `onProgress` is how far the module has got. A payday app compiled to wasm is
  * tens of megabytes, and that is long enough that a page saying only "starting"
@@ -87,39 +143,18 @@ export interface Sandbox extends Instance {
  *
  * See `Opts` in `@lesomnus/payday/sandbox` for `Load.total` being 0, and for
  * why the module is kept in the Cache API rather than the browser's own.
- *
- * The worker URL is resolved against **this** module rather than passed in,
- * because `sandbox-worker.ts` sits beside this file and a bundler rewrites
- * where it lands. It is this file's to know and not the package's: a default
- * inside `@lesomnus/payday` would resolve against `node_modules`.
  */
-export async function start(url = '/app.wasm', onProgress?: (v: Load) => void): Promise<Sandbox> {
+export async function start(url = opts.url, onProgress?: (v: Load) => void): Promise<Sandbox> {
 	const box = await open({
-		url,
-		worker: new URL('./sandbox-worker.ts', import.meta.url),
+		...opts,
+		...(url === undefined ? {} : { url }),
 
 		// Passed on rather than defaulted, because a sandbox with nowhere to
 		// draw has no use for the count.
 		...(onProgress === undefined ? {} : { onProgress }),
-
-		mode: SHARED ? 'shared' : 'tab',
 	})
 
-	// A new generation is data that is not the data this page drew, wrote or
-	// kept anything about: a reset, from this tab or another, or a module
-	// rebuilt since. What the page holds -- its store, the writes it has not
-	// sent -- is about rows that are gone, and the simplest thing that is
-	// correct is to start the page again. A change of the tab that runs the
-	// server keeps the generation, and is a disconnection and nothing more.
-	//
-	// A page that mirrors its store to IndexedDB (`openDisk`) keeps that
-	// mirror across the reload too. Open it with the generation in its
-	// identity -- `${identity}@${sb.state.generation}` -- and
-	// `deleteOtherDisks` takes the old one away.
-	const seen = box.state.generation
-	box.watch((s) => {
-		if (s.generation !== undefined && s.generation !== seen) location.reload()
-	})
+	follow(box)
 
 	// `box.transport` is a Connect `Transport` like any other, which is the
 	// whole reason a sandbox is worth having: `app()` is the same call the real

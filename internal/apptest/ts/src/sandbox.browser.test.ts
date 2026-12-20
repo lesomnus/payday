@@ -1013,6 +1013,37 @@ describe.runIf(enabled)("the sandbox", () => {
       (await (window as never as UiWin).__app.robot.list({ filters: [] })).items.map((v) => v.alias),
     );
 
+  // A detail page's row, once it has answered.
+  const holder = async (page: Page) => {
+    await page.waitForFunction(
+      () => {
+        const t = document.getElementById("holder")?.textContent;
+        return t !== undefined && t !== "…";
+      },
+      null,
+      { timeout: 240_000 },
+    );
+    return page.locator("#holder").textContent();
+  };
+  // Every holder, read a page at a time to the end: the ids in order, and
+  // the id of each alias.
+  const holders = (page: Page) =>
+    page.evaluate(async () => {
+      const { __app: c, __idOf: idOf } = window as never as UiWin;
+      const ids: string[] = [];
+      const byAlias: Record<string, string> = {};
+      let after = "";
+      do {
+        const r = await c.holder.list({ filters: [], size: 100, after });
+        for (const v of r.items) {
+          ids.push(idOf(v.id));
+          byAlias[v.alias] = idOf(v.id);
+        }
+        after = r.next;
+      } while (after !== "");
+      return { ids: ids.sort(), byAlias };
+    });
+
   it("draws a first visit as a download and a reload as the last visit's module", async () => {
     const ctx = await browser.newContext();
     const page = await ui(ctx);
@@ -1105,6 +1136,75 @@ describe.runIf(enabled)("the sandbox", () => {
       );
       expect(await listed(t)).not.toContain("kept-1");
     }
+    await ctx.close();
+  }, 600_000);
+
+  // What a shared sandbox is for, on a page: a detail page is a URL, and a
+  // reload comes back to it -- the same id, the same row -- because the
+  // database is kept and the seed went into it once. The generation is the
+  // proof of that and the count is the check: this app's seed is a fixed
+  // script, so a seed run again on a new generation is the same rows under
+  // the same ids, and only `state.generation` tells it apart; one run again
+  // into the kept database would be twice the rows, or a start that failed
+  // on the first alias.
+  //
+  // And the other half of a path to a row: a row written in the session is
+  // gone after a reset, so a page on its detail leaves for its root, and a
+  // page that arrives at the old URL cold is told `not found`.
+  it("opens the same row by its id after a reload when shared, and seeds once", async () => {
+    const ctx = await browser.newContext();
+    const q = "?mode=shared&name=ui-detail";
+    const page = await ui(ctx, q);
+    await shown(page);
+
+    const seeded = await holders(page);
+    // The seed: `admin`, and `op-000` to `op-199`.
+    expect(seeded.ids).toHaveLength(201);
+    const id = seeded.byAlias["op-042"]!;
+    expect(id).toBeDefined();
+    const generation = await page.evaluate(() => (window as never as UiWin).__box.state.generation);
+
+    const written = await page.evaluate(async () => {
+      const { __app: c, __idOf: idOf } = window as never as UiWin;
+      const t = await c.tenant.get({ ref: { key: { case: "alias", value: "acme" } } });
+      const h = await c.holder.add({ tenant: { key: { case: "id", value: t.id } }, alias: "written" });
+      return idOf(h.id);
+    });
+    const before = await holders(page);
+    expect(before.ids).toHaveLength(202);
+
+    const detail = (v: string) => `${origin}/ui.html${q}&holder=${encodeURIComponent(v)}`;
+    await page.goto(detail(id), { waitUntil: "load" });
+    expect(await holder(page)).toBe("op-042");
+
+    await page.reload({ waitUntil: "load" });
+    expect(await holder(page)).toBe("op-042");
+    expect(page.url()).toBe(detail(id));
+    expect(await page.evaluate(() => (window as never as UiWin).__box.state.generation)).toBe(generation);
+
+    const after = await holders(page);
+    expect(after.ids).toEqual(before.ids);
+    expect(after.byAlias).toEqual(before.byAlias);
+
+    // Reset from the detail page of the written row: the page goes to its
+    // root, on the new generation, and draws the list from it.
+    await page.goto(detail(written), { waitUntil: "load" });
+    expect(await holder(page)).toBe("written");
+    await page.getByRole("button", { name: "Sandbox", exact: true }).click();
+    await page.getByRole("button", { name: "Reset sandbox" }).click();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page.waitForURL((u) => !u.searchParams.has("holder"), { timeout: 120_000 });
+    expect(page.url()).toBe(`${origin}/ui.html${q}`);
+    await shown(page);
+    expect(await page.evaluate(() => (window as never as UiWin).__box.state.generation)).not.toBe(generation);
+    const again = await holders(page);
+    expect(again.ids).toEqual(seeded.ids);
+    expect(again.byAlias["written"]).toBeUndefined();
+
+    // The old URL, opened cold: a row this generation does not have.
+    await page.goto(detail(written), { waitUntil: "load" });
+    expect(await holder(page)).toBe("not found");
+    expect(page.url()).toBe(detail(written));
     await ctx.close();
   }, 600_000);
 
@@ -1224,6 +1324,7 @@ type BootWin = {
 
 // What `ui.html` leaves on its window.
 type UiWin = {
+  __idOf: (b: Uint8Array) => string;
   __seen: string[];
   __read: boolean;
   __app: App;

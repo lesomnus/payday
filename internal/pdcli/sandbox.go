@@ -40,6 +40,13 @@ const DirWasm = "wasm"
 // writes, and that page has no sandbox.
 const DgramFloor = "0.1.1"
 
+// PageFloor is the oldest `@lesomnus/payday` the sandbox's page builds on: the
+// first with `@lesomnus/payday/react/sandbox`, which `ts/src/sandbox-page.tsx`
+// draws its wait and its corner with. It is not in [Floors] for the reason
+// [DgramFloor] is not: those are held to the page `pd new` writes, which has no
+// sandbox, and an app with none should not be moved for one.
+const PageFloor = "0.1.14"
+
 // Sandbox is `pd sandbox init` -- the files an app needs to run itself in a
 // page, written once and then the app's.
 //
@@ -71,10 +78,10 @@ func (e ErrSandbox) Error() string {
 // Init writes the sandbox and answers with what is left to type.
 //
 // What it will not do is edit a file somebody else wrote. `ts/vite.config.ts`
-// is the one file here that already exists, and it is replaced only when it is
-// still byte-for-byte what `pd new` left -- otherwise the two settings are
-// reported for the app to add, which is the same rule `pd gen` holds to about
-// hand-written Go.
+// and `ts/src/main.tsx` are the two files here that already exist, and each is
+// replaced only when it is still byte-for-byte what `pd new` left -- otherwise
+// what to change is reported for the app to do, which is the same rule `pd gen`
+// holds to about hand-written Go.
 func (s Sandbox) Init() ([]string, error) {
 	l := s.Layout
 
@@ -111,6 +118,10 @@ func (s Sandbox) Init() ([]string, error) {
 	// The vite configuration is decided before anything is written, so that a
 	// working copy this cannot finish is one nothing was written into.
 	vite, viteWhy, err := s.vite()
+	if err != nil {
+		return nil, err
+	}
+	page, pageWhy, err := s.page()
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +167,89 @@ func (s Sandbox) Init() ([]string, error) {
 		return nil, err
 	}
 
-	return s.steps(viteWhy), nil
+	if page != nil {
+		if err := os.WriteFile(l.Path("ts", "src", "main.tsx"), page, 0o644); err != nil {
+			return nil, err
+		}
+	}
+
+	vs := s.steps(viteWhy)
+	if pageWhy != "" {
+		vs = append(vs, "", "# "+strings.ReplaceAll(pageWhy, "\n", "\n# "))
+	}
+
+	return vs, nil
+}
+
+// The line of `ts/src/main.tsx` that says how the page reaches the app, as `pd
+// new` writes it and as a page with a sandbox has it. The second is the whole
+// of the wiring `main.tsx` carries: `ts/src/sandbox-page.tsx` is the rest, and
+// it is behind a dynamic `import()` on a variable Vite writes into the build as
+// a constant, so a build for a real server drops the branch and carries none
+// of the sandbox -- not the page's half, not the runtime, not the wasm glue.
+//
+// `import.meta.env.VITE_PAYDAY_SANDBOX` and not `import.meta.env['...']`, which
+// the rest of the page writes: Vite replaces the property read and not the
+// index, and a branch on an index is one the bundler cannot drop. Built with
+// the index, a page for a real server carries a 90 kB chunk of sandbox it
+// never loads; measured on an app `pd new` wrote, with Vite 8.4.
+//
+// One variable and not two. `VITE_PAYDAY_SANDBOX` was already the mode
+// `sandbox.ts` reads, `shared` or a server per tab; set at all, it is now also
+// what puts the page on the sandbox, so `tab` is the sandbox with a server per
+// tab. A second variable for "is this a sandbox" would have a combination
+// that means nothing: a mode, and no sandbox.
+const (
+	pageDirect  = "const backend: Promise<Backend> = Promise.resolve(direct)"
+	pageSandbox = "const backend: Promise<Backend> = import.meta.env.VITE_PAYDAY_SANDBOX ? import('./sandbox-page.js').then((m) => m.sandboxed()) : Promise.resolve(direct)"
+)
+
+// page is the `ts/src/main.tsx` to write, or nil and what to say instead.
+//
+// The rule is [Sandbox.vite]'s: replaced when it is still exactly what `pd
+// new` wrote, and left alone otherwise. What is said then is the one line, and
+// where it goes in a page `pd new` wrote: a page that has changed around it
+// has decided something, and the line is all that differs.
+func (s Sandbox) page() ([]byte, string, error) {
+	p := s.Layout.Path("ts", "src", "main.tsx")
+
+	have, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		// No page at all, or one somewhere else: nothing to replace, and
+		// nothing to write a page into.
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+
+	b, err := tree.ReadFile("template/ts/src/main.tsx.tmpl")
+	if err != nil {
+		return nil, "", err
+	}
+	t, err := template.New("main.tsx").Parse(string(b))
+	if err != nil {
+		return nil, "", err
+	}
+	was := &strings.Builder{}
+	if err := t.Execute(was, struct{ Module, Name, Env string }{Name: name(s.Layout.Module)}); err != nil {
+		return nil, "", err
+	}
+
+	if bytes.Equal(bytes.TrimSpace(have), bytes.TrimSpace([]byte(was.String()))) {
+		return []byte(strings.Replace(was.String(), pageDirect, pageSandbox, 1)), "", nil
+	}
+
+	return nil, fmt.Sprintf(`%s is not what `+"`pd new`"+` wrote, so it was left alone. Where it says how
+the page reaches the app -- in what `+"`pd new`"+` writes, the last line but one --
+make it:
+
+    %s
+
+src/sandbox-page.tsx is the rest: payday's loading screen and corner overlay,
+and the transport, the file client's address and the store's name a page on the
+sandbox has. A main.tsx with no `+"`Backend`"+` is from before it; see docs/migrating.md.`,
+		s.Layout.Rel("ts", "src", "main.tsx"), pageSandbox), nil
 }
 
 // vite reports whether `ts/vite.config.ts` may be replaced, and what to say
@@ -217,7 +310,7 @@ func (s Sandbox) steps(viteWhy string) []string {
 		// The new wasm entry point also imports payday's SQLite wasm driver;
 		// its transitive dependencies may not be in the app's sums yet.
 		"go mod tidy",
-		"cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor + " sqlite3-wasm-go && cd ..",
+		"cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor + " sqlite3-wasm-go @lesomnus/payday@^" + PageFloor + " && cd ..",
 		"",
 		"# the JS half of the Go runtime, which is version-coupled to the",
 		"# compiler that builds the module -- so it is copied and never vendored",
@@ -234,15 +327,16 @@ func (s Sandbox) steps(viteWhy string) []string {
 		"GOOS=js GOARCH=wasm go build -tags grpcnotrace -o ts/public/app.wasm ./" + DirWasm,
 		"",
 
-		// Both are about the one fact that the module is tens of megabytes,
-		// and both fail quietly if nobody is told: the browser silently keeps
-		// no entry that size, and a page that says nothing for eight seconds
-		// is a page that looks hung.
-		"# `start` in ts/src/sandbox.ts takes an onProgress. Pass one and draw it:",
-		"# the module is tens of megabytes, the browser's own cache will not hold",
-		"# an entry that big -- payday keeps it in the Cache API instead -- and a",
-		"# page with nothing on it for that long is a page that looks broken.",
-		"# `Load.keeping` being false is the one thing only the page can say.",
+		// How to see it, which is the one thing about the wiring the page
+		// cannot say for itself: nothing on the screen of a page against a
+		// server says the sandbox is one variable away. The wait and the
+		// corner are drawn, by payday, so there is nothing left to draw.
+		"# the page on the sandbox, behind payday's loading screen and its corner",
+		"# overlay: a server per tab, or `shared` for one every tab uses, kept in",
+		"# the browser. In .env.development.local, which `vite build` does not",
+		"# read, so a build for a real server stays one.",
+		"echo VITE_PAYDAY_SANDBOX=tab > ts/.env.development.local",
+		"cd ts && npm run dev",
 	}
 
 	if viteWhy != "" {
