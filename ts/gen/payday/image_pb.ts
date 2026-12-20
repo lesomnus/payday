@@ -37,8 +37,11 @@ export const file_payday_image: GenFile = /*@__PURE__*/
  *
  * # Written whole
  *
- * The field is one column, and the gate refuses a write inside it: an `Apply`
- * of a path into it, an append to `variants`. So the original, the crop and
+ * The field is one column, and a write inside it is refused -- an `Apply` of
+ * the crop alone, of one variant, an append to `variants`. A path into the
+ * message is refused by the patch engine, to which it is one column with
+ * nothing inside to address; what the engine would write and the gate could
+ * not claim, the gate refuses. So the original, the crop and
  * the variants change in one write, and a row never holds variants made of a
  * crop it no longer has.
  *

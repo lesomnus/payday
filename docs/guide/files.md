@@ -430,6 +430,11 @@ without a file the next can fill. **Set the whole field**, with what it holds
 now -- which is how an image and its variants are meant to change, together.
 A `Patch` sets a field whole already; it cannot write inside one. Removing the
 field, as an entry of its own, is passed as it is: there is nothing to claim.
+Of a field that is a message, a path into it is refused before the gate reads
+the document, by the patch engine, which writes the message as one column with
+nothing inside it to address; the gate's own refusal is what covers a list or
+a map, which the engine would write into. Either way it is `Unimplemented` and
+nothing is stored.
 
 `pd gen` refuses a file field the gate could not claim safely
 ([schema](schema.md#8-what-generation-refuses)): `secret`, whether it is a
