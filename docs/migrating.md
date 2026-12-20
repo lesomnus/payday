@@ -18,6 +18,39 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## The sandbox's page is payday's screen and overlay, chosen by `VITE_PAYDAY_SANDBOX`
+
+**It applies to you** if your app has a sandbox (`pd sandbox init`, a
+`wasm/main.go`) and its page starts it, or if `VITE_PAYDAY_SANDBOX` is in
+`ts/.env.local`. An app with no sandbox, and a page that never starts one,
+asks nothing: the `main.tsx` `pd new` writes from now on reaches the app
+through a `Backend` and builds without a sandbox as it did.
+
+`pd sandbox init` now writes `ts/src/sandbox-page.tsx` and, where `main.tsx` is
+still what `pd new` wrote, changes one line of it, so a page served with
+`VITE_PAYDAY_SANDBOX` set runs on the sandbox behind
+`@lesomnus/payday/react/sandbox`'s loading screen and corner overlay; see [the
+guide](guide/client.md#a-loading-screen-and-an-overlay-ready-made). Two things
+change for a page that already has a sandbox:
+
+- **The variable, set at all, puts the page on the sandbox.** It was only the
+  mode `sandbox.ts` read. So it goes in `ts/.env.development.local`, which
+  `npm run dev` reads and `vite build` does not: left in `.env.local`, a build
+  for a real server is a sandbox. `tab` is the sandbox with a server per tab.
+- **A new generation takes the page to its root**, not `location.reload()`:
+  a URL that names a row from before a reset is a page about nothing. And the
+  store's mirror is named for the generation, so a reload after a reset does
+  not draw the rows it took away.
+
+Nothing makes a page written before take them, and `pd doctor` does not look.
+`pd sandbox init` refuses an app that has a sandbox, so to have them, run `pd
+new` and `pd sandbox init` into a scratch directory and take from it:
+`ts/src/sandbox-page.tsx` as it is; `opts` and `follow` from `ts/src/sandbox.ts`,
+with `start` calling `follow`; and from `ts/src/main.tsx` the `Backend`
+interface, `direct`, the `backend` line and the three places `boot` reads it
+-- the transport, `...b.files` and `b.store(...)`. The page needs
+`@lesomnus/payday` 0.1.14, the first with `@lesomnus/payday/react/sandbox`.
+
 ## A Watch takes a `ref` and nothing beside it
 
 **It applies to you** if a generated `Watch` of yours is called with a filter

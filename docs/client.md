@@ -184,7 +184,7 @@ $ go tool pd sandbox init .
 ```
 
 It writes `wasm/main.go` — the second entry point — and the page's half:
-`ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, and a `ts/vite.config.ts`
+`ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox-page.tsx`, and a `ts/vite.config.ts`
 carrying the two settings the page needs plus the compression a demo build
 wants. Then it prints the build, which is not run for you because it fetches a
 module and writes tens of megabytes.
@@ -203,7 +203,15 @@ new app would have run.
 
 `ts/vite.config.ts` already exists, so it is replaced only when it is still
 byte-for-byte what `pd new` wrote. Otherwise the two settings are printed for
-you to add — payday does not edit a file a person wrote.
+you to add — payday does not edit a file a person wrote. `ts/src/main.tsx` is
+held to the same rule, and what differs is one line: how the page reaches the
+app, which with a sandbox is `ts/src/sandbox-page.tsx` when the page is served
+with `VITE_PAYDAY_SANDBOX` set — payday's screen and overlay, a transport that
+calls as whoever signed in, the file client's `box.assets`, and the store named
+for the generation — and the server otherwise. It is a dynamic `import()` on a
+value Vite writes into the build, so a build for a real server drops it, and
+none of the sandbox is in it: CI builds the page both ways and looks. See [the
+guide](guide/client.md#what-the-sandbox-needs-checked) for the variable.
 
 `pd doctor` checks five things about a sandbox, and says nothing to an app that
 has none:
@@ -410,7 +418,9 @@ and not the cached module or what the page keeps itself. And the offline switch
 is labelled as this tab's, because `reachable` is.
 
 What a page does on a new generation is not decided inside it: the overlay
-tells `onGeneration`, and the app chooses — the template reloads.
+tells `onGeneration`, and the app chooses — the template starts the page
+again at its root, from `follow` in `sandbox.ts`, which watches the sandbox
+itself rather than the overlay.
 
 ### What the sandbox is not
 
@@ -471,8 +481,9 @@ rebuilt, the leader checks for itself and hands over, and whoever takes the
 lock loads the new one; otherwise a reloaded page would talk to the previous
 build for as long as an older tab stayed open.
 
-Web Locks, `BroadcastChannel` and the origin private file system are a secure
-context's, so a page at `http://192.168.x.x:5173` cannot share: it runs a
+Sharing takes Web Locks, `BroadcastChannel`, `localStorage` and the origin
+private file system, and Web Locks and the file system are a secure context's,
+so a page at `http://192.168.x.x:5173` cannot share: it runs a
 server of its own, in memory, says so once on the console, and `state.role` is
 `solo`.
 
@@ -605,14 +616,14 @@ seconds, and after that the server exits with the reason —
 fail as it sees any server that exits on the way up.
 
 `state.generation` changing is the page's cue that what it kept is about data
-that is gone. The `sandbox.ts` `pd sandbox init` writes reloads the page, which
-is the simplest thing that is correct, and that is all it does: a reload drops
-what the page held in memory and nothing in IndexedDB. The `store.ts` `pd new`
-writes names its mirror by the caller alone, so a page that opens it under the
-sandbox draws the old generation's rows again after the reload, until its
-queries answer. Open it with the generation in its identity —
-`${identity}@${box.state.generation}` — and `deleteOtherDisks` takes the old
-mirror away.
+that is gone. The `sandbox.ts` `pd sandbox init` writes starts the page again
+at its root, which is the simplest thing that is correct — and the root rather
+than the same URL, which can name a row the new generation does not have. A
+reload drops what the page held in memory and nothing in IndexedDB, so the
+`main.tsx` the sandbox runs opens the store with the generation in its identity
+— `${identity}@${box.state.generation}` — and `deleteOtherDisks` takes the old
+generation's mirror away: the page does not draw rows a reset removed while its
+queries are on their way.
 
 ### Files, with no listener
 
