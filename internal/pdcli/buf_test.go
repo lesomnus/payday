@@ -67,7 +67,7 @@ func TestTheBufThisPaydayPinsIsTheBufThatRuns(t *testing.T) {
 // TestTheBufCIRunsIsTheBufThisPaydayPins.
 //
 // CI runs buf itself in one place -- `format`, `lint`, `build` and `breaking`
-// in the `go` job -- and that buf is the one `pd` pins, or those checks pass
+// in the `sqlite` job -- and that buf is the one `pd` pins, or those checks pass
 // or fail on a buf no generation runs. buf-action given no version takes the
 // latest release, so every step that sets a buf up names one, and what it
 // names is BufVersion: moved with it, by hand, and never alone, whether by a

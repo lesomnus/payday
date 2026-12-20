@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -74,10 +73,9 @@ message Cog {
 }
 `
 
-// TestAnEnumNamesARow: [cog] generates, builds and vets, and its rows are
-// named by each enum -- a unique field, a unique index -- through the stack an
-// app serves: added, refused a second of a name, read and changed by that
-// name, and listed.
+// cogTest names [cog] rows by each enum, both as a unique field and
+// in a unique index. It adds a row, rejects a duplicate, reads and
+// changes the row by name, and lists the rows.
 //
 // On the earlier protoc-gen-orm-ent it did not build: its Pick handed ent's
 // predicate the enum without the int32 cast ent's column takes, in
@@ -85,33 +83,7 @@ message Cog {
 //
 // The page's half needs protoc-gen-es, installed only where
 // `npm ci --prefix internal/apptest/ts` has run: it skips, saying so, anywhere
-// else, as [TestAHiddenAndADisabledIndexAreNoMemberOfTheReference]'s does.
-func TestAnEnumNamesARow(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "cog.proto"), []byte(cog), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "cog_test.go"), []byte(cogTest), 0o644))
-
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestAnEnumNamesACog$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestAnEnumNamesACog", "%s", out)
-
-	vet := exec.CommandContext(t.Context(), "go", "vet", ".", "./server/...", "./internal/ent/...")
-	vet.Dir = l.Root
-	out, err = vet.CombinedOutput()
-	x.NoError(err, "%s", out)
-
-	t.Run("the page's TypeScript", func(t *testing.T) {
-		pageBuilds(t, l, []string{"cog_pb.ts", "cog_svc_pb.ts"}, "export const Cog = {")
-	})
-}
-
-// cogTest is the test app's own test of [cog], in its `cmd` package.
+// else, as [checkHiddenIndexes]'s does.
 const cogTest = `package cmd_test
 
 import (
@@ -192,7 +164,7 @@ func TestAnEnumNamesACog(t *testing.T) {
 // protoc-gen-es installed.
 //
 // Not the whole of gen/: entities.ts and the rest of what payday writes import
-// payday's own package, which is built nowhere the Go tests run (CI's `go`
+// payday's own package, which is built nowhere the Go tests run (CI's `sqlite`
 // job installs it and does not build it); what they say of an entity is
 // strings, held here by what they hold.
 func pageBuilds(t *testing.T, l pdcli.Layout, files []string, decls ...string) {

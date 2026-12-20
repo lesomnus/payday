@@ -1,17 +1,5 @@
 package pdcli_test
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"testing"
-	"time"
-
-	"github.com/stretchr/testify/require"
-
-	"github.com/lesomnus/payday/internal/pdcli"
-)
-
 // grade is a file of the test app that declares an enum and no entity.
 const grade = `edition = "2023";
 
@@ -73,37 +61,13 @@ message Sieve {
 }
 `
 
-// TestAnEnumOfAnotherFileNamesARow: [sieve] names its rows by an enum
-// [grade] declares, and generates, builds and vets, and its rows are named by
-// it through the stack an app serves: added, refused a second of a name, read
-// and changed by that name, and listed.
+// sieveTest uses the enum in [grade] to name a [sieve] row through the
+// stack an app serves. It adds a row, rejects a duplicate, reads and
+// changes the row by name, and lists the rows.
 //
 // On the earlier protoc-gen-orm-service the contract did not compile: it
 // named `Grade` in the reference, the Add and the Patch, and did not import
 // the file that declares it (protoc-gen-orm-service#14).
-func TestAnEnumOfAnotherFileNamesARow(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "grade.proto"), []byte(grade), 0o644))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "sieve.proto"), []byte(sieve), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "sieve_test.go"), []byte(sieveTest), 0o644))
-
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestAnEnumOfAnotherFileNamesASieve$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestAnEnumOfAnotherFileNamesASieve", "%s", out)
-
-	vet := exec.CommandContext(t.Context(), "go", "vet", ".", "./server/...", "./internal/ent/...")
-	vet.Dir = l.Root
-	out, err = vet.CombinedOutput()
-	x.NoError(err, "%s", out)
-}
-
-// sieveTest is the test app's own test of [sieve], in its `cmd` package.
 const sieveTest = `package cmd_test
 
 import (

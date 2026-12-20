@@ -1,15 +1,15 @@
-# One job, because there is one thing to say: does it build, does it pass, and
-# is the generated code what the schema says.
-#
-# The third is the one worth having a machine for. The first two fail at a desk;
-# a generated file that was not regenerated compiles perfectly and is wrong, and
-# `pd gen --check` is the only thing that looks.
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+
+# Only the newest commit on a PR needs a result. Each push to main
+# compares its own before/after pair and must finish independently.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Nothing here writes, so no job is given more than to read the checkout. It
 # is said here rather than left to the repository's default, which is a setting
@@ -26,7 +26,56 @@ permissions:
 # moves the commit and the comment together (`helpers:pinGitHubActionDigests`,
 # in the preset, `renovate/app.json`).
 jobs:
+  # A Go dependency update can change the set of modules the apps inherit.
+  # Reject a stale preset before starting the suite. Do not populate the
+  # shared Go cache with just the dependencies of this one script.
+  preset:
+    if: startsWith(github.head_ref, 'renovate/')
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go run ./scripts/renovate-go-common.go -check
+
+  # "go" is a required check. A skipped job would satisfy it even if the
+  # preset failed or one half of the Go suite never ran.
   go:
+    needs: [sqlite, pdcli]
+    if: always()
+    runs-on: ubuntu-26.04
+    steps:
+      - name: both halves passed
+        run: |
+          test "${{ needs.sqlite.result }}" = success
+          test "${{ needs.pdcli.result }}" = success
+
+  # Run the CLI tests that do not exercise a database once, alongside
+  # both databases. The page tests need the same plugins as sqlite.
+  pdcli:
+    needs: preset
+    if: &after-preset ${{ !cancelled() && (needs.preset.result == 'success' || needs.preset.result == 'skipped') }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: ./.github/actions/modules
+      - uses: ./.github/actions/buf
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --prefix ts
+      - run: npm ci --prefix internal/apptest/ts
+      - run: ./scripts/test-root.sh cli
+
+  sqlite:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
     steps:
       # The whole history, because `buf breaking` below compares against the
@@ -44,7 +93,7 @@ jobs:
       - uses: ./.github/actions/modules
       # The buf `pd` pins, kept between runs rather than fetched from GitHub's
       # releases by every job (`.github/actions/buf` says why). Every job that
-      # runs `pd` has it: this one, `postgres`, `new` and `floor`.
+      # runs `pd` has it: this one, `pdcli`, `postgres`, `new` and `floor`.
       - id: buf
         uses: ./.github/actions/buf
 
@@ -141,15 +190,9 @@ jobs:
       - run: npm ci --prefix ts
       - run: npm ci --prefix internal/apptest/ts
 
-      # Both modules, and then the app regenerated from its schema -- anything
-      # that moves is something a commit did not carry. `internal/apptest` is a
-      # module of its own, so `go test ./...` at the root does not reach it, and
-      # it is where nearly every claim payday makes is actually demonstrated.
-      #
-      # One step rather than four, which is the point of the script: what CI
-      # runs and what a desk runs are the same command, so a green run here
-      # cannot mean something a green run there did not.
-      - run: ./scripts/test.sh
+      # The same gate as a local run, with the rest of internal/pdcli
+      # running concurrently in the pdcli job.
+      - run: ./scripts/test.sh --ci-database
 
       # The app's suite again, its files in its database (`assets.database`)
       # rather than in memory and a directory: the claim, the sweep and the
@@ -203,6 +246,8 @@ jobs:
   # runs the gate against it. Every nil this has caught was caught here rather
   # than there, which is one push later than it had to be.
   postgres:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
 
     # Once, for both steps. The service publishes its port on the runner and the
@@ -235,10 +280,8 @@ jobs:
       # For the tests that generate, which run `pd`'s buf.
       - uses: ./.github/actions/buf
 
-      # The limit scripts/test.sh gives a package, and for its reason: go
-      # test's own ten minutes is what internal/pdcli nearly takes alone.
       - name: payday
-        run: go test ./... -count=1 -timeout 25m
+        run: ./scripts/test-root.sh database
       - name: the app it is tried against
         run: go test ./... -count=1 -timeout 25m
         working-directory: internal/apptest
@@ -246,7 +289,7 @@ jobs:
       - name: a second app
         run: go test ./... -count=1 -timeout 25m
         working-directory: internal/apptest/second
-      # And its files in this database, as the step of `go` above does on
+      # And its files in this database, as the step of `sqlite` above does on
       # SQLite: a chunk is BYTEA here and a BLOB there.
       - name: the app, its files in its database
         run: go test ./... -count=1 -timeout 25m
@@ -266,7 +309,7 @@ jobs:
   # payday generates for an app -- its name table, the gate, the wall, the
   # sink's decisions -- and what the adapter asks meet nowhere else. They skip
   # without an engine too, so the rest of the app's suite is not run here:
-  # `go` and `postgres` run it, and these with it, skipped.
+  # `sqlite` and `postgres` run it, and these with it, skipped.
   #
   # Not a service, as `postgres` is: a service runs its image's own command,
   # and SpiceDB's testing server is a subcommand, `serve-testing`, that
@@ -279,6 +322,8 @@ jobs:
   # by `go test -list`, not named here, so that one deleted or renamed is not
   # a check quietly gone -- passed.
   spicedb:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -308,7 +353,7 @@ jobs:
   # Its contract is kept by the engine's behaviour -- versions it refuses, an
   # alias moved in one step, what nori makes of a word -- and a test without
   # an engine says only what its author believed. Its tests are the contract
-  # every engine is held to (`internal/searchcontract`, which `go` runs
+  # every engine is held to (`internal/searchcontract`, which `sqlite` runs
   # against pdtest's engine) and what is OpenSearch's alone; and the test
   # app's, `TestOpenSearch...` in `internal/apptest/cmd`, serve the app with
   # the adapter installed and search this engine through the whole stack.
@@ -325,6 +370,8 @@ jobs:
   # does: none skipped, and every test the module has and every
   # `TestOpenSearch` the app has -- listed by `go test -list` -- passed.
   opensearch:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -375,6 +422,8 @@ jobs:
   # `-p 1`, because both TPM packages share the one swtpm, which holds a few
   # objects at a time and has no resource manager to share them out.
   signers:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
 
     env:
@@ -445,6 +494,8 @@ jobs:
   # Both tests skip themselves without what they are tried against, so each
   # step asks that its test ran: a skip is a pass.
   write-once:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -494,6 +545,8 @@ jobs:
   # It replaces payday with this checkout, which is the point: the template is
   # held to the payday it ships with rather than to the last tagged one.
   new:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -666,6 +719,8 @@ jobs:
   # the first run found one that was never published. Then the same page from
   # below four of them, which `pd upgrade` has to bring back to their floors.
   floor:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -758,6 +813,8 @@ jobs:
   # server and sends it bytes, so it needs Go as well; a mock would agree with
   # whatever the TypeScript believes, which is the one thing not worth checking.
   ts:
+    needs: preset
+    if: *after-preset
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

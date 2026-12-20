@@ -1,17 +1,5 @@
 package pdcli_test
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"testing"
-	"time"
-
-	"github.com/stretchr/testify/require"
-
-	"github.com/lesomnus/payday/internal/pdcli"
-)
-
 // spoolOfKeywords is an entity of the test app whose fields and edges are
 // named as Go names its own things -- keywords, what Go predeclares, and the
 // locals and parameters of the code `pd gen` writes -- in every place a
@@ -84,10 +72,8 @@ message Spool {
 }
 `
 
-// TestAFieldMayBeNamedAsGoNamesItsOwnThings: [spoolOfKeywords] generates,
-// builds, vets, and is written, named, listed and read through the stack an
-// app serves -- as it is and with a Guard installed, which resolves the names
-// a request carries.
+// spoolOfKeywordsTest writes, names, lists and reads [spoolOfKeywords]
+// with and without a Guard that resolves the names a request carries.
 //
 // `SpoolByReel` and `SpoolGetByReel` name their parameters after the parts of
 // the index, a keyword with `_` after it: `type_`, `range_`, `default_`, and
@@ -98,29 +84,6 @@ message Spool {
 // as data, so none of these met a name of payday's; a probe of every keyword,
 // every function and constant Go predeclares and every name of the generated
 // code's own found that so, in each of these places.
-func TestAFieldMayBeNamedAsGoNamesItsOwnThings(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "spool.proto"), []byte(spoolOfKeywords), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "spool_test.go"), []byte(spoolOfKeywordsTest), 0o644))
-
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestASpoolOfKeywordsIsNamedByThem$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestASpoolOfKeywordsIsNamedByThem", "%s", out)
-
-	vet := exec.CommandContext(t.Context(), "go", "vet", ".", "./server/...", "./internal/ent/...")
-	vet.Dir = l.Root
-	out, err = vet.CombinedOutput()
-	x.NoError(err, "%s", out)
-}
-
-// spoolOfKeywordsTest is the test app's own test of [spoolOfKeywords], in its
-// `cmd` package.
 const spoolOfKeywordsTest = `package cmd_test
 
 import (
