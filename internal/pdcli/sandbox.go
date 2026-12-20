@@ -294,7 +294,12 @@ func (s Sandbox) vite() (bool, string, error) {
 The first is because pre-bundling rewrites the module into `+"`.vite/deps/`"+`,
 where the worker Url it builds resolves to nothing. The second is because
 SQLite in a Worker needs a SharedArrayBuffer, which does not exist without
-cross-origin isolation. `+"`pd doctor`"+` checks for both.`, s.Layout.Rel("ts", "vite.config.ts")), nil
+cross-origin isolation. `+"`pd doctor`"+` checks for both.
+
+For `+"`vite build`"+` with VITE_PAYDAY_SANDBOX set, a third: `+"`worker: { plugins: () => [dgramWorker()] }`"+`,
+and `+"`dgramWorker`"+` from the vite.config.ts `+"`pd sandbox init`"+` writes. Without it the
+build drops the worker's import of @lesomnus/grpc-dgram/wasm/worker, and the
+page waits at "starting the server" for good.`, s.Layout.Rel("ts", "vite.config.ts")), nil
 }
 
 // steps is what to type once the files are there.
@@ -334,7 +339,9 @@ func (s Sandbox) steps(viteWhy string) []string {
 		"# the page on the sandbox, behind payday's loading screen and its corner",
 		"# overlay: a server per tab, or `shared` for one every tab uses, kept in",
 		"# the browser. In .env.development.local, which `vite build` does not",
-		"# read, so a build for a real server stays one.",
+		"# read, so a build for a real server stays one; a demo build is",
+		"# `VITE_PAYDAY_SANDBOX=shared npm run build`, served with the two",
+		"# Cross-Origin headers vite.config.ts gives the dev server.",
 		"echo VITE_PAYDAY_SANDBOX=tab > ts/.env.development.local",
 		"cd ts && npm run dev",
 	}

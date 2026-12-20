@@ -51,6 +51,14 @@ interface, `direct`, the `backend` line and the three places `boot` reads it
 -- the transport, `...b.files` and `b.store(...)`. The page needs
 `@lesomnus/payday` 0.1.14, the first with `@lesomnus/payday/react/sandbox`.
 
+A sandbox page built with `vite build` never ran: the worker was named with
+`new URL('./sandbox-worker.ts', import.meta.url)`, which `vite build` inlines
+as the file's TypeScript, and the worker's build dropped
+`@lesomnus/grpc-dgram/wasm/worker`, whose package says it has no side effects.
+The dev server showed neither. For a build, take from the same scratch app the
+`import worker from './sandbox-worker.ts?worker&url'` in `sandbox.ts`, and
+`dgramWorker` with the `worker: { plugins: ... }` line in `vite.config.ts`.
+
 ## A Watch takes a `ref` and nothing beside it
 
 **It applies to you** if a generated `Watch` of yours is called with a filter

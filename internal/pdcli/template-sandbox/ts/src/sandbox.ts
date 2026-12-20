@@ -29,6 +29,7 @@
 import { start as open, type Load, type Opts, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
 
 import { app, type App } from './client.js'
+import worker from './sandbox-worker.ts?worker&url'
 
 /**
  * Whether the tabs of this origin share one server, from the dev
@@ -62,14 +63,18 @@ const SHARED = import.meta.env['VITE_PAYDAY_SANDBOX'] === 'shared'
  * opts is how this app's sandbox starts, for whatever starts it: [start]
  * below, and `SandboxScreen` in `sandbox-page.tsx`.
  *
- * The worker URL is resolved against **this** module rather than passed in,
- * because `sandbox-worker.ts` sits beside this file and a bundler rewrites
- * where it lands. It is this file's to know and not the package's: a default
- * inside `@lesomnus/payday` would resolve against `node_modules`.
+ * The worker is this file's to know and not the package's, because
+ * `sandbox-worker.ts` sits beside it: a default inside `@lesomnus/payday`
+ * would resolve against `node_modules`. It is imported with `?worker&url`,
+ * which Vite answers with the URL of the worker **built** -- its imports
+ * bundled -- in `vite build` as on the dev server. `new URL('./sandbox-worker.ts',
+ * import.meta.url)`, which this was, is an asset to `vite build`: the file's
+ * own TypeScript, inlined as a `data:video/mp2t` URL, and a worker that fails
+ * at once.
  */
 export const opts: Opts = {
 	url: '/app.wasm',
-	worker: new URL('./sandbox-worker.ts', import.meta.url),
+	worker,
 	mode: SHARED ? 'shared' : 'tab',
 }
 

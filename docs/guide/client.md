@@ -821,6 +821,12 @@ is one variable for both questions:
 - [ ] The line is in `ts/.env.development.local`, which `npm run dev` reads and
   `vite build` does not, so a build for a real server is one. In `.env.local`
   it is in every build too.
+- [ ] A demo is a static build on the sandbox: `VITE_PAYDAY_SANDBOX=shared npm
+  run build`, and `dist/` served with the headers below — `npm run preview`
+  sends them. The worker is a build of its own there, so the template names it
+  with `?worker&url` and keeps grpc-dgram's worker module in it
+  (`dgramWorker` in `vite.config.ts`); a `vite.config.ts` of your own needs
+  that setting too, or the page waits at *Starting the server* for good.
 - [ ] `start()` in `sandbox.ts`, for a page or a script that starts the sandbox
   itself, reads only the mode: anything but `shared` is a server per tab.
 

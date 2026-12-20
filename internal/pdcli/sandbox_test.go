@@ -185,6 +185,7 @@ func TestAViteConfigSomebodyEditedIsLeftAlone(t *testing.T) {
 	joined := strings.Join(steps, "\n")
 	x.Contains(joined, "optimizeDeps")
 	x.Contains(joined, "Cross-Origin-Embedder-Policy")
+	x.Contains(joined, "dgramWorker")
 
 	// And the rest was still written: a working copy this could not finish is
 	// not one it half-finished.
@@ -214,6 +215,16 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 	// missing compression is a bigger download and not a failure that hides
 	// its cause -- so this is the only thing that would notice it going.
 	x.Contains(string(b), "brotli()")
+
+	// And a build with the variable set runs: the worker's own build keeps
+	// grpc-dgram's worker module, which says it has no side effects and is
+	// nothing else -- CI's fresh-app job builds it and looks, and a browser
+	// was what found it. Its other half is how sandbox.ts names the worker.
+	x.Contains(string(b), "worker: { plugins: () => [dgramWorker()] }")
+	s, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+	x.NoError(err)
+	x.Contains(string(s), "import worker from './sandbox-worker.ts?worker&url'")
+	x.NotContains(string(s), "worker: new URL(", "an asset to vite build, and not a worker")
 }
 
 // The line of `ts/src/main.tsx` that picks how the page reaches the app, as

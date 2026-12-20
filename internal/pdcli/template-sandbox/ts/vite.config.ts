@@ -88,6 +88,31 @@ async function walk(at: string): Promise<string[]> {
 }
 
 /**
+ * dgramWorker keeps `@lesomnus/grpc-dgram/wasm/worker` in the worker's build.
+ *
+ * The package says `"sideEffects": false`, and that module is nothing but a
+ * side effect: importing it is what makes the worker serve. So `vite build`
+ * drops the import that `sandbox-worker.ts` is for, and the page waits at
+ * "starting the server" for a worker that never answers -- with nothing in
+ * either console, and no ready timeout firing. The dev server does not shake
+ * modules and does not show it. Said here for this one module rather than for
+ * the package, whose other modules are as free of side effects as it says; the
+ * fix belongs in grpc-dgram's `package.json`, and this can go once it is there.
+ */
+function dgramWorker(): Plugin {
+	return {
+		name: 'sandbox-dgram-worker',
+		enforce: 'pre',
+		async resolveId(source, importer, o) {
+			if (source !== '@lesomnus/grpc-dgram/wasm/worker') return null
+
+			const r = await this.resolve(source, importer, { ...o, skipSelf: true })
+			return r === null ? null : { ...r, moduleSideEffects: true }
+		},
+	}
+}
+
+/**
  * `npm run dev` serves this on 5173 and the app answers on 8080, which is two
  * origins -- so the server has to say the page may call it. That is the
  * `origins:` list under `server.http` in the app's configuration, and it is a
@@ -110,6 +135,10 @@ export default defineConfig({
 	// relative URL resolves to nothing. The failure is "the worker itself
 	// failed", which does not mention bundling.
 	optimizeDeps: { exclude: ['@lesomnus/grpc-dgram'] },
+
+	// The worker is a build of its own, and the plugins above are not in it:
+	// `worker.plugins` is. See [dgramWorker].
+	worker: { plugins: () => [dgramWorker()] },
 
 	server: {
 		// SQLite in a Worker cancels work with a `SharedArrayBuffer`, which
