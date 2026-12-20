@@ -218,27 +218,36 @@ export interface Sandbox {
 	 *
 	 * What it starts again is the server's: its database and its files, in
 	 * every tab. The module kept in the Cache API ([Opts.cache]) stays, since
-	 * it is the same build, and so does anything the page keeps of its own --
-	 * an IndexedDB mirror of its store among them, which the page drops on
-	 * the new [State.generation]: see `openDisk`.
+	 * it is the same build. So does anything the page keeps of its own, and
+	 * that is the page's to drop on the new [State.generation]: an IndexedDB
+	 * mirror of its store is dropped only when the page opened it with the
+	 * generation in its identity, which the template's `store.ts` does not --
+	 * see `openDisk` and `deleteOtherDisks`.
 	 *
-	 * It resolves once this tab is connected to a server of the new
-	 * generation. It rejects if this tab is closed first, and if the server
-	 * of the new generation does not start -- with why, in whichever tab
-	 * asked. In `shared` the tab running the server then goes on as it does
-	 * for any server that fails: [State.error], a wait, and another start,
-	 * which is on yet another generation, since the one that failed was never
-	 * up. Asking again asks again, and resolves when a server of another
-	 * generation than this tab's is up.
+	 * It resolves once this tab is connected to a server of another
+	 * generation than the one it was on when it asked. It rejects if this tab
+	 * is closed first, and with the cause if a server fails before then --
+	 * the new generation's server not starting, or in `shared` any start this
+	 * tab is told failed while it waits: the next tab's to take the lock, on a
+	 * generation of its own since the one that failed was never up, or a
+	 * leader's whose server stopped before it acted on the reset. Asking
+	 * again asks again, of whoever is up next, and rejects again if that start
+	 * fails too. A leader that goes without failing -- closed, or handing over
+	 * to a rebuilt module -- is not a failure: the reset is asked of the next
+	 * one.
+	 *
+	 * In `shared` the tab running the server goes on, after a failure, as it
+	 * does for any: [State.error], a wait, and another start.
 	 *
 	 * One at a time: asked again while it is in progress, it answers the same
 	 * promise, and a tab running the server does one per reset however many
 	 * tabs ask for it.
 	 *
-	 * A follower is told the reset failed only by a leader of this build or
-	 * later. Under a leader loaded before it -- a tab opened before a deploy
-	 * -- a follower's reset waits, as it always did, for a server of another
-	 * generation to be up.
+	 * Nothing new crosses between tabs for this: a follower learns of a
+	 * failure from the reason a leader's `going` has always carried, so a
+	 * follower is told by a leader of an earlier build too -- a tab opened
+	 * before a deploy -- and a follower of an earlier build, which does not
+	 * know this, waits as it always did for a server of another generation.
 	 */
 	reset(): Promise<void>
 

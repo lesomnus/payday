@@ -161,8 +161,8 @@ export interface State {
  * make the schema and the first rows. None of that moves a bar, and a page
  * that only has the bar shows a full one that does not go away.
  *
- * Told in order, each step once (a `retrying` each time), and with nothing
- * implied by a count: a response whose length is not knowable -- [Load.total]
+ * Told in order, each step once per attempt (a `retrying` each time), and with
+ * nothing implied by a count: a response whose length is not knowable -- [Load.total]
  * 0, which a `.br` the template's build serves always is -- still gets
  * `compiling` the moment its last byte is in. So "the bytes are done" is read
  * off this and never inferred from `loaded === total`.
@@ -195,7 +195,11 @@ export interface State {
  *
  * A failure no attempt will follow is not a step: the start this tab is
  * waiting on rejects with it, and a server of a tab's own that stops after
- * that says so in [State] and is started again only by [Sandbox.reset].
+ * that says so in [State] and is started again only by [Sandbox.reset]. The
+ * next attempt is a new one all the same, and says its steps again: a reset
+ * of a tab's own that failed and is asked again is `starting`, `starting`,
+ * `ready` -- the second `starting` being the one a page that drew the
+ * failure needs, to know the retry began.
  *
  * The same steps describe a start in the middle of a session. In `shared`,
  * when the tab running the server goes, the tab that takes over says
@@ -420,17 +424,11 @@ export type Message =
 	/** The leader, with the server up. */
 	| { pdsandbox: 'up'; leader: string; generation: string; validator?: Validator }
 	/**
-	 * The leader, stopping on purpose, and why if it is a failure.
-	 *
-	 * `reset` is the generation a reset was asked of, when the failure is the
-	 * server of the new one not starting: it is how the tab that asked -- this
-	 * one or another -- learns that its reset failed, and rejects it. Optional
-	 * because a tab of an earlier build neither sends nor reads it: a follower
-	 * of a leader that does not send it waits, as it always did, for a server
-	 * of another generation, and a leader that sends it to a follower that
-	 * does not read it is a follower that does the same.
+	 * The leader, stopping on purpose, and why if it is a failure. A failure
+	 * is also how a tab waiting on a reset learns it failed: see
+	 * [Shared.resetFailed].
 	 */
-	| { pdsandbox: 'going'; leader: string; error?: string; reset?: string }
+	| { pdsandbox: 'going'; leader: string; error?: string }
 	/** A tab asking the leader for a connection to the server. */
 	| { pdsandbox: 'open'; leader: string; tab: string; conn: number }
 	/**
@@ -550,6 +548,15 @@ class Told {
 	hush(): void {
 		this.quiet = true
 	}
+
+	/**
+	 * forget is an attempt that ended in a failure nothing will try again,
+	 * which no step says: the next attempt's first step is news, even where
+	 * it is the step this one ended on.
+	 */
+	forget(): void {
+		this.last = undefined
+	}
 }
 
 /**
@@ -643,6 +650,7 @@ async function solo(deps: Deps, env: Record<string, string> | undefined, how: Ho
 		try {
 			host = await mod.start(env)
 		} catch (e) {
+			told.forget()
 			set({ error: asError(e) })
 			throw e
 		}
@@ -733,11 +741,6 @@ interface Term {
 	generation: string | undefined
 	checking: boolean
 	resetting: boolean
-	/**
-	 * The generation a reset of this term is replacing, while it starts the
-	 * server of the new one: a failure then is the reset's, and is said so.
-	 */
-	resetFrom: string | undefined
 	/**
 	 * What abandons what this term is doing -- the load, the server's start --
 	 * once it is over: a worker still starting for a term that ended would
@@ -914,16 +917,13 @@ class Shared {
 				if (this.term !== undefined) return
 				const error = typeof m.error === 'string' ? new Error(m.error) : undefined
 
-				// Whichever leader this tab follows now: a reset this tab asked
-				// for is answered by the tab that held the lock then.
-				if (error !== undefined && typeof m.reset === 'string') this.resetFailed(m.reset, error)
-
 				// The leader this tab is connected to; or, waiting, the last tab
 				// to say it took the lock -- whose start it is waiting on -- or
 				// failing that the one it followed until its first `going`. A
 				// leader older than those is old news.
 				if (m.leader !== (this.leader ?? this.latest ?? this.followed)) return
 				this.lost(error ?? 'the tab running the sandbox server stopped it', error)
+				if (error !== undefined) this.resetFailed(error)
 				this.told.say(error === undefined ? { step: 'waiting' } : { step: 'retrying', error, at: undefined })
 				return
 			}
@@ -1034,7 +1034,7 @@ class Shared {
 
 		let release!: () => void
 		const held = new Promise<void>((r) => { release = r })
-		const term: Term = { id: fresh(), release, module: undefined, host: undefined, generation: undefined, checking: false, resetting: false, resetFrom: undefined, stop: new AbortController(), conns: new Map(), tabs: new Map() }
+		const term: Term = { id: fresh(), release, module: undefined, host: undefined, generation: undefined, checking: false, resetting: false, stop: new AbortController(), conns: new Map(), tabs: new Map() }
 
 		// Before anything is loaded: see `starting` on [Message].
 		this.post({ pdsandbox: 'starting', leader: term.id })
@@ -1156,7 +1156,6 @@ class Shared {
 		const mod = term.module
 		if (term.resetting || mod === undefined || term.host === undefined) return
 		term.resetting = true
-		term.resetFrom = term.generation
 
 		this.post({ pdsandbox: 'going', leader: term.id })
 		for (const port of term.conns.values()) farewell(port)
@@ -1172,7 +1171,6 @@ class Shared {
 			await this.run(term, this.begin(mod))
 		} finally {
 			term.resetting = false
-			term.resetFrom = undefined
 		}
 	}
 
@@ -1258,12 +1256,7 @@ class Shared {
 		this.term = undefined
 		term.stop.abort(how.error ?? new Error('payday sandbox: the term ended'))
 
-		// A failure while a reset starts the new generation's server is that
-		// reset failing, and the tab that asked -- this one, or the one whose
-		// `reset` this term acted on -- is told so by name.
-		const reset = how.error === undefined ? undefined : term.resetFrom
-
-		this.post({ pdsandbox: 'going', leader: term.id, ...(how.error === undefined ? {} : { error: how.error.message }), ...(reset === undefined ? {} : { reset }) })
+		this.post({ pdsandbox: 'going', leader: term.id, ...(how.error === undefined ? {} : { error: how.error.message }) })
 		for (const ctl of term.tabs.values()) ctl.abort()
 		for (const port of term.conns.values()) farewell(port)
 		term.conns.clear()
@@ -1272,7 +1265,7 @@ class Shared {
 		this.link.detach(how.error ?? 'the tab running the sandbox server stopped it')
 		this.set({ role: 'follower', connected: false, ...(how.error === undefined ? {} : { error: how.error }) })
 		term.release()
-		if (reset !== undefined && how.error !== undefined) this.resetFailed(reset, how.error)
+		if (how.error !== undefined) this.resetFailed(how.error)
 
 		const waiting = this.settle
 		if (how.error !== undefined && waiting !== undefined) {
@@ -1300,16 +1293,32 @@ class Shared {
 	}
 
 	/**
-	 * resetFailed is the server of the generation that was to replace `from`
-	 * not starting: the reset this tab asked of `from`, if it did, rejects
-	 * with why, and asking again asks again. The tab that held the lock goes
-	 * on as any leader whose server failed does -- it waits and asks for the
-	 * lock again, and whoever takes it starts on a new generation, since the
-	 * one that failed was never up.
+	 * resetFailed is a server failing while this tab waits on a reset it
+	 * asked for: the reset rejects with why, whichever server it was.
+	 *
+	 * Whichever, and not only the one the reset itself started, because each
+	 * is the start the reset is waiting for. The server of the new generation
+	 * not starting is the plain case; after it, the next tab to take the lock
+	 * starts on a new generation of its own -- the one that failed was never
+	 * up -- and that start failing is the same reset failing again, one try
+	 * later. Telling them apart would take a name on the channel for "the
+	 * start a reset asked for", which a tab of an earlier build would not
+	 * send, and a reset that waited on the ones it could not tell apart would
+	 * be the reset that never answers. And a leader whose server stops before
+	 * it acted on the reset -- it exited on its own -- is a reset that did not
+	 * happen, for a reason worth saying: asking again asks whoever is up next.
+	 *
+	 * A leader that goes without a failure -- closed, or handing over to a
+	 * rebuilt module -- rejects nothing: the reset is asked again of the next
+	 * leader, see [resetDone]. Nor does a failure this tab hears of only as
+	 * old news; see `going` in [receive].
+	 *
+	 * The tab that held the lock goes on as any leader whose server failed
+	 * does: a wait, and the lock asked for again.
 	 */
-	private resetFailed(from: string, error: Error): void {
+	private resetFailed(error: Error): void {
 		const r = this.resetting
-		if (r === undefined || r.from !== from) return
+		if (r === undefined) return
 		this.resetting = undefined
 		r.reject(error)
 	}

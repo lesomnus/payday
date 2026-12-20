@@ -573,10 +573,9 @@ tab:
 await box.reset()   // every tab: a disconnection, then a new generation
 ```
 
-It rejects, with why, in the tab that asked when the new generation's server
-does not start, and calling it again asks again. A follower learns that from a
-leader of this payday or later; under a tab opened before a deploy, its reset
-waits for a server of another generation, as it used to. What it starts again
+It rejects, with why, in the tab that asked when a server fails before it is
+done — the new generation's not starting, or the next start after it — and
+calling it again asks again. What it starts again
 is the server's database and files. The module kept in the Cache API stays, and
 so does the page's IndexedDB mirror unless it is opened with the generation in
 its identity.

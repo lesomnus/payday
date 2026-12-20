@@ -1326,29 +1326,103 @@ describe('a start abandoned', () => {
 })
 
 describe('a reset that fails', () => {
-	it('rejects in the leader that asked, which goes on as a failed leader does', async () => {
+	// gate holds every server start from here on until the test says how it
+	// ends, so that which start fails is the test's to say and not a race
+	// with the tab next in line for the lock.
+	const gate = (o: Origin) => {
+		const starts: { go(): void; fail(): void }[] = []
+		const real = o.boot.bind(o)
+		o.boot = (v, env, signal) => {
+			o.boots++
+			return new Promise<Host>((resolve, reject) => {
+				starts.push({
+					go: () => { o.boots--; void real(v, env, signal).then(resolve, reject) },
+					fail: () => reject(new Error('the module would not start')),
+				})
+			})
+		}
+		return starts
+	}
+
+	it('rejects in a tab of its own, and says `starting` again when asked again', async () => {
+		const o = origin()
+		const steps: Boot[] = []
+		const box = await begin('tab', 'payday', o.deps(), undefined, { onBoot: (v) => steps.push(v) })
+
+		o.failNext = 1
+		await expect(box.reset()).rejects.toThrow('the module would not start')
+		expect(box.state.error?.message).toBe('the module would not start')
+		await box.reset()
+
+		// The second `starting` is a new attempt, which a page that drew the
+		// failure has to be told began.
+		expect(steps.map((v) => v.step)).toEqual(['loading', 'compiling', 'starting', 'ready', 'starting', 'starting', 'ready'])
+		expect(box.state).toMatchObject({ connected: true, error: undefined })
+	})
+
+	it('rejects in the follower that asked, and again when the next start fails too', async () => {
+		const o = origin()
+		const a = o.tab()
+		await a.ready()
+		const b = o.tab()
+		const follower = await b.ready()
+		const was = follower.state.generation
+		const starts = gate(o)
+
+		// The leader's restart, of the new generation, fails.
+		const first = follower.reset()
+		await until('the restart', () => starts.length === 1)
+		starts[0]!.fail()
+		await expect(within(first, 'the reset')).rejects.toThrow('the module would not start')
+
+		// The follower is next for the lock and starts, on a generation of its
+		// own; asked again meanwhile, the reset waits for that start -- and is
+		// told it failed.
+		await until('the next start', () => starts.length === 2)
+		const second = follower.reset()
+		expect(second).not.toBe(first)
+		starts[1]!.fail()
+		await expect(within(second, 'the second reset')).rejects.toThrow('the module would not start')
+
+		// A third time, and whoever starts next comes up: it resolves, on a
+		// generation that is not the one it was asked of.
+		const third = follower.reset()
+		await until('a start after the wait', () => starts.length === 3, 5000)
+		starts[2]!.go()
+		await within(third, 'the third reset', 3000)
+		expect(follower.state.connected).toBe(true)
+		expect(follower.state.generation).not.toBe(was)
+	})
+
+	it('rejects in the leader that asked, and again when it is asked in the wait and the next start fails', async () => {
 		const o = origin()
 		const a = o.tab()
 		const leader = await a.ready()
 		const was = leader.state.generation
+		const starts = gate(o)
 
-		o.failNext = 1
-		await expect(within(leader.reset(), 'the reset')).rejects.toThrow('the module would not start')
+		const first = leader.reset()
+		await until('the restart', () => starts.length === 1)
+		starts[0]!.fail()
+		await expect(within(first, 'the reset')).rejects.toThrow('the module would not start')
 		expect(leader.state).toMatchObject({ role: 'follower', connected: false, error: { message: 'the module would not start' } })
 
-		// It waits and starts again, on a generation that is not the one it
-		// was asked to reset -- the one that failed was never up.
-		await until('a server again', () => leader.state.connected, 5000)
+		// Asked in the wait: nobody runs a server to ask, so it waits for the
+		// start after the wait, which this tab makes, and is told it failed.
+		const second = leader.reset()
+		await until('the start after the wait', () => starts.length === 2, 3000)
+		starts[1]!.fail()
+		await expect(within(second, 'the second reset')).rejects.toThrow('the module would not start')
+
+		const third = leader.reset()
+		await until('the start after the longer wait', () => starts.length === 3, 5000)
+		starts[2]!.go()
+		await within(third, 'the third reset', 3000)
+		expect(leader.state).toMatchObject({ role: 'leader', connected: true, error: undefined })
 		expect(leader.state.generation).not.toBe(was)
-		expect(leader.state.error).toBeUndefined()
+	}, 15_000)
 
-		// And asking again asks again.
-		const now = leader.state.generation
-		await within(leader.reset(), 'the second reset')
-		expect(leader.state.generation).not.toBe(now)
-	})
-
-	it('rejects in the follower that asked, with the cause the leader posted', async () => {
+	it('rejects when the leader\'s server stops before it acted on the reset, and asking again resets', async () => {
 		const o = origin()
 		const a = o.tab()
 		await a.ready()
@@ -1356,22 +1430,22 @@ describe('a reset that fails', () => {
 		const follower = await b.ready()
 		const was = follower.state.generation
 
-		o.failNext = 1
-		await expect(within(follower.reset(), 'the reset')).rejects.toThrow('the module would not start')
-		expect(o.hub.seen.find((m) => m.pdsandbox === 'going' && m.reset !== undefined)).toMatchObject({ error: 'the module would not start', reset: was })
+		// The server dies in the same turn as the reset is asked, so the
+		// leader steps down, and says why, before the ask reaches it.
+		o.servers[0]?.die(new Error('the wasm instance exited'))
+		await expect(within(follower.reset(), 'the reset')).rejects.toThrow('the wasm instance exited')
 
-		// The follower takes over at once, being next for the lock, on a new
-		// generation; and asking again asks again.
-		await until('a server again', () => follower.state.connected)
-		const now = follower.state.generation
-		expect(now).not.toBe(was)
+		// The follower takes over on the same data, since the reset never
+		// happened -- and asked again, it happens.
+		await until('the follower to lead', () => follower.state.role === 'leader' && follower.state.connected)
+		expect(follower.state.generation).toBe(was)
 		await within(follower.reset(), 'the second reset')
-		expect(follower.state.generation).not.toBe(now)
+		expect(follower.state.generation).not.toBe(was)
 	})
 
-	it('waits as it always did under a leader that does not say which reset failed', async () => {
-		// A leader of a build from before `going` carried `reset`: a tab
-		// opened before a deploy.
+	it('rejects under a leader of an earlier build too, from the reason its `going` carried', async () => {
+		// A leader of a build from before this: a tab opened before a deploy.
+		// It says nothing of resets, and nothing new is needed of it.
 		const o = origin()
 		const old = o.hub.channel(channelName('payday'), new Owner())
 		const asked: Message[] = []
@@ -1387,17 +1461,19 @@ describe('a reset that fails', () => {
 		const follower = await b.ready()
 		expect(follower.state).toMatchObject({ role: 'follower', generation: 'g1' })
 
-		let settled = false
-		const reset = follower.reset().then(() => { settled = true })
+		const reset = follower.reset()
 		await until('the reset asked', () => asked.some((m) => m.pdsandbox === 'reset'))
 		old.postMessage({ pdsandbox: 'going', leader: 'old' } satisfies Message)
 		old.postMessage({ pdsandbox: 'going', leader: 'old', error: 'the module would not start' } satisfies Message)
-		await new Promise<void>((r) => { setTimeout(() => r(), 20) })
-		expect(settled).toBe(false)
+		await expect(within(reset, 'the reset')).rejects.toThrow('the module would not start')
 		expect(follower.state.error?.message).toBe('the module would not start')
 
+		// And a leader that goes without failing is not a failure: asked again,
+		// the reset waits for the next one and resolves on another generation.
+		const again = follower.reset()
 		old.postMessage({ pdsandbox: 'up', leader: 'old', generation: 'g2' } satisfies Message)
-		await within(reset, 'the reset')
+		await within(again, 'the second reset')
+		expect(follower.state.generation).toBe('g2')
 	})
 
 	it('answers the same promise while one is in progress', async () => {

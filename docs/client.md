@@ -516,16 +516,21 @@ one is started for:
   generation. It resolves once the calling tab is connected to it. In `tab`
   mode it is the tab's own server started again.
 
-  If the new generation's server does not start, the tab that asked is told:
-  the leader's `going` names the generation the reset was asked of beside the
-  reason, and that tab's `reset()` rejects with it — the leader's own, or a
-  follower's. The leader goes on as for any server that fails, with
-  `state.error`, a wait and another start, which is on yet another generation,
-  since the one that failed was never up. `reset()` again asks again. One is
-  in flight per tab at a time, and a leader does one per reset however many
-  tabs asked. The name is a field an earlier build neither sends nor reads, so
-  a follower under a leader of a build from before it — a tab opened before a
-  deploy — waits, as it always did, for a server of another generation.
+  It rejects, with the cause, if a server fails before then: the new
+  generation's server not starting, or any start the asking tab is told failed
+  while it waits — the next tab's to take the lock, on a generation of its own
+  since the one that failed was never up, or a leader's whose server stopped
+  before it acted on the reset. The leader goes on as for any server that
+  fails, with `state.error`, a wait and another start. `reset()` again asks
+  again, of whoever is up next, and rejects again if that start fails too; a
+  leader that goes without failing — closed, or handing over to a rebuilt
+  module — is not a failure, and the reset is asked of the next one. One is in
+  flight per tab at a time, and a leader does one per reset however many tabs
+  asked. Nothing new crosses between tabs for it: a follower learns of the
+  failure from the reason a leader's `going` has always carried, so a leader
+  of an earlier build — a tab opened before a deploy — tells it too, and a
+  follower of an earlier build waits, as it always did, for a server of
+  another generation.
 
   What a reset starts again is the server's: the database and the files, in
   every tab. The module kept in the Cache API stays, being the same build; so
