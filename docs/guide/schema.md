@@ -496,6 +496,13 @@ import "payday/asset.proto";
 payday.Asset manual = 34 [(orm.field) = {nullable: true}];
 ```
 
+**A picture a person edits is `payday.EditableImage`**, from
+`payday/image.proto`: the original, the crop chosen of it and the sizes made
+of that, in one field written whole
+([files](files.md#an-image-with-its-original-and-its-sizes)). It is a message
+of payday's, imported as `payday/asset.proto` is, and not one to declare again
+in the app.
+
 ### A field about a person
 
 A name, an address, a phone number — a value that is somebody's, on a row that

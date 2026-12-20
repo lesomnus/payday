@@ -381,7 +381,9 @@ alone, which is the one write that sets it.
 
 A field may hold files rather than be one: a message with a `payday.Asset` in
 it, a list of them, a map whose values are them or hold them, at any depth --
-an image and the variants made of it, in one field (payday#510):
+an image and the variants made of it, in one field (payday#510). The shape
+below is an app's own; payday ships one for an edited picture, `payday.EditableImage`
+([below](#an-image-with-its-original-and-its-sizes)):
 
 ```proto
 message Picture {
@@ -442,6 +444,158 @@ walked is the value, which ends where the type need not.
 database -- leaves the file in the namespace with no row referring to it, as
 it was before the claim. Nothing takes it away
 ([section 9](#9-when-a-file-goes)); the same digest written again finds it.
+
+### An image, with its original and its sizes
+
+A picture a person edits -- a profile photo cropped to a square, a cover cut to
+a band -- is kept as three things: the file it was made from, the crop chosen
+of it, and the files made of that crop at the sizes the pages draw it at. Kept
+so, a second device opens the editor where the first left it, and can bring
+back what the crop cut away. payday ships the message for it,
+`payday.EditableImage` in `payday/image.proto` (payday#499), which an app
+declares as a field like any other:
+
+```proto
+import "payday/image.proto";
+
+message Profile {
+  ...
+  payday.EditableImage portrait = 9 [(orm.field) = {nullable: true}];
+  payday.EditableImage banner = 10 [(orm.field) = {nullable: true}];
+}
+```
+
+```proto
+message EditableImage {
+  Image original = 1;           // may be unset
+  ImageCrop crop = 2;           // unset or all zero: the whole image
+  repeated Image variants = 3;  // ascending by width
+}
+message Image {
+  payday.Asset file = 1;
+  uint32 width = 2;             // the size the file is, in pixels
+  uint32 height = 3;
+}
+message ImageCrop {
+  double left = 1;              // fractions of the original cut from each edge
+  double top = 2;
+  double right = 3;
+  double bottom = 4;
+  double rotation = 5;          // degrees clockwise
+}
+```
+
+It is a field that holds files, so it is what the section above says: every
+file in it claimed as a write sets it, and **written whole** -- a write of the
+crop alone, or of one variant, is refused. That is also what keeps the
+original, the crop and the variants one edit: a row never holds variants made
+of a crop it no longer has.
+
+**The app makes the variants.** payday does no image work: it decodes nothing,
+measures nothing, resizes nothing, strips no metadata, and checks none of the
+numbers against the bytes or against each other. An edit is, in the page or
+the app's own server:
+
+1. Apply the original's EXIF orientation to its pixels, strip what it should
+   not keep -- a location, a camera's serial -- and upload it. Its `width` and
+   `height` are of that upright image.
+2. Let the person choose the crop, and write it as fractions of that size.
+3. Render the crop at each size the app shows it at, measure each result,
+   upload each.
+4. Write the field once, with all of it.
+
+A page can do all four with a canvas and `files.upload`. A server that must
+know the bytes are clean -- a page can be bypassed -- does them itself: it
+downloads the original the page uploaded, makes the rest, and writes the field
+through the gate. Neither is payday's; what the field holds is the writer's
+word, as `name` and `media_type` are.
+
+**The crop is of the oriented original**, the image upright with its
+orientation in its pixels, `W` × `H` (`original.width` × `original.height`).
+`left` and `right` are the fractions of `W` cut from those edges, `top` and
+`bottom` of `H`, so what is kept is
+
+```
+x ∈ [left·W, (1−right)·W]     y ∈ [top·H, (1−bottom)·H]
+```
+
+with x to the right and y down from the top-left corner. **All zero is the
+whole image, unedited**, and an unset `crop` is the same: a number left unset
+reads zero, so a crop is written as insets for zero to mean that nothing was
+done. A banner kept at its own proportions has no crop. The edited image has
+the proportions `(1−left−right)·W : (1−top−bottom)·H`, and so has every
+variant, up to rounding.
+
+`rotation` turns the image, in degrees clockwise, about the centre of the kept
+rectangle; what is kept is what a frame of the kept rectangle's size, upright,
+centred on that point, shows of it. Written out, so that two editors agree: a
+point of the edited image at `(u, v)` from its centre -- in pixels of the
+original, y down -- shows the original at
+
+```
+c + (u·cos θ + v·sin θ,  −u·sin θ + v·cos θ)
+```
+
+where `c` is the centre of the kept rectangle and `θ` the rotation in radians.
+Turned, the frame's corners can fall outside the original; what fills them, or
+whether the editor refuses such a crop, is the app's.
+
+For example, a photo 3000 × 2000 cut to a square in its middle is
+
+```
+left: 0.25  right: 0.25  top: 0.125  bottom: 0.125
+```
+
+which keeps x from 750 to 2250 and y from 250 to 1750: 1500 × 1500, centred on
+(1500, 1000). With `rotation: 10` as well, the top-left corner of the edited
+image, at (−750, −750) from its centre, shows the original at
+(1500 − 750·0.985 − 750·0.174, 1000 + 750·0.174 − 750·0.985) ≈ (631, 392):
+still inside the photo, so nothing has to be filled there. Its variants are
+square, say 128, 512 and 1024 on a side.
+
+**payday checks no range.** An app refuses what makes no rectangle: an inset
+below zero, `left + right ≥ 1` or `top + bottom ≥ 1`, and NaN or an infinity
+in any of the five.
+
+**A variant's size is the size its file is**, not the size it was made for.
+An app that makes a 128-pixel variant of a 100 × 100 original stores 100 ×
+100 and says so; a page that took the 128 at its word would draw it blurred
+without knowing. Ascending by width, no two alike. `original` and a variant may
+be one file, by the same digest -- a small original shown as it is -- which is
+two references to it ([section 9](#9-when-a-file-goes)).
+
+**Choosing one.** A page draws the smallest variant at least as large as it
+draws in device pixels, and where none is, the largest. `pick` in
+`@lesomnus/payday/asset` is that choice, and does not trust the order:
+
+```tsx
+import { pick } from '@lesomnus/payday/asset'
+
+const shown = pick(row.portrait, 96 * devicePixelRatio)     // a width, in device pixels
+const cover = pick(row.banner, 1200 * devicePixelRatio, 300 * devicePixelRatio) // a frame to fill
+const src = useAssetSrc(files, shown?.file)
+```
+
+At a `devicePixelRatio` of 2, the 96-pixel avatar asks for 192 and is shown
+the 512; drawn at 1200 device pixels, it is shown the 1024, the largest there
+is. `undefined` is an unset field, or one with no variants. A server
+that answers with the picture -- a route that redirects to it -- has
+`asset.Pick(v.GetVariants(), width, height)`, which chooses alike.
+
+**What `original` gives away.** The digest is the access right, and a field
+is not answered to one caller and kept from another: whoever may read the row
+may download the original, **with what the crop cut away**. A person who cut
+someone out of a photo has not removed them from what the row serves. An app
+that minds leaves `original` unset and keeps it elsewhere -- a row of its own
+only the person's editors read -- and an editor that finds no original starts
+from the largest variant, uncropped. So does a picture written before the app
+kept originals.
+
+**When a file goes.** As for every file: nothing removes the variants an edit
+replaced, nor an original cleared. `pd.AssetErase` counts each place a file
+is in the field ([section 9](#9-when-a-file-goes)), so an app that erases the
+files of the edit before passes their digests and is answered which are still
+held.
 
 ## 5. A write that does not pass the gate
 
