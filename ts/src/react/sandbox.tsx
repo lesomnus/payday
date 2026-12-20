@@ -659,11 +659,15 @@ export interface OverlayProps {
 	 * changed, by a reset from any tab or a rebuilt module. Not the first
 	 * one, which is the data the page started on.
 	 *
-	 * What to do then is the app's, and the component does not guess. What
-	 * the template does is reload, which drops every cache and every path to
-	 * a row that is gone in one line:
+	 * What to do then is the app's, and the component does not guess. The
+	 * template does not do it here at all: `follow` in its `sandbox.ts`
+	 * watches the sandbox itself, so it acts whether or not this is mounted,
+	 * and starts the page again **at its root**, `import.meta.env.BASE_URL`.
+	 * A reload would drop every cache and keep the URL, and a URL can name a
+	 * row -- a detail page -- that the new generation does not have. A page
+	 * that wants it here writes the same:
 	 *
-	 *     <SandboxOverlay sandbox={box} onGeneration={() => location.reload()} />
+	 *     <SandboxOverlay sandbox={box} onGeneration={() => location.replace(import.meta.env.BASE_URL)} />
 	 */
 	readonly onGeneration?: (generation: string, previous: string) => void
 

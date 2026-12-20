@@ -221,8 +221,9 @@ export interface Sandbox {
 	 * it is the same build. So does anything the page keeps of its own, and
 	 * that is the page's to drop on the new [State.generation]: an IndexedDB
 	 * mirror of its store is dropped only when the page opened it with the
-	 * generation in its identity, which the template's `store.ts` does not --
-	 * see `openDisk` and `deleteOtherDisks`.
+	 * generation in its identity -- which the template's page does, through
+	 * `Backend.store` in its `main.tsx`, the name `store.ts` opens the mirror
+	 * under -- see `openDisk` and `deleteOtherDisks`.
 	 *
 	 * It resolves once this tab is connected to a server of another
 	 * generation than the one it was on when it asked. It rejects if this tab
