@@ -1,17 +1,5 @@
 package pdcli_test
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"testing"
-	"time"
-
-	"github.com/stretchr/testify/require"
-
-	"github.com/lesomnus/payday/internal/pdcli"
-)
-
 // gadget is an entity of the test app whose fields protoc-gen-go does not
 // name the way a name is folded: `build`, whose builder field would be the
 // builder's own `Build`, and `label` beside `get_label`, whose getter would
@@ -62,10 +50,8 @@ message Gadget {
 }
 `
 
-// TestAFieldIsNamedWhatProtocGenGoNamedIt: an entity with the fields and the
-// index of [gadget] generates, builds, and is written, read and listed through
-// the stack an app serves -- the gate, the Sink, the trail -- with the bool of
-// its unique index false and true.
+// gadgetTest writes, reads and lists [gadget] through the gate, the
+// Sink and the trail with the bool of its unique index false and true.
 //
 // `build`'s accessor is `GetBuild_` and its builder field `Build_`, which a
 // generator that folds the field's name into `GetBuild` and `Build` gets
@@ -73,24 +59,6 @@ message Gadget {
 // (protoc-gen-orm-ent#21), and so does payday's own generator, whose filter on
 // `build` called `f.GetBuild()` ([pdgen.Accessors]). A unique index with a
 // bool in it did not compile in protoc-gen-orm-go's query code.
-func TestAFieldIsNamedWhatProtocGenGoNamedIt(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "gadget.proto"), []byte(gadget), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "gadget_test.go"), []byte(gadgetTest), 0o644))
-
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestAGadgetIsWrittenAndRead$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestAGadgetIsWrittenAndRead", "%s", out)
-}
-
-// gadgetTest is the test app's own test of [gadget], in its `cmd` package,
-// where the stack it serves is built.
 const gadgetTest = `package cmd_test
 
 import (

@@ -2849,7 +2849,7 @@ These need no entry here and ask nothing of an app.
   earlier client carries are read with a meaning they were not written with.
   No check sees this one; it is the review's.
 
-CI's `go` job holds the first two lists with `buf breaking` and buf's `FILE`
+CI's `sqlite` job holds the first two lists with `buf breaking` and buf's `FILE`
 rules (`buf.yaml`), against the main before the change: a pull request against
 its base, a push to main against the main before it. `FILE` is the strictest of
 buf's categories, and each weaker one lets through something listed above:

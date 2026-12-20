@@ -3,12 +3,10 @@ package pdcli_test
 import (
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -168,8 +166,7 @@ message Reel {
 }
 `
 
-// TestAHiddenAndADisabledIndexAreNoMemberOfTheReference: [bobbin] generates,
-// builds, and is written, read and listed through the stack an app serves.
+// checkHiddenIndexes inspects the files generated for [bobbin].
 // Nothing `pd gen` writes names a row by `serial` or by `kinds`: no member of
 // the reference, no message for one, in the Go, the contracts or the page's
 // TypeScript. And `serial` is still unique in the database, and `kinds` is
@@ -178,24 +175,11 @@ message Reel {
 // The page's half needs protoc-gen-es, which is installed only where
 // `npm ci --prefix internal/apptest/ts` has run: it is a subtest that runs
 // there and skips, saying so, anywhere else -- CI's `postgres` job among
-// them. It is not left unheld by that: CI's `go` job installs the plugin and
+// them. It is not left unheld by that: CI's `sqlite` job installs the plugin and
 // runs `pd gen --check --ts`, which fails loudly if the install is dropped.
-func TestAHiddenAndADisabledIndexAreNoMemberOfTheReference(t *testing.T) {
+func checkHiddenIndexes(t *testing.T, l pdcli.Layout) {
 	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "bobbin.proto"), []byte(bobbin), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-
 	x.Positive(namesNoHiddenIndex(t, l.Root, ".go", ".proto"), "no Go or proto file names BobbinRef: the walk reads the wrong tree")
-
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "bobbin_test.go"), []byte(bobbinTest), 0o644))
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestABobbinIsWrittenAndRead$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestABobbinIsWrittenAndRead", "%s", out)
 
 	t.Run("the page's TypeScript", func(t *testing.T) {
 		x := require.New(t)
@@ -251,7 +235,6 @@ func namesNoHiddenIndex(t *testing.T, root string, exts ...string) int {
 	return n
 }
 
-// bobbinTest is the test app's own test of [bobbin], in its `cmd` package.
 const bobbinTest = `package cmd_test
 
 import (
@@ -366,29 +349,11 @@ message Spool {
 }
 `
 
-// TestAZeroInAnIndexIsAValue: a row of [spool] whose index holds a zero is
-// named by that index, from a message that holds the index and no key, and
-// read through the stack an app serves (protoc-gen-orm-go#9). payday decides
+// spoolTest reads a row of [spool] by an index holding a zero, from a
+// message that holds the index and no key (protoc-gen-orm-go#9). payday decides
 // nowhere of its own whether a key is set from a message: what it writes and
 // what its page reads name a row by its key, so `Ref` is the one place, and
 // this holds what reaches an app of it.
-func TestAZeroInAnIndexIsAValue(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "spool.proto"), []byte(spool), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "spool_test.go"), []byte(spoolTest), 0o644))
-
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestASpoolIsNamedByAZero$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestASpoolIsNamedByAZero", "%s", out)
-}
-
-// spoolTest is the test app's own test of [spool], in its `cmd` package.
 const spoolTest = `package cmd_test
 
 import (

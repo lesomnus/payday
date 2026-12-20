@@ -49,21 +49,19 @@ for m in . internal/apptest internal/apptest/second trail/trailawskms relation/r
 	fi
 done
 
-# How long one package's tests may take, said here rather than inherited.
-# `go test`'s own limit is ten minutes a package, and internal/pdcli takes
-# 560 to 725 seconds alone -- most of it real generations of the test app, each
-# a buf run, the plugins and a build -- so on a machine doing anything else the
-# gate failed for want of time and for nothing a change did. Twice what the
-# slowest package takes alone, rounded up, so that a busy machine is not a red
-# run and a test that hangs still is one. Before the caller's own flags, so a -timeout
-# given to this script is the one that holds. CI's postgres job runs the
-# suites apart from this script and says the same.
+# Real generations and builds in internal/pdcli can exceed Go's ten
+# minutes on a busy machine. Keep the same limit in scripts/test-root.sh.
 timeout=25m
 
 echo "== payday"
 go build ./...
 go vet ./...
-go test -timeout "${timeout}" "$@" ./...
+if [[ ${1:-} == --ci-database ]]; then
+	shift
+	./scripts/test-root.sh database
+else
+	go test -timeout "${timeout}" "$@" ./...
+fi
 
 echo "== the app it is tried against"
 cd internal/apptest

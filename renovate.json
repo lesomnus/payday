@@ -9,8 +9,15 @@
   "schedule": [
     "* 0-8 * * 1"
   ],
-  "prConcurrentLimit": 5,
+  "prConcurrentLimit": 3,
   "packageRules": [
+    {
+      "description": "Review the OpenTelemetry SDK and its bridges and instrumentation against one Go dependency graph.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["go.opentelemetry.io/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "OpenTelemetry Go"
+    },
     {
       "description": "Apps follow our direct and indirect requirements through payday upgrades, so keep indirect Go modules current here too. The generators left to reviewed upgrades by the base preset remain excluded.",
       "matchManagers": ["gomod"],
