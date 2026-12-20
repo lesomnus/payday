@@ -749,6 +749,9 @@ var (
 		{Name: "owner_id", Type: field.TypeUuid, Nullable: true},
 		{Name: "manual", Type: field.TypeJson, Nullable: true},
 		{Name: "runs", Type: field.TypeInt64},
+		{Name: "picture", Type: field.TypeJson, Nullable: true},
+		{Name: "photos", Type: field.TypeJson, Nullable: true},
+		{Name: "sheets", Type: field.TypeJson, Nullable: true},
 		{Name: "date_updated", Type: field.TypeTime},
 		{Name: "date_created", Type: field.TypeTime, Nullable: true},
 		{Name: "date_erased", Type: field.TypeTime, Nullable: true},
@@ -764,19 +767,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "robot_tenant_tenant",
-				Columns:    []*schema.Column{RobotColumns[11]},
+				Columns:    []*schema.Column{RobotColumns[14]},
 				RefColumns: []*schema.Column{TenantColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "robot_thing_thing",
-				Columns:    []*schema.Column{RobotColumns[12]},
+				Columns:    []*schema.Column{RobotColumns[15]},
 				RefColumns: []*schema.Column{ThingColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "robot_cell_cell",
-				Columns:    []*schema.Column{RobotColumns[13]},
+				Columns:    []*schema.Column{RobotColumns[16]},
 				RefColumns: []*schema.Column{CellColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -785,12 +788,12 @@ var (
 			{
 				Name:    "robot_page",
 				Unique:  false,
-				Columns: []*schema.Column{RobotColumns[11], RobotColumns[9], RobotColumns[0]},
+				Columns: []*schema.Column{RobotColumns[14], RobotColumns[12], RobotColumns[0]},
 			},
 			{
 				Name:    "robot_slug",
 				Unique:  true,
-				Columns: []*schema.Column{RobotColumns[1], RobotColumns[11]},
+				Columns: []*schema.Column{RobotColumns[1], RobotColumns[14]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "date_erased IS NULL",
 				},
@@ -798,7 +801,7 @@ var (
 			{
 				Name:    "robot_by_alias",
 				Unique:  false,
-				Columns: []*schema.Column{RobotColumns[11], RobotColumns[1], RobotColumns[0]},
+				Columns: []*schema.Column{RobotColumns[14], RobotColumns[1], RobotColumns[0]},
 			},
 		},
 	}

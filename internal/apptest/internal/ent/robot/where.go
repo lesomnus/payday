@@ -446,6 +446,36 @@ func RunsLTE(v int64) predicate.Robot {
 	return predicate.Robot(sql.FieldLTE(FieldRuns, v))
 }
 
+// PictureIsNil applies the IsNil predicate on the "picture" field.
+func PictureIsNil() predicate.Robot {
+	return predicate.Robot(sql.FieldIsNull(FieldPicture))
+}
+
+// PictureNotNil applies the NotNil predicate on the "picture" field.
+func PictureNotNil() predicate.Robot {
+	return predicate.Robot(sql.FieldNotNull(FieldPicture))
+}
+
+// PhotosIsNil applies the IsNil predicate on the "photos" field.
+func PhotosIsNil() predicate.Robot {
+	return predicate.Robot(sql.FieldIsNull(FieldPhotos))
+}
+
+// PhotosNotNil applies the NotNil predicate on the "photos" field.
+func PhotosNotNil() predicate.Robot {
+	return predicate.Robot(sql.FieldNotNull(FieldPhotos))
+}
+
+// SheetsIsNil applies the IsNil predicate on the "sheets" field.
+func SheetsIsNil() predicate.Robot {
+	return predicate.Robot(sql.FieldIsNull(FieldSheets))
+}
+
+// SheetsNotNil applies the NotNil predicate on the "sheets" field.
+func SheetsNotNil() predicate.Robot {
+	return predicate.Robot(sql.FieldNotNull(FieldSheets))
+}
+
 // DateUpdatedEQ applies the EQ predicate on the "date_updated" field.
 func DateUpdatedEQ(v time.Time) predicate.Robot {
 	return predicate.Robot(sql.FieldEQ(FieldDateUpdated, v))

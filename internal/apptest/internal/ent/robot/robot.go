@@ -3,6 +3,7 @@
 package robot
 
 import (
+	"github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
@@ -28,6 +29,12 @@ const (
 	FieldManual = "manual"
 	// FieldRuns holds the string denoting the runs field in the database.
 	FieldRuns = "runs"
+	// FieldPicture holds the string denoting the picture field in the database.
+	FieldPicture = "picture"
+	// FieldPhotos holds the string denoting the photos field in the database.
+	FieldPhotos = "photos"
+	// FieldSheets holds the string denoting the sheets field in the database.
+	FieldSheets = "sheets"
 	// FieldDateUpdated holds the string denoting the date_updated field in the database.
 	FieldDateUpdated = "date_updated"
 	// FieldDateCreated holds the string denoting the date_created field in the database.
@@ -81,6 +88,9 @@ var Columns = []string{
 	FieldOwnerId,
 	FieldManual,
 	FieldRuns,
+	FieldPicture,
+	FieldPhotos,
+	FieldSheets,
 	FieldDateUpdated,
 	FieldDateCreated,
 	FieldDateErased,
@@ -102,7 +112,10 @@ func ValidColumn(column string) bool {
 var (
 	// ValueScanner of all Robot fields.
 	ValueScanner struct {
-		Manual field.TypeValueScanner[*pdpb.Asset]
+		Manual  field.TypeValueScanner[*pdpb.Asset]
+		Picture field.TypeValueScanner[*apptest.Picture]
+		Photos  field.TypeValueScanner[[]*pdpb.Asset]
+		Sheets  field.TypeValueScanner[map[string]*pdpb.Asset]
 	}
 )
 

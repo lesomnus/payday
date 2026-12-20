@@ -23,7 +23,9 @@ func TestASchemaWithNoFileErasesWhatItIsTold(t *testing.T) {
 	x := require.New(t)
 	l := genApp(t)
 
-	field := regexp.MustCompile(`\n[ \t]*payday\.Asset \w+ = \d+ \[[^\]]*\];`)
+	// A field that is a file, a list or a map of them, the file inside
+	// `Picture`, and `Robot.picture` that holds it (payday#510).
+	field := regexp.MustCompile(`\n[ \t]*(repeated |map<\w+, )?payday\.Asset>? \w+ = \d+( \[[^\]]*\])?;|\n[ \t]*Picture picture = \d+ \[[^\]]*\];`)
 	for _, f := range []string{
 		filepath.Join("proto", "app", "robot.proto"),
 		filepath.Join("proto", "ext", "payday", "holder.ext.proto"),

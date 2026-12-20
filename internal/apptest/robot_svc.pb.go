@@ -1324,6 +1324,9 @@ type RobotSelect struct {
 	xxx_hidden_OwnerId      bool                   `protobuf:"varint,33,opt,name=owner_id,json=ownerId"`
 	xxx_hidden_Manual       bool                   `protobuf:"varint,34,opt,name=manual"`
 	xxx_hidden_Runs         bool                   `protobuf:"varint,35,opt,name=runs"`
+	xxx_hidden_Picture      bool                   `protobuf:"varint,36,opt,name=picture"`
+	xxx_hidden_Photos       bool                   `protobuf:"varint,37,opt,name=photos"`
+	xxx_hidden_Sheets       bool                   `protobuf:"varint,38,opt,name=sheets"`
 	xxx_hidden_DateUpdated  bool                   `protobuf:"varint,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated  bool                   `protobuf:"varint,15,opt,name=date_created,json=dateCreated"`
 	xxx_hidden_DateErased   bool                   `protobuf:"varint,14,opt,name=date_erased,json=dateErased"`
@@ -1435,6 +1438,27 @@ func (x *RobotSelect) GetRuns() bool {
 	return false
 }
 
+func (x *RobotSelect) GetPicture() bool {
+	if x != nil {
+		return x.xxx_hidden_Picture
+	}
+	return false
+}
+
+func (x *RobotSelect) GetPhotos() bool {
+	if x != nil {
+		return x.xxx_hidden_Photos
+	}
+	return false
+}
+
+func (x *RobotSelect) GetSheets() bool {
+	if x != nil {
+		return x.xxx_hidden_Sheets
+	}
+	return false
+}
+
 func (x *RobotSelect) GetDateUpdated() bool {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -1458,7 +1482,7 @@ func (x *RobotSelect) GetDateErased() bool {
 
 func (x *RobotSelect) SetAll(v bool) {
 	x.xxx_hidden_All = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 17)
 }
 
 func (x *RobotSelect) SetTenant(v *TenantSelect) {
@@ -1475,52 +1499,67 @@ func (x *RobotSelect) SetCell(v *CellSelect) {
 
 func (x *RobotSelect) SetAlias(v bool) {
 	x.xxx_hidden_Alias = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 17)
 }
 
 func (x *RobotSelect) SetSecret(v bool) {
 	x.xxx_hidden_Secret = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 17)
 }
 
 func (x *RobotSelect) SetDateAttested(v bool) {
 	x.xxx_hidden_DateAttested = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 17)
 }
 
 func (x *RobotSelect) SetKeeper(v bool) {
 	x.xxx_hidden_Keeper = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 17)
 }
 
 func (x *RobotSelect) SetOwnerId(v bool) {
 	x.xxx_hidden_OwnerId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 17)
 }
 
 func (x *RobotSelect) SetManual(v bool) {
 	x.xxx_hidden_Manual = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 17)
 }
 
 func (x *RobotSelect) SetRuns(v bool) {
 	x.xxx_hidden_Runs = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 17)
+}
+
+func (x *RobotSelect) SetPicture(v bool) {
+	x.xxx_hidden_Picture = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 17)
+}
+
+func (x *RobotSelect) SetPhotos(v bool) {
+	x.xxx_hidden_Photos = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 12, 17)
+}
+
+func (x *RobotSelect) SetSheets(v bool) {
+	x.xxx_hidden_Sheets = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 13, 17)
 }
 
 func (x *RobotSelect) SetDateUpdated(v bool) {
 	x.xxx_hidden_DateUpdated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 14, 17)
 }
 
 func (x *RobotSelect) SetDateCreated(v bool) {
 	x.xxx_hidden_DateCreated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 12, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 15, 17)
 }
 
 func (x *RobotSelect) SetDateErased(v bool) {
 	x.xxx_hidden_DateErased = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 13, 14)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 17)
 }
 
 func (x *RobotSelect) HasAll() bool {
@@ -1600,25 +1639,46 @@ func (x *RobotSelect) HasRuns() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 10)
 }
 
-func (x *RobotSelect) HasDateUpdated() bool {
+func (x *RobotSelect) HasPicture() bool {
 	if x == nil {
 		return false
 	}
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 11)
 }
 
-func (x *RobotSelect) HasDateCreated() bool {
+func (x *RobotSelect) HasPhotos() bool {
 	if x == nil {
 		return false
 	}
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 12)
 }
 
-func (x *RobotSelect) HasDateErased() bool {
+func (x *RobotSelect) HasSheets() bool {
 	if x == nil {
 		return false
 	}
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 13)
+}
+
+func (x *RobotSelect) HasDateUpdated() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 14)
+}
+
+func (x *RobotSelect) HasDateCreated() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 15)
+}
+
+func (x *RobotSelect) HasDateErased() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 16)
 }
 
 func (x *RobotSelect) ClearAll() {
@@ -1673,18 +1733,33 @@ func (x *RobotSelect) ClearRuns() {
 	x.xxx_hidden_Runs = false
 }
 
-func (x *RobotSelect) ClearDateUpdated() {
+func (x *RobotSelect) ClearPicture() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 11)
+	x.xxx_hidden_Picture = false
+}
+
+func (x *RobotSelect) ClearPhotos() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 12)
+	x.xxx_hidden_Photos = false
+}
+
+func (x *RobotSelect) ClearSheets() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 13)
+	x.xxx_hidden_Sheets = false
+}
+
+func (x *RobotSelect) ClearDateUpdated() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 14)
 	x.xxx_hidden_DateUpdated = false
 }
 
 func (x *RobotSelect) ClearDateCreated() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 12)
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 15)
 	x.xxx_hidden_DateCreated = false
 }
 
 func (x *RobotSelect) ClearDateErased() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 13)
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 16)
 	x.xxx_hidden_DateErased = false
 }
 
@@ -1702,6 +1777,9 @@ type RobotSelect_builder struct {
 	OwnerId      *bool
 	Manual       *bool
 	Runs         *bool
+	Picture      *bool
+	Photos       *bool
+	Sheets       *bool
 	DateUpdated  *bool
 	DateCreated  *bool
 	DateErased   *bool
@@ -1712,50 +1790,62 @@ func (b0 RobotSelect_builder) Build() *RobotSelect {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.All != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 17)
 		x.xxx_hidden_All = *b.All
 	}
 	x.xxx_hidden_Tenant = b.Tenant
 	x.xxx_hidden_Thing = b.Thing
 	x.xxx_hidden_Cell = b.Cell
 	if b.Alias != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 17)
 		x.xxx_hidden_Alias = *b.Alias
 	}
 	if b.Secret != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 17)
 		x.xxx_hidden_Secret = *b.Secret
 	}
 	if b.DateAttested != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 17)
 		x.xxx_hidden_DateAttested = *b.DateAttested
 	}
 	if b.Keeper != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 17)
 		x.xxx_hidden_Keeper = *b.Keeper
 	}
 	if b.OwnerId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 17)
 		x.xxx_hidden_OwnerId = *b.OwnerId
 	}
 	if b.Manual != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 17)
 		x.xxx_hidden_Manual = *b.Manual
 	}
 	if b.Runs != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 17)
 		x.xxx_hidden_Runs = *b.Runs
 	}
+	if b.Picture != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 17)
+		x.xxx_hidden_Picture = *b.Picture
+	}
+	if b.Photos != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 12, 17)
+		x.xxx_hidden_Photos = *b.Photos
+	}
+	if b.Sheets != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 13, 17)
+		x.xxx_hidden_Sheets = *b.Sheets
+	}
 	if b.DateUpdated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 14, 17)
 		x.xxx_hidden_DateUpdated = *b.DateUpdated
 	}
 	if b.DateCreated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 12, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 15, 17)
 		x.xxx_hidden_DateCreated = *b.DateCreated
 	}
 	if b.DateErased != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 13, 14)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 17)
 		x.xxx_hidden_DateErased = *b.DateErased
 	}
 	return m0
@@ -2842,6 +2932,9 @@ type RobotAddRequest struct {
 	xxx_hidden_OwnerId      []byte                 `protobuf:"bytes,33,opt,name=owner_id,json=ownerId"`
 	xxx_hidden_Manual       *pdpb.Asset            `protobuf:"bytes,34,opt,name=manual"`
 	xxx_hidden_Runs         int64                  `protobuf:"varint,35,opt,name=runs"`
+	xxx_hidden_Picture      *Picture               `protobuf:"bytes,36,opt,name=picture"`
+	xxx_hidden_Photos       *[]*pdpb.Asset         `protobuf:"bytes,37,rep,name=photos"`
+	xxx_hidden_Sheets       map[string]*pdpb.Asset `protobuf:"bytes,38,rep,name=sheets" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	xxx_hidden_DateCreated  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	XXX_raceDetectHookData  protoimpl.RaceDetectHookData
 	XXX_presence            [1]uint32
@@ -2951,6 +3044,29 @@ func (x *RobotAddRequest) GetRuns() int64 {
 	return 0
 }
 
+func (x *RobotAddRequest) GetPicture() *Picture {
+	if x != nil {
+		return x.xxx_hidden_Picture
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetPhotos() []*pdpb.Asset {
+	if x != nil {
+		if x.xxx_hidden_Photos != nil {
+			return *x.xxx_hidden_Photos
+		}
+	}
+	return nil
+}
+
+func (x *RobotAddRequest) GetSheets() map[string]*pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Sheets
+	}
+	return nil
+}
+
 func (x *RobotAddRequest) GetDateCreated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateCreated
@@ -2963,7 +3079,7 @@ func (x *RobotAddRequest) SetId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_Id = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 12)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 15)
 }
 
 func (x *RobotAddRequest) SetTenant(v *TenantRef) {
@@ -2987,7 +3103,7 @@ func (x *RobotAddRequest) SetSecret(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_Secret = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 12)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 15)
 }
 
 func (x *RobotAddRequest) SetDateAttested(v *timestamppb.Timestamp) {
@@ -3003,7 +3119,7 @@ func (x *RobotAddRequest) SetOwnerId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_OwnerId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 12)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 15)
 }
 
 func (x *RobotAddRequest) SetManual(v *pdpb.Asset) {
@@ -3012,6 +3128,18 @@ func (x *RobotAddRequest) SetManual(v *pdpb.Asset) {
 
 func (x *RobotAddRequest) SetRuns(v int64) {
 	x.xxx_hidden_Runs = v
+}
+
+func (x *RobotAddRequest) SetPicture(v *Picture) {
+	x.xxx_hidden_Picture = v
+}
+
+func (x *RobotAddRequest) SetPhotos(v []*pdpb.Asset) {
+	x.xxx_hidden_Photos = &v
+}
+
+func (x *RobotAddRequest) SetSheets(v map[string]*pdpb.Asset) {
+	x.xxx_hidden_Sheets = v
 }
 
 func (x *RobotAddRequest) SetDateCreated(v *timestamppb.Timestamp) {
@@ -3074,6 +3202,13 @@ func (x *RobotAddRequest) HasManual() bool {
 	return x.xxx_hidden_Manual != nil
 }
 
+func (x *RobotAddRequest) HasPicture() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Picture != nil
+}
+
 func (x *RobotAddRequest) HasDateCreated() bool {
 	if x == nil {
 		return false
@@ -3116,6 +3251,10 @@ func (x *RobotAddRequest) ClearManual() {
 	x.xxx_hidden_Manual = nil
 }
 
+func (x *RobotAddRequest) ClearPicture() {
+	x.xxx_hidden_Picture = nil
+}
+
 func (x *RobotAddRequest) ClearDateCreated() {
 	x.xxx_hidden_DateCreated = nil
 }
@@ -3134,6 +3273,9 @@ type RobotAddRequest_builder struct {
 	OwnerId      []byte
 	Manual       *pdpb.Asset
 	Runs         int64
+	Picture      *Picture
+	Photos       []*pdpb.Asset
+	Sheets       map[string]*pdpb.Asset
 	DateCreated  *timestamppb.Timestamp
 }
 
@@ -3142,7 +3284,7 @@ func (b0 RobotAddRequest_builder) Build() *RobotAddRequest {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Id != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 12)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 15)
 		x.xxx_hidden_Id = b.Id
 	}
 	x.xxx_hidden_Tenant = b.Tenant
@@ -3150,17 +3292,20 @@ func (b0 RobotAddRequest_builder) Build() *RobotAddRequest {
 	x.xxx_hidden_Cell = b.Cell
 	x.xxx_hidden_Alias = b.Alias
 	if b.Secret != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 12)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 15)
 		x.xxx_hidden_Secret = b.Secret
 	}
 	x.xxx_hidden_DateAttested = b.DateAttested
 	x.xxx_hidden_Keeper = b.Keeper
 	if b.OwnerId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 12)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 15)
 		x.xxx_hidden_OwnerId = b.OwnerId
 	}
 	x.xxx_hidden_Manual = b.Manual
 	x.xxx_hidden_Runs = b.Runs
+	x.xxx_hidden_Picture = b.Picture
+	x.xxx_hidden_Photos = &b.Photos
+	x.xxx_hidden_Sheets = b.Sheets
 	x.xxx_hidden_DateCreated = b.DateCreated
 	return m0
 }
@@ -3393,6 +3538,10 @@ type RobotPatchRequest struct {
 	xxx_hidden_Manual           *pdpb.Asset            `protobuf:"bytes,68,opt,name=manual"`
 	xxx_hidden_ManualNull       bool                   `protobuf:"varint,69,opt,name=manual_null,json=manualNull"`
 	xxx_hidden_Runs             int64                  `protobuf:"varint,70,opt,name=runs"`
+	xxx_hidden_Picture          *Picture               `protobuf:"bytes,72,opt,name=picture"`
+	xxx_hidden_PictureNull      bool                   `protobuf:"varint,73,opt,name=picture_null,json=pictureNull"`
+	xxx_hidden_Photos           *[]*pdpb.Asset         `protobuf:"bytes,74,rep,name=photos"`
+	xxx_hidden_Sheets           map[string]*pdpb.Asset `protobuf:"bytes,76,rep,name=sheets" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	xxx_hidden_DateUpdated      *timestamppb.Timestamp `protobuf:"bytes,26,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateUpdatedForce bool                   `protobuf:"varint,27,opt,name=date_updated_force,json=dateUpdatedForce"`
 	XXX_raceDetectHookData      protoimpl.RaceDetectHookData
@@ -3537,6 +3686,36 @@ func (x *RobotPatchRequest) GetRuns() int64 {
 	return 0
 }
 
+func (x *RobotPatchRequest) GetPicture() *Picture {
+	if x != nil {
+		return x.xxx_hidden_Picture
+	}
+	return nil
+}
+
+func (x *RobotPatchRequest) GetPictureNull() bool {
+	if x != nil {
+		return x.xxx_hidden_PictureNull
+	}
+	return false
+}
+
+func (x *RobotPatchRequest) GetPhotos() []*pdpb.Asset {
+	if x != nil {
+		if x.xxx_hidden_Photos != nil {
+			return *x.xxx_hidden_Photos
+		}
+	}
+	return nil
+}
+
+func (x *RobotPatchRequest) GetSheets() map[string]*pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Sheets
+	}
+	return nil
+}
+
 func (x *RobotPatchRequest) GetDateUpdated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -3561,7 +3740,7 @@ func (x *RobotPatchRequest) SetThing(v *ThingRef) {
 
 func (x *RobotPatchRequest) SetThingNull(v bool) {
 	x.xxx_hidden_ThingNull = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 21)
 }
 
 func (x *RobotPatchRequest) SetCell(v *CellRef) {
@@ -3570,12 +3749,12 @@ func (x *RobotPatchRequest) SetCell(v *CellRef) {
 
 func (x *RobotPatchRequest) SetCellNull(v bool) {
 	x.xxx_hidden_CellNull = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 21)
 }
 
 func (x *RobotPatchRequest) SetAlias(v string) {
 	x.xxx_hidden_Alias = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 21)
 }
 
 func (x *RobotPatchRequest) SetSecret(v []byte) {
@@ -3583,7 +3762,7 @@ func (x *RobotPatchRequest) SetSecret(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_Secret = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 21)
 }
 
 func (x *RobotPatchRequest) SetDateAttested(v *timestamppb.Timestamp) {
@@ -3592,12 +3771,12 @@ func (x *RobotPatchRequest) SetDateAttested(v *timestamppb.Timestamp) {
 
 func (x *RobotPatchRequest) SetDateAttestedNull(v bool) {
 	x.xxx_hidden_DateAttestedNull = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 21)
 }
 
 func (x *RobotPatchRequest) SetKeeper(v string) {
 	x.xxx_hidden_Keeper = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 9, 21)
 }
 
 func (x *RobotPatchRequest) SetOwnerId(v []byte) {
@@ -3605,12 +3784,12 @@ func (x *RobotPatchRequest) SetOwnerId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_OwnerId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 21)
 }
 
 func (x *RobotPatchRequest) SetOwnerIdNull(v bool) {
 	x.xxx_hidden_OwnerIdNull = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 21)
 }
 
 func (x *RobotPatchRequest) SetManual(v *pdpb.Asset) {
@@ -3619,12 +3798,29 @@ func (x *RobotPatchRequest) SetManual(v *pdpb.Asset) {
 
 func (x *RobotPatchRequest) SetManualNull(v bool) {
 	x.xxx_hidden_ManualNull = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 13, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 13, 21)
 }
 
 func (x *RobotPatchRequest) SetRuns(v int64) {
 	x.xxx_hidden_Runs = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 14, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 14, 21)
+}
+
+func (x *RobotPatchRequest) SetPicture(v *Picture) {
+	x.xxx_hidden_Picture = v
+}
+
+func (x *RobotPatchRequest) SetPictureNull(v bool) {
+	x.xxx_hidden_PictureNull = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 21)
+}
+
+func (x *RobotPatchRequest) SetPhotos(v []*pdpb.Asset) {
+	x.xxx_hidden_Photos = &v
+}
+
+func (x *RobotPatchRequest) SetSheets(v map[string]*pdpb.Asset) {
+	x.xxx_hidden_Sheets = v
 }
 
 func (x *RobotPatchRequest) SetDateUpdated(v *timestamppb.Timestamp) {
@@ -3633,7 +3829,7 @@ func (x *RobotPatchRequest) SetDateUpdated(v *timestamppb.Timestamp) {
 
 func (x *RobotPatchRequest) SetDateUpdatedForce(v bool) {
 	x.xxx_hidden_DateUpdatedForce = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 17)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 20, 21)
 }
 
 func (x *RobotPatchRequest) HasRef() bool {
@@ -3741,6 +3937,20 @@ func (x *RobotPatchRequest) HasRuns() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 14)
 }
 
+func (x *RobotPatchRequest) HasPicture() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Picture != nil
+}
+
+func (x *RobotPatchRequest) HasPictureNull() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 16)
+}
+
 func (x *RobotPatchRequest) HasDateUpdated() bool {
 	if x == nil {
 		return false
@@ -3752,7 +3962,7 @@ func (x *RobotPatchRequest) HasDateUpdatedForce() bool {
 	if x == nil {
 		return false
 	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 16)
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 20)
 }
 
 func (x *RobotPatchRequest) ClearRef() {
@@ -3825,12 +4035,21 @@ func (x *RobotPatchRequest) ClearRuns() {
 	x.xxx_hidden_Runs = 0
 }
 
+func (x *RobotPatchRequest) ClearPicture() {
+	x.xxx_hidden_Picture = nil
+}
+
+func (x *RobotPatchRequest) ClearPictureNull() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 16)
+	x.xxx_hidden_PictureNull = false
+}
+
 func (x *RobotPatchRequest) ClearDateUpdated() {
 	x.xxx_hidden_DateUpdated = nil
 }
 
 func (x *RobotPatchRequest) ClearDateUpdatedForce() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 16)
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 20)
 	x.xxx_hidden_DateUpdatedForce = false
 }
 
@@ -3872,6 +4091,14 @@ type RobotPatchRequest_builder struct {
 	// outright: setting both this and manual clears.
 	ManualNull *bool
 	Runs       *int64
+	Picture    *Picture
+	// Clear picture instead of writing it.
+	// It takes a field of its own because an unset value already means
+	// "leave it alone", so no value could have meant NULL. It wins
+	// outright: setting both this and picture clears.
+	PictureNull *bool
+	Photos      []*pdpb.Asset
+	Sheets      map[string]*pdpb.Asset
 	// The version this update requires the stored date_updated to be.
 	// It is a precondition, not a write: the update applies only if the row
 	// still holds this value, and the server stamps the new version itself.
@@ -3895,51 +4122,58 @@ func (b0 RobotPatchRequest_builder) Build() *RobotPatchRequest {
 	x.xxx_hidden_Ref = b.Ref
 	x.xxx_hidden_Thing = b.Thing
 	if b.ThingNull != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 21)
 		x.xxx_hidden_ThingNull = *b.ThingNull
 	}
 	x.xxx_hidden_Cell = b.Cell
 	if b.CellNull != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 21)
 		x.xxx_hidden_CellNull = *b.CellNull
 	}
 	if b.Alias != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 21)
 		x.xxx_hidden_Alias = b.Alias
 	}
 	if b.Secret != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 21)
 		x.xxx_hidden_Secret = b.Secret
 	}
 	x.xxx_hidden_DateAttested = b.DateAttested
 	if b.DateAttestedNull != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 21)
 		x.xxx_hidden_DateAttestedNull = *b.DateAttestedNull
 	}
 	if b.Keeper != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 9, 21)
 		x.xxx_hidden_Keeper = b.Keeper
 	}
 	if b.OwnerId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 21)
 		x.xxx_hidden_OwnerId = b.OwnerId
 	}
 	if b.OwnerIdNull != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 21)
 		x.xxx_hidden_OwnerIdNull = *b.OwnerIdNull
 	}
 	x.xxx_hidden_Manual = b.Manual
 	if b.ManualNull != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 13, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 13, 21)
 		x.xxx_hidden_ManualNull = *b.ManualNull
 	}
 	if b.Runs != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 14, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 14, 21)
 		x.xxx_hidden_Runs = *b.Runs
 	}
+	x.xxx_hidden_Picture = b.Picture
+	if b.PictureNull != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 21)
+		x.xxx_hidden_PictureNull = *b.PictureNull
+	}
+	x.xxx_hidden_Photos = &b.Photos
+	x.xxx_hidden_Sheets = b.Sheets
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	if b.DateUpdatedForce != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 17)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 20, 21)
 		x.xxx_hidden_DateUpdatedForce = *b.DateUpdatedForce
 	}
 	return m0
@@ -8577,7 +8811,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12)\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x11.app.TenantSelectR\x06tenant\x12\x14\n" +
 	"\x05alias\x18\x04 \x01(\bR\x05alias\x12&\n" +
-	"\x05robot\x18\b \x01(\v2\x10.app.RobotSelectR\x05robot\"\xb3\x03\n" +
+	"\x05robot\x18\b \x01(\v2\x10.app.RobotSelectR\x05robot\"\xfd\x03\n" +
 	"\vRobotSelect\x12\x10\n" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12)\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x11.app.TenantSelectR\x06tenant\x12)\n" +
@@ -8589,7 +8823,10 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x06keeper\x18  \x01(\bR\x06keeper\x12\x19\n" +
 	"\bowner_id\x18! \x01(\bR\aownerId\x12\x16\n" +
 	"\x06manual\x18\" \x01(\bR\x06manual\x12\x12\n" +
-	"\x04runs\x18# \x01(\bR\x04runs\x12!\n" +
+	"\x04runs\x18# \x01(\bR\x04runs\x12\x18\n" +
+	"\apicture\x18$ \x01(\bR\apicture\x12\x16\n" +
+	"\x06photos\x18% \x01(\bR\x06photos\x12\x16\n" +
+	"\x06sheets\x18& \x01(\bR\x06sheets\x12!\n" +
 	"\fdate_updated\x18\r \x01(\bR\vdateUpdated\x12!\n" +
 	"\fdate_created\x18\x0f \x01(\bR\vdateCreated\x12\x1f\n" +
 	"\vdate_erased\x18\x0e \x01(\bR\n" +
@@ -8625,7 +8862,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x03key\"H\n" +
 	"\fPalletSelect\x12\x10\n" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12&\n" +
-	"\x05robot\x18\b \x01(\v2\x10.app.RobotSelectR\x05robot\"\xd4\x03\n" +
+	"\x05robot\x18\b \x01(\v2\x10.app.RobotSelectR\x05robot\"\xa7\x05\n" +
 	"\x0fRobotAddRequest\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\x02id\x12&\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x0e.app.TenantRefR\x06tenant\x12&\n" +
@@ -8637,8 +8874,14 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x06keeper\x18  \x01(\tB\x05\xaa\x01\x02\b\x02R\x06keeper\x12!\n" +
 	"\bowner_id\x18! \x01(\fB\x06\xea\x82\x16\x02\x10@R\aownerId\x12%\n" +
 	"\x06manual\x18\" \x01(\v2\r.payday.AssetR\x06manual\x12\x19\n" +
-	"\x04runs\x18# \x01(\x03B\x05\xaa\x01\x02\b\x02R\x04runs\x12=\n" +
-	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vdateCreated\"A\n" +
+	"\x04runs\x18# \x01(\x03B\x05\xaa\x01\x02\b\x02R\x04runs\x12&\n" +
+	"\apicture\x18$ \x01(\v2\f.app.PictureR\apicture\x12%\n" +
+	"\x06photos\x18% \x03(\v2\r.payday.AssetR\x06photos\x128\n" +
+	"\x06sheets\x18& \x03(\v2 .app.RobotAddRequest.SheetsEntryR\x06sheets\x12=\n" +
+	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vdateCreated\x1aH\n" +
+	"\vSheetsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12#\n" +
+	"\x05value\x18\x02 \x01(\v2\r.payday.AssetR\x05value:\x028\x01\"A\n" +
 	"\x13RobotAddManyRequest\x12*\n" +
 	"\x05items\x18\x01 \x03(\v2\x14.app.RobotAddRequestR\x05items\"8\n" +
 	"\x14RobotAddManyResponse\x12 \n" +
@@ -8646,7 +8889,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	".app.RobotR\x05items\"\\\n" +
 	"\x0fRobotGetRequest\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.RobotRefR\x03ref\x12(\n" +
-	"\x06select\x18\x02 \x01(\v2\x10.app.RobotSelectR\x06select\"\xff\x04\n" +
+	"\x06select\x18\x02 \x01(\v2\x10.app.RobotSelectR\x06select\"\xf7\x06\n" +
 	"\x11RobotPatchRequest\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.RobotRefR\x03ref\x12&\n" +
 	"\x05thing\x18< \x01(\v2\x10.shared.ThingRefR\x05thing\x12\x1d\n" +
@@ -8664,9 +8907,16 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x06manual\x18D \x01(\v2\r.payday.AssetR\x06manual\x12\x1f\n" +
 	"\vmanual_null\x18E \x01(\bR\n" +
 	"manualNull\x12\x12\n" +
-	"\x04runs\x18F \x01(\x03R\x04runs\x12=\n" +
+	"\x04runs\x18F \x01(\x03R\x04runs\x12&\n" +
+	"\apicture\x18H \x01(\v2\f.app.PictureR\apicture\x12!\n" +
+	"\fpicture_null\x18I \x01(\bR\vpictureNull\x12%\n" +
+	"\x06photos\x18J \x03(\v2\r.payday.AssetR\x06photos\x12:\n" +
+	"\x06sheets\x18L \x03(\v2\".app.RobotPatchRequest.SheetsEntryR\x06sheets\x12=\n" +
 	"\fdate_updated\x18\x1a \x01(\v2\x1a.google.protobuf.TimestampR\vdateUpdated\x12,\n" +
-	"\x12date_updated_force\x18\x1b \x01(\bR\x10dateUpdatedForce\"X\n" +
+	"\x12date_updated_force\x18\x1b \x01(\bR\x10dateUpdatedForce\x1aH\n" +
+	"\vSheetsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12#\n" +
+	"\x05value\x18\x02 \x01(\v2\r.payday.AssetR\x05value:\x028\x01\"X\n" +
 	"\x11RobotApplyRequest\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.RobotRefR\x03ref\x12\"\n" +
 	"\x05patch\x18\x02 \x01(\v2\f.patch.PatchR\x05patch\",\n" +
@@ -8898,7 +9148,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x05Erase\x12\x0f.app.ReadingRef\x1a\x19.app.ReadingEraseResponseB-Z+github.com/lesomnus/payday/internal/apptestb\beditionsp\xe8\a"
 
 var file_app_robot_svc_g_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_app_robot_svc_g_proto_msgTypes = make([]protoimpl.MessageInfo, 66)
+var file_app_robot_svc_g_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
 var file_app_robot_svc_g_proto_goTypes = []any{
 	(RobotListOrder)(0),            // 0: app.RobotListOrder
 	(*CellAddRequest)(nil),         // 1: app.CellAddRequest
@@ -8966,214 +9216,225 @@ var file_app_robot_svc_g_proto_goTypes = []any{
 	(*ReadingSelect)(nil),          // 63: app.ReadingSelect
 	(*ReadingPatchRequest)(nil),    // 64: app.ReadingPatchRequest
 	(*ReadingEraseResponse)(nil),   // 65: app.ReadingEraseResponse
-	nil,                            // 66: app.RobotSurvey.ByAliasEntry
-	(*TenantRef)(nil),              // 67: app.TenantRef
-	(*TenantSelect)(nil),           // 68: app.TenantSelect
-	(*patchpb.Patch)(nil),          // 69: patch.Patch
-	(*ThingSelect)(nil),            // 70: shared.ThingSelect
-	(*Pallet)(nil),                 // 71: app.Pallet
-	(*ThingRef)(nil),               // 72: shared.ThingRef
-	(*timestamppb.Timestamp)(nil),  // 73: google.protobuf.Timestamp
-	(*pdpb.Asset)(nil),             // 74: payday.Asset
-	(*Robot)(nil),                  // 75: app.Robot
-	(*Reading)(nil),                // 76: app.Reading
-	(*emptypb.Empty)(nil),          // 77: google.protobuf.Empty
-	(*Cell)(nil),                   // 78: app.Cell
-	(*Plate)(nil),                  // 79: app.Plate
-	(*Pairing)(nil),                // 80: app.Pairing
-	(*Joint)(nil),                  // 81: app.Joint
-	(*Fleet)(nil),                  // 82: app.Fleet
+	nil,                            // 66: app.RobotAddRequest.SheetsEntry
+	nil,                            // 67: app.RobotPatchRequest.SheetsEntry
+	nil,                            // 68: app.RobotSurvey.ByAliasEntry
+	(*TenantRef)(nil),              // 69: app.TenantRef
+	(*TenantSelect)(nil),           // 70: app.TenantSelect
+	(*patchpb.Patch)(nil),          // 71: patch.Patch
+	(*ThingSelect)(nil),            // 72: shared.ThingSelect
+	(*Pallet)(nil),                 // 73: app.Pallet
+	(*ThingRef)(nil),               // 74: shared.ThingRef
+	(*timestamppb.Timestamp)(nil),  // 75: google.protobuf.Timestamp
+	(*pdpb.Asset)(nil),             // 76: payday.Asset
+	(*Picture)(nil),                // 77: app.Picture
+	(*Robot)(nil),                  // 78: app.Robot
+	(*Reading)(nil),                // 79: app.Reading
+	(*emptypb.Empty)(nil),          // 80: google.protobuf.Empty
+	(*Cell)(nil),                   // 81: app.Cell
+	(*Plate)(nil),                  // 82: app.Plate
+	(*Pairing)(nil),                // 83: app.Pairing
+	(*Joint)(nil),                  // 84: app.Joint
+	(*Fleet)(nil),                  // 85: app.Fleet
 }
 var file_app_robot_svc_g_proto_depIdxs = []int32{
-	67,  // 0: app.CellAddRequest.tenant:type_name -> app.TenantRef
+	69,  // 0: app.CellAddRequest.tenant:type_name -> app.TenantRef
 	2,   // 1: app.CellAddRequest.within:type_name -> app.CellRef
 	2,   // 2: app.CellGetRequest.ref:type_name -> app.CellRef
 	4,   // 3: app.CellGetRequest.select:type_name -> app.CellSelect
-	68,  // 4: app.CellSelect.tenant:type_name -> app.TenantSelect
+	70,  // 4: app.CellSelect.tenant:type_name -> app.TenantSelect
 	4,   // 5: app.CellSelect.within:type_name -> app.CellSelect
 	2,   // 6: app.CellApplyRequest.ref:type_name -> app.CellRef
-	69,  // 7: app.CellApplyRequest.patch:type_name -> patch.Patch
+	71,  // 7: app.CellApplyRequest.patch:type_name -> patch.Patch
 	8,   // 8: app.PlateGetRequest.ref:type_name -> app.PlateRef
 	10,  // 9: app.PlateGetRequest.select:type_name -> app.PlateSelect
 	9,   // 10: app.PlateRef.slug:type_name -> app.PlateRefBySlug
-	67,  // 11: app.PlateRefBySlug.tenant:type_name -> app.TenantRef
-	68,  // 12: app.PlateSelect.tenant:type_name -> app.TenantSelect
+	69,  // 11: app.PlateRefBySlug.tenant:type_name -> app.TenantRef
+	70,  // 12: app.PlateSelect.tenant:type_name -> app.TenantSelect
 	11,  // 13: app.PlateSelect.robot:type_name -> app.RobotSelect
-	68,  // 14: app.RobotSelect.tenant:type_name -> app.TenantSelect
-	70,  // 15: app.RobotSelect.thing:type_name -> shared.ThingSelect
+	70,  // 14: app.RobotSelect.tenant:type_name -> app.TenantSelect
+	72,  // 15: app.RobotSelect.thing:type_name -> shared.ThingSelect
 	4,   // 16: app.RobotSelect.cell:type_name -> app.CellSelect
 	8,   // 17: app.PlatePatchRequest.ref:type_name -> app.PlateRef
 	13,  // 18: app.PlatePatchRequest.robot:type_name -> app.RobotRef
 	14,  // 19: app.RobotRef.slug:type_name -> app.RobotRefBySlug
-	67,  // 20: app.RobotRefBySlug.tenant:type_name -> app.TenantRef
+	69,  // 20: app.RobotRefBySlug.tenant:type_name -> app.TenantRef
 	8,   // 21: app.PlateApplyRequest.ref:type_name -> app.PlateRef
-	69,  // 22: app.PlateApplyRequest.patch:type_name -> patch.Patch
+	71,  // 22: app.PlateApplyRequest.patch:type_name -> patch.Patch
 	13,  // 23: app.PalletAddRequest.robot:type_name -> app.RobotRef
 	16,  // 24: app.PalletAddManyRequest.items:type_name -> app.PalletAddRequest
-	71,  // 25: app.PalletAddManyResponse.items:type_name -> app.Pallet
+	73,  // 25: app.PalletAddManyResponse.items:type_name -> app.Pallet
 	20,  // 26: app.PalletGetRequest.ref:type_name -> app.PalletRef
 	21,  // 27: app.PalletGetRequest.select:type_name -> app.PalletSelect
 	11,  // 28: app.PalletSelect.robot:type_name -> app.RobotSelect
-	67,  // 29: app.RobotAddRequest.tenant:type_name -> app.TenantRef
-	72,  // 30: app.RobotAddRequest.thing:type_name -> shared.ThingRef
+	69,  // 29: app.RobotAddRequest.tenant:type_name -> app.TenantRef
+	74,  // 30: app.RobotAddRequest.thing:type_name -> shared.ThingRef
 	2,   // 31: app.RobotAddRequest.cell:type_name -> app.CellRef
-	73,  // 32: app.RobotAddRequest.date_attested:type_name -> google.protobuf.Timestamp
-	74,  // 33: app.RobotAddRequest.manual:type_name -> payday.Asset
-	73,  // 34: app.RobotAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	22,  // 35: app.RobotAddManyRequest.items:type_name -> app.RobotAddRequest
-	75,  // 36: app.RobotAddManyResponse.items:type_name -> app.Robot
-	13,  // 37: app.RobotGetRequest.ref:type_name -> app.RobotRef
-	11,  // 38: app.RobotGetRequest.select:type_name -> app.RobotSelect
-	13,  // 39: app.RobotPatchRequest.ref:type_name -> app.RobotRef
-	72,  // 40: app.RobotPatchRequest.thing:type_name -> shared.ThingRef
-	2,   // 41: app.RobotPatchRequest.cell:type_name -> app.CellRef
-	73,  // 42: app.RobotPatchRequest.date_attested:type_name -> google.protobuf.Timestamp
-	74,  // 43: app.RobotPatchRequest.manual:type_name -> payday.Asset
-	73,  // 44: app.RobotPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
-	13,  // 45: app.RobotApplyRequest.ref:type_name -> app.RobotRef
-	69,  // 46: app.RobotApplyRequest.patch:type_name -> patch.Patch
-	31,  // 47: app.RobotListRequest.filters:type_name -> app.RobotFilter
-	0,   // 48: app.RobotListRequest.order:type_name -> app.RobotListOrder
-	11,  // 49: app.RobotListRequest.select:type_name -> app.RobotSelect
-	75,  // 50: app.RobotListResponse.items:type_name -> app.Robot
-	13,  // 51: app.RobotFilter.ref:type_name -> app.RobotRef
-	67,  // 52: app.RobotFilter.tenant:type_name -> app.TenantRef
-	72,  // 53: app.RobotFilter.thing:type_name -> shared.ThingRef
-	73,  // 54: app.RobotFilter.date_created_from:type_name -> google.protobuf.Timestamp
-	73,  // 55: app.RobotFilter.date_created_until:type_name -> google.protobuf.Timestamp
-	73,  // 56: app.RobotFilter.date_attested_from:type_name -> google.protobuf.Timestamp
-	73,  // 57: app.RobotFilter.date_attested_until:type_name -> google.protobuf.Timestamp
-	31,  // 58: app.RobotWatchRequest.filters:type_name -> app.RobotFilter
-	34,  // 59: app.RobotWatchResponse.items:type_name -> app.RobotWatchItem
-	75,  // 60: app.RobotWatchItem.value:type_name -> app.Robot
-	13,  // 61: app.RobotMoveRequest.ref:type_name -> app.RobotRef
-	2,   // 62: app.RobotMoveRequest.to:type_name -> app.CellRef
-	75,  // 63: app.RobotJobResponse.items:type_name -> app.Robot
-	38,  // 64: app.RobotSurvey.cell:type_name -> app.RobotSurveyCell
-	38,  // 65: app.RobotSurvey.cells:type_name -> app.RobotSurveyCell
-	66,  // 66: app.RobotSurvey.by_alias:type_name -> app.RobotSurvey.ByAliasEntry
-	38,  // 67: app.RobotSurvey.first:type_name -> app.RobotSurveyCell
-	75,  // 68: app.RobotSurveyCell.robot:type_name -> app.Robot
-	75,  // 69: app.RobotSurveyCell.robots:type_name -> app.Robot
-	38,  // 70: app.RobotSurveyCell.within:type_name -> app.RobotSurveyCell
-	13,  // 71: app.PairingAddRequest.lead:type_name -> app.RobotRef
-	13,  // 72: app.PairingAddRequest.follow:type_name -> app.RobotRef
-	74,  // 73: app.PairingAddRequest.plan:type_name -> payday.Asset
-	73,  // 74: app.PairingAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	42,  // 75: app.PairingGetRequest.ref:type_name -> app.PairingRef
-	43,  // 76: app.PairingGetRequest.select:type_name -> app.PairingSelect
-	11,  // 77: app.PairingSelect.lead:type_name -> app.RobotSelect
-	11,  // 78: app.PairingSelect.follow:type_name -> app.RobotSelect
-	42,  // 79: app.PairingPatchRequest.ref:type_name -> app.PairingRef
-	74,  // 80: app.PairingPatchRequest.plan:type_name -> payday.Asset
-	13,  // 81: app.JointAddRequest.robot:type_name -> app.RobotRef
-	48,  // 82: app.JointGetRequest.ref:type_name -> app.JointRef
-	49,  // 83: app.JointGetRequest.select:type_name -> app.JointSelect
-	11,  // 84: app.JointSelect.robot:type_name -> app.RobotSelect
-	48,  // 85: app.JointPatchRequest.ref:type_name -> app.JointRef
-	54,  // 86: app.FleetGetRequest.ref:type_name -> app.FleetRef
-	55,  // 87: app.FleetGetRequest.select:type_name -> app.FleetSelect
-	54,  // 88: app.FleetPatchRequest.ref:type_name -> app.FleetRef
-	13,  // 89: app.ReadingAddRequest.robot:type_name -> app.RobotRef
-	73,  // 90: app.ReadingAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	58,  // 91: app.ReadingAddManyRequest.items:type_name -> app.ReadingAddRequest
-	76,  // 92: app.ReadingAddManyResponse.items:type_name -> app.Reading
-	62,  // 93: app.ReadingGetRequest.ref:type_name -> app.ReadingRef
-	63,  // 94: app.ReadingGetRequest.select:type_name -> app.ReadingSelect
-	11,  // 95: app.ReadingSelect.robot:type_name -> app.RobotSelect
-	62,  // 96: app.ReadingPatchRequest.ref:type_name -> app.ReadingRef
-	38,  // 97: app.RobotSurvey.ByAliasEntry.value:type_name -> app.RobotSurveyCell
-	1,   // 98: app.CellService.Add:input_type -> app.CellAddRequest
-	3,   // 99: app.CellService.Get:input_type -> app.CellGetRequest
-	5,   // 100: app.CellService.Apply:input_type -> app.CellApplyRequest
-	2,   // 101: app.CellService.Erase:input_type -> app.CellRef
-	7,   // 102: app.PlateService.Get:input_type -> app.PlateGetRequest
-	12,  // 103: app.PlateService.Patch:input_type -> app.PlatePatchRequest
-	15,  // 104: app.PlateService.Apply:input_type -> app.PlateApplyRequest
-	16,  // 105: app.PalletService.Add:input_type -> app.PalletAddRequest
-	17,  // 106: app.PalletService.AddMany:input_type -> app.PalletAddManyRequest
-	19,  // 107: app.PalletService.Get:input_type -> app.PalletGetRequest
-	22,  // 108: app.RobotService.Add:input_type -> app.RobotAddRequest
-	23,  // 109: app.RobotService.AddMany:input_type -> app.RobotAddManyRequest
-	25,  // 110: app.RobotService.Get:input_type -> app.RobotGetRequest
-	26,  // 111: app.RobotService.Patch:input_type -> app.RobotPatchRequest
-	27,  // 112: app.RobotService.Apply:input_type -> app.RobotApplyRequest
-	13,  // 113: app.RobotService.Erase:input_type -> app.RobotRef
-	29,  // 114: app.RobotService.List:input_type -> app.RobotListRequest
-	32,  // 115: app.RobotService.Watch:input_type -> app.RobotWatchRequest
-	35,  // 116: app.RobotService.Move:input_type -> app.RobotMoveRequest
-	13,  // 117: app.RobotService.Seal:input_type -> app.RobotRef
-	13,  // 118: app.RobotService.Reading:input_type -> app.RobotRef
-	13,  // 119: app.RobotService.Job:input_type -> app.RobotRef
-	13,  // 120: app.RobotService.Joint:input_type -> app.RobotRef
-	13,  // 121: app.RobotService.Survey:input_type -> app.RobotRef
-	13,  // 122: app.RobotService.TokenScope:input_type -> app.RobotRef
-	77,  // 123: app.RobotService.Stamp:input_type -> google.protobuf.Empty
-	40,  // 124: app.PairingService.Add:input_type -> app.PairingAddRequest
-	41,  // 125: app.PairingService.Get:input_type -> app.PairingGetRequest
-	44,  // 126: app.PairingService.Patch:input_type -> app.PairingPatchRequest
-	42,  // 127: app.PairingService.Erase:input_type -> app.PairingRef
-	46,  // 128: app.JointService.Add:input_type -> app.JointAddRequest
-	47,  // 129: app.JointService.Get:input_type -> app.JointGetRequest
-	50,  // 130: app.JointService.Patch:input_type -> app.JointPatchRequest
-	48,  // 131: app.JointService.Erase:input_type -> app.JointRef
-	52,  // 132: app.FleetService.Add:input_type -> app.FleetAddRequest
-	53,  // 133: app.FleetService.Get:input_type -> app.FleetGetRequest
-	56,  // 134: app.FleetService.Patch:input_type -> app.FleetPatchRequest
-	54,  // 135: app.FleetService.Erase:input_type -> app.FleetRef
-	58,  // 136: app.ReadingService.Add:input_type -> app.ReadingAddRequest
-	59,  // 137: app.ReadingService.AddMany:input_type -> app.ReadingAddManyRequest
-	61,  // 138: app.ReadingService.Get:input_type -> app.ReadingGetRequest
-	64,  // 139: app.ReadingService.Patch:input_type -> app.ReadingPatchRequest
-	62,  // 140: app.ReadingService.Erase:input_type -> app.ReadingRef
-	78,  // 141: app.CellService.Add:output_type -> app.Cell
-	78,  // 142: app.CellService.Get:output_type -> app.Cell
-	78,  // 143: app.CellService.Apply:output_type -> app.Cell
-	6,   // 144: app.CellService.Erase:output_type -> app.CellEraseResponse
-	79,  // 145: app.PlateService.Get:output_type -> app.Plate
-	79,  // 146: app.PlateService.Patch:output_type -> app.Plate
-	79,  // 147: app.PlateService.Apply:output_type -> app.Plate
-	71,  // 148: app.PalletService.Add:output_type -> app.Pallet
-	18,  // 149: app.PalletService.AddMany:output_type -> app.PalletAddManyResponse
-	71,  // 150: app.PalletService.Get:output_type -> app.Pallet
-	75,  // 151: app.RobotService.Add:output_type -> app.Robot
-	24,  // 152: app.RobotService.AddMany:output_type -> app.RobotAddManyResponse
-	75,  // 153: app.RobotService.Get:output_type -> app.Robot
-	75,  // 154: app.RobotService.Patch:output_type -> app.Robot
-	75,  // 155: app.RobotService.Apply:output_type -> app.Robot
-	28,  // 156: app.RobotService.Erase:output_type -> app.RobotEraseResponse
-	30,  // 157: app.RobotService.List:output_type -> app.RobotListResponse
-	33,  // 158: app.RobotService.Watch:output_type -> app.RobotWatchResponse
-	75,  // 159: app.RobotService.Move:output_type -> app.Robot
-	75,  // 160: app.RobotService.Seal:output_type -> app.Robot
-	75,  // 161: app.RobotService.Reading:output_type -> app.Robot
-	36,  // 162: app.RobotService.Job:output_type -> app.RobotJobResponse
-	75,  // 163: app.RobotService.Joint:output_type -> app.Robot
-	37,  // 164: app.RobotService.Survey:output_type -> app.RobotSurvey
-	39,  // 165: app.RobotService.TokenScope:output_type -> app.RobotTokenScope
-	73,  // 166: app.RobotService.Stamp:output_type -> google.protobuf.Timestamp
-	80,  // 167: app.PairingService.Add:output_type -> app.Pairing
-	80,  // 168: app.PairingService.Get:output_type -> app.Pairing
-	80,  // 169: app.PairingService.Patch:output_type -> app.Pairing
-	45,  // 170: app.PairingService.Erase:output_type -> app.PairingEraseResponse
-	81,  // 171: app.JointService.Add:output_type -> app.Joint
-	81,  // 172: app.JointService.Get:output_type -> app.Joint
-	81,  // 173: app.JointService.Patch:output_type -> app.Joint
-	51,  // 174: app.JointService.Erase:output_type -> app.JointEraseResponse
-	82,  // 175: app.FleetService.Add:output_type -> app.Fleet
-	82,  // 176: app.FleetService.Get:output_type -> app.Fleet
-	82,  // 177: app.FleetService.Patch:output_type -> app.Fleet
-	57,  // 178: app.FleetService.Erase:output_type -> app.FleetEraseResponse
-	76,  // 179: app.ReadingService.Add:output_type -> app.Reading
-	60,  // 180: app.ReadingService.AddMany:output_type -> app.ReadingAddManyResponse
-	76,  // 181: app.ReadingService.Get:output_type -> app.Reading
-	76,  // 182: app.ReadingService.Patch:output_type -> app.Reading
-	65,  // 183: app.ReadingService.Erase:output_type -> app.ReadingEraseResponse
-	141, // [141:184] is the sub-list for method output_type
-	98,  // [98:141] is the sub-list for method input_type
-	98,  // [98:98] is the sub-list for extension type_name
-	98,  // [98:98] is the sub-list for extension extendee
-	0,   // [0:98] is the sub-list for field type_name
+	75,  // 32: app.RobotAddRequest.date_attested:type_name -> google.protobuf.Timestamp
+	76,  // 33: app.RobotAddRequest.manual:type_name -> payday.Asset
+	77,  // 34: app.RobotAddRequest.picture:type_name -> app.Picture
+	76,  // 35: app.RobotAddRequest.photos:type_name -> payday.Asset
+	66,  // 36: app.RobotAddRequest.sheets:type_name -> app.RobotAddRequest.SheetsEntry
+	75,  // 37: app.RobotAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	22,  // 38: app.RobotAddManyRequest.items:type_name -> app.RobotAddRequest
+	78,  // 39: app.RobotAddManyResponse.items:type_name -> app.Robot
+	13,  // 40: app.RobotGetRequest.ref:type_name -> app.RobotRef
+	11,  // 41: app.RobotGetRequest.select:type_name -> app.RobotSelect
+	13,  // 42: app.RobotPatchRequest.ref:type_name -> app.RobotRef
+	74,  // 43: app.RobotPatchRequest.thing:type_name -> shared.ThingRef
+	2,   // 44: app.RobotPatchRequest.cell:type_name -> app.CellRef
+	75,  // 45: app.RobotPatchRequest.date_attested:type_name -> google.protobuf.Timestamp
+	76,  // 46: app.RobotPatchRequest.manual:type_name -> payday.Asset
+	77,  // 47: app.RobotPatchRequest.picture:type_name -> app.Picture
+	76,  // 48: app.RobotPatchRequest.photos:type_name -> payday.Asset
+	67,  // 49: app.RobotPatchRequest.sheets:type_name -> app.RobotPatchRequest.SheetsEntry
+	75,  // 50: app.RobotPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
+	13,  // 51: app.RobotApplyRequest.ref:type_name -> app.RobotRef
+	71,  // 52: app.RobotApplyRequest.patch:type_name -> patch.Patch
+	31,  // 53: app.RobotListRequest.filters:type_name -> app.RobotFilter
+	0,   // 54: app.RobotListRequest.order:type_name -> app.RobotListOrder
+	11,  // 55: app.RobotListRequest.select:type_name -> app.RobotSelect
+	78,  // 56: app.RobotListResponse.items:type_name -> app.Robot
+	13,  // 57: app.RobotFilter.ref:type_name -> app.RobotRef
+	69,  // 58: app.RobotFilter.tenant:type_name -> app.TenantRef
+	74,  // 59: app.RobotFilter.thing:type_name -> shared.ThingRef
+	75,  // 60: app.RobotFilter.date_created_from:type_name -> google.protobuf.Timestamp
+	75,  // 61: app.RobotFilter.date_created_until:type_name -> google.protobuf.Timestamp
+	75,  // 62: app.RobotFilter.date_attested_from:type_name -> google.protobuf.Timestamp
+	75,  // 63: app.RobotFilter.date_attested_until:type_name -> google.protobuf.Timestamp
+	31,  // 64: app.RobotWatchRequest.filters:type_name -> app.RobotFilter
+	34,  // 65: app.RobotWatchResponse.items:type_name -> app.RobotWatchItem
+	78,  // 66: app.RobotWatchItem.value:type_name -> app.Robot
+	13,  // 67: app.RobotMoveRequest.ref:type_name -> app.RobotRef
+	2,   // 68: app.RobotMoveRequest.to:type_name -> app.CellRef
+	78,  // 69: app.RobotJobResponse.items:type_name -> app.Robot
+	38,  // 70: app.RobotSurvey.cell:type_name -> app.RobotSurveyCell
+	38,  // 71: app.RobotSurvey.cells:type_name -> app.RobotSurveyCell
+	68,  // 72: app.RobotSurvey.by_alias:type_name -> app.RobotSurvey.ByAliasEntry
+	38,  // 73: app.RobotSurvey.first:type_name -> app.RobotSurveyCell
+	78,  // 74: app.RobotSurveyCell.robot:type_name -> app.Robot
+	78,  // 75: app.RobotSurveyCell.robots:type_name -> app.Robot
+	38,  // 76: app.RobotSurveyCell.within:type_name -> app.RobotSurveyCell
+	13,  // 77: app.PairingAddRequest.lead:type_name -> app.RobotRef
+	13,  // 78: app.PairingAddRequest.follow:type_name -> app.RobotRef
+	76,  // 79: app.PairingAddRequest.plan:type_name -> payday.Asset
+	75,  // 80: app.PairingAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	42,  // 81: app.PairingGetRequest.ref:type_name -> app.PairingRef
+	43,  // 82: app.PairingGetRequest.select:type_name -> app.PairingSelect
+	11,  // 83: app.PairingSelect.lead:type_name -> app.RobotSelect
+	11,  // 84: app.PairingSelect.follow:type_name -> app.RobotSelect
+	42,  // 85: app.PairingPatchRequest.ref:type_name -> app.PairingRef
+	76,  // 86: app.PairingPatchRequest.plan:type_name -> payday.Asset
+	13,  // 87: app.JointAddRequest.robot:type_name -> app.RobotRef
+	48,  // 88: app.JointGetRequest.ref:type_name -> app.JointRef
+	49,  // 89: app.JointGetRequest.select:type_name -> app.JointSelect
+	11,  // 90: app.JointSelect.robot:type_name -> app.RobotSelect
+	48,  // 91: app.JointPatchRequest.ref:type_name -> app.JointRef
+	54,  // 92: app.FleetGetRequest.ref:type_name -> app.FleetRef
+	55,  // 93: app.FleetGetRequest.select:type_name -> app.FleetSelect
+	54,  // 94: app.FleetPatchRequest.ref:type_name -> app.FleetRef
+	13,  // 95: app.ReadingAddRequest.robot:type_name -> app.RobotRef
+	75,  // 96: app.ReadingAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	58,  // 97: app.ReadingAddManyRequest.items:type_name -> app.ReadingAddRequest
+	79,  // 98: app.ReadingAddManyResponse.items:type_name -> app.Reading
+	62,  // 99: app.ReadingGetRequest.ref:type_name -> app.ReadingRef
+	63,  // 100: app.ReadingGetRequest.select:type_name -> app.ReadingSelect
+	11,  // 101: app.ReadingSelect.robot:type_name -> app.RobotSelect
+	62,  // 102: app.ReadingPatchRequest.ref:type_name -> app.ReadingRef
+	76,  // 103: app.RobotAddRequest.SheetsEntry.value:type_name -> payday.Asset
+	76,  // 104: app.RobotPatchRequest.SheetsEntry.value:type_name -> payday.Asset
+	38,  // 105: app.RobotSurvey.ByAliasEntry.value:type_name -> app.RobotSurveyCell
+	1,   // 106: app.CellService.Add:input_type -> app.CellAddRequest
+	3,   // 107: app.CellService.Get:input_type -> app.CellGetRequest
+	5,   // 108: app.CellService.Apply:input_type -> app.CellApplyRequest
+	2,   // 109: app.CellService.Erase:input_type -> app.CellRef
+	7,   // 110: app.PlateService.Get:input_type -> app.PlateGetRequest
+	12,  // 111: app.PlateService.Patch:input_type -> app.PlatePatchRequest
+	15,  // 112: app.PlateService.Apply:input_type -> app.PlateApplyRequest
+	16,  // 113: app.PalletService.Add:input_type -> app.PalletAddRequest
+	17,  // 114: app.PalletService.AddMany:input_type -> app.PalletAddManyRequest
+	19,  // 115: app.PalletService.Get:input_type -> app.PalletGetRequest
+	22,  // 116: app.RobotService.Add:input_type -> app.RobotAddRequest
+	23,  // 117: app.RobotService.AddMany:input_type -> app.RobotAddManyRequest
+	25,  // 118: app.RobotService.Get:input_type -> app.RobotGetRequest
+	26,  // 119: app.RobotService.Patch:input_type -> app.RobotPatchRequest
+	27,  // 120: app.RobotService.Apply:input_type -> app.RobotApplyRequest
+	13,  // 121: app.RobotService.Erase:input_type -> app.RobotRef
+	29,  // 122: app.RobotService.List:input_type -> app.RobotListRequest
+	32,  // 123: app.RobotService.Watch:input_type -> app.RobotWatchRequest
+	35,  // 124: app.RobotService.Move:input_type -> app.RobotMoveRequest
+	13,  // 125: app.RobotService.Seal:input_type -> app.RobotRef
+	13,  // 126: app.RobotService.Reading:input_type -> app.RobotRef
+	13,  // 127: app.RobotService.Job:input_type -> app.RobotRef
+	13,  // 128: app.RobotService.Joint:input_type -> app.RobotRef
+	13,  // 129: app.RobotService.Survey:input_type -> app.RobotRef
+	13,  // 130: app.RobotService.TokenScope:input_type -> app.RobotRef
+	80,  // 131: app.RobotService.Stamp:input_type -> google.protobuf.Empty
+	40,  // 132: app.PairingService.Add:input_type -> app.PairingAddRequest
+	41,  // 133: app.PairingService.Get:input_type -> app.PairingGetRequest
+	44,  // 134: app.PairingService.Patch:input_type -> app.PairingPatchRequest
+	42,  // 135: app.PairingService.Erase:input_type -> app.PairingRef
+	46,  // 136: app.JointService.Add:input_type -> app.JointAddRequest
+	47,  // 137: app.JointService.Get:input_type -> app.JointGetRequest
+	50,  // 138: app.JointService.Patch:input_type -> app.JointPatchRequest
+	48,  // 139: app.JointService.Erase:input_type -> app.JointRef
+	52,  // 140: app.FleetService.Add:input_type -> app.FleetAddRequest
+	53,  // 141: app.FleetService.Get:input_type -> app.FleetGetRequest
+	56,  // 142: app.FleetService.Patch:input_type -> app.FleetPatchRequest
+	54,  // 143: app.FleetService.Erase:input_type -> app.FleetRef
+	58,  // 144: app.ReadingService.Add:input_type -> app.ReadingAddRequest
+	59,  // 145: app.ReadingService.AddMany:input_type -> app.ReadingAddManyRequest
+	61,  // 146: app.ReadingService.Get:input_type -> app.ReadingGetRequest
+	64,  // 147: app.ReadingService.Patch:input_type -> app.ReadingPatchRequest
+	62,  // 148: app.ReadingService.Erase:input_type -> app.ReadingRef
+	81,  // 149: app.CellService.Add:output_type -> app.Cell
+	81,  // 150: app.CellService.Get:output_type -> app.Cell
+	81,  // 151: app.CellService.Apply:output_type -> app.Cell
+	6,   // 152: app.CellService.Erase:output_type -> app.CellEraseResponse
+	82,  // 153: app.PlateService.Get:output_type -> app.Plate
+	82,  // 154: app.PlateService.Patch:output_type -> app.Plate
+	82,  // 155: app.PlateService.Apply:output_type -> app.Plate
+	73,  // 156: app.PalletService.Add:output_type -> app.Pallet
+	18,  // 157: app.PalletService.AddMany:output_type -> app.PalletAddManyResponse
+	73,  // 158: app.PalletService.Get:output_type -> app.Pallet
+	78,  // 159: app.RobotService.Add:output_type -> app.Robot
+	24,  // 160: app.RobotService.AddMany:output_type -> app.RobotAddManyResponse
+	78,  // 161: app.RobotService.Get:output_type -> app.Robot
+	78,  // 162: app.RobotService.Patch:output_type -> app.Robot
+	78,  // 163: app.RobotService.Apply:output_type -> app.Robot
+	28,  // 164: app.RobotService.Erase:output_type -> app.RobotEraseResponse
+	30,  // 165: app.RobotService.List:output_type -> app.RobotListResponse
+	33,  // 166: app.RobotService.Watch:output_type -> app.RobotWatchResponse
+	78,  // 167: app.RobotService.Move:output_type -> app.Robot
+	78,  // 168: app.RobotService.Seal:output_type -> app.Robot
+	78,  // 169: app.RobotService.Reading:output_type -> app.Robot
+	36,  // 170: app.RobotService.Job:output_type -> app.RobotJobResponse
+	78,  // 171: app.RobotService.Joint:output_type -> app.Robot
+	37,  // 172: app.RobotService.Survey:output_type -> app.RobotSurvey
+	39,  // 173: app.RobotService.TokenScope:output_type -> app.RobotTokenScope
+	75,  // 174: app.RobotService.Stamp:output_type -> google.protobuf.Timestamp
+	83,  // 175: app.PairingService.Add:output_type -> app.Pairing
+	83,  // 176: app.PairingService.Get:output_type -> app.Pairing
+	83,  // 177: app.PairingService.Patch:output_type -> app.Pairing
+	45,  // 178: app.PairingService.Erase:output_type -> app.PairingEraseResponse
+	84,  // 179: app.JointService.Add:output_type -> app.Joint
+	84,  // 180: app.JointService.Get:output_type -> app.Joint
+	84,  // 181: app.JointService.Patch:output_type -> app.Joint
+	51,  // 182: app.JointService.Erase:output_type -> app.JointEraseResponse
+	85,  // 183: app.FleetService.Add:output_type -> app.Fleet
+	85,  // 184: app.FleetService.Get:output_type -> app.Fleet
+	85,  // 185: app.FleetService.Patch:output_type -> app.Fleet
+	57,  // 186: app.FleetService.Erase:output_type -> app.FleetEraseResponse
+	79,  // 187: app.ReadingService.Add:output_type -> app.Reading
+	60,  // 188: app.ReadingService.AddMany:output_type -> app.ReadingAddManyResponse
+	79,  // 189: app.ReadingService.Get:output_type -> app.Reading
+	79,  // 190: app.ReadingService.Patch:output_type -> app.Reading
+	65,  // 191: app.ReadingService.Erase:output_type -> app.ReadingEraseResponse
+	149, // [149:192] is the sub-list for method output_type
+	106, // [106:149] is the sub-list for method input_type
+	106, // [106:106] is the sub-list for extension type_name
+	106, // [106:106] is the sub-list for extension extendee
+	0,   // [0:106] is the sub-list for field type_name
 }
 
 func init() { file_app_robot_svc_g_proto_init() }
@@ -9221,7 +9482,7 @@ func file_app_robot_svc_g_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_robot_svc_g_proto_rawDesc), len(file_app_robot_svc_g_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   66,
+			NumMessages:   68,
 			NumExtensions: 0,
 			NumServices:   8,
 		},
