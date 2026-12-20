@@ -52,8 +52,8 @@ jobs:
           test "${{ needs.sqlite.result }}" = success
           test "${{ needs.pdcli.result }}" = success
 
-  # Run the CLI tests that do not exercise a database once, alongside
-  # both databases. The page tests need the same plugins as sqlite.
+  # Run the database-independent root packages and CLI tests once, in
+  # parallel with both databases. The page tests need the plugins below.
   pdcli:
     needs: preset
     if: &after-preset ${{ !cancelled() && (needs.preset.result == 'success' || needs.preset.result == 'skipped') }}
@@ -190,20 +190,9 @@ jobs:
       - run: npm ci --prefix ts
       - run: npm ci --prefix internal/apptest/ts
 
-      # The same gate as a local run, with the rest of internal/pdcli
-      # running concurrently in the pdcli job.
+      # The database half of the root suite, plus the local checks and
+      # both file stores. The pdcli job runs the remaining root tests.
       - run: ./scripts/test.sh --ci-database
-
-      # The app's suite again, its files in its database (`assets.database`)
-      # rather than in memory and a directory: the claim, the sweep and the
-      # erasing on the store that keeps them in tables. `PDTEST_ASSETS` moves
-      # every test that does not say where its files go; see
-      # `internal/apptest/cmd/db_test.go`.
-      - name: the app, its files in its database
-        run: go test ./... -count=1 -timeout 25m
-        working-directory: internal/apptest
-        env:
-          PDTEST_ASSETS: database
 
       # And that payday still builds for the browser, which is a promise about
       # the runtime -- no file system, no listener, no network assumed -- that
@@ -214,7 +203,7 @@ jobs:
       - run: GOOS=js GOARCH=wasm go build -tags grpcnotrace -o /tmp/apptest.wasm ./wasm
         working-directory: internal/apptest
 
-  # The same suite, on the database an app is actually deployed on.
+  # The database tests, on the database an app is actually deployed on.
   #
   # SQLite needs no server, which is why everything above uses it and why it
   # should stay that way -- a suite nobody can run without a database is a suite
@@ -282,20 +271,14 @@ jobs:
 
       - name: payday
         run: ./scripts/test-root.sh database
-      - name: the app it is tried against
-        run: go test ./... -count=1 -timeout 25m
-        working-directory: internal/apptest
+      # As on SQLite, test-app.sh runs the whole app and tries the tests
+      # that chose a file store again with files in this database.
+      - name: the app, including both file stores
+        run: ./scripts/test-app.sh
       # The second app beside it, whose test is two apps in one process.
       - name: a second app
         run: go test ./... -count=1 -timeout 25m
         working-directory: internal/apptest/second
-      # And its files in this database, as the step of `sqlite` above does on
-      # SQLite: a chunk is BYTEA here and a BLOB there.
-      - name: the app, its files in its database
-        run: go test ./... -count=1 -timeout 25m
-        working-directory: internal/apptest
-        env:
-          PDTEST_ASSETS: database
 
   # The SpiceDB adapter (`relation/relationspicedb`), against SpiceDB.
   #
@@ -475,8 +458,10 @@ jobs:
           # local-kms has no health check of its own to give the service.
           for _ in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:8080 && break; sleep 1; done
 
-      - name: payday's
-        run: go test -p 1 -count=1 ./config/... ./trail/...
+      # The rest of config and trail run in the root suite. Only the
+      # signer packages use these emulators. KMS has its own module.
+      - name: payday's signers
+        run: go test -p 1 -count=1 ./config/signer... ./trail/trail...
       - name: and Transit on OpenBao
         run: go test -count=1 ./trail/trailvault/ ./config/signervault/
         env:
