@@ -5,8 +5,9 @@ over HTTP: a client uploads the file, writes the row with the digest the upload
 answered, and downloads it again by the URL the row then holds
 (payday#410, #411). payday keeps the bytes, a namespace per tenant, and serves
 the two requests through the same interceptors every call goes through. A
-field of an entity that is a `payday.Asset` is claimed by the generated gate as
-a write sets it (payday#413). On a store that signs URLs -- S3 -- the bytes do
+field of an entity that is a `payday.Asset`, or holds them inside a message, a
+list or a map, is claimed by the generated gate as a write sets it (payday#413,
+#510). On a store that signs URLs -- S3 -- the bytes do
 not pass through the server: a client uploads to the bucket and downloads from
 it, by URLs the server hands out once its interceptors have admitted the call
 (payday#447).
@@ -376,13 +377,66 @@ personal field's is, and `stamped`, which a request does not set and the
 gate does not claim (section 5). An immutable one is claimed by the `Add`
 alone, which is the one write that sets it.
 
+### A file inside a field
+
+A field may hold files rather than be one: a message with a `payday.Asset` in
+it, a list of them, a map whose values are them or hold them, at any depth --
+an image and the variants made of it, in one field (payday#510):
+
+```proto
+message Picture {
+  Image original = 1;
+  string caption = 2;
+  repeated Image variants = 3;
+
+  message Image {
+    payday.Asset file = 1;
+    uint32 width = 2;
+    uint32 height = 3;
+  }
+}
+
+message Robot {
+  ...
+  Picture picture = 36 [(orm.field) = {nullable: true}];
+  repeated payday.Asset photos = 37;
+  map<string, payday.Asset> sheets = 38;
+}
+```
+
+The column is one document, and **it is written whole**. A write that sets it
+-- an `Add`, an item of an `AddMany`, a `Patch` that sets the field, an
+`Apply` entry that assigns it -- has every file in it claimed, as one that is
+the field is: for the row's tenant, in a copy of the request, with the size
+the store has and the URL the server writes in place of what the request
+said. What is beside them -- `caption`, `width` -- is kept as it was written.
+A refusal names the place of the file in the field: a digest the store holds
+nowhere is `FailedPrecondition` at `picture.variants[1].file.ref.digest`, at
+`photos[0].ref.digest`, at `sheets["front"].ref.digest`, and in an `AddMany`
+at `items[1].picture.original.file.ref.digest`. A field with no file set in
+it asks the store nothing.
+
+**A write inside such a field is refused**, `Unimplemented`, and nothing is
+stored: an `Apply` entry whose path goes into the field, an append to a list,
+an element of one set or removed, a key of a map set or removed, a `nest`
+into it, the field written twice in one document or with other columns in
+one entry. Each would be a part of the document merged into what the row
+holds, and the gate would have to find a file in a change of a document it
+does not read. It is refused by which field it is and not by what it writes:
+an element with no file in it is refused too, since what one entry leaves
+without a file the next can fill. **Set the whole field**, with what it holds
+now -- which is how an image and its variants are meant to change, together.
+A `Patch` sets a field whole already; it cannot write inside one. Removing the
+field, as an entry of its own, is passed as it is: there is nothing to claim.
+
 `pd gen` refuses a file field the gate could not claim safely
-([schema](schema.md#8-what-generation-refuses)): in a list or a map, inside
-another message, `secret`, on an entity behind no wall or one that names its
-tenant by a column, or on one whose path to the tenant has a step that may be
-empty or repointed. Each follows from the namespace being the row's tenant: a
+([schema](schema.md#8-what-generation-refuses)): `secret`, whether it is a
+file or holds them; on an entity behind no wall or one that names its tenant
+by a column, or on one whose path to the tenant has a step that may be empty
+or repointed. The last follow from the namespace being the row's tenant: a
 row with no tenant, several, or one it can leave has no one namespace for its
-file to be in.
+file to be in. A message that holds itself is accepted with the rest: what is
+walked is the value, which ends where the type need not.
 
 **A write that fails after the claim** -- refused behind the gate, or by the
 database -- leaves the file in the namespace with no row referring to it, as
@@ -599,8 +653,9 @@ erased, kept, err := pd.AssetErase(ctx, client, s.Assets, tenant, digests)
 ```
 
 It reads what the rows refer to (`pd.AssetRefs`: every `payday.Asset` column,
-the gate's and a `stamped` one an app's layer writes, a row erased softly
-among them), passes over a digest a row of the tenant still refers to --
+and every file inside a column that holds them, the gate's and a `stamped` one
+an app's layer writes, a row erased softly among them -- one file in two places
+of a document, or on two rows, is referred to by each), passes over a digest a row of the tenant still refers to --
 answered in `kept` -- and takes the rest out of the tenant's namespace at
 once. A digest you keep somewhere the schema's columns do not say -- a column
 of your own -- is not read: ask your own rows, and call `s.Assets.Erase(ctx,
@@ -953,10 +1008,13 @@ exists.
 
 ## 14. What is not here yet
 
-A file in a list, a map or a nested message, and one on an entity whose tenant
-can change, are refused by `pd gen` until a claim of them is written. Which row
-a downloaded file belongs to is not asked: the digest is the access right, and
-there is no index from a digest to the rows that hold it.
+A file on an entity whose tenant can change is refused by `pd gen` until a
+claim of it is written. A write of one file inside a field that holds several
+-- replacing a variant and leaving the rest -- is refused: the field is set
+whole ([section 4](#a-file-inside-a-field)). Which row a downloaded file
+belongs to is not asked: the digest is the access right, and there is no
+index from a digest to the rows that hold it, so a file inside a field is
+downloaded by whoever may read the row, as one that is the field is.
 
 The page `pd new` writes makes a file client and draws no file with it: its
 `Thing` has no `payday.Asset` field until the app declares one. An upload is
