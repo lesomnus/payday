@@ -1016,6 +1016,13 @@ belongs to is not asked: the digest is the access right, and there is no
 index from a digest to the rows that hold it, so a file inside a field is
 downloaded by whoever may read the row, as one that is the field is.
 
+"At any depth" is of the schema's types. A `payday.Asset` carried where the
+descriptor says no `payday.Asset` is -- packed in a `google.protobuf.Any`,
+inside a `google.protobuf.Struct` or `Value`, or marshalled into `bytes` --
+is not a file field: `pd gen` cannot see it, the gate does not claim it,
+`pd.AssetErase` does not count it, and its digest and URL are whatever its
+writer put there. Declare a file as a `payday.Asset` the schema names.
+
 The page `pd new` writes makes a file client and draws no file with it: its
 `Thing` has no `payday.Asset` field until the app declares one. An upload is
 not resumed and reports no progress, and a file's URL opens nothing under the
