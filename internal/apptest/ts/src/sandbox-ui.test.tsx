@@ -316,6 +316,36 @@ describe('the loading screen', () => {
 		expect(mounts).toBe(1)
 	})
 
+	it('re-renders the app per step and not per chunk of a module read mid-session', async () => {
+		const { calls, start } = starts()
+		const onProgress = vi.fn()
+		let renders = 0
+		render(
+			<SandboxScreen opts={{ worker, start, onProgress }}>
+				{(b, phase) => {
+					renders++
+					return <SandboxOverlay sandbox={b} boot={phase.boot} />
+				}}
+			</SandboxScreen>,
+		)
+		const c = calls[0]!
+		c.boot({ step: 'ready' })
+		c.resolve()
+		await settle()
+		const before = renders
+
+		// A takeover: this tab is the leader now and reads the module again.
+		const steps: Boot[] = [{ step: 'loading' }, { step: 'compiling' }, { step: 'starting' }, { step: 'ready' }]
+		c.boot(steps[0]!)
+		for (let i = 1; i <= 300; i++) c.progress({ loaded: i, total: 300 })
+		for (const v of steps.slice(1)) c.boot(v)
+
+		expect(renders - before).toBeLessThanOrEqual(steps.length)
+		expect(renders - before).toBeGreaterThan(0)
+		// The page's own callback is still told every chunk.
+		expect(onProgress).toHaveBeenCalledTimes(300)
+	})
+
 	it('says what it is told to', () => {
 		const c = mount({ waiting: 'En attente', bytes: (v) => `${v.loaded} octets` })
 		c.boot({ step: 'waiting' })
@@ -421,12 +451,27 @@ describe('the overlay', () => {
 		expect(screen.queryByRole('dialog')).toBeNull()
 		expect(b.reset).not.toHaveBeenCalled()
 
-		// And Escape is a cancel too, back onto the toggle.
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: defaultOverlayLabels.reset }))
+
+		// And Escape is the dialog's Cancel: the dialog goes, the panel stays,
+		// and focus is back on the button that opened it -- as the backdrop.
 		fireEvent.click(screen.getByRole('button', { name: defaultOverlayLabels.reset }))
 		fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
 		expect(screen.queryByRole('dialog')).toBeNull()
-		expect(document.activeElement).toBe(toggle())
+		expect(screen.getByRole('region', { name: defaultOverlayLabels.title })).toBeTruthy()
+		expect(toggle().getAttribute('aria-expanded')).toBe('true')
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: defaultOverlayLabels.reset }))
+
+		fireEvent.click(screen.getByRole('button', { name: defaultOverlayLabels.reset }))
+		fireEvent.click(document.querySelector('[aria-hidden="true"][style*="inset"]')!)
+		expect(screen.queryByRole('dialog')).toBeNull()
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: defaultOverlayLabels.reset }))
 		expect(b.reset).not.toHaveBeenCalled()
+
+		// Escape again, now in the panel, closes it onto the toggle.
+		fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+		expect(screen.queryByRole('region', { name: defaultOverlayLabels.title })).toBeNull()
+		expect(document.activeElement).toBe(toggle())
 	})
 
 	it("says a tab's own server is all a reset of one erases", () => {

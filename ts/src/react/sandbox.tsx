@@ -106,10 +106,17 @@ export interface Phase {
 	readonly boot: Boot | undefined
 
 	/**
-	 * The module's bytes in the current load, or `undefined` when this tab is
-	 * not loading it: before the first byte, and in a tab that waits for
-	 * another tab's server, which loads nothing. Forgotten at each `loading`
-	 * and `waiting`, so a tab that takes over mid-session counts afresh.
+	 * The module's bytes while `start` has not answered, or `undefined` when
+	 * this tab is not loading it: before the first byte, and in a tab that
+	 * waits for another tab's server, which loads nothing. Forgotten at each
+	 * `loading` and `waiting`, so an attempt after a `retrying` counts afresh.
+	 *
+	 * Not kept current once [Phase.sandbox] is set: it stays what the start
+	 * left it. A tab that takes over the server mid-session reads the module
+	 * again, a few hundred chunks of it, and nothing draws those bytes then --
+	 * the screen is gone -- while every change to this phase re-renders the
+	 * whole app under [SandboxScreen]. A page that wants them is told them
+	 * by its own `onProgress`, which still is.
 	 */
 	readonly load: Load | undefined
 
@@ -186,13 +193,16 @@ export function useSandboxStart(opts: StartOpts): Phase {
 				setPhase((o) => ({
 					...o,
 					boot: v,
-					load: v.step === 'loading' || v.step === 'waiting' ? undefined : o.load,
+					load: o.sandbox === undefined && (v.step === 'loading' || v.step === 'waiting') ? undefined : o.load,
 					retried: v.step === 'retrying' ? v.error : v.step === 'ready' ? undefined : o.retried,
 				}))
 			},
 			onProgress: (v) => {
 				if (!live()) return
 				onProgress?.(v)
+				// No render per chunk once the app is up: see [Phase.load]. A
+				// step still is one, being a handful and what the overlay draws.
+				if (got !== undefined) return
 				setPhase((o) => ({ ...o, load: v }))
 			},
 		})
@@ -728,8 +738,19 @@ function Overlay(props: OverlayProps & { sandbox: Sandbox }): ReactNode {
 
 	// Tab and Shift+Tab go round the dialog's own buttons: `aria-modal` says
 	// the rest of the page is out of reach, and this is what makes it so.
+	// What Cancel, the backdrop and Escape in the dialog all are: the dialog
+	// gone and nothing else, back onto the button that opened it.
+	const cancelDialog = () => {
+		setConfirming(false)
+		resetButton.current?.focus()
+	}
+
 	const onDialogKey = (e: KeyboardEvent) => {
-		if (e.key === 'Escape') return onKey(e)
+		if (e.key === 'Escape') {
+			e.stopPropagation()
+			cancelDialog()
+			return
+		}
 		if (e.key !== 'Tab') return
 		const els = dialog.current?.querySelectorAll('button:not([disabled])')
 		if (els === undefined || els.length === 0) return
@@ -879,7 +900,7 @@ function Overlay(props: OverlayProps & { sandbox: Sandbox }): ReactNode {
 			{confirming && (
 				<>
 					{/* Over the app and not in it: fixed, so it moves nothing. A click on it is a cancel. */}
-					<div aria-hidden="true" onClick={() => { setConfirming(false); resetButton.current?.focus() }} style={{ position: 'fixed', inset: 0, zIndex: Z, background: 'rgba(0,0,0,.35)' }} />
+					<div aria-hidden="true" onClick={cancelDialog} style={{ position: 'fixed', inset: 0, zIndex: Z, background: 'rgba(0,0,0,.35)' }} />
 					<div
 						ref={dialog}
 						role="dialog"
@@ -909,7 +930,7 @@ function Overlay(props: OverlayProps & { sandbox: Sandbox }): ReactNode {
 							<p style={{ margin: 0, color: t.dim }}>{l.confirmKept}</p>
 						</div>
 						<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-							<button ref={cancel} type="button" onClick={() => { setConfirming(false); resetButton.current?.focus() }} style={button(t)}>{l.cancel}</button>
+							<button ref={cancel} type="button" onClick={cancelDialog} style={button(t)}>{l.cancel}</button>
 							<button type="button" onClick={doReset} style={{ ...button(t, true), background: t.bad, borderColor: t.bad }}>{l.confirm}</button>
 						</div>
 					</div>

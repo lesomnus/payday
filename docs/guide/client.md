@@ -765,7 +765,8 @@ the English:
 The overlay and the dialog are fixed-positioned, so they take no space from the
 app and opening one moves nothing; an ancestor with a `transform` makes
 `fixed` relative to it, so mount them outside one. Keyboard: the toggle is a
-button, Escape closes the panel or the dialog and returns to the toggle, and the
+button, Escape in the panel closes it and returns to the toggle, Escape in the
+dialog is its Cancel and returns to the Reset button, and the
 dialog keeps focus until it is answered. `internal/apptest/ts/src/ui-page.tsx`
 in this repository is a page wired this way.
 

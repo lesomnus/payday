@@ -1127,9 +1127,15 @@ describe.runIf(enabled)("the sandbox", () => {
     await page.getByRole("dialog").waitFor();
     expect(await app.boundingBox()).toEqual(at);
 
+    // Escape in the dialog is its Cancel, and in the panel closes it.
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" });
-    expect(await page.getByRole("region", { name: "Sandbox" }).count()).toBe(0);
+    expect(await page.getByRole("region", { name: "Sandbox" }).count()).toBe(1);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Reset sandbox");
+    expect(await app.boundingBox()).toEqual(at);
+
+    await page.keyboard.press("Escape");
+    await page.getByRole("region", { name: "Sandbox" }).waitFor({ state: "detached" });
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Sandbox");
     expect(await app.boundingBox()).toEqual(at);
 
