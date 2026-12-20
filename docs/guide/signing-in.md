@@ -268,6 +268,13 @@ authorization code grant and `http://127.0.0.1/callback` (and
 with refresh; the access tokens are for the API, which reads them with
 `Config.AccessToken`.
 
+The scopes asked for are `openid offline_access` unless `scopes` says others.
+Hydra's word for a refresh token is `offline` and it answers `offline_access`
+with `invalid_scope`, so against Hydra set `scopes: [openid, offline]`. Hydra
+also needs `audience`, registered among the client's audiences: without it the
+access token's `aud` is empty and the API refuses it. Its access tokens are
+typed `JWT`, which the API takes with [`UntypedAccessToken`](access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
+
 **Two ways in.** With a browser on this machine, `login` opens it, and the
 issuer sends it back to a listener on loopback on a port the system chose, with
 a code redeemed by PKCE (RFC 8252). The listener binds `127.0.0.1` or `[::1]`

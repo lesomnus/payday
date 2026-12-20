@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lesomnus/payday/auth"
@@ -731,6 +732,41 @@ func TestTheCredentialIsTheAccessTokenOverTLSOnly(t *testing.T) {
 	x.NoError(err)
 	_, err = c.GetRequestMetadata(t.Context())
 	x.True(errors.Is(err, authoidc.ErrNotSignedIn))
+}
+
+// Hydra types its access tokens `JWT`, and an API behind it says so.
+func TestATerminalsTokenFromAnIssuerThatDoesNotTypeItIsReadWhenTheAPISaysSo(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	tm.is.UntypedAccessToken(true)
+	term := tm.terminal()
+	x.NoError(tm.login(term))
+	tok, err := term.Token(t.Context())
+	x.NoError(err)
+
+	_, err = tm.api().Handle(bearer(tok))
+	x.ErrorContains(err, "typ at+jwt", "the default is RFC 9068's")
+
+	var got authoidc.AccessClaims
+	h, err := authoidc.New(t.Context(), authoidc.Config{
+		Issuer: tm.is.URL, Audience: resource, AccessToken: true, UntypedAccessToken: true,
+		Claims: func(_ context.Context, token *oidc.IDToken) (auth.Identity, error) {
+			var err error
+			got, err = authoidc.ReadAccess(token, resource)
+			return auth.Identity{Id: token.Subject}, err
+		},
+	})
+	x.NoError(err)
+	who, err := h.Handle(bearer(tok))
+	x.NoError(err)
+	x.Equal("alice", who.Id)
+	x.Equal(cliClient, got.ClientId)
+	x.Equal([]string{"openid", "offline_access"}, got.Scope, "from scp")
+	x.True(got.DateAuthenticated.IsZero())
+
+	// And the ID token the same sign-in kept is still not the API's.
+	_, err = h.Handle(bearer(tm.kept()["id_token"].(string)))
+	x.Error(err)
 }
 
 func TestATerminalIsConfiguredToBeSafe(t *testing.T) {

@@ -18,6 +18,28 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## `ReadAccess` reads `scp` when there is no `scope`
+
+**It applies to you** if your API reads access tokens with `authoidc.ReadAccess`
+and the issuer writes the scopes in an `scp` claim and no `scope` -- Hydra does
+by default. Decode one of its access tokens and look. A token with a
+`scope` string is read as before, and `scp` beside it is not read.
+
+Before, such a token was read with no scopes, and a mapper like the one in
+[the guide](guide/access-tokens.md) granted it nothing. Now `Scope` holds the
+`scp` array's words (payday#487). What you may see:
+
+- **A token is granted what its scopes say** where it was granted nothing.
+  Read your mapper with the issuer's scope words in mind before upgrading.
+- **A token whose `scp` is not an array of scope words is refused** -- a string,
+  as Entra writes it, a number, `null`, or an array with an empty, spaced or
+  non-string element -- by `ReadAccess` and by the handler `Config.AccessToken`
+  makes, where it was read with no scopes.
+
+An issuer that types its access tokens `JWT`, as Hydra does, is now taken with
+`Config.UntypedAccessToken`; nothing is asked of an app that does not set it.
+See [an issuer that does not type its access tokens](guide/access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
+
 ## A Watch takes a `ref` and nothing beside it
 
 **It applies to you** if a generated `Watch` of yours is called with a filter
