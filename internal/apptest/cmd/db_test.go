@@ -38,7 +38,8 @@ func dbOf(t *testing.T) config.DbConfig {
 // claim, the sweep and the erasing to what they promise is the one that should
 // run on each store an app can name, and a copy of it for the one store would
 // be the copy that stops being kept. Unset, a test keeps them where it always
-// did; CI runs the app's suite once more with it, on SQLite and on PostgreSQL.
+// did. On each database, scripts/test-app.sh uses the attribute below to run
+// every test that made this choice again, including callers through helpers.
 const assetsIn = "PDTEST_ASSETS"
 
 // assetsInDatabase is whether this run keeps the files in the app's database.
@@ -49,8 +50,10 @@ func assetsInDatabase(t *testing.T) bool {
 
 	switch v := os.Getenv(assetsIn); v {
 	case "":
+		t.Attr(assetsIn, "default")
 		return false
 	case "database":
+		t.Attr(assetsIn, v)
 		return true
 	default:
 		t.Fatalf("%s=%q: the one store it names is `database`", assetsIn, v)

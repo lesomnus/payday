@@ -56,7 +56,9 @@ timeout=25m
 echo "== payday"
 go build ./...
 go vet ./...
+ci_database=false
 if [[ ${1:-} == --ci-database ]]; then
+	ci_database=true
 	shift
 	./scripts/test-root.sh database
 else
@@ -67,7 +69,11 @@ echo "== the app it is tried against"
 cd internal/apptest
 go build ./...
 go vet ./...
-go test -timeout "${timeout}" "$@" ./...
+if [[ $ci_database == true ]]; then
+	"${__root}/scripts/test-app.sh"
+else
+	go test -timeout "${timeout}" "$@" ./...
+fi
 
 # And the second app, a module of its own so that the test app's generation
 # leaves its files alone: two apps in one process, and what one's frame is to
