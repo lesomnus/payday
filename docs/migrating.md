@@ -54,10 +54,14 @@ interface, `direct`, the `backend` line and the three places `boot` reads it
 A sandbox page built with `vite build` never ran: the worker was named with
 `new URL('./sandbox-worker.ts', import.meta.url)`, which `vite build` inlines
 as the file's TypeScript, and the worker's build dropped
-`@lesomnus/grpc-dgram/wasm/worker`, whose package says it has no side effects.
-The dev server showed neither. For a build, take from the same scratch app the
-`import worker from './sandbox-worker.ts?worker&url'` in `sandbox.ts`, and
-`dgramWorker` with the `worker: { plugins: ... }` line in `vite.config.ts`.
+`@lesomnus/grpc-dgram/wasm/worker`, whose package said through 0.1.2 that it
+has no side effects. The dev server showed neither. For a build, take from the
+same scratch app the `import worker from './sandbox-worker.ts?worker&url'` in
+`sandbox.ts` in place of the `new URL(...)`, and install
+`@lesomnus/grpc-dgram` 0.1.3 or later (`cd ts && npm install
+@lesomnus/grpc-dgram@^0.1.3`), the first that says that module has side
+effects. `vite.config.ts` needs nothing new. `pd doctor` names a page below
+0.1.3.
 
 ## `ReadAccess` reads `scp` when there is no `scope`
 

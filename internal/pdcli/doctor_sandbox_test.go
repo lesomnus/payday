@@ -145,6 +145,17 @@ func TestTheFiveWaysASandboxGoesQuietlyWrong(t *testing.T) {
 
 		got := found(t, l)
 		x.Contains(got, "@lesomnus/grpc-dgram 0.1.0")
+		x.Contains(got, "no environment")
+		x.Contains(got, "no side effects", "0.1.0 is below both, and each shows in a different place")
+		x.Contains(got, "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor)
+
+		// 0.1.2 hands the program its environment, and says its worker module
+		// has no side effects: a `vite build` of the page never serves.
+		x.NoError(os.WriteFile(p, []byte(strings.Replace(string(b), "^0.1.0", "^0.1.2", 1)), 0o644))
+		got = found(t, l)
+		x.Contains(got, "@lesomnus/grpc-dgram 0.1.2")
+		x.Contains(got, "starting the server")
+		x.NotContains(got, "no environment")
 		x.Contains(got, "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor)
 
 		// And the floor is not reported of a page at it.

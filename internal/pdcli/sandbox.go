@@ -31,14 +31,31 @@ var sandboxTree embed.FS
 const DirWasm = "wasm"
 
 // DgramFloor is the oldest `@lesomnus/grpc-dgram` a sandbox's page may have:
-// the first that starts the program with the environment the page hands it
-// (`open(app, { env })`). An older one drops it in silence, and a sandbox the
-// tabs share is then a server that was never told `PAYDAY_SANDBOX_DIR` -- it
-// keeps its database in memory, and loses it at the next change of tab or
-// reload, with nothing on the page or the console to say so. `pd doctor`
-// checks for it; it is not in [Floors], which are held to the page `pd new`
-// writes, and that page has no sandbox.
-const DgramFloor = "0.1.1"
+// the first whose `package.json` says `@lesomnus/grpc-dgram/wasm/worker` has
+// side effects. Through 0.1.2 it said `"sideEffects": false` of the whole
+// package, and that module is nothing but a side effect -- importing it is what
+// makes the worker serve -- so `vite build` with VITE_PAYDAY_SANDBOX set drops
+// the import `sandbox-worker.ts` is for, and the page waits at "starting the
+// server" for a worker that never answers, with nothing in either console. The
+// dev server does not shake modules and does not show it. Until 0.1.3 the
+// template's `vite.config.ts` carried a plugin that said it for that one
+// module; the package says it now, and the plugin is gone.
+//
+// Below 0.1.1, too, the program is started with no environment (`open(app,
+// { env })` drops it in silence), and a sandbox the tabs share is a server
+// that was never told `PAYDAY_SANDBOX_DIR`: it keeps its database in memory
+// and loses it at the next change of tab or reload. [dgramEnv] is that one,
+// for what `pd doctor` says.
+//
+// `pd doctor` checks for it; it is not in [Floors], which are held to the page
+// `pd new` writes, and that page has no sandbox.
+const DgramFloor = "0.1.3"
+
+// dgramEnv is the first `@lesomnus/grpc-dgram` that starts the program with
+// the environment the page hands it. A page below it has that wrong as well as
+// [DgramFloor]'s, and `pd doctor` names both, since the one a `vite build` shows
+// is not the one the dev server does.
+const dgramEnv = "0.1.1"
 
 // PageFloor is the oldest `@lesomnus/payday` the sandbox's page builds on: the
 // first with `@lesomnus/payday/react/sandbox`, which `ts/src/sandbox-page.tsx`
@@ -294,12 +311,7 @@ func (s Sandbox) vite() (bool, string, error) {
 The first is because pre-bundling rewrites the module into `+"`.vite/deps/`"+`,
 where the worker Url it builds resolves to nothing. The second is because
 SQLite in a Worker needs a SharedArrayBuffer, which does not exist without
-cross-origin isolation. `+"`pd doctor`"+` checks for both.
-
-For `+"`vite build`"+` with VITE_PAYDAY_SANDBOX set, a third: `+"`worker: { plugins: () => [dgramWorker()] }`"+`,
-and `+"`dgramWorker`"+` from the vite.config.ts `+"`pd sandbox init`"+` writes. Without it the
-build drops the worker's import of @lesomnus/grpc-dgram/wasm/worker, and the
-page waits at "starting the server" for good.`, s.Layout.Rel("ts", "vite.config.ts")), nil
+cross-origin isolation. `+"`pd doctor`"+` checks for both.`, s.Layout.Rel("ts", "vite.config.ts")), nil
 }
 
 // steps is what to type once the files are there.

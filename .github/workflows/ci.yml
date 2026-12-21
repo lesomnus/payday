@@ -705,7 +705,7 @@ jobs:
       - name: and the page on it
         working-directory: widget/ts
         run: |
-          npm install "@lesomnus/grpc-dgram@^0.1.1" sqlite3-wasm-go
+          npm install "@lesomnus/grpc-dgram@^0.1.3" sqlite3-wasm-go
           sandbox='Reset sandbox|app\.wasm|sandboxed|payday-sandbox|wasm_exec'
           npm run build
           if grep -rlE "$sandbox" dist; then echo 'a build for a real server carries the sandbox' >&2; exit 1; fi
@@ -716,8 +716,11 @@ jobs:
           # And that it is a build that runs, which needs a browser to see and
           # leaves two things to look for: the worker is a JS chunk of its own,
           # not its TypeScript inlined as a `data:` URL, and grpc-dgram's
-          # worker module is in it -- the package says it has no side effects,
-          # and a build that believed it waits at "starting the server" for good.
+          # worker module is in it -- through 0.1.2 the package said it had no
+          # side effects, and a build that believed it waits at "starting the
+          # server" for good. The template has no plugin for it any more, so
+          # this is the released package (pdcli.DgramFloor, installed above)
+          # keeping it on its own.
           w="$(ls dist/assets/sandbox-worker-*.js)" || { echo 'the sandbox build has no worker chunk' >&2; exit 1; }
           if grep -rl 'data:video/mp2t' dist; then echo 'the sandbox build inlines its worker as TypeScript' >&2; exit 1; fi
           grep -q 'this worker already runs an instance' "$w" || { echo "the worker build dropped @lesomnus/grpc-dgram/wasm/worker" >&2; exit 1; }

@@ -224,9 +224,11 @@ has none:
 - **`ts/public/wasm_exec.js` byte-equal to the toolchain's**, since it is the JS
   half of the Go runtime and is version-coupled to the compiler that built the
   module
-- **`@lesomnus/grpc-dgram` at 0.1.1 or later**, the first that starts the
-  program with the environment the page hands it: an older one drops it in
-  silence, and a shared sandbox keeps its database in memory
+- **`@lesomnus/grpc-dgram` at 0.1.3 or later**, the first that says its worker
+  module has side effects: through 0.1.2 a `vite build` of the page drops the
+  import that makes the worker serve, and the page waits at *Starting the
+  server* for good. Below 0.1.1 it also starts the program with no
+  environment, and a shared sandbox keeps its database in memory
 
 Each of the five fails in a way that does not name its cause, which is why they
 are checked and not merely written down.

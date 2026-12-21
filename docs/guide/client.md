@@ -824,9 +824,9 @@ is one variable for both questions:
 - [ ] A demo is a static build on the sandbox: `VITE_PAYDAY_SANDBOX=shared npm
   run build`, and `dist/` served with the headers below — `npm run preview`
   sends them. The worker is a build of its own there, so the template names it
-  with `?worker&url` and keeps grpc-dgram's worker module in it
-  (`dgramWorker` in `vite.config.ts`); a `vite.config.ts` of your own needs
-  that setting too, or the page waits at *Starting the server* for good.
+  with `?worker&url`, and `@lesomnus/grpc-dgram` is 0.1.3 or later, the first
+  that keeps its worker module in that build; below it the page waits at
+  *Starting the server* for good.
 - [ ] `start()` in `sandbox.ts`, for a page or a script that starts the sandbox
   itself, reads only the mode: anything but `shared` is a server per tab.
 
@@ -862,7 +862,7 @@ in memory``. Nothing fails, and nothing is kept.
   `Cross-Origin-Embedder-Policy` header there — and for `@lesomnus/grpc-dgram`
   kept out of pre-bundling; it does not ask a host what it sends. Its other
   three checks are the worker's two imports in one file, `ts/public/wasm_exec.js`
-  being the toolchain's, and `@lesomnus/grpc-dgram` at 0.1.1 or later
+  being the toolchain's, and `@lesomnus/grpc-dgram` at 0.1.3 or later
   ([getting one](../client.md#getting-one)).
 
 **When the data is kept, and when it starts again** (`shared`;

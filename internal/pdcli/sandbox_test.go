@@ -185,7 +185,12 @@ func TestAViteConfigSomebodyEditedIsLeftAlone(t *testing.T) {
 	joined := strings.Join(steps, "\n")
 	x.Contains(joined, "optimizeDeps")
 	x.Contains(joined, "Cross-Origin-Embedder-Policy")
-	x.Contains(joined, "dgramWorker")
+	// Two again, and not the worker plugin a third was until grpc-dgram 0.1.3
+	// said its worker module has side effects: the floor installed is what
+	// a `vite build` needs now, and asks nothing of somebody's configuration.
+	x.NotContains(joined, "dgramWorker")
+	x.NotContains(joined, "worker: {")
+	x.Contains(joined, "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor+" ")
 
 	// And the rest was still written: a working copy this could not finish is
 	// not one it half-finished.
@@ -200,7 +205,7 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 
 	dir, l := scaffold(t, x)
 
-	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	steps, err := (pdcli.Sandbox{Layout: l}).Init()
 	x.NoError(err)
 
 	b, err := os.ReadFile(filepath.Join(dir, "ts", "vite.config.ts"))
@@ -216,11 +221,15 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 	// its cause -- so this is the only thing that would notice it going.
 	x.Contains(string(b), "brotli()")
 
-	// And a build with the variable set runs: the worker's own build keeps
-	// grpc-dgram's worker module, which says it has no side effects and is
-	// nothing else -- CI's fresh-app job builds it and looks, and a browser
-	// was what found it. Its other half is how sandbox.ts names the worker.
-	x.Contains(string(b), "worker: { plugins: () => [dgramWorker()] }")
+	// And a build with the variable set runs. The worker's own build keeps
+	// grpc-dgram's worker module because the package says, from 0.1.3, that
+	// it has side effects -- so that is the version installed, and the plugin
+	// that said it here before is not written. CI's fresh-app job builds it
+	// and looks, and a browser was what found it. Its other half is how
+	// sandbox.ts names the worker.
+	x.NotContains(string(b), "dgramWorker")
+	x.Contains(strings.Join(steps, "\n"), "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor+" ")
+	x.Equal("0.1.3", pdcli.DgramFloor, "the first grpc-dgram that keeps its worker module in a build; lower, and the plugin has to come back")
 	s, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
 	x.NoError(err)
 	x.Contains(string(s), "import worker from './sandbox-worker.ts?worker&url'")
