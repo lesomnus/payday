@@ -21,9 +21,9 @@
  * # Where the bytes go
  *
  * An upload hashes the file here, and asks the server with its digest and
- * size: the server answers that it holds the file already -- nothing is sent
- * -- or with a URL its store signed, a bucket's, where the bytes go straight
- * to it, or with its own upload path. A download asks where the file is, and
+ * size: the server answers that the tenant's namespace holds the file already
+ * -- nothing is sent -- or with a URL its store signed for that tenant, a
+ * bucket's, where the bytes go straight to it, or with its own upload path. A download asks where the file is, and
  * is answered with a URL the store signed, or with the bytes. A request to a
  * URL the store signed carries nothing of the page's: it is sent with
  * `credentials: 'omit'` and the headers the server said and no others, by
@@ -214,9 +214,9 @@ export interface UploadOptions {
 	/**
 	 * The tenant whose namespace the file goes to, as its identifier or its
 	 * bytes: for a row of a tenant other than the caller's own, or a caller
-	 * of none. None is the caller's own. A row of another tenant takes the file
-	 * from the store's pool where the store can, as payday's own stores do;
-	 * where it cannot, name the tenant of the row that will refer to the file.
+	 * of none. None is the caller's own. A row takes only a file uploaded for
+	 * its own tenant, so for a row of another, name the tenant of the row that
+	 * will refer to the file.
 	 */
 	readonly tenant?: Uint8Array | string
 
@@ -339,7 +339,7 @@ export class AssetClient {
 	 * page holds already; bytes are hashed where they are. The server is then
 	 * asked where the bytes go, and they are sent there -- to the server, or
 	 * straight to the bucket its store signed a URL for -- or not at all, for a
-	 * file the server holds already. See the note on the module.
+	 * file the tenant's namespace holds already. See the note on the module.
 	 *
 	 * The name and the type are this side's because the server's answer has
 	 * neither: the bytes are all an upload sends, and the same bytes are one

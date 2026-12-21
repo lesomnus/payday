@@ -27,8 +27,9 @@ import (
 // wall hides a holder of another tenant here as it does there, the limiter
 // counts it from the caller's bucket, and the access record files it under
 // the RPC, with whose picture it was. A download of `/assets/` asks nothing
-// of the tenant in its path -- the digest is the access right; this asks the
-// row.
+// of the caller about the tenant in its path -- whoever the chain admits and
+// names a tenant and a digest that tenant's namespace holds downloads it;
+// this asks the row.
 //
 // `next` is the RPC's own handler, [Server.Walled]'s, which is what the gRPC
 // server was handed: a route that named the RPC and did something else would

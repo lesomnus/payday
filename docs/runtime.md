@@ -1708,8 +1708,9 @@ which read every row's file each hour, moved what nothing referred to into an
 inbox and erased it a day later. What it kept was room; what it cost was a
 read of every file column on a timer, a clock every write had to beat, two
 builds that could not run side by side for long, and a restore of the database
-that could lose files. The digest is the access right (see the guide), so a
-file nothing refers to is not one anybody lost the right to.
+that could lose files. Who may download a file is the app's chain's to say,
+for a tenant and a digest (see the guide), and not whether a row refers to it,
+so a file nothing refers to is not one anybody lost the right to.
 
 **Forgetting a person, and a tenant leaving.** Both are the app's to start, as
 `trail.Policy.Forget` and `Policy.PurgeTenant` are. Forgetting a person is, in

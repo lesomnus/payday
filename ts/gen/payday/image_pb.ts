@@ -47,9 +47,10 @@ export const file_payday_image: GenFile = /*@__PURE__*/
  *
  * # `original` is as readable as the row
  *
- * Whoever may read the row may download every file in it: the digest is the
- * access right (payday#447), and a field is not answered to one caller and
- * kept from another. So the original, and with it what the crop cut away, is
+ * Whoever may read the row may download every file in it: the row holds the
+ * URL of each, its tenant and its digest, and a download asks nothing more of
+ * the caller than the app's own chain does; a field is not answered to one
+ * caller and kept from another. So the original, and with it what the crop cut away, is
  * seen by everyone who sees the picture. An app that minds leaves `original`
  * unset and keeps it somewhere else -- a row only its editors read.
  *

@@ -32,9 +32,9 @@ export const file_payday_asset: GenFile = /*@__PURE__*/
  *
  * The server turns one into the other, and the Go package
  * `github.com/lesomnus/payday/asset` is where it does: it finds the digest in
- * the row's tenant's namespace, or in the store's pool, wherever the bytes
- * were uploaded, and takes it in from there, or it stores `embedded`; and it
- * answers with a `ref` of its own writing. What the row keeps, and every read
+ * the row's tenant's namespace -- bytes uploaded for that tenant, and for no
+ * other -- or it stores `embedded`; and it answers with a `ref` of its own
+ * writing. What the row keeps, and every read
  * answers with, is that `ref`. So `ref.url` and `ref.size` are the server's,
  * and a request's are never what a row holds.
  *
