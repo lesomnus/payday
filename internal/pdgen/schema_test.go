@@ -2145,8 +2145,11 @@ enum Mood {
 
 // TestAnAssetOnAnEntityIsRefusedWhereItCannotBeClaimed: the gate claims a
 // `payday.Asset` field as a write sets it, for the tenant of the row
-// (payday#413), and generation refuses an asset held where that claim cannot
-// be made or would not stay true -- each line of the issue's table.
+// (payday#413), and every one inside a message, a list or a map the column
+// is (payday#510); generation refuses an asset held where that claim cannot
+// be made or would not stay true -- each line of the issue's table that is
+// still one. Where a file may now be is
+// [TestAnAssetOnAnEntityIsClaimedWhereItStays].
 func TestAnAssetOnAnEntityIsRefusedWhereItCannotBeClaimed(t *testing.T) {
 	const asset = "import \"payday/asset.proto\";\n"
 	robot := func(fields ...string) string {
@@ -2159,65 +2162,39 @@ func TestAnAssetOnAnEntityIsRefusedWhereItCannotBeClaimed(t *testing.T) {
 		src  string
 		says string
 	}{{
-		what: "a list of them",
-		src:  robot(`repeated payday.Asset manuals = 8;`),
-		says: "test.Robot.manuals: is a payday.Asset in a list or a map",
+		what: "a secret one",
+		src:  robot(`payday.Asset manual = 8 [(payday.field) = {secret: true}];`),
+		says: "test.Robot.manual: is a payday.Asset declared secret",
 	}, {
-		what: "a map of them",
-		src:  robot(`map<string, payday.Asset> manuals = 8;`),
-		says: "test.Robot.manuals: is a payday.Asset in a list or a map",
-	}, {
-		what: "one in a message the column holds",
+		what: "a secret one inside a message",
 		src: `
 message Doc {
   string title = 1;
   payday.Asset file = 2;
 }
-` + robot(`Doc doc = 8;`),
-		says: "test.Robot.doc: holds a payday.Asset, at doc.file",
+` + robot(`Doc doc = 8 [(payday.field) = {secret: true}];`),
+		says: "test.Robot.doc: holds a payday.Asset, at doc.file, declared secret",
 	}, {
-		what: "one in a list of messages inside a map of messages",
+		what: "a secret list of them",
+		src:  robot(`repeated payday.Asset manuals = 8 [(payday.field) = {secret: true}];`),
+		says: "test.Robot.manuals: holds a payday.Asset, at manuals, declared secret",
+	}, {
+		what: "one inside a message on an entity behind no wall",
 		src: `
-message Shelf {
-  repeated Doc docs = 1;
-}
 message Doc {
   payday.Asset file = 1;
 }
-` + robot(`map<string, Shelf> shelves = 8;`),
-		says: "test.Robot.shelves: holds a payday.Asset, at shelves.docs.file",
+` + entity("Robot", `domain: 7, global: {}`, `repeated Doc docs = 8;`),
+		says: "test.Robot.docs: holds a payday.Asset on an entity that is not behind the wall",
 	}, {
-		what: "one in a message that holds itself",
+		what: "one inside a message whose path to the tenant can be repointed",
 		src: `
-message Node {
-  repeated Node children = 1;
-  payday.Asset file = 2;
-}
-` + robot(`Node tree = 8;`),
-		says: "test.Robot.tree: holds a payday.Asset, at tree.file",
-	}, {
-		what: "one reached only through a message that holds itself",
-		src: `
-message Node {
-  Node next = 1;
-  Leaf leaf = 2;
-}
-message Leaf {
+message Doc {
   payday.Asset file = 1;
 }
-` + robot(`Node tree = 8;`),
-		says: "test.Robot.tree: holds a payday.Asset, at tree.leaf.file",
-	}, {
-		what: "one on a message nested in the entity",
-		src: robot(`message Part {
-    payday.Asset drawing = 1;
-  }
-  repeated Part parts = 8;`),
-		says: "test.Robot.parts: holds a payday.Asset, at parts.drawing",
-	}, {
-		what: "a secret one",
-		src:  robot(`payday.Asset manual = 8 [(payday.field) = {secret: true}];`),
-		says: "test.Robot.manual: is a payday.Asset declared secret",
+` + entity("Robot", `domain: 7, tenanted: {via: "tenant"}`,
+			`Tenant tenant = 2 [(orm.edge) = {}];`, `map<string, Doc> docs = 8;`),
+		says: "test.Robot.docs: holds a payday.Asset, and test.Robot reaches its tenant through test.Robot.tenant, which is not immutable",
 	}, {
 		what: "one on an entity behind no wall",
 		src:  entity("Robot", `domain: 7, global: {}`, `payday.Asset manual = 8;`),
@@ -2315,5 +2292,85 @@ message Node {
 		if got := v.Assets; !slices.Equal(got, want[v.GoName()]) {
 			t.Errorf("%s claims %q, and should %q", v.GoName(), got, want[v.GoName()])
 		}
+	}
+}
+
+// TestAFileInsideAColumnIsClaimedAsTheColumnIsWritten: a `payday.Asset`
+// inside a message the column is, in a list, in a map's values, at any depth
+// and through a message that holds itself, is a file the gate claims of the
+// column (payday#510) -- which the entity says it holds rather than is, so
+// that the gate writes the walk of it and the read of the files every place
+// in it.
+func TestAFileInsideAColumnIsClaimedAsTheColumnIsWritten(t *testing.T) {
+	const asset = "import \"payday/asset.proto\";\n"
+	s, err := read(t, asset+tenant+`
+message Image {
+  payday.Asset file = 1;
+  uint32 width = 2;
+}
+message Picture {
+  Image original = 1;
+  string caption = 2;
+  repeated Image variants = 3;
+}
+message Shelf {
+  repeated Picture pictures = 1;
+}
+message Node {
+  repeated Node children = 1;
+  Leaf leaf = 2;
+}
+message Leaf {
+  payday.Asset file = 1;
+}
+message Plain {
+  string note = 1;
+}
+`+entity("Robot", `domain: 7, tenanted: {via: "tenant"}`,
+		`Tenant tenant = 2 [(orm.edge) = {immutable: true}];`,
+		`payday.Asset manual = 8 [(orm.field) = {nullable: true}];`,
+		`Picture picture = 9 [(orm.field) = {nullable: true}];`,
+		`repeated payday.Asset photos = 16;`,
+		`map<string, payday.Asset> sheets = 17;`,
+		`map<string, Shelf> shelves = 18;`,
+		`Node tree = 19 [(orm.field) = {nullable: true}];`,
+		`message Part {
+    payday.Asset drawing = 1;
+  }
+  repeated Part parts = 20;`,
+		`Picture sealed = 21 [(orm.field) = {nullable: true}, (payday.field) = {stamped: true}];`,
+		`Plain plain = 22 [(orm.field) = {nullable: true}];`,
+		`repeated Plain plains = 23;`,
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var robot *pdgen.Entity
+	for _, v := range s.Entities {
+		if v.GoName() == "Robot" {
+			robot = v
+		}
+	}
+	if robot == nil {
+		t.Fatal("no Robot")
+	}
+
+	want := []string{"manual", "picture", "photos", "sheets", "shelves", "tree", "parts"}
+	if !slices.Equal(robot.Assets, want) {
+		t.Errorf("Robot claims %q, and should %q", robot.Assets, want)
+	}
+	for _, name := range want[1:] {
+		if !robot.Holds(name) {
+			t.Errorf("%s holds files, and is read as one", name)
+		}
+	}
+	for _, name := range []string{"manual", "plain", "plains"} {
+		if robot.Holds(name) {
+			t.Errorf("%s is said to hold files", name)
+		}
+	}
+	if !robot.Holds("sealed") {
+		t.Error("a stamped column that holds files is a column the rows refer to files by")
 	}
 }

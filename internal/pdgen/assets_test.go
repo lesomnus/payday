@@ -51,12 +51,36 @@ message Box {
 		x.Contains(v, "read: assetRefsBoxSeal}", "a stamped file is a file a row refers to")
 		x.Regexp(`Select\(\w+\.FieldId, \w+\.FieldSeal\)`, v)
 	})
+	t.Run("inside a column", func(t *testing.T) {
+		x := require.New(t)
+		v, cols := emit(t, written+`
+import "payday/asset.proto";
+message Page {
+  payday.Asset file = 1;
+}
+message Book {
+  bytes id = 1 [(orm.field) = {type: TYPE_UUID, key: true, default: ""}];
+  Tenant tenant = 2 [(orm.edge) = {immutable: true}];
+  Page cover = 8 [(orm.field) = {nullable: true}];
+  repeated Page pages = 9;
+  map<string, payday.Asset> sheets = 10;
+  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}}};
+  option (payday.entity) = {domain: 13, erase: {hard: {}}};
+}
+`)
+		x.Equal([]string{"fleet.Book.cover", "fleet.Book.pages", "fleet.Book.sheets"}, cols)
+		x.Contains(v, "if !assetRefsIn(v.Cover, yield) {", "a message's files are not walked")
+		x.Contains(v, "for _, e := range v.Pages {", "a list's files are not walked")
+		x.Contains(v, "for _, e := range v.Sheets {", "a map's files are not walked")
+		x.Contains(v, "func assetRefsIn(")
+	})
 	t.Run("none", func(t *testing.T) {
 		x := require.New(t)
 		v, cols := emit(t, written)
 		x.Empty(cols)
 		x.Regexp(`var assetColumns = \[\]assetColumn\{\s*\}`, v)
 		x.NotContains(v, "func assetRefsRobot")
+		x.NotContains(v, "func assetRefsIn(", "a package of no file inside a column has the walk of one")
 		for _, f := range []string{"func AssetRefs(", "func AssetErase("} {
 			x.True(strings.Contains(v, f), "%s is not in a package of no files", f)
 		}

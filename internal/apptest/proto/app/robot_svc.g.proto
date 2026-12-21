@@ -9,6 +9,7 @@ import "orm.proto";
 import "patch/patch.proto";
 import "payday.proto";
 import "payday/asset.proto";
+import "payday/image.proto";
 import "shared/thing_svc.g.proto";
 
 option go_package = "github.com/lesomnus/payday/internal/apptest";
@@ -279,6 +280,10 @@ message RobotSelect {
   bool owner_id = 33;
   bool manual = 34;
   bool runs = 35;
+  bool picture = 36;
+  bool photos = 37;
+  bool sheets = 38;
+  bool portrait = 39;
   bool date_updated = 13;
   bool date_created = 15;
   bool date_erased = 14;
@@ -353,6 +358,10 @@ message RobotAddRequest {
   bytes owner_id = 33 [(orm.field) = {type: TYPE_UUID}];
   payday.Asset manual = 34;
   int64 runs = 35 [features.field_presence = IMPLICIT];
+  Picture picture = 36;
+  repeated payday.Asset photos = 37;
+  map<string, payday.Asset> sheets = 38;
+  payday.EditableImage portrait = 39;
   google.protobuf.Timestamp date_created = 15;
 }
 
@@ -405,6 +414,20 @@ message RobotPatchRequest {
   // outright: setting both this and manual clears.
   bool manual_null = 69;
   int64 runs = 70;
+  Picture picture = 72;
+  // Clear picture instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and picture clears.
+  bool picture_null = 73;
+  repeated payday.Asset photos = 74;
+  map<string, payday.Asset> sheets = 76;
+  payday.EditableImage portrait = 78;
+  // Clear portrait instead of writing it.
+  // It takes a field of its own because an unset value already means
+  // "leave it alone", so no value could have meant NULL. It wins
+  // outright: setting both this and portrait clears.
+  bool portrait_null = 79;
   // The version this update requires the stored date_updated to be.
   // It is a precondition, not a write: the update applies only if the row
   // still holds this value, and the server stamps the new version itself.

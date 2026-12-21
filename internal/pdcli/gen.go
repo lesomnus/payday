@@ -274,7 +274,8 @@ func (g Gen) copyEntity(ctx context.Context, v string, dst string, edit func([]b
 	// stays where it is, which is what keeps `payday.entity` one name in
 	// every app rather than one per app. Nor is a file of payday's that is
 	// not an entity -- `payday/asset.proto`, which an overlay imports to give
-	// payday's entity a file (payday#413) -- for the same reason: it is
+	// payday's entity a file (payday#413), or `payday/image.proto`
+	// (payday#499) -- for the same reason: it is
 	// reached where `payday.proto` is, and there is no copy of it to point at.
 	b = pdImport.ReplaceAllFunc(b, func(m []byte) []byte {
 		name := string(pdImport.FindSubmatch(m)[1])
