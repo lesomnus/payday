@@ -478,10 +478,32 @@ jobs:
   #
   # Both tests skip themselves without what they are tried against, so each
   # step asks that its test ran: a skip is a pass.
+  #
+  # The files' S3 tests run here too, because this is where a bucket is: on
+  # the Versity S3 Gateway, on a tmpfs whose user xattrs hold the objects'
+  # metadata and checksums. The image is told by its environment what it
+  # would be told by arguments, which a service cannot be given:
+  # `versitygw --port :7070 --health /health posix /gw`.
   write-once:
     needs: preset
     if: *after-preset
     runs-on: ubuntu-26.04
+    services:
+      versitygw:
+        image: versity/versitygw:v1.12.0
+        env:
+          ROOT_ACCESS_KEY: pdtest
+          ROOT_SECRET_KEY: pdtest-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /gw
+          VGW_PORT: ":7070"
+          VGW_HEALTH: /health
+        ports: ["7070:7070"]
+        options: >-
+          --tmpfs /gw
+          --health-cmd "wget -q -O /dev/null http://127.0.0.1:7070/health"
+          --health-interval 2s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -490,6 +512,13 @@ jobs:
           cache: true
       - uses: ./.github/actions/modules
 
+      # MinIO, for the bucket with Object Lock alone. The gateway keeps one
+      # too (with VGW_VERSIONING_DIR), but refuses a PutObject to it that
+      # carries neither Content-MD5 nor a checksum, as AWS S3 documents, and
+      # the flob payday is on sends a checksum only when it streams a blob:
+      # no checkpoint is written there. On a flob that sends one with every
+      # PutObject, this step moves to the gateway and MinIO goes.
+      #
       # MinIO publishes no images of its own any more. Chainguard builds it
       # from source, and the tag it gives away is `latest`.
       - name: MinIO
@@ -508,17 +537,17 @@ jobs:
           go test -count=1 -run '^TestCheckpointsOnS3ObjectLock$' -v ./trail/ | tee "$RUNNER_TEMP/s3.out"
           grep -q -- '--- PASS: TestCheckpointsOnS3ObjectLock' "$RUNNER_TEMP/s3.out"
 
-      # The files' direct upload (asset), against the same MinIO: an ask
-      # signed for one tenant's namespace, the PUT, the claim that takes it,
-      # and another tenant that knows the digest getting nothing. Not a
+      # The files' direct upload (asset), against the gateway: an ask signed
+      # for one tenant's namespace, the PUT, the claim that takes it, and
+      # another tenant that knows the digest getting nothing. Not a
       # write-once claim; here because this is where a bucket is. The tests
       # skip themselves without PDTEST_S3, so the step asks that each ran.
       - name: files on an S3 bucket
         shell: bash
         env:
-          PDTEST_S3: http://pdtest:pdtest-secret@127.0.0.1:9000/pdtest-assets
+          PDTEST_S3: http://pdtest:pdtest-secret@127.0.0.1:7070/pdtest-assets
         run: |
-          curl -sf --aws-sigv4 'aws:amz:us-east-1:s3' --user pdtest:pdtest-secret -X PUT http://127.0.0.1:9000/pdtest-assets
+          curl -sf --aws-sigv4 'aws:amz:us-east-1:s3' --user pdtest:pdtest-secret -X PUT http://127.0.0.1:7070/pdtest-assets
           go test -count=1 -run '^(TestADigestAloneReachesNothing|TestADigestAloneReachesNothingOverHTTP|TestAnUploadStraightToTheBucketIsTheTenantsOwn|TestTheDirectUploadThroughTheHandler|TestCopy|TestTheRequestsOfOneNewFileOnS3)$' -v ./asset/ | tee "$RUNNER_TEMP/assets-s3.out"
           for t in TestADigestAloneReachesNothing/s3 TestADigestAloneReachesNothingOverHTTP/s3 TestAnUploadStraightToTheBucketIsTheTenantsOwn/s3 TestTheDirectUploadThroughTheHandler/s3 TestCopy/s3 TestTheRequestsOfOneNewFileOnS3; do
             grep -q -- "--- PASS: $t " "$RUNNER_TEMP/assets-s3.out" || { echo "$t did not run"; exit 1; }

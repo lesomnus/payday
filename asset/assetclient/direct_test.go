@@ -34,7 +34,8 @@ import (
 // first, sent straight to a bucket by a URL the store signed for the
 // tenant's namespace, and downloaded from it by a URL it signed. The bucket
 // here is a fake that holds a body to the checksum its request says, as S3
-// does; the real one is the asset package's tests on PDTEST_S3, MinIO in CI.
+// does; the real one is the asset package's tests on PDTEST_S3, the Versity S3
+// Gateway in CI.
 
 // bucket is a fake of the part of a bucket a signed URL reaches: a PUT of
 // `/up/<namespace>/<digest>` held to its checksum, as flob's S3 store signs

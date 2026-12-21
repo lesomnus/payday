@@ -49,8 +49,9 @@ func eachKind(t *testing.T, fn func(t *testing.T, stores *recorded, direct bool)
 }
 
 // s3Stores is a pool on the S3 service PDTEST_S3 names --
-// `http://<access key>:<secret>@host:port/<bucket>`, path-style, as MinIO is
-// -- under a prefix of its own, and the requests it sends the service.
+// `http://<access key>:<secret>@host:port/<bucket>`, path-style, as MinIO and
+// the Versity S3 Gateway are -- under a prefix of its own, and the requests it
+// sends the service.
 func s3Stores(t *testing.T) (*flob.S3Stores, *s3Requests) {
 	t.Helper()
 	v := os.Getenv("PDTEST_S3")
