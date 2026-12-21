@@ -47,12 +47,17 @@
 // this package decides.
 //
 // What it does not decide is who may name which tenant. The handler admits a
-// call by the app's chain and does not compare the tenant in the path with
-// the caller's own: whether a caller of one tenant may upload to, or download
-// from, another's namespace is the app's policy, or an interceptor of its
-// own, which is handed the path as the request's `ref.url` ([Handler]). And a
-// row's tenant is what the layers in front say it is: a claim is asked for
-// the row's tenant, not the caller's. A digest is SHA-256 and is not guessed,
+// call by the app's chain and, on its own, does not compare the tenant in the
+// path with the caller's: whether a caller of one tenant may upload to, or
+// download from, another's namespace is the app's to say. It says it in one
+// option, [WithTenantRule], with a rule of this package's -- the caller's own
+// tenant only ([OwnTenant]), the tenants the wall lets it see ([InScope]), its
+// own question ([TenantsBy]), one for uploads and another for downloads
+// ([ByMethod]) -- or of its own; a tenant a rule refuses is answered as one
+// that is not there ([ErrTenantRefused]). And a row's tenant is what the
+// layers in front say it is: a claim is asked for the row's tenant, not the
+// caller's, and no rule is asked of it, nor of [Store.Copy], which only the
+// app's own code calls. A digest is SHA-256 and is not guessed,
 // but it is not a secret either -- it is on every row that refers to the file
 // -- and so it is not what admits anybody to anything.
 //
@@ -107,7 +112,8 @@
 // upload, one signed for the namespace the path names. It is
 // the one part of this package that knows who is calling, and it asks only
 // which tenant is the caller's own, for a path that names it as `_` or names
-// none.
+// none -- and, given a [TenantRule], whether the caller may name the tenant
+// the path does.
 //
 // # What it does not know
 //
