@@ -734,6 +734,13 @@ if (import.meta.env.VITE_PAYDAY_SANDBOX) {
 }
 ```
 
+**We recommend mounting [Devtools](#8-the-panel) in sandbox builds.** Put it
+inside the app’s Payday `Provider`, alongside the page. If the sandbox screen
+and overlay use a separate React root, keep Devtools in the root that owns
+the store. Open the **payday** handle at the bottom to compare the current
+caller’s RPC results with the client cache. The **Sandbox** toggle in the
+corner controls connectivity and reset.
+
 **The screen** says which step the start is at: the module being read — and
 whether it is downloading or coming from the last visit, with a bar when the
 length is known and a count when it is not — compiling, starting the server,
@@ -940,26 +947,30 @@ A window on the rows the server answers with and on what the store believes,
 in the page, without a network tab — which a sandbox does not have, since its
 calls travel a message port to a Worker.
 
-Nothing writes it for you. `pd new` does not and `pd sandbox init` does not:
-it is a development surface and where it belongs is a decision about your
-build, not about your schema. It is an import and an element.
+We recommend including the panel whenever you build a sandbox. Add it to the
+page yourself after `pd sandbox init`. Use the same build flag that starts the
+sandbox so the ordinary build can drop the panel. The generated Vite setup
+uses `VITE_PAYDAY_SANDBOX`.
 
 ```tsx
 import { Provider } from '@lesomnus/payday/react'
 import { Devtools } from '@lesomnus/payday/react/devtools'
-
 import { entities } from '../gen/entities.js'
+import { events } from '../gen/events.js'
 
 <Provider app={app}>
-	<Devtools entities={entities} />
+	<Page />
+	{import.meta.env.VITE_PAYDAY_SANDBOX && (
+		<Devtools entities={entities} registry={events} />
+	)}
 </Provider>
 ```
 
-**Under the `Provider`**, because it reads the same `App` and the same store
-your page does — that is the point of it. **`entities` is the generated array**,
-the one `Store.open` was already given; the panel takes it rather than reading
-it off the store because what a picker wants is the list as the app declared
-it.
+Use the same generated `entities` array as `Store.open`. Open the **payday**
+handle at the bottom center, select an entity, then use **list** or **get**
+to see the server response for the current caller. **store** shows rows held
+in this page’s Payday store. A direct RPC or an independent offline queue may
+never populate that store. The panel does not inspect SQLite tables.
 
 [client.md §4](../client.md#4-a-window-on-both-halves) is why it is payday's
 rather than each app's, and why it asks the server rather than the database
@@ -967,17 +978,10 @@ it is sitting on top of.
 
 `internal/apptest/ts/src/devtools-page.tsx` in this repository is a whole page
 around it — the transport, the editor, and the progress a first load needs —
-and it is what payday's own sandbox is looked at through. The four lines above
-are the part that is the panel.
+and it is what payday's own sandbox is looked at through.
 
-**Hand it `events` as well**, the registry the page's Connect transport is
-handed ([above](#the-registry-a-connect-transport-is-handed)):
-
-```tsx
-import { events } from '../gen/events.js'
-
-<Devtools entities={entities} registry={events} />
-```
+Pass the same [event registry](#the-registry-a-connect-transport-is-handed)
+you give the Connect transport.
 
 The panel writes a row out as protobuf JSON -- the `get` tab's document, and a
 cell holding a message -- and an event keeps its value as an `Any`, which

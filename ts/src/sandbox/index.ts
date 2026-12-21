@@ -271,6 +271,23 @@ export interface Sandbox {
 	close(): void
 }
 
+/** Public fields explicitly selected by the server for the loading screen. */
+export interface StartupLog {
+	readonly message: string
+	readonly time?: string
+	readonly level?: string
+	readonly attrs?: Readonly<Record<string, string | number | boolean>>
+}
+
+function isStartupLog(value: unknown): value is StartupLog {
+	if (!value || typeof value !== 'object') return false
+	const { message, time, level, attrs } = value as Partial<StartupLog>
+	return typeof message === 'string' && (time === undefined || typeof time === 'string')
+		&& (level === undefined || typeof level === 'string')
+		&& (attrs === undefined || (attrs !== null && typeof attrs === 'object' && !Array.isArray(attrs)
+			&& Object.values(attrs).every(v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')))
+}
+
 /** Opts is where the build landed and which worker runs it. */
 export interface Opts {
 	/**
@@ -341,6 +358,13 @@ export interface Opts {
 	 * see it.
 	 */
 	onBoot?: (v: Boot) => void
+
+	/**
+	 * Public startup records posted by this tab's server worker before ready.
+	 * Send only messages safe for the user via postMessage({ paydayStartup: record }).
+	 * Console output and RPC traffic stay private to their original consumers.
+	 */
+	onStartupLog?: (record: StartupLog) => void
 
 	/**
 	 * Where to keep the module between visits, or `false` not to.
@@ -666,6 +690,13 @@ async function boot(opts: Opts, app: WasmApp | string, validator: Validator | un
 	// its own file, and a bundler rewrites where that lands.
 	const worker = new Worker(new URL(opts.worker, location.href), { type: 'module' })
 
+	const report = (event: unknown) => {
+		const line = (event as { data?: { paydayStartup?: unknown } }).data?.paydayStartup
+		if (typeof line === 'string') opts.onStartupLog?.({ message: line })
+		else if (isStartupLog(line)) opts.onStartupLog?.(line)
+	}
+	if (opts.onStartupLog) worker.addEventListener('message', report)
+
 	let sock: WasmSock
 	try {
 		sock = await abortable(open(app, {
@@ -686,6 +717,8 @@ async function boot(opts: Opts, app: WasmApp | string, validator: Validator | un
 		// left to be collected.
 		worker.terminate()
 		throw e
+	} finally {
+		worker.removeEventListener('message', report)
 	}
 
 	return {

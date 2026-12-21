@@ -201,7 +201,7 @@ describe('the loading screen', () => {
 		const bar = screen.getByRole('progressbar')
 		expect(bar.getAttribute('value')).toBe('25000000')
 		expect(bar.getAttribute('max')).toBe('50000000')
-		expect(screen.getByText('25.0 MB of 50.0 MB, 5.0 MB/s')).toBeTruthy()
+		expect(screen.getByText('25.0 MB / 50.0 MB 50.0% 40.0 Mbps')).toBeTruthy()
 
 		c.boot({ step: 'compiling' })
 		expect(status()).toBe(defaultScreenLabels.compiling)
@@ -214,12 +214,25 @@ describe('the loading screen', () => {
 		expect(status()).toBe(defaultScreenLabels.reopening)
 		expect(screen.queryByText(defaultScreenLabels.startingHint)).toBeNull()
 		// No bytes once the module is in: what is left is the server.
-		expect(screen.queryByText(/MB of/)).toBeNull()
+		expect(screen.queryByText(/Mbps/)).toBeNull()
 
 		c.boot({ step: 'ready' })
 		c.resolve()
 		await settle()
 		expect(screen.getByTestId('app')).toBeTruthy()
+	})
+
+	it('keeps the latest worker messages until the next attempt', () => {
+		const c = mount()
+		c.boot({ step: 'starting' })
+		for (let i = 0; i < 14; i++) act(() => c.opts.onStartupLog?.({ message: 'line ' + i }))
+		expect(screen.getByRole('log').children.length).toBe(12)
+		expect(screen.queryByText('line 1')).toBeNull()
+		expect(screen.getByText('line 13')).toBeTruthy()
+		act(() => c.opts.onStartupLog?.({ message: 'seed change', attrs: { what: 'part A', did: 'released', count: 3 } }))
+		expect(screen.getByText('seed change what="part A" did="released" count=3')).toBeTruthy()
+		c.boot({ step: 'loading' })
+		expect(screen.queryByRole('log')).toBeNull()
 	})
 
 	it('says the bytes are from the last visit when they are', () => {
@@ -236,7 +249,7 @@ describe('the loading screen', () => {
 		c.progress({ loaded: 3e6, total: 0 })
 		const bar = screen.getByRole('progressbar')
 		expect(bar.hasAttribute('value')).toBe(false)
-		expect(screen.getByText('3.0 MB read')).toBeTruthy()
+		expect(screen.getByText('3.0 MB / — MB —% — Mbps')).toBeTruthy()
 	})
 
 	it('says why the next visit downloads it all again', () => {
@@ -274,7 +287,7 @@ describe('the loading screen', () => {
 		c.boot({ step: 'waiting' })
 		c.boot({ step: 'loading' })
 		expect(status()).toBe(defaultScreenLabels.loading)
-		expect(screen.queryByText(/MB of/)).toBeNull()
+		expect(screen.queryByText(/Mbps/)).toBeNull()
 		expect(screen.getByText('no globalThis.drpcServe after 10000 ms')).toBeTruthy()
 
 		// And it is gone once a server is up.

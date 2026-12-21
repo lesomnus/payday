@@ -9,7 +9,7 @@
 // `ready`, or `error` -- to the `start` it is posted, and nothing runs in it.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { start, type Boot, type Load } from './index.js'
+import { start, type Boot, type Load, type StartupLog } from './index.js'
 
 declare const AbortController: { new (): { readonly signal: { readonly aborted: boolean; readonly reason: unknown; addEventListener(t: 'abort', f: () => void, o?: { once?: boolean }): void; removeEventListener(t: 'abort', f: () => void): void }; abort(reason?: unknown): void } }
 declare const Response: new (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => { readonly body: unknown; arrayBuffer(): Promise<ArrayBuffer> }
@@ -56,7 +56,7 @@ class FakeWorker {
 		this.listeners.clear()
 	}
 
-	private dispatch(ev: unknown): void {
+	dispatch(ev: unknown): void {
 		if (this.terminated) return
 		for (const fn of [...(this.listeners.get('message') ?? [])]) fn(ev)
 	}
@@ -173,6 +173,25 @@ describe('start, in a page', () => {
 		const none = await start({ worker, cache: false, onBoot: () => {}, readyTimeoutMs: 0 })
 		expect(FakeWorker.made[2]?.start?.['readyTimeoutMs']).toBe(0)
 		none.close()
+	})
+
+	it('forwards only explicit worker logs before the server is ready', async () => {
+		page(serve(1, {}))
+		FakeWorker.answer = 'never'
+		const lines: StartupLog[] = []
+		const pending = start({ worker, cache: false, onBoot: () => {}, onStartupLog: line => lines.push(line) })
+		await until(() => FakeWorker.made[0]?.start !== undefined)
+		const w = FakeWorker.made[0]!
+		w.dispatch({ data: { message: 'private' } })
+		w.dispatch({ data: { paydayStartup: 'Checking SQLite' } })
+		const record = { message: 'seed change', level: 'DEBUG', attrs: { what: 'part A', did: 'released', count: 3 } }
+		w.dispatch({ data: { paydayStartup: record } })
+		w.dispatch({ data: { paydayStartup: { message: 'invalid', attrs: { nested: {} } } } })
+		w.dispatch({ data: { drpc: 'ready' } })
+		const box = await pending
+		w.dispatch({ data: { paydayStartup: 'after startup' } })
+		expect(lines).toEqual([{ message: 'Checking SQLite' }, record])
+		box.close()
 	})
 
 	it('ends the worker it made when the sandbox is closed', async () => {
