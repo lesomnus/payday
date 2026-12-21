@@ -1143,6 +1143,7 @@ describe('the steps of a start', () => {
 		// The tab that took over is told why its bytes are being read again;
 		// the other waited and is back.
 		expect(names(b.steps)).toEqual(['waiting', 'ready', 'waiting', 'loading', 'compiling', 'starting', 'ready'])
+		expect(b.steps.at(-2)).toEqual({ step: 'starting', reopening: true })
 		expect(names(c.steps)).toEqual(['waiting', 'ready', 'waiting', 'ready'])
 		expect(o.loads).toBe(2)
 	})
@@ -1157,6 +1158,7 @@ describe('the steps of a start', () => {
 		await leader.reset()
 		await until('the follower back', () => b.steps.length === 4)
 		expect(names(a.steps).slice(-2)).toEqual(['starting', 'ready'])
+		expect(a.steps.at(-2)).toEqual({ step: 'starting', reopening: false })
 		expect(names(b.steps)).toEqual(['waiting', 'ready', 'waiting', 'ready'])
 	})
 

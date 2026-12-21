@@ -271,6 +271,23 @@ export interface Sandbox {
 	close(): void
 }
 
+/** Public fields explicitly selected by the server for the loading screen. */
+export interface StartupLog {
+	readonly message: string
+	readonly time?: string
+	readonly level?: string
+	readonly attrs?: Readonly<Record<string, string | number | boolean>>
+}
+
+function isStartupLog(value: unknown): value is StartupLog {
+	if (!value || typeof value !== 'object') return false
+	const { message, time, level, attrs } = value as Partial<StartupLog>
+	return typeof message === 'string' && (time === undefined || typeof time === 'string')
+		&& (level === undefined || typeof level === 'string')
+		&& (attrs === undefined || (attrs !== null && typeof attrs === 'object' && !Array.isArray(attrs)
+			&& Object.values(attrs).every(v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')))
+}
+
 /** Opts is where the build landed and which worker runs it. */
 export interface Opts {
 	/**
@@ -343,6 +360,13 @@ export interface Opts {
 	onBoot?: (v: Boot) => void
 
 	/**
+	 * Public startup records posted by this tab's server worker before ready.
+	 * Send only messages safe for the user via postMessage({ paydayStartup: record }).
+	 * Console output and RPC traffic stay private to their original consumers.
+	 */
+	onStartupLog?: (record: StartupLog) => void
+
+	/**
 	 * Where to keep the module between visits, or `false` not to.
 	 *
 	 * The browser's own HTTP cache does not do this job, and the reason is the
@@ -368,6 +392,13 @@ export interface Opts {
 	 * through [Load.from].
 	 */
 	cache?: string | false
+
+	/**
+	 * Set false to compile a revalidated Cache API response directly. This
+	 * skips per-chunk progress on cache hits so the browser can reuse its
+	 * compiled code. Network downloads still report progress.
+	 */
+	cacheProgress?: boolean
 
 	/**
 	 * Where `wasm_exec.js` is, when it is not at the root.
@@ -659,6 +690,13 @@ async function boot(opts: Opts, app: WasmApp | string, validator: Validator | un
 	// its own file, and a bundler rewrites where that lands.
 	const worker = new Worker(new URL(opts.worker, location.href), { type: 'module' })
 
+	const report = (event: unknown) => {
+		const line = (event as { data?: { paydayStartup?: unknown } }).data?.paydayStartup
+		if (typeof line === 'string') opts.onStartupLog?.({ message: line })
+		else if (isStartupLog(line)) opts.onStartupLog?.(line)
+	}
+	if (opts.onStartupLog) worker.addEventListener('message', report)
+
 	let sock: WasmSock
 	try {
 		sock = await abortable(open(app, {
@@ -679,6 +717,8 @@ async function boot(opts: Opts, app: WasmApp | string, validator: Validator | un
 		// left to be collected.
 		worker.terminate()
 		throw e
+	} finally {
+		worker.removeEventListener('message', report)
 	}
 
 	return {
@@ -854,6 +894,10 @@ async function load(opts: Opts, validated: boolean, compiling: (() => void) | un
 	// The stored one is still the server's answer. Nothing came over the wire
 	// but this line of headers.
 	if (res.status === 304 && kept !== undefined) {
+		if (opts.cacheProgress === false) {
+			compiling?.()
+			return { app: await WebAssembly.compileStreaming(kept), validator: validatorOf(kept.headers) }
+		}
 		return { app: await compile(kept, opts.onProgress, compiling, 'cache', keeper(store, url)), validator: validatorOf(kept.headers) }
 	}
 

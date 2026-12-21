@@ -51,9 +51,9 @@ import {
 	type ReactNode,
 } from 'react'
 
-import { start as startSandbox, type AbortSignal, type Boot, type Load, type Opts, type Sandbox, type State } from '../sandbox/index.js'
+import { start as startSandbox, type AbortSignal, type Boot, type Load, type Opts, type Sandbox, type StartupLog, type State } from '../sandbox/index.js'
 
-export type { Boot, Load, Opts, Sandbox, State }
+export type { Boot, Load, Opts, Sandbox, StartupLog, State }
 
 // What this needs from a page, declared rather than by putting `DOM` in `lib`
 // -- which is not a choice here: the runtime above is written against the few
@@ -62,7 +62,7 @@ export type { Boot, Load, Opts, Sandbox, State }
 // how little it asks for. The element types are `@types/react`'s, which are
 // empty without `DOM`, so what is done to an element is said here too.
 declare const AbortController: { new (): { readonly signal: AbortSignal; abort(reason?: unknown): void } }
-declare const document: { readonly activeElement: unknown }
+declare const document: { readonly activeElement: unknown; readonly URL: string }
 declare const matchMedia: ((query: string) => {
 	readonly matches: boolean
 	addEventListener(type: 'change', fn: () => void): void
@@ -119,6 +119,8 @@ export interface Phase {
 	 * by its own `onProgress`, which still is.
 	 */
 	readonly load: Load | undefined
+	/** The latest public server messages during this attempt. */
+	readonly startupLog: readonly StartupLog[]
 
 	/**
 	 * The reason of the last `retrying`, kept until `ready`. The runtime says
@@ -142,7 +144,7 @@ export interface Phase {
 }
 
 // A start that has not said anything yet: the first render, and each retry.
-const none: Omit<Phase, 'retry'> = { boot: undefined, load: undefined, retried: undefined, sandbox: undefined, error: undefined }
+const none: Omit<Phase, 'retry'> = { boot: undefined, startupLog: [], load: undefined, retried: undefined, sandbox: undefined, error: undefined }
 
 /**
  * useSandboxStart starts the sandbox and answers how far it has got.
@@ -173,7 +175,7 @@ export function useSandboxStart(opts: StartOpts): Phase {
 	const [phase, setPhase] = useState(none)
 
 	useEffect(() => {
-		const { start: begin = startSandbox, onBoot, onProgress, signal: outer, ...rest } = latest.current
+		const { start: begin = startSandbox, onBoot, onProgress, onStartupLog, signal: outer, ...rest } = latest.current
 		const stop = new AbortController()
 		const live = () => !stop.signal.aborted
 
@@ -193,9 +195,15 @@ export function useSandboxStart(opts: StartOpts): Phase {
 				setPhase((o) => ({
 					...o,
 					boot: v,
+					startupLog: v.step === 'loading' || v.step === 'waiting' ? [] : o.startupLog,
 					load: o.sandbox === undefined && (v.step === 'loading' || v.step === 'waiting') ? undefined : o.load,
 					retried: v.step === 'retrying' ? v.error : v.step === 'ready' ? undefined : o.retried,
 				}))
+			},
+			onStartupLog: record => {
+				if (!live()) return
+				onStartupLog?.(record)
+				if (got === undefined) setPhase(o => ({ ...o, startupLog: [...o.startupLog.slice(-11), record] }))
 			},
 			onProgress: (v) => {
 				if (!live()) return
@@ -384,7 +392,7 @@ function button(t: Theme, primary = false): CSSProperties {
 
 /** mb is a byte count in megabytes, as a person reads a download. */
 function mb(n: number): string {
-	return `${(n / 1e6).toFixed(1)} MB`
+	return `${(n / 1e6).toFixed(1).padStart(6)} MB`
 }
 
 // ---------------------------------------------------------------------------
@@ -409,6 +417,7 @@ export interface ScreenLabels {
 	readonly starting: string
 	/** Under `starting`: why it may be long. */
 	readonly startingHint: string
+	readonly reopening: string
 	readonly waiting: string
 	readonly retrying: string
 	/** `start` rejected. */
@@ -427,11 +436,17 @@ export const defaultScreenLabels: ScreenLabels = {
 	loading: 'Fetching the app',
 	fromNetwork: 'Downloading the app',
 	fromCache: 'Reading the app kept from your last visit',
-	bytes: (v) => (v.total > 0 ? `${mb(v.loaded)} of ${mb(v.total)}` : `${mb(v.loaded)} read`) + (v.rate > 0 ? `, ${mb(v.rate)}/s` : ''),
+	bytes: v => {
+		const total = v.total > 0 ? mb(v.total) : '    — MB'
+		const percent = v.total > 0 ? (100 * v.loaded / v.total).toFixed(1).padStart(5) : '    —'
+		const rate = v.rate > 0 ? (v.rate * 8 / 1e6).toFixed(1).padStart(8) : '       —'
+		return `${mb(v.loaded)} / ${total}   ${percent}%   ${rate} Mbps`
+	},
 	progress: 'App module',
 	compiling: 'Compiling the app',
 	starting: 'Starting the server',
-	startingHint: 'On a first visit this includes making the database and its first rows, which can be most of the wait.',
+	reopening: 'Reopening the saved sandbox',
+	startingHint: 'Creating the database and loading initial data.',
 	waiting: 'Waiting for the server another tab runs',
 	retrying: 'The server did not start; trying again',
 	failed: 'The sandbox did not start',
@@ -473,6 +488,76 @@ export function SandboxScreen(props: ScreenProps): ReactNode {
 	return <Waiting phase={phase} labels={{ ...defaultScreenLabels, ...props.labels }} {...(props.className === undefined ? {} : { className: props.className })} {...(props.style === undefined ? {} : { style: props.style })} />
 }
 
+const mono = '13px/1.5 "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace'
+
+function startupLine({ time, level, message, attrs }: StartupLog): string {
+	const fields = Object.entries(attrs ?? {}).map(([key, value]) => `${key}=${typeof value === 'string' ? JSON.stringify(value) : value}`)
+	return [time, level?.padEnd(5), message, ...fields].filter(Boolean).join(' ')
+}
+
+const beamMotion = `
+@keyframes payday-sweep {
+	from { transform: translateX(-100%) }
+	to { transform: translateX(190%) }
+}
+@keyframes payday-radiance {
+	0%, 100% { opacity: .56; transform: scaleY(.8) }
+	23% { opacity: .94; transform: scaleY(1.25) }
+	46% { opacity: .7; transform: scaleY(1) }
+	74% { opacity: 1; transform: scaleY(1.5) }
+}
+@keyframes payday-shimmer {
+	0%, 100% { opacity: .4; transform: scale(.72, .7) }
+	35% { opacity: .92; transform: scale(1.2, 1.4) }
+	62% { opacity: .62; transform: scale(.96, 1) }
+	86% { opacity: .84; transform: scale(1.1, 1.3) }
+}`
+
+function Beam({ label, load, still, theme: t }: { label: string; load: Load | undefined; still: boolean; theme: Theme }) {
+	const measured = load && load.total > 0 ? load : undefined
+	const sweep = !still
+	const glow = t === dark ? '#32ff78' : '#00bd54'
+	const core = t === dark ? '#afffbb' : '#16ef63'
+	const light = measured && sweep
+		? `linear-gradient(90deg, transparent 8%, ${glow}80 48%, ${glow} 68%, #f2fff6 82%, ${core} 87%, transparent 100%)`
+		: sweep
+		? `linear-gradient(90deg, transparent, ${glow}40 28%, ${glow} 68%, ${core} 84%, transparent 100%)`
+		: `linear-gradient(180deg, ${glow}, ${core} 55%, ${glow})`
+	return (
+		<div style={{ position: 'relative', height: 2, background: t.ground, borderRadius: 4, boxShadow: 'inset 0 1px 3px #0005' }}>
+			<progress aria-label={label} style={hidden} {...(measured && { value: measured.loaded, max: measured.total })} />
+			<style>{beamMotion}</style>
+			<div key={measured ? 'progress' : 'waiting'} aria-hidden="true" style={{
+				position: 'absolute', top: -14, bottom: -14, left: 0, paddingBlock: 14, overflow: 'clip',
+				width: measured ? `${100 * Math.min(1, measured.loaded / measured.total)}%` : '100%',
+				transition: still || !measured ? 'none' : 'width 220ms ease-out',
+			}}>
+				{measured && <div style={{ position: 'absolute', inset: '14px 0', borderRadius: 4, background: glow + 'a6' }} />}
+				<div style={{
+					position: 'absolute', inset: 0, paddingBlock: 14,
+					maskImage: sweep ? 'linear-gradient(90deg, transparent, black 9%, black 91%, transparent)' : undefined,
+				}}>
+					<div style={{
+						position: 'relative', height: '100%', borderRadius: 4, background: light,
+						width: sweep ? '54%' : '100%',
+						animation: sweep ? `payday-sweep ${measured ? '820ms' : '1.05s'} cubic-bezier(.35,.14,.65,.86) infinite` : 'none',
+					}}>
+						<div style={{
+							position: 'absolute', inset: '0', background: light, filter: 'blur(2px)',
+							animation: still ? 'none' : 'payday-radiance 1.73s ease-in-out infinite',
+						}} />
+						<div style={{
+							position: 'absolute', inset: '-6px 0', filter: 'blur(3px)',
+							background: `radial-gradient(ellipse 24% 50% at 82% 50%, ${glow}66, transparent), radial-gradient(ellipse 32% 38% at 46% 50%, ${glow}33, transparent)`,
+							transformOrigin: '80% 50%', animation: still ? 'none' : 'payday-shimmer 1.19s ease-in-out infinite',
+						}} />
+					</div>
+				</div>
+			</div>
+		</div>
+	)
+}
+
 /**
  * Waiting is the screen itself, apart from the start: what [SandboxScreen]
  * draws for a [Phase], and nothing else.
@@ -482,72 +567,66 @@ function Waiting(props: { phase: Phase; labels: ScreenLabels; className?: string
 	const still = useMedia('(prefers-reduced-motion: reduce)')
 	const { phase, labels: l } = props
 	const step = phase.boot?.step
+	const reopening = phase.boot?.step === 'starting' && phase.boot.reopening
 
 	// Only while this tab is reading the module. A tab that waits for another
 	// tab's server is told no bytes, and drawing a download it is not doing
 	// would be the one thing this screen exists not to say.
-	const load = step === 'loading' || step === 'compiling' ? phase.load : undefined
+	const load = step === 'loading' ? phase.load : undefined
 
 	let title: string
 	if (phase.error !== undefined) title = l.failed
 	else if (step === undefined) title = l.begin
 	else if (step === 'loading') title = load === undefined ? l.loading : load.from === 'cache' ? l.fromCache : l.fromNetwork
 	else if (step === 'compiling') title = l.compiling
-	else if (step === 'starting') title = l.starting
+	else if (step === 'starting') title = reopening ? l.reopening : l.starting
 	else if (step === 'waiting') title = l.waiting
 	else if (step === 'retrying') title = l.retrying
 	else title = l.starting
 
+	const log = useRef<HTMLDivElement>(null)
+	useEffect(() => {
+		const el = log.current as { scrollTop: number; scrollHeight: number } | null
+		if (el) el.scrollTop = el.scrollHeight
+	}, [phase.startupLog])
+
 	const shown = phase.error ?? phase.retried
-	const determinate = phase.error === undefined && step === 'loading' && load !== undefined && load.total > 0
 	const busy = phase.error === undefined
 
 	return (
-		<div
-			className={props.className}
-			style={{
-				position: 'fixed',
-				inset: 0,
-				zIndex: Z,
-				display: 'flex',
-				alignItems: 'center',
-				justifyContent: 'center',
-				background: t.ground,
-				color: t.ink,
-				font,
-				...props.style,
-			}}
-			aria-busy={busy}
-		>
-			<div style={{ width: 'min(28rem, calc(100vw - 2rem))', padding: '20px 24px', background: t.card, border: `1px solid ${t.line}`, borderRadius: 8, boxSizing: 'border-box' }}>
-				<p role="status" style={{ margin: 0, fontWeight: 600 }}>{title}</p>
-
-				{busy && (
-					// Native, so the indeterminate one moves without a
-					// stylesheet and is a progressbar to a screen reader without
-					// saying so. Not drawn for a viewer who asked for no motion
-					// where it would only be the moving kind: the line under it
-					// says what is happening.
-					determinate
-						? <progress aria-label={l.progress} value={load.loaded} max={load.total} style={{ display: 'block', width: '100%', margin: '12px 0 4px', accentColor: t.accent }} />
-						: !still && <progress aria-label={l.progress} style={{ display: 'block', width: '100%', margin: '12px 0 4px', accentColor: t.accent }} />
-				)}
-
-				{busy && load !== undefined && <p style={{ margin: 0, color: t.dim, fontVariantNumeric: 'tabular-nums' }}>{l.bytes(load)}</p>}
-				{busy && step === 'starting' && <p style={{ margin: '4px 0 0', color: t.dim }}>{l.startingHint}</p>}
-
+		<div className={props.className} aria-busy={busy} style={{
+			position: 'fixed', inset: 0, zIndex: Z, display: 'grid', placeItems: 'center',
+			background: t.ground, color: t.ink, font: mono, ...props.style,
+		}}>
+			<div style={{
+				width: 'min(520px, 100vw - 32px)', height: 'min(448px, 100dvh - 32px)',
+				padding: '24px clamp(16px, 5vw, 28px)', background: t.card, borderRadius: 18,
+				boxSizing: 'border-box', overflowX: 'hidden', overflowY: 'auto', scrollbarWidth: 'none', fontVariantNumeric: 'tabular-nums',
+			}}>
+				<div style={{ color: t.dim, fontSize: 12, letterSpacing: '0.16em', fontWeight: 700 }}>PAYDAY</div>
+				<div role="status" style={{ fontSize: 16, fontWeight: 600, margin: '10px 0 20px' }}>{title}</div>
+				{busy && <Beam label={l.progress} load={load} still={still} theme={t} />}
+				{busy && <div style={{ height: 40, paddingTop: 10, textAlign: 'right', whiteSpace: 'pre-wrap', fontSize: 12, color: t.dim }}>
+					{load !== undefined && l.bytes(load)}
+				</div>}
 				{shown !== undefined && (
-					<p role={phase.error === undefined ? undefined : 'alert'} style={{ margin: '12px 0 0', color: t.bad, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+					<div role={busy ? undefined : 'alert'} style={{ color: t.bad, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginBottom: 12 }}>
 						{l.cause(shown)}
-					</p>
+					</div>
 				)}
-				{phase.error !== undefined && (
-					<button type="button" style={{ ...button(t, true), marginTop: 12 }} onClick={phase.retry}>
-						{l.retry}
-					</button>
+				{!busy && <button type="button" style={{ ...button(t, true), marginBottom: 12 }} onClick={phase.retry}>{l.retry}</button>}
+				{phase.load?.keeping === false && <div style={{ color: t.warn }}>{l.notKeeping}</div>}
+				{busy && step === 'starting' && !reopening && phase.startupLog.length === 0 && <div style={{ color: t.dim }}>{l.startingHint}</div>}
+				{phase.startupLog.length > 0 && (
+					<div ref={log} role="log" style={{ maxHeight: 264, overflowY: 'auto', scrollbarWidth: 'none', fontSize: 12, lineHeight: '22px', color: t.dim }}>
+						{phase.startupLog.map(startupLine).map((line, i) => (
+							<div key={i} style={{ display: 'flex', gap: 10, color: i === phase.startupLog.length - 1 ? t.ink : undefined }}>
+								<span aria-hidden="true" style={{ color: t.accent }}>›</span>
+								<span style={{ minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} title={line}>{line}</span>
+							</div>
+						))}
+					</div>
 				)}
-
-				{phase.load?.keeping === false && <p style={{ margin: '12px 0 0', color: t.warn }}>{l.notKeeping}</p>}
 			</div>
 		</div>
 	)
@@ -590,6 +669,8 @@ export interface OverlayLabels {
 	readonly offline: string
 	/** Under it: that it is this tab's alone. */
 	readonly offlineHint: string
+	readonly openTab: string
+	readonly openTabHint: string
 	readonly reset: string
 	readonly resetting: string
 	readonly resetDone: string
@@ -616,6 +697,8 @@ export const defaultOverlayLabels: OverlayLabels = {
 	role: (role) => (role === 'solo' ? "This tab's own server" : role === 'leader' ? 'This tab runs the server for the others' : 'Through the server another tab runs'),
 	restarting: (step) => (step === 'waiting' ? 'Waiting for a server' : step === 'retrying' ? 'The server did not start; trying again' : step === 'ready' ? 'Connected' : 'Starting the server again'),
 	cause: (e) => e.message,
+	openTab: 'Open app in a new tab',
+	openTabHint: 'Keep this tab open. Reload the new tab to reuse this server.',
 	offline: 'Simulate offline',
 	offlineHint: 'This tab only: other tabs keep reaching the server.',
 	reset: 'Reset sandbox',
@@ -864,6 +947,13 @@ function Overlay(props: OverlayProps & { sandbox: Sandbox }): ReactNode {
 					</dl>
 					{state.error !== undefined && (
 						<p role="alert" style={{ margin: '8px 0 0', color: t.bad, overflowWrap: 'anywhere' }}>{l.cause(state.error)}</p>
+					)}
+
+					{state.role === 'leader' && state.connected && (
+						<div style={{ marginTop: 12 }}>
+							<a href={document.URL} target="_blank" rel="noopener noreferrer" style={{ color: t.ink }}>{l.openTab}</a>
+							<p style={{ margin: '2px 0 0', color: t.dim, fontSize: 12 }}>{l.openTabHint}</p>
+						</div>
 					)}
 
 					<label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, cursor: 'pointer' }}>

@@ -1044,9 +1044,19 @@ describe.runIf(enabled)("the sandbox", () => {
       return { ids: ids.sort(), byAlias };
     });
 
+  // At loopback speed the last byte can arrive before React paints the
+  // first count. Limit transfer speed only in tests observing that paint.
+  const downloading = async (ctx: BrowserContext, query = "") => {
+    const page = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 50e6, uploadThroughput: -1 });
+    await page.goto(`${origin}/ui.html${query}`, { waitUntil: "load" });
+    return page;
+  };
+
   it("draws a first visit as a download and a reload as the last visit's module", async () => {
     const ctx = await browser.newContext();
-    const page = await ui(ctx);
+    const page = await downloading(ctx);
     await shown(page);
     const first = await seen(page);
     expect(first).toContain("Downloading the app");
@@ -1064,12 +1074,7 @@ describe.runIf(enabled)("the sandbox", () => {
   it("reaches the app when the module's length is not knowable", async () => {
     const ctx = await browser.newContext();
     for (const url of ["/encoded/app.wasm", "/chunked/app.wasm"]) {
-      // At 50 MB/s rather than at loopback's speed, at which the whole
-      // module is in before React has drawn a count of it.
-      const page = await ctx.newPage();
-      const cdp = await ctx.newCDPSession(page);
-      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 50e6, uploadThroughput: -1 });
-      await page.goto(`${origin}/ui.html?url=${url}`, { waitUntil: "load" });
+      const page = await downloading(ctx, `?url=${url}`);
       await shown(page);
       expect(await page.evaluate(() => (window as never as UiWin).__read), url).toBe(true);
       await page.close();

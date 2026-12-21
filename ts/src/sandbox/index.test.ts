@@ -9,7 +9,7 @@
 // `ready`, or `error` -- to the `start` it is posted, and nothing runs in it.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { start, type Boot, type Load } from './index.js'
+import { start, type Boot, type Load, type StartupLog } from './index.js'
 
 declare const AbortController: { new (): { readonly signal: { readonly aborted: boolean; readonly reason: unknown; addEventListener(t: 'abort', f: () => void, o?: { once?: boolean }): void; removeEventListener(t: 'abort', f: () => void): void }; abort(reason?: unknown): void } }
 declare const Response: new (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => { readonly body: unknown; arrayBuffer(): Promise<ArrayBuffer> }
@@ -56,7 +56,7 @@ class FakeWorker {
 		this.listeners.clear()
 	}
 
-	private dispatch(ev: unknown): void {
+	dispatch(ev: unknown): void {
 		if (this.terminated) return
 		for (const fn of [...(this.listeners.get('message') ?? [])]) fn(ev)
 	}
@@ -108,6 +108,23 @@ afterEach(() => {
 const worker = 'http://localhost:5173/src/sandbox-worker.ts'
 
 describe('start, in a page', () => {
+	it('compiles a validated cache hit directly when cache progress is disabled', async () => {
+		const f = serve(1, { etag: '"same"' })
+		page(f)
+		const cached = await f.fetch('/app.wasm')
+		vi.stubGlobal('caches', { open: async () => ({ match: async () => cached }) })
+		vi.stubGlobal('fetch', async () => new Response(null, { status: 304 }))
+		const compileStreaming = vi.fn(async () => ({ module: true }))
+		vi.stubGlobal('WebAssembly', { compileStreaming })
+		const steps: string[] = []
+		const onProgress = vi.fn()
+		const box = await start({ worker, cacheProgress: false, onProgress, onBoot: v => steps.push(v.step) })
+		expect(compileStreaming).toHaveBeenCalledWith(cached)
+		expect(onProgress).not.toHaveBeenCalled()
+		expect(steps).toEqual(['loading', 'compiling', 'starting', 'ready'])
+		box.close()
+	})
+
 	it('says the bytes are done on a response of no knowable length, and then starting and ready', async () => {
 		// A `.br` the template's build serves, as a static host negotiates it:
 		// a length that counts compressed bytes and a stream of decompressed
@@ -156,6 +173,25 @@ describe('start, in a page', () => {
 		const none = await start({ worker, cache: false, onBoot: () => {}, readyTimeoutMs: 0 })
 		expect(FakeWorker.made[2]?.start?.['readyTimeoutMs']).toBe(0)
 		none.close()
+	})
+
+	it('forwards only explicit worker logs before the server is ready', async () => {
+		page(serve(1, {}))
+		FakeWorker.answer = 'never'
+		const lines: StartupLog[] = []
+		const pending = start({ worker, cache: false, onBoot: () => {}, onStartupLog: line => lines.push(line) })
+		await until(() => FakeWorker.made[0]?.start !== undefined)
+		const w = FakeWorker.made[0]!
+		w.dispatch({ data: { message: 'private' } })
+		w.dispatch({ data: { paydayStartup: 'Checking SQLite' } })
+		const record = { message: 'seed change', level: 'DEBUG', attrs: { what: 'part A', did: 'released', count: 3 } }
+		w.dispatch({ data: { paydayStartup: record } })
+		w.dispatch({ data: { paydayStartup: { message: 'invalid', attrs: { nested: {} } } } })
+		w.dispatch({ data: { drpc: 'ready' } })
+		const box = await pending
+		w.dispatch({ data: { paydayStartup: 'after startup' } })
+		expect(lines).toEqual([{ message: 'Checking SQLite' }, record])
+		box.close()
 	})
 
 	it('ends the worker it made when the sandbox is closed', async () => {
