@@ -1064,21 +1064,19 @@ Two things are there for that, and a third that is the storage's:
   changes its labels, and says where the process comes up that its checkpoints
   are on a store that says it is write-once.
 
-  Tried on MinIO (`TestCheckpointsOnS3ObjectLock`, a bucket made with a default
-  retention in compliance mode): flob's layout — a blob, then a marker that
-  carries its labels — works on it as it is. An erase through flob is a delete
-  marker over the latest version, which the chain finds (`unkept`), and taking
-  the marker away brings the checkpoint back; a delete of a version is refused,
-  whoever's credentials ask; and a relabel is a new version, as locked as the
-  first, which is still beneath it. Not tried on AWS S3, whose documentation
-  asks a `PUT` of an object with an Object Lock retention for a `Content-MD5` or
-  checksum header, which flob sends only when it streams a blob. The Versity
-  S3 Gateway (v1.12.0) asks it as AWS documents it, and there a bucket's
-  default retention counts: every other `PUT` — a checkpoint's spooled blob,
-  its marker — is refused with `InvalidRequest`, and no checkpoint is written.
-  On a flob that sends the body's SHA-256 with every `PutObject` the same test
-  passes there as on MinIO, and that is the flob a bucket with Object Lock on
-  AWS S3 is likely to need too.
+  Tried on the Versity S3 Gateway v1.12.0, and before it on MinIO
+  (`TestCheckpointsOnS3ObjectLock`, a bucket made with a default retention in
+  compliance mode): flob's layout — a blob, then a marker that carries its
+  labels — works on it as it is. An erase through flob is a delete marker over
+  the latest version, which the chain finds (`unkept`), and taking the marker
+  away brings the checkpoint back; a delete of a version is refused, whoever's
+  credentials ask; and a relabel is a new version, as locked as the first,
+  which is still beneath it. A bucket with Object Lock requires a checksum on
+  every `PutObject`: the gateway refuses one with neither `Content-MD5` nor an
+  `x-amz-checksum-*` header (`InvalidRequest`), as AWS documents, and a bucket's
+  default retention is enough for it to ask. flob sends the body's SHA-256 as
+  `x-amz-checksum-sha256` with every `PutObject`, the blob and the marker alike.
+  MinIO did not ask. Not tried on AWS S3.
 
 **A directory promises what its disk does.** On an ordinary disk, whoever holds
 the process's user, or root, removes or rewrites any file in
