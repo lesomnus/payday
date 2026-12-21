@@ -163,6 +163,7 @@ type Issuer struct {
 	reuse    bool
 	quietIss bool
 	keep     bool
+	untyped  bool
 
 	codes   map[string]*grant
 	devices map[string]*device // by device code
@@ -403,6 +404,17 @@ func (is *Issuer) KeepRefreshToken(v bool) {
 	is.mu.Lock()
 	defer is.mu.Unlock()
 	is.keep = v
+}
+
+// UntypedAccessToken is whether the access tokens it issues from now on are
+// shaped as Ory Hydra's: typed `JWT` rather than at+jwt, `aud` an array, the
+// scopes in an `scp` array and no `scope`, an empty `ext` and an `nbf`, and no
+// `auth_time`. An API reads them with authoidc's `Config.UntypedAccessToken`,
+// and refuses them without it. False, the default, is the RFC 9068 profile.
+func (is *Issuer) UntypedAccessToken(v bool) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.untyped = v
 }
 
 // Clock replaces the issuer's clock, which stamps `iat`, `exp` and
@@ -1104,9 +1116,10 @@ func (is *Issuer) audienceOf(raw string) (string, bool) {
 	return "", false
 }
 
-// issue answers a token response: an access token in the RFC 9068 profile, an
-// ID token, and with `offline_access` -- or Hydra's `offline` -- a refresh
-// token, each bent by whatever [Fault] is on.
+// issue answers a token response: an access token in the RFC 9068 profile, or
+// Hydra's with [Issuer.UntypedAccessToken], an ID token, and with
+// `offline_access` -- or Hydra's `offline` -- a refresh token, each bent by
+// whatever [Fault] is on.
 func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resource, nonce string, authTime time.Time, family string, refreshes bool) {
 	now := is.now()
 	exp := now.Add(is.lifetime)
@@ -1129,10 +1142,20 @@ func (is *Issuer) issue(w http.ResponseWriter, c Client, subject, scope, resourc
 	}
 
 	jti := random()
-	access, err := is.sign("at+jwt", map[string]any{
+	typ, at := "at+jwt", map[string]any{
 		"iss": iss, "sub": subject, "aud": resource, "client_id": c.Id, "jti": jti,
 		"scope": scope, "iat": iat.Unix(), "exp": exp.Unix(), "auth_time": authTime.Unix(),
-	})
+	}
+	if is.untyped {
+		// Hydra v26's, claim for claim, as payday#487 records one: no
+		// `auth_time`, which it writes in ID tokens alone. No scope is `[]`.
+		typ, at = "JWT", map[string]any{
+			"iss": iss, "sub": subject, "aud": []string{resource}, "client_id": c.Id, "jti": jti,
+			"scp": append([]string{}, strings.Fields(scope)...), "ext": map[string]any{},
+			"iat": iat.Unix(), "nbf": iat.Unix(), "exp": exp.Unix(),
+		}
+	}
+	access, err := is.sign(typ, at)
 	if err != nil {
 		oauthError(w, http.StatusInternalServerError, "server_error", err.Error())
 		return

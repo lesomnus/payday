@@ -42,7 +42,9 @@ subject, client ID and token ID, and numeric issuance and expiry dates. The
 claims mapper runs only after those checks. `ReadAccess` exposes `ClientId`,
 `Subject`, `Audience`, `Scope`, `Id` (`jti`), `DateIssued`, `DateExpired` and
 `DateAuthenticated`. It accepts a verified token, not an untrusted JWT string.
-`Scope` is an optional space-separated string; its meaning remains yours. An
+`Scope` is read from an optional space-separated `scope` string, or, when the
+token has no `scope`, from an `scp` array of strings, which is what Hydra
+writes; any other form of either is refused. Its meaning remains yours. An
 unrecognized scope in the example grants no operation. The holder's policy and
 tenant wall still apply even to an operation the token permits.
 
@@ -50,9 +52,54 @@ For a static or custom key set, use
 `authoidc.AccessVerifier(verifier, resource, mapper)`. The supplied verifier must
 check issuer, signature and expiry; the wrapper also requires the resource
 audience. `authoidc.Verifier` and `Config.AccessToken: false` remain available
-for an endpoint that intentionally consumes OIDC ID tokens. An issuer using a
+for an endpoint that intentionally consumes OIDC ID tokens. An issuer whose
+access tokens are this profile but typed `JWT` is the next section. Any other
 proprietary access-token profile needs an explicit mapper and validation for
 that profile; turning off this option is not equivalent protection.
+
+## An issuer that does not type its access tokens
+
+Ory Hydra signs its JWT access tokens with protected `typ` `JWT`, the same as
+its ID tokens, and no setting changes it. `AccessToken` alone refuses all of
+them. Say so with `UntypedAccessToken`:
+
+```go
+h, err := authoidc.New(ctx, authoidc.Config{
+    Issuer: "https://hydra.example.com",
+    Audience: "urn:example:jobs:api",
+    AccessToken: true,
+    UntypedAccessToken: true,
+    Claims: mapper,
+})
+```
+
+For a static or custom key set it is
+`authoidc.UntypedAccessVerifier(verifier, resource, mapper)`. Without
+`AccessToken` it is a configuration error.
+
+A token typed `at+jwt` or `application/at+jwt` is checked as before. A token
+typed `JWT` -- exactly that; `jwt`, a missing type and any other type stay
+refused -- is held to everything else above, and is refused besides when its
+`aud` contains its own `client_id`, or it carries `nonce` or `at_hash`.
+
+This departs from [RFC 9068 §4](https://www.rfc-editor.org/rfc/rfc9068.html#section-4),
+which requires the type. What separates the two kinds of token instead is the
+audience, as [RFC 8725 §3.12](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.12)
+allows: an ID token's `aud` is the client it was issued to, and an access
+token's is the API. That holds only if your deployment keeps it true:
+
+- **The API's audience is no client's id at that issuer.** Use an identifier
+  such as `urn:example:jobs:api`, registered as an audience on the clients
+  that call the API, and never the id your page or terminal signs in as. If a
+  client were called what the API is, its ID tokens would be the API's.
+- **The login and consent app is trusted.** Hydra copies the claims it is
+  given into the ID token; one that wrote a misleading `aud` or `client_id`
+  there could make an ID token look like an access token.
+
+Hydra writes the scopes as an `scp` array and no `scope` by default, and
+`ReadAccess` reads it. It writes no `auth_time` in access tokens, so
+`DateAuthenticated` is zero, and [a recent sign-in](fresh-authentication.md)
+cannot be required from the access token alone.
 
 ## Start during an issuer outage and follow key rotation
 
