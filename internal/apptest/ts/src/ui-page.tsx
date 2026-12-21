@@ -50,7 +50,7 @@ w.__idOf = (b) => from(b).toString()
 new MutationObserver(() => {
 	const v = document.querySelector('[role="status"]')?.textContent ?? ''
 	if (v !== '' && w.__seen.at(-1) !== v) w.__seen.push(v)
-	if (/ MB read/.test(document.body.textContent ?? '')) w.__read = true
+	if (/\d+\.\d MB\s+\/\s+— MB\s+—%/.test(document.body.textContent ?? '')) w.__read = true
 }).observe(document.body, { subtree: true, childList: true, characterData: true })
 
 /** caller wraps a transport to say who is calling, as `shared.html` does. */
