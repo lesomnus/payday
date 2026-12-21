@@ -18,6 +18,24 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A file's path may be held to the caller's tenant
+
+**It applies to you** if your app keeps files and a caller of one tenant must
+not download another tenant's files, or upload into its namespace, by naming
+it in the path -- and you hold that in an interceptor of your own, or do not
+hold it at all. Nothing breaks if not: without the option the handler does
+what it did.
+
+`asset.WithTenantRule` is asked once the path's `_` or `@alias` is resolved,
+before the store is asked anything: `asset.OwnTenant`, the caller's own tenant
+only; `asset.InScope`, the tenants the wall lets the call see;
+`asset.ByMethod` for one rule for uploads and another for downloads. A tenant
+refused is answered 404, as one that is not there. An interceptor of yours that
+read `ref.url` saw `_` and `@alias` unresolved, and can go. A `serve.go` that
+`pd new` writes from now on shows the line in `Files`; one made before it is
+the app's, and the guide is
+[holding the tenant in a path to the caller's](guide/files.md#holding-the-tenant-in-a-path-to-the-callers).
+
 ## A file is a row's only when its bytes were sent for the row's tenant
 
 **It applies to you** if your app keeps files and any of these is true: a

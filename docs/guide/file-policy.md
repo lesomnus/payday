@@ -37,6 +37,13 @@ role that may search the manifests lists `Search` beside
 `/app.ManifestService/List`, as above. The resource stream is held so too,
 each row by its type's `Get`.
 
+A role that lists `/payday.AssetService/Upload` or `/payday.AssetService/Download`
+(`asset.MethodUpload`, `asset.MethodDownload`) allows the method, and says
+nothing of which tenant's files: a policy is not handed the path. Which
+tenants' namespaces a caller may name is held where the file handler is made,
+`asset.WithTenantRule`; see
+[files](files.md#holding-the-tenant-in-a-path-to-the-callers).
+
 `rbacfile.Open(rbacfile.Config{File: path})` validates the first document before
 serving. Run its `Spin` worker for refreshes (five seconds by default), and put
 its `Interceptor()` before authentication and authorization. Each unary request
