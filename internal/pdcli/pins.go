@@ -24,7 +24,9 @@ const paydayModule = "buf.build/payday/payday"
 // buf.lock names is pinned to the commit it names there, and payday's options
 // to the newest commit of the label the app's buf.yaml gives them, which
 // follows main (`.github/workflows/bsr.yaml`). Every other pin stays where it
-// was.
+// was. That payday's lock is what it was built against is held by
+// TestPaydaysBufLockIsTheProtosItsGoModRequires: each commit it pins carries
+// the files of the Go module its go.mod requires (payday#518).
 //
 // # Why an upgrade moves them at all
 //
