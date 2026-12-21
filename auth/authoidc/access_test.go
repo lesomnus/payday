@@ -195,3 +195,218 @@ func TestNewCanRequireAccessTokens(t *testing.T) {
 	_, err = h.Handle(with("Bearer " + p.access(t, "JWT", c)))
 	x.ErrorContains(err, "typ")
 }
+
+// hydraClient is the client a Hydra-shaped token was issued to, and the
+// audience of its ID tokens.
+const hydraClient = "demo"
+
+// hydraAccess is an access token as Ory Hydra v26 signs one with
+// `strategies.access_token: jwt`, claim for claim: typed `JWT` (see
+// [idp.access]), scopes in `scp`, no `scope` and no `auth_time`.
+func hydraAccess() map[string]any {
+	now := time.Now()
+	return map[string]any{
+		"aud": []string{audience}, "client_id": hydraClient,
+		"exp": now.Add(time.Hour).Unix(), "ext": map[string]any{}, "iat": now.Unix(),
+		"iss": issuer, "jti": "2a97c08d-access", "nbf": now.Unix(),
+		"scp": []string{"openid", "offline", "jobs.read"}, "sub": "01a276da-subject",
+	}
+}
+
+// hydraId is the ID token Hydra signs beside it.
+func hydraId() map[string]any {
+	now := time.Now()
+	return map[string]any{
+		"aud": []string{hydraClient}, "at_hash": "dGhlLWhhc2g", "auth_time": now.Add(-time.Minute).Unix(),
+		"exp": now.Add(time.Hour).Unix(), "iat": now.Unix(), "iss": issuer, "jti": "5c1e-id",
+		"nonce": "the-nonce", "rat": now.Add(-time.Minute).Unix(), "sid": "a-session", "sub": "01a276da-subject",
+	}
+}
+
+func (p *idp) untypedVerifier(aud string, claims authoidc.Claims) auth.Handler {
+	keys := &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&p.key.PublicKey}}
+	// As accessVerifier: the audience is the wrapper's to require.
+	v := oidc.NewVerifier(issuer, keys, &oidc.Config{SkipClientIDCheck: true})
+	return authoidc.UntypedAccessVerifier(v, aud, claims)
+}
+
+func TestAnUntypedAccessTokenIsReadWhenTheIssuerSaysSo(t *testing.T) {
+	x := require.New(t)
+	p := newIdp(t)
+	var got authoidc.AccessClaims
+	h := p.untypedVerifier(audience, func(_ context.Context, token *oidc.IDToken) (auth.Identity, error) {
+		var err error
+		got, err = authoidc.ReadAccess(token, audience)
+		if err != nil {
+			return auth.Identity{}, err
+		}
+		return auth.Identity{Authority: "roster", Id: got.Subject, Grant: frame.Whole()}, nil
+	})
+	id, err := h.Handle(with("Bearer " + p.access(t, "JWT", hydraAccess())))
+	x.NoError(err)
+	x.Equal("01a276da-subject", id.Id)
+	x.Equal(hydraClient, got.ClientId)
+	x.Equal([]string{"openid", "offline", "jobs.read"}, got.Scope)
+	x.True(got.DateAuthenticated.IsZero(), "Hydra writes auth_time in ID tokens only")
+	x.True(id.DateAuthenticated.IsZero())
+
+	// The default refuses the same token, by its type.
+	_, err = p.accessVerifier(audience, nil).Handle(with("Bearer " + p.access(t, "JWT", hydraAccess())))
+	x.ErrorContains(err, "typ at+jwt")
+
+	// A token typed at+jwt is held to what it is held to without the option,
+	// and nothing more: its `aud` may name its client too.
+	for _, typ := range []string{"at+jwt", "application/at+jwt"} {
+		c := accessGood()
+		c["aud"] = []string{audience, c["client_id"].(string)}
+		c["nonce"] = "not an ID token's here"
+		_, err := p.untypedVerifier(audience, nil).Handle(with("Bearer " + p.access(t, typ, c)))
+		x.NoError(err, typ)
+		_, err = p.accessVerifier(audience, nil).Handle(with("Bearer " + p.access(t, typ, c)))
+		x.NoError(err, typ)
+	}
+}
+
+func TestAnUntypedAccessTokenRefusesAnIdToken(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		typ    string
+		claims func() map[string]any
+		why    string
+	}{
+		{"Hydra's ID token", "JWT", hydraId, "audience"},
+		{"Hydra's ID token with client_id", "JWT", func() map[string]any {
+			c := hydraId()
+			c["client_id"] = hydraClient
+			return c
+		}, "audience"},
+		// The one the audience rule is for: a client called what the API is,
+		// and a consent app that wrote a client_id into its ID token. Nothing
+		// else about it tells it from an access token.
+		{"ID token of a client called as the API", "JWT", func() map[string]any {
+			c := hydraId()
+			c["aud"], c["client_id"] = []string{audience}, audience
+			delete(c, "nonce")
+			delete(c, "at_hash")
+			return c
+		}, "names its own client as audience"},
+		{"nonce", "JWT", func() map[string]any {
+			c := hydraAccess()
+			c["nonce"] = "the-nonce"
+			return c
+		}, "nonce or at_hash"},
+		{"at_hash", "JWT", func() map[string]any {
+			c := hydraAccess()
+			c["at_hash"] = "dGhlLWhhc2g"
+			return c
+		}, "nonce or at_hash"},
+		{"null nonce", "JWT", func() map[string]any {
+			c := hydraAccess()
+			c["nonce"] = nil
+			return c
+		}, "nonce or at_hash"},
+		{"missing type", "", hydraAccess, "typ at+jwt or JWT"},
+		{"lower-case type", "jwt", hydraAccess, "typ at+jwt or JWT"},
+		{"media type", "application/jwt", hydraAccess, "typ at+jwt or JWT"},
+		{"logout token", "logout+jwt", hydraAccess, "typ at+jwt or JWT"},
+		{"DPoP proof", "dpop+jwt", hydraAccess, "typ at+jwt or JWT"},
+		{"empty audience", "JWT", func() map[string]any {
+			c := hydraAccess()
+			c["aud"] = []string{}
+			return c
+		}, "audience"},
+		{"wrong resource", "JWT", func() map[string]any {
+			c := hydraAccess()
+			c["aud"] = []string{"urn:elsewhere:api"}
+			return c
+		}, "audience"},
+		{"missing client", "JWT", func() map[string]any {
+			c := hydraAccess()
+			delete(c, "client_id")
+			return c
+		}, "client_id and jti"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := require.New(t)
+			p := newIdp(t)
+			called := false
+			h := p.untypedVerifier(audience, func(context.Context, *oidc.IDToken) (auth.Identity, error) {
+				called = true
+				return auth.Identity{Id: "invented"}, nil
+			})
+			_, err := h.Handle(with("Bearer " + p.access(t, tc.typ, tc.claims())))
+			x.ErrorContains(err, tc.why)
+			x.NotErrorIs(err, auth.ErrNoCredential)
+			x.False(called, "invalid tokens must not reach the mapper")
+		})
+	}
+	_, err := newIdp(t).untypedVerifier("", nil).Handle(with("Bearer x"))
+	require.ErrorIs(t, err, authoidc.ErrNoAudience)
+}
+
+func TestAnUntypedAccessTokenIsAnAccessToken(t *testing.T) {
+	_, err := authoidc.New(t.Context(), authoidc.Config{Issuer: issuer, Audience: audience, UntypedAccessToken: true, Lazy: true})
+	require.ErrorContains(t, err, "set AccessToken too")
+	_, err = authoidc.New(t.Context(), authoidc.Config{Issuer: issuer, Audience: audience, AccessToken: true, UntypedAccessToken: true, Lazy: true})
+	require.NoError(t, err)
+}
+
+func TestScopeIsReadFromScpWhenThereIsNoScope(t *testing.T) {
+	p := newIdp(t)
+	read := func(t *testing.T, edit func(map[string]any)) (authoidc.AccessClaims, error) {
+		c := accessGood()
+		delete(c, "scope")
+		edit(c)
+		var got authoidc.AccessClaims
+		var rerr error
+		h := p.accessVerifier(audience, func(_ context.Context, token *oidc.IDToken) (auth.Identity, error) {
+			got, rerr = authoidc.ReadAccess(token, audience)
+			return auth.Identity{Id: "x"}, nil
+		})
+		_, err := h.Handle(with("Bearer " + p.access(t, "at+jwt", c)))
+		if err != nil {
+			return got, err
+		}
+		return got, rerr
+	}
+	t.Run("an array", func(t *testing.T) {
+		got, err := read(t, func(c map[string]any) { c["scp"] = []string{"jobs.read", "jobs.approve"} })
+		require.NoError(t, err)
+		require.Equal(t, []string{"jobs.read", "jobs.approve"}, got.Scope)
+	})
+	t.Run("an empty array", func(t *testing.T) {
+		got, err := read(t, func(c map[string]any) { c["scp"] = []string{} })
+		require.NoError(t, err)
+		require.Empty(t, got.Scope)
+	})
+	t.Run("scope wins", func(t *testing.T) {
+		got, err := read(t, func(c map[string]any) {
+			c["scope"], c["scp"] = "jobs.read", []string{"jobs.read", "jobs.approve"}
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"jobs.read"}, got.Scope)
+	})
+	t.Run("scope wins over a malformed scp", func(t *testing.T) {
+		got, err := read(t, func(c map[string]any) { c["scope"], c["scp"] = "jobs.read", 42 })
+		require.NoError(t, err)
+		require.Equal(t, []string{"jobs.read"}, got.Scope)
+	})
+	for name, scp := range map[string]any{
+		"string":          "jobs.read jobs.approve",
+		"number":          42,
+		"null":            nil,
+		"object":          map[string]any{"jobs.read": true},
+		"number element":  []any{"jobs.read", 42},
+		"null element":    []any{"jobs.read", nil},
+		"empty element":   []string{"jobs.read", ""},
+		"space element":   []string{"jobs.read jobs.approve"},
+		"invalid element": []string{"jobs\\read"},
+		"nested array":    []any{[]string{"jobs.read"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := read(t, func(c map[string]any) { c["scp"] = scp })
+			require.Error(t, err)
+			require.NotErrorIs(t, err, auth.ErrNoCredential)
+		})
+	}
+}
