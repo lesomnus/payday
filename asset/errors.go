@@ -66,15 +66,15 @@ func failed(ctx context.Context, err error) error {
 	return &StoreError{Err: err}
 }
 
-// errUnclaimable is a `ref` whose digest neither the tenant's namespace nor
-// the store's pool holds.
+// errUnclaimable is a `ref` whose digest the tenant's namespace does not
+// hold, and that no upload of the tenant's straight to a bucket holds either.
 //
 // FailedPrecondition and not InvalidArgument: the request is well written,
-// and what it points at is not there -- never uploaded, erased since, or
-// uploaded under another namespace of a store that cannot link from its
-// pool. The field rides beside the
-// message as [pderr] puts it, in a `google.rpc.BadRequest`, so a form reading
-// violations finds it as it finds every other.
+// and what it points at is not there -- never uploaded for this tenant,
+// erased since, or uploaded for another. One value for all three, so that
+// the refusal says nothing of what another tenant holds. The field rides
+// beside the message as [pderr] puts it, in a `google.rpc.BadRequest`, so a
+// form reading violations finds it as it finds every other.
 var errUnclaimable = func() error {
 	s, err := status.New(codes.FailedPrecondition, "ref.digest: nothing was uploaded under this digest").
 		WithDetails(&errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{{

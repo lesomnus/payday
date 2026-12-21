@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 )
@@ -250,6 +251,32 @@ func TestClaimIn(t *testing.T) {
 				require.Equal(t, tt.at, field)
 			})
 		}
+	})
+
+	// A file inside a column is found as one that is the column is: in the
+	// row's tenant's namespace and nowhere else, so a row of another tenant
+	// that names this one's files by digest is refused at each, as though
+	// nobody had uploaded them.
+	t.Run("a file of another tenant is refused at its place", func(t *testing.T) {
+		other := newTenant()
+		theirs := func(a *pdpb.Asset) (*pdpb.Asset, error) { return s.Claim(ctx, other, a) }
+		for _, tt := range []struct {
+			field protoreflect.Name
+			at    string
+		}{
+			{"doc", "doc.file.ref.digest"},
+			{"files", "files[0].ref.digest"},
+			{"named", `named["a"].pages[0].file.ref.digest`},
+		} {
+			m := row(t)
+			err := ClaimIn(m, md.Fields().ByName(tt.field), theirs)
+			code, field := violated(t, err)
+			require.Equal(t, codes.FailedPrecondition, code, tt.field)
+			require.Equal(t, tt.at, field)
+			require.Equal(t, "nothing was uploaded under this digest", pderr.Violations(err)[0].Why)
+		}
+		_, err := read(t, s, other, one)
+		require.Equal(t, codes.NotFound, status.Code(err), "nothing came to the other tenant")
 	})
 
 	t.Run("a column with no file set holds none", func(t *testing.T) {

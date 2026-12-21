@@ -172,13 +172,13 @@ func TestAFileNobodyUploadedInsideAColumnIsRefusedAtItsPlace(t *testing.T) {
 	}
 }
 
-// TestAFileInsideAColumnIsTheRowsTenants: [TestAFileOfAnotherTenantIsClaimedByItsDigest]
+// TestAFileInsideAColumnIsTheRowsTenants: [TestAFileOfAnotherTenantIsNotClaimedByItsDigest]
 // and [TestACallerOfSeveralTenantsClaimsInTheRowsTenant] of a file inside a
 // column. A caller of two tenants writing a row of the other has every file in
-// it claimed in the other's namespace -- one uploaded for the caller's own
-// among them -- on an Add and on a Patch, whose tenant is read from the row;
-// and a caller of one tenant cannot reach a row of another to claim anything
-// through.
+// it claimed in the other's namespace, on an Add and on a Patch, whose tenant
+// is read from the row; one uploaded for the caller's own is refused at its
+// place, as one nobody uploaded is; and a caller of one tenant cannot reach a
+// row of another to claim anything through.
 func TestAFileInsideAColumnIsTheRowsTenants(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -189,16 +189,34 @@ func TestAFileInsideAColumnIsTheRowsTenants(t *testing.T) {
 	theirs := uploadedFor(t, b, ctx, other, "for other")
 	url := func(a *pdpb.Asset) string { return b.Assets.URL(other, a.GetRef().GetDigest()) }
 
+	_, err := b.Walled.Robot().Add(both, app.RobotAddRequest_builder{
+		Tenant:  app.TenantRef_builder{Id: other.Bytes()}.Build(),
+		Alias:   "arm-01",
+		Picture: picture(theirs, theirs),
+		Photos:  []*pdpb.Asset{mine},
+	}.Build())
+	x.Equal(codes.FailedPrecondition, status.Code(err), err)
+	x.Equal([]string{"photos[0].ref.digest"}, violated(err), "uploaded for the caller's own tenant")
+
+	uploadedFor(t, b, ctx, other, "for acme")
 	v, err := b.Walled.Robot().Add(both, app.RobotAddRequest_builder{
 		Tenant:  app.TenantRef_builder{Id: other.Bytes()}.Build(),
 		Alias:   "arm-01",
 		Picture: picture(theirs, mine),
 		Photos:  []*pdpb.Asset{mine},
 	}.Build())
-	x.NoError(err)
+	x.NoError(err, "uploaded for the row's")
 	x.Equal([]string{url(theirs), url(mine), url(mine)}, urlsOf(nestedFiles(v)), "a file of the caller's tenant was claimed in the caller's")
 
 	again := uploadedFor(t, b, ctx, b.Tenant, "for acme, again")
+	_, err = b.Walled.Robot().Patch(both, app.RobotPatchRequest_builder{
+		Ref:              app.RobotRef_builder{Id: v.GetId()}.Build(),
+		Picture:          picture(again),
+		DateUpdatedForce: z.Ptr(true),
+	}.Build())
+	x.Equal(codes.FailedPrecondition, status.Code(err), err)
+	x.Equal([]string{"picture.original.file.ref.digest"}, violated(err))
+	uploadedFor(t, b, ctx, other, "for acme, again")
 	v, err = b.Walled.Robot().Patch(both, app.RobotPatchRequest_builder{
 		Ref:              app.RobotRef_builder{Id: v.GetId()}.Build(),
 		Picture:          picture(again),

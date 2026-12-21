@@ -47,11 +47,12 @@ import (
 // is the one the commands' calls carry, put on the client with
 // [assetclient.WithAuth].
 //
-// A file goes to the namespace of the caller's own tenant, and a row of
-// another tenant takes it from there where the store can link from its pool,
-// as flob's memory, directory, database, S3 and OPFS stores can (its HTTP
-// stores cannot). A caller who is of no tenant, or whose server keeps
-// files in a store that cannot, names the row's with `--files-for`.
+// A file goes to the namespace of the caller's own tenant, and a row takes
+// only a file its own tenant's namespace holds: one uploaded for another
+// tenant is refused, as though nothing had been uploaded, on every store. A
+// caller who writes a row of a tenant other than their own, or who is of no
+// tenant, names the row's with `--files-for`, and the refusal of a write
+// without it says so.
 //
 // `--in protojson` reads no `"@path"`, as it reads no reference: it is
 // protojson exactly, and a string is not a `payday.Asset` there.
@@ -274,9 +275,9 @@ func mediaTypeOf(name string) string {
 
 // misplaced is `err`, a refusal of a call whose files were uploaded before it,
 // with --files-for named where the row could not take them: a `ref.digest`
-// refused is a file the row's tenant's namespace does not hold and its store
-// did not take from elsewhere, and the one way the command line puts it in
-// another is the tenant it uploaded for.
+// refused is a file the row's tenant's namespace does not hold -- uploaded,
+// but for another tenant, which a row never takes from -- and the one way the
+// command line puts it in the row's is the tenant it uploads for.
 func (n *named) misplaced(err error) error {
 	if status.Code(err) != codes.FailedPrecondition {
 		return err
@@ -293,8 +294,8 @@ func (n *named) misplaced(err error) error {
 
 	files := strings.Join(n.uploaded, ", ")
 	if n.tenant.IsZero() {
-		return fmt.Errorf("%w\n%s went to the caller's own tenant, and the row's did not take it from there: for a row of another, say its tenant with --files-for <tenant>", err, files)
+		return fmt.Errorf("%w\n%s was uploaded for the caller's own tenant, and a row takes only a file uploaded for its own: for a row of another tenant, say that tenant with --files-for <tenant>", err, files)
 	}
 
-	return fmt.Errorf("%w\n%s went to tenant %s (--files-for), and the row's did not take it from there: is the row of that one?", err, files, n.tenant)
+	return fmt.Errorf("%w\n%s was uploaded for tenant %s (--files-for), and a row takes only a file uploaded for its own: is the row of that one?", err, files, n.tenant)
 }

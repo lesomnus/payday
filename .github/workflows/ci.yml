@@ -508,6 +508,22 @@ jobs:
           go test -count=1 -run '^TestCheckpointsOnS3ObjectLock$' -v ./trail/ | tee "$RUNNER_TEMP/s3.out"
           grep -q -- '--- PASS: TestCheckpointsOnS3ObjectLock' "$RUNNER_TEMP/s3.out"
 
+      # The files' direct upload (asset), against the same MinIO: an ask
+      # signed for one tenant's namespace, the PUT, the claim that takes it,
+      # and another tenant that knows the digest getting nothing. Not a
+      # write-once claim; here because this is where a bucket is. The tests
+      # skip themselves without PDTEST_S3, so the step asks that each ran.
+      - name: files on an S3 bucket
+        shell: bash
+        env:
+          PDTEST_S3: http://pdtest:pdtest-secret@127.0.0.1:9000/pdtest-assets
+        run: |
+          curl -sf --aws-sigv4 'aws:amz:us-east-1:s3' --user pdtest:pdtest-secret -X PUT http://127.0.0.1:9000/pdtest-assets
+          go test -count=1 -run '^(TestADigestAloneReachesNothing|TestADigestAloneReachesNothingOverHTTP|TestAnUploadStraightToTheBucketIsTheTenantsOwn|TestTheDirectUploadThroughTheHandler|TestCopy|TestTheRequestsOfOneNewFileOnS3)$' -v ./asset/ | tee "$RUNNER_TEMP/assets-s3.out"
+          for t in TestADigestAloneReachesNothing/s3 TestADigestAloneReachesNothingOverHTTP/s3 TestAnUploadStraightToTheBucketIsTheTenantsOwn/s3 TestTheDirectUploadThroughTheHandler/s3 TestCopy/s3 TestTheRequestsOfOneNewFileOnS3; do
+            grep -q -- "--- PASS: $t " "$RUNNER_TEMP/assets-s3.out" || { echo "$t did not run"; exit 1; }
+          done
+
       - name: in a directory that keeps what it is given
         shell: bash
         run: |

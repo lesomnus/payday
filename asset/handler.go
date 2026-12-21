@@ -85,12 +85,16 @@ const (
 // chain, which is a handler every new interceptor would have to be added to
 // by hand, and the one an app forgot would be the door it was missing from.
 //
-// What the chain does is admit, and the handler adds nothing to it: which
-// tenants the call may see is not asked of the namespace in the path, since
-// the namespace says where a file is and the digest is the access right (see
-// the package comment). Inside the chain, a download of a digest the
-// namespace does not hold is refused NotFound, in the same words as an alias
-// that names no tenant. The bytes are moved once the chain has answered, on a
+// What the chain does is admit, and the handler adds nothing to it: it does
+// not compare the tenant in the path with the caller's, so whether a caller
+// of one tenant may upload to another's namespace, or download from it, is
+// the app's policy or an interceptor of its own, deciding by the request's
+// `ref.url`. What the handler does hold to is the namespace: an upload lands
+// in the one the path names, or is signed for it, and an ask and a download
+// look in it and nowhere else (see the package comment). Inside the chain, a
+// download of a digest the namespace does not hold is refused NotFound, in
+// the same words as an alias that names no tenant -- and in the same words
+// whether another tenant holds that digest or nobody does. The bytes are moved once the chain has answered, on a
 // context that keeps what the chain put there and not its deadline: the
 // deadline a unary call is given is a call's, and a file of a gigabyte is not
 // one call's worth of time. It ends when the request does.
@@ -118,16 +122,21 @@ const (
 //	{"upload": {"method": "PUT", "url": "https://bucket.example/…", "headers": {…}, "expires": "2026-12-11T10:05:00Z"}}
 //	{"upload": {"method": "POST", "url": "/assets/<tenant>"}}
 //
-// The first is that the store holds the file, now in the namespace, and
-// nothing is to be sent: the answer is what the bytes would have been
-// answered with. The second is a request the store signed ([flob.UploadPresigner]):
-// the bytes are its whole body, sent with exactly the headers given -- the
-// size and the digest among them, which the bucket holds the bytes to -- and
-// nothing else, the credential of this server above all, until `expires`. A
-// bucket that answers it 412 holds the bytes already. The third is this
-// server's own upload path, with the identifier in it, where the bytes are
-// sent as above. A URL that is a path is this server's; any other is not, and
-// is sent nothing of the app's. See [Store.ask] for which, and why.
+// The first is that the namespace the path names holds the file, and nothing
+// is to be sent: the answer is what the bytes would have been answered with.
+// The second is a request the store signed for that namespace
+// ([flob.NamespaceUploader]): the bytes are its whole body, sent with exactly
+// the headers given -- the size and the digest among them, which the bucket
+// holds the bytes to -- and nothing else, the credential of this server above
+// all, until `expires`. The bytes are then the namespace's own upload, which a
+// claim of a row of that tenant takes in, and nobody else's. The third is
+// this server's own upload path, with the identifier in it, where the bytes
+// are sent as above. A URL that is a path is this server's; any other is not,
+// and is sent nothing of the app's.
+//
+// Which is asked of that namespace alone: a digest another tenant holds is
+// answered as one nobody holds, the second or the third, by the same requests
+// to the store. See [Store.ask] for which, and why.
 //
 // An ask is held to [Store.UploadLimit] by the size it says, 413 as for the
 // bytes. It is a call of [MethodUpload] as the upload of the bytes is, and an

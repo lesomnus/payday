@@ -135,14 +135,24 @@ func TestAFileGoesUpIsWrittenOnARowAndComesDown(t *testing.T) {
 	x.Equal([]string{"manual.ref.size"}, violated(err))
 }
 
-// TestAFileOfAnotherTenantIsClaimedByItsDigest: a digest uploaded under
-// another tenant's namespace is, to a row of this one, a file the store holds
-// -- whether a row of the other refers to it or not -- and the row takes it
-// into its own tenant's namespace: whoever knows the digest may write it on a
-// row. Until then it is not downloaded from this tenant's.
-func TestAFileOfAnotherTenantIsClaimedByItsDigest(t *testing.T) {
+// TestAFileOfAnotherTenantIsNotClaimedByItsDigest: a digest uploaded under
+// another tenant's namespace is, to a row of this one, a digest nothing was
+// uploaded under -- whether a row of the other refers to it or not, and
+// whatever size the request says. The write is refused as one naming a digest
+// nobody holds is, in the same words; no row is written, nothing comes to
+// this tenant's namespace, and the other's file is as it was. It used to be
+// taken in (payday#447). What works is beside it: the bytes uploaded for the
+// row's tenant, or the file copied there by the app's own code.
+func TestAFileOfAnotherTenantIsNotClaimedByItsDigest(t *testing.T) {
 	b, ctx := build(t)
 	other := b.another(t, ctx, "other")
+	add := func(alias string, a *pdpb.Asset) (*app.Robot, error) {
+		return b.Walled.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
+			Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
+			Alias:  alias,
+			Manual: a,
+		}.Build())
+	}
 
 	uploaded := uploadedFor(t, b, ctx, other, "other's, uploaded")
 	held := uploadedFor(t, b, ctx, other, "other's, held")
@@ -152,29 +162,59 @@ func TestAFileOfAnotherTenantIsClaimedByItsDigest(t *testing.T) {
 	for what, a := range map[string]*pdpb.Asset{"uploaded": uploaded, "held": held} {
 		t.Run(what, func(t *testing.T) {
 			x := require.New(t)
+			content := "other's, " + what
 			url := b.Assets.URL(b.Tenant, a.GetRef().GetDigest())
+
+			for _, size := range []int64{0, int64(len(content)), int64(len(content)) + 1} {
+				named := proto.Clone(a).(*pdpb.Asset)
+				named.GetRef().SetSize(size)
+				_, err := add("arm-"+what, named)
+				x.Equal(codes.FailedPrecondition, status.Code(err), err)
+				x.Equal([]string{"manual.ref.digest"}, violated(err))
+
+				never := nowhere("never uploaded, " + what)
+				never.GetRef().SetSize(size)
+				_, none := add("arm-"+what, never)
+				x.True(proto.Equal(status.Convert(none).Proto(), status.Convert(err).Proto()), "the refusal of a digest nobody uploaded: %v, %v", err, none)
+			}
 
 			res, body := send(t, b.serving(t), http.MethodGet, url, nil, "@acme/admin")
 			x.Equal(http.StatusNotFound, res.StatusCode, body)
+			_, size, _, err := b.Assets.Open(ctx, other, a.GetRef().GetDigest())
+			x.NoError(err, "the other's file is the other's")
+			x.EqualValues(len(content), size)
 
-			v, err := b.Walled.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
-				Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
-				Alias:  "arm-" + what,
-				Manual: a,
-			}.Build())
+			// Copied by the app, the file is this tenant's, and the row --
+			// not written by the refusals -- is written now.
+			_, err = b.Assets.Copy(ctx, other, b.Tenant, a.GetRef().GetDigest())
 			x.NoError(err)
+			v, err := add("arm-"+what, a)
+			x.NoError(err, "a refused write stored a row")
 			x.Equal(url, v.GetManual().GetRef().GetUrl())
-
 			res, body = send(t, b.serving(t), http.MethodGet, url, nil, "@acme/admin")
 			x.Equal(http.StatusOK, res.StatusCode, body)
-			x.Equal("other's, "+what, body)
+			x.Equal(content, body)
 		})
 	}
+
+	// Uploaded for this tenant over HTTP, the same bytes are this tenant's.
+	t.Run("uploaded for the row's tenant", func(t *testing.T) {
+		x := require.New(t)
+		a := uploadedFor(t, b, ctx, other, "other's, and uploaded for acme too")
+		_, err := add("arm-again", a)
+		x.Equal(codes.FailedPrecondition, status.Code(err), err)
+		mine := fileOf(t, b, "other's, and uploaded for acme too", "")
+		x.Equal(a.GetRef().GetDigest(), mine.GetRef().GetDigest())
+		v, err := add("arm-again", mine)
+		x.NoError(err)
+		x.Equal(b.Assets.URL(b.Tenant, mine.GetRef().GetDigest()), v.GetManual().GetRef().GetUrl())
+	})
 }
 
 // TestACallerOfSeveralTenantsClaimsInTheRowsTenant: one call may see several
 // tenants and write in any of them, and the file is the row's tenant's --
-// never the caller's own, wherever it was uploaded.
+// never the caller's own. A file uploaded for the caller's own tenant is not
+// one a row of the other takes: it is uploaded for the row's.
 func TestACallerOfSeveralTenantsClaimsInTheRowsTenant(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -192,11 +232,19 @@ func TestACallerOfSeveralTenantsClaimsInTheRowsTenant(t *testing.T) {
 	x.NoError(err)
 	x.Equal(b.Assets.URL(other, theirs.GetRef().GetDigest()), v.GetManual().GetRef().GetUrl())
 
-	// A file uploaded for the caller's own tenant is taken into the row's.
-	v, err = b.Walled.Robot().Add(both, app.RobotAddRequest_builder{
+	// A file uploaded for the caller's own tenant is refused on a row of
+	// the other, and the same bytes uploaded for the other are taken.
+	_, err = b.Walled.Robot().Add(both, app.RobotAddRequest_builder{
 		Tenant: app.TenantRef_builder{Id: other.Bytes()}.Build(),
 		Alias:  "arm-02",
 		Manual: mine,
+	}.Build())
+	x.Equal(codes.FailedPrecondition, status.Code(err), err)
+	x.Equal([]string{"manual.ref.digest"}, violated(err))
+	v, err = b.Walled.Robot().Add(both, app.RobotAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: other.Bytes()}.Build(),
+		Alias:  "arm-02",
+		Manual: uploadedFor(t, b, ctx, other, "for acme"),
 	}.Build())
 	x.NoError(err)
 	x.Equal(b.Assets.URL(other, mine.GetRef().GetDigest()), v.GetManual().GetRef().GetUrl(), "a file of the caller's tenant was claimed in the caller's")
@@ -423,9 +471,9 @@ func TestAnAddManyRefusalSaysWhichItemAndWhichField(t *testing.T) {
 
 // TestAFileIsTheTenantsOfItsRowHoweverFarAway: a pairing reaches its tenant
 // through its lead robot, and its file is claimed for that tenant on an Add
-// and on a Patch, wherever it was uploaded; a tenant's own file is the
-// tenant's, attached by a Patch, and refused on an Add -- there is no tenant
-// yet to claim it for.
+// and on a Patch -- and only a file uploaded for that tenant; a tenant's own
+// file is the tenant's, attached by a Patch, and refused on an Add -- there
+// is no tenant yet to claim it for.
 func TestAFileIsTheTenantsOfItsRowHoweverFarAway(t *testing.T) {
 	b, ctx := build(t)
 	as := b.as(ctx)
@@ -465,8 +513,24 @@ func TestAFileIsTheTenantsOfItsRowHoweverFarAway(t *testing.T) {
 		x.NoError(err)
 		x.Equal(b.Assets.URL(b.Tenant, again.GetRef().GetDigest()), v.GetPlan().GetRef().GetUrl())
 
-		// Uploaded for another tenant, and taken into the row's.
+		// Uploaded for another tenant: refused, as a plan never uploaded
+		// is, and the row keeps the plan it had.
 		theirs := uploadedFor(t, b, ctx, other, "another tenant's plan")
+		_, err = b.Walled.Pairing().Patch(as, app.PairingPatchRequest_builder{
+			Ref:  app.PairingRef_builder{Id: v.GetId()}.Build(),
+			Plan: theirs,
+		}.Build())
+		x.Equal(codes.FailedPrecondition, status.Code(err), err)
+		x.Equal([]string{"plan.ref.digest"}, violated(err))
+		kept, err := b.Walled.Pairing().Get(as, app.PairingGetRequest_builder{Ref: app.PairingRef_builder{Id: v.GetId()}.Build()}.Build())
+		x.NoError(err)
+		x.Equal(b.Assets.URL(b.Tenant, again.GetRef().GetDigest()), kept.GetPlan().GetRef().GetUrl(), "the refused patch changed the plan")
+		_, _, _, err = b.Assets.Open(ctx, b.Tenant, theirs.GetRef().GetDigest())
+		x.Equal(codes.NotFound, status.Code(err), "nothing came to the row's tenant")
+
+		// Copied by the app, it is the row's tenant's.
+		_, err = b.Assets.Copy(ctx, other, b.Tenant, theirs.GetRef().GetDigest())
+		x.NoError(err)
 		v, err = b.Walled.Pairing().Patch(as, app.PairingPatchRequest_builder{
 			Ref:  app.PairingRef_builder{Id: v.GetId()}.Build(),
 			Plan: theirs,
@@ -494,12 +558,25 @@ func TestAFileIsTheTenantsOfItsRowHoweverFarAway(t *testing.T) {
 		x.NoError(err)
 		x.Equal(b.Assets.URL(b.Tenant, logo.GetRef().GetDigest()), v.GetLogo().GetRef().GetUrl())
 
-		// Another tenant's upload is taken into this one's, and another
-		// tenant's row is not one this caller can attach anything to.
+		// Another tenant's upload is refused, and the logo is the one the
+		// tenant had; uploaded for this one, the same bytes are taken. And
+		// another tenant's row is not one this caller can attach anything
+		// to.
 		theirs := uploadedFor(t, b, ctx, other, "other's logo")
-		v, err = b.Walled.Tenant().Patch(as, app.TenantPatchRequest_builder{
+		_, err = b.Walled.Tenant().Patch(as, app.TenantPatchRequest_builder{
 			Ref:              tenant,
 			Logo:             theirs,
+			DateUpdatedForce: z.Ptr(true),
+		}.Build())
+		x.Equal(codes.FailedPrecondition, status.Code(err), err)
+		x.Equal([]string{"logo.ref.digest"}, violated(err))
+		kept, err := b.Walled.Tenant().Get(as, app.TenantGetRequest_builder{Ref: tenant}.Build())
+		x.NoError(err)
+		x.Equal(b.Assets.URL(b.Tenant, logo.GetRef().GetDigest()), kept.GetLogo().GetRef().GetUrl(), "the refused patch changed the logo")
+
+		v, err = b.Walled.Tenant().Patch(as, app.TenantPatchRequest_builder{
+			Ref:              tenant,
+			Logo:             uploadedFor(t, b, ctx, b.Tenant, "other's logo"),
 			DateUpdatedForce: z.Ptr(true),
 		}.Build())
 		x.NoError(err)

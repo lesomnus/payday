@@ -293,8 +293,9 @@ func (p seesBoth) Where(context.Context, gate.Call) (frame.Tenants, error) {
 
 // TestACommandUploadsForTheTenantItIsTold: a caller who sees two tenants
 // attaches a file to a row of the one that is not their own. Without
-// --files-for the file goes to their own tenant's namespace, and the row
-// takes it from there; with it, to the row's.
+// --files-for the file goes to their own tenant's namespace, which the row
+// does not take from, and the refusal says to name the row's; with it, to the
+// row's, which it takes.
 func TestACommandUploadsForTheTenantItIsTold(t *testing.T) {
 	x := require.New(t)
 	b, ctx := build(t)
@@ -306,15 +307,26 @@ func TestACommandUploadsForTheTenantItIsTold(t *testing.T) {
 	opts := pdcmd.Options{Files: pdcmd.StaticFiles(filesOf(t, b.serving(t), "@acme/admin"))}
 	conn := b.dialed(t, ctx)
 
-	// Without the flag, to the caller's own tenant, from which the row of
-	// the other takes it: the store links from its pool.
+	// Without the flag, to the caller's own tenant, which a row of the
+	// other does not take a file from.
 	got := xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.
 		Run(t, "robot", "add", "@other/arm-01", `{"manual": "@`+p+`"}`)
-	x.NoError(got.Err, got.Stderr)
+	x.Error(got.Err)
+	x.Equal(codes.FailedPrecondition, status.Code(got.Err), got.Err)
+	x.Contains(got.Err.Error(), "manual.ref.digest")
+	x.Contains(got.Err.Error(), "was uploaded for the caller's own tenant, and a row takes only a file uploaded for its own: for a row of another tenant, say that tenant with --files-for <tenant>")
+	_, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{
+		Tenant: app.TenantRef_builder{Id: other.Bytes()}.Build(),
+		Alias:  z.Ptr("arm-01"),
+	}.Build()}.Build()}.Build())
+	x.Equal(codes.NotFound, status.Code(err), "the refused write stored a row")
 
-	got = xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.
-		Run(t, "robot", "add", "--files-for", other.String(), "@other/arm-03", `{"manual": "@`+p+`"}`)
-	x.NoError(got.Err, got.Stderr)
+	// With it, to the row's.
+	for _, alias := range []string{"arm-01", "arm-03"} {
+		got = xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.
+			Run(t, "robot", "add", "--files-for", other.String(), "@other/"+alias, `{"manual": "@`+p+`"}`)
+		x.NoError(got.Err, got.Stderr)
+	}
 
 	for _, alias := range []string{"arm-01", "arm-03"} {
 		v, err := b.Ungated.Robot().Get(ctx, app.RobotGetRequest_builder{Ref: app.RobotRef_builder{Slug: app.RobotRefBySlug_builder{

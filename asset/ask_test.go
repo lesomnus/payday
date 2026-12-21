@@ -3,8 +3,9 @@ package asset
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -64,9 +65,10 @@ func ask(t *testing.T, srv string, path, body string, h ...string) (*http.Respon
 }
 
 // TestAnAskOfAStoreThatSignsNothing: memory and a directory sign no upload,
-// so a file they hold nowhere is sent to this server's own upload path, with
-// the identifier in it whatever the ask's path named; and one they hold --
-// in the namespace or the pool -- is nothing to send.
+// so a file the namespace does not hold is sent to this server's own upload
+// path, with the identifier in it whatever the ask's path named; one it holds
+// is nothing to send; and one another tenant's namespace holds is sent as one
+// nobody holds is, and taken nowhere.
 func TestAnAskOfAStoreThatSignsNothing(t *testing.T) {
 	eachStores(t, func(t *testing.T, stores flob.Stores) {
 		x := require.New(t)
@@ -90,7 +92,7 @@ func TestAnAskOfAStoreThatSignsNothing(t *testing.T) {
 		res, b := do(t, http.MethodPost, srv.URL+"/assets/"+mine.String(), bytes.NewReader(content))
 		x.Equal(http.StatusCreated, res.StatusCode, string(b))
 
-		res, a, b := ask(t, srv.URL, "/assets/", askBody(content))
+		res, _, b = ask(t, srv.URL, "/assets/", askBody(content))
 		x.Equal(http.StatusOK, res.StatusCode, string(b))
 		x.JSONEq(`{"asset":{"ref":{"digest":"`+string(flob.DigestFromBytes(content))+`","size":"11"}}}`, string(b), "nothing to send")
 
@@ -100,18 +102,15 @@ func TestAnAskOfAStoreThatSignsNothing(t *testing.T) {
 		x.Equal("invalid_argument", code)
 		x.Contains(msg, "ref.size")
 
-		// Held by another tenant's namespace: in the pool, and taken from
-		// there into the namespace the ask is for.
+		// Held by another tenant's namespace, and so in the pool: to be
+		// sent, as though nobody held it, and nothing taken into this one.
 		theirs := []byte("theirs, asked about")
 		d := upload(t, s, other, theirs)
-		_, err := read(t, s, mine, d)
-		x.Equal(codes.NotFound, status.Code(err))
-		res, a, b = ask(t, srv.URL, "/assets/", askBody(theirs))
+		res, _, b = ask(t, srv.URL, "/assets/", askBody(theirs))
 		x.Equal(http.StatusOK, res.StatusCode, string(b))
-		x.NotNil(a.Asset, string(b))
-		v, err := read(t, s, mine, d)
-		x.NoError(err, "taken into the namespace")
-		x.Equal(theirs, v)
+		x.JSONEq(`{"upload":{"method":"POST","url":"/assets/`+mine.String()+`"}}`, string(b))
+		_, err := read(t, s, mine, d)
+		x.Equal(codes.NotFound, status.Code(err), "nothing taken in")
 	})
 }
 
@@ -120,7 +119,7 @@ func TestAnAskOfAStoreThatSignsNothing(t *testing.T) {
 // that is not an ask is refused, not kept.
 func TestAnAskIsHeldToTheLimit(t *testing.T) {
 	x := require.New(t)
-	stores := &presigning{MemStores: flob.NewMemStores()}
+	stores := newBucketStores(t)
 	s := newStore(t, stores, Options{UploadLimit: 8})
 	tenant := newTenant()
 	called := 0
@@ -161,57 +160,15 @@ func TestAnAskIsHeldToTheLimit(t *testing.T) {
 	x.Empty(namespaces(t, stores.MemStores), "nor was kept")
 }
 
-// presigning is stores whose namespaces sign uploads, as flob's S3 stores
-// do, over a memory pool: the URL names the digest, the size and the time it
-// is good for. `fail` makes every signature fail, and `unavailable` makes
-// each one [flob.ErrPresignUnavailable].
-type presigning struct {
-	*flob.MemStores
-
-	mu          sync.Mutex
-	fail        bool
-	unavailable bool
-	signed      int
-}
-
-func (s *presigning) Use(id string) flob.Store {
-	return presigningStore{Store: s.MemStores.Use(id), of: s}
-}
-
-type presigningStore struct {
-	flob.Store
-	of *presigning
-}
-
-// Unwrap is what has flob find the memory store's [flob.PoolLinker] beneath
-// this one, as it finds an S3 store's.
-func (s presigningStore) Unwrap() flob.Store { return s.Store }
-
-func (s presigningStore) PresignAdd(ctx context.Context, d flob.Digest, size int64, ttl time.Duration) (flob.PresignedUpload, error) {
-	s.of.mu.Lock()
-	defer s.of.mu.Unlock()
-	switch {
-	case s.of.fail:
-		return flob.PresignedUpload{}, errors.New("the bucket is away")
-	case s.of.unavailable:
-		return flob.PresignedUpload{}, flob.ErrPresignUnavailable
-	}
-	s.of.signed++
-
-	h := http.Header{}
-	h.Set("Content-Length", "1")
-	h.Set("X-Amz-Checksum-Sha256", "c3VtCg==")
-	return flob.PresignedUpload{Method: http.MethodPut, URL: "https://bucket.example/blob/" + string(d) + "?ttl=" + ttl.String(), Header: h}, nil
-}
-
-// TestAnAskOfAStoreThatSignsUploads: a file the store holds nowhere is sent
-// straight to it, by the request it signed, good for UploadTTL; one it holds
-// is nothing to send and signs nothing; and a store that will not sign, or
-// failed to, sends the client to this server's own upload path -- the second
-// logged.
+// TestAnAskOfAStoreThatSignsUploads: a file the namespace does not hold is
+// sent straight to the store, by the request it signed for the namespace,
+// good for UploadTTL -- whether another tenant holds it or not; one the
+// namespace holds is nothing to send and signs nothing; and a store that will
+// not sign, or failed to, sends the client to this server's own upload path
+// -- the second logged.
 func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	x := require.New(t)
-	stores := &presigning{MemStores: flob.NewMemStores()}
+	stores := newBucketStores(t)
 	s := newStore(t, stores, Options{UploadTTL: 40 * time.Second})
 	tenant, other := newTenant(), newTenant()
 	srv := serve(t, s, as(tenant, tenant))
@@ -222,16 +179,29 @@ func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	res, a, b := ask(t, srv.URL, "/assets/_", askBody(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.Equal(http.MethodPut, a.Upload.Method)
-	x.Equal("https://bucket.example/blob/"+digest+"?ttl=40s", a.Upload.URL)
-	x.Equal(map[string]string{"content-length": "1", "x-amz-checksum-sha256": "c3VtCg=="}, a.Upload.Headers)
+	x.Equal(stores.srv.URL+"/up/"+NamespaceOf(tenant)+"/"+digest+"?ttl=40s", a.Upload.URL, "the tenant's own upload place")
+	sum := sha256.Sum256(content)
+	x.Equal(map[string]string{
+		"content-length":        "13",
+		"content-type":          "application/octet-stream",
+		"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(sum[:]),
+	}, a.Upload.Headers)
 	expires, err := time.Parse(time.RFC3339, a.Upload.Expires)
 	x.NoError(err)
 	x.WithinRange(expires, before.Add(40*time.Second).Truncate(time.Second), time.Now().Add(40*time.Second))
 	_, err = read(t, s, tenant, digest)
 	x.Equal(codes.NotFound, status.Code(err), "nothing is in the namespace until a claim")
 
-	// In the pool: nothing to send, and nothing signed.
+	// In the pool, by another tenant's upload: signed all the same.
 	upload(t, s, other, content)
+	stores.signed = 0
+	res, a, b = ask(t, srv.URL, "/assets/", askBody(content))
+	x.Equal(http.StatusOK, res.StatusCode, string(b))
+	x.NotNil(a.Upload, string(b))
+	x.Equal(1, stores.signed)
+
+	// In the namespace: nothing to send, and nothing signed.
+	upload(t, s, tenant, content)
 	stores.signed = 0
 	res, a, b = ask(t, srv.URL, "/assets/", askBody(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
