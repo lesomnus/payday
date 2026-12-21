@@ -31,7 +31,7 @@ require (
 	github.com/gofrs/flock v0.13.0
 	github.com/google/go-tpm v0.9.8
 	github.com/jackc/pgx/v5 v5.10.0
-	github.com/lesomnus/flob v0.0.0-20261212203925-69abd1e40043
+	github.com/lesomnus/flob v0.0.0-20261221062533-e4ec7d97c68b
 	github.com/lesomnus/mkot v0.0.0-20261013182918-46d8b05a79b3
 	github.com/lesomnus/mkot/mkotx v0.0.0-20261013182918-46d8b05a79b3
 	github.com/lesomnus/mkot/pretty v0.0.0-20261013182918-46d8b05a79b3
