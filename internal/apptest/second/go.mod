@@ -22,6 +22,7 @@ replace github.com/lesomnus/payday/relation/relationspicedb => ../../../relation
 replace github.com/lesomnus/payday/search/searchopensearch => ../../../search/searchopensearch
 
 require (
+	github.com/lesomnus/flob v0.0.0-20261221104251-d5d51e6ea411
 	github.com/lesomnus/otx v0.0.0-20261206203043-a17d4e026b4a
 	github.com/lesomnus/payday v0.0.0-20261205203612-ab9964b4c9db
 	github.com/lesomnus/payday/internal/apptest v0.0.0-00010101000000-000000000000
@@ -57,7 +58,6 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.10.0 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
-	github.com/lesomnus/flob v0.0.0-20261221104251-d5d51e6ea411 // indirect
 	github.com/lesomnus/mkot v0.0.0-20261013182918-46d8b05a79b3 // indirect
 	github.com/lesomnus/mkot/mkotx v0.0.0-20261013182918-46d8b05a79b3 // indirect
 	github.com/lesomnus/mkot/pretty v0.0.0-20261013182918-46d8b05a79b3 // indirect

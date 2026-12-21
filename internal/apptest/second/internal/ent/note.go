@@ -10,6 +10,7 @@ import (
 
 	entnote "github.com/lesomnus/payday/internal/apptest/second/internal/ent/note"
 	enttenant "github.com/lesomnus/payday/internal/apptest/second/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -21,6 +22,8 @@ type Note struct {
 	Id uuid.UUID `json:"id,omitempty"`
 	// Alias holds the value of the "alias" field.
 	Alias string `json:"alias,omitempty"`
+	// Attachment holds the value of the "attachment" field.
+	Attachment *pdpb.Asset `json:"attachment,omitempty"`
 	// DateCreated holds the value of the "date_created" field.
 	DateCreated time.Time `json:"date_created,omitempty"`
 	// TenantId holds the value of the "tenant_id" field.
@@ -62,6 +65,8 @@ func (*Note) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case entnote.FieldId, entnote.FieldTenantId:
 			values[i] = new(uuid.UUID)
+		case entnote.FieldAttachment:
+			values[i] = entnote.ValueScanner.Attachment.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -88,6 +93,12 @@ func (_m *Note) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field alias", values[i])
 			} else if value.Valid {
 				_m.Alias = value.String
+			}
+		case entnote.FieldAttachment:
+			if value, err := entnote.ValueScanner.Attachment.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Attachment = value
 			}
 		case entnote.FieldDateCreated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -144,6 +155,9 @@ func (_m *Note) String() string {
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.Id))
 	builder.WriteString("alias=")
 	builder.WriteString(_m.Alias)
+	builder.WriteString(", ")
+	builder.WriteString("attachment=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Attachment))
 	builder.WriteString(", ")
 	builder.WriteString("date_created=")
 	builder.WriteString(_m.DateCreated.Format(time.ANSIC))

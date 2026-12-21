@@ -136,6 +136,16 @@ func AliasContainsFold(v string) predicate.Note {
 	return predicate.Note(sql.FieldContainsFold(FieldAlias, v))
 }
 
+// AttachmentIsNil applies the IsNil predicate on the "attachment" field.
+func AttachmentIsNil() predicate.Note {
+	return predicate.Note(sql.FieldIsNull(FieldAttachment))
+}
+
+// AttachmentNotNil applies the NotNil predicate on the "attachment" field.
+func AttachmentNotNil() predicate.Note {
+	return predicate.Note(sql.FieldNotNull(FieldAttachment))
+}
+
 // DateCreatedEQ applies the EQ predicate on the "date_created" field.
 func DateCreatedEQ(v time.Time) predicate.Note {
 	return predicate.Note(sql.FieldEQ(FieldDateCreated, v))

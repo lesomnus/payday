@@ -19,6 +19,7 @@ import (
 	entowed "github.com/lesomnus/payday/internal/apptest/second/internal/ent/owed"
 	entrowseal "github.com/lesomnus/payday/internal/apptest/second/internal/ent/rowseal"
 	enttenant "github.com/lesomnus/payday/internal/apptest/second/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 )
 
@@ -1581,6 +1582,23 @@ func (m *NoteMutation) OldAlias(ctx context.Context) (v string, err error) {
 	return oldValue.Alias, nil
 }
 
+// OldAttachment returns the old "attachment" field's value of the Note entity.
+// If the Note object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *NoteMutation) OldAttachment(ctx context.Context) (v *pdpb.Asset, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldAttachment is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldAttachment requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttachment: %w", err)
+	}
+	return oldValue.Attachment, nil
+}
+
 // OldDateCreated returns the old "date_created" field's value of the Note entity.
 // If the Note object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -1622,6 +1640,8 @@ func (m *NoteMutation) OldField(ctx context.Context, name string) (ent.Value, er
 	switch name {
 	case entnote.FieldAlias:
 		return m.OldAlias(ctx)
+	case entnote.FieldAttachment:
+		return m.OldAttachment(ctx)
 	case entnote.FieldDateCreated:
 		return m.OldDateCreated(ctx)
 	case entnote.FieldTenantId:

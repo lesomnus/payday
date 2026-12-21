@@ -21,6 +21,17 @@ type Holder func(*sql.Selector)
 // Note is the predicate function for note builders.
 type Note func(*sql.Selector)
 
+// NoteOrErr calls the predicate only if the error is not nit.
+func NoteOrErr(p Note, err error) Note {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
+
 // Outbox is the predicate function for outbox builders.
 type Outbox func(*sql.Selector)
 

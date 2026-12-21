@@ -7,7 +7,7 @@
 package second
 
 import (
-	_ "github.com/lesomnus/payday/pdpb"
+	pdpb "github.com/lesomnus/payday/pdpb"
 	_ "github.com/protobuf-orm/protobuf-orm/ormpb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -33,6 +33,7 @@ type Note struct {
 	xxx_hidden_Id          []byte                 `protobuf:"bytes,1,opt,name=id"`
 	xxx_hidden_Tenant      *Tenant                `protobuf:"bytes,2,opt,name=tenant"`
 	xxx_hidden_Alias       string                 `protobuf:"bytes,4,opt,name=alias"`
+	xxx_hidden_Attachment  *pdpb.Asset            `protobuf:"bytes,16,opt,name=attachment"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
@@ -84,6 +85,13 @@ func (x *Note) GetAlias() string {
 	return ""
 }
 
+func (x *Note) GetAttachment() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Attachment
+	}
+	return nil
+}
+
 func (x *Note) GetDateCreated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateCreated
@@ -106,6 +114,10 @@ func (x *Note) SetAlias(v string) {
 	x.xxx_hidden_Alias = v
 }
 
+func (x *Note) SetAttachment(v *pdpb.Asset) {
+	x.xxx_hidden_Attachment = v
+}
+
 func (x *Note) SetDateCreated(v *timestamppb.Timestamp) {
 	x.xxx_hidden_DateCreated = v
 }
@@ -115,6 +127,13 @@ func (x *Note) HasTenant() bool {
 		return false
 	}
 	return x.xxx_hidden_Tenant != nil
+}
+
+func (x *Note) HasAttachment() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Attachment != nil
 }
 
 func (x *Note) HasDateCreated() bool {
@@ -128,6 +147,10 @@ func (x *Note) ClearTenant() {
 	x.xxx_hidden_Tenant = nil
 }
 
+func (x *Note) ClearAttachment() {
+	x.xxx_hidden_Attachment = nil
+}
+
 func (x *Note) ClearDateCreated() {
 	x.xxx_hidden_DateCreated = nil
 }
@@ -135,9 +158,14 @@ func (x *Note) ClearDateCreated() {
 type Note_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Id          []byte
-	Tenant      *Tenant
-	Alias       string
+	Id     []byte
+	Tenant *Tenant
+	Alias  string
+	// A file on a note, with no options (payday#519): one step from a tenant
+	// that has no file of its own, so the read an Add calls for the tenant of
+	// a reference that is not its identifier is the tenant's own, and is
+	// written for this field alone.
+	Attachment  *pdpb.Asset
 	DateCreated *timestamppb.Timestamp
 }
 
@@ -148,6 +176,7 @@ func (b0 Note_builder) Build() *Note {
 	x.xxx_hidden_Id = b.Id
 	x.xxx_hidden_Tenant = b.Tenant
 	x.xxx_hidden_Alias = b.Alias
+	x.xxx_hidden_Attachment = b.Attachment
 	x.xxx_hidden_DateCreated = b.DateCreated
 	return m0
 }
@@ -156,11 +185,14 @@ var File_second_note_proto protoreflect.FileDescriptor
 
 const file_second_note_proto_rawDesc = "" +
 	"\n" +
-	"\x11second/note.proto\x12\x06second\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x1asecond/payday/tenant.proto\"\xf2\x01\n" +
+	"\x11second/note.proto\x12\x06second\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\x1a\x12payday/asset.proto\x1a\x1asecond/payday/tenant.proto\"\xa1\x02\n" +
 	"\x04Note\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12.\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x0e.second.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12\x14\n" +
-	"\x05alias\x18\x04 \x01(\tR\x05alias\x12H\n" +
+	"\x05alias\x18\x04 \x01(\tR\x05alias\x12-\n" +
+	"\n" +
+	"attachment\x18\x10 \x01(\v2\r.payday.AssetR\n" +
+	"attachment\x12H\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated:=\xca\xfc\x15/\x12\f\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x00\x1a\x1f\x12\x04slug\x1a\t\n" +
 	"\x05alias\x10\x04\x1a\n" +
 	"\n" +
@@ -171,16 +203,18 @@ var file_second_note_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_second_note_proto_goTypes = []any{
 	(*Note)(nil),                  // 0: second.Note
 	(*Tenant)(nil),                // 1: second.Tenant
-	(*timestamppb.Timestamp)(nil), // 2: google.protobuf.Timestamp
+	(*pdpb.Asset)(nil),            // 2: payday.Asset
+	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
 }
 var file_second_note_proto_depIdxs = []int32{
 	1, // 0: second.Note.tenant:type_name -> second.Tenant
-	2, // 1: second.Note.date_created:type_name -> google.protobuf.Timestamp
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	2, // 1: second.Note.attachment:type_name -> payday.Asset
+	3, // 2: second.Note.date_created:type_name -> google.protobuf.Timestamp
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_second_note_proto_init() }

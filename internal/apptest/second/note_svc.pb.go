@@ -10,6 +10,7 @@
 package second
 
 import (
+	pdpb "github.com/lesomnus/payday/pdpb"
 	_ "github.com/protobuf-orm/protobuf-orm/ormpb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -30,6 +31,7 @@ type NoteAddRequest struct {
 	xxx_hidden_Id          []byte                 `protobuf:"bytes,1,opt,name=id"`
 	xxx_hidden_Tenant      *TenantRef             `protobuf:"bytes,2,opt,name=tenant"`
 	xxx_hidden_Alias       string                 `protobuf:"bytes,4,opt,name=alias"`
+	xxx_hidden_Attachment  *pdpb.Asset            `protobuf:"bytes,16,opt,name=attachment"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
@@ -83,6 +85,13 @@ func (x *NoteAddRequest) GetAlias() string {
 	return ""
 }
 
+func (x *NoteAddRequest) GetAttachment() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Attachment
+	}
+	return nil
+}
+
 func (x *NoteAddRequest) GetDateCreated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateCreated
@@ -95,7 +104,7 @@ func (x *NoteAddRequest) SetId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_Id = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 5)
 }
 
 func (x *NoteAddRequest) SetTenant(v *TenantRef) {
@@ -104,6 +113,10 @@ func (x *NoteAddRequest) SetTenant(v *TenantRef) {
 
 func (x *NoteAddRequest) SetAlias(v string) {
 	x.xxx_hidden_Alias = v
+}
+
+func (x *NoteAddRequest) SetAttachment(v *pdpb.Asset) {
+	x.xxx_hidden_Attachment = v
 }
 
 func (x *NoteAddRequest) SetDateCreated(v *timestamppb.Timestamp) {
@@ -124,6 +137,13 @@ func (x *NoteAddRequest) HasTenant() bool {
 	return x.xxx_hidden_Tenant != nil
 }
 
+func (x *NoteAddRequest) HasAttachment() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Attachment != nil
+}
+
 func (x *NoteAddRequest) HasDateCreated() bool {
 	if x == nil {
 		return false
@@ -140,6 +160,10 @@ func (x *NoteAddRequest) ClearTenant() {
 	x.xxx_hidden_Tenant = nil
 }
 
+func (x *NoteAddRequest) ClearAttachment() {
+	x.xxx_hidden_Attachment = nil
+}
+
 func (x *NoteAddRequest) ClearDateCreated() {
 	x.xxx_hidden_DateCreated = nil
 }
@@ -150,6 +174,7 @@ type NoteAddRequest_builder struct {
 	Id          []byte
 	Tenant      *TenantRef
 	Alias       string
+	Attachment  *pdpb.Asset
 	DateCreated *timestamppb.Timestamp
 }
 
@@ -158,11 +183,12 @@ func (b0 NoteAddRequest_builder) Build() *NoteAddRequest {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Id != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 5)
 		x.xxx_hidden_Id = b.Id
 	}
 	x.xxx_hidden_Tenant = b.Tenant
 	x.xxx_hidden_Alias = b.Alias
+	x.xxx_hidden_Attachment = b.Attachment
 	x.xxx_hidden_DateCreated = b.DateCreated
 	return m0
 }
@@ -445,6 +471,7 @@ type NoteSelect struct {
 	xxx_hidden_All         bool                   `protobuf:"varint,1,opt,name=all"`
 	xxx_hidden_Tenant      *TenantSelect          `protobuf:"bytes,2,opt,name=tenant"`
 	xxx_hidden_Alias       bool                   `protobuf:"varint,4,opt,name=alias"`
+	xxx_hidden_Attachment  bool                   `protobuf:"varint,16,opt,name=attachment"`
 	xxx_hidden_DateCreated bool                   `protobuf:"varint,15,opt,name=date_created,json=dateCreated"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
@@ -498,6 +525,13 @@ func (x *NoteSelect) GetAlias() bool {
 	return false
 }
 
+func (x *NoteSelect) GetAttachment() bool {
+	if x != nil {
+		return x.xxx_hidden_Attachment
+	}
+	return false
+}
+
 func (x *NoteSelect) GetDateCreated() bool {
 	if x != nil {
 		return x.xxx_hidden_DateCreated
@@ -507,7 +541,7 @@ func (x *NoteSelect) GetDateCreated() bool {
 
 func (x *NoteSelect) SetAll(v bool) {
 	x.xxx_hidden_All = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 5)
 }
 
 func (x *NoteSelect) SetTenant(v *TenantSelect) {
@@ -516,12 +550,17 @@ func (x *NoteSelect) SetTenant(v *TenantSelect) {
 
 func (x *NoteSelect) SetAlias(v bool) {
 	x.xxx_hidden_Alias = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 4)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 5)
+}
+
+func (x *NoteSelect) SetAttachment(v bool) {
+	x.xxx_hidden_Attachment = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 5)
 }
 
 func (x *NoteSelect) SetDateCreated(v bool) {
 	x.xxx_hidden_DateCreated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 5)
 }
 
 func (x *NoteSelect) HasAll() bool {
@@ -545,11 +584,18 @@ func (x *NoteSelect) HasAlias() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 2)
 }
 
-func (x *NoteSelect) HasDateCreated() bool {
+func (x *NoteSelect) HasAttachment() bool {
 	if x == nil {
 		return false
 	}
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
+}
+
+func (x *NoteSelect) HasDateCreated() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 4)
 }
 
 func (x *NoteSelect) ClearAll() {
@@ -566,8 +612,13 @@ func (x *NoteSelect) ClearAlias() {
 	x.xxx_hidden_Alias = false
 }
 
-func (x *NoteSelect) ClearDateCreated() {
+func (x *NoteSelect) ClearAttachment() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
+	x.xxx_hidden_Attachment = false
+}
+
+func (x *NoteSelect) ClearDateCreated() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 4)
 	x.xxx_hidden_DateCreated = false
 }
 
@@ -577,6 +628,7 @@ type NoteSelect_builder struct {
 	All         *bool
 	Tenant      *TenantSelect
 	Alias       *bool
+	Attachment  *bool
 	DateCreated *bool
 }
 
@@ -585,16 +637,20 @@ func (b0 NoteSelect_builder) Build() *NoteSelect {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.All != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 5)
 		x.xxx_hidden_All = *b.All
 	}
 	x.xxx_hidden_Tenant = b.Tenant
 	if b.Alias != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 4)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 5)
 		x.xxx_hidden_Alias = *b.Alias
 	}
+	if b.Attachment != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 5)
+		x.xxx_hidden_Attachment = *b.Attachment
+	}
 	if b.DateCreated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 5)
 		x.xxx_hidden_DateCreated = *b.DateCreated
 	}
 	return m0
@@ -694,13 +750,15 @@ func (b0 NoteGetRequest_builder) Build() *NoteGetRequest {
 }
 
 type NotePatchRequest struct {
-	state                  protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Ref         *NoteRef               `protobuf:"bytes,1,opt,name=ref"`
-	xxx_hidden_Alias       *string                `protobuf:"bytes,8,opt,name=alias"`
-	XXX_raceDetectHookData protoimpl.RaceDetectHookData
-	XXX_presence           [1]uint32
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	state                     protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Ref            *NoteRef               `protobuf:"bytes,1,opt,name=ref"`
+	xxx_hidden_Alias          *string                `protobuf:"bytes,8,opt,name=alias"`
+	xxx_hidden_Attachment     *pdpb.Asset            `protobuf:"bytes,32,opt,name=attachment"`
+	xxx_hidden_AttachmentNull bool                   `protobuf:"varint,33,opt,name=attachment_null,json=attachmentNull"`
+	XXX_raceDetectHookData    protoimpl.RaceDetectHookData
+	XXX_presence              [1]uint32
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *NotePatchRequest) Reset() {
@@ -745,13 +803,36 @@ func (x *NotePatchRequest) GetAlias() string {
 	return ""
 }
 
+func (x *NotePatchRequest) GetAttachment() *pdpb.Asset {
+	if x != nil {
+		return x.xxx_hidden_Attachment
+	}
+	return nil
+}
+
+func (x *NotePatchRequest) GetAttachmentNull() bool {
+	if x != nil {
+		return x.xxx_hidden_AttachmentNull
+	}
+	return false
+}
+
 func (x *NotePatchRequest) SetRef(v *NoteRef) {
 	x.xxx_hidden_Ref = v
 }
 
 func (x *NotePatchRequest) SetAlias(v string) {
 	x.xxx_hidden_Alias = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 2)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 4)
+}
+
+func (x *NotePatchRequest) SetAttachment(v *pdpb.Asset) {
+	x.xxx_hidden_Attachment = v
+}
+
+func (x *NotePatchRequest) SetAttachmentNull(v bool) {
+	x.xxx_hidden_AttachmentNull = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
 }
 
 func (x *NotePatchRequest) HasRef() bool {
@@ -768,6 +849,20 @@ func (x *NotePatchRequest) HasAlias() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
 }
 
+func (x *NotePatchRequest) HasAttachment() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Attachment != nil
+}
+
+func (x *NotePatchRequest) HasAttachmentNull() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
+}
+
 func (x *NotePatchRequest) ClearRef() {
 	x.xxx_hidden_Ref = nil
 }
@@ -777,11 +872,26 @@ func (x *NotePatchRequest) ClearAlias() {
 	x.xxx_hidden_Alias = nil
 }
 
+func (x *NotePatchRequest) ClearAttachment() {
+	x.xxx_hidden_Attachment = nil
+}
+
+func (x *NotePatchRequest) ClearAttachmentNull() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
+	x.xxx_hidden_AttachmentNull = false
+}
+
 type NotePatchRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Ref   *NoteRef
-	Alias *string
+	Ref        *NoteRef
+	Alias      *string
+	Attachment *pdpb.Asset
+	// Clear attachment instead of writing it.
+	// It takes a field of its own because an unset value already means
+	// "leave it alone", so no value could have meant NULL. It wins
+	// outright: setting both this and attachment clears.
+	AttachmentNull *bool
 }
 
 func (b0 NotePatchRequest_builder) Build() *NotePatchRequest {
@@ -790,8 +900,13 @@ func (b0 NotePatchRequest_builder) Build() *NotePatchRequest {
 	_, _ = b, x
 	x.xxx_hidden_Ref = b.Ref
 	if b.Alias != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 2)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 4)
 		x.xxx_hidden_Alias = b.Alias
+	}
+	x.xxx_hidden_Attachment = b.Attachment
+	if b.AttachmentNull != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		x.xxx_hidden_AttachmentNull = *b.AttachmentNull
 	}
 	return m0
 }
@@ -880,11 +995,14 @@ var File_second_note_svc_g_proto protoreflect.FileDescriptor
 
 const file_second_note_svc_g_proto_rawDesc = "" +
 	"\n" +
-	"\x17second/note_svc.g.proto\x12\x06second\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\x11second/note.proto\x1a second/payday/tenant_svc.g.proto\"\xaf\x01\n" +
+	"\x17second/note_svc.g.proto\x12\x06second\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\x12payday/asset.proto\x1a\x11second/note.proto\x1a second/payday/tenant_svc.g.proto\"\xde\x01\n" +
 	"\x0eNoteAddRequest\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\x02id\x12)\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x11.second.TenantRefR\x06tenant\x12\x1b\n" +
-	"\x05alias\x18\x04 \x01(\tB\x05\xaa\x01\x02\b\x02R\x05alias\x12=\n" +
+	"\x05alias\x18\x04 \x01(\tB\x05\xaa\x01\x02\b\x02R\x05alias\x12-\n" +
+	"\n" +
+	"attachment\x18\x10 \x01(\v2\r.payday.AssetR\n" +
+	"attachment\x12=\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vdateCreated\"P\n" +
 	"\rNoteRefBySlug\x12\x14\n" +
 	"\x05alias\x18\x04 \x01(\tR\x05alias\x12)\n" +
@@ -892,19 +1010,26 @@ const file_second_note_svc_g_proto_rawDesc = "" +
 	"\aNoteRef\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@H\x00R\x02id\x12+\n" +
 	"\x04slug\x18\x04 \x01(\v2\x15.second.NoteRefBySlugH\x00R\x04slugB\x05\n" +
-	"\x03key\"\x85\x01\n" +
+	"\x03key\"\xa5\x01\n" +
 	"\n" +
 	"NoteSelect\x12\x10\n" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12,\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x14.second.TenantSelectR\x06tenant\x12\x14\n" +
-	"\x05alias\x18\x04 \x01(\bR\x05alias\x12!\n" +
+	"\x05alias\x18\x04 \x01(\bR\x05alias\x12\x1e\n" +
+	"\n" +
+	"attachment\x18\x10 \x01(\bR\n" +
+	"attachment\x12!\n" +
 	"\fdate_created\x18\x0f \x01(\bR\vdateCreated\"_\n" +
 	"\x0eNoteGetRequest\x12!\n" +
 	"\x03ref\x18\x01 \x01(\v2\x0f.second.NoteRefR\x03ref\x12*\n" +
-	"\x06select\x18\x02 \x01(\v2\x12.second.NoteSelectR\x06select\"K\n" +
+	"\x06select\x18\x02 \x01(\v2\x12.second.NoteSelectR\x06select\"\xa3\x01\n" +
 	"\x10NotePatchRequest\x12!\n" +
 	"\x03ref\x18\x01 \x01(\v2\x0f.second.NoteRefR\x03ref\x12\x14\n" +
-	"\x05alias\x18\b \x01(\tR\x05alias\"+\n" +
+	"\x05alias\x18\b \x01(\tR\x05alias\x12-\n" +
+	"\n" +
+	"attachment\x18  \x01(\v2\r.payday.AssetR\n" +
+	"attachment\x12'\n" +
+	"\x0fattachment_null\x18! \x01(\bR\x0eattachmentNull\"+\n" +
 	"\x11NoteEraseResponse\x12\x16\n" +
 	"\x06erased\x18\x01 \x01(\bR\x06erased2\xcd\x01\n" +
 	"\vNoteService\x12+\n" +
@@ -923,32 +1048,35 @@ var file_second_note_svc_g_proto_goTypes = []any{
 	(*NotePatchRequest)(nil),      // 5: second.NotePatchRequest
 	(*NoteEraseResponse)(nil),     // 6: second.NoteEraseResponse
 	(*TenantRef)(nil),             // 7: second.TenantRef
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
-	(*TenantSelect)(nil),          // 9: second.TenantSelect
-	(*Note)(nil),                  // 10: second.Note
+	(*pdpb.Asset)(nil),            // 8: payday.Asset
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(*TenantSelect)(nil),          // 10: second.TenantSelect
+	(*Note)(nil),                  // 11: second.Note
 }
 var file_second_note_svc_g_proto_depIdxs = []int32{
 	7,  // 0: second.NoteAddRequest.tenant:type_name -> second.TenantRef
-	8,  // 1: second.NoteAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	7,  // 2: second.NoteRefBySlug.tenant:type_name -> second.TenantRef
-	1,  // 3: second.NoteRef.slug:type_name -> second.NoteRefBySlug
-	9,  // 4: second.NoteSelect.tenant:type_name -> second.TenantSelect
-	2,  // 5: second.NoteGetRequest.ref:type_name -> second.NoteRef
-	3,  // 6: second.NoteGetRequest.select:type_name -> second.NoteSelect
-	2,  // 7: second.NotePatchRequest.ref:type_name -> second.NoteRef
-	0,  // 8: second.NoteService.Add:input_type -> second.NoteAddRequest
-	4,  // 9: second.NoteService.Get:input_type -> second.NoteGetRequest
-	5,  // 10: second.NoteService.Patch:input_type -> second.NotePatchRequest
-	2,  // 11: second.NoteService.Erase:input_type -> second.NoteRef
-	10, // 12: second.NoteService.Add:output_type -> second.Note
-	10, // 13: second.NoteService.Get:output_type -> second.Note
-	10, // 14: second.NoteService.Patch:output_type -> second.Note
-	6,  // 15: second.NoteService.Erase:output_type -> second.NoteEraseResponse
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	8,  // 1: second.NoteAddRequest.attachment:type_name -> payday.Asset
+	9,  // 2: second.NoteAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	7,  // 3: second.NoteRefBySlug.tenant:type_name -> second.TenantRef
+	1,  // 4: second.NoteRef.slug:type_name -> second.NoteRefBySlug
+	10, // 5: second.NoteSelect.tenant:type_name -> second.TenantSelect
+	2,  // 6: second.NoteGetRequest.ref:type_name -> second.NoteRef
+	3,  // 7: second.NoteGetRequest.select:type_name -> second.NoteSelect
+	2,  // 8: second.NotePatchRequest.ref:type_name -> second.NoteRef
+	8,  // 9: second.NotePatchRequest.attachment:type_name -> payday.Asset
+	0,  // 10: second.NoteService.Add:input_type -> second.NoteAddRequest
+	4,  // 11: second.NoteService.Get:input_type -> second.NoteGetRequest
+	5,  // 12: second.NoteService.Patch:input_type -> second.NotePatchRequest
+	2,  // 13: second.NoteService.Erase:input_type -> second.NoteRef
+	11, // 14: second.NoteService.Add:output_type -> second.Note
+	11, // 15: second.NoteService.Get:output_type -> second.Note
+	11, // 16: second.NoteService.Patch:output_type -> second.Note
+	6,  // 17: second.NoteService.Erase:output_type -> second.NoteEraseResponse
+	14, // [14:18] is the sub-list for method output_type
+	10, // [10:14] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_second_note_svc_g_proto_init() }
