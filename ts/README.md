@@ -182,3 +182,22 @@ npm run build   # dist, with declarations
 ## Licence
 
 [Apache 2.0](https://github.com/lesomnus/payday/blob/main/LICENSE).
+
+## Reloading a shared sandbox
+
+With `mode: 'shared'`, the tab running the server offers **Sandbox → Open app
+in a new tab**. Keep the first tab open and reload the second while working on
+the UI. The second tab reconnects to the running server without loading the
+WASM module or opening SQLite. Each tab keeps its own offline switch. Reset
+still affects all tabs.
+
+Reloading or closing the server tab ends its dedicated worker. A new leader
+restarts the server and reopens the saved generation when the build still
+matches. The screen distinguishes that case from initial setup using
+`Boot.reopening` at the `starting` step. The database and the module cache
+have independent lifetimes.
+
+For large modules, pass `cacheProgress: false` to `start` or in
+`SandboxScreen`'s `opts`. After HTTP revalidation returns 304, Payday gives
+the cached response directly to the browser's streaming compiler, skipping
+the JavaScript byte counter. Network downloads still report progress.

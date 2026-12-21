@@ -208,7 +208,9 @@ export interface State {
  * `ready`.
  */
 export type Boot =
-	| { readonly step: 'loading' | 'compiling' | 'starting' | 'waiting' | 'ready' }
+	| { readonly step: 'loading' | 'compiling' | 'waiting' | 'ready' }
+	/** Reopening a generation that previously reached ready, independent of module caching. */
+	| { readonly step: 'starting'; readonly reopening?: boolean }
 	| {
 		readonly step: 'retrying'
 
@@ -1061,7 +1063,8 @@ class Shared {
 		if (this.term !== term) return
 		term.module = mod
 
-		await this.run(term, this.generation(mod))
+		const { generation, reopening } = this.generation(mod)
+		await this.run(term, generation, reopening)
 	}
 
 	/**
@@ -1069,11 +1072,11 @@ class Shared {
 	 * for the name, unless it is of another build or no server ever came up
 	 * on it, and then a new one, kept before anything is made in it.
 	 */
-	private generation(mod: Module): string {
+	private generation(mod: Module): { generation: string; reopening: boolean } {
 		const kept = this.readKept()
-		if (kept !== undefined && kept.up && !differs(kept.validator, mod.validator)) return kept.generation
+		if (kept !== undefined && kept.up && !differs(kept.validator, mod.validator)) return { generation: kept.generation, reopening: true }
 
-		return this.begin(mod)
+		return { generation: this.begin(mod), reopening: false }
 	}
 
 	/** begin is a new generation of data, kept as made by `mod` and not yet up. */
@@ -1087,7 +1090,7 @@ class Shared {
 	 * run starts the server on `generation`, once every other generation's
 	 * directory is gone, and says so once it is up.
 	 */
-	private async run(term: Term, generation: string): Promise<void> {
+	private async run(term: Term, generation: string, reopening = false): Promise<void> {
 		const mod = term.module
 		if (mod === undefined) return
 
@@ -1103,7 +1106,7 @@ class Shared {
 
 		let host: Host
 		let direct: Transport
-		this.told.say({ step: 'starting' })
+		this.told.say({ step: 'starting', reopening })
 		try {
 			// This tab's `env`, which is the server's for every tab while
 			// this one leads: see [Opts.env].

@@ -62,7 +62,7 @@ export type { Boot, Load, Opts, Sandbox, State }
 // how little it asks for. The element types are `@types/react`'s, which are
 // empty without `DOM`, so what is done to an element is said here too.
 declare const AbortController: { new (): { readonly signal: AbortSignal; abort(reason?: unknown): void } }
-declare const document: { readonly activeElement: unknown }
+declare const document: { readonly activeElement: unknown; readonly URL: string }
 declare const matchMedia: ((query: string) => {
 	readonly matches: boolean
 	addEventListener(type: 'change', fn: () => void): void
@@ -409,6 +409,7 @@ export interface ScreenLabels {
 	readonly starting: string
 	/** Under `starting`: why it may be long. */
 	readonly startingHint: string
+	readonly reopening: string
 	readonly waiting: string
 	readonly retrying: string
 	/** `start` rejected. */
@@ -431,6 +432,7 @@ export const defaultScreenLabels: ScreenLabels = {
 	progress: 'App module',
 	compiling: 'Compiling the app',
 	starting: 'Starting the server',
+	reopening: 'Reopening the saved sandbox',
 	startingHint: 'On a first visit this includes making the database and its first rows, which can be most of the wait.',
 	waiting: 'Waiting for the server another tab runs',
 	retrying: 'The server did not start; trying again',
@@ -482,6 +484,7 @@ function Waiting(props: { phase: Phase; labels: ScreenLabels; className?: string
 	const still = useMedia('(prefers-reduced-motion: reduce)')
 	const { phase, labels: l } = props
 	const step = phase.boot?.step
+	const reopening = phase.boot?.step === 'starting' && phase.boot.reopening
 
 	// Only while this tab is reading the module. A tab that waits for another
 	// tab's server is told no bytes, and drawing a download it is not doing
@@ -493,7 +496,7 @@ function Waiting(props: { phase: Phase; labels: ScreenLabels; className?: string
 	else if (step === undefined) title = l.begin
 	else if (step === 'loading') title = load === undefined ? l.loading : load.from === 'cache' ? l.fromCache : l.fromNetwork
 	else if (step === 'compiling') title = l.compiling
-	else if (step === 'starting') title = l.starting
+	else if (step === 'starting') title = reopening ? l.reopening : l.starting
 	else if (step === 'waiting') title = l.waiting
 	else if (step === 'retrying') title = l.retrying
 	else title = l.starting
@@ -534,7 +537,7 @@ function Waiting(props: { phase: Phase; labels: ScreenLabels; className?: string
 				)}
 
 				{busy && load !== undefined && <p style={{ margin: 0, color: t.dim, fontVariantNumeric: 'tabular-nums' }}>{l.bytes(load)}</p>}
-				{busy && step === 'starting' && <p style={{ margin: '4px 0 0', color: t.dim }}>{l.startingHint}</p>}
+				{busy && step === 'starting' && !reopening && <p style={{ margin: '4px 0 0', color: t.dim }}>{l.startingHint}</p>}
 
 				{shown !== undefined && (
 					<p role={phase.error === undefined ? undefined : 'alert'} style={{ margin: '12px 0 0', color: t.bad, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
@@ -590,6 +593,8 @@ export interface OverlayLabels {
 	readonly offline: string
 	/** Under it: that it is this tab's alone. */
 	readonly offlineHint: string
+	readonly openTab: string
+	readonly openTabHint: string
 	readonly reset: string
 	readonly resetting: string
 	readonly resetDone: string
@@ -616,6 +621,8 @@ export const defaultOverlayLabels: OverlayLabels = {
 	role: (role) => (role === 'solo' ? "This tab's own server" : role === 'leader' ? 'This tab runs the server for the others' : 'Through the server another tab runs'),
 	restarting: (step) => (step === 'waiting' ? 'Waiting for a server' : step === 'retrying' ? 'The server did not start; trying again' : step === 'ready' ? 'Connected' : 'Starting the server again'),
 	cause: (e) => e.message,
+	openTab: 'Open app in a new tab',
+	openTabHint: 'Keep this tab open. Reload the new tab to reuse this server.',
 	offline: 'Simulate offline',
 	offlineHint: 'This tab only: other tabs keep reaching the server.',
 	reset: 'Reset sandbox',
@@ -864,6 +871,13 @@ function Overlay(props: OverlayProps & { sandbox: Sandbox }): ReactNode {
 					</dl>
 					{state.error !== undefined && (
 						<p role="alert" style={{ margin: '8px 0 0', color: t.bad, overflowWrap: 'anywhere' }}>{l.cause(state.error)}</p>
+					)}
+
+					{state.role === 'leader' && state.connected && (
+						<div style={{ marginTop: 12 }}>
+							<a href={document.URL} target="_blank" rel="noopener noreferrer" style={{ color: t.ink }}>{l.openTab}</a>
+							<p style={{ margin: '2px 0 0', color: t.dim, fontSize: 12 }}>{l.openTabHint}</p>
+						</div>
 					)}
 
 					<label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, cursor: 'pointer' }}>

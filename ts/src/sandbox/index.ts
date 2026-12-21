@@ -370,6 +370,13 @@ export interface Opts {
 	cache?: string | false
 
 	/**
+	 * Set false to compile a revalidated Cache API response directly. This
+	 * skips per-chunk progress on cache hits so the browser can reuse its
+	 * compiled code. Network downloads still report progress.
+	 */
+	cacheProgress?: boolean
+
+	/**
 	 * Where `wasm_exec.js` is, when it is not at the root.
 	 *
 	 * It is the JS half of the Go runtime and the instance loads it by URL, so
@@ -854,6 +861,10 @@ async function load(opts: Opts, validated: boolean, compiling: (() => void) | un
 	// The stored one is still the server's answer. Nothing came over the wire
 	// but this line of headers.
 	if (res.status === 304 && kept !== undefined) {
+		if (opts.cacheProgress === false) {
+			compiling?.()
+			return { app: await WebAssembly.compileStreaming(kept), validator: validatorOf(kept.headers) }
+		}
 		return { app: await compile(kept, opts.onProgress, compiling, 'cache', keeper(store, url)), validator: validatorOf(kept.headers) }
 	}
 

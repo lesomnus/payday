@@ -108,6 +108,23 @@ afterEach(() => {
 const worker = 'http://localhost:5173/src/sandbox-worker.ts'
 
 describe('start, in a page', () => {
+	it('compiles a validated cache hit directly when cache progress is disabled', async () => {
+		const f = serve(1, { etag: '"same"' })
+		page(f)
+		const cached = await f.fetch('/app.wasm')
+		vi.stubGlobal('caches', { open: async () => ({ match: async () => cached }) })
+		vi.stubGlobal('fetch', async () => new Response(null, { status: 304 }))
+		const compileStreaming = vi.fn(async () => ({ module: true }))
+		vi.stubGlobal('WebAssembly', { compileStreaming })
+		const steps: string[] = []
+		const onProgress = vi.fn()
+		const box = await start({ worker, cacheProgress: false, onProgress, onBoot: v => steps.push(v.step) })
+		expect(compileStreaming).toHaveBeenCalledWith(cached)
+		expect(onProgress).not.toHaveBeenCalled()
+		expect(steps).toEqual(['loading', 'compiling', 'starting', 'ready'])
+		box.close()
+	})
+
 	it('says the bytes are done on a response of no knowable length, and then starting and ready', async () => {
 		// A `.br` the template's build serves, as a static host negotiates it:
 		// a length that counts compressed bytes and a stream of decompressed

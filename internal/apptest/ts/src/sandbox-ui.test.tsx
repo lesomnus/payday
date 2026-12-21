@@ -210,6 +210,9 @@ describe('the loading screen', () => {
 		c.boot({ step: 'starting' })
 		expect(status()).toBe(defaultScreenLabels.starting)
 		expect(screen.getByText(defaultScreenLabels.startingHint)).toBeTruthy()
+		c.boot({ step: 'starting', reopening: true })
+		expect(status()).toBe(defaultScreenLabels.reopening)
+		expect(screen.queryByText(defaultScreenLabels.startingHint)).toBeNull()
 		// No bytes once the module is in: what is left is the server.
 		expect(screen.queryByText(/MB of/)).toBeNull()
 
@@ -398,7 +401,11 @@ describe('the overlay', () => {
 		const b = box({ role: 'leader' })
 		render(<SandboxOverlay sandbox={b} />)
 		fireEvent.click(toggle())
+		const link = screen.getByRole('link', { name: defaultOverlayLabels.openTab })
+		expect(link.getAttribute('href')).toBe(document.URL)
+		expect(link.getAttribute('target')).toBe('_blank')
 		act(() => b.set({ connected: false, error: new Error('the sandbox server exited') }))
+		expect(screen.queryByRole('link')).toBeNull()
 		expect(screen.getByRole('alert').textContent).toBe('the sandbox server exited')
 		expect(screen.getAllByText(defaultOverlayLabels.disconnected).length).toBeGreaterThan(0)
 	})
