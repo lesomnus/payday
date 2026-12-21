@@ -12,14 +12,18 @@
  * a session cookie, for once `serve.go` serves `auth/authsession` -- point
  * `index.html` at it then, and this file can go.
  *
+ * What differs between a real server and the sandbox is one value, [Backend],
+ * and the line near the end that picks it.
+ *
  * @module
  */
 
+import type { Transport } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { AssetClient } from '@lesomnus/payday/asset'
+import { AssetClient, type Options as FileOptions } from '@lesomnus/payday/asset'
 import { Provider } from '@lesomnus/payday/react'
 import { identityOf } from '@lesomnus/payday/store'
 
@@ -40,6 +44,54 @@ import './style.css'
 const ADDR = import.meta.env['VITE_ADDR'] ?? 'http://localhost:8080'
 
 const root = createRoot(document.getElementById('root') as HTMLElement)
+
+/**
+ * Backend is how this page reaches the app, and everything about it that is
+ * not the same against a real server and against the sandbox. The rest of the
+ * page -- the sign-in, the store, `Page` -- is the code that runs against
+ * either, which is the reason a sandbox is worth having.
+ */
+export interface Backend {
+	/** transport is a transport that calls as `who`. */
+	transport(who: string): Transport
+
+	/**
+	 * files is where the file client sends: the server's address here, and
+	 * under the sandbox an address that is no server's with the `fetch` that
+	 * carries it to the server in the page (`sb.assets`).
+	 */
+	readonly files: Omit<FileOptions, 'headers'>
+
+	/**
+	 * store names a caller's store, given what [identityOf] made of the
+	 * credential. The sandbox puts its generation in it, so that the mirror
+	 * of data a reset took away is not the one the page opens next.
+	 */
+	store(identity: string): string
+}
+
+/** direct is the app at [ADDR]: what `npm run dev` beside `serve` reaches. */
+const direct: Backend = {
+	transport: (who) =>
+		createConnectTransport({
+			baseUrl: ADDR,
+			// The messages this app's events hold. Connect's JSON names the message
+			// an Any holds by its type, and protobuf-es reads one only with the type
+			// registered: without this, a List of events fails on the first row
+			// that holds a value. `pd gen --ts` writes it whether or not the app
+			// keeps a past, so it is here from the start.
+			jsonOptions: { registry: events },
+			interceptors: [
+				(next) => (req) => {
+					req.header.set('authorization', `Plain ${who}`)
+
+					return next(req)
+				},
+			],
+		}),
+	files: { baseUrl: ADDR },
+	store: (identity) => identity,
+}
 
 /**
  * The credential, which this app believes because the server does.
@@ -82,6 +134,7 @@ function SignIn(): React.ReactNode {
 }
 
 async function boot(): Promise<void> {
+	const b = await backend
 	const who = credential()
 	if (who === null) {
 		root.render(
@@ -93,22 +146,7 @@ async function boot(): Promise<void> {
 		return
 	}
 
-	const transport = createConnectTransport({
-		baseUrl: ADDR,
-		// The messages this app's events hold. Connect's JSON names the message
-		// an Any holds by its type, and protobuf-es reads one only with the type
-		// registered: without this, a List of events fails on the first row
-		// that holds a value. `pd gen --ts` writes it whether or not the app
-		// keeps a past, so it is here from the start.
-		jsonOptions: { registry: events },
-		interceptors: [
-			(next) => (req) => {
-				req.header.set('authorization', `Plain ${who}`)
-
-				return next(req)
-			},
-		],
-	})
+	const transport = b.transport(who)
 
 	// The files, uploaded and downloaded over HTTP and never inside a call:
 	// the same address and the same credential as the transport, given again,
@@ -118,18 +156,18 @@ async function boot(): Promise<void> {
 	// component (from `@lesomnus/payday` 0.1.12). `blobSrc`
 	// makes that a `blob:` URL of the bytes, since an `<img>` carries no
 	// header and so not this token. Under the sandbox (`pd sandbox init`),
-	// where the transport is `sb.transport`, the client is given
-	// `...sb.assets` in place of `baseUrl: ADDR`, and the rest is this: the
-	// same call answers a `blob:` URL there. See docs/guide/files.md.
+	// `b.files` is `sb.assets` in place of `baseUrl: ADDR`, and the rest is
+	// this: the same call answers a `blob:` URL there. See
+	// docs/guide/files.md.
 	//
 	// The options are a value of their own rather than written in the call,
 	// so that a page on a `@lesomnus/payday` before `blobSrc` -- the floor
 	// `pd versions` names -- still builds: a literal written in the call is
 	// refused for a property the type does not have, and a value is not.
-	const fileOptions = { baseUrl: ADDR, headers: { authorization: `Plain ${who}` }, blobSrc: true }
+	const fileOptions = { ...b.files, headers: { authorization: `Plain ${who}` }, blobSrc: true }
 	const files = new AssetClient(fileOptions)
 
-	const app = await open(transport, await identityOf(who))
+	const app = await open(transport, b.store(await identityOf(who)))
 
 	/**
 	 * Signing out drops this caller's copy -- the rows, the answers and the
@@ -165,5 +203,12 @@ async function boot(): Promise<void> {
 		</StrictMode>,
 	)
 }
+
+/**
+ * backend is the one line `pd sandbox init` changes: with a sandbox, the page
+ * reaches the app in the page when it is built or served with
+ * `VITE_PAYDAY_SANDBOX` set, and this server otherwise.
+ */
+const backend: Promise<Backend> = Promise.resolve(direct)
 
 void boot()

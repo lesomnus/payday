@@ -67,12 +67,12 @@
 
 import type { Transport } from '@connectrpc/connect'
 import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
-import { open, type WasmApp, type WasmSock } from '@lesomnus/grpc-dgram/wasm'
+import { open, type WasmApp, type WasmSock, type WasmWorker } from '@lesomnus/grpc-dgram/wasm'
 import type { Assets } from './assets.js'
-import { begin, dirName, KEPT, type Channel, type Host, type Keep, type Kept, type Locks, type Mode, type Module, type State, type Validator } from './shared.js'
+import { abortable, begin, dirName, KEPT, type AbortSignal, type Boot, type Channel, type Host, type Keep, type Kept, type Locks, type Mode, type Module, type State, type Validator } from './shared.js'
 
 export type { Assets } from './assets.js'
-export type { Mode, State } from './shared.js'
+export type { AbortSignal, Boot, Mode, State } from './shared.js'
 
 // The two globals this module needs from a page, declared rather than by
 // putting `DOM` in `lib` -- which would make every browser global compile in a
@@ -102,7 +102,7 @@ interface Res {
 	text(): Promise<string>
 }
 
-declare const fetch: (url: string, init?: { method?: string; cache?: string; headers?: Record<string, string> }) => Promise<Res>
+declare const fetch: (url: string, init?: { method?: string; cache?: string; headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Res>
 
 declare const Response: new (body: unknown, init?: { headers?: Record<string, string> }) => Res
 
@@ -114,6 +114,10 @@ declare const ReadableStream: new (src: {
 // which keeps the name `WebAssembly.Module` out of a package compiled without
 // a DOM.
 declare const WebAssembly: { compileStreaming(src: Res): Promise<WasmApp> }
+
+// The worker the program runs in, made here rather than by `open` so that a
+// start abandoned half way can end it: see [boot].
+declare const Worker: new (url: URL, opts: { type: 'module' }) => WasmWorker
 
 interface Store {
 	match(url: string): Promise<Res | undefined>
@@ -183,6 +187,11 @@ export interface Sandbox {
 	 * It is the page's to say and nothing else changes it, so it is
 	 * independent of [State.connected], which is the sandbox's: a call goes
 	 * out only when both hold.
+	 *
+	 * It is **this tab's**. In `shared` another tab's calls still reach the
+	 * server, through the leader's relay even when the leader is the tab that
+	 * is "offline": what it cuts is this tab's own calls, as a cable pulled
+	 * out of one machine would, and no other tab is told.
 	 */
 	reachable: boolean
 
@@ -207,8 +216,39 @@ export interface Sandbox {
 	 * asks the one that does. In `tab` mode it is this tab's server started
 	 * again, which is what a reload does.
 	 *
-	 * It resolves once this tab is connected to a server of the new
-	 * generation, and rejects if this tab is closed first.
+	 * What it starts again is the server's: its database and its files, in
+	 * every tab. The module kept in the Cache API ([Opts.cache]) stays, since
+	 * it is the same build. So does anything the page keeps of its own, and
+	 * that is the page's to drop on the new [State.generation]: an IndexedDB
+	 * mirror of its store is dropped only when the page opened it with the
+	 * generation in its identity -- which the template's page does, through
+	 * `Backend.store` in its `main.tsx`, the name `store.ts` opens the mirror
+	 * under -- see `openDisk` and `deleteOtherDisks`.
+	 *
+	 * It resolves once this tab is connected to a server of another
+	 * generation than the one it was on when it asked. It rejects if this tab
+	 * is closed first, and with the cause if a server fails before then --
+	 * the new generation's server not starting, or in `shared` any start this
+	 * tab is told failed while it waits: the next tab's to take the lock, on a
+	 * generation of its own since the one that failed was never up, or a
+	 * leader's whose server stopped before it acted on the reset. Asking
+	 * again asks again, of whoever is up next, and rejects again if that start
+	 * fails too. A leader that goes without failing -- closed, or handing over
+	 * to a rebuilt module -- is not a failure: the reset is asked of the next
+	 * one.
+	 *
+	 * In `shared` the tab running the server goes on, after a failure, as it
+	 * does for any: [State.error], a wait, and another start.
+	 *
+	 * One at a time: asked again while it is in progress, it answers the same
+	 * promise, and a tab running the server does one per reset however many
+	 * tabs ask for it.
+	 *
+	 * Nothing new crosses between tabs for this: a follower learns of a
+	 * failure from the reason a leader's `going` has always carried, so a
+	 * follower is told by a leader of an earlier build too -- a tab opened
+	 * before a deploy -- and a follower of an earlier build, which does not
+	 * know this, waits as it always did for a server of another generation.
 	 */
 	reset(): Promise<void>
 
@@ -283,6 +323,26 @@ export interface Opts {
 	onProgress?: (v: Load) => void
 
 	/**
+	 * Told each step of getting to a server this tab can call, from the moment
+	 * [start] is called -- so a page can say what the wait is for: the module
+	 * being read, the server being started, another tab's server being waited
+	 * for, a start that failed and is being tried again. See [Boot].
+	 *
+	 * Not only before [start] answers. A shared sandbox starts a server again
+	 * when the tab running it goes and on a reset, and this is told those
+	 * too, ending on `ready` each time -- which is the cue to take a loading
+	 * screen down, and the one place a page learns that it is being put up
+	 * again.
+	 *
+	 * It is the bytes' companion and not their replacement: [Opts.onProgress]
+	 * is still how many, and is told between `loading` and `compiling`. And it
+	 * is why a page given only this still has the module fetched by payday --
+	 * the end of the bytes is a step, and only the fetch that counts them can
+	 * see it.
+	 */
+	onBoot?: (v: Boot) => void
+
+	/**
 	 * Where to keep the module between visits, or `false` not to.
 	 *
 	 * The browser's own HTTP cache does not do this job, and the reason is the
@@ -318,11 +378,11 @@ export interface Opts {
 	 * path: a console at `/console/` copies the file to `/console/wasm_exec.js`
 	 * along with everything else in `public/`, and the root is a 404.
 	 *
-	 * What that 404 looks like is worth knowing, because it does not mention
-	 * this: the worker fails to import a script and the instance never
-	 * publishes its entry point, so [start] rejects on the ready timeout --
-	 * ten seconds of nothing, and then a message about a server that did not
-	 * come up.
+	 * What that looks like is worth knowing, because it does not mention
+	 * this: [start] rejects at once, with `GET /wasm_exec.js failed` from a
+	 * host that answers 404 -- and from a dev server that answers a path it
+	 * has no file for with the page, with `Unexpected token '<'`, which is
+	 * the worker reading HTML as a script.
 	 *
 	 * Resolved against the document, like [Opts.worker], so a relative path is
 	 * relative to the page and a bundler's base can be handed in as-is:
@@ -330,6 +390,56 @@ export interface Opts {
 	 *     wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js'
 	 */
 	wasmExec?: string | URL
+
+	/**
+	 * How long a server may take to come up, in milliseconds: grpc-dgram's
+	 * `readyTimeoutMs`, ten seconds unless said, and 0 for no limit.
+	 *
+	 * It covers everything from the worker being handed the module to the
+	 * program serving -- `wasm_exec.js`, instantiating, the Go runtime, every
+	 * `init`, and all of `main` before `Serve`. In the program `pd sandbox
+	 * init` writes that is the schema and the **seed**, which go before it,
+	 * since a server that answered before its first rows were in would answer
+	 * about data that is not there yet. An app with a large seed raises this.
+	 * Where payday hands the worker a URL rather than a compiled module -- no
+	 * cache, no [Opts.onProgress] and no [Opts.onBoot] -- the download and
+	 * the compile are in it too.
+	 *
+	 * Past it [start] rejects with grpc-dgram's `no globalThis.drpcServe
+	 * after ... ms`, which says nothing about a seed: a start that fails
+	 * that way on a database that is new and not on one that is kept is this.
+	 * In `shared` it applies to whichever tab leads, with that tab's value.
+	 */
+	readyTimeoutMs?: number
+
+	/**
+	 * Abandons the start: [start] rejects with the signal's reason, and
+	 * whatever it had taken is let go -- the download, the worker and the
+	 * program in it, and in `shared` the lock it asked for or held, the
+	 * channel and its listeners -- so a later [start] in the same page is as
+	 * the first one was.
+	 *
+	 * Which is what a component that calls [start] in an effect needs: React
+	 * runs an effect twice under StrictMode, and the first run's cleanup is
+	 * the only chance to stop the first start before the second one is made.
+	 * Left running, the first would be a second server in the page -- and in
+	 * `shared` one that holds the files' store of the generation the second
+	 * one is about to open.
+	 *
+	 *     useEffect(() => {
+	 *         const stop = new AbortController()
+	 *         const box = start({ worker, signal: stop.signal })
+	 *         box.then(setBox, (e) => { if (!stop.signal.aborted) setFailed(e) })
+	 *         return () => { stop.abort(); void box.then((b) => b.close(), () => {}) }
+	 *     }, [])
+	 *
+	 * Once [start] has answered it does nothing: the sandbox is the page's
+	 * then, and [Sandbox.close] is how to stop it -- which is why the cleanup
+	 * above closes a box it was given as well. Aborting does not take back
+	 * what is already done: an `onProgress` delivered stays delivered, and a
+	 * module put in the Cache API stays there for the next start.
+	 */
+	signal?: AbortSignal
 
 	/**
 	 * A server per tab, or one for every tab of the origin. `tab` unless said.
@@ -379,7 +489,9 @@ export interface Opts {
 	 * in memory, says so once on the console, and [State.role] is `solo`.
 	 *
 	 * Only the leader loads the module, so only the leader is told
-	 * [Opts.onProgress].
+	 * [Opts.onProgress] -- and a tab that becomes the leader after its start
+	 * is told it then, mid-session, as it loads the module again. [Opts.onBoot]
+	 * says which of the two a tab is doing.
 	 */
 	mode?: Mode
 
@@ -485,6 +597,18 @@ export interface Load {
  * that is whichever server this tab reached, its own or another tab's; and if
  * this tab was the one to start it and it did not come up, `start` rejects
  * with the reason, as `tab` does.
+ *
+ * Up is answering, and a page need not make a call of its own to find out.
+ * The program publishes its entry point only once every service is
+ * registered and its seed is in -- that is what `Serve` being the last line
+ * of `main` means -- and the port this tab's first call goes out on is bound
+ * by the program in the same turn as it is handed over, so nothing posted on
+ * it is lost. A follower's first call goes to the leader on the same channel
+ * as the request for its connection, after it, and a channel keeps one tab's
+ * messages in order. What can still happen to that call is what can happen
+ * to any: the tab running the server goes in between, and it ends
+ * `Unavailable` at once -- a disconnection, which [Sandbox.state] and
+ * [Opts.onBoot] say -- rather than waiting on nobody.
  */
 export async function start(opts: Opts): Promise<Sandbox> {
 	const mode = opts.mode ?? 'tab'
@@ -494,41 +618,68 @@ export async function start(opts: Opts): Promise<Sandbox> {
 		mode,
 		opts.name ?? 'payday',
 		{
-			load: () => loaded(opts, mode),
+			load: (how) => loaded(opts, mode, how?.compiling, how?.signal),
 			probe: (v) => probe(url, v),
 			sharing,
 			warn: (m) => console.warn(m),
 		},
 		opts.env,
+		{
+			...(opts.signal === undefined ? {} : { signal: opts.signal }),
+			...(opts.onBoot === undefined ? {} : { onBoot: opts.onBoot }),
+		},
 	)
 }
 
 /** loaded is the module, ready to start a server of as many times as asked. */
-async function loaded(opts: Opts, mode: Mode): Promise<Module> {
+async function loaded(opts: Opts, mode: Mode, compiling: (() => void) | undefined, signal: AbortSignal | undefined): Promise<Module> {
 	// Only `shared` asks for the validator: a leader has to say which build it
 	// runs, and decides by it which data it starts on. `tab` keeps the
 	// shortcut it always had, where `open` does the fetching when there is no
 	// cache and no progress to report.
-	const { app, validator } = await load(opts, mode === 'shared')
+	const { app, validator } = await load(opts, mode === 'shared', compiling, signal)
 
-	return { validator, start: (env) => boot(opts, app, validator, env) }
+	return { validator, start: (env, signal) => boot(opts, app, validator, env, signal) }
 }
 
 /** boot starts a server of the module in a worker. */
-async function boot(opts: Opts, app: WasmApp | string, validator: Validator | undefined, env: Record<string, string> | undefined): Promise<Host> {
-	const sock = await open(app, {
-		// Against the document rather than this module: what the app passed is
-		// its own file, and a bundler rewrites where that lands.
-		workerUrl: new URL(opts.worker, location.href),
+async function boot(opts: Opts, app: WasmApp | string, validator: Validator | undefined, env: Record<string, string> | undefined, signal: AbortSignal | undefined): Promise<Host> {
+	if (signal?.aborted) throw signal.reason
 
-		// Same, and only when it was said: `open` has a default and passing
-		// `undefined` is not the same as not passing it.
-		...(opts.wasmExec === undefined ? {} : { wasmExec: new URL(opts.wasmExec, location.href) }),
+	// Made here rather than left to `open`, which would make the same one
+	// from the same URL, because ending it is the only way to stop a server
+	// half way up: `open` has no signal, and a worker it made is one only its
+	// sock can end -- a sock nobody has until the server is up, or until the
+	// ready timeout. An abandoned start would leave a program running its
+	// init and seed beside the next start's, and in `shared` holding the
+	// files' store of the generation the next leader opens. Given one, `open`
+	// leaves ending it to whoever gave it, which is [Host.close] here.
+	//
+	// Against the document rather than this module: what the app passed is
+	// its own file, and a bundler rewrites where that lands.
+	const worker = new Worker(new URL(opts.worker, location.href), { type: 'module' })
 
-		// Only what was asked for: `tab` with no [Opts.env] hands the program
-		// nothing, and its server keeps everything in memory, as it always did.
-		...(env === undefined ? {} : { env }),
-	})
+	let sock: WasmSock
+	try {
+		sock = await abortable(open(app, {
+			worker,
+
+			// Only when it was said: `open` has a default and passing
+			// `undefined` is not the same as not passing it.
+			...(opts.wasmExec === undefined ? {} : { wasmExec: new URL(opts.wasmExec, location.href) }),
+			...(opts.readyTimeoutMs === undefined ? {} : { readyTimeoutMs: opts.readyTimeoutMs }),
+
+			// Only what was asked for: `tab` with no [Opts.env] hands the program
+			// nothing, and its server keeps everything in memory, as it always did.
+			...(env === undefined ? {} : { env }),
+		}), signal)
+	} catch (e) {
+		// Failed or abandoned, the worker is this function's to end. Abandoned,
+		// `open` never settles -- a terminated worker says nothing -- and is
+		// left to be collected.
+		worker.terminate()
+		throw e
+	}
 
 	return {
 		validator,
@@ -551,7 +702,10 @@ async function boot(opts: Opts, app: WasmApp | string, validator: Validator | un
 		// another tab's frames are relayed into instead of one this tab dials.
 		serve: (port) => sock.worker?.postMessage({ drpc: 'serve' }, [port]),
 
-		close: () => sock.close(),
+		close: () => {
+			sock.close()
+			worker.terminate()
+		},
 	}
 }
 
@@ -677,10 +831,10 @@ async function probe(url: string, v: Validator): Promise<boolean> {
  * between the page and the compiler. A caller that needs the validator
  * (`shared`) is the exception, because only the response says what it is.
  */
-async function load(opts: Opts, validated: boolean): Promise<{ app: WasmApp | string; validator: Validator | undefined }> {
+async function load(opts: Opts, validated: boolean, compiling: (() => void) | undefined, signal: AbortSignal | undefined): Promise<{ app: WasmApp | string; validator: Validator | undefined }> {
 	const url = opts.url ?? '/app.wasm'
 	const store = opts.cache === false ? undefined : await opened(opts.cache ?? 'payday-sandbox')
-	if (store === undefined && opts.onProgress === undefined && !validated) return { app: url, validator: undefined }
+	if (store === undefined && opts.onProgress === undefined && opts.onBoot === undefined && !validated) return { app: url, validator: undefined }
 
 	const kept = store === undefined ? undefined : await store.match(url).catch(() => undefined)
 
@@ -691,12 +845,16 @@ async function load(opts: Opts, validated: boolean): Promise<{ app: WasmApp | st
 		// about which answer is current.
 		cache: 'no-store',
 		headers: asking(kept === undefined ? undefined : validatorOf(kept.headers)),
+
+		// A start abandoned is a download stopped, and the compile reading it
+		// fails with it.
+		...(signal === undefined ? {} : { signal }),
 	})
 
 	// The stored one is still the server's answer. Nothing came over the wire
 	// but this line of headers.
 	if (res.status === 304 && kept !== undefined) {
-		return { app: await compile(kept, opts.onProgress, 'cache', keeper(store, url)), validator: validatorOf(kept.headers) }
+		return { app: await compile(kept, opts.onProgress, compiling, 'cache', keeper(store, url)), validator: validatorOf(kept.headers) }
 	}
 
 	if (!res.ok) {
@@ -704,7 +862,7 @@ async function load(opts: Opts, validated: boolean): Promise<{ app: WasmApp | st
 		throw new Error(`sandbox: GET ${url} failed: ${res.status} ${res.statusText}${body === '' ? '' : `\n${body}`}`)
 	}
 
-	return { app: await compile(res, opts.onProgress, 'network', keeper(store, url)), validator: validatorOf(res.headers) }
+	return { app: await compile(res, opts.onProgress, compiling, 'network', keeper(store, url)), validator: validatorOf(res.headers) }
 }
 
 /** keeper is how a fetched module is put away, if there is anywhere to put it. */
@@ -764,6 +922,7 @@ function asking(v: Validator | undefined): Record<string, string> {
 async function compile(
 	res: Res,
 	onProgress: ((v: Load) => void) | undefined,
+	compiling: (() => void) | undefined,
 	from: Load['from'],
 	keep: ((v: Res) => Promise<void>) | undefined,
 ): Promise<WasmApp> {
@@ -803,6 +962,12 @@ async function compile(
 					})
 					c.enqueue(value)
 				}
+
+				// The last byte is in, whether or not anybody knew how many
+				// there would be: what is left is the compiler's. Said here
+				// because only this loop sees the end -- nothing in a [Load]
+				// would, when [Load.total] is 0.
+				compiling?.()
 				c.close()
 			} catch (e) {
 				c.error(e)

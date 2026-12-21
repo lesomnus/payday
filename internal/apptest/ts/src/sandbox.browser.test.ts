@@ -20,7 +20,9 @@
  * @module
  */
 
-import { utimes } from "node:fs/promises";
+import { readFile, utimes } from "node:fs/promises";
+import { promisify } from "node:util";
+import { brotliCompress, constants } from "node:zlib";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { AssetClient } from "@lesomnus/payday/asset";
 import type { Asset } from "@lesomnus/payday/pdpb";
@@ -52,6 +54,7 @@ describe.runIf(enabled)("the sandbox", () => {
     // one that applies, headers and all.
     vite = await createServer({
       server: { host: "127.0.0.1", port, strictPort: true },
+      plugins: [lengthless()],
     });
     await vite.listen();
 
@@ -277,6 +280,98 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(log).toContain("%c");
     expect(log).toContain("color:");
     expect(log).not.toContain("[");
+  }, 300_000);
+
+  // A page of `boot.html`, ready to be asked to start.
+  const booting = async (ctx?: BrowserContext): Promise<Page> => {
+    const page = await (ctx ?? browser).newPage();
+    await page.goto(`${origin}/boot.html`, { waitUntil: "load" });
+    await page.waitForFunction(() => (window as never as BootWin).__ready === true, null, { timeout: 60_000 });
+    return page;
+  };
+  const begin = (page: Page, o: Record<string, unknown> = {}) =>
+    page.evaluate((o) => (window as never as BootWin).__start(o), o);
+
+  // What a page is told while a sandbox starts, on the module the template's
+  // build deploys: a `.br`, whose length no count can reach. `starting` has
+  // to be said anyway, after the bytes and before `ready` -- and a call made
+  // the moment `start` answers is answered.
+  it("says it is starting when the module's length is not knowable, and is then ready", async () => {
+    const page = await booting();
+    for (const url of ["/encoded/app.wasm", "/chunked/app.wasm"]) {
+      const got = await begin(page, { url, cache: false });
+      expect(got, url).toMatchObject({ told: ["loading", "bytes ?", "compiling", "starting", "ready"], first: "acme", role: "solo" });
+      await page.evaluate(() => (window as never as BootWin).__box.close());
+    }
+    // And a length that is knowable, for the difference.
+    expect(await begin(page, { url: "/app.wasm", cache: false })).toMatchObject({ told: ["loading", "bytes n", "compiling", "starting", "ready"], first: "acme" });
+    await page.close();
+  }, 300_000);
+
+  // A start that fails says why and leaves nothing behind it: the next one in
+  // the same page starts as the first would have. Two ways to fail: a
+  // `wasm_exec.js` that is not there, and a ready timeout the program cannot
+  // meet -- which is also the option being honoured.
+  it("rejects a start that fails with why, and starts again in the same page", async () => {
+    const page = await booting();
+
+    // Vite answers a path it has no file for with the page, so what the
+    // worker reads as `wasm_exec.js` is HTML; a host that answers 404 is
+    // told `GET /nowhere/wasm_exec.js failed`. Either is said at once, and
+    // neither is the ready timeout.
+    const missing = await begin(page, { url: "/app.wasm", wasmExec: "/nowhere/wasm_exec.js" });
+    expect(missing.failed).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
+    expect(missing.failed).not.toContain("drpcServe after");
+    expect(missing.told).toEqual(["loading", "bytes n", "compiling", "starting"]);
+
+    const hurried = await begin(page, { url: "/app.wasm", readyTimeoutMs: 1 });
+    expect(hurried.failed).toContain("after 1 ms");
+
+    // Neither left a worker behind.
+    await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+
+    const patient = await begin(page, { url: "/app.wasm", readyTimeoutMs: 120_000 });
+    expect(patient).toMatchObject({ first: "acme", role: "solo" });
+    expect(page.workers().length).toBeGreaterThan(0);
+    await page.close();
+  }, 300_000);
+
+  // A start abandoned -- as React's StrictMode abandons the first run of an
+  // effect -- rejects with the reason and takes its worker with it, whether
+  // it was reading the module or starting the server; the next start in the
+  // page is a sandbox like any other.
+  it("abandons a start and starts again in the same page", async () => {
+    const ctx = await browser.newContext();
+    const page = await booting(ctx);
+
+    expect(await begin(page, { url: "/app.wasm", cache: false, abortOn: "loading" })).toMatchObject({ told: ["loading"], failed: "abandoned" });
+    const starting = await begin(page, { url: "/app.wasm", abortOn: "starting" });
+    expect(starting).toMatchObject({ failed: "abandoned" });
+    expect(starting.told.at(-1)).toBe("starting");
+    await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+
+    // Shared too: the lock it held is let go, so this start takes it.
+    expect(await begin(page, { url: "/app.wasm", mode: "shared", name: "abandoned", abortOn: "starting" })).toMatchObject({ failed: "abandoned" });
+    await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+    // Its worker, and the ones SQLite starts from it for the origin's file
+    // system: none of them the abandoned start's, which were all gone above.
+    expect(await begin(page, { url: "/app.wasm", mode: "shared", name: "abandoned" })).toMatchObject({ first: "acme", role: "leader" });
+    expect(page.workers().length).toBeGreaterThan(0);
+    await ctx.close();
+  }, 300_000);
+
+  // `start` answering is a server answering, in each place a tab can stand:
+  // the first call made in the same turn is served, by a server of the tab's
+  // own, by the one it leads, and through the relay to another tab's.
+  it("answers the first call made the moment it starts, in a leader and a follower", async () => {
+    const ctx = await browser.newContext();
+    const one = await booting(ctx);
+    const two = await booting(ctx);
+    const shared = { url: "/app.wasm", mode: "shared", name: "first-call" };
+
+    expect(await begin(one, shared)).toMatchObject({ told: ["waiting", "loading", "bytes n", "compiling", "starting", "ready"], first: "acme", role: "leader" });
+    expect(await begin(two, shared)).toMatchObject({ told: ["waiting", "ready"], first: "acme", role: "follower" });
+    await ctx.close();
   }, 300_000);
 
   // A tab of `shared.html`, calling as `as`, and how many times it fetched
@@ -890,7 +985,320 @@ describe.runIf(enabled)("the sandbox", () => {
 
     await ctx.close();
   }, 600_000);
+
+  // `ui.html`: the app as an app wires the sandbox's own UI, the loading
+  // screen around it and the overlay inside, from
+  // `@lesomnus/payday/react/sandbox`. What is asserted is what the page
+  // draws, read off the page as somebody would read it.
+  const ui = async (ctx: BrowserContext, query = ""): Promise<Page> => {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}/ui.html${query}`, { waitUntil: "load" });
+    return page;
+  };
+
+  // The app is up: the screen handed over and the list of robots answered.
+  const shown = (page: Page) =>
+    page.waitForFunction(
+      () => {
+        const t = document.getElementById("robots")?.textContent;
+        return t !== undefined && t !== "…";
+      },
+      null,
+      { timeout: 240_000 },
+    );
+  const seen = (page: Page) =>
+    page.evaluate(() => (window as never as UiWin).__seen);
+  const listed = (page: Page) =>
+    page.evaluate(async () =>
+      (await (window as never as UiWin).__app.robot.list({ filters: [] })).items.map((v) => v.alias),
+    );
+
+  // A detail page's row, once it has answered.
+  const holder = async (page: Page) => {
+    await page.waitForFunction(
+      () => {
+        const t = document.getElementById("holder")?.textContent;
+        return t !== undefined && t !== "…";
+      },
+      null,
+      { timeout: 240_000 },
+    );
+    return page.locator("#holder").textContent();
+  };
+  // Every holder, read a page at a time to the end: the ids in order, and
+  // the id of each alias.
+  const holders = (page: Page) =>
+    page.evaluate(async () => {
+      const { __app: c, __idOf: idOf } = window as never as UiWin;
+      const ids: string[] = [];
+      const byAlias: Record<string, string> = {};
+      let after = "";
+      do {
+        const r = await c.holder.list({ filters: [], size: 100, after });
+        for (const v of r.items) {
+          ids.push(idOf(v.id));
+          byAlias[v.alias] = idOf(v.id);
+        }
+        after = r.next;
+      } while (after !== "");
+      return { ids: ids.sort(), byAlias };
+    });
+
+  it("draws a first visit as a download and a reload as the last visit's module", async () => {
+    const ctx = await browser.newContext();
+    const page = await ui(ctx);
+    await shown(page);
+    const first = await seen(page);
+    expect(first).toContain("Downloading the app");
+    expect(first).toContain("Starting the server");
+    expect(first).not.toContain("Reading the app kept from your last visit");
+
+    await page.reload({ waitUntil: "load" });
+    await shown(page);
+    const again = await seen(page);
+    expect(again).toContain("Reading the app kept from your last visit");
+    expect(again).not.toContain("Downloading the app");
+    await ctx.close();
+  }, 300_000);
+
+  it("reaches the app when the module's length is not knowable", async () => {
+    const ctx = await browser.newContext();
+    for (const url of ["/encoded/app.wasm", "/chunked/app.wasm"]) {
+      // At 50 MB/s rather than at loopback's speed, at which the whole
+      // module is in before React has drawn a count of it.
+      const page = await ctx.newPage();
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 50e6, uploadThroughput: -1 });
+      await page.goto(`${origin}/ui.html?url=${url}`, { waitUntil: "load" });
+      await shown(page);
+      expect(await page.evaluate(() => (window as never as UiWin).__read), url).toBe(true);
+      await page.close();
+    }
+    await ctx.close();
+  }, 300_000);
+
+  it("shows why a start failed, and Retry starts it in the same page", async () => {
+    const ctx = await browser.newContext();
+    const page = await ui(ctx, "?fail=1");
+    const alert = page.getByRole("alert");
+    await alert.waitFor({ timeout: 240_000 });
+    expect(await alert.textContent()).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
+    expect(await page.getByRole("status").textContent()).toBe("The sandbox did not start");
+
+    const before = page.url();
+    await page.getByRole("button", { name: "Retry" }).click();
+    await shown(page);
+    expect(page.url()).toBe(before);
+    await ctx.close();
+  }, 300_000);
+
+  it("resets every tab when one confirms, and none when it cancels", async () => {
+    const ctx = await browser.newContext();
+    const q = "?mode=shared&name=ui-reset";
+    const one = await ui(ctx, q);
+    await shown(one);
+    const two = await ui(ctx, q);
+    await shown(two);
+
+    await one.evaluate(async () => {
+      const c = (window as never as UiWin).__app;
+      const tenant = await c.tenant.get({ ref: { key: { case: "alias", value: "acme" } } });
+      await c.robot.add({ tenant: { key: { case: "id", value: tenant.id } }, alias: "kept-1" });
+    });
+    expect(await listed(two)).toContain("kept-1");
+
+    // From the second tab, which does not run the server.
+    expect(await two.evaluate(() => (window as never as UiWin).__box.state.role)).toBe("follower");
+    await two.getByRole("button", { name: "Sandbox", exact: true }).click();
+    await two.getByRole("button", { name: "Reset sandbox" }).click();
+    const dialog = two.getByRole("dialog", { name: "Reset the sandbox?" });
+    expect(await dialog.textContent()).toContain("for every tab of this site that shares this sandbox");
+    await two.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "detached" });
+
+    expect(await listed(one)).toContain("kept-1");
+    expect(await listed(two)).toContain("kept-1");
+    for (const t of [one, two]) expect(await t.evaluate(() => (window as never as UiWin).__generations)).toEqual([]);
+
+    await two.getByRole("button", { name: "Reset sandbox" }).click();
+    await two.getByRole("button", { name: "Reset", exact: true }).click();
+
+    // Both tabs: a new generation, and the list each draws read again from it.
+    for (const t of [one, two]) {
+      await t.waitForFunction(() => (window as never as UiWin).__generations.length === 1, null, { timeout: 120_000 });
+      await t.waitForFunction(
+        () => {
+          const v = document.getElementById("robots")?.textContent;
+          return v !== undefined && v !== "…" && !v.includes("kept-1");
+        },
+        null,
+        { timeout: 120_000 },
+      );
+      expect(await listed(t)).not.toContain("kept-1");
+    }
+    await ctx.close();
+  }, 600_000);
+
+  // What a shared sandbox is for, on a page: a detail page is a URL, and a
+  // reload comes back to it -- the same id, the same row -- because the
+  // database is kept and the seed went into it once. The generation is the
+  // proof of that and the count is the check: this app's seed is a fixed
+  // script, so a seed run again on a new generation is the same rows under
+  // the same ids, and only `state.generation` tells it apart; one run again
+  // into the kept database would be twice the rows, or a start that failed
+  // on the first alias.
+  //
+  // And the other half of a path to a row: a row written in the session is
+  // gone after a reset, so a page on its detail leaves for its root, and a
+  // page that arrives at the old URL cold is told `not found`.
+  it("opens the same row by its id after a reload when shared, and seeds once", async () => {
+    const ctx = await browser.newContext();
+    const q = "?mode=shared&name=ui-detail";
+    const page = await ui(ctx, q);
+    await shown(page);
+
+    const seeded = await holders(page);
+    // The seed: `admin`, and `op-000` to `op-199`.
+    expect(seeded.ids).toHaveLength(201);
+    const id = seeded.byAlias["op-042"]!;
+    expect(id).toBeDefined();
+    const generation = await page.evaluate(() => (window as never as UiWin).__box.state.generation);
+
+    const written = await page.evaluate(async () => {
+      const { __app: c, __idOf: idOf } = window as never as UiWin;
+      const t = await c.tenant.get({ ref: { key: { case: "alias", value: "acme" } } });
+      const h = await c.holder.add({ tenant: { key: { case: "id", value: t.id } }, alias: "written" });
+      return idOf(h.id);
+    });
+    const before = await holders(page);
+    expect(before.ids).toHaveLength(202);
+
+    const detail = (v: string) => `${origin}/ui.html${q}&holder=${encodeURIComponent(v)}`;
+    await page.goto(detail(id), { waitUntil: "load" });
+    expect(await holder(page)).toBe("op-042");
+
+    await page.reload({ waitUntil: "load" });
+    expect(await holder(page)).toBe("op-042");
+    expect(page.url()).toBe(detail(id));
+    expect(await page.evaluate(() => (window as never as UiWin).__box.state.generation)).toBe(generation);
+
+    const after = await holders(page);
+    expect(after.ids).toEqual(before.ids);
+    expect(after.byAlias).toEqual(before.byAlias);
+
+    // Reset from the detail page of the written row: the page goes to its
+    // root, on the new generation, and draws the list from it.
+    await page.goto(detail(written), { waitUntil: "load" });
+    expect(await holder(page)).toBe("written");
+    await page.getByRole("button", { name: "Sandbox", exact: true }).click();
+    await page.getByRole("button", { name: "Reset sandbox" }).click();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page.waitForURL((u) => !u.searchParams.has("holder"), { timeout: 120_000 });
+    expect(page.url()).toBe(`${origin}/ui.html${q}`);
+    await shown(page);
+    expect(await page.evaluate(() => (window as never as UiWin).__box.state.generation)).not.toBe(generation);
+    const again = await holders(page);
+    expect(again.ids).toEqual(seeded.ids);
+    expect(again.byAlias["written"]).toBeUndefined();
+
+    // The old URL, opened cold: a row this generation does not have.
+    await page.goto(detail(written), { waitUntil: "load" });
+    expect(await holder(page)).toBe("not found");
+    expect(page.url()).toBe(detail(written));
+    await ctx.close();
+  }, 600_000);
+
+  it("opens and closes the overlay without moving the app", async () => {
+    const ctx = await browser.newContext();
+    const page = await ui(ctx);
+    const asked: string[] = [];
+    page.on("request", (r) => asked.push(r.url()));
+    await page.reload({ waitUntil: "load" });
+    await shown(page);
+    const app = page.locator("#app");
+    const at = await app.boundingBox();
+
+    const toggle = page.getByRole("button", { name: "Sandbox", exact: true });
+    await toggle.click();
+    await page.getByRole("region", { name: "Sandbox" }).waitFor();
+    expect(await app.boundingBox()).toEqual(at);
+
+    await page.getByRole("button", { name: "Reset sandbox" }).click();
+    await page.getByRole("dialog").waitFor();
+    expect(await app.boundingBox()).toEqual(at);
+
+    // Escape in the dialog is its Cancel, and in the panel closes it.
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    expect(await page.getByRole("region", { name: "Sandbox" }).count()).toBe(1);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Reset sandbox");
+    expect(await app.boundingBox()).toEqual(at);
+
+    await page.keyboard.press("Escape");
+    await page.getByRole("region", { name: "Sandbox" }).waitFor({ state: "detached" });
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Sandbox");
+    expect(await app.boundingBox()).toEqual(at);
+
+    // The control for the page below: the sandbox's UI was fetched here.
+    expect(asked.some((u) => u.includes("react/sandbox"))).toBe(true);
+    await ctx.close();
+  }, 300_000);
+
+  it("is not in a page against a real server, not even as a download", async () => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    const asked: string[] = [];
+    page.on("request", (r) => asked.push(r.url()));
+    await page.goto(`${origin}/ui.html?real=1`, { waitUntil: "load" });
+    await page.getByText("real server").waitFor();
+
+    expect(await page.getByRole("button", { name: "Sandbox" }).count()).toBe(0);
+    expect(await page.locator('[role="dialog"], [aria-controls]').count()).toBe(0);
+    expect(asked.filter((u) => u.includes("react/sandbox") || u.includes("app.wasm"))).toEqual([]);
+    await ctx.close();
+  }, 120_000);
 });
+
+// lengthless serves the module the two ways a page cannot count to the end of:
+// `/encoded/app.wasm` as brotli with `content-encoding: br`, which is what a
+// static host negotiates for the `.br` the template's build writes, and
+// `/chunked/app.wasm` with no `content-length` at all. Over real HTTP, so the
+// browser decodes the first as it would from a CDN -- a route fulfilled by
+// Playwright would not be the same response.
+function lengthless() {
+  const file = new URL("../public/app.wasm", import.meta.url);
+  let encoded: Promise<Buffer> | undefined;
+  return {
+    name: "pdtest-lengthless",
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use(async (req, res, next) => {
+        const path = (req.url ?? "").split("?")[0];
+        if (path !== "/encoded/app.wasm" && path !== "/chunked/app.wasm") return next();
+        try {
+          res.setHeader("content-type", "application/wasm");
+          if (path === "/encoded/app.wasm") {
+            // Quality 1: this is about the header, not the ratio, and the
+            // template's 9 is seconds on a module this size.
+            encoded ??= readFile(file).then((b) =>
+              promisify(brotliCompress)(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } }),
+            );
+            const b = await encoded;
+            res.setHeader("content-encoding", "br");
+            res.setHeader("content-length", String(b.length));
+            res.end(b);
+            return;
+          }
+          // Written in pieces with no length said, which node sends chunked.
+          const b = await readFile(file);
+          for (let i = 0; i < b.length; i += 1 << 20) res.write(b.subarray(i, i + (1 << 20)));
+          res.end();
+        } catch (e) {
+          next(e);
+        }
+      });
+    },
+  };
+}
 
 // What `shared.html` leaves on its window, for the test above.
 type Win = {
@@ -905,6 +1313,23 @@ type Win = {
   __files: AssetClient;
   __kept?: Asset | undefined;
   __upEnded?: Promise<string>;
+};
+
+// What `boot.html` leaves on its window.
+type BootWin = {
+  __ready?: boolean;
+  __box: Sandbox;
+  __start(o: Record<string, unknown>): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
+};
+
+// What `ui.html` leaves on its window.
+type UiWin = {
+  __idOf: (b: Uint8Array) => string;
+  __seen: string[];
+  __read: boolean;
+  __app: App;
+  __box: Sandbox;
+  __generations: string[];
 };
 
 type Tab = {

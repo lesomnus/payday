@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sandbox, starting</title>
+<style>
+	:root { color-scheme: light dark; }
+	body { font: 13px/1.5 ui-monospace, monospace; margin: 1rem; }
+	pre { margin: 0; white-space: pre-wrap; }
+</style>
+<!--
+	What a page sees while a sandbox starts, and when one does not: the page
+	`sandbox.browser.test.ts` drives to see `onBoot`, `signal` and
+	`readyTimeoutMs` in a browser. It starts nothing by itself. The test calls
+	`window.__start` with the options of each case, in the same page as often as
+	the case needs -- a start again in the page a failed or abandoned one left
+	is half of what is being tested.
+-->
+<pre id="out">…</pre>
+<script type="module">
+const el = document.getElementById('out')
+const say = (...v) => { el.textContent += '\n' + v.join(' ') }
+const { start } = await import('@lesomnus/payday/sandbox')
+const { app } = await import('/src/client.ts')
+
+// The short form of a ConnectError, which is what the test compares.
+const code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
+
+// A start with `o` laid over this app's worker, and what it was told on the
+// way: every step and every count, in one list in the order they came. With
+// `abortOn`, the start is abandoned the moment that step is told.
+//
+// What it answers is the steps, how it ended, and -- for a start that answered
+// -- the first call made on its transport in the same turn, with nothing
+// waited for in between: whether `start` answering is a server that answers.
+window.__start = async (o = {}) => {
+	const told = []
+	const stop = new AbortController()
+	let box
+	try {
+		box = await start({
+			worker: new URL('/src/sandbox-worker.ts', location.href),
+			...o,
+			signal: stop.signal,
+			// One line for a run of them: `?` when the length is not
+			// knowable, `n` when it is.
+			onProgress: (v) => {
+				const s = `bytes ${v.total === 0 ? '?' : 'n'}`
+				if (told.at(-1) !== s) told.push(s)
+			},
+			onBoot: (v) => {
+				told.push(v.step)
+				if (v.step === o.abortOn) stop.abort(new Error('abandoned'))
+			},
+		})
+	} catch (e) {
+		say('failed:', String(e))
+		return { told, failed: String(e?.message ?? e) }
+	}
+
+	const raw = box.transport
+	const who = (h) => new Headers({ ...Object.fromEntries(new Headers(h)), authorization: 'Plain @acme/admin' })
+	const c = app({
+		unary: (m, s, t, h, i, x) => raw.unary(m, s, t, who(h), i, x),
+		stream: (m, s, t, h, i, x) => raw.stream(m, s, t, who(h), i, x),
+	})
+	const began = performance.now()
+	const first = await c.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } }, { timeoutMs: 10_000 }).then((t) => t.alias, code)
+	say('first call:', first, `${Math.round(performance.now() - began)}ms`)
+
+	window.__box = box
+	return { told, first, role: box.state.role }
+}
+
+window.__ready = true
+say('ready')
+</script>

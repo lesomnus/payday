@@ -14,7 +14,14 @@
 		"isolatedModules": true,
 		"declaration": true,
 		"skipLibCheck": true,
-		"noEmit": true
+		"noEmit": true,
+
+		// For `src/react/sandbox.tsx`, which is JSX and is compiled here, with
+		// no `DOM`, rather than in `tsconfig.dom.json`: it imports the
+		// sandbox's runtime, which is written against the few page globals it
+		// declares and does not compile beside the real ones. It declares its
+		// own few the same way.
+		"jsx": "react-jsx"
 	},
 	"include": [
 		"src",
