@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/lesomnus/flob"
 	"github.com/protobuf-orm/ent/dialect"
 	entsql "github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
@@ -48,6 +50,10 @@ type embedded struct {
 	// own layer, so that what the gate's own entry does is told apart from
 	// what the trail's beneath it does.
 	gated second.Server
+
+	// assets is the store the gate claims a note's attachment in, in
+	// memory: a gate of an app with files does not build without one.
+	assets *asset.Store
 
 	mu   sync.Mutex
 	seen []seen
@@ -105,7 +111,9 @@ func open(t *testing.T) (*embedded, pdid.Id, pdid.Id, *second.Note) {
 	t.Cleanup(func() { c.Close() })
 	x.NoError(entmigrate.NewSchema(d).Create(t.Context()))
 
-	e := &embedded{}
+	assets, err := asset.New(flob.NewMemStores(), asset.Options{})
+	x.NoError(err)
+	e := &embedded{assets: assets}
 	layer := second.BuilderFunc(func(next second.Server) (second.Server, error) {
 		return probe{second.NewOverlay(next), e}, nil
 	})
@@ -117,11 +125,11 @@ func open(t *testing.T) (*embedded, pdid.Id, pdid.Id, *second.Note) {
 
 	// As an app is written: the walled stack ends in the gate, the ungated one
 	// in the trail.
-	e.walled, err = second.Build(walledSink, layer, pd.AuditBuild(), pd.GateBuild())
+	e.walled, err = second.Build(walledSink, layer, pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
 	x.NoError(err)
 	e.ungated, err = second.Build(sink, layer, pd.AuditBuild())
 	x.NoError(err)
-	e.gated, err = second.Build(walledSink, layer, pd.GateBuild())
+	e.gated, err = second.Build(walledSink, layer, pd.GateBuild(pd.GateAssets(assets)))
 	x.NoError(err)
 
 	// The tenant and the person, by the identifiers the test app knows them

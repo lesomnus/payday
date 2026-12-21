@@ -228,7 +228,9 @@ func (t tenantPath) name() string {
 
 // tenantPaths is every read [emitTenantOf] writes: of each entity whose
 // write the gate claims a file of, the row a Patch or an Apply writes, and
-// the row an Add's first hop names when it is not the tenant.
+// the read an Add calls ([Schema.addHop]) -- the tenant's own when its first
+// hop is the tenant, which a reference that does not carry the identifier
+// names.
 func (s *Schema) tenantPaths() []tenantPath {
 	if s.Tenant == nil {
 		return nil
@@ -255,11 +257,9 @@ func (s *Schema) tenantPaths() []tenantPath {
 		if len(v.Via) == 0 {
 			continue
 		}
-		if (v.Rpcs().HasAdd() || v.Rpcs().HasAddMany()) && len(v.Via) > 1 {
-			if e, ok := edge(v.Entity, v.Via[0]); ok {
-				if to, ok := s.of(e.Target().FullName()); ok {
-					add(tenantPath{from: to, path: v.Via[1:]})
-				}
+		if v.Rpcs().HasAdd() || v.Rpcs().HasAddMany() {
+			if h, ok := s.addHop(v); ok {
+				add(h.read)
 			}
 		}
 		if w, ok := s.patched(v); ok && len(w.assets) > 0 {
@@ -338,6 +338,36 @@ func emitTenantOf(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPa
 	}
 }
 
+// addHop is the first hop an Add of `v` names, what it names, and the read of
+// the tenant the Add calls from the row it names, which [emitAddClaims] writes
+// the call to and [Schema.tenantPaths] the method from: one answer for both,
+// so that a call is never written to a method that is not. One step from the
+// tenant the read is the tenant's own, an empty path. False where there is no
+// tenant to find: no tenant in the app, or none along `v`.
+func (s *Schema) addHop(v *Entity) (addHop, bool) {
+	if s.Tenant == nil || len(v.Via) == 0 {
+		return addHop{}, false
+	}
+	at := v.Via[0]
+	e, ok := edge(v.Entity, at)
+	if !ok {
+		return addHop{}, false
+	}
+	to, ok := s.of(e.Target().FullName())
+	if !ok {
+		return addHop{}, false
+	}
+
+	return addHop{at: at, to: to, read: tenantPath{from: to, path: v.Via[1:]}}, true
+}
+
+// addHop is [Schema.addHop]'s answer.
+type addHop struct {
+	at   string
+	to   *Entity
+	read tenantPath
+}
+
 // emitAddClaims writes, in an Add's `admit` of `v`, the claim of every file
 // the request sets, after every read of an edge it makes. The tenant is
 // found from the first hop the request names: by its identifier when it is
@@ -345,18 +375,14 @@ func emitTenantOf(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPa
 // wall, and otherwise by [emitTenantOf]'s read.
 func emitAddClaims(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath, v *Entity) {
 	fields := claimable(v, "AddRequest")
-	if len(fields) == 0 || len(v.Via) == 0 || s.Tenant == nil {
+	if len(fields) == 0 {
 		return
 	}
-	hop := v.Via[0]
-	e, ok := edge(v.Entity, hop)
+	h, ok := s.addHop(v)
 	if !ok {
 		return
 	}
-	to, ok := s.of(e.Target().FullName())
-	if !ok {
-		return
-	}
+	hop, to := h.at, h.to
 
 	emitClaims(g, root, v, "AddRequest", fields, func(in string) {
 		g.P(in, "var t ", pkgPdid.Ident("Id"))
@@ -369,7 +395,7 @@ func emitAddClaims(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 			g.P(in, "	t, err = ", pkgPdid.Ident("From"), "(ref.", to.get("Ref", "id"), "())")
 		}
 		g.P(in, "case ref != nil:")
-		g.P(in, "	t, err = s.Gate.", tenantPath{from: to, path: v.Via[1:]}.name(), "(ctx, ref)")
+		g.P(in, "	t, err = s.Gate.", h.read.name(), "(ctx, ref)")
 		g.P(in, "default:")
 		g.P(in, "	err = ", pkgPderr.Ident("Invalidf"), "(", strconv.Quote(hop), ", ",
 			strconv.Quote("names no "+to.GoName()+", which the tenant a file is kept in is found through"), ")")

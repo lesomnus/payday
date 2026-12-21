@@ -7,6 +7,7 @@ package second;
 
 import "google/protobuf/timestamp.proto";
 import "orm.proto";
+import "payday/asset.proto";
 import "second/note.proto";
 import "second/payday/tenant_svc.g.proto";
 
@@ -31,6 +32,7 @@ message NoteAddRequest {
 	string alias = 4 [
 		features.field_presence = IMPLICIT
 	];
+	payday.Asset attachment = 16;
 	google.protobuf.Timestamp date_created = 15;
 }
 
@@ -52,6 +54,7 @@ message NoteSelect {
 	bool all = 1;
 	TenantSelect tenant = 2;
 	bool alias = 4;
+	bool attachment = 16;
 	bool date_created = 15;
 }
 
@@ -63,6 +66,12 @@ message NoteGetRequest {
 message NotePatchRequest {
 	NoteRef ref = 1;
 	string alias = 8;
+	payday.Asset attachment = 32;
+	// Clear attachment instead of writing it.
+	// It takes a field of its own because an unset value already means
+	// "leave it alone", so no value could have meant NULL. It wins
+	// outright: setting both this and attachment clears.
+	bool attachment_null = 33;
 }
 
 message NoteEraseResponse {

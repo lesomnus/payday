@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/internal/apptest/second/internal/ent/predicate"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
 )
@@ -18,6 +19,7 @@ type Mutation struct {
 	op            ent.Op
 	typ           string
 	alias         *string
+	attachment    **pdpb.Asset
 	date_created  *time.Time
 	clearedFields map[string]struct{}
 	exprs         map[string]sql.Querier
@@ -59,6 +61,42 @@ func (m *Mutation) Alias() (r string, exists bool) {
 func (m *Mutation) ResetAlias() {
 	m.alias = nil
 	delete(m.exprs, FieldAlias)
+}
+
+// SetAttachment sets the "attachment" field.
+func (m *Mutation) SetAttachment(p *pdpb.Asset) {
+	m.attachment = &p
+	delete(m.clearedFields, FieldAttachment)
+	delete(m.exprs, FieldAttachment)
+}
+
+// Attachment returns the value of the "attachment" field in the mutation.
+func (m *Mutation) Attachment() (r *pdpb.Asset, exists bool) {
+	v := m.attachment
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearAttachment clears the value of the "attachment" field.
+func (m *Mutation) ClearAttachment() {
+	m.attachment = nil
+	delete(m.exprs, FieldAttachment)
+	m.clearedFields[FieldAttachment] = struct{}{}
+}
+
+// AttachmentCleared returns if the "attachment" field was cleared in this mutation.
+func (m *Mutation) AttachmentCleared() bool {
+	_, ok := m.clearedFields[FieldAttachment]
+	return ok
+}
+
+// ResetAttachment resets all changes to the "attachment" field.
+func (m *Mutation) ResetAttachment() {
+	m.attachment = nil
+	delete(m.clearedFields, FieldAttachment)
+	delete(m.exprs, FieldAttachment)
 }
 
 // SetDateCreated sets the "date_created" field.
@@ -174,9 +212,12 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 3)
+	fields := make([]string, 0, 4)
 	if m.alias != nil || m.exprs[FieldAlias] != nil {
 		fields = append(fields, FieldAlias)
+	}
+	if m.attachment != nil || m.exprs[FieldAttachment] != nil {
+		fields = append(fields, FieldAttachment)
 	}
 	if m.date_created != nil {
 		fields = append(fields, FieldDateCreated)
@@ -200,6 +241,8 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 	switch name {
 	case FieldAlias:
 		return m.Alias()
+	case FieldAttachment:
+		return m.Attachment()
 	case FieldDateCreated:
 		return m.DateCreated()
 	case FieldTenantId:
@@ -232,6 +275,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAlias(v)
+		return nil
+	case FieldAttachment:
+		v, ok := value.(*pdpb.Asset)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttachment(v)
 		return nil
 	case FieldDateCreated:
 		v, ok := value.(time.Time)
@@ -277,6 +330,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 	switch name {
 	case FieldAlias:
 		m.ResetAlias()
+	case FieldAttachment:
+		m.ResetAttachment()
 	case FieldDateCreated:
 		return fmt.Errorf("field %s cannot be assigned an expression: it is immutable, and an expression is written only by an update", name)
 	case FieldTenantId:
@@ -304,6 +359,9 @@ func (m *Mutation) ExprFields() []string {
 	var fields []string
 	if _, ok := m.exprs[FieldAlias]; ok {
 		fields = append(fields, FieldAlias)
+	}
+	if _, ok := m.exprs[FieldAttachment]; ok {
+		fields = append(fields, FieldAttachment)
 	}
 	return fields
 }
@@ -334,6 +392,9 @@ func (m *Mutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *Mutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(FieldAttachment) {
+		fields = append(fields, FieldAttachment)
+	}
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
 	}
@@ -351,6 +412,9 @@ func (m *Mutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *Mutation) ClearField(name string) error {
 	switch name {
+	case FieldAttachment:
+		m.ClearAttachment()
+		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
 		return nil
@@ -364,6 +428,9 @@ func (m *Mutation) ResetField(name string) error {
 	switch name {
 	case FieldAlias:
 		m.ResetAlias()
+		return nil
+	case FieldAttachment:
+		m.ResetAttachment()
 		return nil
 	case FieldDateCreated:
 		m.ResetDateCreated()

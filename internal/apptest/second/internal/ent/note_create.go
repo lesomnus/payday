@@ -11,6 +11,7 @@ import (
 
 	entnote "github.com/lesomnus/payday/internal/apptest/second/internal/ent/note"
 	enttenant "github.com/lesomnus/payday/internal/apptest/second/internal/ent/tenant"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -27,6 +28,12 @@ type NoteCreate struct {
 // SetAlias sets the "alias" field.
 func (_c *NoteCreate) SetAlias(v string) *NoteCreate {
 	_c.mutation.SetAlias(v)
+	return _c
+}
+
+// SetAttachment sets the "attachment" field.
+func (_c *NoteCreate) SetAttachment(v *pdpb.Asset) *NoteCreate {
+	_c.mutation.SetAttachment(v)
 	return _c
 }
 
@@ -114,7 +121,10 @@ func (_c *NoteCreate) sqlSave(ctx context.Context) (*Note, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
-	_node, _spec := _c.createSpec()
+	_node, _spec, err := _c.createSpec()
+	if err != nil {
+		return nil, err
+	}
 	if err := sqlgraph.CreateNode(ctx, _c.driver, _spec); err != nil {
 		if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
@@ -137,7 +147,7 @@ func (_c *NoteCreate) sqlSave(ctx context.Context) (*Note, error) {
 	return _node, nil
 }
 
-func (_c *NoteCreate) createSpec() (*Note, *sqlgraph.CreateSpec) {
+func (_c *NoteCreate) createSpec() (*Note, *sqlgraph.CreateSpec, error) {
 	var (
 		_node = &Note{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(entnote.Table, sqlgraph.NewFieldSpec(entnote.FieldId, field.TypeUuid))
@@ -162,6 +172,17 @@ func (_c *NoteCreate) createSpec() (*Note, *sqlgraph.CreateSpec) {
 		_spec.SetField(entnote.FieldAlias, field.TypeString, value)
 		_node.Alias = value
 	}
+	if value, ok := _c.mutation.Attachment(); ok {
+		vv, err := entnote.ValueScanner.Attachment.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entnote.FieldAttachment, field.TypeJson, vv)
+		_node.Attachment = value
+	}
 	if value, ok := _c.mutation.DateCreated(); ok {
 		_spec.SetField(entnote.FieldDateCreated, field.TypeTime, value)
 		_node.DateCreated = value
@@ -183,7 +204,7 @@ func (_c *NoteCreate) createSpec() (*Note, *sqlgraph.CreateSpec) {
 		_node.TenantId = nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
-	return _node, _spec
+	return _node, _spec, nil
 }
 
 // Stored has Save read the Note back, into `v`, as the database stored
@@ -240,7 +261,10 @@ func (_c *NoteCreateBulk) Save(ctx context.Context) ([]*Note, error) {
 				}
 				builder.mutation = mutation
 				var err error
-				nodes[i], specs[i] = builder.createSpec()
+				nodes[i], specs[i], err = builder.createSpec()
+				if err != nil {
+					return nil, err
+				}
 				if i < len(mutators)-1 {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {

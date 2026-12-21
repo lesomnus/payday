@@ -20,6 +20,9 @@ func (e *Note) Proto() *second.Note {
 		x.SetTenant(r)
 	}
 	x.SetAlias(e.Alias)
+	if e.Attachment != nil {
+		x.SetAttachment(e.Attachment)
+	}
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
 	return x
 }

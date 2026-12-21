@@ -201,6 +201,7 @@ var (
 	NoteColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUuid, Unique: true},
 		{Name: "alias", Type: field.TypeString},
+		{Name: "attachment", Type: field.TypeJson, Nullable: true},
 		{Name: "date_created", Type: field.TypeTime, Nullable: true},
 		{Name: "tenant_id", Type: field.TypeUuid},
 	}
@@ -212,7 +213,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "note_tenant_tenant",
-				Columns:    []*schema.Column{NoteColumns[3]},
+				Columns:    []*schema.Column{NoteColumns[4]},
 				RefColumns: []*schema.Column{TenantColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -221,7 +222,7 @@ var (
 			{
 				Name:    "note_slug",
 				Unique:  true,
-				Columns: []*schema.Column{NoteColumns[1], NoteColumns[3]},
+				Columns: []*schema.Column{NoteColumns[1], NoteColumns[4]},
 			},
 		},
 	}

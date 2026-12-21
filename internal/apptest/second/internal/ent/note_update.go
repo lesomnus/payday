@@ -9,6 +9,7 @@ import (
 
 	entnote "github.com/lesomnus/payday/internal/apptest/second/internal/ent/note"
 	"github.com/lesomnus/payday/internal/apptest/second/internal/ent/predicate"
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
 	"github.com/protobuf-orm/ent/schema/field"
@@ -39,6 +40,18 @@ func (_u *NoteUpdate) SetNillableAlias(v *string) *NoteUpdate {
 	if v != nil {
 		_u.SetAlias(*v)
 	}
+	return _u
+}
+
+// SetAttachment sets the "attachment" field.
+func (_u *NoteUpdate) SetAttachment(v *pdpb.Asset) *NoteUpdate {
+	_u.mutation.SetAttachment(v)
+	return _u
+}
+
+// ClearAttachment clears the value of the "attachment" field.
+func (_u *NoteUpdate) ClearAttachment() *NoteUpdate {
+	_u.mutation.ClearAttachment()
 	return _u
 }
 
@@ -106,6 +119,22 @@ func (_u *NoteUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if e, ok := _u.mutation.FieldExpr(entnote.FieldAlias); ok {
 		_spec.SetField(entnote.FieldAlias, field.TypeString, e)
 	}
+	if value, ok := _u.mutation.Attachment(); ok {
+		vv, err := entnote.ValueScanner.Attachment.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entnote.FieldAttachment, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entnote.FieldAttachment); ok {
+		_spec.SetField(entnote.FieldAttachment, field.TypeJson, e)
+	}
+	if _u.mutation.AttachmentCleared() {
+		_spec.ClearField(entnote.FieldAttachment, field.TypeJson)
+	}
 	if _u.mutation.DateCreatedCleared() {
 		_spec.ClearField(entnote.FieldDateCreated, field.TypeTime)
 	}
@@ -142,6 +171,18 @@ func (_u *NoteUpdateOne) SetNillableAlias(v *string) *NoteUpdateOne {
 	if v != nil {
 		_u.SetAlias(*v)
 	}
+	return _u
+}
+
+// SetAttachment sets the "attachment" field.
+func (_u *NoteUpdateOne) SetAttachment(v *pdpb.Asset) *NoteUpdateOne {
+	_u.mutation.SetAttachment(v)
+	return _u
+}
+
+// ClearAttachment clears the value of the "attachment" field.
+func (_u *NoteUpdateOne) ClearAttachment() *NoteUpdateOne {
+	_u.mutation.ClearAttachment()
 	return _u
 }
 
@@ -238,6 +279,22 @@ func (_u *NoteUpdateOne) sqlSave(ctx context.Context) (_node *Note, err error) {
 	}
 	if e, ok := _u.mutation.FieldExpr(entnote.FieldAlias); ok {
 		_spec.SetField(entnote.FieldAlias, field.TypeString, e)
+	}
+	if value, ok := _u.mutation.Attachment(); ok {
+		vv, err := entnote.ValueScanner.Attachment.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entnote.FieldAttachment, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entnote.FieldAttachment); ok {
+		_spec.SetField(entnote.FieldAttachment, field.TypeJson, e)
+	}
+	if _u.mutation.AttachmentCleared() {
+		_spec.ClearField(entnote.FieldAttachment, field.TypeJson)
 	}
 	if _u.mutation.DateCreatedCleared() {
 		_spec.ClearField(entnote.FieldDateCreated, field.TypeTime)
