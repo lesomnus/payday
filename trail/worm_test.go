@@ -41,7 +41,8 @@ type s3Bucket struct {
 
 // lockedBucket makes a bucket with Object Lock on, and a default retention in
 // compliance mode, on the service PDTEST_S3_OBJECT_LOCK names --
-// `http://<access key>:<secret>@host:port`, path-style, as MinIO is.
+// `http://<access key>:<secret>@host:port`, path-style, as the Versity S3
+// Gateway is.
 func lockedBucket(t *testing.T) s3Bucket {
 	t.Helper()
 

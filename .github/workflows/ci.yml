@@ -471,17 +471,44 @@ jobs:
         working-directory: trail/trailawskms
 
   # The write-once claims (#61), against the storage that makes them: an S3
-  # bucket with Object Lock in compliance mode, on MinIO, and the closest a
-  # runner has to a WORM mount -- a tmpfs whose files are made immutable and
-  # whose directories append-only as checkpoints are written into it, which
-  # only root can do.
+  # bucket with Object Lock in compliance mode, on the Versity S3 Gateway, and
+  # the closest a runner has to a WORM mount -- a tmpfs whose files are made
+  # immutable and whose directories append-only as checkpoints are written
+  # into it, which only root can do.
   #
   # Both tests skip themselves without what they are tried against, so each
   # step asks that its test ran: a skip is a pass.
+  #
+  # The gateway keeps its objects on a tmpfs, whose user xattrs hold their
+  # metadata and checksums, and their older versions on another, which is
+  # what gives a bucket versions and so Object Lock. The image is told by
+  # its environment what it would be told by arguments, which a service
+  # cannot be given: `versitygw --port :7070 --health /health posix
+  # --versioning-dir /ver /gw`. A bucket with Object Lock refuses a
+  # PutObject with neither Content-MD5 nor a checksum, as AWS S3 documents;
+  # flob sends the body's SHA-256 with every one.
   write-once:
     needs: preset
     if: *after-preset
     runs-on: ubuntu-26.04
+    services:
+      versitygw:
+        image: versity/versitygw:v1.12.0
+        env:
+          ROOT_ACCESS_KEY: pdtest
+          ROOT_SECRET_KEY: pdtest-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /gw
+          VGW_VERSIONING_DIR: /ver
+          VGW_PORT: ":7070"
+          VGW_HEALTH: /health
+        ports: ["7070:7070"]
+        options: >-
+          --tmpfs /gw
+          --tmpfs /ver
+          --health-cmd "wget -q -O /dev/null http://127.0.0.1:7070/health"
+          --health-interval 2s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -490,25 +517,16 @@ jobs:
           cache: true
       - uses: ./.github/actions/modules
 
-      # MinIO publishes no images of its own any more. Chainguard builds it
-      # from source, and the tag it gives away is `latest`.
-      - name: MinIO
-        run: |
-          docker run -d --name minio -p 127.0.0.1:9000:9000 \
-            --tmpfs /data:rw,uid=65532,gid=65532 \
-            -e MINIO_ROOT_USER=pdtest -e MINIO_ROOT_PASSWORD=pdtest-secret \
-            cgr.dev/chainguard/minio:latest server /data
-          for _ in $(seq 30); do curl -sf -o /dev/null http://127.0.0.1:9000/minio/health/live && break; sleep 1; done
-
+      # The test makes its own bucket, with Object Lock on.
       - name: on an S3 bucket with Object Lock
         shell: bash
         env:
-          PDTEST_S3_OBJECT_LOCK: http://pdtest:pdtest-secret@127.0.0.1:9000
+          PDTEST_S3_OBJECT_LOCK: http://pdtest:pdtest-secret@127.0.0.1:7070
         run: |
           go test -count=1 -run '^TestCheckpointsOnS3ObjectLock$' -v ./trail/ | tee "$RUNNER_TEMP/s3.out"
           grep -q -- '--- PASS: TestCheckpointsOnS3ObjectLock' "$RUNNER_TEMP/s3.out"
 
-      # The files' direct upload (asset), against the same MinIO: an ask
+      # The files' direct upload (asset), against the same gateway: an ask
       # signed for one tenant's namespace, the PUT, the claim that takes it,
       # and another tenant that knows the digest getting nothing. Not a
       # write-once claim; here because this is where a bucket is. The tests
@@ -516,9 +534,9 @@ jobs:
       - name: files on an S3 bucket
         shell: bash
         env:
-          PDTEST_S3: http://pdtest:pdtest-secret@127.0.0.1:9000/pdtest-assets
+          PDTEST_S3: http://pdtest:pdtest-secret@127.0.0.1:7070/pdtest-assets
         run: |
-          curl -sf --aws-sigv4 'aws:amz:us-east-1:s3' --user pdtest:pdtest-secret -X PUT http://127.0.0.1:9000/pdtest-assets
+          curl -sf --aws-sigv4 'aws:amz:us-east-1:s3' --user pdtest:pdtest-secret -X PUT http://127.0.0.1:7070/pdtest-assets
           go test -count=1 -run '^(TestADigestAloneReachesNothing|TestADigestAloneReachesNothingOverHTTP|TestAnUploadStraightToTheBucketIsTheTenantsOwn|TestTheDirectUploadThroughTheHandler|TestCopy|TestTheRequestsOfOneNewFileOnS3)$' -v ./asset/ | tee "$RUNNER_TEMP/assets-s3.out"
           for t in TestADigestAloneReachesNothing/s3 TestADigestAloneReachesNothingOverHTTP/s3 TestAnUploadStraightToTheBucketIsTheTenantsOwn/s3 TestTheDirectUploadThroughTheHandler/s3 TestCopy/s3 TestTheRequestsOfOneNewFileOnS3; do
             grep -q -- "--- PASS: $t " "$RUNNER_TEMP/assets-s3.out" || { echo "$t did not run"; exit 1; }
