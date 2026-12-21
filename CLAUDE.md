@@ -88,6 +88,13 @@ Moving it is those two and the `version:` CI gives buf-action, which
 alone (`renovate/base.json`). CI keeps the binary between runs, under its
 version (`.github/actions/buf`), so a new one is fetched once.
 
+`go.mod`'s `github.com/protobuf-orm/protobuf-orm` and `buf.lock`'s
+`buf.build/orm/orm` move together, and so do `protobuf-patch` and
+`buf.build/patch/patch`: `pd upgrade --payday` hands an app payday's lock as
+the protos its generators were built against, and the generators are built
+against `go.mod` (payday#518). `TestPaydaysBufLockIsTheProtosItsGoModRequires`
+fails when a pinned commit's files are not the Go module's.
+
 ## Until the first app launches, nothing is kept for an earlier payday
 
 The owner decided it on 2026-11-09: until the first app built on payday
