@@ -18,10 +18,11 @@ inside a call that writes one of its rows, or copied there by the app's own
 code -- and a row of that tenant takes only a file its namespace holds. A
 digest alone gets nothing: one only another tenant holds is, to this tenant's
 asks, claims and downloads, a digest nobody holds. **Who may name which tenant
-is the app's**: payday does not compare the tenant in a file's URL with the
-caller's, and an app that needs it says so in its policy or an interceptor
-([section 6](#6-who-may-the-two-methods)); access decided file by file the app
-builds itself. And **payday does not remove a file nothing refers to**:
+is the app's**: on its own, payday does not compare the tenant in a file's URL
+with the caller's; an app that needs it says so in one line where it makes its
+handler -- the caller's own tenant, or the tenants the wall lets it see
+([section 6](#holding-the-tenant-in-a-path-to-the-callers)); access decided
+file by file the app builds itself. And **payday does not remove a file nothing refers to**:
 one uploaded and never written on a row, or let go of by its row, stays in its
 namespace until the app erases it; the store's own reclaim takes only bytes no
 namespace holds ([section 9](#9-when-a-file-goes)).
@@ -296,7 +297,9 @@ and a download alike: its identifier; `_`, the caller's own; and `@alias`, the
 tenant of that alias, which `pd new`'s `serve.go` resolves with the app's own
 lookup of a tenant by alias (`asset.WithAliases`). Both are resolved inside the
 chain, after the interceptors admitted the call, so an alias is looked up only
-for a caller the limiter and the policy let through. An alias of no tenant is
+for a caller the limiter and the policy let through, and the tenant it names
+is what a rule of which tenants a caller may name is asked about
+([section 6](#holding-the-tenant-in-a-path-to-the-callers)). An alias of no tenant is
 answered as a file that is not there, in the same words. What the server
 writes -- the path in an ask's answer, a row's `url` -- always holds the
 identifier: an alias can change, and a URL a row keeps cannot. Any other
@@ -720,20 +723,91 @@ func (p policy) May(ctx context.Context, c gate.Call) error {
 ```
 
 and a role in a [file policy](file-policy.md) lists them as it lists any
-other, as does a delegation's `Covers` ([representing](representing.md)). The handler adds nothing to what the chain admits: the tenant in the
-path is not held to what `Where` answers, nor compared with the caller's --
-whether a caller of one tenant may upload to, or download from, another's
-namespace is this policy's to say, or an interceptor's. What the handler holds
-to is the namespace: an upload lands in the one the path names, or is signed
-for it, and an ask and a download look in it and in no other. The request an
-interceptor is handed is a
-`payday.Asset` whose `ref.url` is the path the request was sent to -- the
-tenant in it as it was written, `_` and `@alias` among them, and for a
-download the digest, which is `ref.digest` as well; an ask's carries its
-digest and size -- so an interceptor of the app's own can decide by either. A
-digest the namespace does not hold is 404, `not_found`, in the same words
-whichever tenant the path names and whether another tenant holds it or nobody
-does, and so is an alias of no tenant.
+other, as does a delegation's `Covers` ([representing](representing.md)).
+
+The handler adds nothing to what the chain admits unless it is told to: on its
+own, the tenant in the path is not held to what `Where` answers, nor compared
+with the caller's, so a caller of one tenant who knows another's identifier and
+a digest it holds downloads the file, and puts bytes in that namespace. Whether
+it may is the app's to say, and the next part is how. What the handler holds to
+either way is the namespace: an upload lands in the one the path names, or is
+signed for it, and an ask and a download look in it and in no other. The
+request an interceptor is handed is a `payday.Asset` whose `ref.url` is the
+path the request was sent to -- the tenant in it as it was written, `_` and
+`@alias` among them, and for a download the digest, which is `ref.digest` as
+well; an ask's carries its digest and size -- so an interceptor of the app's
+own can decide by either. A digest the namespace does not hold is 404,
+`not_found`, in the same words whichever tenant the path names and whether
+another tenant holds it or nobody does, and so is an alias of no tenant.
+
+### Holding the tenant in a path to the caller's
+
+One option where `cmd/serve.go` makes the handler, in `Files` -- which the
+HTTP listener and the sandbox's bridge both serve, so both hold it:
+
+```go
+return asset.NewHandler(ctx, s.Assets, chain,
+	asset.WithAliases(tenantByAlias(s.Ungated)),
+	asset.WithTenantRule(asset.OwnTenant),
+)
+```
+
+It is not an interceptor of the app's because an interceptor is handed the path
+as it was sent: `_` is whoever's frame it is and `@acme` is a lookup, and the
+handler makes both only inside the chain, as its last word. The rule is asked
+then, with the call's context and the tenant the path names, for an upload of
+the bytes, an ask and a download alike, and **before the store is asked
+anything**: no namespace is asked whether it holds the digest, no `PUT` is
+signed for an ask and no redirect for a download, for a call the rule refuses.
+
+| rule | admits | refuses |
+| --- | --- | --- |
+| `asset.OwnTenant` | the caller's frame's tenant: `_`, nothing, its identifier, its `@alias` | every other, whatever the caller may see; every tenant, to a caller of none |
+| `asset.InScope` | a tenant in the scope the gate worked out for the call (`Frame.Scope`), or every tenant if that is `frame.Everything` | every other; every tenant, to an account calling as itself, whose scope is nothing |
+| `asset.TenantsBy(f)` | what the app's `f(ctx, tenant) (bool, error)` says yes to | what it says no to; its error is answered as it is |
+| `asset.ByMethod(up, down)` | `up` for an upload and an ask, `down` for a download; nil is that method asked nothing | |
+
+**`InScope` is the wall's question.** The scope is what every generated read of
+the same call would be narrowed by, so files follow rows: whoever may read a
+tenant's rows reaches its files. It is the policy's `Where` asked with
+`asset.MethodUpload` or `asset.MethodDownload` as the action, met with the
+credential's grant -- so with no policy it is the caller's own tenant and the
+same as `OwnTenant`, and a policy that answers by method may let files be
+reached more or less widely than rows. A chain without `gate.Interceptor` leaves
+whatever scope authentication put on the frame, which is nothing unless it said
+otherwise: refused, not open.
+
+**One for uploads and another for downloads** is the common shape for an app
+whose operator, or a tenant shared with, may read another tenant's rows:
+
+```go
+asset.WithTenantRule(asset.ByMethod(asset.OwnTenant, asset.InScope))
+```
+
+**A caller of no tenant** -- an account calling as itself, a configuration
+principal -- has no tenant `OwnTenant` could compare with and is refused every
+one. Where such a caller uploads or downloads at all, the app says so with a
+rule of its own: `InScope` where its `Where` answers for it, or `TenantsBy`
+with the app's own question, asked of the frame on `ctx`. A call with no frame
+-- only a public method's is one -- is refused `unauthenticated` by both
+ready-made rules: there is nobody to compare.
+
+**A refusal is a tenant that is not there**, not a 403. A refused download is
+404 in the words of a digest the namespace does not hold; a refused upload or
+ask is 404 in the words of an alias of no tenant. The same whether the other
+tenant's namespace holds the digest or not -- the store was not asked -- and
+whether there is such a tenant at all. That is what the wall says of a row of a
+tenant the caller may not see, and what the gate says of an `Add` that names
+one ([permissions](permissions.md#3-where-it-is-enforced-and-why-in-two-places)):
+narrowing is not refusing. A rule of the app's returns `asset.ErrTenantRefused`
+to be answered so; any other error it returns is answered as it is.
+
+**What it does not cover, because it is decided elsewhere.** A claim -- of the
+generated gate, an app's own write, an `embedded` file -- is for the tenant of
+the row, which the wall and the gate already decided the caller may write;
+no path names it, and the rule is not asked. `Store.Copy` is called by the
+app's own code, which decides before it calls. Without the option, everything
+is as above: the chain alone admits.
 
 A credential whose grant lists the methods it is for -- a token with scopes, a
 delegation -- lists these two as well, or an upload with it is refused 403
@@ -794,9 +868,10 @@ a download. A panic while the bytes move is logged as a call's is and answered
   that refers to it holds -- and may call `asset.MethodDownload`. A digest
   alone is nothing: a file is not found in a namespace it was not sent to,
   whoever else holds the same bytes. payday does not hold the tenant in the
-  path to the caller's; an app whose callers of one tenant may not download
-  another's files says so in its policy or an interceptor, by the request's
-  `ref.url` (section 6). What is accepted with it: somebody who could read the
+  path to the caller's unless the app says so: one option, the caller's own
+  tenant or the tenants the wall lets it see
+  ([section 6](#holding-the-tenant-in-a-path-to-the-callers)). What is
+  accepted with it: somebody who could read the
   row once and has lost the right, and kept the URL, can still download the
   file unless the app's policy says otherwise; and so can anybody the URL was
   passed to. A file fits this when whoever has seen it may go on seeing it --

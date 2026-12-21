@@ -225,6 +225,80 @@ func TestAFileIsForWhoeverKnowsItsDigest(t *testing.T) {
 	x.NoError(err, "put in the namespace the path named")
 }
 
+// alsoSees is a policy that allows every call and lets each caller see its
+// own tenant and `also`: an operator's, or a tenant shared with.
+type alsoSees struct{ also pdid.Id }
+
+func (alsoSees) May(context.Context, gate.Call) error { return nil }
+
+func (p alsoSees) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
+	return frame.Only(c.Tenant, p.also), nil
+}
+
+// TestAFileIsHeldToTheTenantsTheAppSays: what
+// [TestAFileIsForWhoeverKnowsItsDigest] does, with the rule an app writes
+// where it makes its handler -- an upload to the caller's own tenant, and a
+// download from any the wall lets it see. A caller of another tenant is
+// refused acme's file by its URL and by `@acme`, as a file that is not there,
+// and its upload to acme's namespace as a tenant that is not there; its own
+// namespace is as before. Given a policy that lets it see acme, it downloads
+// acme's file, and still does not upload to it.
+func TestAFileIsHeldToTheTenantsTheAppSays(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+
+	other, err := b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())
+	x.NoError(err)
+	_, err = b.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: other.GetId()}.Build(),
+		Alias:  "admin",
+	}.Build())
+	x.NoError(err)
+	ot, err := pdid.From(other.GetId())
+	x.NoError(err)
+
+	b.FileTenants = asset.ByMethod(asset.OwnTenant, asset.InScope)
+	srv := b.serving(t)
+
+	res, body := send(t, srv, http.MethodPost, "/assets/@acme", strings.NewReader("acme's"), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
+	x.NoError(err)
+	digest := kept.GetRef().GetDigest()
+
+	missing := string(flob.DigestFromBytes([]byte("never uploaded")))
+	_, notHeld := send(t, srv, http.MethodGet, "/assets/"+ot.String()+"/"+missing, nil, "@other/admin")
+	for _, p := range []string{kept.GetRef().GetUrl(), "/assets/@acme/" + digest, "/assets/" + b.Tenant.String() + "/" + missing} {
+		res, body = send(t, srv, http.MethodGet, p, nil, "@other/admin")
+		x.Equal(http.StatusNotFound, res.StatusCode, "%s: %s", p, body)
+		x.Equal(notHeld, body, "%s: as a file that is not there", p)
+	}
+
+	_, noTenant := send(t, srv, http.MethodPost, "/assets/@nobody", strings.NewReader("x"), "@other/admin")
+	res, body = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	x.Equal(noTenant, body)
+	_, err = b.Assets.Claim(ctx, b.Tenant, uploaded(t, `{"ref":{"digest":"`+string(flob.DigestFromBytes([]byte("other's")))+`"}}`))
+	x.Equal(codes.FailedPrecondition, status.Code(err), "nothing came into acme's namespace")
+
+	for _, p := range []string{"/assets/_", "/assets/@other", "/assets/" + ot.String()} {
+		res, body = send(t, srv, http.MethodPost, p, strings.NewReader("other's own"), "@other/admin")
+		x.Contains([]int{http.StatusCreated, http.StatusOK}, res.StatusCode, "%s: %s", p, body)
+	}
+	res, body = send(t, srv, http.MethodGet, "/assets/_/"+string(flob.DigestFromBytes([]byte("other's own"))), nil, "@other/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+
+	// The wall's answer for the method, which is the policy's: the files
+	// follow what it lets the caller see.
+	b.Policy = alsoSees{also: b.Tenant}
+	srv = b.serving(t)
+	res, body = send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "@other/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	x.Equal("acme's", body)
+	res, body = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode, "an upload is its own tenant's: %s", body)
+}
+
 // refusesOne is a policy that refuses one method and allows every other, and
 // says which it was asked of.
 type refusesOne struct {
