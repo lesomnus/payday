@@ -4030,11 +4030,40 @@ type gateBuilder struct {
 }
 
 func (b gateBuilder) Build(next second.Server) (second.Server, error) {
+	if b.assets == nil {
+		// Refused here, as the server starts, rather than at the first
+		// write of a file: a gate with nowhere to claim one could only
+		// refuse it, or store it unclaimed.
+		return nil, errors.New("gate: second.Note.attachment is a file the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets")
+	}
+
 	v := NewGate(next)
 	v.assets = b.assets
 
 	// Entered as this app's: see [served].
 	return served(v), nil
+}
+
+// claim is the store's claim of `a` for `tenant`: what a row of that tenant
+// keeps of the file a request set. A gate made with [NewGate] and never
+// given a store has nowhere to claim it, which [GateBuild] refuses to
+// build and this answers as the server's fault.
+func (s Gate) claim(ctx context.Context, tenant pdid.Id, a *pdpb.Asset) (*pdpb.Asset, error) {
+	if s.assets == nil {
+		return nil, status.Error(codes.Internal, "this server keeps no files: its gate was given no store to claim them in")
+	}
+
+	return s.assets.Claim(ctx, tenant, a)
+}
+
+// claimPatch is [asset.Store.ClaimPatch] on this gate's store, refused as
+// [Gate.claim] refuses.
+func (s Gate) claimPatch(ctx context.Context, doc *patchpb.Patch, plan *ormpatch.Plan, field protoreflect.FieldNumber, tenant func(context.Context) (pdid.Id, error)) (*patchpb.Patch, error) {
+	if s.assets == nil {
+		return nil, status.Error(codes.Internal, "this server keeps no files: its gate was given no store to claim them in")
+	}
+
+	return s.assets.ClaimPatch(ctx, doc, plan, field, tenant)
 }
 
 type gateTenant struct {
@@ -4116,6 +4145,38 @@ func (s gateHolder) admit(ctx context.Context, req *second.HolderAddRequest) (*s
 	return req, nil
 }
 
+// tenantOfNoteViaTenant is the tenant of the Note `ref` names,
+// reached by `tenant` and read through the wall: what a
+// file the row refers to is claimed for.
+func (s Gate) tenantOfNoteViaTenant(ctx context.Context, ref *second.NoteRef) (pdid.Id, error) {
+	v0, err := s.Next().Note().Get(ctx, second.NoteGetRequest_builder{Ref: ref}.Build())
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return pdid.Nil, gate.ErrNotFound("Note")
+		}
+
+		return pdid.Nil, err
+	}
+
+	return pdid.From(v0.GetTenant().GetId())
+}
+
+// tenantOfTenant is the tenant of the Tenant `ref` names,
+// its own, read through the wall: what a
+// file the row refers to is claimed for.
+func (s Gate) tenantOfTenant(ctx context.Context, ref *second.TenantRef) (pdid.Id, error) {
+	v0, err := s.Next().Tenant().Get(ctx, second.TenantGetRequest_builder{Ref: ref}.Build())
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return pdid.Nil, gate.ErrNotFound("Tenant")
+		}
+
+		return pdid.Nil, err
+	}
+
+	return pdid.From(v0.GetId())
+}
+
 type gateNote struct {
 	Gate
 	second.NoteServiceServer
@@ -4139,6 +4200,9 @@ func (s Gate) Note() second.NoteServiceServer {
 // that a row exists is itself something a caller who may not see it
 // should not be told.
 //
+// And it claims every file the request sets, for the tenant of the row,
+// and sends on a copy of the request with what each claim answered.
+//
 // It is what an Add is asked, and an AddMany of every item it carries;
 // see [Gate.Note].
 func (s gateNote) admit(ctx context.Context, req *second.NoteAddRequest) (*second.NoteAddRequest, error) {
@@ -4157,7 +4221,79 @@ func (s gateNote) admit(ctx context.Context, req *second.NoteAddRequest) (*secon
 		}
 	}
 
+	{
+		var (
+			tenant pdid.Id
+			out    *second.NoteAddRequest
+		)
+		if a := req.GetAttachment(); a != nil {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("attachment", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetAttachment(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
 	return req, nil
+}
+
+// Patch claims every file the request sets, for the tenant of the row, and
+// sends on a copy of the request with what each claim answered. A file
+// cleared, or not mentioned, is passed as it is.
+func (s gateNote) Patch(ctx context.Context, req *second.NotePatchRequest) (*second.Note, error) {
+	{
+		var (
+			tenant pdid.Id
+			out    *second.NotePatchRequest
+		)
+		if a := req.GetAttachment(); a != nil && !req.GetAttachmentNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfNoteViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			c, err := s.Gate.claim(ctx, tenant, a)
+			if err != nil {
+				return nil, asset.At("attachment", err)
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			out.SetAttachment(c)
+		}
+		if out != nil {
+			req = out
+		}
+	}
+
+	return s.NoteServiceServer.Patch(ctx, req)
 }
 
 // guardedTenant enforces method declarations on in-process calls too.
@@ -4358,7 +4494,37 @@ type assetColumn struct {
 
 // assetColumns is every column of this app's that holds a file: what is
 // read to know what the rows refer to ([AssetRefs]).
-var assetColumns = []assetColumn{}
+var assetColumns = []assetColumn{
+	{Table: entNote.Table, Column: entNote.FieldAttachment, read: assetRefsNoteAttachment},
+}
+
+// assetRefsNoteAttachment yields the file each row of note refers to
+// by `attachment`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsNoteAttachment(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Note.Query().
+			Where(entNote.IdGT(after)).
+			Order(entNote.ById()).
+			Limit(assetPage).
+			Select(entNote.FieldId, entNote.FieldAttachment).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entNote.Table, entNote.FieldAttachment, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefOf(v.Attachment, yield) {
+				return false
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
 
 // assetRefOf yields what the stored `a` refers to, if anything. A `ref` this
 // server did not write is yielded with no tenant, and is counted as every

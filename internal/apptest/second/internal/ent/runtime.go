@@ -5,7 +5,11 @@ package ent
 import (
 	entaccess "github.com/lesomnus/payday/internal/apptest/second/internal/ent/access"
 	entaudit "github.com/lesomnus/payday/internal/apptest/second/internal/ent/audit"
+	entnote "github.com/lesomnus/payday/internal/apptest/second/internal/ent/note"
 	"github.com/lesomnus/payday/internal/apptest/second/internal/ent/schema"
+	"github.com/lesomnus/payday/pdpb"
+
+	"github.com/protobuf-orm/ent/schema/field"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -24,4 +28,9 @@ func init() {
 	auditDescDomain := auditFields[15].Descriptor()
 	// entaudit.DefaultDomain holds the default value on creation for the domain field.
 	entaudit.DefaultDomain = auditDescDomain.Default.(uint32)
+	noteFields := schema.Note{}.Fields()
+	_ = noteFields
+	// noteDescAttachment is the schema descriptor for attachment field.
+	noteDescAttachment := noteFields[2].Descriptor()
+	entnote.ValueScanner.Attachment = noteDescAttachment.ValueScanner.(field.TypeValueScanner[*pdpb.Asset])
 }

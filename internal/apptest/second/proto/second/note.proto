@@ -5,6 +5,7 @@ package second;
 import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "payday.proto";
+import "payday/asset.proto";
 import "second/payday/tenant.proto";
 
 option features.field_presence = IMPLICIT;
@@ -25,6 +26,12 @@ message Note {
   Tenant tenant = 2 [(orm.edge) = {immutable: true}];
 
   string alias = 4;
+
+  // A file on a note, with no options (payday#519): one step from a tenant
+  // that has no file of its own, so the read an Add calls for the tenant of
+  // a reference that is not its identifier is the tenant's own, and is
+  // written for this field alone.
+  payday.Asset attachment = 16;
 
   google.protobuf.Timestamp date_created = 15 [(orm.field) = {
     immutable: true

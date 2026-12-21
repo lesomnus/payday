@@ -145,6 +145,9 @@ func (st NoteServiceServer) create(ctx context.Context, req *second.NoteAddReque
 		})
 	}
 	q.SetAlias(req.GetAlias())
+	if req.HasAttachment() {
+		q.SetAttachment(req.GetAttachment())
+	}
 	if req.HasDateCreated() {
 		q.SetDateCreated(written(req.GetDateCreated().AsTime()))
 	} else {
@@ -282,6 +285,9 @@ func NoteSelectedFields(m *second.NoteSelect) []string {
 	if m.GetAlias() {
 		vs = append(vs, entNote.FieldAlias)
 	}
+	if m.GetAttachment() {
+		vs = append(vs, entNote.FieldAttachment)
+	}
 	if m.GetDateCreated() {
 		vs = append(vs, entNote.FieldDateCreated)
 	}
@@ -375,7 +381,7 @@ func NoteGetKey(ctx context.Context, db *ent.Client, ref *second.NoteRef) (uuid.
 var noteOrmEntity = ormpatch.MustEntityOf(second.File_second_note_proto, "Note")
 
 var notePatchColumns = entpatch.Columns{
-	1: entNote.FieldId, 2: entNote.TenantColumn, 4: entNote.FieldAlias, 15: entNote.FieldDateCreated}
+	1: entNote.FieldId, 2: entNote.TenantColumn, 4: entNote.FieldAlias, 16: entNote.FieldAttachment, 15: entNote.FieldDateCreated}
 
 func (s NoteServiceServer) key(ctx context.Context, db *ent.Client, ref *second.NoteRef) (uuid.UUID, error) {
 	if ref.HasId() {

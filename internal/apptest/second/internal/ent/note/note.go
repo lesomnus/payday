@@ -3,8 +3,10 @@
 package note
 
 import (
+	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
+	"github.com/protobuf-orm/ent/schema/field"
 )
 
 const (
@@ -14,6 +16,8 @@ const (
 	FieldId = "id"
 	// FieldAlias holds the string denoting the alias field in the database.
 	FieldAlias = "alias"
+	// FieldAttachment holds the string denoting the attachment field in the database.
+	FieldAttachment = "attachment"
 	// FieldDateCreated holds the string denoting the date_created field in the database.
 	FieldDateCreated = "date_created"
 	// FieldTenantId holds the string denoting the tenant_id field in the database.
@@ -35,6 +39,7 @@ const (
 var Columns = []string{
 	FieldId,
 	FieldAlias,
+	FieldAttachment,
 	FieldDateCreated,
 	FieldTenantId,
 }
@@ -48,6 +53,13 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// ValueScanner of all Note fields.
+	ValueScanner struct {
+		Attachment field.TypeValueScanner[*pdpb.Asset]
+	}
+)
 
 // OrderOption defines the ordering options for the Note queries.
 type OrderOption func(*sql.Selector)
