@@ -482,8 +482,10 @@ column — and the path is protojson's spelling, so `Path("displayName")` and
 claims as a write sets it: the request's digest is held to what the tenant of
 the row's namespace holds, and the row keeps the size and the URL the server
 writes ([files](files.md#4-a-file-on-an-entity)). It is a field of the entity
-itself, never inside another message, a list or a map, and the entity is
-behind the wall by a path that cannot change ([section 8](#8-what-generation-refuses)):
+itself, or inside a message the field holds, a list or a map's values, at any
+depth -- each one claimed as a write sets the whole field, and a write inside
+such a field refused ([files](files.md#a-file-inside-a-field)) -- and the
+entity is behind the wall by a path that cannot change ([section 8](#8-what-generation-refuses)):
 the file is kept in the namespace of the row's tenant, so a row has one
 tenant, for good. A file stays until it is erased
 ([files](files.md#9-when-a-file-goes)).
@@ -493,6 +495,13 @@ import "payday/asset.proto";
 
 payday.Asset manual = 34 [(orm.field) = {nullable: true}];
 ```
+
+**A picture a person edits is `payday.EditableImage`**, from
+`payday/image.proto`: the original, the crop chosen of it and the sizes made
+of that, in one field written whole
+([files](files.md#an-image-with-its-original-and-its-sizes)). It is a message
+of payday's, imported as `payday/asset.proto` is, and not one to declare again
+in the app.
 
 ### A field about a person
 
@@ -1542,8 +1551,8 @@ only test for whether it belongs on this list.
 | `stamp:` through a mutable or nullable step | a column that goes on saying where the row used to belong |
 | `personal` beside `secret`, on an edge, or on the key | one thing said twice, or a declaration on what the trail names a row by |
 | `(payday.field)` on a field of a message that is not an entity, or one the ORM maps to no column | a declaration nothing reads, kept as if it were |
-| a `payday.Asset` inside a message a column holds, in a list or a map's values, or `secret` | a file kept as the request named it, never claimed: another tenant's upload, or nothing, behind a URL its writer chose |
-| a `payday.Asset` field, `stamped` or not, on an entity behind no wall, one that names its tenant by a column, or one whose path to the tenant has a nullable or mutable step | a file claimed for a tenant the row no longer belongs to, or for none |
+| a `payday.Asset` field `secret`, or one that holds a `payday.Asset` -- in a message, a list or a map's values -- `secret` | a file promised to no reader that whoever knows its digest downloads |
+| a `payday.Asset` field, or one that holds one, `stamped` or not, on an entity behind no wall, one that names its tenant by a column, or one whose path to the tenant has a nullable or mutable step | a file claimed for a tenant the row no longer belongs to, or for none |
 | `agrees:` through a mutable step | an agreement true only until somebody repoints it |
 | `list:` with no `max` | an answer with no cap |
 | `list:` order not ending in the key | a cursor that repeats or skips a row |

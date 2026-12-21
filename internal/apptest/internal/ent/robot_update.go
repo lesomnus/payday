@@ -9,6 +9,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
@@ -16,6 +17,7 @@ import (
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
+	"github.com/protobuf-orm/ent/dialect/sql/sqljson"
 	"github.com/protobuf-orm/ent/schema/field"
 )
 
@@ -143,6 +145,60 @@ func (_u *RobotUpdate) SetNillableRuns(v *int64) *RobotUpdate {
 // AddRuns adds value to the "runs" field.
 func (_u *RobotUpdate) AddRuns(v int64) *RobotUpdate {
 	_u.mutation.AddRuns(v)
+	return _u
+}
+
+// SetPicture sets the "picture" field.
+func (_u *RobotUpdate) SetPicture(v *apptest.Picture) *RobotUpdate {
+	_u.mutation.SetPicture(v)
+	return _u
+}
+
+// ClearPicture clears the value of the "picture" field.
+func (_u *RobotUpdate) ClearPicture() *RobotUpdate {
+	_u.mutation.ClearPicture()
+	return _u
+}
+
+// SetPhotos sets the "photos" field.
+func (_u *RobotUpdate) SetPhotos(v []*pdpb.Asset) *RobotUpdate {
+	_u.mutation.SetPhotos(v)
+	return _u
+}
+
+// AppendPhotos appends value to the "photos" field.
+func (_u *RobotUpdate) AppendPhotos(v []*pdpb.Asset) *RobotUpdate {
+	_u.mutation.AppendPhotos(v)
+	return _u
+}
+
+// ClearPhotos clears the value of the "photos" field.
+func (_u *RobotUpdate) ClearPhotos() *RobotUpdate {
+	_u.mutation.ClearPhotos()
+	return _u
+}
+
+// SetSheets sets the "sheets" field.
+func (_u *RobotUpdate) SetSheets(v map[string]*pdpb.Asset) *RobotUpdate {
+	_u.mutation.SetSheets(v)
+	return _u
+}
+
+// ClearSheets clears the value of the "sheets" field.
+func (_u *RobotUpdate) ClearSheets() *RobotUpdate {
+	_u.mutation.ClearSheets()
+	return _u
+}
+
+// SetPortrait sets the "portrait" field.
+func (_u *RobotUpdate) SetPortrait(v *pdpb.EditableImage) *RobotUpdate {
+	_u.mutation.SetPortrait(v)
+	return _u
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (_u *RobotUpdate) ClearPortrait() *RobotUpdate {
+	_u.mutation.ClearPortrait()
 	return _u
 }
 
@@ -364,6 +420,75 @@ func (_u *RobotUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedRuns(); ok {
 		_spec.AddField(entrobot.FieldRuns, field.TypeInt64, value)
 	}
+	if value, ok := _u.mutation.Picture(); ok {
+		vv, err := entrobot.ValueScanner.Picture.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entrobot.FieldPicture, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPicture); ok {
+		_spec.SetField(entrobot.FieldPicture, field.TypeJson, e)
+	}
+	if _u.mutation.PictureCleared() {
+		_spec.ClearField(entrobot.FieldPicture, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Photos(); ok {
+		vv, err := entrobot.ValueScanner.Photos.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entrobot.FieldPhotos, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPhotos); ok {
+		_spec.SetField(entrobot.FieldPhotos, field.TypeJson, e)
+	}
+	if value, ok := _u.mutation.AppendedPhotos(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, entrobot.FieldPhotos, value)
+		})
+	}
+	if _u.mutation.PhotosCleared() {
+		_spec.ClearField(entrobot.FieldPhotos, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Sheets(); ok {
+		vv, err := entrobot.ValueScanner.Sheets.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entrobot.FieldSheets, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldSheets); ok {
+		_spec.SetField(entrobot.FieldSheets, field.TypeJson, e)
+	}
+	if _u.mutation.SheetsCleared() {
+		_spec.ClearField(entrobot.FieldSheets, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Portrait(); ok {
+		vv, err := entrobot.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPortrait); ok {
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, e)
+	}
+	if _u.mutation.PortraitCleared() {
+		_spec.ClearField(entrobot.FieldPortrait, field.TypeJson)
+	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)
 	}
@@ -572,6 +697,60 @@ func (_u *RobotUpdateOne) SetNillableRuns(v *int64) *RobotUpdateOne {
 // AddRuns adds value to the "runs" field.
 func (_u *RobotUpdateOne) AddRuns(v int64) *RobotUpdateOne {
 	_u.mutation.AddRuns(v)
+	return _u
+}
+
+// SetPicture sets the "picture" field.
+func (_u *RobotUpdateOne) SetPicture(v *apptest.Picture) *RobotUpdateOne {
+	_u.mutation.SetPicture(v)
+	return _u
+}
+
+// ClearPicture clears the value of the "picture" field.
+func (_u *RobotUpdateOne) ClearPicture() *RobotUpdateOne {
+	_u.mutation.ClearPicture()
+	return _u
+}
+
+// SetPhotos sets the "photos" field.
+func (_u *RobotUpdateOne) SetPhotos(v []*pdpb.Asset) *RobotUpdateOne {
+	_u.mutation.SetPhotos(v)
+	return _u
+}
+
+// AppendPhotos appends value to the "photos" field.
+func (_u *RobotUpdateOne) AppendPhotos(v []*pdpb.Asset) *RobotUpdateOne {
+	_u.mutation.AppendPhotos(v)
+	return _u
+}
+
+// ClearPhotos clears the value of the "photos" field.
+func (_u *RobotUpdateOne) ClearPhotos() *RobotUpdateOne {
+	_u.mutation.ClearPhotos()
+	return _u
+}
+
+// SetSheets sets the "sheets" field.
+func (_u *RobotUpdateOne) SetSheets(v map[string]*pdpb.Asset) *RobotUpdateOne {
+	_u.mutation.SetSheets(v)
+	return _u
+}
+
+// ClearSheets clears the value of the "sheets" field.
+func (_u *RobotUpdateOne) ClearSheets() *RobotUpdateOne {
+	_u.mutation.ClearSheets()
+	return _u
+}
+
+// SetPortrait sets the "portrait" field.
+func (_u *RobotUpdateOne) SetPortrait(v *pdpb.EditableImage) *RobotUpdateOne {
+	_u.mutation.SetPortrait(v)
+	return _u
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (_u *RobotUpdateOne) ClearPortrait() *RobotUpdateOne {
+	_u.mutation.ClearPortrait()
 	return _u
 }
 
@@ -822,6 +1001,75 @@ func (_u *RobotUpdateOne) sqlSave(ctx context.Context) (_node *Robot, err error)
 	}
 	if value, ok := _u.mutation.AddedRuns(); ok {
 		_spec.AddField(entrobot.FieldRuns, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.Picture(); ok {
+		vv, err := entrobot.ValueScanner.Picture.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entrobot.FieldPicture, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPicture); ok {
+		_spec.SetField(entrobot.FieldPicture, field.TypeJson, e)
+	}
+	if _u.mutation.PictureCleared() {
+		_spec.ClearField(entrobot.FieldPicture, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Photos(); ok {
+		vv, err := entrobot.ValueScanner.Photos.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entrobot.FieldPhotos, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPhotos); ok {
+		_spec.SetField(entrobot.FieldPhotos, field.TypeJson, e)
+	}
+	if value, ok := _u.mutation.AppendedPhotos(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, entrobot.FieldPhotos, value)
+		})
+	}
+	if _u.mutation.PhotosCleared() {
+		_spec.ClearField(entrobot.FieldPhotos, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Sheets(); ok {
+		vv, err := entrobot.ValueScanner.Sheets.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entrobot.FieldSheets, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldSheets); ok {
+		_spec.SetField(entrobot.FieldSheets, field.TypeJson, e)
+	}
+	if _u.mutation.SheetsCleared() {
+		_spec.ClearField(entrobot.FieldSheets, field.TypeJson)
+	}
+	if value, ok := _u.mutation.Portrait(); ok {
+		vv, err := entrobot.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entrobot.FieldPortrait); ok {
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, e)
+	}
+	if _u.mutation.PortraitCleared() {
+		_spec.ClearField(entrobot.FieldPortrait, field.TypeJson)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)

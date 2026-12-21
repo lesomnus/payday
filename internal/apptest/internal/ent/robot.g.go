@@ -101,6 +101,14 @@ func (e *Robot) Proto() *apptest.Robot {
 		x.SetManual(e.Manual)
 	}
 	x.SetRuns(e.Runs)
+	if e.Picture != nil {
+		x.SetPicture(e.Picture)
+	}
+	x.SetPhotos(e.Photos)
+	x.SetSheets(e.Sheets)
+	if e.Portrait != nil {
+		x.SetPortrait(e.Portrait)
+	}
 	x.SetDateUpdated(timestamppb.New(e.DateUpdated))
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
 	if e.DateErased != nil {

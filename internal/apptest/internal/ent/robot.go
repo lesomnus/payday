@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
@@ -36,6 +37,14 @@ type Robot struct {
 	Manual *pdpb.Asset `json:"manual,omitempty"`
 	// Runs holds the value of the "runs" field.
 	Runs int64 `json:"runs,omitempty"`
+	// Picture holds the value of the "picture" field.
+	Picture *apptest.Picture `json:"picture,omitempty"`
+	// Photos holds the value of the "photos" field.
+	Photos []*pdpb.Asset `json:"photos,omitempty"`
+	// Sheets holds the value of the "sheets" field.
+	Sheets map[string]*pdpb.Asset `json:"sheets,omitempty"`
+	// Portrait holds the value of the "portrait" field.
+	Portrait *pdpb.EditableImage `json:"portrait,omitempty"`
 	// DateUpdated holds the value of the "date_updated" field.
 	DateUpdated time.Time `json:"date_updated,omitempty"`
 	// DateCreated holds the value of the "date_created" field.
@@ -119,6 +128,14 @@ func (*Robot) scanValues(columns []string) ([]any, error) {
 			values[i] = new(uuid.UUID)
 		case entrobot.FieldManual:
 			values[i] = entrobot.ValueScanner.Manual.ScanValue()
+		case entrobot.FieldPicture:
+			values[i] = entrobot.ValueScanner.Picture.ScanValue()
+		case entrobot.FieldPhotos:
+			values[i] = entrobot.ValueScanner.Photos.ScanValue()
+		case entrobot.FieldSheets:
+			values[i] = entrobot.ValueScanner.Sheets.ScanValue()
+		case entrobot.FieldPortrait:
+			values[i] = entrobot.ValueScanner.Portrait.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -183,6 +200,30 @@ func (_m *Robot) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field runs", values[i])
 			} else if value.Valid {
 				_m.Runs = value.Int64
+			}
+		case entrobot.FieldPicture:
+			if value, err := entrobot.ValueScanner.Picture.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Picture = value
+			}
+		case entrobot.FieldPhotos:
+			if value, err := entrobot.ValueScanner.Photos.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Photos = value
+			}
+		case entrobot.FieldSheets:
+			if value, err := entrobot.ValueScanner.Sheets.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Sheets = value
+			}
+		case entrobot.FieldPortrait:
+			if value, err := entrobot.ValueScanner.Portrait.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Portrait = value
 			}
 		case entrobot.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -296,6 +337,18 @@ func (_m *Robot) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("runs=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Runs))
+	builder.WriteString(", ")
+	builder.WriteString("picture=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Picture))
+	builder.WriteString(", ")
+	builder.WriteString("photos=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Photos))
+	builder.WriteString(", ")
+	builder.WriteString("sheets=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Sheets))
+	builder.WriteString(", ")
+	builder.WriteString("portrait=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Portrait))
 	builder.WriteString(", ")
 	builder.WriteString("date_updated=")
 	builder.WriteString(_m.DateUpdated.Format(time.ANSIC))

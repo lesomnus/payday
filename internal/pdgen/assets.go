@@ -1,16 +1,25 @@
 package pdgen
 
 import (
+	"slices"
+
 	"google.golang.org/protobuf/compiler/protogen"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 var pkgIter = protogen.GoImportPath("iter")
 
 // assetColumn is a column that holds a file a row refers to: a field of an
-// entity that is a `payday.Asset`.
+// entity that is a `payday.Asset`, or that holds them -- a message, a list or
+// a map with one inside it ([Entity.holds]), every one of which is read.
 type assetColumn struct {
 	v    *Entity
 	name string
+}
+
+// holds is whether the column holds files rather than being one.
+func (c assetColumn) holds() bool {
+	return c.v.holds(c.name)
 }
 
 // assetColumns is every column of the schema that holds a file, claimed or
@@ -62,6 +71,13 @@ func (s *Schema) AssetColumns() []string {
 // Rather than one statement over every table -- a UNION of the columns --
 // which would have to be written for each dialect's JSON, while each read
 // here is ent's own and decoded by ent the way a Get decodes the row.
+//
+// # A column that holds files
+//
+// Is read the same way, and every file in it is a file the row refers to
+// (`asset.Within`): two places of one document that hold the same file are
+// two references, as two rows are, and one of them missed would be a file
+// erased that the row still shows.
 func EmitAssets(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	cols := s.assetColumns()
 	ref := pkgAsset.Ident("Ref")
@@ -112,9 +128,23 @@ func EmitAssets(g *protogen.GeneratedFile, s *Schema, p Paths) {
 		g.P("			return false")
 		g.P("		}")
 		g.P("		for _, v := range vs {")
-		g.P("			if !assetRefOf(v.", f, ", yield) {")
-		g.P("				return false")
-		g.P("			}")
+		switch {
+		case !c.holds():
+			g.P("			if !assetRefOf(v.", f, ", yield) {")
+			g.P("				return false")
+			g.P("			}")
+		case c.v.Descriptor().Fields().ByName(protoreflect.Name(c.name)).IsList(),
+			c.v.Descriptor().Fields().ByName(protoreflect.Name(c.name)).IsMap():
+			g.P("			for _, e := range v.", f, " {")
+			g.P("				if !assetRefsIn(e, yield) {")
+			g.P("					return false")
+			g.P("				}")
+			g.P("			}")
+		default:
+			g.P("			if !assetRefsIn(v.", f, ", yield) {")
+			g.P("				return false")
+			g.P("			}")
+		}
 		g.P("		}")
 		g.P("		if len(vs) < assetPage {")
 		g.P("			return true")
@@ -138,9 +168,31 @@ func EmitAssets(g *protogen.GeneratedFile, s *Schema, p Paths) {
 	g.P("}")
 	g.P("")
 
-	g.P("// AssetRefs is every file a row of this app refers to, by the columns that")
-	g.P("// are a `payday.Asset` ([assetColumns]): a tenant and a digest for each row")
-	g.P("// that holds one, as often as rows hold it. Read on `db` below the wall --")
+	if slices.ContainsFunc(cols, assetColumn.holds) {
+		g.P("// assetRefsIn yields what each file the stored `m` holds refers to, `m`")
+		g.P("// itself if it is one ([asset.Within]): every place of a column that holds")
+		g.P("// files is a reference, the same file twice among them.")
+		g.P("func assetRefsIn(m ", pkgProto.Ident("Message"), ", yield func(", ref, ", error) bool) bool {")
+		g.P("	for a := range ", pkgAsset.Ident("Within"), "(m) {")
+		g.P("		if !assetRefOf(a, yield) {")
+		g.P("			return false")
+		g.P("		}")
+		g.P("	}")
+		g.P("")
+		g.P("	return true")
+		g.P("}")
+		g.P("")
+	}
+
+	if slices.ContainsFunc(cols, assetColumn.holds) {
+		g.P("// AssetRefs is every file a row of this app refers to, by the columns that")
+		g.P("// are a `payday.Asset` or hold them ([assetColumns]): a tenant and a digest")
+		g.P("// for each place that holds one, as often as rows hold it. Read on `db` below the wall --")
+	} else {
+		g.P("// AssetRefs is every file a row of this app refers to, by the columns that")
+		g.P("// are a `payday.Asset` ([assetColumns]): a tenant and a digest for each row")
+		g.P("// that holds one, as often as rows hold it. Read on `db` below the wall --")
+	}
 	g.P("// every tenant's rows, and a row erased by a stamp with them -- a column at a")
 	g.P("// time, a page at a time. A read that fails is yielded, and is the end.")
 	g.P("//")

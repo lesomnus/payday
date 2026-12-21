@@ -10,6 +10,7 @@
  * const blob = await files.download(row.manual)                 // the bytes, typed by the row
  * const shown = await files.src(row.portrait)                   // a URL for an <img>, here and under the sandbox
  * img.src = shown.url                                           // and shown.revoke() when it goes
+ * const banner = pick(row.banner, 1200 * devicePixelRatio)     // which variant of an EditableImage: files.src(banner.file)
  * ```
  *
  * The bytes go over HTTP and never through a call -- the server's `asset`
@@ -87,6 +88,8 @@ import { Code, ConnectError } from '@connectrpc/connect'
 import { AssetSchema, type Asset } from '../../gen/payday/asset_pb.js'
 import { from } from '../pdid/index.js'
 import { Sha256 } from './sha256.js'
+
+export { pick, type Sized } from './image.js'
 
 // The whole of what this module needs from a browser, declared rather than by
 // putting `DOM` in `lib`: Node and a worker have them too. See

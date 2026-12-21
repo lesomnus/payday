@@ -19,6 +19,9 @@
 //	                  auth.Remote.
 //	Asset             a file a row refers to, by the digest of what was
 //	                  uploaded; see payday/asset.
+//	EditableImage     a picture kept with the file it was made from, the
+//	                  crop chosen of it and the sizes made of that, which
+//	                  an app declares as a field (payday#499).
 //
 // # Why an app imports it
 //

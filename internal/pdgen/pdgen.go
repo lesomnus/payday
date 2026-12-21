@@ -89,15 +89,23 @@ type Entity struct {
 	// names it (payday#151). By name, which is the column's.
 	Pointers []string
 
-	// Assets are the fields that are a `payday.Asset` and that a request
-	// writes -- all but a stamped one -- which the gate claims, with the
-	// tenant of the row, as a write sets them (payday#413). By name. See
-	// [readAssets].
+	// Assets are the fields that are a `payday.Asset`, or hold one, and that a
+	// request writes -- all but a stamped one -- which the gate claims, with
+	// the tenant of the row, as a write sets them (payday#413, #510). By name.
+	// See [readAssets], and [Entity.holds] for which of them hold files
+	// rather than being one.
 	Assets []string
 
-	// assets are every field that is a `payday.Asset`, stamped ones too:
-	// what [Schema.checkAssets] holds the entity's tenancy to.
+	// assets are every field that is a `payday.Asset` or holds one, stamped
+	// ones too: what [Schema.checkAssets] holds the entity's tenancy to, and
+	// what is read to know which files the rows refer to.
 	assets []string
+
+	// holding are the fields of [Entity.assets] that hold a `payday.Asset`
+	// rather than being one: a message, a list or a map with one somewhere
+	// inside it, which the gate claims file by file as a write sets the
+	// whole column, and refuses a write inside of ([Entity.holds]).
+	holding map[string]bool
 
 	// Domain is what identifiers of this entity carry.
 	Domain uint8
@@ -553,10 +561,10 @@ func mapped(e graph.Entity, fd protoreflect.FieldDescriptor) bool {
 // assetName is the message a file a row refers to is written as.
 var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 
-// readAssets is the fields of `e` that are a `payday.Asset`, by name, and the
-// ones of them a request writes -- every one but a stamped one -- which the
-// gate claims as it writes them ([emitClaims]). It refuses an asset held any
-// way but as the whole of a field of its own.
+// readAssets is the fields of `e` that are a `payday.Asset` or hold one, by
+// name, the ones of them a request writes -- every one but a stamped one --
+// which the gate claims as it writes them ([emitClaims]), and which of them
+// hold one rather than being one.
 //
 // A generated write stores a message field as the request wrote it. So an
 // asset is accepted where generation can claim it on the way in -- its digest
@@ -564,11 +572,20 @@ var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 // the server -- and refused everywhere else, since what is not claimed is a
 // digest of anything and a url to anywhere (payday#410, #413):
 //
-//   - In a list, a map, or a message the column holds: each is a column of
-//     one JSON document, and a claim of it would be a walk of documents the
-//     gate does not read. Not yet asked for; refused until it is.
-//   - Secret: a field nobody reads back, of a file whoever knows its digest
-//     downloads, is a promise the store cannot keep.
+//   - The field, or inside it: in a message the column is, in a list, in a
+//     map's values, at any depth (payday#510). The column is one JSON
+//     document, and what the gate claims of it is the whole document a write
+//     sets, walked by `asset.ClaimIn` for every file in it; a write of part
+//     of one is refused (`asset.Store.ClaimPatch`). A message that holds
+//     itself is accepted with the rest: the walk is of the value, which is
+//     finite where the type is not.
+//   - Secret, as the field or inside it: a field nobody reads back, of a file
+//     whoever knows its digest downloads, is a promise the store cannot keep.
+//
+// Where in the column a file is, is not written down here: the descriptor
+// says whether a value of the field can hold one, and the value says where
+// it does. So a column that can hold a file is one the gate claims of, and
+// refuses a write inside of, whether or not the value written holds one.
 //
 // What the row's tenant is, and whether it can change, is the schema's to say
 // and not the field's: see [Schema.checkAssets].
@@ -579,7 +596,7 @@ var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 //
 // An edge is passed over: it holds the key of a row of its own kind, and that
 // entity is read for its own fields.
-func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []string, err error) {
+func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []string, holding map[string]bool, err error) {
 	edges := map[protoreflect.FieldNumber]bool{}
 	for p := range e.Props() {
 		if _, ok := p.(graph.Edge); ok {
@@ -587,10 +604,7 @@ func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []st
 		}
 	}
 
-	// Shared by every field: a message once walked without meeting an asset
-	// holds none however it is reached again, and a message that holds itself
-	// is walked once.
-	seen := map[protoreflect.FullName]bool{}
+	holding = map[string]bool{}
 	fs := m.Desc.Fields()
 	for i := range fs.Len() {
 		fd := fs.Get(i)
@@ -598,41 +612,35 @@ func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []st
 			continue
 		}
 
-		at, ok := assetIn(fd, seen)
+		at, ok := assetIn(fd)
 		if !ok {
 			continue
 		}
 
-		var why string
-		switch {
-		case len(at) > 0:
-			why = "holds a payday.Asset, at " + strings.Join(append([]string{string(fd.Name())}, at...), ".") +
-				", and only a field that is one is claimed as it is written: a file inside a document " +
-				"of the column is one the gate would have to find in the document. Make it a field of " +
-				"the entity of its own"
-		case fd.IsList() || fd.IsMap():
-			why = "is a payday.Asset in a list or a map, and only a field that is one is claimed as it " +
-				"is written. Make each a field of the entity of its own, or a row of an entity of its own"
-		}
 		f, _ := proto.GetExtension(fd.Options(), pdpb.E_Field).(*pdpb.Field)
-		if why == "" && f.GetSecret() {
-			why = "is a payday.Asset declared secret, and a file is downloaded by whoever knows its " +
-				"digest: the store cannot keep a field from every read"
-		}
-		if why != "" {
-			return nil, nil, fmt.Errorf(
-				"%s: %s; a write of it would keep it as the request wrote it, never claimed: a digest "+
-					"of anything, a url to anywhere (payday#410)",
-				fd.FullName(), why)
+		if f.GetSecret() {
+			what := "is a payday.Asset"
+			if len(at) > 0 || fd.IsList() || fd.IsMap() {
+				what = "holds a payday.Asset, at " + strings.Join(append([]string{string(fd.Name())}, at...), ".") + ","
+			}
+			return nil, nil, nil, fmt.Errorf(
+				"%s: %s declared secret, and a file is downloaded by whoever knows its digest: the "+
+					"store cannot keep a field from every read; a write of it would keep it as the request "+
+					"wrote it, never claimed: a digest of anything, a url to anywhere (payday#410)",
+				fd.FullName(), what)
 		}
 
-		all = append(all, string(fd.Name()))
+		name := string(fd.Name())
+		all = append(all, name)
+		if len(at) > 0 || fd.IsList() || fd.IsMap() {
+			holding[name] = true
+		}
 		if !f.GetStamped() {
-			claimed = append(claimed, string(fd.Name()))
+			claimed = append(claimed, name)
 		}
 	}
 
-	return all, claimed, nil
+	return all, claimed, holding, nil
 }
 
 // checkAssets refuses an entity with a `payday.Asset` field whose rows are not
@@ -655,18 +663,22 @@ func (s *Schema) checkAssets(v *Entity) error {
 	}
 
 	field := v.FullName().Append(protoreflect.Name(v.assets[0]))
+	is := "is a payday.Asset"
+	if v.holds(v.assets[0]) {
+		is = "holds a payday.Asset"
+	}
 	switch {
 	case v.IsGlobal:
 		return fmt.Errorf(
-			"%s: is a payday.Asset on an entity that is not behind the wall, and a file is "+
+			"%s: %s on an entity that is not behind the wall, and a file is "+
 				"kept in the namespace of the tenant of its row: there is none here to keep it in",
-			field)
+			field, is)
 	case len(v.Columns) > 0:
 		return fmt.Errorf(
-			"%s: is a payday.Asset on an entity that names its tenant by column, which may name "+
+			"%s: %s on an entity that names its tenant by column, which may name "+
 				"several or one that is gone; a file is kept in the namespace of the one tenant of "+
 				"its row. Reach the tenant by `via:`",
-			field)
+			field, is)
 	}
 
 	at, step, nullable, ok := unfixed(v)
@@ -680,13 +692,22 @@ func (s *Schema) checkAssets(v *Entity) error {
 	}
 
 	return fmt.Errorf(
-		"%s: is a payday.Asset, and %s reaches its tenant through %s.%s, which is %s",
-		field, v.FullName(), at.FullName(), step, what)
+		"%s: %s, and %s reaches its tenant through %s.%s, which is %s",
+		field, is, v.FullName(), at.FullName(), step, what)
 }
 
-// assetIn is the path from `fd` to a `payday.Asset` its value holds -- empty
-// when it is one -- and whether there is one.
-func assetIn(fd protoreflect.FieldDescriptor, seen map[protoreflect.FullName]bool) ([]string, bool) {
+// assetIn is the path from `fd` to a `payday.Asset` a value of it can hold --
+// empty when it is one, or a list or a map of them -- and whether there is
+// one.
+//
+// Asked of each field afresh, with what it has walked so far and no more: a
+// message on the way is not yet known to hold none, and an answer kept from
+// a walk that met it on the way would be wrong for the next field.
+func assetIn(fd protoreflect.FieldDescriptor) ([]string, bool) {
+	return assetWalk(fd, map[protoreflect.FullName]bool{})
+}
+
+func assetWalk(fd protoreflect.FieldDescriptor, seen map[protoreflect.FullName]bool) ([]string, bool) {
 	md := fd.Message()
 	if fd.IsMap() {
 		md = fd.MapValue().Message()
@@ -705,12 +726,18 @@ func assetIn(fd protoreflect.FieldDescriptor, seen map[protoreflect.FullName]boo
 	fs := md.Fields()
 	for i := range fs.Len() {
 		f := fs.Get(i)
-		if at, ok := assetIn(f, seen); ok {
+		if at, ok := assetWalk(f, seen); ok {
 			return append([]string{string(f.Name())}, at...), true
 		}
 	}
 
 	return nil, false
+}
+
+// holds is whether the column `name` holds files rather than being one
+// ([Entity.holding]).
+func (v *Entity) holds(name string) bool {
+	return v.holding[name]
 }
 
 func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
@@ -735,7 +762,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; it must be 1..255", d)
 	}
 
-	assets, claimed, err := readAssets(e, m)
+	assets, claimed, holding, err := readAssets(e, m)
 	if err != nil {
 		return nil, err
 	}
@@ -802,6 +829,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		Pointers:        pointers,
 		Assets:          claimed,
 		assets:          assets,
+		holding:         holding,
 		Domain:          uint8(d),
 		Name:            pdid.Name(opts.GetName(), string(e.FullName().Name())),
 		Own:             opts.GetOwn(),
