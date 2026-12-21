@@ -15,8 +15,8 @@ import (
 	"github.com/lesomnus/payday/pdpb"
 )
 
-// ticket is what an ask is answered with: the file, where the store holds it
-// already and there is nothing to send; or else the request to send its bytes
+// ticket is what an ask is answered with: the file, where the namespace holds
+// it already and there is nothing to send; or else the request to send its bytes
 // with.
 type ticket struct {
 	// held is the file the namespace holds, its digest and size; nil for an
@@ -37,20 +37,38 @@ type ticket struct {
 // ask is where the bytes of `d`, `size` of them, go for the namespace of
 // `tenant`, in this order:
 //
-//   - nowhere, when the store holds them: in the namespace, or in the pool,
-//     from which they are taken into the namespace now, as a claim takes them
-//     ([Store.find]). A size said that is not the file's is refused as a
-//     claim refuses it.
-//   - straight to the store, by a request it signed ([flob.UploadPresigner]),
-//     good for [Options.UploadTTL]: a bucket, which holds the bytes to the
-//     digest and the size the signature covers. Nothing is in the namespace
-//     after it; a claim takes it in.
+//   - nowhere, when the namespace holds them ([inNamespace]). A size said
+//     that is not the file's is refused as a claim refuses it.
+//   - straight to the store, by a request it signed for this namespace
+//     ([flob.NamespaceUploader]), good for [Options.UploadTTL]: a bucket,
+//     which holds the bytes to the digest and the size the signature covers,
+//     under a key of this namespace's own. Nothing is in the namespace after
+//     it; a claim takes it in ([Store.find]).
 //   - to this server's own upload path, [Store.Upload]'s, for every store
-//     that signs no upload -- one that cannot, one that will not for this
-//     file ([flob.ErrPresignUnavailable]: larger than one request takes, a
-//     bucket not shown to check the digest), and one that failed to sign,
-//     which is logged: a client sent here uploads late, and one refused
-//     does not upload at all.
+//     that signs no upload for a namespace -- one that cannot, one that will
+//     not for this file ([flob.ErrPresignUnavailable]: larger than one
+//     request takes, a bucket not shown to check the digest), and one that
+//     failed to sign, which is logged: a client sent here uploads late, and
+//     one refused does not upload at all.
+//
+// Only the namespace is asked, and nothing is taken into it. Bytes another
+// tenant's namespace holds, or the store's pool, are an upload like any other:
+// the answer, and the requests made to the store for it, are those for a
+// digest nobody holds. An answer that differed -- "held", where the pool held
+// it, as this once answered -- would tell a caller of this tenant whether
+// anybody holds a digest and confirm a size guessed for it, and taking the
+// bytes in would put a file in this namespace that nobody sent for it (see
+// the package comment). [flob.UploadPresigner], which signs a PUT of the
+// pool's own key, is not asked for the same reason: what it puts in the pool
+// is in no namespace, and only [flob.PoolLinker], by the digest alone, would
+// take it into one.
+//
+// An ask for bytes this tenant uploaded straight to the bucket and has not
+// yet written on a row is signed again, not answered held: a signature looks
+// at the namespace and not at the upload, and a client told to send the bytes
+// again sends the same bytes to the same key, which the bucket takes as
+// often as it is sent. Answering held would need the upload looked at, a
+// request more for every ask, to spare a client that asked twice.
 //
 // More than [Store.UploadLimit] is [ErrTooLarge] whichever way it would go:
 // the limit is the server's, and a bucket is not a way round it.
@@ -62,12 +80,13 @@ func (s *Store) ask(ctx context.Context, tenant pdid.Id, d flob.Digest, size int
 		return ticket{}, &tooLarge{limit: s.upload}
 	}
 
-	if t, err := s.stored(ctx, tenant, d, size); !errors.Is(err, errUnclaimable) {
+	held := s.stores.Use(NamespaceOf(tenant))
+	if t, err := heldTicket(ctx, held, d, size); !errors.Is(err, errUnclaimable) {
 		return t, err
 	}
 
 	here := ticket{method: http.MethodPost, url: s.path + tenant.String()}
-	p, ok := flob.AsUploadPresigner(s.stores.Use(NamespaceOf(tenant)))
+	u, ok := flob.AsNamespaceUploader(held)
 	if !ok {
 		return here, nil
 	}
@@ -75,12 +94,12 @@ func (s *Store) ask(ctx context.Context, tenant pdid.Id, d flob.Digest, size int
 	// Read before signing, so that the time said is never later than the
 	// signature's own.
 	expires := time.Now().Add(s.signUp)
-	up, err := p.PresignAdd(ctx, d, size, s.signUp)
+	up, err := u.PresignUpload(ctx, d, size, s.signUp)
 	switch {
-	case err == nil && up.Pooled, errors.Is(err, flob.ErrAlreadyExists):
-		// Put in the pool, or in the namespace, since [Store.stored] looked:
-		// another client's upload of the same bytes.
-		t, err := s.stored(ctx, tenant, d, size)
+	case errors.Is(err, flob.ErrAlreadyExists):
+		// In the namespace since the look above: another client's upload
+		// of the same bytes for this tenant, taken in by its claim.
+		t, err := heldTicket(ctx, held, d, size)
 		if errors.Is(err, errUnclaimable) {
 			return here, nil
 		}
@@ -105,11 +124,10 @@ func (s *Store) ask(ctx context.Context, tenant pdid.Id, d flob.Digest, size int
 	}
 }
 
-// stored is the ticket of a file the store holds -- in the namespace, or in its
-// pool, then taken into the namespace -- and [errUnclaimable] where it holds
-// none.
-func (s *Store) stored(ctx context.Context, tenant pdid.Id, d flob.Digest, size int64) (ticket, error) {
-	n, err := s.find(ctx, tenant, d, size)
+// heldTicket is the ticket of a file the namespace `held` holds, and
+// [errUnclaimable] where it holds none.
+func heldTicket(ctx context.Context, held flob.Store, d flob.Digest, size int64) (ticket, error) {
+	n, err := inNamespace(ctx, held, d, size)
 	if err != nil {
 		return ticket{}, err
 	}

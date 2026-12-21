@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,26 +31,27 @@ import (
 )
 
 // The client where the bytes do not go through the server: asked about
-// first, sent straight to a bucket by a URL the store signed, and downloaded
-// from it by a URL it signed. The bucket here is a fake that holds a body to
-// the checksum its request says, as S3 does; the real one is tried in the
-// pull request that brought this in, against MinIO.
+// first, sent straight to a bucket by a URL the store signed for the
+// tenant's namespace, and downloaded from it by a URL it signed. The bucket
+// here is a fake that holds a body to the checksum its request says, as S3
+// does; the real one is the asset package's tests on PDTEST_S3, MinIO in CI.
 
 // bucket is a fake of the part of a bucket a signed URL reaches: a PUT of
-// `/blob/<digest>` held to its checksum and refused 412 over a blob it has,
-// and a GET of the same. It keeps the headers of every request, and answers
-// `refuse` to every PUT when that is set.
+// `/up/<namespace>/<digest>` held to its checksum, as flob's S3 store signs
+// one for a namespace, and a GET of `/blob/<digest>`. It keeps the headers of
+// every request, and answers `refuse` to every PUT when that is set.
 type bucket struct {
 	*httptest.Server
 
 	mu     sync.Mutex
+	ups    map[string][]byte
 	blobs  map[string][]byte
 	seen   []http.Header
 	refuse int
 }
 
 func newBucket(t *testing.T) *bucket {
-	b := &bucket{blobs: map[string][]byte{}}
+	b := &bucket{ups: map[string][]byte{}, blobs: map[string][]byte{}}
 	b.Server = httptest.NewServer(http.HandlerFunc(b.serve))
 	t.Cleanup(b.Close)
 
@@ -61,9 +63,9 @@ func (b *bucket) serve(w http.ResponseWriter, r *http.Request) {
 	defer b.mu.Unlock()
 	b.seen = append(b.seen, r.Header.Clone())
 
-	d := strings.TrimPrefix(r.URL.Path, "/blob/")
 	switch r.Method {
 	case http.MethodGet:
+		d := strings.TrimPrefix(r.URL.Path, "/blob/")
 		v, ok := b.blobs[d]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -80,16 +82,13 @@ func (b *bucket) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		key := strings.TrimPrefix(r.URL.Path, "/up/")
 		sum := sha256.Sum256(body)
-		if r.Header.Get("X-Amz-Checksum-Sha256") != base64.StdEncoding.EncodeToString(sum[:]) || string(flob.DigestFromBytes(body)) != d {
+		if r.Header.Get("X-Amz-Checksum-Sha256") != base64.StdEncoding.EncodeToString(sum[:]) || !strings.HasSuffix(key, "/"+string(flob.DigestFromBytes(body))) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if _, ok := b.blobs[d]; ok && r.Header.Get("If-None-Match") == "*" {
-			w.WriteHeader(http.StatusPreconditionFailed)
-			return
-		}
-		b.blobs[d] = body
+		b.ups[key] = body
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -105,22 +104,47 @@ func (b *bucket) headers() []http.Header {
 }
 
 // signed is stores whose namespaces sign uploads to `b` and downloads from
-// it, as flob's S3 stores sign them, over a memory store for the rest.
+// it, as flob's S3 stores sign them ([flob.NamespaceUploader],
+// [flob.Presigner]), over a memory store for the rest: an upload is the
+// namespace's own until a claim takes it in.
 type signed struct {
 	*flob.MemStores
 	b *bucket
 }
 
-func (s signed) Use(id string) flob.Store { return signedStore{Store: s.MemStores.Use(id), b: s.b} }
+func (s signed) Use(id string) flob.Store {
+	return signedStore{Store: s.MemStores.Use(id), ns: id, b: s.b}
+}
 
 type signedStore struct {
 	flob.Store
-	b *bucket
+	ns string
+	b  *bucket
 }
 
 func (s signedStore) Unwrap() flob.Store { return s.Store }
 
-func (s signedStore) PresignAdd(ctx context.Context, d flob.Digest, size int64, ttl time.Duration) (flob.PresignedUpload, error) {
+func (s signedStore) TakeUpload(ctx context.Context, m flob.Meta) (flob.Meta, error) {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	key := s.ns + "/" + string(m.Digest)
+	v, ok := s.b.ups[key]
+	if !ok {
+		return flob.Meta{Digest: m.Digest}, flob.ErrNotExist
+	}
+	got, err := s.Store.Add(ctx, flob.Meta{Digest: m.Digest}, bytes.NewReader(v))
+	if err != nil && !errors.Is(err, flob.ErrAlreadyExists) {
+		return got, err
+	}
+	s.b.blobs[string(m.Digest)] = v
+	delete(s.b.ups, key)
+	return got, err
+}
+
+func (s signedStore) PresignUpload(ctx context.Context, d flob.Digest, size int64, ttl time.Duration) (flob.PresignedUpload, error) {
+	if _, err := s.Store.Stat(ctx, d); err == nil {
+		return flob.PresignedUpload{}, flob.ErrAlreadyExists
+	}
 	sum, err := d.Sanitize()
 	if err != nil {
 		return flob.PresignedUpload{}, err
@@ -134,9 +158,8 @@ func (s signedStore) PresignAdd(ctx context.Context, d flob.Digest, size int64, 
 	h := http.Header{}
 	h.Set("Content-Length", strconv.FormatInt(size, 10))
 	h.Set("Content-Type", "application/octet-stream")
-	h.Set("If-None-Match", "*")
 	h.Set("X-Amz-Checksum-Sha256", base64.StdEncoding.EncodeToString(raw))
-	return flob.PresignedUpload{Method: http.MethodPut, URL: s.b.URL + "/blob/" + string(d) + "?X-Amz-Signature=x", Header: h}, nil
+	return flob.PresignedUpload{Method: http.MethodPut, URL: s.b.URL + "/up/" + s.ns + "/" + string(d) + "?X-Amz-Signature=x", Header: h}, nil
 }
 
 func (s signedStore) PresignOpen(ctx context.Context, d flob.Digest, ttl time.Duration) (string, flob.Meta, error) {
@@ -250,8 +273,9 @@ func TestAServerBeforeTheAskIsSentTheBytes(t *testing.T) {
 // TestABucketIsSentNothingOfTheApps: an upload to the URL a store signed
 // carries exactly the headers the server said and nothing of the app's --
 // not the credential, not the metadata a call carries -- and so does a
-// download from one; a bucket that holds the bytes already, 412, is an
-// upload done, and one that refuses is a refusal.
+// download from one; the upload is the tenant's own, which a claim of the
+// tenant takes in and a claim of another does not; a bucket that holds the
+// bytes already, 412, is an upload done, and one that refuses is a refusal.
 func TestABucketIsSentNothingOfTheApps(t *testing.T) {
 	x := require.New(t)
 	b := newBucket(t)
@@ -275,12 +299,11 @@ func TestABucketIsSentNothingOfTheApps(t *testing.T) {
 	x.Equal(digest, up.GetRef().GetDigest())
 	x.EqualValues(len(content), up.GetRef().GetSize())
 	x.Equal("b.txt", up.GetName())
-	x.Equal(content, b.blobs[digest], "the bytes went to the bucket")
+	x.Equal(content, b.ups[asset.NamespaceOf(tenant)+"/"+digest], "the bytes went to the bucket, for the tenant")
 
 	sum := sha256.Sum256(content)
 	for _, h := range b.headers() {
 		x.Equal(base64.StdEncoding.EncodeToString(sum[:]), h.Get("X-Amz-Checksum-Sha256"))
-		x.Equal("*", h.Get("If-None-Match"))
 		x.Equal("application/octet-stream", h.Get("Content-Type"))
 		for _, k := range []string{"Authorization", "Payday-Identity", "Trace-Bin", "Cookie"} {
 			x.Empty(h.Values(k), "%s went to the bucket", k)
@@ -290,20 +313,28 @@ func TestABucketIsSentNothingOfTheApps(t *testing.T) {
 	x.Equal(codes.NotFound, status.Code(err), "nothing is in the namespace until a claim")
 
 	// Again, while the bucket holds it and the namespace does not: signed
-	// again, and the bucket's 412 is the upload done.
+	// again, and sent again.
 	_, err = c.Upload(ctx, bytes.NewReader(content))
 	x.NoError(err)
 
+	// A bucket's 412 is the upload done.
+	b.refuse = http.StatusPreconditionFailed
+	_, err = c.Upload(ctx, strings.NewReader("held by the bucket"))
+	x.NoError(err)
 	b.refuse = http.StatusForbidden
 	_, err = c.Upload(ctx, strings.NewReader("refused by the bucket"))
 	x.Equal(codes.PermissionDenied, status.Code(err), err)
 	b.refuse = 0
 
-	// Downloaded from the bucket, by where the server said the file is.
-	_, _, err = s.Upload(t.Context(), tenant, bytes.NewReader(content))
-	x.NoError(err)
+	// The upload is the tenant's: another, knowing the digest, claims
+	// nothing, and the tenant's own claim takes it in.
+	other := pdid.New(pdid.Domain(1))
+	_, err = s.Claim(t.Context(), other, up)
+	x.Equal(codes.FailedPrecondition, status.Code(err), err)
 	row, err := s.Claim(t.Context(), tenant, up)
 	x.NoError(err)
+
+	// Downloaded from the bucket, by where the server said the file is.
 	b.headers()
 	r, err := c.Download(ctx, row)
 	x.NoError(err)

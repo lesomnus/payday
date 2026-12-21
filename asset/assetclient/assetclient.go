@@ -19,9 +19,10 @@
 // # Where the bytes go
 //
 // An upload asks the server first, with the file's digest and size, which
-// are computed here: the server answers that it holds the file already, or
-// with a URL its store signed -- a bucket's, where the bytes are sent
-// straight to it -- or with its own upload path. A download asks where the
+// are computed here: the server answers that the tenant's namespace holds
+// the file already, or with a URL its store signed for that tenant -- a
+// bucket's, where the bytes are sent straight to it -- or with its own upload
+// path. A download asks where the
 // file is, and is answered with a URL the store signed, or with the bytes. A
 // request to a URL the store signed is made anew, and carries nothing of the
 // app's: no credential, no metadata, only what the server said to send. It
@@ -156,10 +157,10 @@ type uploading struct {
 
 // Tenant is the tenant whose namespace the file goes to, for a row of a
 // tenant other than the caller's own, or for a caller of none -- an account
-// calling as itself, which has no namespace an upload could mean. A row of
-// another tenant takes a file from the store's pool where the store can link
-// from it, as every flob store but its HTTP ones can; on a store that cannot,
-// the file has to be uploaded for the tenant of the row that will refer to it.
+// calling as itself, which has no namespace an upload could mean. A row
+// takes only a file uploaded for its own tenant, on every store: a file for a
+// row of another tenant is uploaded for the tenant of the row that will refer
+// to it.
 func Tenant(id pdid.Id) UploadOption { return func(u *uploading) { u.tenant = id } }
 
 // Name is what the answer calls the file, `name` on the [pdpb.Asset].

@@ -145,7 +145,8 @@ func TestAFileGoesUpIsToldAndComesDown(t *testing.T) {
 	a := uploaded(t, body)
 	x.Equal(`"`+a.GetRef().GetDigest()+`"`, res.Header.Get("ETag"))
 
-	// Before a row has it, too: the digest is the access right.
+	// Before a row has it, too: the tenant and the digest are all a
+	// download names.
 	path := "/assets/" + b.Tenant.String() + "/" + a.GetRef().GetDigest()
 	res, body = send(t, srv, http.MethodGet, path, nil, "@acme/admin")
 	x.Equal(http.StatusOK, res.StatusCode, body)

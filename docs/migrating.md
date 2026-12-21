@@ -18,6 +18,74 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A file is a row's only when its bytes were sent for the row's tenant
+
+**It applies to you** if your app keeps files and any of these is true: a
+flow of yours uploads a file under one tenant and writes it on a row of
+another -- a caller who sees several tenants, a headquarters' template on its
+branches' rows, a test that uploads for one tenant and writes for another;
+your deployment keeps its files on S3; or rows of one tenant already hold
+files that came from another's upload. An app of one tenant per caller that
+uploads for the caller's own tenant asks nothing.
+
+What changed: a claim -- the gate's on a write, `Store.Claim`, a file inside a
+column (`asset.ClaimIn`) -- and an ask look only in the namespace of the
+tenant they are for, and at that tenant's own upload straight to a bucket.
+They no longer take a file the store's pool holds into the namespace by its
+digest (flob's `LinkPool`), which let a caller of one tenant who knew a digest
+of another's put the file in its own namespace and download it from there,
+and told, by which of three answers an ask gave, whether anybody held a digest
+and whether a guessed size was right. A digest only another tenant holds is
+now, to this tenant, a digest nobody holds: an ask is answered to send the
+bytes, and a claim is `FailedPrecondition` at `ref.digest`, `nothing was
+uploaded under this digest`, in the same words. A download was already of the
+named tenant's namespace alone, and is as it was; payday still does not hold
+the tenant in a file's URL to the caller's, which is your policy's to say
+([files](guide/files.md#6-who-may-the-two-methods)).
+
+- **A flow that uploads under one tenant and writes the row under another**
+  is refused at the row's file field. Upload for the row's tenant: the path
+  `/assets/<tenant>`, `assetclient.Tenant(id)`, `{ tenant }` in
+  `@lesomnus/payday/asset`'s `upload`, or `--files-for <tenant>` on the
+  command line, whose refusal without it now says so. Or, where your code has
+  decided the caller may, copy the file into the row's tenant before the
+  write: `s.Assets.Copy(ctx, from, to, digest)`, which links it on a store
+  that keeps both tenants in one pool and reads and adds it on one that does
+  not. Nothing payday runs calls `Copy` for you.
+- **On S3, uploads still go straight to the bucket**, now to
+  `up/<namespace>/<algo>/<hex>`, a key of the tenant's own, and a claim of
+  that tenant takes the upload into `blob/` and `refs/` (flob's
+  `NamespaceUploader`, from flob `e4ec7d9`; payday needs that flob or later).
+  For a page, the bucket's CORS has to allow `PUT` with `content-type` and
+  `x-amz-checksum-sha256` on `up/` -- `if-none-match` is no longer sent --
+  as it allowed it on `blob/`; an IAM policy for the server's own credential
+  that names keys grants it `GetObject`, `PutObject` (and the copy it makes
+  from `up/` to `blob/`) and `DeleteObject` on `up/`; and a lifecycle rule
+  written for uploads that were never claimed, on `blob/`, is for `up/` now,
+  and longer than flob's reclaim grace if it should not cut a client off
+  between its upload and its write. A rule on `blob/` is now a rule on files
+  rows hold. See [files](guide/files.md#2-turning-it-on).
+- **An upload signed before the upgrade and not yet written on a row** is in
+  `blob/` and no namespace, and no claim takes it any more: the write is
+  refused at `ref.digest`, and the client uploads it again before writing the
+  row: asked now, the server signs it for `up/`. flob's reclaim removes the bytes left in
+  `blob/` once they are older than its grace.
+- **Files already linked across tenants stay where they are.** A file a claim
+  took from another tenant's upload is in the row's tenant's namespace, and
+  the rows that hold it download it as before; nothing is unlinked. There is
+  no record of how a file came to a namespace -- uploaded for it, or taken
+  from the pool by an earlier payday -- so there is nothing to find them by,
+  and a deployment that has to know asks its own rows.
+- **Bytes another tenant holds are sent again** for a tenant that does not
+  hold them -- the ask no longer answers that the store has them -- and are
+  still kept once. The shipped clients need nothing new: they ask, send where
+  they are told and write the row, as before, and a page on 0.1.8, which sends
+  the bytes without asking, is answered as it was.
+
+Run against a deployment whose callers write rows of other tenants, the
+change shows as `FailedPrecondition` at `<field>.ref.digest` on writes that
+passed before.
+
 ## The sandbox's page is payday's screen and overlay, chosen by `VITE_PAYDAY_SANDBOX`
 
 **It applies to you** if your app has a sandbox (`pd sandbox init`, a
