@@ -17,6 +17,8 @@ repository rather than behind a function call.
 - [7. The database](#7-the-database)
 - [8. The commands](#8-the-commands)
 - [9. Serving a browser](#9-serving-a-browser)
+- [10. Logging an error](#10-logging-an-error)
+- [11. Stopping](#11-stopping)
 
 ## 1. The stack
 
@@ -1772,6 +1774,70 @@ survives.
 generates, and in what `pd new` writes. It also pins the bridge's behaviour: a
 bridge that changes any of this fails that test in the pull request that moves
 it.
+
+## 11. Stopping
+
+An app told to stop -- `SIGTERM`, which `docker stop` and every orchestrator
+send, or Ctrl-C -- has one grace of five seconds from the signal,
+`cmd.ShutdownGrace`, for everything it is doing:
+
+1. **It takes no new call.** Both listeners close at once, and a call on a gRPC
+   connection that was already open is refused `Unavailable`, which a client
+   may try again elsewhere. A page's call the HTTP listener had taken by then
+   is not: gRPC asks the same tap of it since 1.86, and the tap lets it through.
+2. **What it holds is answered**, whichever listener it came in by. The HTTP
+   one is drained first and the gRPC server after it: a page's call is answered
+   by that server, whose `GracefulStop` would cut it at once.
+3. **What is still open when the grace is over is cut.** That is every stream,
+   since a `Watch` never ends on its own -- so an app with a page open takes
+   the whole five seconds, and one with none is gone as soon as it has answered.
+   What is cut has a second, `cmd.CutGrace`, to end, and a handler that does not
+   look at its context is not waited for past it.
+4. **The access record is written once more**, with what was read while it
+   stopped. Two seconds, `cmd.LastWrite`: a database that does not answer costs
+   those rows, and the log says how many.
+5. **What the server was built on is given back**, the broker's connections and
+   the pool's, in half a second at most, `cmd.CloseGrace`.
+6. **The telemetry's last batch is sent**, in a second at most,
+   `cli.TelemetryGrace`, and the process exits 0.
+
+So `Serve` returns within eight seconds, `cmd.ShutdownLimit`, and the process is
+gone **nine and a half seconds after the signal at the worst**: everything open
+that can be, a database that does not answer and a collector that does not
+either. `docker stop` waits ten before it kills and Kubernetes thirty, and that
+is what the parts are chosen against, which is why they are constants and no
+setting: a process killed part way does not say what it lost. A part you make
+longer is taken from another.
+
+With the telemetry's queue turned off (`sending_queue: {enabled: false}`) a
+collector that does not answer is outside that number. What is being answered
+keeps its five seconds, and the stop is longer by the exporter's `timeout` for
+each line it writes, ten seconds where nothing says otherwise, as every line of
+the app waits while it is up. An app that turns the queue off sets that timeout
+to what its stop can wait.
+
+The loops of [background work](#6-background-work) are told at the signal too,
+and have the same eight seconds beside `Serve` (`cmd.Beside`) to end the pass
+they are in and give their lease back. One that does not end with its context is
+left where it is when they are over, and goes with the process.
+
+The log says when a stop begins, and that the grace ran out when something was
+cut. With only the first, everything was answered. A loop that was left, and a
+broker or a pool that was not given back in time, are each a warning: neither is
+what a stop is like.
+
+A connection to the gRPC listener has five seconds to finish connecting, its TLS
+handshake with it, **while the app is up too** and not only as it stops: gRPC
+waits on one that has said nothing before it stops anything else, and its own
+limit is two minutes.
+
+Whoever sends the signal has to send it to the app: an image whose entrypoint is
+a shell script ends with `exec`, or the shell is what is told.
+
+It is `Serve`, `Beside` and `CloseWithin` in your `cmd/serve.go`, which your
+`cli/serve.go` calls; the signals are in your `main.go` and the last batch in
+your `cli/telemetry.go`. An app made before `pd new` wrote it so has [its own to
+change](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
 
 ## Where to go next
 
