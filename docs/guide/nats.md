@@ -86,10 +86,11 @@ PermissionDenied even when no new notification is published.
 
 ## Recover after a gap
 
-Wait for Listen's READY, then Read to reconcile. On invalidation, Read again.
-On disconnection, Unavailable or ResourceExhausted, reconnect, wait for READY and Read again.
-The adapter installs native interests and flushes them before Open returns;
-Notification Listen rechecks policy before emitting READY.
+Wait for Listen's READY, then Read to reconcile. On invalidation, Read again. On
+disconnection, Unavailable, or ResourceExhausted for
+[`FELL_BEHIND`](errors.md#5-why-when-the-code-is-not-enough), reconnect, wait
+for READY and Read again. The adapter installs native interests and flushes them
+before Open returns; Notification Listen rechecks policy before emitting READY.
 
 This barrier confirms subscription registration on the connected NATS server.
 It does not promise instantaneous propagation through a NATS cluster, gateway

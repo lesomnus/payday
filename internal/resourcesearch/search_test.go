@@ -26,6 +26,7 @@ import (
 
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/gate"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/pdtest"
@@ -617,8 +618,8 @@ func TestANaiveSearchReadsEachListToItsCap(t *testing.T) {
 }
 
 // TestAListThatCannotBeNarrowedIsSaidOrAnswered: a List under relations that
-// cannot be narrowed answers Unimplemented (no Lister) or ResourceExhausted
-// (more than Most); a search of every type leaves the type out and says why,
+// cannot be narrowed answers Unimplemented (no Lister) or FailedPrecondition
+// for TOO_MANY_READABLE (more than Most); a search of every type leaves the type out and says why,
 // and one that named it answers that error, as its List does. Any other error
 // fails the search. On both paths: the engine's narrowing asks the same
 // Lister.
@@ -627,14 +628,17 @@ func TestAListThatCannotBeNarrowedIsSaidOrAnswered(t *testing.T) {
 	s.addRow(acme, "arm-1", "", nil)
 	s.addItem("arm-2")
 	for _, v := range []struct {
-		code codes.Code
+		fail error
 		why  pdpb.SearchIncomplete_Reason
-	}{{codes.Unimplemented, pdpb.SearchIncomplete_REASON_UNLISTABLE}, {codes.ResourceExhausted, pdpb.SearchIncomplete_REASON_TOO_MANY}} {
-		t.Run(v.code.String(), func(t *testing.T) {
+	}{
+		{status.Error(codes.Unimplemented, "relations said so"), pdpb.SearchIncomplete_REASON_UNLISTABLE},
+		{pderr.Refusef(pderr.TooManyReadable, "relations said so"), pdpb.SearchIncomplete_REASON_TOO_MANY},
+	} {
+		t.Run(status.Code(v.fail).String(), func(t *testing.T) {
 			both(t, s, func(t *testing.T, e *pdtest.SearchEngine, l resource.SearchLimits) {
 				x := require.New(t)
 				ctx := as(t.Context(), acme)
-				fail := status.Error(v.code, "relations said so")
+				fail := v.fail
 				if e == nil {
 					s.listErr = fail
 				} else {
@@ -654,7 +658,7 @@ func TestAListThatCannotBeNarrowedIsSaidOrAnswered(t *testing.T) {
 				}
 
 				_, err = serverOf(t, s, e, nil, l).Search(ctx, req("arm", func(b *pdpb.SearchRequest_builder) { b.Types = []string{"t.Row"} }))
-				x.Equal(v.code, status.Code(err))
+				x.Equal(status.Code(v.fail), status.Code(err))
 				x.Equal("relations said so", status.Convert(err).Message())
 			})
 		})
@@ -672,6 +676,25 @@ func TestAListThatCannotBeNarrowedIsSaidOrAnswered(t *testing.T) {
 			defer func() { s.listErr, s.unreadable = nil, nil }()
 			_, err := serverOf(t, s, e, nil, l).Search(as(t.Context(), acme), req("arm"))
 			x.Equal(codes.Unavailable, status.Code(err))
+		})
+	})
+
+	// A List of the app's own, or a limiter behind it: not that the caller may
+	// read too much, and saying so would send them to narrow a search that has
+	// only to wait.
+	t.Run("a List out of something else", func(t *testing.T) {
+		both(t, s, func(t *testing.T, e *pdtest.SearchEngine, l resource.SearchLimits) {
+			x := require.New(t)
+			fail := pderr.After(time.Second, pderr.Refusef(pderr.RateLimited, "too many calls"))
+			if e == nil {
+				s.listErr = fail
+			} else {
+				s.unreadable = fail
+			}
+			defer func() { s.listErr, s.unreadable = nil, nil }()
+			_, err := serverOf(t, s, e, nil, l).Search(as(t.Context(), acme), req("arm"))
+			x.Equal(codes.ResourceExhausted, status.Code(err))
+			x.Equal(pderr.RateLimited, pderr.ReasonOf(err))
 		})
 	})
 }

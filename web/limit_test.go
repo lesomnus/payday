@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+	spb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -30,8 +32,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/web"
 )
 
@@ -140,14 +144,52 @@ func padded(size int) []byte {
 	return append(b, bytes.Repeat([]byte{' '}, size-len(b))...)
 }
 
-// refusal is how a call ended: its HTTP status, and the code and message of
-// the error it ended with, read the way the call's protocol carries them -- a
+// refusal is how a call ended: its HTTP status, and the code, message and
+// payday's reason of the error it ended with, read the way the call's protocol carries them -- a
 // Connect unary call's body, a Connect stream's last frame, gRPC-Web's
 // headers or its trailer frame. A call that ended well has no code.
 type refusal struct {
 	status  int
 	code    string
 	message string
+	reason  pderr.Reason
+}
+
+// connectError is a Connect error as it is written.
+type connectError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details []struct {
+		Type  string `json:"type"`
+		Value string `json:"value"`
+	} `json:"details"`
+}
+
+// read puts what the error says into `got`.
+func (e connectError) read(t *testing.T, got *refusal) {
+	t.Helper()
+	x := require.New(t)
+
+	got.code, got.message = e.Code, e.Message
+	st := &spb.Status{Code: 2}
+	for _, d := range e.Details {
+		b, err := base64.RawStdEncoding.DecodeString(d.Value)
+		x.NoError(err)
+		st.Details = append(st.Details, &anypb.Any{TypeUrl: "type.googleapis.com/" + d.Type, Value: b})
+	}
+	got.reason = pderr.ReasonOf(status.ErrorProto(st))
+}
+
+// told is a Connect unary refusal, read off its body.
+func told(t *testing.T, code int, body []byte) refusal {
+	t.Helper()
+
+	var e connectError
+	require.NoError(t, json.Unmarshal(body, &e), "%.200s", body)
+	got := refusal{status: code}
+	e.read(t, &got)
+
+	return got
 }
 
 func refusalOf(t *testing.T, ct string, res *http.Response) refusal {
@@ -166,14 +208,11 @@ func refusalOf(t *testing.T, ct string, res *http.Response) refusal {
 			}
 
 			var end struct {
-				Error *struct {
-					Code    string `json:"code"`
-					Message string `json:"message"`
-				} `json:"error"`
+				Error *connectError `json:"error"`
 			}
 			x.NoError(json.Unmarshal(b, &end), "%s", b)
 			if end.Error != nil {
-				got.code, got.message = end.Error.Code, end.Error.Message
+				end.Error.read(t, &got)
 			}
 
 			return got
@@ -209,6 +248,13 @@ func refusalOf(t *testing.T, ct string, res *http.Response) refusal {
 		}
 		got.message, err = url.PathUnescape(trailer.Get("Grpc-Message"))
 		x.NoError(err)
+		if v := trailer.Get("Grpc-Status-Details-Bin"); v != "" {
+			b, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(v, "="))
+			x.NoError(err)
+			st := &spb.Status{}
+			x.NoError(proto.Unmarshal(b, st))
+			got.reason = pderr.ReasonOf(status.ErrorProto(st))
+		}
 
 		return got
 
@@ -219,14 +265,7 @@ func refusalOf(t *testing.T, ct string, res *http.Response) refusal {
 			return got
 		}
 
-		var e struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		}
-		x.NoError(json.Unmarshal(b, &e), "%.200s", b)
-		got.code, got.message = e.Code, e.Message
-
-		return got
+		return told(t, res.StatusCode, b)
 	}
 }
 
@@ -277,6 +316,7 @@ func TestARefusedCallCostsNoMoreThanTheLimit(t *testing.T) {
 			runtime.ReadMemStats(&after)
 
 			x.Equal("resource_exhausted", got.code, "%+v", got)
+			x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 			x.Equal(sentence(limit), got.message)
 			if tc.ct == "application/json" || tc.ct == "application/proto" {
 				x.Equal(http.StatusRequestEntityTooLarge, got.status)
@@ -314,6 +354,7 @@ func TestAMessageOfTheLimitIsTakenAndNoMore(t *testing.T) {
 			res = e.post(t, t.Context(), "Echo", tc.ct, tc.body(ofSize(t, limit+1)))
 			got = refusalOf(t, tc.ct, res)
 			x.Equal("resource_exhausted", got.code, "%+v", got)
+			x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 			x.Equal(sentence(limit), got.message)
 		})
 	}
@@ -340,7 +381,7 @@ func TestAJsonBodyIsMeasuredAsItArrives(t *testing.T) {
 		body, err := io.ReadAll(res.Body)
 		x.NoError(err)
 		x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, "%.200s", body)
-		x.Equal(`{"code":"resource_exhausted","message":"`+sentence(limit)+`"}`, string(body))
+		x.Equal(refusal{http.StatusRequestEntityTooLarge, "resource_exhausted", sentence(limit), pderr.TooLarge}, told(t, res.StatusCode, body))
 	})
 
 	t.Run("connect stream", func(t *testing.T) {
@@ -349,6 +390,7 @@ func TestAJsonBodyIsMeasuredAsItArrives(t *testing.T) {
 		res := e.post(t, t.Context(), "Count", "application/connect+json", framed(0, padded(limit+1)))
 		got := refusalOf(t, "application/connect+json", res)
 		x.Equal("resource_exhausted", got.code, "%+v", got)
+		x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 		x.Equal(sentence(limit), got.message)
 	})
 }
@@ -390,7 +432,7 @@ func TestTheRefusalIsOneSentence(t *testing.T) {
 				x.NoError(err)
 				x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, "%.200s", body)
 				x.Equal("application/json", res.Header.Get("Content-Type"))
-				x.Equal(`{"code":"resource_exhausted","message":"`+says+`"}`, string(body))
+				x.Equal(refusal{http.StatusRequestEntityTooLarge, "resource_exhausted", says, pderr.TooLarge}, told(t, res.StatusCode, body))
 			})
 
 			t.Run("connect stream", func(t *testing.T) {
@@ -399,6 +441,7 @@ func TestTheRefusalIsOneSentence(t *testing.T) {
 				res := e.post(t, t.Context(), "Count", "application/connect+json", framed(0, tc.json))
 				got := refusalOf(t, "application/connect+json", res)
 				x.Equal("resource_exhausted", got.code, "%+v", got)
+				x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 				x.Equal(says, got.message)
 			})
 
@@ -408,6 +451,7 @@ func TestTheRefusalIsOneSentence(t *testing.T) {
 				res := e.post(t, t.Context(), "Echo", "application/grpc-web+proto", framed(0, tc.proto))
 				got := refusalOf(t, "application/grpc-web+proto", res)
 				x.Equal("resource_exhausted", got.code, "%+v", got)
+				x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 				x.Equal(says, got.message)
 			})
 
@@ -461,7 +505,7 @@ func TestARaisedLimitIsRaisedHereToo(t *testing.T) {
 		body, err = io.ReadAll(res.Body)
 		x.NoError(err)
 		x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, "%.200s", body)
-		x.Equal(`{"code":"resource_exhausted","message":"`+sentence(8<<20)+`"}`, string(body))
+		x.Equal(refusal{http.StatusRequestEntityTooLarge, "resource_exhausted", sentence(8 << 20), pderr.TooLarge}, told(t, res.StatusCode, body))
 	}
 }
 
@@ -524,6 +568,7 @@ func TestTranscodeAloneHoldsAServerToItsDefault(t *testing.T) {
 	res = e.post(t, t.Context(), "Count", "application/connect+json", framed(0, padded(web.DefaultMaxRecvMsgSize+1)))
 	got = refusalOf(t, "application/connect+json", res)
 	x.Equal("resource_exhausted", got.code, "%+v", got)
+	x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 	x.Equal(sentence(web.DefaultMaxRecvMsgSize), got.message)
 }
 
@@ -655,10 +700,11 @@ func TestARefusedCallIsReadAsFarAsTheLimitAndNoFurther(t *testing.T) {
 						x.NoError(err)
 						x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, "%.200s", b)
 						x.Equal("application/json", res.Header.Get("Content-Type"))
-						x.Equal(`{"code":"resource_exhausted","message":"`+sentence(limit)+`"}`, string(b))
+						x.Equal(refusal{http.StatusRequestEntityTooLarge, "resource_exhausted", sentence(limit), pderr.TooLarge}, told(t, res.StatusCode, b))
 					} else {
 						got := refusalOf(t, tc.ct, res)
 						x.Equal("resource_exhausted", got.code, "%+v", got)
+						x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 						x.Equal(sentence(limit), got.message)
 					}
 					x.Zero(e.sample.calls(), "the handler was called")
@@ -692,7 +738,7 @@ func TestABodyALittleOverTheLimitIsToldSo(t *testing.T) {
 			body, err := io.ReadAll(res.Body)
 			require.NoError(t, err, "%d bytes, call %d", size, i)
 			require.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode, "%d bytes, call %d: %.200s", size, i, body)
-			require.Equal(t, `{"code":"resource_exhausted","message":"`+sentence(limit)+`"}`, string(body))
+			require.Equal(t, refusal{http.StatusRequestEntityTooLarge, "resource_exhausted", sentence(limit), pderr.TooLarge}, told(t, res.StatusCode, body))
 		}
 	}
 }
@@ -830,6 +876,7 @@ func TestTheEnvelopesAreFollowedThroughTheListener(t *testing.T) {
 		res := e.send(t, t.Context(), "Gather", "application/connect+json", body, -1)
 		got := refusalOf(t, "application/connect+json", res)
 		x.Equal("resource_exhausted", got.code, "%+v", got)
+		x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 		x.Equal(sentence(limit), got.message)
 	})
 
@@ -860,6 +907,7 @@ func TestTheEnvelopesAreFollowedThroughTheListener(t *testing.T) {
 		res := e.send(t, t.Context(), "Gather", "application/connect+json", pr, -1)
 		got := refusalOf(t, "application/connect+json", res)
 		x.Equal("resource_exhausted", got.code, "%+v", got)
+		x.Equal(pderr.TooLarge, got.reason, "%+v", got)
 		x.Equal(sentence(limit), got.message)
 
 		n := settled(read)

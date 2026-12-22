@@ -27,6 +27,7 @@ import (
 
 	"github.com/lesomnus/payday/admission"
 	"github.com/lesomnus/payday/audit"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdtest"
 	"github.com/lesomnus/payday/relation"
@@ -795,7 +796,7 @@ func TestABoundedListIsOneCheck(t *testing.T) {
 // its rows is narrowed by the rows the adapter's Lister says the caller may
 // read, before its query: pages and cursors are ordinary among them, and a
 // cursor a caller wrote places the walk among those rows alone. Every row,
-// when it says all; more than Most is ResourceExhausted; with no Lister it is
+// when it says all; more than Most is FailedPrecondition; with no Lister it is
 // Unimplemented, before anything is read; a List Skip says yes to is not
 // narrowed.
 func TestAnOpenListIsNarrowedByWhatTheListerSays(t *testing.T) {
@@ -843,7 +844,8 @@ func TestAnOpenListIsNarrowedByWhatTheListerSays(t *testing.T) {
 
 	d.ListWith(only(vs[0].GetId(), vs[1].GetId(), vs[2].GetId()))
 	_, err = walk(guarded(t, b, d, relation.Options{Most: 2}), "")
-	x.Equal(codes.ResourceExhausted, status.Code(err), "%v", err)
+	x.Equal(codes.FailedPrecondition, status.Code(err), "%v", err)
+	x.Equal(pderr.TooManyReadable, pderr.ReasonOf(err))
 
 	plain := pdtest.NewEngine(t)
 	_, err = walk(guarded(t, b, plain.Checker(), relation.Options{}), "")
@@ -1341,7 +1343,7 @@ func TestANameCostsTheSameWhetherOrNotItNamesARow(t *testing.T) {
 					require.Equal(t, c.answers[0], c.answers[1], "refused and walled")
 					require.Equal(t, c.answers[0], c.answers[2], "refused and none")
 					require.Equal(t, c.answers[0], c.answers[3], "refused and no identifier")
-					require.Contains(t, string(c.answers[0]), "ResourceExhausted")
+					require.Contains(t, string(c.answers[0]), "Unavailable")
 					require.Equal(t, c.checks[0], c.checks[1])
 					require.Equal(t, c.checks[0], c.checks[2])
 					require.Equal(t, c.checks[0], c.checks[3])

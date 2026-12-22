@@ -199,7 +199,7 @@ func TestAWriteNeedsARead(t *testing.T) {
 							x.Contains(answers[0], "Unavailable")
 						case engine == "out of slots":
 							x.Equal([]string{answers[0], answers[0], answers[0], answers[0]}, answers)
-							x.Contains(answers[0], "ResourceExhausted")
+							x.Contains(answers[0], "Unavailable")
 						case by == "by key":
 							x.Equal(1, checks[0], "a write is not one Check")
 							x.Equal([]string{refusal, refusal, refusal, refusal}, answers)

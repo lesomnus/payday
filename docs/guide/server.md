@@ -1760,8 +1760,8 @@ h.HandleFunc("GET /holders/{id}/portrait", func(w http.ResponseWriter, r *http.R
 - **`Refuse`** writes an error as a transcoded call's is, the status its code
   is given over HTTP and Connect's JSON of it, so a page reads the route's
   refusals as it reads an RPC's. `Answer` is the same with a status of the
-  route's choosing, for what the code's status would say wrong -- the file
-  handler's 413 for an upload too large, where the code's is 429.
+  route's choosing, for what the code's status would say wrong. What is refused
+  for `TOO_LARGE` needs none: `Refuse` answers it 413, as a call's is.
 - **`Transfer`** is the context a body is moved on after the chain answered:
   what the chain put there, the frame and the logger, without the call's
   deadline, and ended when the request is.

@@ -303,10 +303,10 @@ grouped := pd.Grouped(cells)
 
 It asks `LookupResources` for `cell`, `read` and the caller, and keeps the
 answer for the call when the call has a place for it: install
-`relationspicedb.Remembered` as a unary interceptor. It fails `Unavailable`
-when the engine does, and `ResourceExhausted` past `relation.DefaultMost`
-sets -- that bound, whatever `relation.Options.Most` is, since no Guard
-stands in front of it to say another.
+`relationspicedb.Remembered` as a unary interceptor. It fails `Unavailable` when
+the engine does, and `FailedPrecondition` for `TOO_MANY_READABLE` past
+`relation.DefaultMost` sets -- that bound, whatever `relation.Options.Most` is,
+since no Guard stands in front of it to say another.
 
 **It is fully consistent** whatever the adapter's `Reads` are. A set narrows
 every query of the sink it is on -- the row a `Patch`, an `Apply` or an
@@ -318,10 +318,12 @@ from that cache too. `SetsOptions.Reads` relaxes it, knowing that.
 
 The adapter is a `relation.Lister`: an open `List` is narrowed to what
 `LookupResources` answers. The Guard tells it the bound it holds a list to,
-`relation.Options.Most`, and it reads one more than that and stops, so a
-caller who may read more is refused `ResourceExhausted` rather than shown a
-list cut short. On a represented call either party able to read more than
-that refuses the list, even when what both may read is fewer.
+`relation.Options.Most`, and it reads one more than that and stops, so a caller
+who may read more is refused `FailedPrecondition` for
+[`TOO_MANY_READABLE`](errors.md#5-why-when-the-code-is-not-enough) rather than
+shown a list cut short. Waiting changes nothing about it; naming the rows does.
+On a represented call either party able to read more than that refuses the list,
+even when what both may read is fewer.
 
 ### Running it
 
@@ -613,7 +615,7 @@ an edge's target included.
   resolves the name. The names an `Add` carries are resolved in the `Add` of
   every entity, asked about or not, as a `Patch`'s are.
 - **An engine that cannot answer**: `Unavailable`, `DeadlineExceeded` when it
-  is slow, `ResourceExhausted` when every slot is taken -- and nothing written.
+  is slow, `Unavailable` again when every slot is taken -- and nothing written.
 
 A refusal by the gate comes first: the gate reads an edge's target through the
 sink, so a target the caller may not read is `PermissionDenied` -- by key, or
@@ -778,7 +780,7 @@ are of somebody, and the entity's `Get` answers nobody `Unauthenticated`.
 An engine that cannot answer ends the subscription -- `Unavailable`, or
 `DeadlineExceeded` when it is slow -- rather than skip the event, which the
 subscriber could not know it missed; and so does a check that waited the
-timeout for a slot and got none, `ResourceExhausted` (below). The subscriber
+timeout for a slot and got none, `Unavailable` (below). The subscriber
 subscribes again and reconciles with `List`.
 
 It is one `Check` per image per subscriber, for each image the wall and the
@@ -791,21 +793,19 @@ slots of their own -- as many as `relation.Options.Limit`, beside the sink's
 reverse. They wait for a slot rather than fail at once, since nobody is
 waiting on a subscription's answer the way a caller waits on a `Get`: up to
 `relation.Options.Timeout`, and a check that gets none in that time ends its
-subscription `ResourceExhausted` ("watch resource authorization is busy;
-subscribe again later"). Its timeout
-then starts again once it has a slot, so one check takes at most a timeout
-waiting and a timeout asking. The pool is one for the deployment, with no
+subscription `Unavailable`. Its timeout then starts again once it has a slot,
+so one check takes at most a timeout waiting and a timeout asking. The pool is one for the deployment, with no
 share per tenant: sustained load from one tenant's subscriptions can make
 another tenant's checks wait past the timeout and end its stream.
 
-Separately, a subscription whose checks wait is not reading its events, and
-one that falls far enough behind is dropped by the broker and ended by the
-watch machinery's own answer: `ResourceExhausted`, "fell behind ... reconcile
-with List". It learns of it when it reads again, so it first asks about the
-events already buffered for it, up to the backlog. A stream keeps no answer between images (a membership kept that long is
-one nobody can take away), so an adapter whose engine is slow may keep a
-short-lived cache of its own -- as long as the deployment accepts a revoked
-grant being seen for that long.
+Separately, a subscription whose checks wait is not reading its events, and one
+that falls far enough behind is dropped by the broker and ended by the watch
+machinery's own answer: `ResourceExhausted` for `FELL_BEHIND`. It learns of it
+when it reads again, so it first asks about the events already buffered for it,
+up to the backlog. A stream keeps no answer between images (a membership kept
+that long is one nobody can take away), so an adapter whose engine is slow may
+keep a short-lived cache of its own -- as long as the deployment accepts a
+revoked grant being seen for that long.
 
 ### Search
 
@@ -854,11 +854,11 @@ payday writes none, and a relationship it already knows -- *this Robot is in
 this Cell* -- is still the app's to write to the engine if its schema needs it.
 The material is the resource events: `pd.ResourceRecorder` captures each write
 inside its transaction, with the row's image and, for an erase, the image before
-it, and the outbox keeps the event until the broker takes it
-([resource events](resources.md#choose-which-changes-to-publish)). A process
-that turns those into tuple writes keeps the engine in step. A subscription that
-falls behind is ended with `ResourceExhausted`, so that process also needs a way
-to reconcile from the rows.
+it, and the outbox keeps the event until the broker takes it ([resource
+events](resources.md#choose-which-changes-to-publish)). A process that turns
+those into tuple writes keeps the engine in step. A subscription that falls
+behind is ended with `ResourceExhausted` for `FELL_BEHIND`, so that process also
+needs a way to reconcile from the rows.
 
 Remove a row's tuples when it is erased, and a tenant's when whatever destroys
 it runs. A tuple left behind names a row no read answers with, so it opens
@@ -1012,15 +1012,15 @@ What it does not hide, or does not decide:
   events can also arrive later while many checks of other subscribers' --
   of any tenant -- are outstanding: how busy the stream is, never what with.
   And sustained load from one tenant can end another tenant's stream
-  `ResourceExhausted`, when its checks wait past the timeout for a slot.
+  `Unavailable`, when its checks wait past the timeout for a slot.
 - **What a computed read resource sends**: its own service's `Watch`, which
   is the app's to authorize.
 - **A name is taken**: `AlreadyExists` on an `Add` or a `Patch` of a unique
   name a hidden row holds.
 - **A malformed request while the engine is down or full**: a call decides
   its rows before the request is validated, so with the engine failing or out
-  of slots a request main refuses `InvalidArgument` answers `Unavailable` or
-  `ResourceExhausted` instead -- the same for every row.
+  of slots a request main refuses `InvalidArgument` answers `Unavailable`
+  instead -- the same for every row.
 - **A global row's existence by key**, through an edge set by key that the
   gate does not read.
 - **What is recorded about a row**: its trail, its past and its access record

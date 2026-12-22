@@ -7,11 +7,9 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
-	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/durationpb"
+
+	"github.com/lesomnus/payday/pderr"
 )
 
 // Limiter says whether a call may run now.
@@ -142,18 +140,21 @@ func allow(ctx context.Context, l Limiter, by func(ctx context.Context, method s
 	return errLimited(retry)
 }
 
-// errTooMuch is ResourceExhausted, as [errLimited] is, but with no time to wait:
+// errTooMuch is InvalidArgument, and not the ResourceExhausted [errLimited] is:
 // the call costs more than one caller is let through at once, so it is refused
-// however long the caller waits, and what they are told is to ask for less in
-// each call -- fewer items in an AddMany, say.
+// however long the caller waits, and what has to change is the request. It says
+// so with a reason, [pderr.CallTooCostly], because the change is one a program
+// can make: fewer items in each AddMany, say.
 func errTooMuch() error {
-	return status.Error(codes.ResourceExhausted, "this call asks for more than one caller may at once; ask for less in each call")
+	return pderr.Refusef(pderr.CallTooCostly, "this call asks for more than one caller may at once; ask for less in each call")
 }
 
 // errLimited is ResourceExhausted, which is what the status codes have for a
-// caller that is asking for more than there is to give, and it carries how long
-// to wait as [errdetails.RetryInfo] -- the way the API conventions say it, and
-// the way a generated client reads it whatever it was configured with.
+// caller that is asking for more than there is to give, for
+// [pderr.RateLimited], and it carries how long to wait as `google.rpc.RetryInfo` -- the way the API conventions say it, and
+// the way a generated client reads it whatever it was configured with. Always:
+// a limiter that refuses and names no wait has said nothing a client can act
+// on, and its caller is told a second.
 //
 // Note that it says nothing about *which* limit was reached or how much of it
 // is left. That is on purpose here: how many calls a moment holds is something
@@ -167,19 +168,11 @@ func errTooMuch() error {
 // does not know that its clients retry, and a pushback nobody reads is a
 // trailer on every refusal.
 func errLimited(retry time.Duration) error {
-	s := status.New(codes.ResourceExhausted, "too many calls; wait and ask again")
 	if retry <= 0 {
-		return s.Err()
+		retry = time.Second
 	}
 
-	d, err := s.WithDetails(&errdetails.RetryInfo{RetryDelay: durationpb.New(retry)})
-	if err != nil {
-		// Only if the detail cannot be marshalled, which it can. The refusal is
-		// the answer; how long to wait is the courtesy.
-		return s.Err()
-	}
-
-	return d.Err()
+	return pderr.After(retry, pderr.Refusef(pderr.RateLimited, "too many calls; wait and ask again"))
 }
 
 var _ Limiter = (*MemLimiter)(nil)

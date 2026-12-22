@@ -346,12 +346,12 @@ where the store failed to sign, it is answered with the bytes, as
 browser's navigation and an `<img src>` accept several types, and are
 redirected as before.
 
-A refusal of either is the JSON a transcoded call's is, `{"code": ..., "message":
-...}`, at the status that code is answered with, so a page reads both alike. An
-upload larger than the limit is 413 and `resource_exhausted` -- not 429, the
-rate limit's, which a client answers by waiting and sending the same request
-again -- and a body that is neither `application/octet-stream` nor the
-`application/json` of an ask is 415. A page on
+A refusal of either is the JSON a transcoded call's is, `{"code": ...,
+"message": ...}`, at the status that code is answered with, so a page reads both
+alike. An upload larger than the limit is 413 and `resource_exhausted`, for the
+reason `TOO_LARGE` -- not 429, the rate limit's, which a client answers by
+waiting and sending the same request again -- and a body that is neither
+`application/octet-stream` nor the `application/json` of an ask is 415. A page on
 another origin may send `Range` and `If-None-Match` and read `ETag`,
 `Content-Range` and `Accept-Ranges`; `web.Cors` says so for every route.
 

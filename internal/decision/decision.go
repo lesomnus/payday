@@ -150,7 +150,9 @@ func NewBound(timeout time.Duration, limit int, busy, failed string) *Bound {
 //
 // The deadline bounds the caller even when the callee ignores cancellation. A
 // timed-out callee that ignores cancellation retains its slot until it
-// returns, so the slots bound abandoned workers; exhaustion refuses new work.
+// returns, so the slots bound abandoned workers; exhaustion refuses new work,
+// Unavailable: it is the callee that has no room, and not this caller that asked
+// too often, which is what ResourceExhausted would tell it.
 // A plain error or a panic is Unavailable, never permission to proceed; a gRPC
 // status is the callee's answer and is returned as it is.
 func (b *Bound) Run(ctx context.Context, prepare func() func(context.Context) error) error {
@@ -162,14 +164,14 @@ func (b *Bound) Run(ctx context.Context, prepare func() func(context.Context) er
 	select {
 	case b.slots <- struct{}{}:
 	default:
-		return status.Error(codes.ResourceExhausted, b.busy)
+		return status.Error(codes.Unavailable, b.busy)
 	}
 	return b.call(bounded, prepare)
 }
 
 // Wait is [Run] for a caller nobody is waiting on, which waits for a slot
 // rather than failing at once for want of one -- for as long as the timeout,
-// and then is refused ResourceExhausted, in the busy words, as Run is at once.
+// and then is refused Unavailable, in the busy words, as Run is at once.
 // A context that ends while it waits is answered with the context's own error.
 //
 // A unary call fails fast because somebody is waiting on its answer, and an
@@ -203,7 +205,7 @@ func (b *Bound) Wait(ctx context.Context, prepare func() func(context.Context) e
 	case <-ctx.Done():
 		return status.FromContextError(ctx.Err()).Err()
 	case <-queued.C:
-		return status.Error(codes.ResourceExhausted, b.busy)
+		return status.Error(codes.Unavailable, b.busy)
 	}
 	bounded, cancel := context.WithTimeout(decisionContext{ctx}, b.timeout)
 	defer cancel()

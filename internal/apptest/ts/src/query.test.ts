@@ -15,11 +15,12 @@
 import { create, type DescMessage, type DescMethodUnary, type MessageInitShape } from '@bufbuild/protobuf'
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { createGrpcTransport } from '@connectrpc/connect-node'
-import { createClient, type Transport } from '@connectrpc/connect'
+import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { pdid } from '@lesomnus/payday'
 import { Queries } from '@lesomnus/payday/query'
+import { RetryInfoSchema } from '@lesomnus/payday/rpc'
 import { key, Store } from '@lesomnus/payday/store'
 
 import { Cell, entities, Robot, Tenant } from '../gen/entities.js'
@@ -359,6 +360,63 @@ describe('a filterless list is not watched', () => {
 		})
 		await new Promise<void>((ok) => q.subscribe(f.key, () => ok()))
 		await until(() => streams === 1)
+	})
+})
+
+describe('a watch that is refused', () => {
+	/** drawn is one row's list with the watch answered by `refuse`, and the calls it took, in order. */
+	async function drawn(refuse: () => ConnectError): Promise<{ calls: string[]; q: Queries; req: MessageInitShape<typeof RobotListRequestSchema> }> {
+		const calls: string[] = []
+		const q = new Queries(
+			store,
+			counting((kind, method) => {
+				calls.push(method)
+				if (kind === 'stream') throw refuse()
+			}),
+			entities,
+		)
+
+		const made = await add(named('rw'))
+		const req = { filters: [{ ref: { key: { case: 'id' as const, value: made.id } } }] }
+		const e = q.get(RobotService.method.list, req)
+		await new Promise<void>((ok) => q.subscribe(e.key, () => ok()))
+		await until(() => calls.includes('Watch'))
+
+		return { calls, q, req }
+	}
+
+	it('is not opened again by a deployment that has none', { timeout: 30_000 }, async () => {
+		const { calls, q, req } = await drawn(() => new ConnectError('nothing to watch', Code.Unimplemented))
+
+		await new Promise((ok) => setTimeout(ok, 200))
+		expect(calls).toEqual(['List', 'Watch'])
+
+		// Nor when the list is read again.
+		q.forget(RobotService.method.list, create(RobotListRequestSchema, req))
+		await until(() => calls.length > 2)
+		await new Promise((ok) => setTimeout(ok, 200))
+		expect(calls).toEqual(['List', 'Watch', 'List'])
+	})
+
+	it('is opened again after the wait the server asked for, and not before', { timeout: 30_000 }, async () => {
+		const at: number[] = []
+		const { calls } = await drawn(() => {
+			at.push(Date.now())
+			return new ConnectError('too many calls', Code.ResourceExhausted, undefined, [
+				{ desc: RetryInfoSchema, value: { retryDelay: { seconds: 0n, nanos: 300_000_000 } } },
+			])
+		})
+
+		await until(() => at.length === 2)
+		expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(290)
+		expect(calls).toEqual(['List', 'Watch', 'List', 'Watch'])
+	})
+
+	it('is opened again at once for anything else', { timeout: 30_000 }, async () => {
+		const { calls } = await drawn(() => new ConnectError('this stream fell behind', Code.ResourceExhausted))
+
+		await until(() => calls.length === 4)
+		expect(calls).toEqual(['List', 'Watch', 'List', 'Watch'])
 	})
 })
 

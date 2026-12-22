@@ -18,6 +18,7 @@ import (
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
+	"github.com/lesomnus/payday/pderr"
 )
 
 // counting is a limiter that lets everything through and remembers what each
@@ -84,7 +85,8 @@ func TestAnAddManyCostsItsItems(t *testing.T) {
 			func(ctx context.Context, req any) (any, error) {
 				return b.Walled.Robot().AddMany(ctx, req.(*app.RobotAddManyRequest))
 			})
-		x.Equal(codes.ResourceExhausted, status.Code(err))
+		x.Equal(codes.InvalidArgument, status.Code(err))
+		x.Equal(pderr.CallTooCostly, pderr.ReasonOf(err))
 		x.Contains(status.Convert(err).Message(), "ask for less")
 		x.Zero(b.Ent.Robot.Query().Where(robot.AliasHasPrefix("arm-")).CountX(ctx))
 	})

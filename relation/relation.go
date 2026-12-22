@@ -87,7 +87,7 @@
 //   - Not at all -- a List with no filters, or with one that names no row of
 //     its own. It is narrowed by what the adapter's [Lister] answers,
 //     [Guard.Readable], to those keys or to every one; more than [Options.Most]
-//     is ResourceExhausted, which depends only on what the caller may read.
+//     is FailedPrecondition, which depends only on what the caller may read.
 //     With no Lister it is refused Unimplemented, the same for every caller
 //     and request: there is no way to narrow it that does not read what it
 //     must not. An app's own code that lists a selected entity this way needs
@@ -285,7 +285,7 @@
 //     Those are asked through [Guard.Streamed], on slots of their own, and
 //     wait for one up to the timeout: a burst on the stream refuses no read or
 //     write. One that cannot get a slot in that time ends its subscription
-//     ResourceExhausted; see Streamed.
+//     Unavailable; see Streamed.
 //
 // A name named twice in a call is resolved once.
 //
@@ -295,7 +295,7 @@
 //   - While the engine cannot answer or every slot is taken, a malformed
 //     request: a call decides its rows before the request is validated, so a
 //     Get, a Patch, an Apply, an Erase or an open List that main refuses
-//     InvalidArgument answers Unavailable or ResourceExhausted instead. It is
+//     InvalidArgument answers Unavailable instead. It is
 //     the same for every row, and says nothing of any.
 //   - Whether a row of a global entity exists, through an edge set by key that
 //     the gate does not read.
@@ -333,7 +333,7 @@
 //     subscriber's events also wait while other subscribers' checks, of any
 //     tenant, hold them -- how busy the stream is, not what with -- and
 //     sustained load from one tenant can end another's stream
-//     ResourceExhausted. A computed read resource's own Watch is the app's.
+//     Unavailable. A computed read resource's own Watch is the app's.
 //   - What is recorded about a row: its trail, its past and its access
 //     record, read by `AuditService`, `EventService`, `FactService` and
 //     `AccessService`, which no relation decides -- behind the wall, and with
@@ -354,7 +354,7 @@
 // or a Lister returns -- a gRPC status included, so an engine client's
 // NotFound does not become a hidden row -- and a panic are Unavailable, a slow
 // one is DeadlineExceeded, a Guard with every slot taken answers
-// ResourceExhausted, and an answer of the wrong length is Unavailable rather
+// Unavailable too, and so is an answer of the wrong length rather
 // than read as a yes for the items it left out. The whole call is refused;
 // nothing is let through because the engine could not say.
 //
@@ -472,6 +472,7 @@ import (
 
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/internal/decision"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -631,12 +632,12 @@ type Listing struct {
 	Type   string
 
 	// Most is how many identifiers the Guard takes before it refuses the List
-	// ResourceExhausted: [Options.Most], defaulted. A Lister need not read past
+	// FailedPrecondition: [Options.Most], defaulted. A Lister need not read past
 	// one more than it, and must never answer a list it cut short as if it
 	// were whole -- one more than Most is how it says "more than you will
 	// take". The Guard counts what the Lister answered, before it leaves out
 	// what is no identifier of the entity's: more than Most answers is
-	// ResourceExhausted, whatever they are. Zero is a Listing no Guard made,
+	// FailedPrecondition, whatever they are. Zero is a Listing no Guard made,
 	// which a Lister reads as [DefaultMost].
 	Most int
 }
@@ -662,7 +663,7 @@ type Options struct {
 	Limit int
 
 	// Most is how many identifiers a [Lister] may answer for one entity
-	// before a List is refused ResourceExhausted, rather than read by a
+	// before a List is refused FailedPrecondition, rather than read by a
 	// predicate of that many keys. Zero means 5000; a negative one is refused
 	// by [New]. What it is held to is the caller's own readable set, never a
 	// row they may not read.
@@ -904,7 +905,7 @@ func (g *Guard) Check(ctx context.Context, by string, items []Item) (allowed []b
 // resource stream's projector -- in every respect but how it takes a slot:
 // from slots of its own, as many as [Options.Limit] says, and by waiting for
 // one, for up to Options.Timeout, rather than failing at once for want of
-// one. Past that it is ResourceExhausted, in the busy words Check uses, and
+// one. Past that it is Unavailable, in the busy words Check uses, and
 // the subscription ends with it. Options.Timeout then starts again once it
 // has a slot, and bounds the Checker: the worst case of one call is a timeout
 // waiting and a timeout asking.
@@ -913,7 +914,7 @@ func (g *Guard) Check(ctx context.Context, by string, items []Item) (allowed []b
 // same moment and each asks about it: one write seen by more subscribers than
 // there are slots took every slot at once, and every Get, List and write the
 // sink asked about in that moment -- from any tenant -- was refused
-// ResourceExhausted. The reverse held too. One number for both pools, because
+// for want of one. The reverse held too. One number for both pools, because
 // nothing yet asks for them to differ, and Limit is already what an operator
 // sizes against the engine.
 //
@@ -932,8 +933,9 @@ func (g *Guard) Check(ctx context.Context, by string, items []Item) (allowed []b
 //
 // Separately, a stream that waits is not reading its broker, and one that
 // falls behind is dropped by the broker, which the stream answers with its
-// own ResourceExhausted, "fell behind". It finds out once it reads again, so
-// it first asks about the events it was holding, up to the backlog.
+// own refusal, ResourceExhausted for [pderr.FellBehind]. It finds out once it
+// reads again, so it first asks about the events it was holding, up to the
+// backlog.
 func (g *Guard) Streamed(ctx context.Context, by string, items []Item) (allowed []bool, err error) {
 	return g.check(ctx, by, items, g.stream.Wait)
 }
@@ -1169,7 +1171,11 @@ func outer(ctx context.Context, by string) string {
 //
 // With no Lister it is Unimplemented, the same for every caller: a List that
 // names none of its rows cannot be narrowed without reading what it must not.
-// More identifiers than [Options.Most] is ResourceExhausted.
+// More identifiers than [Options.Most] is FailedPrecondition, for
+// [pderr.TooManyReadable]: the request is well formed and would be served to a
+// caller who may read less, so it is not InvalidArgument; and it is refused
+// again however long the caller waits, so it is not the ResourceExhausted a
+// client waits on. What it can do is name the rows.
 func (g *Guard) Readable(ctx context.Context, by string, entity string) (ids []pdid.Id, all bool, err error) {
 	method := outer(ctx, by)
 	if (g.skip != nil && g.skip(method)) || !g.entities[entity] {
@@ -1225,7 +1231,7 @@ func (g *Guard) Readable(ctx context.Context, by string, entity string) (ids []p
 	// with one the Guard drops among them, and counted after, what was cut
 	// short would read as whole.
 	if len(got) > g.most {
-		return nil, false, status.Errorf(codes.ResourceExhausted,
+		return nil, false, pderr.Refusef(pderr.TooManyReadable,
 			"relations: this caller may read more than %d of %s, more than a list can be narrowed to by identifier; narrow it by a set or a scope", g.most, entity)
 	}
 	// An identifier the Guard could not name to the engine could not have

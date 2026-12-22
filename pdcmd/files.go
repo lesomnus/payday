@@ -219,7 +219,7 @@ func (n *named) close() {
 // handler holds an identifier in a path to no tenant the caller sees.
 func (n *named) unsent(path string, err error) error {
 	err = fmt.Errorf("upload %s: %w", path, err)
-	if n.tenant.IsZero() && status.Code(err) == codes.FailedPrecondition {
+	if n.tenant.IsZero() && pderr.ReasonOf(err) == pderr.NoTenant {
 		return fmt.Errorf("%w\nthis caller is of no tenant of its own: say the tenant of the row the file is for with --files-for <tenant>", err)
 	}
 
@@ -241,9 +241,10 @@ func (n *named) explain(err error) error {
 
 	// A file larger than the server takes in a call is refused at its
 	// `embedded`, or by gRPC as a message too large, and neither says that the
-	// command could have uploaded it.
-
-	refused := status.Code(err) == codes.ResourceExhausted
+	// command could have uploaded it. gRPC's refusal has no reason, being made
+	// before anything of payday's runs; a rate limit's has one, and is not this.
+	reason := pderr.ReasonOf(err)
+	refused := status.Code(err) == codes.ResourceExhausted && (reason == "" || reason == pderr.TooLarge)
 	for _, v := range pderr.Violations(err) {
 		if v.Field == "embedded" || strings.HasSuffix(v.Field, ".embedded") {
 			refused = true

@@ -145,7 +145,7 @@ is the tenant's alias, with or without its `@`, or its identifier:
 | names a tenant it is not in, **or one there is not** | refused, `PermissionDenied`: `this account is not in @hooli` |
 | names none, and the account is in one | that one |
 | names none, and the account is in several | refused, `InvalidArgument`: name one, in the header |
-| names none, and the account is in none | refused, `FailedPrecondition` |
+| names none, and the account is in none | refused, `FailedPrecondition`, for the reason [`NO_TENANT`](errors.md#5-why-when-the-code-is-not-enough) |
 | names two, or what no tenant could be | refused, `InvalidArgument` |
 
 A tenant the account is not in is **refused, never re-pointed**: the call is not

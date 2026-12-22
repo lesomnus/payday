@@ -1327,15 +1327,15 @@ func (s sinkAccess) List(ctx context.Context, req *apptest.AccessListRequest) (*
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > AccessFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), AccessFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), AccessFilterLimit)
 		}
 
 		ps := make([]predicate.Access, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterAccess(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -1355,7 +1355,7 @@ func (s sinkAccess) List(ctx context.Context, req *apptest.AccessListRequest) (*
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -1445,7 +1445,7 @@ func filterAccess(f *apptest.AccessFilter) (predicate.Access, error) {
 	if f.HasActorId() {
 		k, err := entuuid.FromBytes(f.GetActorId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_id: %s", err)
+			return nil, pderr.At("actor_id", err)
 		}
 
 		ps = append(ps, entAccess.ActorIdEQ(k))
@@ -1453,7 +1453,7 @@ func filterAccess(f *apptest.AccessFilter) (predicate.Access, error) {
 	if f.HasTenantId() {
 		k, err := entuuid.FromBytes(f.GetTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "tenant_id: %s", err)
+			return nil, pderr.At("tenant_id", err)
 		}
 
 		ps = append(ps, entAccess.TenantIdEQ(k))
@@ -1461,7 +1461,7 @@ func filterAccess(f *apptest.AccessFilter) (predicate.Access, error) {
 	if f.HasActorTenantId() {
 		k, err := entuuid.FromBytes(f.GetActorTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_tenant_id: %s", err)
+			return nil, pderr.At("actor_tenant_id", err)
 		}
 
 		ps = append(ps, entAccess.ActorTenantIdEQ(k))
@@ -1470,7 +1470,7 @@ func filterAccess(f *apptest.AccessFilter) (predicate.Access, error) {
 		ps = append(ps, entAccess.KindEQ(f.GetKind()))
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entAccess.And(ps...), nil
@@ -1585,15 +1585,15 @@ func (s sinkAudit) List(ctx context.Context, req *apptest.AuditListRequest) (*ap
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > AuditFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), AuditFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), AuditFilterLimit)
 		}
 
 		ps := make([]predicate.Audit, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterAudit(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -1613,7 +1613,7 @@ func (s sinkAudit) List(ctx context.Context, req *apptest.AuditListRequest) (*ap
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -1703,7 +1703,7 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 	if f.HasObjectId() {
 		k, err := entuuid.FromBytes(f.GetObjectId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "object_id: %s", err)
+			return nil, pderr.At("object_id", err)
 		}
 
 		ps = append(ps, entAudit.ObjectIdEQ(k))
@@ -1711,7 +1711,7 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 	if f.HasActorId() {
 		k, err := entuuid.FromBytes(f.GetActorId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_id: %s", err)
+			return nil, pderr.At("actor_id", err)
 		}
 
 		ps = append(ps, entAudit.ActorIdEQ(k))
@@ -1719,7 +1719,7 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 	if f.HasTenantId() {
 		k, err := entuuid.FromBytes(f.GetTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "tenant_id: %s", err)
+			return nil, pderr.At("tenant_id", err)
 		}
 
 		ps = append(ps, entAudit.TenantIdEQ(k))
@@ -1727,7 +1727,7 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 	if f.HasActorTenantId() {
 		k, err := entuuid.FromBytes(f.GetActorTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_tenant_id: %s", err)
+			return nil, pderr.At("actor_tenant_id", err)
 		}
 
 		ps = append(ps, entAudit.ActorTenantIdEQ(k))
@@ -1735,7 +1735,7 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 	if f.HasCounterpartTenantId() {
 		k, err := entuuid.FromBytes(f.GetCounterpartTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "counterpart_tenant_id: %s", err)
+			return nil, pderr.At("counterpart_tenant_id", err)
 		}
 
 		ps = append(ps, entAudit.CounterpartTenantIdEQ(k))
@@ -1752,28 +1752,28 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 	if f.HasCallerId() {
 		k, err := entuuid.FromBytes(f.GetCallerId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "caller_id: %s", err)
+			return nil, pderr.At("caller_id", err)
 		}
 
 		ps = append(ps, entAudit.CallerIdEQ(k))
 	}
 	if f.HasDateCreatedFrom() {
 		if err := f.GetDateCreatedFrom().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_from: %s", err)
+			return nil, pderr.At("date_created_from", err)
 		}
 		ps = append(ps, entAudit.DateCreatedGTE(f.GetDateCreatedFrom().AsTime()))
 	}
 	if f.HasDateCreatedUntil() {
 		if err := f.GetDateCreatedUntil().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_until: %s", err)
+			return nil, pderr.At("date_created_until", err)
 		}
 		ps = append(ps, entAudit.DateCreatedLT(f.GetDateCreatedUntil().AsTime()))
 	}
 	if f.HasDateCreatedFrom() && f.HasDateCreatedUntil() && !f.GetDateCreatedFrom().AsTime().Before(f.GetDateCreatedUntil().AsTime()) {
-		return nil, status.Error(codes.InvalidArgument, "date_created: date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
+		return nil, pderr.Invalidf("date_created_until", "date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entAudit.And(ps...), nil
@@ -1812,7 +1812,7 @@ type sinkCell struct {
 }
 
 func (s Sink) Cell() apptest.CellServiceServer {
-	v := sinkCell{s.Server.Cell(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkCell{writtenCell{s.Server.Cell()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.CellServiceServer = bare.CellWithAddRule(v.CellServiceServer, v.admit)
 	return v
 }
@@ -1841,6 +1841,20 @@ func (s sinkCell) admit(ctx context.Context, req *apptest.CellAddRequest) (*appt
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenCell is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenCell struct{ apptest.CellServiceServer }
+
+func (s writtenCell) Apply(ctx context.Context, req *apptest.CellApplyRequest) (*apptest.Cell, error) {
+	v, err := s.CellServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenCell) Erase(ctx context.Context, req *apptest.CellRef) (*apptest.CellEraseResponse, error) {
+	v, err := s.CellServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -2279,15 +2293,15 @@ func (s sinkEvent) List(ctx context.Context, req *apptest.EventListRequest) (*ap
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > EventFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), EventFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), EventFilterLimit)
 		}
 
 		ps := make([]predicate.Event, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterEvent(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -2307,7 +2321,7 @@ func (s sinkEvent) List(ctx context.Context, req *apptest.EventListRequest) (*ap
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -2397,7 +2411,7 @@ func filterEvent(f *apptest.EventFilter) (predicate.Event, error) {
 	if f.HasRef() {
 		p, err := bare.EventPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
@@ -2405,7 +2419,7 @@ func filterEvent(f *apptest.EventFilter) (predicate.Event, error) {
 	if f.HasSubjectId() {
 		k, err := entuuid.FromBytes(f.GetSubjectId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "subject_id: %s", err)
+			return nil, pderr.At("subject_id", err)
 		}
 
 		ps = append(ps, entEvent.SubjectIdEQ(k))
@@ -2416,7 +2430,7 @@ func filterEvent(f *apptest.EventFilter) (predicate.Event, error) {
 	if f.HasActorId() {
 		k, err := entuuid.FromBytes(f.GetActorId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_id: %s", err)
+			return nil, pderr.At("actor_id", err)
 		}
 
 		ps = append(ps, entEvent.ActorIdEQ(k))
@@ -2424,13 +2438,13 @@ func filterEvent(f *apptest.EventFilter) (predicate.Event, error) {
 	if f.HasCauseId() {
 		k, err := entuuid.FromBytes(f.GetCauseId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "cause_id: %s", err)
+			return nil, pderr.At("cause_id", err)
 		}
 
 		ps = append(ps, entEvent.CauseIdEQ(k))
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entEvent.And(ps...), nil
@@ -2534,7 +2548,16 @@ type sinkFact struct {
 }
 
 func (s Sink) Fact() apptest.FactServiceServer {
-	return sinkFact{s.Server.Fact(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkFact{writtenFact{s.Server.Fact()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenFact is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenFact struct{ apptest.FactServiceServer }
+
+func (s writtenFact) Patch(ctx context.Context, req *apptest.FactPatchRequest) (*apptest.Fact, error) {
+	v, err := s.FactServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Patch forgets what the transaction was told about the row, before it is
@@ -2619,15 +2642,15 @@ func (s sinkFact) List(ctx context.Context, req *apptest.FactListRequest) (*appt
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > FactFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), FactFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), FactFilterLimit)
 		}
 
 		ps := make([]predicate.Fact, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterFact(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -2647,7 +2670,7 @@ func (s sinkFact) List(ctx context.Context, req *apptest.FactListRequest) (*appt
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -2737,7 +2760,7 @@ func filterFact(f *apptest.FactFilter) (predicate.Fact, error) {
 	if f.HasRef() {
 		p, err := bare.FactPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
@@ -2745,7 +2768,7 @@ func filterFact(f *apptest.FactFilter) (predicate.Fact, error) {
 	if f.HasSubjectId() {
 		k, err := entuuid.FromBytes(f.GetSubjectId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "subject_id: %s", err)
+			return nil, pderr.At("subject_id", err)
 		}
 
 		ps = append(ps, entFact.SubjectIdEQ(k))
@@ -2754,7 +2777,7 @@ func filterFact(f *apptest.FactFilter) (predicate.Fact, error) {
 		ps = append(ps, entFact.FieldNumberEQ(f.GetFieldNumber()))
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entFact.And(ps...), nil
@@ -2858,7 +2881,7 @@ type sinkFleet struct {
 }
 
 func (s Sink) Fleet() apptest.FleetServiceServer {
-	v := sinkFleet{s.Server.Fleet(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkFleet{writtenFleet{s.Server.Fleet()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.FleetServiceServer = bare.FleetWithAddRule(v.FleetServiceServer, v.admit)
 	return v
 }
@@ -2887,6 +2910,20 @@ func (s sinkFleet) admit(ctx context.Context, req *apptest.FleetAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenFleet is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenFleet struct{ apptest.FleetServiceServer }
+
+func (s writtenFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*apptest.Fleet, error) {
+	v, err := s.FleetServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenFleet) Erase(ctx context.Context, req *apptest.FleetRef) (*apptest.FleetEraseResponse, error) {
+	v, err := s.FleetServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -3237,7 +3274,7 @@ type sinkHolder struct {
 }
 
 func (s Sink) Holder() apptest.HolderServiceServer {
-	v := sinkHolder{s.Server.Holder(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkHolder{writtenHolder{s.Server.Holder()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.HolderServiceServer = bare.HolderWithAddRule(v.HolderServiceServer, v.admit)
 	return v
 }
@@ -3266,6 +3303,25 @@ func (s sinkHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenHolder is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenHolder struct{ apptest.HolderServiceServer }
+
+func (s writtenHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) (*apptest.Holder, error) {
+	v, err := s.HolderServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) (*apptest.Holder, error) {
+	v, err := s.HolderServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenHolder) Erase(ctx context.Context, req *apptest.HolderRef) (*apptest.HolderEraseResponse, error) {
+	v, err := s.HolderServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -3547,15 +3603,15 @@ func (s sinkHolder) List(ctx context.Context, req *apptest.HolderListRequest) (*
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > HolderFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), HolderFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), HolderFilterLimit)
 		}
 
 		ps := make([]predicate.Holder, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterHolder(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -3575,7 +3631,7 @@ func (s sinkHolder) List(ctx context.Context, req *apptest.HolderListRequest) (*
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -3665,7 +3721,7 @@ func filterHolder(f *apptest.HolderFilter) (predicate.Holder, error) {
 	if f.HasRef() {
 		p, err := bare.HolderPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
@@ -3678,7 +3734,7 @@ func filterHolder(f *apptest.HolderFilter) (predicate.Holder, error) {
 			// column is work nobody asked for.
 			k, err := entuuid.FromBytes(b)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "tenant: %s", err)
+				return nil, pderr.At("tenant.id", err)
 			}
 
 			ps = append(ps, entHolder.TenantIdEQ(k))
@@ -3689,7 +3745,7 @@ func filterHolder(f *apptest.HolderFilter) (predicate.Holder, error) {
 			// against whatever index that column has.
 			q, err := bare.TenantPick(w)
 			if err != nil {
-				return nil, err
+				return nil, pderr.At("tenant", err)
 			}
 
 			ps = append(ps, entHolder.HasTenantWith(q))
@@ -3712,7 +3768,7 @@ func filterHolder(f *apptest.HolderFilter) (predicate.Holder, error) {
 		}
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entHolder.And(ps...), nil
@@ -3740,11 +3796,11 @@ func (s sinkHolder) Watch(req *apptest.HolderWatchRequest, out grpc.ServerStream
 	fs := req.GetFilters()
 	switch {
 	case len(fs) == 0:
-		return status.Error(codes.InvalidArgument,
-			"filters: a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open")
+		return pderr.Invalidf("filters",
+			"a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open")
 	case len(fs) > HolderFilterLimit:
-		return status.Errorf(codes.InvalidArgument,
-			"filters: %d of them, and %d is the most one watch carries", len(fs), HolderFilterLimit)
+		return pderr.Invalidf("filters",
+			"%d of them, and %d is the most one watch carries", len(fs), HolderFilterLimit)
 	}
 
 	// Resolved before anything is subscribed to, so a name that names
@@ -3757,11 +3813,6 @@ func (s sinkHolder) Watch(req *apptest.HolderWatchRequest, out grpc.ServerStream
 	var snapshot func(watch.Seen) error
 	if !req.GetSkipSnapshot() {
 		snapshot = func(sent watch.Seen) error { return s.watchNow(ctx, req, out, sent) }
-	}
-
-	if s.w == nil {
-		return status.Error(codes.Unimplemented,
-			"this deployment publishes no changes; see WithWatch")
 	}
 
 	return watch.StreamScope(ctx, s.w, watch.Interest{Service: HolderService, Keys: watching}, snapshot,
@@ -3893,8 +3944,8 @@ func (s sinkHolder) watchHolderKeys(
 	ks := make([]pdid.Id, 0, len(fs))
 	for i, f := range fs {
 		if !f.HasRef() {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters[%d]: a watch says which rows it is about by naming them", i)
+			return nil, pderr.Invalidf(fmt.Sprintf("filters[%d]", i),
+				"a watch says which rows it is about by naming them")
 		}
 		var also protoreflect.FieldDescriptor
 		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
@@ -3904,11 +3955,16 @@ func (s sinkHolder) watchHolderKeys(
 			return true
 		})
 		if also != nil {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
+			return nil, pderr.Invalidf(fmt.Sprintf("filters[%d]", i),
+				"a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", also.Name())
 		}
 
 		v, err := s.Get(ctx, apptest.HolderGetRequest_builder{Ref: f.GetRef()}.Build())
+		if status.Code(err) == codes.InvalidArgument {
+			// The reference is the caller's; any other failure is about the
+			// row or the server, and about no field.
+			err = pderr.At(fmt.Sprintf("filters[%d].ref", i), err)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -4142,7 +4198,7 @@ func (s sinkHolder) own(ctx context.Context, by string, r pdRefusal, w pdWrite, 
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.
@@ -4201,7 +4257,21 @@ type sinkJob struct {
 }
 
 func (s Sink) Job() apptest.JobServiceServer {
-	return sinkJob{s.Server.Job(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkJob{writtenJob{s.Server.Job()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenJob is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenJob struct{ apptest.JobServiceServer }
+
+func (s writtenJob) Patch(ctx context.Context, req *apptest.JobPatchRequest) (*apptest.Job, error) {
+	v, err := s.JobServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenJob) Erase(ctx context.Context, req *apptest.JobRef) (*apptest.JobEraseResponse, error) {
+	v, err := s.JobServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -4499,7 +4569,7 @@ type sinkJoint struct {
 }
 
 func (s Sink) Joint() apptest.JointServiceServer {
-	v := sinkJoint{s.Server.Joint(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkJoint{writtenJoint{s.Server.Joint()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.JointServiceServer = bare.JointWithAddRule(v.JointServiceServer, v.admit)
 	return v
 }
@@ -4528,6 +4598,20 @@ func (s sinkJoint) admit(ctx context.Context, req *apptest.JointAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenJoint is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenJoint struct{ apptest.JointServiceServer }
+
+func (s writtenJoint) Patch(ctx context.Context, req *apptest.JointPatchRequest) (*apptest.Joint, error) {
+	v, err := s.JointServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenJoint) Erase(ctx context.Context, req *apptest.JointRef) (*apptest.JointEraseResponse, error) {
+	v, err := s.JointServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -4878,7 +4962,7 @@ type sinkMachine struct {
 }
 
 func (s Sink) Machine() apptest.MachineServiceServer {
-	v := sinkMachine{s.Server.Machine(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkMachine{writtenMachine{s.Server.Machine()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.MachineServiceServer = bare.MachineWithAddRule(v.MachineServiceServer, v.admit)
 	return v
 }
@@ -4907,6 +4991,20 @@ func (s sinkMachine) admit(ctx context.Context, req *apptest.MachineAddRequest) 
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenMachine is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenMachine struct{ apptest.MachineServiceServer }
+
+func (s writtenMachine) Patch(ctx context.Context, req *apptest.MachinePatchRequest) (*apptest.Machine, error) {
+	v, err := s.MachineServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenMachine) Erase(ctx context.Context, req *apptest.MachineRef) (*apptest.MachineEraseResponse, error) {
+	v, err := s.MachineServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -5257,7 +5355,7 @@ type sinkPairing struct {
 }
 
 func (s Sink) Pairing() apptest.PairingServiceServer {
-	v := sinkPairing{s.Server.Pairing(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkPairing{writtenPairing{s.Server.Pairing()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.PairingServiceServer = bare.PairingWithAddRule(v.PairingServiceServer, v.admit)
 	return v
 }
@@ -5278,6 +5376,20 @@ func (s sinkPairing) admit(ctx context.Context, req *apptest.PairingAddRequest) 
 	}
 
 	return r, nil
+}
+
+// writtenPairing is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenPairing struct{ apptest.PairingServiceServer }
+
+func (s writtenPairing) Patch(ctx context.Context, req *apptest.PairingPatchRequest) (*apptest.Pairing, error) {
+	v, err := s.PairingServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenPairing) Erase(ctx context.Context, req *apptest.PairingRef) (*apptest.PairingEraseResponse, error) {
+	v, err := s.PairingServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -5907,7 +6019,21 @@ type sinkPlate struct {
 }
 
 func (s Sink) Plate() apptest.PlateServiceServer {
-	return sinkPlate{s.Server.Plate(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkPlate{writtenPlate{s.Server.Plate()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenPlate is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenPlate struct{ apptest.PlateServiceServer }
+
+func (s writtenPlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	v, err := s.PlateServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenPlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	v, err := s.PlateServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Patch folds a name it was given, and says nothing about one it was not.
@@ -6206,7 +6332,7 @@ type sinkReading struct {
 }
 
 func (s Sink) Reading() apptest.ReadingServiceServer {
-	v := sinkReading{s.Server.Reading(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkReading{writtenReading{s.Server.Reading()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.ReadingServiceServer = bare.ReadingWithAddRule(v.ReadingServiceServer, v.admit)
 	return v
 }
@@ -6227,6 +6353,20 @@ func (s sinkReading) admit(ctx context.Context, req *apptest.ReadingAddRequest) 
 	}
 
 	return r, nil
+}
+
+// writtenReading is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenReading struct{ apptest.ReadingServiceServer }
+
+func (s writtenReading) Patch(ctx context.Context, req *apptest.ReadingPatchRequest) (*apptest.Reading, error) {
+	v, err := s.ReadingServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenReading) Erase(ctx context.Context, req *apptest.ReadingRef) (*apptest.ReadingEraseResponse, error) {
+	v, err := s.ReadingServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -6595,7 +6735,7 @@ type sinkRobot struct {
 }
 
 func (s Sink) Robot() apptest.RobotServiceServer {
-	v := sinkRobot{s.Server.Robot(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkRobot{writtenRobot{s.Server.Robot()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.RobotServiceServer = bare.RobotWithAddRule(v.RobotServiceServer, v.admit)
 	return v
 }
@@ -6624,6 +6764,25 @@ func (s sinkRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenRobot is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenRobot struct{ apptest.RobotServiceServer }
+
+func (s writtenRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*apptest.Robot, error) {
+	v, err := s.RobotServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
+	v, err := s.RobotServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenRobot) Erase(ctx context.Context, req *apptest.RobotRef) (*apptest.RobotEraseResponse, error) {
+	v, err := s.RobotServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -6998,15 +7157,15 @@ func (s sinkRobot) List(ctx context.Context, req *apptest.RobotListRequest) (*ap
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > RobotFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), RobotFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), RobotFilterLimit)
 		}
 
 		ps := make([]predicate.Robot, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterRobot(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -7025,7 +7184,7 @@ func (s sinkRobot) List(ctx context.Context, req *apptest.RobotListRequest) (*ap
 	case apptest.RobotListOrder_ROBOT_LIST_ORDER_ALIAS_DESC:
 		by, after, next, tag = orderRobotAliasDesc, afterRobotAliasDesc, nextRobotAliasDesc, "alias_desc"
 	default:
-		return nil, status.Errorf(codes.InvalidArgument, "order: %v is not an order this list is read in", req.GetOrder())
+		return nil, pderr.Invalidf("order", "%v is not an order this list is read in", req.GetOrder())
 	}
 	if req.GetReverse() {
 		// The same index, walked from the other end.
@@ -7035,7 +7194,7 @@ func (s sinkRobot) List(ctx context.Context, req *apptest.RobotListRequest) (*ap
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -7127,7 +7286,7 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 	if f.HasRef() {
 		p, err := bare.RobotPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
@@ -7140,7 +7299,7 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 			// column is work nobody asked for.
 			k, err := entuuid.FromBytes(b)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "tenant: %s", err)
+				return nil, pderr.At("tenant.id", err)
 			}
 
 			ps = append(ps, entRobot.TenantIdEQ(k))
@@ -7151,7 +7310,7 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 			// against whatever index that column has.
 			q, err := bare.TenantPick(w)
 			if err != nil {
-				return nil, err
+				return nil, pderr.At("tenant", err)
 			}
 
 			ps = append(ps, entRobot.HasTenantWith(q))
@@ -7165,7 +7324,7 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 			// column is work nobody asked for.
 			k, err := entuuid.FromBytes(b)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "thing: %s", err)
+				return nil, pderr.At("thing.id", err)
 			}
 
 			ps = append(ps, entRobot.ThingIdEQ(k))
@@ -7176,7 +7335,7 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 			// against whatever index that column has.
 			q, err := bare.ThingPick(w)
 			if err != nil {
-				return nil, err
+				return nil, pderr.At("thing", err)
 			}
 
 			ps = append(ps, entRobot.HasThingWith(q))
@@ -7184,33 +7343,33 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 	}
 	if f.HasDateCreatedFrom() {
 		if err := f.GetDateCreatedFrom().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_from: %s", err)
+			return nil, pderr.At("date_created_from", err)
 		}
 		ps = append(ps, entRobot.DateCreatedGTE(f.GetDateCreatedFrom().AsTime()))
 	}
 	if f.HasDateCreatedUntil() {
 		if err := f.GetDateCreatedUntil().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_until: %s", err)
+			return nil, pderr.At("date_created_until", err)
 		}
 		ps = append(ps, entRobot.DateCreatedLT(f.GetDateCreatedUntil().AsTime()))
 	}
 	if f.HasDateCreatedFrom() && f.HasDateCreatedUntil() && !f.GetDateCreatedFrom().AsTime().Before(f.GetDateCreatedUntil().AsTime()) {
-		return nil, status.Error(codes.InvalidArgument, "date_created: date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
+		return nil, pderr.Invalidf("date_created_until", "date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
 	}
 	if f.HasDateAttestedFrom() {
 		if err := f.GetDateAttestedFrom().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_attested_from: %s", err)
+			return nil, pderr.At("date_attested_from", err)
 		}
 		ps = append(ps, entRobot.DateAttestedGTE(f.GetDateAttestedFrom().AsTime()))
 	}
 	if f.HasDateAttestedUntil() {
 		if err := f.GetDateAttestedUntil().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_attested_until: %s", err)
+			return nil, pderr.At("date_attested_until", err)
 		}
 		ps = append(ps, entRobot.DateAttestedLT(f.GetDateAttestedUntil().AsTime()))
 	}
 	if f.HasDateAttestedFrom() && f.HasDateAttestedUntil() && !f.GetDateAttestedFrom().AsTime().Before(f.GetDateAttestedUntil().AsTime()) {
-		return nil, status.Error(codes.InvalidArgument, "date_attested: date_attested_from is not before date_attested_until, and the interval is [date_attested_from, date_attested_until): it holds nothing, so no row could match")
+		return nil, pderr.Invalidf("date_attested_until", "date_attested_from is not before date_attested_until, and the interval is [date_attested_from, date_attested_until): it holds nothing, so no row could match")
 	}
 	if f.HasRunsFrom() {
 		ps = append(ps, entRobot.RunsGTE(f.GetRunsFrom()))
@@ -7219,10 +7378,10 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 		ps = append(ps, entRobot.RunsLT(f.GetRunsUntil()))
 	}
 	if f.HasRunsFrom() && f.HasRunsUntil() && f.GetRunsFrom() >= f.GetRunsUntil() {
-		return nil, status.Error(codes.InvalidArgument, "runs: runs_from is not before runs_until, and the interval is [runs_from, runs_until): it holds nothing, so no row could match")
+		return nil, pderr.Invalidf("runs_until", "runs_from is not before runs_until, and the interval is [runs_from, runs_until): it holds nothing, so no row could match")
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entRobot.And(ps...), nil
@@ -7250,11 +7409,11 @@ func (s sinkRobot) Watch(req *apptest.RobotWatchRequest, out grpc.ServerStreamin
 	fs := req.GetFilters()
 	switch {
 	case len(fs) == 0:
-		return status.Error(codes.InvalidArgument,
-			"filters: a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open")
+		return pderr.Invalidf("filters",
+			"a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open")
 	case len(fs) > RobotFilterLimit:
-		return status.Errorf(codes.InvalidArgument,
-			"filters: %d of them, and %d is the most one watch carries", len(fs), RobotFilterLimit)
+		return pderr.Invalidf("filters",
+			"%d of them, and %d is the most one watch carries", len(fs), RobotFilterLimit)
 	}
 
 	// Resolved before anything is subscribed to, so a name that names
@@ -7267,11 +7426,6 @@ func (s sinkRobot) Watch(req *apptest.RobotWatchRequest, out grpc.ServerStreamin
 	var snapshot func(watch.Seen) error
 	if !req.GetSkipSnapshot() {
 		snapshot = func(sent watch.Seen) error { return s.watchNow(ctx, req, out, sent) }
-	}
-
-	if s.w == nil {
-		return status.Error(codes.Unimplemented,
-			"this deployment publishes no changes; see WithWatch")
 	}
 
 	return watch.StreamScope(ctx, s.w, watch.Interest{Service: RobotService, Keys: watching}, snapshot,
@@ -7403,8 +7557,8 @@ func (s sinkRobot) watchRobotKeys(
 	ks := make([]pdid.Id, 0, len(fs))
 	for i, f := range fs {
 		if !f.HasRef() {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters[%d]: a watch says which rows it is about by naming them", i)
+			return nil, pderr.Invalidf(fmt.Sprintf("filters[%d]", i),
+				"a watch says which rows it is about by naming them")
 		}
 		var also protoreflect.FieldDescriptor
 		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
@@ -7414,11 +7568,16 @@ func (s sinkRobot) watchRobotKeys(
 			return true
 		})
 		if also != nil {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
+			return nil, pderr.Invalidf(fmt.Sprintf("filters[%d]", i),
+				"a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", also.Name())
 		}
 
 		v, err := s.Get(ctx, apptest.RobotGetRequest_builder{Ref: f.GetRef()}.Build())
+		if status.Code(err) == codes.InvalidArgument {
+			// The reference is the caller's; any other failure is about the
+			// row or the server, and about no field.
+			err = pderr.At(fmt.Sprintf("filters[%d].ref", i), err)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -7652,7 +7811,7 @@ func (s sinkRobot) own(ctx context.Context, by string, r pdRefusal, w pdWrite, r
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.
@@ -7711,7 +7870,7 @@ type sinkSeal struct {
 }
 
 func (s Sink) Seal() apptest.SealServiceServer {
-	v := sinkSeal{s.Server.Seal(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkSeal{writtenSeal{s.Server.Seal()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.SealServiceServer = bare.SealWithAddRule(v.SealServiceServer, v.admit)
 	return v
 }
@@ -7740,6 +7899,20 @@ func (s sinkSeal) admit(ctx context.Context, req *apptest.SealAddRequest) (*appt
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenSeal is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenSeal struct{ apptest.SealServiceServer }
+
+func (s writtenSeal) Patch(ctx context.Context, req *apptest.SealPatchRequest) (*apptest.Seal, error) {
+	v, err := s.SealServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenSeal) Erase(ctx context.Context, req *apptest.SealRef) (*apptest.SealEraseResponse, error) {
+	v, err := s.SealServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -8090,7 +8263,21 @@ type sinkStint struct {
 }
 
 func (s Sink) Stint() apptest.StintServiceServer {
-	return sinkStint{s.Server.Stint(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkStint{writtenStint{s.Server.Stint()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenStint is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenStint struct{ apptest.StintServiceServer }
+
+func (s writtenStint) Patch(ctx context.Context, req *apptest.StintPatchRequest) (*apptest.Stint, error) {
+	v, err := s.StintServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenStint) Erase(ctx context.Context, req *apptest.StintRef) (*apptest.StintEraseResponse, error) {
+	v, err := s.StintServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -8388,7 +8575,7 @@ type sinkTenant struct {
 }
 
 func (s Sink) Tenant() apptest.TenantServiceServer {
-	v := sinkTenant{s.Server.Tenant(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkTenant{writtenTenant{s.Server.Tenant()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.TenantServiceServer = bare.TenantWithAddRule(v.TenantServiceServer, v.admit)
 	return v
 }
@@ -8417,6 +8604,15 @@ func (s sinkTenant) admit(ctx context.Context, req *apptest.TenantAddRequest) (*
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenTenant is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenTenant struct{ apptest.TenantServiceServer }
+
+func (s writtenTenant) Patch(ctx context.Context, req *apptest.TenantPatchRequest) (*apptest.Tenant, error) {
+	v, err := s.TenantServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -8604,15 +8800,15 @@ func (s sinkTenant) List(ctx context.Context, req *apptest.TenantListRequest) (*
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > TenantFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), TenantFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), TenantFilterLimit)
 		}
 
 		ps := make([]predicate.Tenant, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterTenant(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -8632,7 +8828,7 @@ func (s sinkTenant) List(ctx context.Context, req *apptest.TenantListRequest) (*
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -8722,13 +8918,13 @@ func filterTenant(f *apptest.TenantFilter) (predicate.Tenant, error) {
 	if f.HasRef() {
 		p, err := bare.TenantPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entTenant.And(ps...), nil
@@ -8952,7 +9148,7 @@ func (s sinkTenant) own(ctx context.Context, by string, r pdRefusal, w pdWrite, 
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.
@@ -9011,7 +9207,7 @@ type sinkThing struct {
 }
 
 func (s Sink) Thing() apptest.ThingServiceServer {
-	v := sinkThing{s.Server.Thing(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkThing{writtenThing{s.Server.Thing()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.ThingServiceServer = bare.ThingWithAddRule(v.ThingServiceServer, v.admit)
 	return v
 }
@@ -9040,6 +9236,25 @@ func (s sinkThing) admit(ctx context.Context, req *apptest.ThingAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenThing is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenThing struct{ apptest.ThingServiceServer }
+
+func (s writtenThing) Patch(ctx context.Context, req *apptest.ThingPatchRequest) (*apptest.Thing, error) {
+	v, err := s.ThingServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenThing) Apply(ctx context.Context, req *apptest.ThingApplyRequest) (*apptest.Thing, error) {
+	v, err := s.ThingServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenThing) Erase(ctx context.Context, req *apptest.ThingRef) (*apptest.ThingEraseResponse, error) {
+	v, err := s.ThingServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -9320,15 +9535,15 @@ func (s sinkThing) List(ctx context.Context, req *apptest.ThingListRequest) (*ap
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > ThingFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), ThingFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), ThingFilterLimit)
 		}
 
 		ps := make([]predicate.Thing, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterThing(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -9348,7 +9563,7 @@ func (s sinkThing) List(ctx context.Context, req *apptest.ThingListRequest) (*ap
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -9438,13 +9653,13 @@ func filterThing(f *apptest.ThingFilter) (predicate.Thing, error) {
 	if f.HasRef() {
 		p, err := bare.ThingPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entThing.And(ps...), nil
@@ -9668,7 +9883,7 @@ func (s sinkThing) own(ctx context.Context, by string, r pdRefusal, w pdWrite, r
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.
@@ -9808,8 +10023,8 @@ const pdSelectDepth = 8
 // own fields are its first level and each edge it fills one more.
 func pdSelectDepthOf(m protoreflect.Message) error {
 	if n := pdDepth(m, pdSelectDepth+1); n > pdSelectDepth {
-		return status.Errorf(codes.InvalidArgument,
-			"select: %d levels deep, and a select goes %d at most", n, pdSelectDepth)
+		return pderr.Invalidf("select",
+			"%d levels deep, and a select goes %d at most", n, pdSelectDepth)
 	}
 
 	return nil

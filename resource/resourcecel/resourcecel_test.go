@@ -126,7 +126,7 @@ func TestRuntimeErrorsAndLimits(t *testing.T) {
 		code         codes.Code
 	}{
 		{"dynamic field", "event.value.missing == 1", codes.InvalidArgument},
-		{"cost", costly, codes.ResourceExhausted},
+		{"cost", costly, codes.InvalidArgument},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s, w, event := testServer(t, identity)

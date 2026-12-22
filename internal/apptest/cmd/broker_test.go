@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/watch"
 
 	app "github.com/lesomnus/payday/internal/apptest"
@@ -97,5 +98,6 @@ func TestNoBrokerIsARefusalAndNotASilence(t *testing.T) {
 	// client cannot tell from a quiet system.
 	_, err = out.Recv()
 	x.Equal(codes.Unimplemented, status.Code(err))
+	x.Equal(pderr.NoBroker, pderr.ReasonOf(err))
 	x.Contains(err.Error(), "nothing to watch")
 }

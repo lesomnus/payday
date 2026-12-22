@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/watch"
 )
@@ -619,7 +620,7 @@ func normalize(ts []Topic) ([]Topic, error) {
 		return nil, invalid("at least one topic is required")
 	}
 	if len(ts) > 100 {
-		return nil, status.Error(codes.ResourceExhausted, "at most 100 topics may be requested")
+		return nil, pderr.Invalidf("topics", "at most 100 may be requested, and there are %d", len(ts))
 	}
 	out := slices.Clone(ts)
 	seen := make(map[Topic]bool, len(out))
