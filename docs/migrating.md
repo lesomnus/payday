@@ -18,6 +18,76 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## The sandbox's screen and overlay, and the panel, draw in shadow roots
+
+**It applies to you** if your page draws `SandboxScreen` or `SandboxOverlay`
+from `@lesomnus/payday/react/sandbox`, or `Devtools` from
+`@lesomnus/payday/react/devtools`, or if its code or its tests read the steps
+`onBoot` is told, and it moves to `@lesomnus/payday` 0.1.15. `npm ls
+@lesomnus/payday` in `ts` says which it has. `go tool pd upgrade` does not move
+a page that is above the floor, 0.1.8; `^0.1.14` takes 0.1.15 at the next `npm
+update`, and `pd new` asks for `^0.1.15` from now on. A page that uses none of
+these asks nothing, and no export was taken away or renamed.
+
+**Each of the three draws in an open shadow root**, under an element of its own
+in the page: `[data-payday="loading"]`, `[data-payday="overlay"]` and
+`[data-payday="devtools"]`. What the page draws is where it was. See [the
+guide](guide/client.md#a-loading-screen-and-an-overlay-ready-made).
+
+- **`react-dom` has to be in `ts/package.json`**, at the version of `react`: the
+  two modules import it now. It is an optional peer, so npm says nothing when it
+  is missing. The page `pd new` writes has it.
+- **The page's CSS does not reach them.** A `className` given to the screen or
+  the overlay is still on its element, and no rule of the page's matches it.
+  Say it in `style`.
+- **A test does not find them from `document`**, and neither does
+  testing-library's `screen`. Look inside the root:
+
+  ```ts
+  const root = document.querySelector('[data-payday="overlay"]')!.shadowRoot!
+  within(root.querySelector('div')!).getByRole('button', { name: 'Sandbox' })
+  ```
+
+  Playwright's role locators work as they did.
+- **The page's own code sees the host, not the control**, in
+  `document.activeElement` and in the `target` of an event a listener on
+  `document` or `window` is given. A keyboard shortcut that stands aside while
+  an input has focus does not stand aside for the panel's until it asks
+  `event.composedPath()[0]`.
+- **Monaco's stylesheet served from another origin** is one the panel may not
+  read, and the editor is drawn without it: pass it as
+  [`monaco.cssText`](guide/client.md#an-editor-over-the-document).
+
+**In the panel**, for a test that drives it:
+
+- **A `<select>` is a combobox**: the entity, a `oneof`, an enum. A `change`
+  fired on one only searches, and Playwright's `selectOption` fails: click the
+  combobox, which has the label the select had, then the `option`. Its `value`
+  is the name shown, where an enum's was the number.
+- **A cell shows less than it holds**: an identifier its last seven
+  characters, a time no offset, a boolean `✓` or `✕`. The whole value is the
+  cell's accessible name, so ask for that and not the text; hovering an
+  identifier or a time shows it.
+
+**In the sandbox's screen and overlay:**
+
+- **Labels in another language lack three**: `reopening` of the screen's, and
+  `openTab` and `openTabHint` of the overlay's. Left out of `labels` they are
+  drawn in English. An object typed as the whole `ScreenLabels` or
+  `OverlayLabels` does not compile without them, nor does a `Phase` a test
+  makes without `startupLog`, which is `[]` where there is nothing to show.
+- **The English changed**, for a test that reads it. A start on data kept from
+  before says `Reopening the saved sandbox` and not `Starting the server`,
+  `startingHint` is another sentence, and `bytes` is laid out in columns, with
+  the rate in megabits a second (`Mbps`) where it was megabytes. The count is
+  drawn while the module is read and no longer while it compiles.
+- **`starting` may carry `reopening`** in what `onBoot` is told: `true` or
+  `false` from a `shared` sandbox, absent from a server of the tab's own. An
+  assertion that the step equals `{ step: 'starting' }` fails; compare `step`.
+
+`onStartupLog` and `cacheProgress`, new in what `start` takes, ask nothing: left
+out, a start is as it was.
+
 ## An app stops when it is told to, and the stop ends
 
 **It applies to you** if your app was made by `pd new` before this, and its

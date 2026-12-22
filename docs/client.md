@@ -399,7 +399,8 @@ mount it. Three things about it are decisions:
 
 **Hooks under components, labels over both.** The logic — the start under
 StrictMode, one reset at a time, the state through `watch` — is hooks that draw
-nothing, and the two components draw them in inline styles, as Devtools does.
+nothing, and the two components draw them in shadow roots of their own, as
+Devtools does, where the page's CSS does not reach.
 An app with its own design system takes the hooks; one with its own
 translations hands each component its `labels`. Neither forks the part that is
 not about looks.
