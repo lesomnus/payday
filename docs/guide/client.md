@@ -945,9 +945,9 @@ VITE_PAYDAY_SANDBOX=shared npm run dev
 
 `npm ci` installs what `ts/package-lock.json` holds, so the lock is one of the
 tracked files. `pd sandbox build` puts `app.wasm` and the toolchain's
-`wasm_exec.js` in `ts/public/`: tens of megabytes built from the tracked Go, to
-be ignored in git and built here rather than committed, so the machine it runs
-on has Go. It fails with the compiler's words and a non-zero exit, which is
+`wasm_exec.js` in `ts/public/`: tens of megabytes built from the tracked Go,
+ignored by the `ts/.gitignore` `pd sandbox init` writes and built here rather
+than committed, so the machine it runs on has Go. It fails with the compiler's words and a non-zero exit, which is
 what an install step is read by.
 
 **The variable is part of the start.** Without it the page reaches the server at
