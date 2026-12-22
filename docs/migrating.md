@@ -68,6 +68,20 @@ guide](guide/schema.md#5-list--the-page) has what the numbers keep from here on.
   field's name and keeps its rows; a client generated before reads the field by
   its old number, so generate them together.
 
+## The outbox has no index of its own
+
+**It applies to you** if a deployment of yours has a database made before this.
+`outbox_queue` was the primary key's index a second time, and the schema does
+not declare it any more. Nothing has to be done: a migration drops no index and
+a server starts over one more than it declares, and until it is dropped each
+write to the queue keeps it up for no reader. To drop it, on PostgreSQL:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS outbox_queue;
+```
+
+An app that writes its migrations as files gets a `DROP INDEX` in the next one.
+
 ## The resource stream's projector is made by the walled sink alone
 
 **It applies to you** if `cmd/`, or a test of yours, calls
