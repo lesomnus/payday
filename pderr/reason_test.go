@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"regexp"
 	"testing"
@@ -13,11 +14,12 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/lesomnus/payday/pderr"
-	"github.com/lesomnus/payday/pdtest"
 )
 
 // TestAReasonIsBesideTheCodeAndTheMessage: every reason is answered with its
@@ -134,12 +136,31 @@ func TestAReasonSurvivesGrpc(t *testing.T) {
 
 	s := grpc.NewServer()
 	grpc_health_v1.RegisterHealthServer(s, limiting{})
-	_, err := grpc_health_v1.NewHealthClient(pdtest.Serve(t, s)).Check(t.Context(), &grpc_health_v1.HealthCheckRequest{})
+	_, err := grpc_health_v1.NewHealthClient(served(t, s)).Check(t.Context(), &grpc_health_v1.HealthCheckRequest{})
 	x.Equal(codes.ResourceExhausted, status.Code(err))
 	x.Equal(pderr.RateLimited, pderr.ReasonOf(err))
 	d, ok := pderr.RetryAfter(err)
 	x.True(ok)
 	x.Equal(time.Second, d)
+}
+
+// served is a client of `s`, over a connection in memory: `pdtest.Serve`, which
+// is not used here because an adapter's module that imports this package would
+// then list, in its own go.sum, every database pdtest drives.
+func served(t *testing.T, s *grpc.Server) *grpc.ClientConn {
+	t.Helper()
+
+	l := bufconn.Listen(1 << 16)
+	go func() { _ = s.Serve(l) }()
+	t.Cleanup(s.Stop)
+
+	conn, err := grpc.NewClient("passthrough://bufconn",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return l.DialContext(ctx) }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	return conn
 }
 
 type limiting struct {
