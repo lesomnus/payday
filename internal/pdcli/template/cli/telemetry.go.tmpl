@@ -67,6 +67,10 @@ func Telemetry(ctx context.Context, c *cmd.Config) (context.Context, func(), err
 // to be sent once everything else has stopped. A second, because it comes after
 // `cmd.ShutdownLimit` and `cmd.CloseGrace`, and `docker stop` waits ten for all
 // of it: a collector that does not answer costs the last batch, and not the exit.
+//
+// That is with the exporter's queue, which is the default. With it turned off
+// there is no last batch: each line waits on the collector as it is written, for
+// the exporter's `timeout`, and nothing here bounds that.
 const TelemetryGrace = time.Second
 
 // stopTelemetry sends what `o` still holds and shuts it down.

@@ -1809,6 +1809,14 @@ is what the parts are chosen against, which is why they are constants and no
 setting: a process killed part way does not say what it lost. A part you make
 longer is taken from another.
 
+With the telemetry's queue turned off (`sending_queue: {enabled: false}`) a
+collector that does not answer is outside that number. Each line a stop writes
+then waits on it for the exporter's `timeout`, ten seconds where nothing says
+otherwise, as every line does while the app is up. The first of them is written
+inside the grace, so a timeout as long as the grace leaves none for what is being
+answered. An app that turns the queue off sets it to what its stop can wait, a
+second or so.
+
 The loops of [background work](#6-background-work) are told at the signal too,
 and have the same eight seconds beside `Serve` (`cmd.Beside`) to end the pass
 they are in and give their lease back. One that does not end with its context is
