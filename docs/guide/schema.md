@@ -1300,8 +1300,8 @@ the schema is read. Choose them once: a domain is in every identifier of the
 rows it names, and an app that numbered Archived and later takes the line out
 has rows minted under a number nothing registers any more.
 
-Only these two move. payday's Tenant, Holder, Audit, Outbox, Owed and RowSeal
-keep 1, 2, 3, 4, 254 and 255, and an entity of yours at one of those moves
+Only these two move. payday's Tenant, Holder, Audit, Outbox, StoreMark, Owed and
+RowSeal keep 1, 2, 3, 4, 253, 254 and 255, and an entity of yours at one of those moves
 instead. A `domains:` that names one of them -- `owed:`, `row_seal:` -- is
 refused as one that keeps its number, and one that names the past's is pointed
 at `past:`.

@@ -58,6 +58,7 @@ import (
 	entSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
 	entSearchStale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
 	entStint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
+	entStoreMark "github.com/lesomnus/payday/internal/apptest/internal/ent/storemark"
 	entTally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	entTenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	entThing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
@@ -195,6 +196,7 @@ const (
 	SealDomain                      pdid.Domain = 14  // "seal"
 	SearchStaleDomain               pdid.Domain = 44  // "search-stale"
 	StintDomain                     pdid.Domain = 20  // "stint"
+	StoreMarkDomain                 pdid.Domain = 253 // "store-mark"
 	TallyDomain                     pdid.Domain = 15  // "tally"
 	TenantDomain                    pdid.Domain = 1   // "tenant"
 	ThingDomain                     pdid.Domain = 13  // "thing"
@@ -227,6 +229,7 @@ func init() {
 	pdid.Register("app.Seal", SealDomain, "seal")
 	pdid.Register("app.SearchStale", SearchStaleDomain, "search-stale")
 	pdid.Register("app.Stint", StintDomain, "stint")
+	pdid.Register("app.StoreMark", StoreMarkDomain, "store-mark")
 	pdid.Register("app.Tally", TallyDomain, "tally")
 	pdid.Register("app.Tenant", TenantDomain, "tenant")
 	pdid.Register("shared.Thing", ThingDomain, "thing")
@@ -264,6 +267,7 @@ var Domains = map[string]pdid.Domain{
 	"app.Seal":                      SealDomain,
 	"app.SearchStale":               SearchStaleDomain,
 	"app.Stint":                     StintDomain,
+	"app.StoreMark":                 StoreMarkDomain,
 	"app.Tally":                     TallyDomain,
 	"app.Tenant":                    TenantDomain,
 	"shared.Thing":                  ThingDomain,
@@ -787,6 +791,19 @@ func (wall) StintScope(ctx context.Context) (predicate.Stint, error) {
 	return entStint.TenantIdIn(vs...), nil
 }
 
+// StoreMarkScope: declared `global`, so it is not behind the wall at all.
+func (wall) StoreMarkScope(ctx context.Context) (predicate.StoreMark, error) {
+	if a, r, ok := accountReads(ctx); ok {
+		if r.StoreMark == nil {
+			return nothing[predicate.StoreMark](), nil
+		}
+
+		return r.StoreMark(ctx, a)
+	}
+
+	return nil, nil
+}
+
 // TallyScope: a row belongs to the tenant its "tenant" reaches.
 func (wall) TallyScope(ctx context.Context) (predicate.Tally, error) {
 	if a, r, ok := accountReads(ctx); ok {
@@ -1025,6 +1042,11 @@ func (x grouped) SearchStaleScope(ctx context.Context) (predicate.SearchStale, e
 
 // StintScope: in no set -- it declared no field 3, so this narrows nothing.
 func (x grouped) StintScope(ctx context.Context) (predicate.Stint, error) {
+	return nil, nil
+}
+
+// StoreMarkScope: in no set -- it declared no field 3, so this narrows nothing.
+func (x grouped) StoreMarkScope(ctx context.Context) (predicate.StoreMark, error) {
 	return nil, nil
 }
 
@@ -10995,6 +11017,10 @@ func (relationsScope) StintScope(ctx context.Context) (predicate.Stint, error) {
 	}
 }
 
+func (relationsScope) StoreMarkScope(ctx context.Context) (predicate.StoreMark, error) {
+	return nil, nil
+}
+
 func (relationsScope) TallyScope(ctx context.Context) (predicate.Tally, error) {
 	out, only, limited := pdDecisionOf(ctx).of("app.Tally")
 	// Never the identifier of no row, whatever was decided: it is what a
@@ -15496,6 +15522,8 @@ func described(key pdid.Id) (protoreflect.MessageDescriptor, []protoreflect.Fiel
 		return describedSearchStale.md, describedSearchStale.secret, describedSearchStale.personal
 	case StintDomain:
 		return describedStint.md, describedStint.secret, describedStint.personal
+	case StoreMarkDomain:
+		return describedStoreMark.md, describedStoreMark.secret, describedStoreMark.personal
 	case TallyDomain:
 		return describedTally.md, describedTally.secret, describedTally.personal
 	case TenantDomain:
@@ -15603,6 +15631,9 @@ var (
 		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
 	describedStint = describe((*apptest.Stint)(nil),
+		[]protoreflect.FieldNumber{},
+		[]protoreflect.FieldNumber{})
+	describedStoreMark = describe((*apptest.StoreMark)(nil),
 		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
 	describedTally = describe((*apptest.Tally)(nil),
@@ -23292,6 +23323,7 @@ type Reads struct {
 	Seal                      func(ctx context.Context, account pdid.Id) (predicate.Seal, error)
 	SearchStale               func(ctx context.Context, account pdid.Id) (predicate.SearchStale, error)
 	Stint                     func(ctx context.Context, account pdid.Id) (predicate.Stint, error)
+	StoreMark                 func(ctx context.Context, account pdid.Id) (predicate.StoreMark, error)
 	Tally                     func(ctx context.Context, account pdid.Id) (predicate.Tally, error)
 	Tenant                    func(ctx context.Context, account pdid.Id) (predicate.Tenant, error)
 	Thing                     func(ctx context.Context, account pdid.Id) (predicate.Thing, error)
@@ -23895,6 +23927,7 @@ func Resources(w *watch.Watch, project resource.Project, opts ...resource.Option
 		&apptest.Seal{},
 		&apptest.SearchStale{},
 		&apptest.Stint{},
+		&apptest.StoreMark{},
 		&apptest.Tally{},
 		&apptest.Tenant{},
 		&apptest.Thing{},
@@ -25091,6 +25124,7 @@ func Admission(policy admission.Policy, options admission.Options) bare.Option {
 				&apptest.StintAddRequest{},
 				&apptest.StintPatchRequest{},
 			}},
+			{Row: &apptest.StoreMark{}, Requests: []proto.Message{}},
 			{Row: &apptest.Tally{}, Requests: []proto.Message{}},
 			{Row: &apptest.Tenant{}, Requests: []proto.Message{
 				&apptest.TenantRef{},
@@ -25358,6 +25392,11 @@ var RelationNames = relation.NewNames(
 		Parents: []string{
 			"tenant",
 		},
+	},
+	relation.Name{
+		Entity: "app.StoreMark",
+		Type:   entStoreMark.Table,
+		Domain: StoreMarkDomain,
 	},
 	relation.Name{
 		Entity: "app.Tally",

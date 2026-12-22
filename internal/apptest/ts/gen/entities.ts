@@ -32,6 +32,7 @@ import { RowSealSchema } from './app/payday/rowseal_pb.js'
 import { SealSchema } from './app/seal_pb.js'
 import { SearchStaleSchema } from './app/payday/searchstale_pb.js'
 import { StintSchema } from './app/stint_pb.js'
+import { StoreMarkSchema } from './app/payday/storemark_pb.js'
 import { TenantSchema } from './app/payday/tenant_pb.js'
 import { ThingSchema } from './shared/thing_pb.js'
 import { AccessService } from './app/payday/access_svc_pb.js'
@@ -53,6 +54,7 @@ import { RowSealService } from './app/payday/rowseal_svc_pb.js'
 import { SealService } from './app/seal_svc_pb.js'
 import { SearchStaleService } from './app/payday/searchstale_svc_pb.js'
 import { StintService } from './app/stint_svc_pb.js'
+import { StoreMarkService } from './app/payday/storemark_svc_pb.js'
 import { TenantService } from './app/payday/tenant_svc_pb.js'
 import { ThingService } from './shared/thing_svc_pb.js'
 
@@ -351,6 +353,16 @@ export const Stint = {
 	service: StintService,
 } as const satisfies EntityDesc
 
+/** app.StoreMark, as the store holds it. */
+export const StoreMark = {
+	typeName: "app.StoreMark",
+	schema: StoreMarkSchema,
+	domain: 253,
+	key: "id",
+	ids: ["id"],
+	service: StoreMarkService,
+} as const satisfies EntityDesc
+
 /** app.Tally, as the store holds it. */
 export const Tally = {
 	typeName: "app.Tally",
@@ -388,5 +400,5 @@ export const Thing = {
 } as const satisfies EntityDesc
 
 /** Every entity of this app, which is what a store is opened over. */
-export const entities = [Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job, Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed, Pairing, Pallet, Plate, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, Tally, Tenant, Thing] as const
+export const entities = [Access, Archived, Audit, Cell, Entitlement, Event, Fact, Fleet, Holder, Job, Joint, Machine, NotificationReceiptRecord, NotificationRecord, Outbox, Owed, Pairing, Pallet, Plate, Pulse, Reading, Robot, RowSeal, Seal, SearchStale, Stint, StoreMark, Tally, Tenant, Thing] as const
 

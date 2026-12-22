@@ -108,13 +108,16 @@ func doctorEntities(ctx context.Context, l Layout) []Finding {
 	// days, whether anything erases them after. See doctor_notify.go. And of a
 	// notification payload, what of it may be free text or about somebody. See
 	// doctor_payload.go. And of a list's range, whether an index holds the
-	// field it bounds. See doctor_range.go.
+	// field it bounds. See doctor_range.go. And of an app that migrates its
+	// store, whether the store is marked with the payday that did, and asked
+	// before it is served. See doctor_store.go.
 	vs := append(doctorPersonal(schema), doctorTrailOff(schema)...)
 	vs = append(vs, doctorMeters(l, schema)...)
 	vs = append(vs, doctorEntitlements(l, schema)...)
 	vs = append(vs, doctorAccounts(l, schema)...)
 	vs = append(vs, doctorRenames(l, pdgen.ColumnRenames(schema))...)
 	vs = append(vs, doctorTableRenames(l, pdgen.TableRenames(schema))...)
+	vs = append(vs, doctorStore(l, schema)...)
 	vs = append(vs, doctorNotify(l, schema)...)
 	vs = append(vs, doctorPayloads(schema)...)
 	vs = append(vs, doctorRanges(schema)...)

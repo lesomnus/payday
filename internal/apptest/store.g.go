@@ -51,6 +51,7 @@ type Server interface {
 	Owed() OwedServiceServer
 	RowSeal() RowSealServiceServer
 	SearchStale() SearchStaleServiceServer
+	StoreMark() StoreMarkServiceServer
 	Seal() SealServiceServer
 	Stint() StintServiceServer
 	Tally() TallyServiceServer
@@ -87,6 +88,7 @@ func RegisterServer(g grpc.ServiceRegistrar, s Server) {
 	RegisterOwedServiceServer(g, s.Owed())
 	RegisterRowSealServiceServer(g, s.RowSeal())
 	RegisterSearchStaleServiceServer(g, s.SearchStale())
+	RegisterStoreMarkServiceServer(g, s.StoreMark())
 	RegisterSealServiceServer(g, s.Seal())
 	RegisterStintServiceServer(g, s.Stint())
 	RegisterTallyServiceServer(g, s.Tally())
@@ -119,6 +121,7 @@ type UnimplementedServer struct {
 	OwedServer                      OwedServiceServer
 	RowSealServer                   RowSealServiceServer
 	SearchStaleServer               SearchStaleServiceServer
+	StoreMarkServer                 StoreMarkServiceServer
 	SealServer                      SealServiceServer
 	StintServer                     StintServiceServer
 	TallyServer                     TallyServiceServer
@@ -160,6 +163,9 @@ func (UnimplementedServer) RowSeal() RowSealServiceServer { return Unimplemented
 func (UnimplementedServer) SearchStale() SearchStaleServiceServer {
 	return UnimplementedSearchStaleServiceServer{}
 }
+func (UnimplementedServer) StoreMark() StoreMarkServiceServer {
+	return UnimplementedStoreMarkServiceServer{}
+}
 func (UnimplementedServer) Seal() SealServiceServer   { return UnimplementedSealServiceServer{} }
 func (UnimplementedServer) Stint() StintServiceServer { return UnimplementedStintServiceServer{} }
 func (UnimplementedServer) Tally() TallyServiceServer { return UnimplementedTallyServiceServer{} }
@@ -191,6 +197,7 @@ type StaticServer struct {
 	OwedServer                      OwedServiceServer
 	RowSealServer                   RowSealServiceServer
 	SearchStaleServer               SearchStaleServiceServer
+	StoreMarkServer                 StoreMarkServiceServer
 	SealServer                      SealServiceServer
 	StintServer                     StintServiceServer
 	TallyServer                     TallyServiceServer
@@ -226,6 +233,7 @@ func (s StaticServer) Outbox() OutboxServiceServer           { return s.OutboxSe
 func (s StaticServer) Owed() OwedServiceServer               { return s.OwedServer }
 func (s StaticServer) RowSeal() RowSealServiceServer         { return s.RowSealServer }
 func (s StaticServer) SearchStale() SearchStaleServiceServer { return s.SearchStaleServer }
+func (s StaticServer) StoreMark() StoreMarkServiceServer     { return s.StoreMarkServer }
 func (s StaticServer) Seal() SealServiceServer               { return s.SealServer }
 func (s StaticServer) Stint() StintServiceServer             { return s.StintServer }
 func (s StaticServer) Tally() TallyServiceServer             { return s.TallyServer }
@@ -257,6 +265,7 @@ type Client interface {
 	Owed() OwedServiceClient
 	RowSeal() RowSealServiceClient
 	SearchStale() SearchStaleServiceClient
+	StoreMark() StoreMarkServiceClient
 	Seal() SealServiceClient
 	Stint() StintServiceClient
 	Tally() TallyServiceClient
@@ -290,6 +299,7 @@ func NewClient(c *grpc.ClientConn) Client {
 		_Owed:                      NewOwedServiceClient(c),
 		_RowSeal:                   NewRowSealServiceClient(c),
 		_SearchStale:               NewSearchStaleServiceClient(c),
+		_StoreMark:                 NewStoreMarkServiceClient(c),
 		_Seal:                      NewSealServiceClient(c),
 		_Stint:                     NewStintServiceClient(c),
 		_Tally:                     NewTallyServiceClient(c),
@@ -323,6 +333,7 @@ type client struct {
 	_Owed                      OwedServiceClient
 	_RowSeal                   RowSealServiceClient
 	_SearchStale               SearchStaleServiceClient
+	_StoreMark                 StoreMarkServiceClient
 	_Seal                      SealServiceClient
 	_Stint                     StintServiceClient
 	_Tally                     TallyServiceClient
@@ -356,6 +367,7 @@ func (c *client) Outbox() OutboxServiceClient           { return c._Outbox }
 func (c *client) Owed() OwedServiceClient               { return c._Owed }
 func (c *client) RowSeal() RowSealServiceClient         { return c._RowSeal }
 func (c *client) SearchStale() SearchStaleServiceClient { return c._SearchStale }
+func (c *client) StoreMark() StoreMarkServiceClient     { return c._StoreMark }
 func (c *client) Seal() SealServiceClient               { return c._Seal }
 func (c *client) Stint() StintServiceClient             { return c._Stint }
 func (c *client) Tally() TallyServiceClient             { return c._Tally }

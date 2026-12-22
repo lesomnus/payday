@@ -17,10 +17,10 @@ entities, or when you want to know why an identifier looks the way it does.
 ## 1. What payday owns
 
 The entities every app has: **Tenant** and **Holder**, the trail's **Audit**,
-**Archived**, **Access**, **RowSeal** and **Owed**, and the **Outbox**. And some an
-app has only when it asks for them: its past, **Event** and **Fact**; its
-notifications' records; and a tenant's copy of what it is entitled to,
-**Entitlement** -- [below](#tables-an-app-opts-into).
+**Archived**, **Access**, **RowSeal** and **Owed**, the **Outbox**, and the one
+row a database says of itself, **StoreMark**. And some an app has only when it
+asks for them: its past, **Event** and **Fact**; its notifications' records; and
+a tenant's copy of what it is entitled to, **Entitlement** -- [below](#tables-an-app-opts-into).
 
 They are owned because everything that reads a request reads them. The wall
 narrows by tenant, the trail stamps who acted, a rate limit counts against
@@ -531,8 +531,9 @@ three.
 **The rule for the numbers is whose the table is.** A table every app has keeps
 the number payday gives it: 1..6 from the bottom -- Tenant 1, Holder 2, Audit 3,
 Outbox 4, Archived 5, Access 6 -- and, for what it added once apps were
-numbering theirs up from 7, from the top down: RowSeal 255, Owed 254. So 1..6
-and 248..255 are payday's, and `pd gen` refuses an entity of the app's there.
+numbering theirs up from 7, from the top down: RowSeal 255, Owed 254,
+StoreMark 253. So 1..6 and 248..255 are payday's, and `pd gen` refuses an entity
+of the app's there.
 Everything else is the app's, 7..247: its own entities, and the tables it opts
 into -- the past's Event and Fact take the two numbers its declaration gives them, which `pd gen` refuses in payday's ranges,
 the same for both, or held by another entity. The rules for choosing one are in
@@ -564,9 +565,9 @@ deployment's configuration (`audit.by.access`) and its chunks read the same
 whatever the number. An entity of the app's at 5 or 6 with nothing declared is
 refused with the line to write.
 
-The rest keep theirs: Tenant 1, Holder 2, Audit 3, Outbox 4, Owed 254 and
-RowSeal 255. The exception is for the two whose numbers apps had spent where
-they could not take them back, and not a second way of numbering payday's
+The rest keep theirs: Tenant 1, Holder 2, Audit 3, Outbox 4, StoreMark 253,
+Owed 254 and RowSeal 255. The exception is for the two whose numbers apps had
+spent where they could not take them back, and not a second way of numbering payday's
 entities; an app whose own entity holds one of the others moves its own.
 
 Both the write path and the read path check the byte, and they check it in

@@ -11,15 +11,18 @@ import (
 	"time"
 
 	"github.com/lesomnus/flob"
+	"github.com/protobuf-orm/ent/dialect"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/pdtest"
+	"github.com/lesomnus/payday/valid"
 
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/cli"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
 	"github.com/lesomnus/payday/internal/apptest/sandbox"
+	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
 const at = "sandbox.sql"
@@ -133,6 +136,10 @@ func TestTheScriptIsWhatThePageGets(t *testing.T) {
 	// reason the other 200 are there.
 	x.NoError(db.QueryRowContext(ctx, `SELECT count(*) FROM holder`).Scan(&n))
 	x.Equal(201, n)
+
+	// And it says whose it is and which format its rows are in, as a database
+	// a process migrated does: what a server would ask it before serving.
+	x.NoError(valid.Store(ctx, db, dialect.SQLite, pd.App))
 }
 
 func update() bool {

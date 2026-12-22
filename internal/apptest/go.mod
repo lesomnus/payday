@@ -6,6 +6,7 @@ module github.com/lesomnus/payday/internal/apptest
 go 1.27.0
 
 require (
+	ariga.io/atlas v1.3.0
 	filippo.io/age v1.3.2
 	github.com/authzed/authzed-go v1.11.0
 	github.com/goccy/go-yaml v1.19.2
@@ -36,7 +37,6 @@ require (
 )
 
 require (
-	ariga.io/atlas v1.3.0 // indirect
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.11-20260415201107-50325440f8f2.1 // indirect
 	cel.dev/cel-go v0.33.4 // indirect
 	cel.dev/expr v0.26.0 // indirect

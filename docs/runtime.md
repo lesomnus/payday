@@ -73,7 +73,7 @@ table is for finding the right one.
 | [`serve`](../serve) | answers on an app's listeners and stops them when it is told to: no new call, what is being answered let end, streams cut, the access record written once more, the loops and the closing bounded beside it |
 | [`config`](../config) | the blocks every app is configured with, and a loader that fills in any struct. Opening what they name waits a moment, at start, for a database that cannot be reached yet |
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
-| [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is |
+| [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is. And a store that says a newer payday wrote it, or that it is another app's, refused by the migration and by a server; the migration writes what it says |
 | [`spin`](../spin) | background work a layer has, found rather than declared |
 | [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's namespace -- or straight to the bucket, on a store that signs URLs, after the client asked -- claimed for the row's tenant by digest as a write refers to one, from wherever the store holds it, downloaded through the app's own interceptors -- or from the bucket -- and erased when the app says so |
 | [`meter`](../meter) | what each tenant holds, measured on a schedule and on request, and handed to the app's sink: the readings of `pd.Meters` and of the app's own meters, and the convention for flows |
@@ -202,6 +202,7 @@ Everything payday enforces is placed as far left as it goes.
 | the spin lease is named | required config field, for the same reason: without one every process runs every loop — every sweep twice once there are two |
 | a loop one process of a deployment runs has a name of its own | `spin.Run` refuses it under a lease, before anything starts — the name is what the processes agree on |
 | generated code and linked payday agree | `version.SameIn`, refused at `NewSink` |
+| the database is this app's, and no newer payday wrote it | `valid.Store`, before anything is served on it, and `valid.Migrate`, before anything of it is migrated |
 | the database is not behind the schema | `entschema.Check`, before anything is served on it |
 | the runtime assumes no file system | CI builds `GOOS=js GOARCH=wasm` |
 | a sandbox links no engine only a process uses | `TestTheSandboxCarriesNoEngine` lists payday's own sandbox under `GOOS=js` — no driver, migration engine or filter language — and `pd new`'s tests hold the template's `cmd` to naming none of them |

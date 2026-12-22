@@ -239,6 +239,14 @@ const (
 // every other entity of payday's is held to the number it ships with here, and
 // anything else in these two's declaration is payday's as it is in every
 // other's.
+//
+// # And the one an overlay may add nothing to
+//
+// payday's StoreMark is one row that payday writes in SQL of its own, before
+// and after an app's migration ([closed]). A field of the app's there would be
+// one nothing writes -- NOT NULL, it would refuse the row -- and an index would
+// be over a single row. So any number payday's does not declare is refused
+// there, and so is an index.
 func CheckOverlay(s *Schema) error {
 	owned, err := schema.Owned()
 	if err != nil {
@@ -286,7 +294,17 @@ func CheckOverlay(s *Schema) error {
 		}
 
 		for n, g := range got {
-			if _, ok := want[n]; ok || n < KeptFieldMin || n > KeptFieldMax {
+			if _, ok := want[n]; ok {
+				continue
+			}
+			if closed(v.Own) {
+				errs = append(errs, fmt.Sprintf(
+					"%s: %d is %q, and an overlay may add nothing to this entity: it is one row, which payday writes, and "+
+						"nothing would write a field of yours",
+					v.FullName(), n, g.Name))
+				continue
+			}
+			if n < KeptFieldMin || n > KeptFieldMax {
 				continue
 			}
 			errs = append(errs, fmt.Sprintf(
@@ -332,6 +350,11 @@ func CheckOverlay(s *Schema) error {
 		m, _ := proto.GetExtension(v.Descriptor().Options(), ormpb.E_Message).(*ormpb.MessageOptions)
 		m, refused := switched(v, m, d.Message)
 		errs = append(errs, refused...)
+		if closed(v.Own) && len(m.GetIndexes()) > 0 {
+			errs = append(errs, fmt.Sprintf(
+				"%s: (orm.message) indexes: an overlay may add nothing to this entity: it is one row, which payday writes and reads by its key",
+				v.FullName()))
+		}
 		for _, p := range added(withoutIndexes(m), withoutIndexes(d.Message), "") {
 			if switchable(v.Own) {
 				errs = append(errs, fmt.Sprintf(
@@ -356,12 +379,18 @@ func CheckOverlay(s *Schema) error {
 			"payday keeps 1, 2, 4..7 and 13..15; 3 is the app's set edge, and an app's own go in 8..12 and from 16.\n"+
 			"Of its optional records, payday keeps every number they declare, and an app's own go at any other.\n"+
 			"Of all of them it keeps 100..199 as well, for the fields it adds later.\n"+
+			"To its StoreMark an app adds nothing.\n"+
 			"Of its options, an overlay may add an index to (orm.message), and of Holder and Tenant switch a verb\n"+
 			"off that payday does not call, `rpc: {<verb>: {disabled: true}}`, or an Apply on, `rpc: {apply: {}}`,\n"+
 			"and say their page, `(payday.entity) = {list: {size: <n>, max: <n>}}`, and what they are found by,\n"+
 			"`search: {fields: [...]}`; nothing else.\n\n  %s",
 		strings.Join(errs, "\n  "))
 }
+
+// closed answers whether an overlay may add nothing at all to the entity of
+// that marker, not a field at a number of the app's nor an index: the store's
+// mark. See [CheckOverlay].
+func closed(own pdpb.Own) bool { return own == pdpb.Own_OWN_STORE_MARK }
 
 // verbs are the verbs of `orm.RpcOptions` an overlay may switch on payday's
 // Holder and Tenant, by their names there. `add.many` is not one: it is inside

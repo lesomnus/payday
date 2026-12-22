@@ -1250,7 +1250,7 @@ func TestNoPatternSelectsARecordingEntity(t *testing.T) {
 	for _, v := range []string{"app.Robot", "app.Cell", "app.Tenant", "app.Holder", "shared.Thing"} {
 		x.True(g.Decides(context.Background(), app.RobotService_Get_FullMethodName, v), v)
 	}
-	for _, v := range []string{"app.Audit", "app.Outbox", "app.Event", "app.Fact", "app.Access", "app.Archived", "app.RowSeal", "app.Owed", "app.NotificationRecord", "app.Entitlement"} {
+	for _, v := range []string{"app.Audit", "app.Outbox", "app.Event", "app.Fact", "app.Access", "app.Archived", "app.RowSeal", "app.Owed", "app.StoreMark", "app.NotificationRecord", "app.Entitlement"} {
 		x.False(g.Decides(context.Background(), app.RobotService_Get_FullMethodName, v), v)
 		_, ok := pd.RelationNames.Type(v)
 		x.True(ok, "%s is not in the name table", v)

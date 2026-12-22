@@ -34,6 +34,7 @@ import (
 	entOutbox "github.com/lesomnus/payday/internal/apptest/second/internal/ent/outbox"
 	entOwed "github.com/lesomnus/payday/internal/apptest/second/internal/ent/owed"
 	entRowSeal "github.com/lesomnus/payday/internal/apptest/second/internal/ent/rowseal"
+	entStoreMark "github.com/lesomnus/payday/internal/apptest/second/internal/ent/storemark"
 	entTenant "github.com/lesomnus/payday/internal/apptest/second/internal/ent/tenant"
 )
 
@@ -532,6 +533,8 @@ func WithAdmission(check Admission, entities ...string) Option {
 		a.methods["/second.OwedService"] = "second.Owed"
 		a.types["RowSeal"] = "second.RowSeal"
 		a.methods["/second.RowSealService"] = "second.RowSeal"
+		a.types["StoreMark"] = "second.StoreMark"
+		a.methods["/second.StoreMarkService"] = "second.StoreMark"
 		for _, name := range entities {
 			found := false
 			for _, v := range a.types {
@@ -685,6 +688,7 @@ type Scope interface {
 	OutboxScope(ctx context.Context) (predicate.Outbox, error)
 	OwedScope(ctx context.Context) (predicate.Owed, error)
 	RowSealScope(ctx context.Context) (predicate.RowSeal, error)
+	StoreMarkScope(ctx context.Context) (predicate.StoreMark, error)
 }
 
 // Unscoped is a [Scope] that narrows nothing. Embed it and write out the
@@ -724,6 +728,9 @@ func (Unscoped) OwedScope(_ context.Context) (predicate.Owed, error) {
 	return nil, nil
 }
 func (Unscoped) RowSealScope(_ context.Context) (predicate.RowSeal, error) {
+	return nil, nil
+}
+func (Unscoped) StoreMarkScope(_ context.Context) (predicate.StoreMark, error) {
 	return nil, nil
 }
 
@@ -924,6 +931,26 @@ func (ss Scopes) RowSealScope(ctx context.Context) (predicate.RowSeal, error) {
 	}
 
 	return entRowSeal.And(ps...), nil
+}
+
+func (ss Scopes) StoreMarkScope(ctx context.Context) (predicate.StoreMark, error) {
+	ps := make([]predicate.StoreMark, 0, len(ss))
+	for _, s := range ss {
+		p, err := s.StoreMarkScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			continue
+		}
+
+		ps = append(ps, p)
+	}
+	if len(ps) == 0 {
+		return nil, nil
+	}
+
+	return entStoreMark.And(ps...), nil
 }
 
 // Minter decides the key a row is stored under. It is asked once per Add,
@@ -1176,3 +1203,6 @@ func (s Server) Holder() second.HolderServiceServer     { return HolderServiceSe
 func (s Server) Outbox() second.OutboxServiceServer     { return OutboxServiceServer{Store: s.Store} }
 func (s Server) Owed() second.OwedServiceServer         { return OwedServiceServer{Store: s.Store} }
 func (s Server) RowSeal() second.RowSealServiceServer   { return RowSealServiceServer{Store: s.Store} }
+func (s Server) StoreMark() second.StoreMarkServiceServer {
+	return StoreMarkServiceServer{Store: s.Store}
+}

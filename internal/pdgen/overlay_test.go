@@ -76,6 +76,7 @@ func TestPaydaysOwnEntitiesAreFoundByMarkerNotName(t *testing.T) {
 		{pdpb.Own_OWN_ACCESS, "fleet.Access"},
 		{pdpb.Own_OWN_ROW_SEAL, "fleet.RowSeal"},
 		{pdpb.Own_OWN_OWED, "fleet.Owed"},
+		{pdpb.Own_OWN_STORE_MARK, "fleet.StoreMark"},
 	} {
 		v := s.Own(tc.own)
 		if v == nil {
@@ -116,6 +117,39 @@ func TestTwoEntitiesCannotClaimTheSameMarker(t *testing.T) {
 	}
 }
 
+// TestAnOverlayAddsNothingToTheStoresMark: it is one row that payday writes in
+// SQL of its own, so a field of the app's there is one nothing writes, at any
+// number, and an index is over one row -- while an entity beside it takes both.
+func TestAnOverlayAddsNothingToTheStoresMark(t *testing.T) {
+	src := ownAll(t)
+	field := func(after string, n string) string {
+		return strings.Replace(src, after, after+"\n  string note = "+n+";\n", 1)
+	}
+
+	const format = "uint32 format = 8;"
+	for _, n := range []string{"12", "20", "150", "300"} {
+		_, err := readAs(t, "fleet", field(format, n))
+		if err == nil {
+			t.Errorf("a field at %s was taken", n)
+			continue
+		}
+		if want := `fleet.StoreMark: ` + n + ` is "note", and an overlay may add nothing to this entity`; !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q:\n%v", want, err)
+		}
+	}
+
+	at := strings.Index(src, "message StoreMark {")
+	indexed := src[:at] + strings.Replace(src[at:], "option (orm.message) = {};",
+		`option (orm.message) = {indexes: [{name: "app", refs: [{name: "app", number: 9}]}]};`, 1)
+	if _, err := readAs(t, "fleet", indexed); err == nil || !strings.Contains(err.Error(), "fleet.StoreMark: (orm.message) indexes: an overlay may add nothing") {
+		t.Errorf("an index was taken, or refused otherwise: %v", err)
+	}
+
+	if _, err := readAs(t, "fleet", field("bytes object = 8 [(orm.field) = {type: TYPE_UUID}];", "20")); err != nil {
+		t.Errorf("payday's Owed takes a field of the app's: %v", err)
+	}
+}
+
 // ownAll is payday's own four entities, **read from the files payday ships**,
 // in a package that is not payday's.
 //
@@ -132,7 +166,7 @@ func ownAll(t *testing.T) string {
 	drop := regexp.MustCompile(`(?m)^(edition|package|import|option (features|go_package))\b.*$`)
 
 	b := &strings.Builder{}
-	for _, name := range []string{"tenant", "holder", "audit", "outbox", "archived", "access", "rowseal", "owed"} {
+	for _, name := range []string{"tenant", "holder", "audit", "outbox", "archived", "access", "rowseal", "owed", "storemark"} {
 		v, err := os.ReadFile(filepath.Join("..", "..", "schema", "payday", name+".proto"))
 		if err != nil {
 			t.Fatal(err)

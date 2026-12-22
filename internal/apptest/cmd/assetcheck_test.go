@@ -10,10 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/valid"
 
 	"github.com/lesomnus/payday/internal/apptest/cli"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
 	entmigrate "github.com/lesomnus/payday/internal/apptest/internal/ent/migrate"
+	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
 // A process that serves without migrating asks whether the files' tables are
@@ -47,7 +49,9 @@ func onlyTheApps(t *testing.T, c cmd.Config) {
 	s, err := cmd.Build(t.Context(), c)
 	x.NoError(err)
 	defer s.Close()
-	x.NoError(entmigrate.NewSchema(s.Drv).Create(t.Context()))
+	x.NoError(valid.Migrate(t.Context(), s.Db, s.Dialect, pd.App, func(ctx context.Context) error {
+		return entmigrate.NewSchema(s.Drv).Create(ctx)
+	}))
 
 	var n int
 	x.Error(s.Db.QueryRowContext(t.Context(), `SELECT count(*) FROM flob_meta`).Scan(&n), "no table of the files'")

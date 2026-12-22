@@ -130,6 +130,11 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				if err := Migrate(ctx, s); err != nil {
 					return err
 				}
+			} else if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
+				// What the store says of itself, before its shape: whose it is,
+				// and which payday migrated it. Of another app's database the
+				// shape says only that every table is missing.
+				return err
 			} else if err := entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
 				return err
 			} else if err := valid.Columns(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
@@ -214,7 +219,16 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 // The files' tables are made here too, where the files are kept in this
 // database (`assets.database`): at the moment this app's are, and by the
 // process that may make them, which is not every one that serves.
+//
+// All of it runs inside `valid.Migrate`, which refuses a store a newer payday
+// wrote, or another app's, before anything is touched, and writes on the store
+// that this payday migrated it once everything is in place.
 func Migrate(ctx context.Context, s *cmd.Server) error {
+	return valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) error { return migrate(ctx, s) })
+}
+
+// migrate is what [Migrate] does to the tables.
+func migrate(ctx context.Context, s *cmd.Server) error {
 	if err := rename.Tables(ctx, s.Db, s.Dialect, pd.TableRenames); err != nil {
 		return err
 	}

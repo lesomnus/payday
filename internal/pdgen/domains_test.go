@@ -286,9 +286,9 @@ func TestAnAppsOwnEntityIsNumberedInTheAppsRange(t *testing.T) {
 		require.NoError(t, pdgen.CheckAppDomains(s), "%d", n)
 	}
 
-	// 1..6, 254 and 255 are held by payday's own in an app, so what is left
+	// 1..6 and 253..255 are held by payday's own in an app, so what is left
 	// to say is of the ones nothing holds yet.
-	for n := 248; n <= 253; n++ {
+	for n := 248; n <= 252; n++ {
 		s, err := readAs(t, "fleet", ownAll(t)+robot(n))
 		require.NoError(t, err)
 		require.ErrorContains(t, pdgen.CheckAppDomains(s), fmt.Sprintf(

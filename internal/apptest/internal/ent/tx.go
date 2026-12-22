@@ -64,6 +64,8 @@ type Tx struct {
 	SearchStale *SearchStaleClient
 	// Stint is the client for interacting with the Stint builders.
 	Stint *StintClient
+	// StoreMark is the client for interacting with the StoreMark builders.
+	StoreMark *StoreMarkClient
 	// Tally is the client for interacting with the Tally builders.
 	Tally *TallyClient
 	// Tenant is the client for interacting with the Tenant builders.
@@ -227,6 +229,7 @@ func (tx *Tx) init() {
 	tx.Seal = NewSealClient(tx.config)
 	tx.SearchStale = NewSearchStaleClient(tx.config)
 	tx.Stint = NewStintClient(tx.config)
+	tx.StoreMark = NewStoreMarkClient(tx.config)
 	tx.Tally = NewTallyClient(tx.config)
 	tx.Tenant = NewTenantClient(tx.config)
 	tx.Thing = NewThingClient(tx.config)
