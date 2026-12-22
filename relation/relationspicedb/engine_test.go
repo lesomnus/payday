@@ -404,7 +404,7 @@ func TestEngineListsExactlyWhatItAllows(t *testing.T) {
 		g, err := relation.New(adapter(t, e, engineOptions()), relation.Options{Entities: []string{"app.Robot"}, Most: 4}, engineNames(), engineNames().Entities(), nil)
 		require.NoError(t, err)
 		_, _, err = g.Readable(frame.Into(context.Background(), as(w.viewer)), "/app.RobotService/List", "app.Robot")
-		require.Equal(t, codes.ResourceExhausted, status.Code(err))
+		require.Equal(t, codes.FailedPrecondition, status.Code(err))
 
 		g, err = relation.New(adapter(t, e, engineOptions()), relation.Options{Entities: []string{"app.Robot"}, Most: 5}, engineNames(), engineNames().Entities(), nil)
 		require.NoError(t, err)

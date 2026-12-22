@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/watch"
 )
@@ -55,7 +56,7 @@ func (s *Service) Listen(ctx context.Context, req ListenRequest, send func(Event
 			return status.FromContextError(ctx.Err()).Err()
 		case event, ok := <-sub.Events:
 			if !ok {
-				return status.Error(codes.ResourceExhausted, "notification stream lost its broker connection or fell behind; reconnect and reconcile")
+				return pderr.Refusef(pderr.FellBehind, "notification stream lost its broker connection or fell behind; reconnect and reconcile")
 			}
 			invalidated := make(map[Topic]bool)
 			hints, err := s.resolve(ctx, event)

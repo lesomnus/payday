@@ -334,6 +334,10 @@ is sent. After that it is tried, and what happens depends on the answer:
 - **Nobody answered** (no network, or no server behind the proxy): it waits,
   and every write made after it waits behind it, so they arrive in the order
   they were made.
+- **Told to wait** (the rate limit's refusal, which says how long): it waits, and
+  so does everything behind it, and the queue is sent again when the wait is
+  over. A queue sent all at once, when the network is back, is what meets a rate
+  limit.
 - **Refused:** it stays, with the error a `call` would have thrown, details
   included, so `pderr` reads it as it reads any other refusal.
 

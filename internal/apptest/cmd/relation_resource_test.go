@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lesomnus/payday/audit"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/pdtest"
@@ -411,7 +412,7 @@ func TestAFilterIsNeverMatchedAgainstARefusedImage(t *testing.T) {
 // TestOneWriteSeenByManySubscribersStarvesNothing: every subscription is
 // handed a change at the same moment and each asks about it. More of them
 // than the Guard has slots used to end the ones past the slots
-// ResourceExhausted, and to refuse every read the sink asked about in that
+// and to refuse every read the sink asked about in that
 // moment, of any tenant. The stream's checks have slots of their own and wait
 // for one: with every slot held and more subscribers than slots inside the
 // projector at once, none is ended, a Get beside them is answered, and each
@@ -492,7 +493,7 @@ func TestOneWriteSeenByManySubscribersStarvesNothing(t *testing.T) {
 // ignores cancellation, keeps every slot of the stream's once its checks time
 // out. A check after that waits the timeout for a slot -- no sooner: a stream
 // check waits where a sink's fails at once, in the same words -- and is then
-// refused, ResourceExhausted, and its subscription ends with it -- seen, so
+// refused, Unavailable, and its subscription ends with it -- seen, so
 // its client subscribes again -- rather than stay open sending nothing.
 func TestAStreamThatCannotGetASlotEnds(t *testing.T) {
 	x := require.New(t)
@@ -527,8 +528,8 @@ func TestAStreamThatCannotGetASlotEnds(t *testing.T) {
 	b.added(t, ctx, pdid.New(pd.RobotDomain), "later")
 	err := ended(later)
 	x.GreaterOrEqual(time.Since(start), 200*time.Millisecond, "ended without waiting for a slot")
-	x.Equal(codes.ResourceExhausted, status.Code(err), "%v", err)
-	x.Equal("watch resource authorization is busy; subscribe again later", status.Convert(err).Message())
+	x.Equal(codes.Unavailable, status.Code(err), "%v", err)
+	x.Equal("watch resource authorization is unavailable; subscribe again", status.Convert(err).Message())
 	x.Empty(s.sent)
 }
 
@@ -569,6 +570,7 @@ func TestAStreamThatFallsBehindWhileItsChecksWaitIsEndedAsAnySlowOne(t *testing.
 	select {
 	case err := <-done:
 		x.Equal(codes.ResourceExhausted, status.Code(err))
+		x.Equal(pderr.FellBehind, pderr.ReasonOf(err))
 		x.Contains(status.Convert(err).Message(), "fell behind")
 	case <-time.After(10 * time.Second):
 		t.Fatal("the subscription went on")

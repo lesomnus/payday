@@ -166,13 +166,12 @@ wall, for nobody -- is not sent either, and does not end the stream.
 
 A projector that cannot answer ends the subscription rather than skipping the
 event, which the subscriber could not know it missed. What it cannot answer
-*now* -- `Unavailable`, `DeadlineExceeded`, `ResourceExhausted`: an engine
-that is down, one that is slow, a relationship engine's checks that waited
-their timeout for a slot and got none
-([relationships](relationships.md#the-resource-stream)) -- ends it with that
-code, and the subscriber subscribes again and reconciles with `List`; any other
-failure is `Internal`. Either way the message is payday's, never the
-projector's.
+*now* -- an engine that is down, one that is slow, a relationship engine's
+checks that waited their timeout for a slot and got none
+([relationships](relationships.md#the-resource-stream)) -- ends it
+`Unavailable`, or `DeadlineExceeded` where it was the deadline, and the
+subscriber subscribes again and reconciles with `List`; any other failure is
+`Internal`. Either way the message is payday's, never the projector's.
 
 The projector answers for the entities the schema declares, and an image of
 any other type is not sent. A
@@ -270,11 +269,13 @@ bypasses it. Do not call Broker.Publish from inside an uncommitted transaction.
 ## Bounds and failures
 
 Filters are compiled once per subscription and must return bool. The default
-bounds are 16 KiB of expression text (`resource.MaxExpression`, refused before any
-language reads it), parser depth 64 and 100,000 evaluation cost units per event
-(`resourcecel.MaxDepth`, `resourcecel.MaxCost`). Invalid expressions and
-dynamic-field evaluation failures return `InvalidArgument`; evaluation-budget
-exhaustion and subscriber backlog/connection loss return `ResourceExhausted`.
+bounds are 16 KiB of expression text (`resource.MaxExpression`, refused before
+any language reads it), parser depth 64 and 100,000 evaluation cost units per
+event (`resourcecel.MaxDepth`, `resourcecel.MaxCost`). Invalid expressions and
+dynamic-field evaluation failures return `InvalidArgument`, and so does an event
+the filter costs more than the budget to evaluate on: write a cheaper one. A
+subscriber that falls behind, or whose broker lost its connection, is ended
+`ResourceExhausted` for `FELL_BEHIND`: subscribe again at once and reconcile.
 Evaluation errors do not include resource values. A filter sent to a server that
 links no filter language returns `Unimplemented`. A disabled broker returns
 `Unavailable`. Resource envelopes are limited to 4 MiB.

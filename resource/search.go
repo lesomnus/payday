@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/search"
@@ -573,13 +574,14 @@ func narrowing(err error, named bool) (refused bool, _ error) {
 //
 // Both depend on the caller and on nothing but what the caller may read:
 // Unimplemented, that the relationship engine cannot list, the same for every
-// caller; ResourceExhausted, that the caller may read more rows than a List is
-// narrowed by.
+// caller; and [pderr.TooManyReadable], that the caller may read more rows than
+// a List is narrowed by -- the reason and not its code, which a List of the
+// app's own may answer for anything.
 func unread(err error) pdpb.SearchIncomplete_Reason {
-	switch status.Code(err) {
-	case codes.Unimplemented:
+	switch {
+	case status.Code(err) == codes.Unimplemented:
 		return pdpb.SearchIncomplete_REASON_UNLISTABLE
-	case codes.ResourceExhausted:
+	case pderr.ReasonOf(err) == pderr.TooManyReadable:
 		return pdpb.SearchIncomplete_REASON_TOO_MANY
 	}
 	return pdpb.SearchIncomplete_REASON_UNSPECIFIED

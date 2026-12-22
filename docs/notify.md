@@ -536,7 +536,7 @@ including when no notification row has changed.
 
 | Status | Meaning |
 | --- | --- |
-| `InvalidArgument` | Invalid ID or Topic, unsupported request shape, or cursor from another scope |
+| `InvalidArgument` | Invalid ID or Topic, more Topics than a request takes, unsupported request shape, or cursor from another scope |
 | `Unauthenticated` | No verified request identity |
 | `PermissionDenied` | Publication, explicit Topic access, or delegation is refused; a live subscription loses access |
 | `NotFound` | A notification requested by ID is absent or inaccessible |

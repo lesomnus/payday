@@ -4176,7 +4176,7 @@ func (s sinkHolder) own(ctx context.Context, by string, r pdRefusal, w pdWrite, 
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.
@@ -7789,7 +7789,7 @@ func (s sinkRobot) own(ctx context.Context, by string, r pdRefusal, w pdWrite, r
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.
@@ -9126,7 +9126,7 @@ func (s sinkTenant) own(ctx context.Context, by string, r pdRefusal, w pdWrite, 
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.
@@ -9861,7 +9861,7 @@ func (s sinkThing) own(ctx context.Context, by string, r pdRefusal, w pdWrite, r
 // may read. See [pdDecide].
 //
 // Before the request is validated, so a malformed one -- a bad `after`, an
-// order there is not -- may be answered Unimplemented, ResourceExhausted or
+// order there is not -- may be answered Unimplemented, FailedPrecondition or
 // Unavailable by the relations where it was InvalidArgument. Which says
 // nothing about any row: the decision depends on the caller and the keys
 // it named, never on what the rows hold.

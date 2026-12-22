@@ -35,6 +35,7 @@ import (
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/watch"
 )
@@ -51,10 +52,11 @@ const (
 // It must not fetch the current row as a substitute for the supplied image.
 // A fresh clone is passed in; changes cannot affect another subscription.
 //
-// An error ends the subscription. One whose status is Unavailable,
-// DeadlineExceeded or ResourceExhausted ends it with that code -- what it
-// asked could not answer now, and subscribing again may be served -- and any
-// other with Internal; either way in this package's words, never the error's.
+// An error ends the subscription. One whose status is Unavailable or
+// DeadlineExceeded ends it with that code -- what it asked could not answer
+// now, and subscribing again may be served -- one that is ResourceExhausted
+// ends it Unavailable, for the same reason, and any other with Internal; always
+// in this package's words, never the error's.
 type Project func(context.Context, proto.Message) (proto.Message, error)
 
 // Select is the application's publication policy, called once inside the write
@@ -360,7 +362,7 @@ func (s *Server) Watch(req *pdpb.WatchRequest, out grpc.ServerStreamingServer[pd
 			return status.FromContextError(ctx.Err()).Err()
 		case call, ok := <-sub.Events:
 			if !ok {
-				return status.Error(codes.ResourceExhausted, "watch subscription fell behind or lost its broker connection; reconcile with List")
+				return pderr.Refusef(pderr.FellBehind, "watch subscription fell behind or lost its broker connection; reconcile with List")
 			}
 			for _, change := range call.Changes {
 				if change.Resource == nil {
@@ -412,10 +414,11 @@ func match(ctx context.Context, f Filter, event *pdpb.WatchEvent) (bool, error) 
 
 // unprojected is what a subscription ends with when its projector failed.
 //
-// Three codes are passed on, each as itself: what authorises an image could
-// not answer now -- a relationship engine down or slow, a policy out of
-// capacity -- which a subscriber answers by subscribing again, rather than
-// by reporting a fault. Every other failure is Internal, as every one was:
+// Three codes say that what authorises an image could not answer now -- a
+// relationship engine down or slow, a policy out of capacity -- which a
+// subscriber answers by subscribing again, rather than by reporting a fault:
+// Unavailable and DeadlineExceeded as themselves, and ResourceExhausted as
+// Unavailable. Every other failure is Internal, as every one was:
 // "something is broken" is what the rest mean. Folded into Internal as well,
 // the three told a subscriber to give up on what a retry would have served.
 //
@@ -430,12 +433,12 @@ func unprojected(ctx context.Context, err error) error {
 		return status.FromContextError(ctx.Err()).Err()
 	}
 	switch status.Code(err) {
-	case codes.Unavailable:
+	case codes.Unavailable, codes.ResourceExhausted:
+		// What was asked being busy is not the subscriber having fallen behind,
+		// nor its own calls being too many -- what the second code says to it.
 		return status.Error(codes.Unavailable, "watch resource authorization is unavailable; subscribe again")
 	case codes.DeadlineExceeded:
 		return status.Error(codes.DeadlineExceeded, "watch resource authorization did not answer in time; subscribe again")
-	case codes.ResourceExhausted:
-		return status.Error(codes.ResourceExhausted, "watch resource authorization is busy; subscribe again later")
 	}
 	return status.Error(codes.Internal, "watch resource authorization failed")
 }
