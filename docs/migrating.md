@@ -24,6 +24,99 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## An app stops when it is told to, and the stop ends
+
+**It applies to you** if your `cmd/serve.go` stops its servers itself: it calls
+`GracefulStop` or `Stop` on a gRPC server, or `Shutdown` or `Close` on an
+`http.Server`. `go tool pd doctor` says so and where, of the packages that serve
+the app. `cmd/serve.go`, `cli/serve.go`, `cli/telemetry.go` and
+`cmd/<name>/main.go` are the app's, so upgrading payday changes none of them,
+and nothing fails to compile.
+
+What a stop is held to -- that it ends with a `Watch` open, that a call through
+the HTTP listener is answered and not cut, that what was read last is on the
+access record, that a loop, a broker or a collector that does not answer holds
+nothing up -- is [`payday/serve`](../serve)'s, and true of an app that calls it.
+`docker stop` kills ten seconds after it asks, and an app that is still waiting
+then does not say what it lost.
+
+In `cmd/<name>/main.go`, take both signals. With `os.Interrupt` alone,
+`docker stop` and every orchestrator end the process where it stands:
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+```
+
+In `cmd/serve.go`, one value, and both ends of a server's life through it:
+
+```go
+var Stop serve.Stop
+
+// in Grpc, where it says grpc.NewServer(os...)
+g := Stop.NewServer(os...)
+
+// Serve, in place of g.Serve(l) and everything that stops it
+return Stop.Serve(ctx, serve.Plane{
+	Grpc:   g,
+	On:     []net.Listener{l},
+	Http:   []serve.Http{{Server: srv, On: []net.Listener{hl}}},
+	Access: s.Access,
+})
+```
+
+- **`Http`** is the `http.Server` you made and the listener you opened, neither
+  served yet: `Stop.Serve` does that, over TLS when the server has a
+  `TLSConfig`. With no HTTP listener it is nil.
+  [The template's](../internal/pdcli/template/cmd/serve.go.tmpl) `listenHttp`
+  is what is left of `serveHttp`.
+- **`Access`** is the access record's writer, and nil in an app that has none.
+- **A second gRPC server** is a second `serve.Plane` in the same call, and an
+  HTTP server in front of a gRPC one is in that one's plane.
+- **A server `Stop.NewServer` did not make is refused** as `Stop.Serve` begins,
+  and the error says which. gRPC takes one tap, and `NewServer` installs it: an
+  `InTapHandle` of your own panics there, as gRPC does for any second one.
+
+In `cli/serve.go`:
+
+- `defer cmd.Stop.Close(ctx, s.Close)` where it says `defer s.Close()`. Your
+  `Close` stays what it is, and the commands that are not a server go on
+  calling it.
+- `return cmd.Stop.Beside(ctx, loops, serve)` where it makes an `errgroup` of
+  `spin.Run` and `s.Serve`, each now a function of the context;
+  [the template's](../internal/pdcli/template/cli/serve.go.tmpl) has the call.
+
+In `cli/telemetry.go`, answer `func() { cmd.Stop.Telemetry(ctx, o) }`. Shut down
+with the context the signal ended, an exporter gives up its last batch.
+
+**Delete what this replaces**, if you copied it from an earlier template:
+`ShutdownGrace` and the constants with it, `refuseOnceStopped`, `Beside`,
+`stopGrpc`, `drainHttp`, `CloseWithin`, `TelemetryGrace` and `stopTelemetry`. The
+constants are in `payday/serve` under the same names, `cmd.ShutdownLimit` is
+`cmd.Stop.Limit()`, and one you had changed is a field:
+`serve.Stop{ShutdownGrace: ...}`.
+
+The parts add up to nine and a half seconds, `Stop.Total()`, under the ten
+`docker stop` waits before it kills. An app that gives back something else on its
+way out, or bounds one of the parts otherwise, keeps the sum there. That is with
+the telemetry's queue on, which is the default. With
+`sending_queue: {enabled: false}` and a collector that does not answer, what is
+being answered keeps its five seconds, and the stop is longer by the exporter's
+`timeout` for each line it writes, ten seconds where nothing says otherwise: set
+that to what the stop can wait.
+
+Two things are different while the app is up, or as it stops: a connection to a
+gRPC listener has five seconds to finish connecting, where gRPC gives it two
+minutes; and an app with a page open takes the whole grace to stop, where one
+that called `Stop` cut the page and was done.
+
+**How to see that it worked**: start the app, open a page or a `watch` command
+on it, and send the process `SIGTERM`. It exits within about five seconds, with
+status 0; the log says `stopping:` as it begins and once more that the grace ran
+out; and a read answered just before the signal is a row of the access record.
+With nothing open it is gone at once, and says only that it began. `pd doctor`
+no longer names it. What a stop does is in
+[the server guide](guide/server.md#11-stopping).
+
 ## The resource stream's projector is made by the walled sink alone
 
 **It applies to you** if `cmd/`, or a test of yours, calls
@@ -164,92 +257,6 @@ guide](guide/client.md#a-loading-screen-and-an-overlay-ready-made).
 
 `onStartupLog` and `cacheProgress`, new in what `start` takes, ask nothing: left
 out, a start is as it was.
-
-## An app stops when it is told to, and the stop ends
-
-**It applies to you** if your app was made by `pd new` before this, and its
-`cmd/serve.go` and `cmd/<name>/main.go` stop as it wrote them: `main` names
-`os.Interrupt` alone, and `Serve` calls `GracefulStop` with nothing beside it.
-Both files are the app's, and so are `cli/serve.go` and `cli/telemetry.go`, so
-upgrading payday changes none of them.
-
-Four things are wrong with them. `docker stop` and every orchestrator send
-`SIGTERM`, which nothing took: the process died where it stood, as PID 1 of an
-image too, and what was read in its last second is on no access record. And the
-stop Ctrl-C began had no end: it waited for every call, and one `Watch` over
-gRPC held the process until it was killed. A call through the HTTP listener was
-the other way round, and was cut at once. What came after `Serve` had no end
-stated either: a loop that does not look at its context held the process for
-good, and the PostgreSQL broker took five seconds more to leave a database that
-does not answer. Last, the telemetry was shut down with the context the signal
-had ended, and an exporter handed that gives up its last batch: what was logged
-and traced in the last second or so never reached a collector. An app that logs
-to its console alone lost nothing by it.
-
-In `cmd/<name>/main.go`, take both signals:
-
-```go
-ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-```
-
-In `cmd/serve.go`, take these from
-[the template](../internal/pdcli/template/cmd/serve.go.tmpl):
-
-- **`ShutdownGrace`** and the constants with it, and **`stopGrpc`**, which cuts
-  what is still open when the grace is over: as they are.
-- **`Serve`**, in place of yours where you changed nothing in it. Where you did:
-  `s.Grpc` is given two options, the tap that refuses a new call once the stop
-  has begun, **`refuseOnceStopped`**, as it is, and the time a connection has to
-  say something, five seconds where gRPC gives it two minutes, and that while
-  the app is up too; `g.Serve` is run beside and not waited for once a stop has
-  begun, since it waits for gRPC's `Stop`; the stop is, in this order and under
-  one deadline, `l.Close()`, the HTTP listener's, and `stopGrpc`; the access
-  record's last write is given `LastWrite`; and all of it, the lines it logs
-  too, is done under `context.WithoutCancel(ctx)`. Your `Grpc` has to hand its
-  options to `grpc.NewServer`, as the template's does, and gRPC takes one tap:
-  an app with an `InTapHandle` already asks both in it. Since 1.86 gRPC asks the
-  tap of a page's call too, which is why it lets through what an `http.Server`
-  is serving: without that, a call the HTTP listener had taken is refused as the
-  app stops.
-- **`serveHttp`** answers a `func(context.Context) bool` where it answered a
-  `func()`: what stops it, which is **`drainHttp`**, as it is, and says whether
-  there was nothing left to cut. Whatever else calls it, a test among them,
-  hands it one.
-- **A listener of your own** beside these two stops under the same context: one
-  that calls into the gRPC server before `stopGrpc`, and any other beside it
-  rather than after, or each adds a grace of its own.
-
-In `cli/serve.go`:
-
-- `defer s.CloseWithin(ctx)` where it says `defer s.Close()`. Take
-  **`CloseWithin`** from the template's `cmd/serve.go`, as it is: your `Close`
-  stays what it is, and the commands that are not a server go on calling it.
-- `return cmd.Beside(ctx, ...)` where it makes an `errgroup` of `spin.Run` and
-  `s.Serve`. Take **`Beside`** from the template's `cmd/serve.go` and the call
-  from [the template's](../internal/pdcli/template/cli/serve.go.tmpl).
-
-In `cli/telemetry.go`, take **`TelemetryGrace`** and **`stopTelemetry`** from
-[the template](../internal/pdcli/template/cli/telemetry.go.tmpl), and answer
-`func() { stopTelemetry(ctx, o) }`.
-
-The parts add up to nine and a half seconds, under the ten `docker stop` waits
-before it kills. An app that gives back something else on its way out, or bounds
-one of the parts otherwise, keeps the sum there. That is with the telemetry's
-queue on, which is the default. With `sending_queue: {enabled: false}` and a
-collector that does not answer, what is being answered keeps its five seconds,
-and the stop is longer by the exporter's `timeout` for each line it writes, ten
-seconds where nothing says otherwise: set that to what the stop can wait.
-
-**How to see that it worked**: start the app, open a page or a `watch` command
-on it, and send the process `SIGTERM`. It exits within about five seconds, with
-status 0 where it was 143; the log says `stopping:` as it begins and once more
-that the grace ran out; and a read answered just before the signal is a row of
-the access record. With nothing open it is gone at once, and says only that it
-began. What a stop does is
-in [the server guide](guide/server.md#11-stopping).
-
-An app with a page open now takes the whole grace to stop, where Ctrl-C cut the
-page and was done.
 
 ## A file's path may be held to the caller's tenant
 
