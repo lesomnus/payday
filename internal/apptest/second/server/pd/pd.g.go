@@ -619,15 +619,15 @@ func (s sinkAccess) List(ctx context.Context, req *second.AccessListRequest) (*s
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > AccessFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), AccessFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), AccessFilterLimit)
 		}
 
 		ps := make([]predicate.Access, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterAccess(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -647,7 +647,7 @@ func (s sinkAccess) List(ctx context.Context, req *second.AccessListRequest) (*s
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -737,7 +737,7 @@ func filterAccess(f *second.AccessFilter) (predicate.Access, error) {
 	if f.HasActorId() {
 		k, err := entuuid.FromBytes(f.GetActorId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_id: %s", err)
+			return nil, pderr.At("actor_id", err)
 		}
 
 		ps = append(ps, entAccess.ActorIdEQ(k))
@@ -745,7 +745,7 @@ func filterAccess(f *second.AccessFilter) (predicate.Access, error) {
 	if f.HasTenantId() {
 		k, err := entuuid.FromBytes(f.GetTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "tenant_id: %s", err)
+			return nil, pderr.At("tenant_id", err)
 		}
 
 		ps = append(ps, entAccess.TenantIdEQ(k))
@@ -753,7 +753,7 @@ func filterAccess(f *second.AccessFilter) (predicate.Access, error) {
 	if f.HasActorTenantId() {
 		k, err := entuuid.FromBytes(f.GetActorTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_tenant_id: %s", err)
+			return nil, pderr.At("actor_tenant_id", err)
 		}
 
 		ps = append(ps, entAccess.ActorTenantIdEQ(k))
@@ -762,7 +762,7 @@ func filterAccess(f *second.AccessFilter) (predicate.Access, error) {
 		ps = append(ps, entAccess.KindEQ(f.GetKind()))
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entAccess.And(ps...), nil
@@ -877,15 +877,15 @@ func (s sinkAudit) List(ctx context.Context, req *second.AuditListRequest) (*sec
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > AuditFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), AuditFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), AuditFilterLimit)
 		}
 
 		ps := make([]predicate.Audit, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterAudit(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -905,7 +905,7 @@ func (s sinkAudit) List(ctx context.Context, req *second.AuditListRequest) (*sec
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -995,7 +995,7 @@ func filterAudit(f *second.AuditFilter) (predicate.Audit, error) {
 	if f.HasObjectId() {
 		k, err := entuuid.FromBytes(f.GetObjectId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "object_id: %s", err)
+			return nil, pderr.At("object_id", err)
 		}
 
 		ps = append(ps, entAudit.ObjectIdEQ(k))
@@ -1003,7 +1003,7 @@ func filterAudit(f *second.AuditFilter) (predicate.Audit, error) {
 	if f.HasActorId() {
 		k, err := entuuid.FromBytes(f.GetActorId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_id: %s", err)
+			return nil, pderr.At("actor_id", err)
 		}
 
 		ps = append(ps, entAudit.ActorIdEQ(k))
@@ -1011,7 +1011,7 @@ func filterAudit(f *second.AuditFilter) (predicate.Audit, error) {
 	if f.HasTenantId() {
 		k, err := entuuid.FromBytes(f.GetTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "tenant_id: %s", err)
+			return nil, pderr.At("tenant_id", err)
 		}
 
 		ps = append(ps, entAudit.TenantIdEQ(k))
@@ -1019,7 +1019,7 @@ func filterAudit(f *second.AuditFilter) (predicate.Audit, error) {
 	if f.HasActorTenantId() {
 		k, err := entuuid.FromBytes(f.GetActorTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "actor_tenant_id: %s", err)
+			return nil, pderr.At("actor_tenant_id", err)
 		}
 
 		ps = append(ps, entAudit.ActorTenantIdEQ(k))
@@ -1027,7 +1027,7 @@ func filterAudit(f *second.AuditFilter) (predicate.Audit, error) {
 	if f.HasCounterpartTenantId() {
 		k, err := entuuid.FromBytes(f.GetCounterpartTenantId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "counterpart_tenant_id: %s", err)
+			return nil, pderr.At("counterpart_tenant_id", err)
 		}
 
 		ps = append(ps, entAudit.CounterpartTenantIdEQ(k))
@@ -1044,28 +1044,28 @@ func filterAudit(f *second.AuditFilter) (predicate.Audit, error) {
 	if f.HasCallerId() {
 		k, err := entuuid.FromBytes(f.GetCallerId())
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "caller_id: %s", err)
+			return nil, pderr.At("caller_id", err)
 		}
 
 		ps = append(ps, entAudit.CallerIdEQ(k))
 	}
 	if f.HasDateCreatedFrom() {
 		if err := f.GetDateCreatedFrom().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_from: %s", err)
+			return nil, pderr.At("date_created_from", err)
 		}
 		ps = append(ps, entAudit.DateCreatedGTE(f.GetDateCreatedFrom().AsTime()))
 	}
 	if f.HasDateCreatedUntil() {
 		if err := f.GetDateCreatedUntil().CheckValid(); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "date_created_until: %s", err)
+			return nil, pderr.At("date_created_until", err)
 		}
 		ps = append(ps, entAudit.DateCreatedLT(f.GetDateCreatedUntil().AsTime()))
 	}
 	if f.HasDateCreatedFrom() && f.HasDateCreatedUntil() && !f.GetDateCreatedFrom().AsTime().Before(f.GetDateCreatedUntil().AsTime()) {
-		return nil, status.Error(codes.InvalidArgument, "date_created: date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
+		return nil, pderr.Invalidf("date_created_until", "date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entAudit.And(ps...), nil
@@ -1357,15 +1357,15 @@ func (s sinkHolder) List(ctx context.Context, req *second.HolderListRequest) (*s
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > HolderFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), HolderFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), HolderFilterLimit)
 		}
 
 		ps := make([]predicate.Holder, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterHolder(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -1385,7 +1385,7 @@ func (s sinkHolder) List(ctx context.Context, req *second.HolderListRequest) (*s
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -1475,7 +1475,7 @@ func filterHolder(f *second.HolderFilter) (predicate.Holder, error) {
 	if f.HasRef() {
 		p, err := bare.HolderPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
@@ -1488,7 +1488,7 @@ func filterHolder(f *second.HolderFilter) (predicate.Holder, error) {
 			// column is work nobody asked for.
 			k, err := entuuid.FromBytes(b)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "tenant: %s", err)
+				return nil, pderr.At("tenant.id", err)
 			}
 
 			ps = append(ps, entHolder.TenantIdEQ(k))
@@ -1499,7 +1499,7 @@ func filterHolder(f *second.HolderFilter) (predicate.Holder, error) {
 			// against whatever index that column has.
 			q, err := bare.TenantPick(w)
 			if err != nil {
-				return nil, err
+				return nil, pderr.At("tenant", err)
 			}
 
 			ps = append(ps, entHolder.HasTenantWith(q))
@@ -1522,7 +1522,7 @@ func filterHolder(f *second.HolderFilter) (predicate.Holder, error) {
 		}
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entHolder.And(ps...), nil
@@ -1550,11 +1550,11 @@ func (s sinkHolder) Watch(req *second.HolderWatchRequest, out grpc.ServerStreami
 	fs := req.GetFilters()
 	switch {
 	case len(fs) == 0:
-		return status.Error(codes.InvalidArgument,
-			"filters: a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open")
+		return pderr.Invalidf("filters",
+			"a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open")
 	case len(fs) > HolderFilterLimit:
-		return status.Errorf(codes.InvalidArgument,
-			"filters: %d of them, and %d is the most one watch carries", len(fs), HolderFilterLimit)
+		return pderr.Invalidf("filters",
+			"%d of them, and %d is the most one watch carries", len(fs), HolderFilterLimit)
 	}
 
 	// Resolved before anything is subscribed to, so a name that names
@@ -1698,8 +1698,8 @@ func (s sinkHolder) watchHolderKeys(
 	ks := make([]pdid.Id, 0, len(fs))
 	for i, f := range fs {
 		if !f.HasRef() {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters[%d]: a watch says which rows it is about by naming them", i)
+			return nil, pderr.Invalidf(fmt.Sprintf("filters[%d]", i),
+				"a watch says which rows it is about by naming them")
 		}
 		var also protoreflect.FieldDescriptor
 		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
@@ -1709,11 +1709,16 @@ func (s sinkHolder) watchHolderKeys(
 			return true
 		})
 		if also != nil {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
+			return nil, pderr.Invalidf(fmt.Sprintf("filters[%d]", i),
+				"a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", also.Name())
 		}
 
 		v, err := s.Get(ctx, second.HolderGetRequest_builder{Ref: f.GetRef()}.Build())
+		if status.Code(err) == codes.InvalidArgument {
+			// The reference is the caller's; any other failure is about the
+			// row or the server, and about no field.
+			err = pderr.At(fmt.Sprintf("filters[%d].ref", i), err)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -2652,15 +2657,15 @@ func (s sinkTenant) List(ctx context.Context, req *second.TenantListRequest) (*s
 
 	if fs := req.GetFilters(); len(fs) > 0 {
 		if len(fs) > TenantFilterLimit {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"filters: %d of them, and %d is the most one list carries", len(fs), TenantFilterLimit)
+			return nil, pderr.Invalidf("filters",
+				"%d of them, and %d is the most one list carries", len(fs), TenantFilterLimit)
 		}
 
 		ps := make([]predicate.Tenant, 0, len(fs))
 		for i, f := range fs {
 			p, err := filterTenant(f)
 			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "filters[%d]: %s", i, err)
+				return nil, pderr.At(fmt.Sprintf("filters[%d]", i), err)
 			}
 
 			ps = append(ps, p)
@@ -2680,7 +2685,7 @@ func (s sinkTenant) List(ctx context.Context, req *second.TenantListRequest) (*s
 	if v := req.GetAfter(); v != "" {
 		p, err := after(v, by, tag)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "after: %s", err)
+			return nil, pderr.At("after", err)
 		}
 
 		q.Where(p)
@@ -2770,13 +2775,13 @@ func filterTenant(f *second.TenantFilter) (predicate.Tenant, error) {
 	if f.HasRef() {
 		p, err := bare.TenantPick(f.GetRef())
 		if err != nil {
-			return nil, err
+			return nil, pderr.At("ref", err)
 		}
 
 		ps = append(ps, p)
 	}
 	if len(ps) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
+		return nil, pderr.Invalidf("", "a filter that names nothing")
 	}
 
 	return entTenant.And(ps...), nil
@@ -3140,8 +3145,8 @@ const pdSelectDepth = 8
 // own fields are its first level and each edge it fills one more.
 func pdSelectDepthOf(m protoreflect.Message) error {
 	if n := pdDepth(m, pdSelectDepth+1); n > pdSelectDepth {
-		return status.Errorf(codes.InvalidArgument,
-			"select: %d levels deep, and a select goes %d at most", n, pdSelectDepth)
+		return pderr.Invalidf("select",
+			"%d levels deep, and a select goes %d at most", n, pdSelectDepth)
 	}
 
 	return nil

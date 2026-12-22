@@ -33,8 +33,8 @@ const (
 // one.
 func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImportPath) {
 	// Every entity the Sink has something to say about: a list to answer, a
-	// name to fold, a tenancy to stamp, or a write that makes what a
-	// transaction was told about a row stale. They share one wrapper per
+	// name to fold, a tenancy to stamp, a write that makes what a transaction
+	// was told about a row stale, or one refused for a reason. They share one wrapper per
 	// entity because two wrappers over one service would each have to know
 	// about the other to pass the methods it did not override.
 	//
@@ -295,8 +295,8 @@ func emitSelectDepth(g *protogen.GeneratedFile) {
 	g.P("// own fields are its first level and each edge it fills one more.")
 	g.P("func pdSelectDepthOf(m ", r("Message"), ") error {")
 	g.P("	if n := pdDepth(m, pdSelectDepth+1); n > pdSelectDepth {")
-	g.P("		return ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ",")
-	g.P("			\"select: %d levels deep, and a select goes %d at most\", n, pdSelectDepth)")
+	g.P("		return ", pkgPderr.Ident("Invalidf"), "(\"select\",")
+	g.P("			\"%d levels deep, and a select goes %d at most\", n, pdSelectDepth)")
 	g.P("	}")
 	g.P("")
 	g.P("	return nil")
@@ -1100,15 +1100,15 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	if l.Filtered() {
 		g.P("	if fs := req.GetFilters(); len(fs) > 0 {")
 		g.P("		if len(fs) > ", e, "FilterLimit {")
-		g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ",")
-		g.P("				\"filters: %d of them, and %d is the most one list carries\", len(fs), ", e, "FilterLimit)")
+		g.P("			return nil, ", pkgPderr.Ident("Invalidf"), "(\"filters\",")
+		g.P("				\"%d of them, and %d is the most one list carries\", len(fs), ", e, "FilterLimit)")
 		g.P("		}")
 		g.P("")
 		g.P("		ps := make([]", (p.Ent + "/predicate").Ident(e), ", 0, len(fs))")
 		g.P("		for i, f := range fs {")
 		g.P("			p, err := filter", e, "(f)")
 		g.P("			if err != nil {")
-		g.P("				return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", \"filters[%d]: %s\", i, err)")
+		g.P("				return nil, ", pkgPderr.Ident("At"), "(", pkgFmt.Ident("Sprintf"), "(\"filters[%d]\", i), err)")
 		g.P("			}")
 		g.P("")
 		g.P("			ps = append(ps, p)")
@@ -1134,7 +1134,7 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 			g.P("		by, after, next, tag = order", e, n.Ident(), ", after", e, n.Ident(), ", next", e, n.Ident(), ", ", strconv.Quote(n.Name))
 		}
 		g.P("	default:")
-		g.P("		return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", \"order: %v is not an order this list is read in\", req.GetOrder())")
+		g.P("		return nil, ", pkgPderr.Ident("Invalidf"), "(\"order\", \"%v is not an order this list is read in\", req.GetOrder())")
 		g.P("	}")
 	}
 	g.P("	if req.GetReverse() {")
@@ -1147,7 +1147,7 @@ func emitList(g *protogen.GeneratedFile, v *Entity, s *Schema, p Paths, root pro
 	g.P("	if v := req.GetAfter(); v != \"\" {")
 	g.P("		p, err := after(v, by, tag)")
 	g.P("		if err != nil {")
-	g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", \"after: %s\", err)")
+	g.P("			return nil, ", pkgPderr.Ident("At"), "(\"after\", err)")
 	g.P("		}")
 	g.P("")
 	g.P("		q.Where(p)")
@@ -1308,7 +1308,7 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 			g.P("	if f.HasRef() {")
 			g.P("		p, err := ", p.Bare.Ident(e+"Pick"), "(f.GetRef())")
 			g.P("		if err != nil {")
-			g.P("			return nil, err")
+			g.P("			return nil, ", pkgPderr.Ident("At"), "(\"ref\", err)")
 			g.P("		}")
 			g.P("")
 			g.P("		ps = append(ps, p)")
@@ -1331,7 +1331,7 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 			g.P("			// column is work nobody asked for.")
 			g.P("			k, err := ", pkgEntUuid.Ident("FromBytes"), "(b)")
 			g.P("			if err != nil {")
-			g.P("				return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", \"", by.Edge, ": %s\", err)")
+			g.P("				return nil, ", pkgPderr.Ident("At"), "(\"", by.Edge, ".id\", err)")
 			g.P("			}")
 			g.P("")
 			g.P("			ps = append(ps, ", entPkg.Ident(pascal(by.Edge)+"IdEQ"), "(k))")
@@ -1346,7 +1346,7 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 			// even when the message is `shared.Thing`.
 			g.P("			q, err := ", p.Bare.Ident(goNameOf(by.Target)+"Pick"), "(w)")
 			g.P("			if err != nil {")
-			g.P("				return nil, err")
+			g.P("				return nil, ", pkgPderr.Ident("At"), "(\"", by.Edge, "\", err)")
 			g.P("			}")
 			g.P("")
 			g.P("			ps = append(ps, ", entPkg.Ident("Has"+pascal(by.Edge)+"With"), "(q))")
@@ -1368,7 +1368,7 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 		case ormpb.Type_TYPE_UUID:
 			g.P("		k, err := ", pkgEntUuid.Ident("FromBytes"), "(f.", get, "())")
 			g.P("		if err != nil {")
-			g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", \"", by.Field, ": %s\", err)")
+			g.P("			return nil, ", pkgPderr.Ident("At"), "(\"", by.Field, "\", err)")
 			g.P("		}")
 			g.P("")
 			g.P("		ps = append(ps, ", entPkg.Ident(col+"EQ"), "(k))")
@@ -1381,7 +1381,7 @@ func emitFilter(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoI
 		emitRangeFilter(g, v, r, entPkg)
 	}
 	g.P("	if len(ps) == 0 {")
-	g.P("		return nil, ", pkgStatus.Ident("Error"), "(", pkgCodes.Ident("InvalidArgument"), ", \"a filter that names nothing\")")
+	g.P("		return nil, ", pkgPderr.Ident("Invalidf"), "(\"\", \"a filter that names nothing\")")
 	g.P("	}")
 	g.P("")
 	g.P("	return ", entPkg.Ident("And"), "(ps...), nil")
@@ -1409,9 +1409,6 @@ func emitRangeFilter(g *protogen.GeneratedFile, v *Entity, r Range, entPkg proto
 	col := pascal(r.Field)
 	hasFrom, getFrom := v.has("Filter", r.FromName()), v.get("Filter", r.FromName())
 	hasUntil, getUntil := v.has("Filter", r.UntilName()), v.get("Filter", r.UntilName())
-	invalid := func(format string, args ...any) {
-		g.P(append([]any{"		return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ", ", strconv.Quote(format)}, append(args, ")")...)...)
-	}
 
 	if r.Type == ormpb.Type_TYPE_TIME {
 		for _, b := range []struct{ name, has, get, pred string }{
@@ -1420,7 +1417,7 @@ func emitRangeFilter(g *protogen.GeneratedFile, v *Entity, r Range, entPkg proto
 		} {
 			g.P("	if f.", b.has, "() {")
 			g.P("		if err := f.", b.get, "().CheckValid(); err != nil {")
-			invalid(b.name+": %s", ", err")
+			g.P("			return nil, ", pkgPderr.Ident("At"), "(", strconv.Quote(b.name), ", err)")
 			g.P("		}")
 			g.P("		ps = append(ps, ", entPkg.Ident(col+b.pred), "(f.", b.get, "().AsTime()))")
 			g.P("	}")
@@ -1435,9 +1432,11 @@ func emitRangeFilter(g *protogen.GeneratedFile, v *Entity, r Range, entPkg proto
 		g.P("	}")
 		g.P("	if f.", hasFrom, "() && f.", hasUntil, "() && f.", getFrom, "() >= f.", getUntil, "() {")
 	}
-	g.P("		return nil, ", pkgStatus.Ident("Error"), "(", pkgCodes.Ident("InvalidArgument"), ", ", strconv.Quote(fmt.Sprintf(
-		"%s: %s is not before %s, and the interval is [%s, %s): it holds nothing, so no row could match",
-		r.Field, r.FromName(), r.UntilName(), r.FromName(), r.UntilName())), ")")
+	// At the bound that ends it, which is a field of the filter; the column is
+	// not one, and a violation at it would be a box no form has.
+	g.P("		return nil, ", pkgPderr.Ident("Invalidf"), "(", strconv.Quote(r.UntilName()), ", ", strconv.Quote(fmt.Sprintf(
+		"%s is not before %s, and the interval is [%s, %s): it holds nothing, so no row could match",
+		r.FromName(), r.UntilName(), r.FromName(), r.UntilName())), ")")
 	g.P("	}")
 }
 
