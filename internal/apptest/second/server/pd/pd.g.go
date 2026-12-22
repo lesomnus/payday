@@ -505,8 +505,9 @@ func (s Sink) WithRelations(g *relation.Guard) Sink {
 // Made from the walled server the served stack stands on, after
 // WithRelations: what it is told after this is not seen. Find it through the
 // stack rather than keep a copy beside it, so a Guard given where the stack
-// is built is the one asked. The function ResourceProjector is this without
-// the relations, and with a scope the caller has to pass again.
+// is built is the one asked. A layer that changes what a Get answers is not
+// asked: wrap this projector with its equivalent for a recorded image before
+// serving Resources.
 //
 //	walled, ok := app.Find[pd.Sink](stack)
 //	guard := c.Server.Guard(policy)
@@ -7954,26 +7955,10 @@ var resourceSecrets = map[protoreflect.FullName][]protoreflect.FieldNumber{}
 
 func publicResource(v proto.Message) proto.Message { return resource.Redact(v, resourceSecrets) }
 
-// ResourceProjector applies current Get authorization and scope to the historical
-// root row. Related rows are read as they are now, failing closed if gone.
-// Scope must be the one installed on the serving stack, and the guard built from
-// the configuration the interceptors are (`config.ServerConfig.Guard`), told the
-// public set the authentication interceptor is (`Guard.Public`). Custom
-// Get layers must wrap this projector with their historical equivalent before
-// serving Resources.
-//
-// It asks no relationship engine: a `relation.Guard` installed on the sink
-// (Sink.WithRelations) is not seen here, and the stream sends what the sink's
-// Get would hide. Sink.ResourceProjector is this with the sink's own scope and
-// its relations, and is what to serve.
-func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) resource.Project {
-	return resourceProjector(db, scope, guard, nil)
-}
-
-// resourceProjector is ResourceProjector, asking `relations` -- when it is not
-// nil -- about each image the guard and the scope let through; see
-// Sink.ResourceProjector. One body for both, so that the one an app serves
-// and the one it used to cannot come to differ in anything but that.
+// resourceProjector applies current Get authorization and scope to the historical
+// root row, and asks `relations` -- when it is not nil -- about each image the
+// guard and the scope let through; see Sink.ResourceProjector, which makes it.
+// Related rows are read as they are now, failing closed if gone.
 func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, relations *relation.Guard) resource.Project {
 	return func(ctx context.Context, message proto.Message) (proto.Message, error) {
 		switch v := message.(type) {

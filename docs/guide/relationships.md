@@ -887,12 +887,7 @@ decides:
   is said as gone, as a row walled off is, and the stream goes on.
 - **An image on the resource stream**: asked about by its identifier once the
   wall and the scope let it through, through the projector the sink makes
-  ([above](#the-resource-stream)). An app that serves the function
-  `pd.ResourceProjector` instead asks nothing there; `pd doctor` says so of
-  an app that builds a Guard (`pd.NewRelations`) and refers to the function,
-  in any file some build of the app could include. It reads the syntax, and
-  does not see what only the types would show: a Guard built otherwise, or
-  the function reached through another package that re-exports it.
+  ([above](#the-resource-stream)).
 - **By name** (an alias, a slug): resolved once to a key through the wall --
   the row and every row the name goes through, each narrowed by its own
   entity's scope -- inside the server, and checked whether or not it names a
