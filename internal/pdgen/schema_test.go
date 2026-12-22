@@ -585,6 +585,27 @@ message Site {
 		}
 	})
 
+	t.Run("an overlay's field is anywhere but where payday's next one goes", func(t *testing.T) {
+		for n, kept := range map[int]bool{99: false, 100: true, 150: true, 199: true, 200: false} {
+			_, err := readAs(t, "payday", tenantOf("payday")+holder(fmt.Sprintf("  string badge = %d;\n", n)))
+			if !kept {
+				if err != nil {
+					t.Errorf("%d: %v", n, err)
+				}
+				continue
+			}
+			want := fmt.Sprintf(`payday.Holder: %d is kept for payday, and "badge" is at it: 100..199 of payday's own entities`, n)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%d: want %q, got %v", n, want, err)
+			}
+		}
+
+		// An app's own entity has them all.
+		if _, err := read(t, tenant+entity("Robot", `domain: 7, global: {}`, `string badge = 150;`)); err != nil {
+			t.Error(err)
+		}
+	})
+
 	for _, tt := range []struct {
 		what string
 		body string
@@ -1198,8 +1219,7 @@ func TestAnEntityWithNoHeaderIsFine(t *testing.T) {
 //
 // 1 is the key, 2 is the tenant, 4..7 are the alias, the name, the description
 // and the labels. An entity that does not want one of them leaves the number
-// empty -- which is what keeps payday able to add a header field later without
-// every app having spent that number on something else.
+// empty -- which is what gives one it wants later its place.
 func TestAHeaderFieldSomewhereElseIsRefused(t *testing.T) {
 	_, err := read(t, `
 		message Tenant {

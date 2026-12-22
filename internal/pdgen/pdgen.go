@@ -21,6 +21,8 @@ package pdgen
 import (
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -747,7 +749,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 			"no (payday.entity) option: every entity has to say what its identifiers "+
 				"name and whether its rows are behind the tenant wall\n\n"+
 				"    option (payday.entity) = {domain: %d, tenanted: {via: \"tenant\"}};",
-			suggestDomain(e))
+			suggestDomain(string(e.FullName())))
 	}
 
 	if _, err := pdcolumn.Resolve(m.Desc, opts.GetColumns()); err != nil {
@@ -759,7 +761,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 	case d == 0:
 		return nil, fmt.Errorf("domain: 0 is what an identifier nothing registered reads as, so nothing may hold it")
 	case d > 255:
-		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; it must be 1..255", d)
+		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; an app's own are %d..%d", d, AppDomainMin, AppDomainMax)
 	}
 
 	assets, claimed, holding, err := readAssets(e, m)
@@ -1435,16 +1437,17 @@ func edge(e graph.Entity, name string) (graph.Edge, bool) {
 }
 
 // suggestDomain answers with a number nothing is likely to be using, for the
-// message that tells somebody what to write. It is a hint and not an
-// allocation: two entities that take the hint at once are caught by [check].
-func suggestDomain(e graph.Entity) uint32 {
+// message that tells somebody what to write, and always one of the app's own
+// ([AppDomainMin]). It is a hint and not an allocation: two entities that take
+// the hint at once are caught by [check].
+func suggestDomain(name string) uint32 {
 	var h uint32 = 2166136261
-	for _, c := range []byte(e.FullName()) {
+	for _, c := range []byte(name) {
 		h ^= uint32(c)
 		h *= 16777619
 	}
 
-	return h%255 + 1
+	return AppDomainMin + h%(AppDomainMax-AppDomainMin+1)
 }
 
 // Sorted answers with the entities by full name, for output that does not
@@ -1547,14 +1550,13 @@ func (l *List) Filtered() bool {
 //
 // # How its fields are numbered
 //
-// The filter fields of `by` are numbered `1, 2, ...` in the order `by` is
-// written. A range's two are numbered from the entity field's own number `n`
-// -- `From` is `1000 + 2n`, `Until` is `1001 + 2n` -- in a block `by` does
-// not reach (generation refuses a `by` of 1000 entries). So a `by` entry
-// added, removed or moved moves no range field's number, a range entry added,
-// removed or moved moves no other field's, and a client generated before
-// either reads every field it knew where it was. An app may rely on this; it
-// is written in docs/guide/schema.md.
+// A filter field of `by` has the entity field's own number `n` ([By.Number]). A
+// range's two are numbered from it -- `From` is `1000 + 2n`, `Until` is
+// `1001 + 2n` -- in a block `by` does not reach, since generation refuses a
+// `by` of a field numbered 1000 or above. So no entry added to, removed from or
+// moved within either list moves a number of any other, and a client generated
+// before the change reads every field it knew where it was. An app may rely on
+// this; it is written in docs/guide/schema.md.
 type Range struct {
 	// Field is the entity field bounded, and Number its number.
 	Field  string
@@ -1565,7 +1567,8 @@ type Range struct {
 	Type ormpb.Type
 }
 
-// rangeBase is where a range's filter fields are numbered from; see [Range].
+// rangeBase is where a range's filter fields are numbered from, and what every
+// field of `by` is numbered below; see [Range].
 const rangeBase = 1000
 
 // FromNumber and UntilNumber are the numbers of the two filter fields of the
@@ -1586,6 +1589,33 @@ type NamedOrder struct {
 	// the entity's -- `order<E><ident>`, `after<E><ident>` -- which is the
 	// name in Go's case unless that meets another's; see [Schema.nameOrders].
 	ident string
+}
+
+// Number is the order's value in the request's enum, made of its name: the low
+// 31 bits of the name's FNV-1a, which is what an enum's value may be.
+//
+// # Why the name
+//
+// A client generated before a change sends the number it was generated with, so
+// one that comes to mean another order answers it in an order it did not ask
+// for, and nothing says so. An order has no field whose number it could take,
+// and its place among the others moves with them. Its name is what a request
+// and the generated constants already know it by: declaring, taking out or
+// moving another order leaves it alone, and an order renamed, or taken out, is
+// a number the server does not know and refuses, never another's.
+//
+// A number written in the schema was the other way, and says no more: it is one
+// more thing to write, it is refused when it is missing or repeated, and one
+// given again to another order after its first is gone is what this cannot do.
+//
+// Two names with one number are refused by [readList]; that is one pair in two
+// thousand million, and one of them is then called something else. The function
+// is part of every app's contract: changing it moves every number there is.
+func (n NamedOrder) Number() int32 {
+	h := fnv.New32a()
+	h.Write([]byte(n.Name))
+
+	return int32(h.Sum32() & math.MaxInt32)
 }
 
 // Ident is [NamedOrder.ident], or the name in Go's case for an order no
@@ -1644,6 +1674,12 @@ type By struct {
 	// Ref says this is the reference that names a row, which is what the
 	// generated servers already know how to turn into a predicate.
 	Ref bool
+
+	// Number is the filter field's: the number of the entity's field or edge
+	// it compares, and of the key for the reference, which names the row the
+	// key does. A schema never gives a field's number to another, so neither
+	// does a filter.
+	Number int
 
 	// Field is the column compared for equality, empty when Ref or Edge.
 	Field string
@@ -1733,6 +1769,7 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 	v.Order = order
 
 	seen := map[string]bool{}
+	numbers := map[int32]string{0: "unspecified"}
 	for i, o := range opts.GetOrders() {
 		name := o.GetName()
 		at := fmt.Sprintf("orders[%d]", i)
@@ -1754,12 +1791,29 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 		if len(order) == 0 {
 			return fmt.Errorf("list: orders.%s: says no columns, and an order that is the key alone is the default already", name)
 		}
-		v.Orders = append(v.Orders, NamedOrder{Name: name, Order: order})
+
+		n := NamedOrder{Name: name, Order: order}
+		if was, ok := numbers[n.Number()]; ok {
+			return fmt.Errorf(
+				"list: %s: %q has the number of %q, %d: an order is numbered by its name, so that a client "+
+					"generated before a change asks for the order it asked for, and these two names make one number. "+
+					"Call one of them something else", at, name, was, n.Number())
+		}
+		numbers[n.Number()] = name
+		v.Orders = append(v.Orders, n)
 	}
 
+	// What each filter field is called, since two entries with one name are one
+	// field said twice -- and an entity's own `ref`, named by its number, is
+	// called what the reference is.
+	asked := map[string]bool{}
 	for _, w := range opts.GetBy() {
 		if w.GetName() == "ref" && w.GetNumber() == 0 {
-			v.By = append(v.By, By{Ref: true})
+			if asked["ref"] {
+				return fmt.Errorf("list: by: %q is named twice, and a filter has one field of a name", "ref")
+			}
+			asked["ref"] = true
+			v.By = append(v.By, By{Ref: true, Number: int(e.Key().Number())})
 			continue
 		}
 
@@ -1767,6 +1821,10 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 		if err != nil {
 			return err
 		}
+		if asked[name] {
+			return fmt.Errorf("list: by: %q is named twice, and a filter has one field of a name", name)
+		}
+		asked[name] = true
 
 		if d, ok := edge(e.Entity, name); ok {
 			// An edge, which is a foreign key and therefore a column. A filter
@@ -1779,7 +1837,13 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 					name)
 			}
 
+			n, err := byNumber(e, name, int(d.Number()))
+			if err != nil {
+				return err
+			}
+
 			v.By = append(v.By, By{
+				Number: n,
 				Edge:   name,
 				Target: string(d.Target().FullName()),
 			})
@@ -1792,8 +1856,12 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 			return fmt.Errorf(
 				"list: by: %s has no field or edge %q", e.FullName(), name)
 		}
+		n, err := byNumber(e, name, int(f.Number()))
+		if err != nil {
+			return err
+		}
 		if isStringMap(f) {
-			v.By = append(v.By, By{Field: name, Type: f.Type(), Map: true})
+			v.By = append(v.By, By{Number: n, Field: name, Type: f.Type(), Map: true})
 			continue
 		}
 		if protoTypeOf(f.Type()) == "" {
@@ -1802,7 +1870,7 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 					"something this generator writes for that. An RPC somebody wrote can",
 				name, f.Type())
 		}
-		v.By = append(v.By, By{Field: name, Type: f.Type()})
+		v.By = append(v.By, By{Number: n, Field: name, Type: f.Type()})
 	}
 
 	if err := readRange(e, v, opts.GetRange()); err != nil {
@@ -1817,6 +1885,25 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 
 	e.List = v
 	return nil
+}
+
+// byNumber is the number of the filter field that compares the entity's field
+// or edge `name`, numbered `n` -- which is `n` -- and refuses the two that have
+// none of their own: the key, whose number is the reference's, and one in the
+// block a range is numbered in.
+func byNumber(e *Entity, name string, n int) (int, error) {
+	switch {
+	case n == int(e.Key().Number()):
+		return 0, fmt.Errorf(
+			"list: by: %q is the key, and a filter names a row with `ref`, which takes the key or any other "+
+				"way the row is named; say {name: \"ref\"}", name)
+	case n >= rangeBase:
+		return 0, fmt.Errorf(
+			"list: by: %q is field %d, and its filter field would have that number: a filter's fields from %d up "+
+				"bound a range. Filter by a field numbered below %d, or write the RPC", name, n, rangeBase, rangeBase)
+	}
+
+	return n, nil
 }
 
 // rangeTypes are the columns a range may bound: a time, and an integer of the
@@ -1841,12 +1928,6 @@ const maxFieldNumber = 536870911
 // numbered where protobuf does not allow it, and a filter field name another
 // filter field has.
 func readRange(e *Entity, v *List, refs []*ormpb.Ref) error {
-	if len(v.By) >= rangeBase {
-		// What keeps `by`'s numbers below the block a range is numbered in.
-		return fmt.Errorf("list: by: %d entries, and a filter's fields from %d up are a range's; "+
-			"a filter about that many things is an RPC somebody writes", len(v.By), rangeBase)
-	}
-
 	// Every name the filter message has so far, and what it is.
 	taken := map[string]string{}
 	for _, by := range v.By {
@@ -2243,10 +2324,10 @@ func isTimestamp(f protoreflect.FieldDescriptor) bool {
 //
 // # Why the number is refused too
 //
-// The read does not use numbers, so a `name` at 9 costs nothing today. What
-// they buy is tomorrow: 4..7 and 13..15 are reserved so that payday can add a
-// header field later without every app having spent that number on something
-// else, and a reservation nothing enforces reserves nothing. Asking only where
+// The read does not use numbers, and a `name` at 9 would be read. What they
+// are for is a header that is the same in every entity, and in one that wants
+// a `labels` or a `date_updated` later: its number is empty then only if
+// nothing else could be put there meanwhile. Asking only where
 // the header's names sit did not enforce it -- `string binding_id = 4` is
 // another name, so it passed, and spent the number -- so each held number is
 // asked what sits there, by name and by shape.
@@ -2294,9 +2375,8 @@ func (s *Schema) checkHeader() error {
 							"    %s %s = %d;\n\n"+
 							"The numbers are the rule rather than the convention: 1 is the key, 2 is "+
 							"the tenant, 4..7 are the alias, the name, the description and the labels. "+
-							"An entity that does not want one of them leaves the number empty, which "+
-							"is what keeps payday able to add a header field later without every app "+
-							"having spent it on something else",
+							"An entity that does not want one of them leaves the number empty, so "+
+							"that one it wants later has its place",
 						v.FullName(), want.Name, f.Number(), want.At,
 						protoTypeOf(want.Type), want.Name, want.At)
 				}

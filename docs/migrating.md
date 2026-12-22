@@ -74,6 +74,63 @@ On a page it is `reasonOf(err) === Reason.PatchTestFailed`, from
 - **A search** reports `REASON_TOO_MANY` for `TOO_MANY_READABLE` alone. A `List`
   of your own that answers `ResourceExhausted` for something else now fails the
   search, as any other error of it does.
+## A filter's field has the number of the field it compares, and an order the number its name makes
+
+**It applies to you** if an entity of yours says `list: {by: ...}` or `orders:`,
+or if a client of yours filters payday's `Holder`, `Audit`, `Access`, `Event` or
+`Fact`. The numbers in the generated `<E>Filter` and `<E>ListOrder` move at the
+next `go tool pd gen`: a field of `by` was numbered by its place in the list and
+has the number of the entity's field or edge now (`ref` has the key's, 1), and
+an order by its place and now by its name. `ref` written first and a `tenant` at
+2 written second stay where they were; `HolderFilter.labels` goes from 3 to 7.
+
+**Generate the server and every client together, and deploy them so**: the
+page, the command line, and any app that links your generated Go. Nothing fails
+to compile, and a client generated before asks the server something else:
+
+- by a number no field has now: a filter that says only that is refused,
+  `InvalidArgument`, `a filter that names nothing`. One that says more is
+  **answered without it**: more rows than were asked for, never past the wall.
+- by a number another field has now: that field's filter. A reference to a
+  holder read as one to a tenant matches nothing, and the page is empty.
+- in a named order: refused, `InvalidArgument`, `order: 1 is not an order this
+  list is read in`.
+
+`buf breaking` in your CI refuses the contract once (`FIELD_NO_DELETE`,
+`FIELD_SAME_NAME`, `FIELD_SAME_JSON_NAME`, `ENUM_VALUE_NO_DELETE` on
+`*_svc.g.proto`): except those files for the one change.
+
+`pd gen` now refuses three entries of `by`: the key (say `{name: "ref"}`), a
+field numbered 1000 or above, and one said twice. [The
+guide](guide/schema.md#5-list--the-page) has what the numbers keep from here on.
+
+## payday's numbers are refused to an app: a domain outside 7..247, and 100..199 of its entities
+
+**It applies to you** if an entity of your own says a `domain` in `1`..`6` or
+`248`..`255`, or if an overlay in `proto/ext/payday/` has a field numbered 100 to
+199. `go tool pd gen` refuses each by name.
+
+- **The domain** has to be one in 7..247 that nothing of yours holds. It is in
+  every identifier the entity ever issued, so a deployment with rows has to
+  issue them again. An entity at 5 or 6 stays there where the app gives payday's
+  `Archived` or `Access` another number, [as before](guide/schema.md#when-yours-hold-5-or-6-paydays-archived-and-access).
+- **The field** moves to 8..12, 16..99 or from 200. The column is named by the
+  field's name and keeps its rows; a client generated before reads the field by
+  its old number, so generate them together.
+
+## The outbox has no index of its own
+
+**It applies to you** if a deployment of yours has a database made before this.
+`outbox_queue` was the primary key's index a second time, and the schema does
+not declare it any more. Nothing has to be done: a migration drops no index and
+a server starts over one more than it declares, and until it is dropped each
+write to the queue keeps it up for no reader. To drop it, on PostgreSQL:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS outbox_queue;
+```
+
+An app that writes its migrations as files gets a `DROP INDEX` in the next one.
 
 ## The resource stream's projector is made by the walled sink alone
 

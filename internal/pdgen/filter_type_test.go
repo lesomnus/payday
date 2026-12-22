@@ -28,9 +28,9 @@ func TestFilterPreservesDeclaredUUIDType(t *testing.T) {
 	require.NoError(t, err)
 	overlay := pdgen.Proto(schema.Entities, "test")
 	require.Contains(t, overlay, `import "orm.proto";`)
-	require.Contains(t, overlay, `bytes subject = 1 [(orm.field) = {type: TYPE_UUID}];`)
+	require.Contains(t, overlay, `bytes subject = 8 [(orm.field) = {type: TYPE_UUID}];`)
 	require.NotContains(t, overlay, "nullable:")
-	require.Contains(t, overlay, "string alias = 2;")
+	require.Contains(t, overlay, "string alias = 4;")
 	// Compile the generated overlay and prove an actual descriptor consumer sees
 	// the semantic type. Merely matching generated text can miss an unused import
 	// or an option that never reaches the compiled field.

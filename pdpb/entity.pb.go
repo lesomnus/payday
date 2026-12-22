@@ -488,8 +488,11 @@ type Entity_builder struct {
 	// carrying the domain at all -- so reusing a number makes an old identifier
 	// start lying about what it was.
 	//
-	// 1..255. Zero is what an identifier nothing registered reads as, so nothing
-	// may hold it.
+	// An app's own entities are 7..247. 1..6 and 248..255 are payday's, for the
+	// tables every app has and the ones it has yet to add, and `pd gen` refuses
+	// one of the app's there -- but for 5 or 6 where the app gives the entity
+	// payday has at it another number (`payday.Domains`). Zero is what an
+	// identifier nothing registered reads as, so nothing may hold it.
 	Domain uint32
 	// Name is what a person writes this domain as, which is the part after `#`
 	// of a slug: `@acme/arm-01#robot`.
@@ -2074,6 +2077,11 @@ type Entity_List_builder struct {
 	// is not a limitation being apologised for: a rule about what a caller may
 	// ask has a reason, and a reason belongs beside the code that acts on it
 	// rather than in a declaration that can only carry the number.
+	//
+	// The filter field has the number of the entity's own field or edge, and
+	// `ref` has the key's, so an entry added, removed or moved moves no other's
+	// number. The key itself is refused, since `ref` names a row by it, and so
+	// is a field numbered 1000 or above, where `range` begins.
 	By []*ormpb.Ref
 	// Size is how many rows a request that did not say gets, and Max is the
 	// most it gets however loudly it asks.
@@ -2107,6 +2115,11 @@ type Entity_List_builder struct {
 	// Any order can also be read backwards, every column the other way round
 	// at once (the request's `reverse`), which the same index walks from the
 	// other end; that one needs declaring nowhere.
+	//
+	// An order's value in the request's enum is made of its name, so an order
+	// added, removed or moved moves no other's. One renamed is another order:
+	// a client generated before is refused it, and never answered in one it
+	// did not ask for.
 	Orders []*Entity_NamedOrder
 	// Range names the fields a filter may bound: a time or an integer, each
 	// asked as a half-open interval -- `<field>_from`, which the interval holds,
@@ -2120,9 +2133,9 @@ type Entity_List_builder struct {
 	// is not one a declaration can promise.
 	//
 	// The two filter fields are numbered from the entity field's own number
-	// `n`, `1000 + 2n` and `1001 + 2n`, and not from where the entry is
-	// written: `by` numbers its fields `1, 2, ...` in its order, so neither list
-	// moves a number of the other's when an entry is added, removed or moved.
+	// `n`, `1000 + 2n` and `1001 + 2n`, and a field of `by` is `n` itself, below
+	// 1000: an entry added to, removed from or moved within either list moves
+	// no other's number.
 	Range []*ormpb.Ref
 }
 
@@ -2202,7 +2215,8 @@ func (x *Entity_NamedOrder) SetOrder(v []*Entity_Order) {
 type Entity_NamedOrder_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	// Name is what a request names it by: lower case, words joined by `_`.
+	// Name is what a request names it by: lower case, words joined by `_`. It
+	// is what the order is numbered by as well; see [List.orders].
 	Name  string
 	Order []*Entity_Order
 }

@@ -95,7 +95,8 @@ func (x EntitlementValue) Number() protoreflect.EnumNumber {
 //
 // **The numbers declared here are payday's**, its 8..12 and 16..17 among
 // them. An overlay in `proto/ext/payday/entitlement.ext.proto` adds indexes,
-// and fields at the numbers left empty.
+// and fields at the numbers left empty, all but 100..199, which are kept for
+// the fields payday adds later.
 type Entitlement struct {
 	state                    protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Id            []byte                 `protobuf:"bytes,1,opt,name=id"`

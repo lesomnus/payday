@@ -39,8 +39,11 @@ export type Entity = Message<"payday.Entity"> & {
    * carrying the domain at all -- so reusing a number makes an old identifier
    * start lying about what it was.
    *
-   * 1..255. Zero is what an identifier nothing registered reads as, so nothing
-   * may hold it.
+   * An app's own entities are 7..247. 1..6 and 248..255 are payday's, for the
+   * tables every app has and the ones it has yet to add, and `pd gen` refuses
+   * one of the app's there -- but for 5 or 6 where the app gives the entity
+   * payday has at it another number (`payday.Domains`). Zero is what an
+   * identifier nothing registered reads as, so nothing may hold it.
    *
    * @generated from field: uint32 domain = 1;
    */
@@ -735,6 +738,11 @@ export type Entity_List = Message<"payday.Entity.List"> & {
    * ask has a reason, and a reason belongs beside the code that acts on it
    * rather than in a declaration that can only carry the number.
    *
+   * The filter field has the number of the entity's own field or edge, and
+   * `ref` has the key's, so an entry added, removed or moved moves no other's
+   * number. The key itself is refused, since `ref` names a row by it, and so
+   * is a field numbered 1000 or above, where `range` begins.
+   *
    * @generated from field: repeated orm.Ref by = 3;
    */
   by: Ref[];
@@ -787,6 +795,11 @@ export type Entity_List = Message<"payday.Entity.List"> & {
    * at once (the request's `reverse`), which the same index walks from the
    * other end; that one needs declaring nowhere.
    *
+   * An order's value in the request's enum is made of its name, so an order
+   * added, removed or moved moves no other's. One renamed is another order:
+   * a client generated before is refused it, and never answered in one it
+   * did not ask for.
+   *
    * @generated from field: repeated payday.Entity.NamedOrder orders = 7;
    */
   orders: Entity_NamedOrder[];
@@ -804,9 +817,9 @@ export type Entity_List = Message<"payday.Entity.List"> & {
    * is not one a declaration can promise.
    *
    * The two filter fields are numbered from the entity field's own number
-   * `n`, `1000 + 2n` and `1001 + 2n`, and not from where the entry is
-   * written: `by` numbers its fields `1, 2, ...` in its order, so neither list
-   * moves a number of the other's when an entry is added, removed or moved.
+   * `n`, `1000 + 2n` and `1001 + 2n`, and a field of `by` is `n` itself, below
+   * 1000: an entry added to, removed from or moved within either list moves
+   * no other's number.
    *
    * @generated from field: repeated orm.Ref range = 8;
    */
@@ -827,7 +840,8 @@ export const Entity_ListSchema: GenMessage<Entity_List> = /*@__PURE__*/
  */
 export type Entity_NamedOrder = Message<"payday.Entity.NamedOrder"> & {
   /**
-   * Name is what a request names it by: lower case, words joined by `_`.
+   * Name is what a request names it by: lower case, words joined by `_`. It
+   * is what the order is numbered by as well; see [List.orders].
    *
    * @generated from field: string name = 1;
    */

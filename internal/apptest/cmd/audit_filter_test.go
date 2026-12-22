@@ -232,9 +232,11 @@ func TestTheTrailListedByWhatALineSaysIsStillWalled(t *testing.T) {
 }
 
 // TestTheTrailIsListedForAClientThatKnowsFiveFilters is a request as a client
-// generated before payday#489 sends it, written as the bytes it is on the
-// wire: filters of the five identifiers, at 1 to 5, and nothing at 6 to 9.
-// It answers what it answered then -- a field it did not send is no condition.
+// sends it that was generated when the trail was filtered by its five
+// identifiers alone, written as the bytes it is on the wire: each at the
+// number of the trail's own field, which no field added to the filter since
+// moved. It answers what it answered then -- a field it did not send is no
+// condition.
 func TestTheTrailIsListedForAClientThatKnowsFiveFilters(t *testing.T) {
 	l := arrange489(t)
 
@@ -249,8 +251,8 @@ func TestTheTrailIsListedForAClientThatKnowsFiveFilters(t *testing.T) {
 
 	wire := []byte{}
 	for _, f := range [][]byte{
-		filter(protowire.Number(1), l.direct.ObjectId[:]),
-		filter(protowire.Number(2), l.actor[:], protowire.Number(3), l.b.Tenant.Bytes()),
+		filter(protowire.Number(11), l.direct.ObjectId[:]),
+		filter(protowire.Number(8), l.actor[:], protowire.Number(2), l.b.Tenant.Bytes()),
 	} {
 		wire = protowire.AppendTag(wire, 1, protowire.BytesType)
 		wire = protowire.AppendBytes(wire, f)
