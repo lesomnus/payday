@@ -43,9 +43,11 @@ package acme;
 option (payday.app) = {};
 ```
 
-One file in the package is enough — the option is about the **package**, and
-presence is the whole of it. Setting it in two packages is refused: two answers
-to "where do payday's entities go" is the thing it exists to prevent.
+One file in the package is enough — the option is about the **package**, and for
+this question its presence is the whole of the answer. What is written inside it
+is what the app opts into, such as [a past](past.md) or [meters](meters.md).
+Setting it in two packages is refused: two answers to "where do payday's
+entities go" is the thing it exists to prevent.
 
 ### Why you would want two
 
@@ -164,7 +166,7 @@ distinct paths.
 | | |
 | --- | --- |
 | **Identifiers** | already compatible. A tenant is domain 1 in every payday app and a `pdid` is unique without coordination, so a row minted by one is nameable by the other |
-| **`payday.` on the wire** | two names survive, in every payday app: `payday.ResourceService` and `payday.TokenService`. Both are deliberate — they are transports and not domain concepts, there is nothing per app in either, and a generic client finds them by those names |
+| **`payday.` on the wire** | shared by name: `payday.ResourceService`, `payday.TokenService` and `payday.GrantService`, the methods of a file's request, and the field types `payday.Asset` and `payday.EditableImage`. Deliberate — none is a domain concept, there is nothing per app in any, and a generic client finds them by those names. [The whole list](../schema.md#3-whose-names-these-are) |
 | **Everything else** | separate. Two schemas, two databases, two walls, two sets of servers |
 
 `directory.Holder` and `fleet.Holder` are two messages with two histories, and

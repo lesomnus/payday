@@ -278,7 +278,7 @@ type App_builder struct {
 	//
 	// Here and not on the entity, because a meter may count payday's own
 	// entities as well as the app's -- a seat is a Holder -- and an overlay may
-	// add nothing to payday's declaration of one.
+	// add no meter to payday's declaration of one.
 	Meters []*Meter
 	// Entitlements opts this app into a copy of what each of its tenants is
 	// entitled to, kept in its own database and read inside the transaction of
@@ -303,7 +303,7 @@ type App_builder struct {
 	// [Accounts].
 	//
 	// Here rather than on the holder, because the holder is payday's entity and
-	// an overlay may add nothing to payday's declaration of one.
+	// an overlay may add only its page and its search to payday's declaration.
 	Accounts *Accounts
 	// Search opts this app into a queue of the rows whose search documents are
 	// stale, kept in its own database and written in the transaction of each

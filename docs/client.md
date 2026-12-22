@@ -184,11 +184,12 @@ $ go tool pd sandbox init .
 ```
 
 It writes `wasm/main.go` — the second entry point — and the page's half:
-`ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox-page.tsx`, and a `ts/vite.config.ts`
+`ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox-page.tsx`, a `ts/vite.config.ts`
 carrying the two settings the page needs plus the compression a demo build
-wants. Then it prints what is left to type, the build among it, which is not run
-for you because it fetches a module and writes tens of megabytes. The build is
-a command of its own, run again after every change to the Go:
+wants, and a `ts/.gitignore` for what the build below writes. Then it prints
+what is left to type, the build among it, which is not run for you because it
+fetches a module and writes tens of megabytes. The build is a command of its
+own, run again after every change to the Go:
 
 ```sh
 $ go tool pd sandbox build .
@@ -736,10 +737,13 @@ lives on any row. So the query layer mirrors its own answers under the same
 identity (`Store.blob`), and restoration is **synchronous** — a reopened page
 draws the list on its first frame.
 
-The mirror is stamped with a digest of field numbers, names and kinds. A
+The mirror is stamped with a digest of each entity's name and version field, and
+of its fields' numbers, names and kinds — scalar, enum, message, list or map. A
 mismatch throws the whole mirror away rather than reinterpreting it: an old
 shape read back as the current one is a screen that is wrong with nothing having
-failed.
+failed. A change within a kind is not in the digest — an `int64` made a
+`string`, another enum or message type, a field inside a nested message — so a
+mirror written before one is kept.
 
 ### A reply says what it was asked
 

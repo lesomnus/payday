@@ -84,7 +84,7 @@ message App {
   //
   // Here and not on the entity, because a meter may count payday's own
   // entities as well as the app's -- a seat is a Holder -- and an overlay may
-  // add nothing to payday's declaration of one.
+  // add no meter to payday's declaration of one.
   repeated Meter meters = 4;
 
   // Entitlements opts this app into a copy of what each of its tenants is
@@ -111,7 +111,7 @@ message App {
   // [Accounts].
   //
   // Here rather than on the holder, because the holder is payday's entity and
-  // an overlay may add nothing to payday's declaration of one.
+  // an overlay may add only its page and its search to payday's declaration.
   Accounts accounts = 6;
 
   // Search opts this app into a queue of the rows whose search documents are

@@ -210,19 +210,19 @@ payday options lack something, the registry is behind the payday you moved to:
 `go get` without `-u`, so payday's own dependencies move to what payday
 requires and no further.
 
-Name a commit. payday tags no versions of its Go module, so `latest` is no
-version anybody chose: it is whatever `main` is the moment `go get` asks -- a
-commit nobody upgrading has read, and not the one the next person to run the
-same command gets. A commit is the payday you looked at, and it is what the
-pull request can say it moved to. roster's upgrade to the payday that brought
-`pd upgrade` was `--payday 56a32f4`.
+Name a commit, or a release's tag. `latest` is the newest release that is not
+retracted, and while there is none, whatever `main` is the moment `go get` asks
+-- either way a payday nobody upgrading has read, and not always the one the
+next person to run the same command gets. A commit or a tag is the payday you
+looked at, and it is what the pull request can say it moved to. roster's
+upgrade to the payday that brought `pd upgrade` was `--payday 56a32f4`.
 
-Its two tags besides `ts/v*`, the npm package's, are retracted: v0.1.0, pushed
-by accident on 2026-10-29 and deleted since, which the module proxy keeps, and
-v0.1.1, which publishes that retraction in its `go.mod` and retracts itself.
-Until v0.1.1 was published, `latest` was v0.1.0. The go command takes no
-retracted tag for a commit's version or for the base of a pseudo-version, so a
-commit is still `v0.0.0-<time>-<hash>`.
+Tags named `ts/v*` are the npm package's. Two of the Go module's are retracted
+and are no release: v0.1.0, pushed by accident on 2026-10-29 and deleted since,
+which the module proxy keeps, and v0.1.1, which publishes that retraction in
+its `go.mod` and retracts itself. The go command takes no retracted tag for a
+commit's version or for the base of a pseudo-version, so a commit with no
+release before it is `v0.0.0-<time>-<hash>`.
 
 ## 5. What it does not do
 
