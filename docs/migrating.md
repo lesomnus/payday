@@ -23,18 +23,21 @@ and how a rename is carried.
 **It applies to you** if your app was made by `pd new` before this, and its
 `cmd/serve.go` and `cmd/<name>/main.go` stop as it wrote them: `main` names
 `os.Interrupt` alone, and `Serve` calls `GracefulStop` with nothing beside it.
-Both files are the app's, and so is `cli/telemetry.go`, so upgrading payday
-changes none of them.
+Both files are the app's, and so are `cli/serve.go` and `cli/telemetry.go`, so
+upgrading payday changes none of them.
 
-Three things are wrong with them. `docker stop` and every orchestrator send
+Four things are wrong with them. `docker stop` and every orchestrator send
 `SIGTERM`, which nothing took: the process died where it stood, as PID 1 of an
 image too, and what was read in its last second is on no access record. And the
 stop Ctrl-C began had no end: it waited for every call, and one `Watch` over
 gRPC held the process until it was killed. A call through the HTTP listener was
-the other way round, and was cut at once. Last, the telemetry was shut down with
-the context the signal had ended, and an exporter handed that gives up its last
-batch: what was logged and traced in the last second or so never reached a
-collector. An app that logs to its console alone lost nothing by it.
+the other way round, and was cut at once. What came after `Serve` had no end
+stated either: a loop that does not look at its context held the process for
+good, and the PostgreSQL broker took five seconds more to leave a database that
+does not answer. Last, the telemetry was shut down with the context the signal
+had ended, and an exporter handed that gives up its last batch: what was logged
+and traced in the last second or so never reached a collector. An app that logs
+to its console alone lost nothing by it.
 
 In `cmd/<name>/main.go`, take both signals:
 
@@ -50,26 +53,38 @@ In `cmd/serve.go`, take these from
 - **`Serve`**, in place of yours where you changed nothing in it. Where you did:
   `s.Grpc` is given two options, the tap that refuses a new call once the stop
   has begun and the time a connection has to say something, five seconds where
-  gRPC gives it two minutes, and that while the app is up too; the stop is, in
-  this order and under one deadline, `l.Close()`, the HTTP listener's, and
-  `stopGrpc`; the access record's last write is given `LastWrite`; and all of
-  it, the lines it logs too, is done under `context.WithoutCancel(ctx)`. Your
-  `Grpc` has to hand its options to `grpc.NewServer`, as the template's does,
-  and gRPC takes one tap: an app with an `InTapHandle` already asks both in it.
+  gRPC gives it two minutes, and that while the app is up too; `g.Serve` is run
+  beside and not waited for once a stop has begun, since it waits for gRPC's
+  `Stop`; the stop is, in this order and under one deadline, `l.Close()`, the
+  HTTP listener's, and `stopGrpc`; the access record's last write is given
+  `LastWrite`; and all of it, the lines it logs too, is done under
+  `context.WithoutCancel(ctx)`. Your `Grpc` has to hand its options to
+  `grpc.NewServer`, as the template's does, and gRPC takes one tap: an app with
+  an `InTapHandle` already asks both in it.
 - **`serveHttp`** answers a `func(context.Context) bool` where it answered a
-  `func()`: `srv.Shutdown` under the context it is given, `srv.Close` when that
-  is over, and whether there was nothing left to cut. Whatever else calls it, a
-  test among them, hands it one.
+  `func()`: what stops it, which is **`drainHttp`**, as it is, and says whether
+  there was nothing left to cut. Whatever else calls it, a test among them,
+  hands it one.
 - **A listener of your own** beside these two stops under the same context: one
   that calls into the gRPC server before `stopGrpc`, and any other beside it
   rather than after, or each adds a grace of its own.
+
+In `cli/serve.go`:
+
+- `defer s.CloseWithin(ctx)` where it says `defer s.Close()`. Take
+  **`CloseWithin`** from the template's `cmd/serve.go`, as it is: your `Close`
+  stays what it is, and the commands that are not a server go on calling it.
+- `return cmd.Beside(ctx, ...)` where it makes an `errgroup` of `spin.Run` and
+  `s.Serve`. Take **`Beside`** from the template's `cmd/serve.go` and the call
+  from [the template's](../internal/pdcli/template/cli/serve.go.tmpl).
 
 In `cli/telemetry.go`, take **`TelemetryGrace`** and **`stopTelemetry`** from
 [the template](../internal/pdcli/template/cli/telemetry.go.tmpl), and answer
 `func() { stopTelemetry(ctx, o) }`.
 
-The parts add up to nine seconds, under the ten `docker stop` waits before it
-kills. An app that already bounds one of them otherwise keeps the sum there.
+The parts add up to nine and a half seconds, under the ten `docker stop` waits
+before it kills. An app that gives back something else on its way out, or bounds
+one of the parts otherwise, keeps the sum there.
 
 **How to see that it worked**: start the app, open a page or a `watch` command
 on it, and send the process `SIGTERM`. It exits within about five seconds, with

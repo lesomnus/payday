@@ -1795,22 +1795,28 @@ send, or Ctrl-C -- has one grace of five seconds from the signal,
 4. **The access record is written once more**, with what was read while it
    stopped. Two seconds, `cmd.LastWrite`: a database that does not answer costs
    those rows, and the log says how many.
-5. **The telemetry's last batch is sent**, in a second at most,
+5. **What the server was built on is given back**, the broker's connections and
+   the pool's, in half a second at most, `cmd.CloseGrace`.
+6. **The telemetry's last batch is sent**, in a second at most,
    `cli.TelemetryGrace`, and the process exits 0.
 
 So `Serve` returns within eight seconds, `cmd.ShutdownLimit`, and the process is
-gone **nine seconds after the signal at the worst**: everything open that can be,
-a database that does not answer and a collector that does not either. `docker
-stop` waits ten before it kills and Kubernetes thirty, and that is what the parts
-are chosen against, which is why they are constants and no setting: a process
-killed part way does not say what it lost. A part you make longer is taken from
-another.
+gone **nine and a half seconds after the signal at the worst**: everything open
+that can be, a database that does not answer and a collector that does not
+either. `docker stop` waits ten before it kills and Kubernetes thirty, and that
+is what the parts are chosen against, which is why they are constants and no
+setting: a process killed part way does not say what it lost. A part you make
+longer is taken from another.
 
-The loops of [background work](#6-background-work) stop at the signal, beside
-all of this, and one that does not end with its context is outside that number.
+The loops of [background work](#6-background-work) are told at the signal too,
+and have the same eight seconds beside `Serve` (`cmd.Beside`) to end the pass
+they are in and give their lease back. One that does not end with its context is
+left where it is when they are over, and goes with the process.
 
 The log says when a stop begins, and that the grace ran out when something was
-cut. With only the first, everything was answered.
+cut. With only the first, everything was answered. A loop that was left, and a
+broker or a pool that was not given back in time, are each a warning: neither is
+what a stop is like.
 
 A connection to the gRPC listener has five seconds to finish connecting, its TLS
 handshake with it, **while the app is up too** and not only as it stops: gRPC
@@ -1820,9 +1826,10 @@ limit is two minutes.
 Whoever sends the signal has to send it to the app: an image whose entrypoint is
 a shell script ends with `exec`, or the shell is what is told.
 
-It is `Serve` in your `cmd/serve.go`, the signals are in your `main.go` and the
-last batch in your `cli/telemetry.go`. An app made before `pd new` wrote it so has
-[its own to change](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
+It is `Serve`, `Beside` and `CloseWithin` in your `cmd/serve.go`, which your
+`cli/serve.go` calls; the signals are in your `main.go` and the last batch in
+your `cli/telemetry.go`. An app made before `pd new` wrote it so has [its own to
+change](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
 
 ## Where to go next
 
