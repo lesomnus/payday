@@ -332,17 +332,15 @@ being unable to leave.
 An entity's name is also its Go name: every generator writes it into Go by
 that name, so the graph refuses one protoc-gen-go names otherwise -- `spool`,
 `O2m` (`O2M`), an entity declared inside another message -- and says the name
-to give ([migrating](migrating.md#an-entitys-name-is-its-go-name)).
+to give.
 
 A field's or an edge's name lands beside the names the generators write for
 the entity -- its row's members, ent's constants and methods, its contract's
 own members (`ref`, `all`, `<field>_null`) -- and one that meets another in a
-place is refused by the generator that would write both, by what it meets
-([migrating](migrating.md#what-meets-a-name-the-generated-code-has-is-refused-by-what-it-meets)).
+place is refused by the generator that would write both, by what it meets.
 An entity's name lands beside what payday's half of a contract declares for
 every other entity -- `<E>Filter`, `<E>ListRequest`, `<E>WatchItem` and the
-rest -- and one named as another's is refused by `pd gen`
-([migrating](migrating.md#an-entity-named-as-what-paydays-contract-declares-for-another-is-refused)).
+rest -- and one named as another's is refused by `pd gen`.
 
 **`payday.` survives on the wire in exactly two places, and both are
 transports.** `/payday.ResourceService/Watch` streams what changed, of whatever
@@ -443,7 +441,7 @@ A single edge to the entity's own kind with no inverse declared, `Cell within`,
 is ent's many-to-one: many rows may point at one. protoc-gen-orm-ent writes its
 list side as `<edge>_inverse`, so a member of that name beside it is refused,
 and a database made before it was so keeps a unique index on the column until
-it is dropped ([migrating](migrating.md#an-edge-to-its-own-kind-is-many-to-one)).
+it is dropped.
 
 ### A list edge
 
@@ -494,8 +492,7 @@ written out — so it reads without counting.
 Every entity is keyed by one, as `bytes id = 1` of `TYPE_UUID`: payday reads
 a key by that name, at that number and as those sixteen bytes, and `pd gen`
 refuses an entity keyed otherwise -- an enum, a string, an integer, bytes
-that are not a UUID, a key named or numbered otherwise
-([migrating](migrating.md#an-entity-is-keyed-by-paydays-identifier)).
+that are not a UUID, a key named or numbered otherwise.
 
 ### What the domain byte buys
 
@@ -623,8 +620,7 @@ the last is another field first in one of them -- or, once the Buf registry
 has protobuf-orm's schema with it, `number:` on the index. A `hidden` unique
 index is kept unique by the database and has no case, and a `disabled` one is
 no index at all. A message's `Ref()` takes a zero in an index for a value
-wherever another part of the index can say it is meant
-([migrating](migrating.md#a-zero-in-an-index-is-a-value-in-ref)).
+wherever another part of the index can say it is meant.
 
 The domain can be left off when the surrounding context implies it:
 `RobotService.Get` expects a Robot, so `Slug.Expect` fills it in and

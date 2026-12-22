@@ -71,7 +71,7 @@ becoming the door again; raise it and the reasons above are back.
 ## 2. Turning it on
 
 `pd new` writes the block commented out in `<app>.yaml`, and an app made before
-it has the field to add (see [migrating](../migrating.md)):
+it has the field to add:
 
 ```yaml
 assets:
@@ -1184,9 +1184,8 @@ over HTTP is. A transfer in flight when the sandbox is disconnected --
 
 The server's half is two lines `pd sandbox init` writes into `wasm/main.go`
 (`files.RegisterBridge(srv)`, and `asset.SkipBridge` around the stream
-interceptors; [migrating](../migrating.md) has a sandbox written before). A
-server without them refuses the client `unimplemented`, saying so. A client
-made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
+interceptors). A server without them refuses the client `unimplemented`,
+saying so. A client made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
 refuses `upload` and the `download` of a `ref` with a sentence that says to
 give it `box.assets`, rather than failing a `fetch` at a relative URL.
 `AssetClient.url` under the sandbox is `payday-sandbox:/assets/...`, which no

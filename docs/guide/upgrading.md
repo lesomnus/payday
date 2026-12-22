@@ -111,7 +111,9 @@ exactly. They are two sections and one resolution.
 What the new payday asks of the app's own code, configuration and stored
 rows -- what no step here writes -- is in [migrating](../migrating.md), newest
 first: read the entries between the payday the app is on and the one it moves
-to, each of which says how to tell whether it applies.
+to, each of which says how to tell whether it applies. The page starts from
+payday `8afa3355d20d` of 2026-12-15 and says where an app older than that reads
+the entries before it.
 
 Steps 3, 5 and 6 run the payday that step 1 fetched, not the one you started
 with. Code that payday's generator writes is the only code its runtime accepts
@@ -161,8 +163,7 @@ What no generator writes is asked about instead:
 - **The page comes from the page.** Whether `--ts` is passed depends on whether
   the app has a page, not on whether its generator is installed. A page whose
   generator is missing is refused before step 1, with the install to run,
-  rather than left a payday behind its Go half: `npm ci` in `ts` first
-  ([migrating](../migrating.md#pd-upgrade-needs-the-pages-generator-first)).
+  rather than left a payday behind its Go half: `npm ci` in `ts` first.
 
 ### `buf.lock`
 

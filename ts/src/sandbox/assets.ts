@@ -256,7 +256,7 @@ function unbridged(err: unknown): ConnectError {
 	const e = ConnectError.from(err)
 	if (e.code === Code.Unimplemented) {
 		return new ConnectError(
-			`the sandbox's server serves no files to the page: its wasm/main.go registers no bridge -- asset.Handler.RegisterBridge, and asset.SkipBridge around the stream interceptors (docs/migrating.md) -- ${e.rawMessage}`,
+			`the sandbox's server serves no files to the page: its wasm/main.go registers no bridge -- asset.Handler.RegisterBridge, and asset.SkipBridge around the stream interceptors (docs/guide/files.md, "Under the sandbox") -- ${e.rawMessage}`,
 			Code.Unimplemented,
 			undefined,
 			undefined,

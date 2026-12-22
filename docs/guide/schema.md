@@ -404,7 +404,7 @@ does not turn wrong once the moment has passed.
 
 A field or an edge may be named as Go names its own things -- `type`,
 `range`, `len`, `x` -- and a constructor whose parameter it is calls it
-`type_` ([migrating](../migrating.md#a-field-or-an-edge-may-be-named-as-go-names-its-own-things)).
+`type_`.
 An enum a field holds may be declared inside the entity's message, where Go
 names it `<Entity>_<Enum>`.
 
