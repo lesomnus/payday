@@ -73,9 +73,10 @@ buf breaking proto --against buf.build/payday/payday:dev
 A break that is meant goes in `buf.yaml`'s `breaking.ignore_only`, for that one
 change, and comes out once main and the registry's `dev` both have it.
 
-`proto/` is kept for the Go client another app generated with an earlier
-payday: an addition passes, anything else is a break, and a break of a file
-there is also entered in `docs/migrating.md` as one that asks an app to
+From v1.0.0 on, `proto/` is kept for the Go client another app generated with
+an earlier payday. Until then a break of it is not held back, and is declared
+all the same: an addition passes, anything else is a break, and a break of a
+file there is also entered in `docs/migrating.md` as one that asks an app to
 upgrade the other app first -- `go test ./internal/compat` refuses the
 exception without it, and holds each option to its number, which buf does not
 see. The rule is
@@ -95,15 +96,16 @@ the protos its generators were built against, and the generators are built
 against `go.mod` (payday#518). `TestPaydaysBufLockIsTheProtosItsGoModRequires`
 fails when a pinned commit's files are not the Go module's.
 
-## Until the first app launches, nothing is kept for an earlier payday
+## Until v1.0.0, nothing is kept for an earlier payday
 
-The owner decided it on 2026-11-09: until the first app built on payday
-launches -- loft -- payday keeps nothing for an earlier payday. A change that
-breaks what an earlier payday made, or what an app made while on one -- a
-store, a format, a lock, configuration, generated code -- carries no path for
-it: no rename list for payday's own entities, no reader of an old format, no
-JSON name kept for rows written before. Its pull request says once which payday
-a deployment with data migrates on first, before it upgrades.
+The owner decided it on 2026-12-22: until v1.0.0 payday keeps nothing for an
+earlier payday. A change that breaks what an earlier payday made, or what an
+app made while on one -- a store, a format, a lock, configuration, generated
+code -- carries no path for it: no rename list for payday's own entities, no
+reader of an old format, no JSON name kept for rows written before. Its pull
+request says once which payday a deployment with data migrates on first, before
+it upgrades. The apps are moved together with the break where they can be, or
+later, several breaks at once.
 
 A wire break that is meant is still declared as above, in `buf.yaml`'s
 `breaking.ignore_only` until main and the registry's `dev` both have it. That
@@ -111,10 +113,10 @@ says the break is meant. It is not a path for anything.
 
 The features that carry a rename keep their rules: `formerly` and the `rename`
 package, the past's lock -- `pd gen` admits only additions to it -- and what
-`pd doctor` asks. An app uses them before the launch and after it.
+`pd doctor` asks. An app uses them before v1.0.0 and after it.
 
-From that launch on, the rules that keep an earlier version working apply
-again, and each says so where it is written: the past's lock below, and
+From v1.0.0 on, the rules that keep an earlier version working apply, and each
+says so where it is written: `proto/` above, the past's lock below, and
 `columnRenames` in `internal/pdgen/rename.go`.
 
 ## Do not edit
@@ -126,10 +128,9 @@ again, and each says so where it is written: the past's lock below, and
   `pd gen` copies and rewrites the package line
 - `internal/apptest/proto/app/payday/past.lock` — the past's lock (payday#151):
   `pd gen` only adds to it and refuses a schema that lost what it holds. From
-  the first app's launch on, edit it by hand only to take back a type no
-  deployment ever wrote a row of. Until then, a change that leaves it holding
-  what only an earlier payday wrote deletes it, and `pd gen` writes it again
-  from the schema
+  v1.0.0 on, edit it by hand only to take back a type no deployment ever wrote
+  a row of. Until then, a change that leaves it holding what only an earlier
+  payday wrote deletes it, and `pd gen` writes it again from the schema
 
 ## Where things live
 

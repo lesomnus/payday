@@ -17,10 +17,10 @@ const pkgRename = protogen.GoImportPath("github.com/lesomnus/payday/rename")
 //
 // It holds none. Every index a schema names is stored under the name it
 // declares, `<table>_<name>`, and payday moves no index an earlier payday
-// stored otherwise: until the first app launches, it keeps nothing for an
-// earlier payday (CLAUDE.md). It is written for every app all the same, as
+// stored otherwise: until v1.0.0 it keeps nothing for an earlier payday
+// (CLAUDE.md). It is written for every app all the same, as
 // [EmitColumnRenames] is, so that an app's `Migrate` hands it over whatever the
-// app declares, and an index payday renames after that launch is moved with no
+// app declares, and an index payday renames from v1.0.0 on is moved with no
 // change to any app.
 func EmitIndexRenames(g *protogen.GeneratedFile) {
 	g.P("// IndexRenames are the indexes of this schema that an earlier build stored")
@@ -34,11 +34,10 @@ func EmitIndexRenames(g *protogen.GeneratedFile) {
 // stored under another name, by the entity's marker: what [ColumnRenames]
 // answers for an app that has the entity.
 //
-// None: until the first app launches, payday keeps nothing for an earlier
-// payday (CLAUDE.md), and a column it renames before then is just renamed.
-// From that launch on, a column payday renames goes here, and the list is only
-// ever added to: a deployment may migrate from any build before the one that
-// renamed it.
+// None: until v1.0.0 payday keeps nothing for an earlier payday (CLAUDE.md),
+// and a column it renames before then is just renamed. From v1.0.0 on, a
+// column payday renames goes here, and the list is only ever added to: a
+// deployment may migrate from any build before the one that renamed it.
 var columnRenames = []struct {
 	own      pdpb.Own
 	from, to string

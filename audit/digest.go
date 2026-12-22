@@ -102,8 +102,8 @@ type Digest struct {
 // 3 is a digest bound to its line that says whether the write it records
 // sealed the row (payday#115): a byte of flags after the version, bound into
 // the line's MAC with it, so that neither can be changed by anybody without
-// the key. The versions before it are not read: until the first app
-// launches, payday keeps nothing for an earlier payday (CLAUDE.md).
+// the key. The versions before it are not read: until v1.0.0 payday keeps
+// nothing for an earlier payday (CLAUDE.md).
 const DigestVersion byte = 3
 
 const (
