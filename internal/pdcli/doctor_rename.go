@@ -90,8 +90,21 @@ docs/migrating.md has the rest.`,
 // generated, calls `rename.<fn>`.
 func callsRename(l Layout, fn string) bool {
 	found := false
+	eachOwnFile(l, func(_ string, f *ast.File) bool {
+		found = calls(f, renamePkg, fn)
+
+		return !found
+	})
+
+	return found
+}
+
+// eachOwnFile calls `do` with each file of the app's own Go, outside its tests
+// and what is generated, until it answers false. A file that does not parse is
+// passed over.
+func eachOwnFile(l Layout, do func(p string, f *ast.File) bool) {
 	_ = filepath.WalkDir(l.Work, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || found {
+		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
@@ -110,28 +123,36 @@ func callsRename(l Layout, fn string) bool {
 		if err != nil || ast.IsGenerated(f) {
 			return nil
 		}
-		rename := importedAs(f, renamePkg)
-		if rename == "" {
-			return nil
+		if !do(p, f) {
+			return fs.SkipAll
 		}
 
-		ast.Inspect(f, func(n ast.Node) bool {
-			c, ok := n.(*ast.CallExpr)
-			if !ok {
-				return !found
-			}
-			sel, ok := c.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != fn {
-				return !found
-			}
-			if x, ok := sel.X.(*ast.Ident); ok && x.Name == rename {
-				found = true
-			}
-
-			return !found
-		})
-
 		return nil
+	})
+}
+
+// calls is whether `f` calls `fn` of the package at `path`.
+func calls(f *ast.File, path string, fn string) bool {
+	pkg := importedAs(f, path)
+	if pkg == "" {
+		return false
+	}
+
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			return !found
+		}
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != fn {
+			return !found
+		}
+		if x, ok := sel.X.(*ast.Ident); ok && x.Name == pkg {
+			found = true
+		}
+
+		return !found
 	})
 
 	return found
