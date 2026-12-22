@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,11 +23,13 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/access"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/pdid"
 
 	app "github.com/lesomnus/payday/internal/apptest"
+	"github.com/lesomnus/payday/internal/apptest/cli"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
 )
 
@@ -52,7 +54,66 @@ type stopping struct {
 
 	stop   func()
 	served chan error
+	said   *stopLog
 }
+
+// stopLog keeps what the server logged, and says where its HTTP listener is,
+// which is said in the log and nowhere else.
+//
+// It drops what it is handed with a context that is done, as an exporter that
+// sends each record as it is made does (`sending_queue: {enabled: false}`): a
+// line of the stop's own that is in here is one such a deployment is told.
+type stopLog struct {
+	at chan string
+
+	mu    sync.Mutex
+	lines []string
+}
+
+func (h *stopLog) Enabled(context.Context, slog.Level) bool { return true }
+func (h *stopLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *stopLog) WithGroup(string) slog.Handler            { return h }
+
+func (h *stopLog) Handle(ctx context.Context, r slog.Record) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	h.mu.Lock()
+	h.lines = append(h.lines, r.Message)
+	h.mu.Unlock()
+	if r.Message == "http" {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "addr" {
+				h.at <- a.Value.String()
+			}
+			return true
+		})
+	}
+
+	return nil
+}
+
+// about is how many lines begin with `what`.
+func (h *stopLog) about(what string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	n := 0
+	for _, v := range h.lines {
+		if strings.HasPrefix(v, what) {
+			n++
+		}
+	}
+
+	return n
+}
+
+const (
+	saidStopping = "stopping: what is being answered"
+	saidCut      = "stopping: the grace ran out"
+	saidLost     = "access: the record waiting to be written was lost"
+)
 
 // serveToStop serves an app until its `stop` is called. `deaf` is a held call
 // that does not look at its context, which nothing can end.
@@ -92,25 +153,10 @@ func serveToStop(t *testing.T, deaf bool) *stopping {
 	x.NoError(err)
 	v.grpcAt = l.Addr().String()
 
-	// Where the HTTP listener is, is said in the log and nowhere else.
-	r, w := io.Pipe()
-	at := make(chan string, 1)
-	go func() {
-		for d := json.NewDecoder(r); ; {
-			var line struct{ Msg, Addr string }
-			if d.Decode(&line) != nil {
-				return
-			}
-			if line.Msg == "http" {
-				at <- line.Addr
-			}
-		}
-	}()
-	t.Cleanup(func() { w.Close() })
-
 	// A context of its own: ending it is the stop, and no client's call is
 	// made with it.
-	sctx, stop := context.WithCancel(log.Into(context.Background(), slog.New(slog.NewJSONHandler(w, nil))))
+	v.said = &stopLog{at: make(chan string, 1)}
+	sctx, stop := context.WithCancel(log.Into(context.Background(), slog.New(v.said)))
 	t.Cleanup(stop)
 	v.stop = stop
 
@@ -119,7 +165,7 @@ func serveToStop(t *testing.T, deaf bool) *stopping {
 	go func() { v.served <- b.Serve(sctx, c, l) }()
 
 	select {
-	case v.httpAt = <-at:
+	case v.httpAt = <-v.said.at:
 	case err := <-v.served:
 		x.FailNow("the server did not come up", "%v", err)
 	}
@@ -131,17 +177,29 @@ func serveToStop(t *testing.T, deaf bool) *stopping {
 	return v
 }
 
-// ended is what Serve returned, and a failure if it has not by twice the grace
-// this app chose: what is asked is whether there is a bound, and not how
-// precisely a timer fires on a busy machine.
-func (v *stopping) ended(t *testing.T) {
+// stopSlack is what a busy machine is given beside what the app states: the
+// limit is a sum of timers, and between one firing and the next goroutine being
+// run there is nothing but the scheduler.
+const stopSlack = 2 * time.Second
+
+// ended is what Serve returned, and a failure if it has not by the longest the
+// app says it takes. `cut` is whether the grace is to have run out on something,
+// which the log says when it has and only then.
+func (v *stopping) ended(t *testing.T, cut bool) {
 	t.Helper()
 
 	select {
 	case err := <-v.served:
 		require.NoError(t, err, "a stop that was asked for is not a failure")
-	case <-time.After(2 * cmd.ShutdownGrace):
-		require.FailNow(t, "the server was told to stop, and nothing bounds how long it takes")
+	case <-time.After(cmd.ShutdownLimit + stopSlack):
+		require.FailNow(t, "the server was told to stop, and takes longer than it says it does")
+	}
+
+	require.Equal(t, 1, v.said.about(saidStopping), "the log does not say once that a stop began")
+	if cut {
+		require.Equal(t, 1, v.said.about(saidCut), "something was cut, and the log does not say so once")
+	} else {
+		require.Zero(t, v.said.about(saidCut), "everything was answered, and the log says something was cut")
 	}
 }
 
@@ -215,6 +273,21 @@ func refuses(t *testing.T, addr string, why string) {
 	}, cmd.ShutdownGrace/2, 5*time.Millisecond, why)
 }
 
+// TestEverythingAStopTakesIsUnderTenSeconds: `docker stop` kills ten seconds
+// after it asks, so what an app does on its way out -- [cmd.Server.Serve]'s
+// three parts, and the telemetry's last batch after them -- adds up to less.
+//
+// Raising one of them is what brings anybody here. A process killed part way
+// does not write what it had left or say what it lost, so what one part gains
+// another gives up; there is a second over for everything that is not a timer.
+func TestEverythingAStopTakesIsUnderTenSeconds(t *testing.T) {
+	const killed = 10 * time.Second
+
+	require.Equal(t, cmd.ShutdownGrace+cmd.CutGrace+cmd.LastWrite, cmd.ShutdownLimit,
+		"a part of the stop is not in the sum")
+	require.LessOrEqual(t, cmd.ShutdownLimit+cli.TelemetryGrace, killed-time.Second)
+}
+
 // TestACallBeingAnsweredWhenTheServerStopsIsAnsweredAndRecorded: a call that is
 // in a handler when the stop begins is answered, whichever listener it came in
 // by, and what it read is on the access record once Serve has returned.
@@ -241,7 +314,7 @@ func TestACallBeingAnsweredWhenTheServerStopsIsAnsweredAndRecorded(t *testing.T)
 
 			v.release()
 			x.NoError(<-answered, "the call was cut")
-			v.ended(t)
+			v.ended(t, false)
 
 			rows, err := v.Ent.Access.Query().All(t.Context())
 			x.NoError(err)
@@ -284,7 +357,7 @@ func TestAServerThatIsStoppingTakesNoNewCall(t *testing.T) {
 
 			v.release()
 			x.NoError(<-answered)
-			v.ended(t)
+			v.ended(t, false)
 		})
 	}
 }
@@ -293,7 +366,7 @@ func TestAServerThatIsStoppingTakesNoNewCall(t *testing.T) {
 // open that would keep it for good.
 //
 // Each of these takes the whole grace, which is what it is about, so they are
-// run beside each other: one grace for the four of them. Each is brought up
+// run beside each other: the longest of them for the five. Each is brought up
 // before it steps aside, because two migrations in one process share what ent
 // generated of the tables, and write to it.
 func TestAStopEndsWhateverIsOpen(t *testing.T) {
@@ -339,7 +412,7 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 
 		cut := watch(t, v)
 		v.stop()
-		v.ended(t)
+		v.ended(t, true)
 		isCut(t, cut)
 	})
 
@@ -369,7 +442,7 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 		}()
 
 		v.stop()
-		v.ended(t)
+		v.ended(t, true)
 		isCut(t, cut)
 	})
 
@@ -381,7 +454,28 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 		<-v.held
 
 		v.stop()
-		v.ended(t)
+		v.ended(t, true)
+	})
+
+	// The longest there is: the whole grace, all of what a cut call is given,
+	// and a last write that is given up. The store looks at its context, as a
+	// database's driver does, and answers nothing else.
+	t.Run("a call that does not look at its context, and a store that does not answer", func(t *testing.T) {
+		x := require.New(t)
+		v := serveToStop(t, true)
+		v.Access.Sink = func(ctx context.Context, _ []access.Record) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		t.Parallel()
+
+		x.NoError(v.get(t.Context()), "a read whose row waits to be written")
+		go func() { _ = stopWays[0].hold(v, t.Context()) }()
+		<-v.held
+
+		v.stop()
+		v.ended(t, true)
+		x.Equal(1, v.said.about(saidLost), "the record was lost and the log does not say so")
 	})
 
 	// gRPC waits for one of these before it looks at anything else, in its
@@ -407,7 +501,7 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 		x.NoError(err)
 
 		v.stop()
-		v.ended(t)
+		v.ended(t, true)
 		isCut(t, cut)
 	})
 }

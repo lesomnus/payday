@@ -102,8 +102,9 @@ func (command) Run(ctx context.Context, _ []string) error {
 // TestTheAppStopsAsTheTemplateDoes: what serves and stops in the app payday is
 // tried against is the template's, to the letter.
 //
-// What a stop does is shown on that app (`internal/apptest/cmd/stop_test.go`),
-// since nothing here can run the template's own `serve.go`, and it is shown of
+// What a stop does is shown on that app (`internal/apptest/cmd/stop_test.go`,
+// and `cli/telemetry_test.go` for what the telemetry sends last), since nothing
+// here can run the template's own `serve.go`, and it is shown of
 // what `pd new` writes only for as long as the two are one text. They are two
 // files because each holds what is its own above this.
 func TestTheAppStopsAsTheTemplateDoes(t *testing.T) {
@@ -145,10 +146,21 @@ func TestTheAppStopsAsTheTemplateDoes(t *testing.T) {
 		return vs
 	}
 
-	written := read(filepath.Join(dir, "cmd", "serve.go"))
-	tried := read(filepath.Join("..", "apptest", "cmd", "serve.go"))
-	for _, name := range []string{"ShutdownGrace", "Serve", "stopGrpc", "serveHttp"} {
-		x.NotEmpty(written[name], "the template has no %s", name)
-		x.Equal(written[name], tried[name], "%s is not the same in internal/apptest/cmd/serve.go", name)
+	for _, v := range []struct {
+		written string
+		tried   string
+		names   []string
+	}{
+		{"cmd/serve.go", "cmd/serve.go", []string{"ShutdownGrace", "Serve", "stopGrpc", "serveHttp"}},
+
+		// Not `Telemetry` itself, which names the app it is in.
+		{"cli/telemetry.go", "cli/cli.go", []string{"TelemetryGrace", "stopTelemetry"}},
+	} {
+		written := read(filepath.Join(dir, filepath.FromSlash(v.written)))
+		tried := read(filepath.Join("..", "apptest", filepath.FromSlash(v.tried)))
+		for _, name := range v.names {
+			x.NotEmpty(written[name], "the template has no %s", name)
+			x.Equal(written[name], tried[name], "%s is not the same in internal/apptest/%s", name, v.tried)
+		}
 	}
 }
