@@ -104,10 +104,10 @@ it names. Generation refuses an entity without one:
 ```
 app.Robot: no (payday.entity) option: every entity has to say what its identifiers name and whether its rows are behind the tenant wall
 
-    option (payday.entity) = {domain: 153, tenanted: {via: "tenant"}};
+    option (payday.entity) = {domain: 53, tenanted: {via: "tenant"}};
 ```
 
-The number in the suggestion is derived from the entity's own name — `153` is
+The number in the suggestion is derived from the entity's own name — `53` is
 what `app.Robot` hashes to — so it is a number nothing is likely to be using
 rather than the next free one. Two schemas that take the hint at once are caught
 by the duplicate check below, which is the point: a suggestion that pretended to
@@ -118,7 +118,9 @@ given to something else.** An identifier outlives the row it named — that is
 most of what carrying the domain buys — so reusing a number makes an old
 identifier lie about what it used to be.
 
-- `1`–`6` and `248`–`255` are payday's. Yours are `7`–`247`.
+- `1`–`6` and `248`–`255` are payday's, for the tables every app has and the
+  ones it adds later. Yours are `7`–`247`, and an entity of yours outside them
+  is refused.
 - `0` is refused: it is what an identifier nothing registered reads as.
 - Two entities sharing one is refused.
 - payday's past, when you declare one, takes two of yours: the numbers you give
@@ -1558,6 +1560,7 @@ only test for whether it belongs on this list.
 | `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow; a `by` of a thousand entries | an interval each deployment answers differently, or a filter field that means two things |
 | `watch:` with no `list:` | nothing to order, filter or cap |
 | `watch:` with no `ref` in `by:` | no way to name the rows it is about |
+| an entity of yours in `1`–`6` or `248`–`255` -- but for `5` or `6` where you give payday's another | a number payday gives a table later, held by every identifier of yours |
 | `watch:` with no version field | a late answer overwriting a fresh one |
 | an overlay changing payday's field | a column that is no longer what its readers expect |
 | an overlay adding to payday's options, beyond an index, and the page and the search of `Holder` and `Tenant` | an entity declared differently from the one payday's layers were written for |

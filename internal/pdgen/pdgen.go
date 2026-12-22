@@ -747,7 +747,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 			"no (payday.entity) option: every entity has to say what its identifiers "+
 				"name and whether its rows are behind the tenant wall\n\n"+
 				"    option (payday.entity) = {domain: %d, tenanted: {via: \"tenant\"}};",
-			suggestDomain(e))
+			suggestDomain(string(e.FullName())))
 	}
 
 	if _, err := pdcolumn.Resolve(m.Desc, opts.GetColumns()); err != nil {
@@ -759,7 +759,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 	case d == 0:
 		return nil, fmt.Errorf("domain: 0 is what an identifier nothing registered reads as, so nothing may hold it")
 	case d > 255:
-		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; it must be 1..255", d)
+		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; an app's own are %d..%d", d, AppDomainMin, AppDomainMax)
 	}
 
 	assets, claimed, holding, err := readAssets(e, m)
@@ -1435,16 +1435,17 @@ func edge(e graph.Entity, name string) (graph.Edge, bool) {
 }
 
 // suggestDomain answers with a number nothing is likely to be using, for the
-// message that tells somebody what to write. It is a hint and not an
-// allocation: two entities that take the hint at once are caught by [check].
-func suggestDomain(e graph.Entity) uint32 {
+// message that tells somebody what to write, and always one of the app's own
+// ([AppDomainMin]). It is a hint and not an allocation: two entities that take
+// the hint at once are caught by [check].
+func suggestDomain(name string) uint32 {
 	var h uint32 = 2166136261
-	for _, c := range []byte(e.FullName()) {
+	for _, c := range []byte(name) {
 		h ^= uint32(c)
 		h *= 16777619
 	}
 
-	return h%255 + 1
+	return AppDomainMin + h%(AppDomainMax-AppDomainMin+1)
 }
 
 // Sorted answers with the entities by full name, for output that does not

@@ -17,3 +17,6 @@ var ContractForms = contractForms
 // Holds is [Entity.holds], for the test of which columns hold files rather
 // than being one.
 func (v *Entity) Holds(name string) bool { return v.holds(name) }
+
+// SuggestDomainOf is [suggestDomain], for the test of where what it says is.
+func SuggestDomainOf(name string) uint32 { return suggestDomain(name) }

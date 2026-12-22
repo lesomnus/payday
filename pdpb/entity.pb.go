@@ -488,8 +488,11 @@ type Entity_builder struct {
 	// carrying the domain at all -- so reusing a number makes an old identifier
 	// start lying about what it was.
 	//
-	// 1..255. Zero is what an identifier nothing registered reads as, so nothing
-	// may hold it.
+	// An app's own entities are 7..247. 1..6 and 248..255 are payday's, for the
+	// tables every app has and the ones it has yet to add, and `pd gen` refuses
+	// one of the app's there -- but for 5 or 6 where the app gives the entity
+	// payday has at it another number (`payday.Domains`). Zero is what an
+	// identifier nothing registered reads as, so nothing may hold it.
 	Domain uint32
 	// Name is what a person writes this domain as, which is the part after `#`
 	// of a slug: `@acme/arm-01#robot`.

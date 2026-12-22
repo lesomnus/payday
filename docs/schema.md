@@ -520,8 +520,8 @@ three.
 the number payday gives it: 1..6 from the bottom -- Tenant 1, Holder 2, Audit 3,
 Outbox 4, Archived 5, Access 6 -- and, for what it added once apps were
 numbering theirs up from 7, from the top down: RowSeal 255, Owed 254. So 1..6
-and 248..255 are payday's. Everything else is the app's, 7..247: its own
-entities, and the tables it opts into -- the past's Event and Fact take the two
+and 248..255 are payday's, and `pd gen` refuses an entity of the app's there.
+Everything else is the app's, 7..247: its own entities, and the tables it opts into -- the past's Event and Fact take the two
 numbers its declaration gives them, which `pd gen` refuses in payday's ranges,
 the same for both, or held by another entity. The rules for choosing one are in
 [the schema guide](guide/schema.md#2-what-you-have-to-say-and-what-you-may-leave-out).
