@@ -687,9 +687,10 @@ its own design takes the part it wants:
 
 The loading screen, overlay and [Devtools](#8-the-panel) use open shadow
 roots by default. They need matching versions of `react` and `react-dom`.
-Each follows the viewer's light or dark theme. The app returned by
-`SandboxScreen` stays in the page DOM and keeps its own styles. React
-context crosses the boundary, so the panel can use the same Provider.
+The loading screen and the overlay follow the viewer's light or dark theme;
+Devtools is always dark. The app returned by `SandboxScreen` stays in the page
+DOM and keeps its own styles. React context crosses the boundary, so the panel
+can use the same Provider.
 
 Page selectors cannot style internal elements, including their `className`.
 Use the existing `style` prop for inline adjustments. Ancestor layout and
