@@ -1810,12 +1810,11 @@ setting: a process killed part way does not say what it lost. A part you make
 longer is taken from another.
 
 With the telemetry's queue turned off (`sending_queue: {enabled: false}`) a
-collector that does not answer is outside that number. Each line a stop writes
-then waits on it for the exporter's `timeout`, ten seconds where nothing says
-otherwise, as every line does while the app is up. The first of them is written
-inside the grace, so a timeout as long as the grace leaves none for what is being
-answered. An app that turns the queue off sets it to what its stop can wait, a
-second or so.
+collector that does not answer is outside that number. What is being answered
+keeps its five seconds, and the stop is longer by the exporter's `timeout` for
+each line it writes, ten seconds where nothing says otherwise, as every line of
+the app waits while it is up. An app that turns the queue off sets that timeout
+to what its stop can wait.
 
 The loops of [background work](#6-background-work) are told at the signal too,
 and have the same eight seconds beside `Serve` (`cmd.Beside`) to end the pass

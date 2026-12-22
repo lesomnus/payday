@@ -834,10 +834,14 @@ func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
 		defer close(stopped)
 		<-serving.Done()
 
+		// Said before the grace begins, and not inside it: a line that has to
+		// wait on its collector, as each does with the telemetry's queue off,
+		// takes nothing from what is being answered.
+		log.From(after).InfoContext(after, "stopping: what is being answered is waited for", slog.Duration("grace", ShutdownGrace))
+
 		// One grace for everything there is to stop, counted from here.
 		grace, cancel := context.WithTimeout(after, ShutdownGrace)
 		defer cancel()
-		log.From(after).InfoContext(after, "stopping: what is being answered is waited for", slog.Duration("grace", ShutdownGrace))
 
 		// No new connection on either listener. The HTTP one is drained first,
 		// because a page's call is answered by `g` and `GracefulStop` cuts such

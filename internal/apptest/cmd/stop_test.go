@@ -70,6 +70,11 @@ type stopLog struct {
 
 	mu    sync.Mutex
 	lines []string
+
+	// waits, when set, is asked of every line before it is written, and holds
+	// it for as long as it takes: a collector that is slow to answer, to an
+	// exporter with no queue.
+	waits func(line string)
 }
 
 func (h *stopLog) Enabled(context.Context, slog.Level) bool { return true }
@@ -79,6 +84,13 @@ func (h *stopLog) WithGroup(string) slog.Handler            { return h }
 func (h *stopLog) Handle(ctx context.Context, r slog.Record) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+
+	h.mu.Lock()
+	waits := h.waits
+	h.mu.Unlock()
+	if waits != nil {
+		waits(r.Message)
 	}
 
 	h.mu.Lock()
@@ -480,12 +492,59 @@ func TestAServerThatIsStoppingTakesNoNewCall(t *testing.T) {
 // says; it is here for the day this module moves, and
 // `TestTheTapRefusesOnlyWhatNoListenerHadTaken` holds the tap until then.
 func TestAPagesCallTheListenerHadTakenIsAnswered(t *testing.T) {
+	v := serveToStop(t, false)
+	finish := v.halfway(t)
+
+	v.stop()
+	refuses(t, v.httpAt, "the stop never began")
+	finish()
+	v.ended(t, false)
+}
+
+// TestALineThatWaitsTakesNothingFromWhatIsBeingAnswered: the line that says a
+// stop began is said before the grace is counted, so a call has the whole of it
+// however long the line takes -- which with no queue in the telemetry is as long
+// as its collector does.
+func TestALineThatWaitsTakesNothingFromWhatIsBeingAnswered(t *testing.T) {
 	x := require.New(t)
 	v := serveToStop(t, false)
+	t.Parallel()
+	finish := v.halfway(t)
+
+	said := make(chan struct{})
+	v.said.mu.Lock()
+	v.said.waits = func(line string) {
+		if strings.HasPrefix(line, saidStopping) {
+			time.Sleep(cmd.ShutdownGrace + 500*time.Millisecond)
+			close(said)
+		}
+	}
+	v.said.mu.Unlock()
+
+	v.stop()
+	select {
+	case <-said:
+	case <-time.After(cmd.ShutdownGrace + 500*time.Millisecond + stopSlack):
+		x.FailNow("the stop never began")
+	}
+
+	// A moment after, and not at once: with no grace left the call is cut as
+	// soon as the line is out, and this is to come after that.
+	time.Sleep(500 * time.Millisecond)
+	finish()
+	v.ended(t, false)
+}
+
+// halfway sends a page's read of alice as far as its headers and one byte of
+// its body, and answers once the HTTP listener has taken it. What it answers
+// with sends the rest, and holds it to being answered.
+func (v *stopping) halfway(t *testing.T) (finish func()) {
+	t.Helper()
+	x := require.New(t)
 
 	c, err := net.Dial("tcp", v.httpAt)
 	x.NoError(err)
-	defer c.Close()
+	t.Cleanup(func() { c.Close() })
 	body := fmt.Sprintf(`{"ref":{"id":%q}}`, base64.StdEncoding.EncodeToString(v.alice.Bytes()))
 	_, err = fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nConnect-Protocol-Version: 1\r\n%s: %s @acme/admin\r\nContent-Length: %d\r\n\r\n%s",
 		app.HolderService_Get_FullMethodName, v.httpAt, auth.Header, auth.PlainScheme, len(body), body[:1])
@@ -498,18 +557,18 @@ func TestAPagesCallTheListenerHadTakenIsAnswered(t *testing.T) {
 	x.NoError(res.Body.Close())
 	x.Equal(http.StatusOK, res.StatusCode)
 
-	v.stop()
-	refuses(t, v.httpAt, "the stop never began")
+	return func() {
+		t.Helper()
 
-	_, err = io.WriteString(c, body[1:])
-	x.NoError(err)
-	res, err = http.ReadResponse(bufio.NewReader(c), nil)
-	x.NoError(err, "the call was cut")
-	defer res.Body.Close()
-	said, err := io.ReadAll(res.Body)
-	x.NoError(err)
-	x.Equal(http.StatusOK, res.StatusCode, "%s", said)
-	v.ended(t, false)
+		_, err := io.WriteString(c, body[1:])
+		x.NoError(err, "the call was cut")
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		x.NoError(err, "the call was cut")
+		defer res.Body.Close()
+		said, err := io.ReadAll(res.Body)
+		x.NoError(err)
+		x.Equal(http.StatusOK, res.StatusCode, "%s", said)
+	}
 }
 
 // TestAStopEndsWhateverIsOpen: Serve returns within the grace with something

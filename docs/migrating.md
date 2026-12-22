@@ -87,11 +87,11 @@ In `cli/telemetry.go`, take **`TelemetryGrace`** and **`stopTelemetry`** from
 
 The parts add up to nine and a half seconds, under the ten `docker stop` waits
 before it kills. An app that gives back something else on its way out, or bounds
-one of the parts otherwise, keeps the sum there. It is with the telemetry's
-queue on, which is the default: with `sending_queue: {enabled: false}` each line
-a stop writes waits on a collector that does not answer for the exporter's
-`timeout`, ten seconds where nothing says otherwise, the first of them inside the
-grace. Set that to what the stop can wait, a second or so.
+one of the parts otherwise, keeps the sum there. That is with the telemetry's
+queue on, which is the default. With `sending_queue: {enabled: false}` and a
+collector that does not answer, what is being answered keeps its five seconds,
+and the stop is longer by the exporter's `timeout` for each line it writes, ten
+seconds where nothing says otherwise: set that to what the stop can wait.
 
 **How to see that it worked**: start the app, open a page or a `watch` command
 on it, and send the process `SIGTERM`. It exits within about five seconds, with
