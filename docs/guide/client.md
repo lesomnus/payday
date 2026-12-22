@@ -679,7 +679,7 @@ its own design takes the part it wants:
 
 | | |
 | --- | --- |
-| `useSandboxStart(opts)` | calls `start` and answers the phase: `{ boot, load, retried, sandbox, error, retry }` |
+| `useSandboxStart(opts)` | calls `start` and answers the phase: `{ boot, load, startupLog, retried, sandbox, error, retry }` |
 | `useSandboxState(box)` | `box.state`, kept current through `watch` |
 | `useSandboxReset(box)` | `{ reset, pending, error }`: one reset at a time, and a failure kept rather than thrown |
 | `<SandboxScreen opts children>` | the wait, drawn with the first hook; then `children(box, phase)` |
@@ -767,8 +767,8 @@ compared: they are a new object every render, and a start is a server and a
 seed. To start with other options, call `retry()` from the hook, or remount
 with a `key`. Under StrictMode the first start is abandoned with `signal` and
 never becomes a second server; unmounting the screen closes the sandbox it
-started. `onBoot`, `onProgress` and `signal` given in `opts` are told too, beside
-the hook's own.
+started. `onBoot`, `onProgress`, `onStartupLog` and `signal` given in `opts` are
+told too, beside the hook's own.
 
 **The overlay** renders nothing at all for `sandbox={undefined}`; there is no
 sandbox flag to check, and a page against a real server has no sandbox to
