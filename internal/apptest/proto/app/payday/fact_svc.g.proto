@@ -160,8 +160,12 @@ message FactListResponse {
   string next = 2 [features.field_presence = IMPLICIT];
 }
 
+// FactFilter is one thing a list of Facts is asked for: the rows
+// that all it says is true of. A field compared for equality has the number
+// of the entity's own field, `ref` that of the key, and the two that bound a
+// field numbered n are 1000 + 2n and 1001 + 2n.
 message FactFilter {
   FactRef ref = 1;
-  bytes subject_id = 2 [(orm.field) = {type: TYPE_UUID}];
-  uint32 field_number = 3;
+  bytes subject_id = 8 [(orm.field) = {type: TYPE_UUID}];
+  uint32 field_number = 12;
 }

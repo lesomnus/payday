@@ -508,10 +508,14 @@ message RobotListResponse {
   string next = 2 [features.field_presence = IMPLICIT];
 }
 
+// RobotFilter is one thing a list of Robots is asked for: the rows
+// that all it says is true of. A field compared for equality has the number
+// of the entity's own field, `ref` that of the key, and the two that bound a
+// field numbered n are 1000 + 2n and 1001 + 2n.
 message RobotFilter {
   RobotRef ref = 1;
   TenantRef tenant = 2;
-  shared.ThingRef thing = 3;
+  shared.ThingRef thing = 30;
 
   // date_created in [from, until): from is in the interval and until is not.
   // Either alone bounds one side; a row with no date_created is in none.
@@ -533,8 +537,10 @@ message RobotFilter {
 enum RobotListOrder {
   // The list's own order, which a request that names none gets.
   ROBOT_LIST_ORDER_UNSPECIFIED = 0;
-  ROBOT_LIST_ORDER_ALIAS = 1;
-  ROBOT_LIST_ORDER_ALIAS_DESC = 2;
+
+  // The others, each numbered by its name: a number is one order's for good.
+  ROBOT_LIST_ORDER_ALIAS = 2099675479;
+  ROBOT_LIST_ORDER_ALIAS_DESC = 1640916041;
 }
 
 message RobotWatchRequest {

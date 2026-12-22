@@ -24,6 +24,36 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A filter's field has the number of the field it compares, and an order the number its name makes
+
+**It applies to you** if an entity of yours says `list: {by: ...}` or `orders:`,
+or if a client of yours filters payday's `Holder`, `Audit`, `Access`, `Event` or
+`Fact`. The numbers in the generated `<E>Filter` and `<E>ListOrder` move at the
+next `go tool pd gen`: a field of `by` was numbered by its place in the list and
+has the number of the entity's field or edge now (`ref` has the key's, 1), and
+an order by its place and now by its name. `ref` written first and a `tenant` at
+2 written second stay where they were; `HolderFilter.labels` goes from 3 to 7.
+
+**Generate the server and every client together, and deploy them so**: the
+page, the command line, and any app that links your generated Go. Nothing fails
+to compile, and a client generated before asks the server something else:
+
+- by a number no field has now: a filter that says only that is refused,
+  `InvalidArgument`, `a filter that names nothing`. One that says more is
+  **answered without it**: more rows than were asked for, never past the wall.
+- by a number another field has now: that field's filter. A reference to a
+  holder read as one to a tenant matches nothing, and the page is empty.
+- in a named order: refused, `InvalidArgument`, `order: 1 is not an order this
+  list is read in`.
+
+`buf breaking` in your CI refuses the contract once (`FIELD_NO_DELETE`,
+`FIELD_SAME_NAME`, `FIELD_SAME_JSON_NAME`, `ENUM_VALUE_NO_DELETE` on
+`*_svc.g.proto`): except those files for the one change.
+
+`pd gen` now refuses three entries of `by`: the key (say `{name: "ref"}`), a
+field numbered 1000 or above, and one said twice. [The
+guide](guide/schema.md#5-list--the-page) has what the numbers keep from here on.
+
 ## The resource stream's projector is made by the walled sink alone
 
 **It applies to you** if `cmd/`, or a test of yours, calls

@@ -116,10 +116,14 @@ message EventListResponse {
   string next = 2 [features.field_presence = IMPLICIT];
 }
 
+// EventFilter is one thing a list of Events is asked for: the rows
+// that all it says is true of. A field compared for equality has the number
+// of the entity's own field, `ref` that of the key, and the two that bound a
+// field numbered n are 1000 + 2n and 1001 + 2n.
 message EventFilter {
   EventRef ref = 1;
-  bytes subject_id = 2 [(orm.field) = {type: TYPE_UUID}];
-  string kind = 3;
-  bytes actor_id = 4 [(orm.field) = {type: TYPE_UUID}];
-  bytes cause_id = 5 [(orm.field) = {type: TYPE_UUID}];
+  bytes subject_id = 12 [(orm.field) = {type: TYPE_UUID}];
+  string kind = 8;
+  bytes actor_id = 9 [(orm.field) = {type: TYPE_UUID}];
+  bytes cause_id = 18 [(orm.field) = {type: TYPE_UUID}];
 }

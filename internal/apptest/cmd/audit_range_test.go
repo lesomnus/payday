@@ -103,8 +103,9 @@ func TestTheTrailIsListedByPeriod(t *testing.T) {
 	x.Contains(status.Convert(err).Message(), "the interval is [date_created_from, date_created_until)")
 }
 
-// TestTheTrailsFilterKeepsItsNumbers: the nine fields `by` gives the filter
-// keep 1 to 9, and the range's two are 1030 and 1031, from date_created's 15.
+// TestTheTrailsFilterKeepsItsNumbers: each of the nine fields `by` gives the
+// filter has the number of the trail's own, and the range's two are 1030 and
+// 1031, from date_created's 15.
 func TestTheTrailsFilterKeepsItsNumbers(t *testing.T) {
 	fs := (&app.AuditFilter{}).ProtoReflect().Descriptor().Fields()
 	got := map[string]protoreflect.FieldNumber{}
@@ -112,8 +113,8 @@ func TestTheTrailsFilterKeepsItsNumbers(t *testing.T) {
 		got[string(fs.Get(i).Name())] = fs.Get(i).Number()
 	}
 	require.Equal(t, map[string]protoreflect.FieldNumber{
-		"object_id": 1, "actor_id": 2, "tenant_id": 3, "actor_tenant_id": 4, "counterpart_tenant_id": 5,
-		"action": 6, "domain": 7, "trace_id": 8, "caller_id": 9,
+		"object_id": 11, "actor_id": 8, "tenant_id": 2, "actor_tenant_id": 16, "counterpart_tenant_id": 18,
+		"action": 10, "domain": 19, "trace_id": 9, "caller_id": 23,
 		"date_created_from": 1030, "date_created_until": 1031,
 	}, got)
 }

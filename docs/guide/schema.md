@@ -769,15 +769,22 @@ whose `_from` or `_until` would be the name of another field of the filter.
 A payday entity's `list` takes nothing from an app's overlay; its ranges are
 payday's to declare.
 
-**The numbers are kept.** `by`'s fields are numbered `1, 2, …` in the order
-`by` is written. A range's two are numbered from the entity field's own number
-`n`: `<field>_from` is `1000 + 2n` and `<field>_until` is `1001 + 2n`. Adding,
+**The numbers are kept.** A filter field is numbered by what it is about and
+not by where it is written. A `by` of the entity's field or edge numbered `n`
+is `n`, and `ref`, which names the row, is the key's number, 1. A range's two
+are `1000 + 2n`, `<field>_from`, and `1001 + 2n`, `<field>_until`; so a filter
+field numbered 1000 or above bounds a range, and one below does not. Adding,
 removing or reordering a `by` entry or a `range` entry moves no other filter
-field's number, so a client generated before the change asks what it asked.
-Generation refuses a `by` of a thousand entries, and a field whose two numbers
-would fall where protobuf allows none (19000–19999, or past the largest);
-bound a field numbered below 9000. A page tells a range's fields by that
-block, too: a filter field numbered 1000 or above bounds a range.
+field's number, and a client generated before the change asks what it asked.
+What it asked by an entry that is gone, the server does not know: a filter that
+says only that is refused, and one that says more is read without it. So
+regenerate the clients before you take an entry out.
+
+What has no number of its own is refused: the key in `by`, whose number is
+`ref`'s, and which `ref` asks for; a `by` field numbered 1000 or above; the
+same entry twice; and a range's field whose two numbers would fall where
+protobuf allows none (19000–19999, or past the largest) — bound a field
+numbered below 9000.
 
 **No index is required**, and `pd doctor` says when a range's field is in no
 index of the entity. Behind the wall the database has already narrowed to one
@@ -857,6 +864,12 @@ A request names an order and never makes one up: an order is a walk of an
 index, and which indexes there are is the schema's to know. **Declare the index
 each one walks**: some index has to begin with its columns, in its directions or
 in all of them the other way, or reading a page scans the table and sorts it. An
+Each value's number is made of the order's name, so it looks like nothing you
+would write -- `occurred` is `1904830394` -- and it is that name's in every schema: adding,
+removing or reordering an order moves no other's. **Renaming one makes another
+order**: a client generated before the rename asks for a number the server does
+not know and is refused, `InvalidArgument`, as it is for one you took out.
+Generation refuses two names that make one number.
 order of mixed directions, `alias` backwards and `id` forwards, wants an index
 of those directions; an ordinary `(alias, id)` serves `(alias, id)` both ways
 round and not that. The warning above asks about each named order as it does
@@ -1547,6 +1560,7 @@ only test for whether it belongs on this list.
 | `tenanted:` with no tenant in the schema | a wall made of nothing |
 | a `via:` that does not reach the tenant | a predicate narrowing to the wrong rows |
 | `via:` and `field:` together | an edge says the tenant is still there; a column says only what its identifier was |
+| an entity of yours in `1`–`6` or `248`–`255` -- but for `5` or `6` where you give payday's another | a number payday gives a table later, held by every identifier of yours |
 | `stamp:` over one hop, or off the front of every index | a wall that scans the table it is read from most |
 | `stamp:` through a mutable or nullable step | a column that goes on saying where the row used to belong |
 | `personal` beside `secret`, on an edge, or on the key | one thing said twice, or a declaration on what the trail names a row by |
@@ -1557,10 +1571,11 @@ only test for whether it belongs on this list.
 | `list:` with no `max` | an answer with no cap |
 | `list:` order not ending in the key | a cursor that repeats or skips a row |
 | `list:` order over a nullable, `secret:`, list, map, JSON or bytes column | a cursor that skips a row, or carries what is never answered with |
-| `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow; a `by` of a thousand entries | an interval each deployment answers differently, or a filter field that means two things |
+| `list: by:` over the key, a field numbered 1000 or above, or one said twice | a filter field with another's number, which a client generated before would ask by |
+| two `list: orders:` whose names make one number | an order asked for and another answered |
+| `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow | an interval each deployment answers differently, or a filter field that means two things |
 | `watch:` with no `list:` | nothing to order, filter or cap |
 | `watch:` with no `ref` in `by:` | no way to name the rows it is about |
-| an entity of yours in `1`–`6` or `248`–`255` -- but for `5` or `6` where you give payday's another | a number payday gives a table later, held by every identifier of yours |
 | `watch:` with no version field | a late answer overwriting a fresh one |
 | an overlay changing payday's field | a column that is no longer what its readers expect |
 | an overlay adding to payday's options, beyond an index, and the page and the search of `Holder` and `Tenant` | an entity declared differently from the one payday's layers were written for |
