@@ -2,6 +2,10 @@ package cmd_test
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"os"
 	"testing"
 	"time"
 
@@ -87,12 +91,8 @@ func TestAnAppThatMigratesWithFilesMarksItsStore(t *testing.T) {
 	x := require.New(t)
 	ctx := t.Context()
 
-	dev, d, err := dbOf(t).Open(ctx)
-	x.NoError(err)
-	t.Cleanup(func() { dev.Close() })
-	db, _, err := dbOf(t).Open(ctx)
-	x.NoError(err)
-	t.Cleanup(func() { db.Close() })
+	dev, d := databaseOf(t, "dev")
+	db, _ := databaseOf(t, "store")
 
 	dir, err := migrate.NewLocalDir(t.TempDir())
 	x.NoError(err)
@@ -116,4 +116,41 @@ func TestAnAppThatMigratesWithFilesMarksItsStore(t *testing.T) {
 		}))
 		x.NoError(valid.Store(ctx, db, d, pd.App))
 	}
+}
+
+// databaseOf is a database of the test's own and nobody else's in it, opened.
+// [dbOf] is a schema on PostgreSQL, beside other tests', and the migration
+// files are planned on and applied to a database that has to be empty.
+func databaseOf(t *testing.T, name string) (*sql.DB, string) {
+	t.Helper()
+	x := require.New(t)
+	ctx := t.Context()
+
+	c := dbOf(t)
+	if c.Driver == "pgx" {
+		name = fmt.Sprintf("payday_files_%s_%d", name, os.Getpid())
+		admin, _, err := c.Open(ctx)
+		x.NoError(err)
+		execAll(t, admin, `DROP DATABASE IF EXISTS `+name, `CREATE DATABASE `+name)
+
+		// After the database itself is closed, which is cleaned up first.
+		t.Cleanup(func() {
+			defer admin.Close()
+			_, err := admin.ExecContext(context.Background(), `DROP DATABASE `+name)
+			x.NoError(err)
+		})
+
+		u, err := url.Parse(c.Dsn)
+		x.NoError(err)
+		q := u.Query()
+		q.Del("search_path")
+		u.Path, u.RawQuery = "/"+name, q.Encode()
+		c.Dsn = u.String()
+	}
+
+	db, d, err := c.Open(ctx)
+	x.NoError(err)
+	t.Cleanup(func() { db.Close() })
+
+	return db, d
 }
