@@ -17,6 +17,10 @@ This page is where to put that, and how the trail's retention reads it.
 - [7. A tenant's trail that leaves with it](#7-a-tenants-trail-that-leaves-with-it)
 - [8. A tenant in a search engine's index](#8-a-tenant-in-a-search-engines-index)
 
+And one thing the operator meets about the whole database:
+
+- [9. Which payday a database was written by](#9-which-payday-a-database-was-written-by)
+
 ## 1. An entity of its own
 
 Declare an entity for it, tenanted, with a row per tenant:
@@ -570,3 +574,33 @@ These are functions, and the commands are the app's: the test app mounts
 server from the deployment's configuration and calling one of them
 (`internal/apptest/cli/search.go`). See
 [the search guide](search.md#14-saved-then-searched-and-the-index-made-again).
+
+## 9. Which payday a database was written by
+
+A database says of itself whose it is and which payday last migrated it, in one
+row:
+
+```sql
+SELECT app, format, payday, date_migrated, date_created FROM storemark;
+```
+
+`format` is the number of what payday stores, and goes up only when payday
+changes that in a way the tables do not show. `payday` is a version, or
+`(devel)` for a build that links a payday it cannot name. On SQLite the times
+are nanoseconds since the epoch. The app's migration writes the row
+([the server guide](server.md#which-payday-the-store-was-migrated-by)), and no
+one else needs to.
+
+A process refuses to start, with one of these, and changes nothing:
+
+| It says | When | What to do |
+| --- | --- | --- |
+| `a newer payday wrote this store: its format is 2, last migrated by payday v0.3.0, and this build (payday v0.2.0) knows none past 1` | serving, and migrating | this is an older build than the one that last migrated: roll forward, or restore the backup from before that migration. There is no way back from a format |
+| `this store is another app's: it says it is "roster"'s, and this app is "fleet"` | serving, and migrating | `db.dsn` names the wrong database |
+| `this store is not migrated to this build's payday: its format is 1, and this build's (payday v0.3.0) is 2` | serving with `db.migrate` off | migrate, then serve |
+| `this store is not migrated to this build's payday: nothing in it says which payday wrote it` | serving with `db.migrate` off | the same: a database that is new, or that was last migrated before payday wrote the row, or by a tool that is not the app |
+
+So where the format goes up, a rolling deploy does not roll back past the
+migration: the old build goes on serving where it is already running, since the
+row is read as a process starts, and does not start again. Between two builds of
+one format, either starts.

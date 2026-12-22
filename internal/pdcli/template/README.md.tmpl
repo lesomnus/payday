@@ -143,7 +143,7 @@ time you generate. **Nothing about that is loud on its own.** It compiles, the
 tests pass against a database the tests just created, and the first sign of
 trouble is a column that is not there in the one handler that reads it.
 
-So two things refuse rather than trusting anyone to remember:
+So three things refuse rather than trusting anyone to remember:
 
 - **`pd gen` that did not happen.** The generated `server/pd/pd.g.go` carries
   the payday it came out of, and `pd.NewSink` refuses a binary linking a
@@ -154,12 +154,17 @@ So two things refuse rather than trusting anyone to remember:
   describes, printing the SQL that is missing. Writing that migration is yours —
   payday's entities and yours are in one database and one ent client, so payday
   cannot own it.
+- **the wrong database.** A database says whose it is and which payday last
+  migrated it, in the one row of `storemark`, which `Migrate` writes. `serve`
+  refuses one that is another app's, one a newer payday wrote, and one that says
+  nothing -- so run `Migrate` once even where you write the SQL yourself, after
+  it: `{{.Name}} serve` with `db.migrate: true`, or a command of yours.
 
-Neither says anything when it cannot: a `replace` to a checkout, a workspace, a
+The first says nothing when it cannot: a `replace` to a checkout, a workspace, a
 build with no version — all of those are somebody developing, and a guard that
 refused them would be a guard nobody could work under.
 
-While developing, `db.migrate: true` swaps the second refusal for
+While developing, `db.migrate: true` swaps the refusal of a shape for
 `ent.Schema.Create`. That is a decision about who may alter tables and it should
 be made on purpose, not left on.
 

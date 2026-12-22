@@ -1504,20 +1504,75 @@ asks it beside `valid.Indexes`. A leftover that takes a row without a value,
 nullable or with a default, costs a write nothing and is left alone, unsaid: a
 deployment may keep one on purpose, as `entschema.Check` assumes too.
 
+### Which payday the store was migrated by
+
+All of the above looks at the tables, and not everything payday stores is in
+their shape. So a store says of itself, in the one row of payday's `StoreMark`
+(`storemark`), which app it is (`pd.App`), the number of what payday stores in
+it (`version.Store`), which payday last migrated it and when, and when it was
+first marked. `valid.Migrate` writes it, around everything your migration does:
+
+```go
+func Migrate(ctx context.Context, s *cmd.Server) error {
+	return valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) error { return migrate(ctx, s) })
+}
+```
+
+- **Before `migrate` runs**, a store with a higher number than this build knows
+  is refused -- a newer payday wrote it -- and so is one that says another app.
+  Neither has a table touched.
+- **After it**, in one transaction, the row is written: with this build's
+  number on a new store, and with the payday and the time from then on. Where
+  payday has raised the number since, the step from each number to the next runs
+  first, in that transaction, once however many processes migrate at the same
+  moment. There is no step yet: the number is 1.
+
+`app` is your proto package. An app that changes its package is another app to
+its own store: `UPDATE storemark SET app = '<the new one>'` as part of that
+change, before the new build migrates or serves.
+
+An app that applies files gets the table from its next plan, like any other
+table, and **the row is in no file**: it says which payday ran, which a file
+written earlier cannot know. Put `Apply` inside the call, and the checks you
+make before it:
+
+```go
+err := valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) error {
+	if err := valid.Indexes(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
+		return err
+	}
+	_, err := m.Apply(ctx, s.Db, s.Dialect)
+	return err
+})
+```
+
+Files applied by anything else -- the Atlas CLI, a statement by hand -- leave
+the row as it was, and `serve` refuses a store with none. Run the command that
+makes this call after them: with nothing left to apply, the row is all it
+writes.
+
 ### And a check before serving
 
 ```go
 if c.Db.Migrate {
 	err := Migrate(ctx, s)               // development
+} else if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
+	return err
 } else {
 	err := entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables)
 }
 ```
 
+`valid.Store` reads the row and writes nothing. It refuses what `valid.Migrate`
+does, and a store this payday has not migrated: one with a lower number, or with
+no row. It comes first, since of another app's database the shape says only that
+every table is missing. What each refusal says is in
+[the operator's guide](operator.md#9-which-payday-a-database-was-written-by).
+
 payday owns part of your schema, so a field added upstream arrives in
 `internal/ent` the next time you generate and has no symptom until the one
-handler that reads it runs. It asks only whether the database is missing
-something. An index, a foreign key or a check you added beside the schema is
+handler that reads it runs. `entschema.Check` asks only whether the database is
+missing something. An index, a foreign key or a check you added beside the schema is
 left alone, and a column the schema has and the database does not is refused.
 `Create` is not as patient: it drops no index and no column, and drops a
 foreign key or a check the schema does not declare -- see

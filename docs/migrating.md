@@ -24,6 +24,52 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A store says which payday migrated it, and a server asks before it serves
+
+**It applies to you** if your app has a database, which is every app. payday has
+a new entity, `StoreMark`, with one row: your app, the number of what payday
+stores (`version.Store`, 1), which payday last migrated the store, and when.
+
+1. **Generate**: `go tool pd gen`. The table `storemark` is in your schema, and
+   your next migration makes it -- plan a file for it if you migrate with files.
+   An entity of your own called `StoreMark` has to have another name.
+2. **Mark the store as you migrate**, if your `cli` is older than this. Rename
+   its `Migrate` to `migrate`, and put this in its place:
+
+   ```go
+   func Migrate(ctx context.Context, s *cmd.Server) error {
+   	return valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) error { return migrate(ctx, s) })
+   }
+   ```
+
+   With files, what goes inside is your `Apply`
+   ([the server guide](guide/server.md#which-payday-the-store-was-migrated-by)).
+   A sandbox made by `pd sandbox init` may do the same around its `Create`;
+   nothing asks its store.
+3. **Ask before serving**, in `serve`, where `db.migrate` is off, before
+   `entschema.Check`:
+
+   ```go
+   if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
+   	return err
+   }
+   ```
+
+`pd doctor` says which of the last two your app does not call. Without them it
+migrates and serves as before, and its store says nothing: do both in this
+upgrade, since a store that says nothing is marked with the number of whichever
+payday first makes the call, and no step from an earlier number runs on it.
+
+**Migrate each deployment once before it serves this build.** With `db.migrate`
+off, `serve` answers
+
+```
+this store is not migrated to this build's payday: nothing in it says which payday wrote it (no row in `storemark`). Migrate it before serving: ...
+```
+
+A test that makes its tables with `Schema.Create` and then runs `serve` meets
+the same: have it call your `Migrate`.
+
 ## A filter's field has the number of the field it compares, and an order the number its name makes
 
 **It applies to you** if an entity of yours says `list: {by: ...}` or `orders:`,
@@ -731,6 +777,9 @@ if err := valid.Columns(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
 }
 return entmigrate.NewSchema(s.Drv).Create(ctx)
 ```
+
+All of it is what `valid.Migrate` runs, so a store of another app's or a newer
+payday's is refused before anything is moved.
 
 - **The tables first**, because the other two look for a column and an index on
   its table by the name the table has now, and find nothing on one still under
