@@ -630,6 +630,10 @@ enum Own {
   // keeps an engine's index to take, copied only into an app that declares
   // `payday.Search`, at the domain it chose. See the `search` package.
   OWN_SEARCH_STALE = 14;
+
+  // What the database says of itself: whose it is, and which payday last
+  // migrated it (payday#533). One row, written and read by the `valid` package.
+  OWN_STORE_MARK = 15;
 }
 
 // Field is what payday adds to one field of an entity.

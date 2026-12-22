@@ -69,6 +69,9 @@ const (
 	// keeps an engine's index to take, copied only into an app that declares
 	// `payday.Search`, at the domain it chose. See the `search` package.
 	Own_OWN_SEARCH_STALE Own = 14
+	// What the database says of itself: whose it is, and which payday last
+	// migrated it (payday#533). One row, written and read by the `valid` package.
+	Own_OWN_STORE_MARK Own = 15
 )
 
 // Enum value maps for Own.
@@ -89,6 +92,7 @@ var (
 		12: "OWN_NOTIFICATION_RECEIPT",
 		13: "OWN_ENTITLEMENT",
 		14: "OWN_SEARCH_STALE",
+		15: "OWN_STORE_MARK",
 	}
 	Own_value = map[string]int32{
 		"OWN_UNSPECIFIED":          0,
@@ -106,6 +110,7 @@ var (
 		"OWN_NOTIFICATION_RECEIPT": 12,
 		"OWN_ENTITLEMENT":          13,
 		"OWN_SEARCH_STALE":         14,
+		"OWN_STORE_MARK":           15,
 	}
 )
 
@@ -2552,7 +2557,7 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\astamped\x18\x02 \x01(\bR\astamped\x12!\n" +
 	"\bpersonal\x18\x03 \x01(\bB\x05\xaa\x01\x02\b\x01R\bpersonal\x12\x14\n" +
 	"\x05event\x18\x05 \x01(\bR\x05eventJ\x04\b\x04\x10\x05R\n" +
-	"impersonal*\x97\x02\n" +
+	"impersonal*\xab\x02\n" +
 	"\x03Own\x12\x13\n" +
 	"\x0fOWN_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -2573,7 +2578,8 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\x10OWN_NOTIFICATION\x10\v\x12\x1c\n" +
 	"\x18OWN_NOTIFICATION_RECEIPT\x10\f\x12\x13\n" +
 	"\x0fOWN_ENTITLEMENT\x10\r\x12\x14\n" +
-	"\x10OWN_SEARCH_STALE\x10\x0eB&Z\x1fgithub.com/lesomnus/payday/pdpb\x92\x03\x02\b\x02b\beditionsp\xe8\a"
+	"\x10OWN_SEARCH_STALE\x10\x0e\x12\x12\n" +
+	"\x0eOWN_STORE_MARK\x10\x0fB&Z\x1fgithub.com/lesomnus/payday/pdpb\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
 var file_payday_entity_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_payday_entity_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
