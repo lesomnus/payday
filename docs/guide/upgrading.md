@@ -356,54 +356,7 @@ hand or add a forced downgrade without checking the client that required the
 newer printer. This diagnostic makes the cause visible; it does not isolate the
 generator from Go's module selection or pin all output to the payday version.
 
-## 8. Onto the payday where each verb is named
-
-`orm` no longer has `crud`, and an `Apply` no longer comes with every `Patch`
-(protobuf-orm/protobuf-orm#4): each verb is there when the entity names it,
-`apply` among them. The generators an app is built with follow it, and so does
-everything payday writes for a general write -- the gate, the Sink, the Secret
-layer, the trail, admission, the resource and access records -- which is
-written for the verbs the entity has and for no other.
-
-What an app does when it moves onto this payday, in the order to do it;
-[migrating](../migrating.md#crud-is-gone-and-so-is-an-apply-nothing-asked-for)
-has the same change as an entry, with how to tell whether it applies:
-
-1. **Name the verbs where it says `crud`.** `pd gen` and `pd doctor` find each
-   `crud` in an `(orm.message)`'s `rpc`, in the app's own files and its
-   overlays, and refuse with the file and the line before buf is run.
-   `rpc: {crud: true}` was `rpc: {add: {}, get: {}, patch: {}, erase: {}}`.
-2. **Ask for `apply: {}` where something calls an `Apply`.** Every entity that
-   had a `Patch` had an `Apply`, and after `pd gen` it has none unless it says
-   `apply: {}`: its `ApplyRequest`, the RPC, the client's method and the
-   command are gone. Search the app's code, its page and its tests for
-   `Apply(`, `ApplyRequest` and `.method.apply`, and give `apply: {}` to the
-   entities they name. An entity whose writes are all through `Patch` loses
-   nothing it used. An `Apply` and no `Patch` is a shape of its own now:
-   `rpc: {add: {}, get: {}, apply: {}}`.
-3. **Read what an `Erase` answers.** One the database refuses because another
-   row still names the row was `Unknown`, in the driver's words. It is
-   `FailedPrecondition` now (see [refusals](errors.md#5-what-this-is-not-for)).
-
-4. **Know what payday's own entities serve now.** Each has the verbs payday
-   calls or an app serves, and no more: the trail (`Audit`) has `Add`, which
-   its recorder calls, and `Get`, and no `Patch`, `Apply` or `Erase`, which
-   its layer refused to everybody. `Holder` and `Tenant` have `Add`, `Get`,
-   `Patch` and `Erase`, and no `Apply` unless the app asks for one (below); a past's `Fact` keeps the `Patch` that
-   supersedes one, and no `Apply`. Their RPCs, clients' methods and commands
-   are gone with them.
-
-5. **Switch what it does not serve, and ask for the Apply it calls.** An
-   overlay of payday's `Holder` or `Tenant` may now say
-   `rpc: {patch: {disabled: true}}` or `rpc: {erase: {disabled: true}}`, and
-   `rpc: {apply: {}}` for an app that writes either with a patch document; see
-   [switching a verb](schema.md#switching-a-verb-of-paydays-holder-and-tenant).
-   `add` and `get` are payday's, and refused.
-
-Nothing is kept for the old spelling: a schema that says `crud` is refused
-until it names its verbs.
-
-## 9. The resource stream's projector is the sink's
+## 8. The resource stream's projector is the sink's
 
 `ResourceService.Watch` reads through no `Get` of the sink's, so a
 `relation.Guard` installed with `walled.WithRelations` reaches it only through
