@@ -701,6 +701,30 @@ jobs:
           WIDGET_AUDIT_CHECKPOINTS_KEY="$key" timeout 10 "$d/widget" serve > "$d/up.log" 2>&1 || code=$?
           test "$code" = 124 || { cat "$d/up.log"; exit 1; }
 
+      # And that it stops when it is told to: SIGTERM is what `docker stop` and
+      # every orchestrator send, and an app that takes it ends by its own stop,
+      # with status 0. One that does not is ended by the signal, which is 143.
+      # Told once it answers on its second listener, which it opens last.
+      # What a stop does is tried on `internal/apptest`, whose `Serve` is held
+      # to be the template's (`TestTheAppStopsAsTheTemplateDoes`); this is the
+      # template's own, built.
+      - name: and it stops
+        working-directory: widget
+        run: |
+          d="${RUNNER_TEMP}/widget-stop"
+          mkdir -p "$d"
+          export WIDGET_DB_DSN="file:$d/widget.db?_pragma=foreign_keys(1)"
+          go build -o "$d/widget" ./cmd/widget
+          "$d/widget" init
+
+          "$d/widget" serve > "$d/serve.log" 2>&1 &
+          p=$!
+          curl -s -o /dev/null --retry 50 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/ || { cat "$d/serve.log"; exit 1; }
+          kill -TERM "$p"
+          code=0
+          wait "$p" || code=$?
+          test "$code" = 0 || { echo "told to stop, it ended with status $code" >&2; cat "$d/serve.log"; exit 1; }
+
       # And that what it wrote is formatted. An app starts its life with
       # whatever `pd new` put in it, so a template that is not gofmt-clean makes
       # every scaffold fail its own first format check -- which was true of the

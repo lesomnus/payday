@@ -17,6 +17,8 @@ repository rather than behind a function call.
 - [7. The database](#7-the-database)
 - [8. The commands](#8-the-commands)
 - [9. Serving a browser](#9-serving-a-browser)
+- [10. Logging an error](#10-logging-an-error)
+- [11. Stopping](#11-stopping)
 
 ## 1. The stack
 
@@ -1772,6 +1774,37 @@ survives.
 generates, and in what `pd new` writes. It also pins the bridge's behaviour: a
 bridge that changes any of this fails that test in the pull request that moves
 it.
+
+## 11. Stopping
+
+An app told to stop -- `SIGTERM`, which `docker stop` and every orchestrator
+send, or Ctrl-C -- has one grace of five seconds from the signal,
+`cmd.ShutdownGrace`, for everything it is doing:
+
+1. **It takes no new call.** Both listeners close at once, and a call on a gRPC
+   connection that was already open is refused `Unavailable`, which a client
+   may try again elsewhere.
+2. **What it holds is answered**, whichever listener it came in by. The HTTP
+   one is drained first and the gRPC server after it: a page's call is answered
+   by that server, whose `GracefulStop` would cut it at once.
+3. **What is still open when the grace is over is cut.** That is every stream,
+   since a `Watch` never ends on its own -- so an app with a page open takes
+   the whole five seconds, and one with none is gone as soon as it has answered.
+4. **The access record is written once more**, with what was read while it
+   stopped, and the process exits 0.
+
+The loops of [background work](#6-background-work) stop at the signal, beside
+all of this.
+
+`docker stop` waits ten seconds before it kills and Kubernetes thirty, and that
+is what the five are chosen against: a longer grace is one nothing lives to
+use, which is why it is a constant and no setting. Whoever sends the signal has
+to send it to the app: an image whose entrypoint is a shell script ends with
+`exec`, or the shell is what is told.
+
+It is `Serve` in your `cmd/serve.go`, and the signals are in your `main.go`. An
+app made before `pd new` wrote it so has
+[its own to change](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
 
 ## Where to go next
 

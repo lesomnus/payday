@@ -1796,7 +1796,7 @@ call that carried nobody's data leaves nothing.
   dozen reads, and a statement in front of each would be the cost. The queue is
   the one loss: a process killed outright loses its last second of reads, and
   one stopped writes what it holds before it goes, and again once its server
-  has stopped. A stream's reads are queued
+  has [stopped](guide/server.md#11-stopping). A stream's reads are queued
   as it sends, so a watch open for an hour is a record of that hour.
 
   A process that ends with its call -- a command at a shell -- has no second

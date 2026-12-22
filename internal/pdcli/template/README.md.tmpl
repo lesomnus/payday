@@ -236,6 +236,12 @@ changed rather than that it happened.
 A build flag rather than something payday decides, because it has to be: a
 library cannot set the tags its consumers build with.
 
+Stop it with `SIGTERM`, as `docker stop` and every orchestrator do, or with
+Ctrl-C. It takes no new call, answers what it holds for five seconds at most,
+cuts what is still open and exits 0; an image whose entrypoint is a script ends
+it with `exec`, so that the signal reaches the app. payday's
+`docs/guide/server.md` section 11 is what happens in between.
+
 ## The page
 
 ```sh

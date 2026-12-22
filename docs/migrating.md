@@ -18,6 +18,54 @@ What holds for every version is below: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## An app stops when it is told to, and the stop ends
+
+**It applies to you** if your app was made by `pd new` before this, and its
+`cmd/serve.go` and `cmd/<name>/main.go` stop as it wrote them: `main` names
+`os.Interrupt` alone, and `Serve` calls `GracefulStop` with nothing beside it.
+Both files are the app's, so upgrading payday changes neither.
+
+Two things are wrong with them. `docker stop` and every orchestrator send
+`SIGTERM`, which nothing took: the process died where it stood, or, as PID 1 of
+an image, was killed when the grace ran out, and what was read in its last
+second is on no access record. And the stop Ctrl-C began had no end: it waited
+for every call, and one `Watch` over gRPC held the process until it was killed.
+A call through the HTTP listener was the other way round, and was cut at once.
+
+In `cmd/<name>/main.go`, take both signals:
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+```
+
+In `cmd/serve.go`, take these from
+[the template](../internal/pdcli/template/cmd/serve.go.tmpl):
+
+- **`ShutdownGrace`**, the one grace, and **`stopGrpc`**, which cuts what is
+  still open when it is over: as they are.
+- **`Serve`**, in place of yours where you changed nothing in it. Where you
+  did: `s.Grpc` is given two options, the tap that refuses a new call once the
+  stop has begun and the time a connection has to say something; and the stop
+  is, in this order and under one deadline, `l.Close()`, the HTTP listener's,
+  and `stopGrpc`. Your `Grpc` has to hand its options to `grpc.NewServer`, as
+  the template's does, and gRPC takes one tap: an app with an `InTapHandle`
+  already asks both in it.
+- **`serveHttp`** answers a `func(context.Context)` where it answered a
+  `func()`: `srv.Shutdown` under the context it is given, and `srv.Close` when
+  that is over. Whatever else calls it, a test among them, hands it one.
+- **A listener of your own** beside these two stops under the same context: one
+  that calls into the gRPC server before `stopGrpc`, and any other beside it
+  rather than after, or each adds a grace of its own.
+
+**How to see that it worked**: start the app, open a page or a `watch` command
+on it, and send the process `SIGTERM`. It exits within about five seconds, with
+status 0 where it was 143, and a read answered just before the signal is a row
+of the access record. With nothing open it is gone at once. What a stop does is
+in [the server guide](guide/server.md#11-stopping).
+
+An app with a page open now takes the whole grace to stop, where Ctrl-C cut the
+page and was done.
+
 ## A file's path may be held to the caller's tenant
 
 **It applies to you** if your app keeps files and a caller of one tenant must
