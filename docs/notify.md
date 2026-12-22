@@ -542,8 +542,9 @@ including when no notification row has changed.
 | `NotFound` | A notification requested by ID is absent or inaccessible |
 | `FailedPrecondition` | Authenticated context cannot establish a persistent reader where one is required |
 | `AlreadyExists` | An idempotency key names a different publication |
-| `ResourceExhausted` | A bounded request limit or live subscription backlog is exceeded |
-| `Unavailable` | The live notification mechanism is unavailable; reconnect and reconcile |
+| `ResourceExhausted` | The live subscription fell behind (`FELL_BEHIND`); listen again at once and reconcile |
+| `Unimplemented` | The deployment has no broker (`NO_BROKER`), so there is nothing to listen to; read instead |
+| `Unavailable` | The live notification mechanism is unavailable for now; reconnect and reconcile |
 
 ## Checks for an app's integration
 

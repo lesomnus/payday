@@ -147,10 +147,13 @@ filters: a watch says which rows it is about; one that says nothing is the whole
 
 Opening it anyway would spend a stream on a refusal nobody ever reads — a failed
 stream looks like one that ended, and what follows an ended stream is one reopen
-— so the client does not open it. `{ filters: [] }` is the first page plus a
-re-read after every write **this** client makes, which is what a page that shows
-only what it is itself changing needs. A page that wants *other people's* writes
-live says which rows it is about.
+— so the client does not open it. (Two failures are told apart: a server that
+says when to come back is asked again then, and one that answers
+`Unimplemented`, as a deployment with no broker does, is not asked again.) `{
+filters: [] }` is the first page plus a re-read after every write **this**
+client makes, which is what a page that shows only what it is itself changing
+needs. A page that wants *other people's* writes live says which rows it is
+about.
 
 **Nor is a list over anything but rows.** A `Watch` is about the rows its
 filters name, resolved when it opens, so a filter that names a tenant, an edge

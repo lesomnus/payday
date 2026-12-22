@@ -343,7 +343,7 @@ func (s *Server) Watch(req *pdpb.WatchRequest, out grpc.ServerStreamingServer[pd
 		return err
 	}
 	if s.watch == nil || s.watch.Broker() == nil {
-		return status.Error(codes.Unavailable, "watch broker is disabled")
+		return watch.ErrNoBroker
 	}
 	// CEL is evaluated against each caller's projected image. Until a filter
 	// can prove a narrower routing interest, it must subscribe broadly.

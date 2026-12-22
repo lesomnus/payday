@@ -334,7 +334,8 @@ func TestDisabledBroker(t *testing.T) {
 	s, _, _ := testServer(t)
 	s.watch = watch.New(nil)
 	err := s.Watch(&pdpb.WatchRequest{}, newStream(t))
-	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	require.Equal(t, pderr.NoBroker, pderr.ReasonOf(err))
 }
 
 func TestAnUpdateRequiresBothImages(t *testing.T) {

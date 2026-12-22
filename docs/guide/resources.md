@@ -277,8 +277,10 @@ the filter costs more than the budget to evaluate on: write a cheaper one. A
 subscriber that falls behind, or whose broker lost its connection, is ended
 `ResourceExhausted` for `FELL_BEHIND`: subscribe again at once and reconcile.
 Evaluation errors do not include resource values. A filter sent to a server that
-links no filter language returns `Unimplemented`. A disabled broker returns
-`Unavailable`. Resource envelopes are limited to 4 MiB.
+links no filter language returns `Unimplemented`, and so does a deployment with
+no broker (`watch.broker: none`), for `NO_BROKER`, which is what tells the two
+apart ([refusals](errors.md#5-why-when-the-code-is-not-enough)). Resource
+envelopes are limited to 4 MiB.
 
 The PostgreSQL broker fragments large public payloads into notifications below
 8,000 bytes, sends each publication in a transaction, and reassembles with bounded

@@ -1569,11 +1569,6 @@ func (s sinkHolder) Watch(req *second.HolderWatchRequest, out grpc.ServerStreami
 		snapshot = func(sent watch.Seen) error { return s.watchNow(ctx, req, out, sent) }
 	}
 
-	if s.w == nil {
-		return status.Error(codes.Unimplemented,
-			"this deployment publishes no changes; see WithWatch")
-	}
-
 	return watch.StreamScope(ctx, s.w, watch.Interest{Service: HolderService, Keys: watching}, snapshot,
 		func(ks map[pdid.Id]string, sent watch.Seen) error {
 			items := make([]*second.HolderWatchItem, 0, len(ks))

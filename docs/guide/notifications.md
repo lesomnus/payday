@@ -381,7 +381,11 @@ receipt changes are not sent to the third connection.
 
 After a dropped connection, reconnect, wait for the new `ready`, and query again.
 There is no replay cursor on `Listen`. A full subscription backlog terminates the
-stream rather than silently dropping invalidations. A reader identity change
+stream rather than silently dropping invalidations, with `ResourceExhausted` for
+`FELL_BEHIND`: listen again at once. A deployment with no broker
+(`watch.broker: none`) refuses every `Listen` with `Unimplemented` for
+`NO_BROKER`, and a client that reads it stops asking
+([refusals](errors.md#5-why-when-the-code-is-not-enough)). A reader identity change
 also ends the stream: clear the previous reader's projection before opening the
 new subscription.
 

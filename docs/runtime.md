@@ -1890,10 +1890,13 @@ that question once, in the wrong place, for everybody.
 
 Two things to know beside it. `broker: none` refuses a `Watch` outright —
 `watch.ErrNoBroker` — rather than handing back a stream that sends a snapshot
-and then never speaks. And `pd.Drain` publishes into the broker it was given,
-so an outbox buys **durability** and not fan-out on its own: with `memory` a
-drained event still reaches one process, and with `postgres` it reaches all of
-them. The pair is what a deployment that can lose neither wants.
+and then never speaks. So do the streams beside it, `ResourceService/Watch` and
+`NotificationService/Listen`: `Unimplemented`, for the reason `NO_BROKER`, on
+each, so a client that reads it stops asking. And `pd.Drain` publishes into the
+broker it was given, so an outbox buys **durability** and not fan-out on its
+own: with `memory` a drained event still reaches one process, and with
+`postgres` it reaches all of them. The pair is what a deployment that can lose
+neither wants.
 
 **Not built, and the reason is written where the seam is:**
 

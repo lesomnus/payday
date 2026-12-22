@@ -1278,6 +1278,7 @@ export class Queries {
 		v.stop = stop
 
 		void (async () => {
+			let failed: unknown
 			try {
 				const client = createClient(m.parent, this.transport) as unknown as Record<string, unknown>
 				const f = client[m.localName] as (
@@ -1305,9 +1306,10 @@ export class Queries {
 
 					this.store.apply(entityOf(m), items)
 				}
-			} catch {
+			} catch (err) {
 				// Fall through to the same place a stream that simply ended
 				// does.
+				failed = err
 			}
 
 			// The stream is over, and if nobody asked for that then this query
@@ -1322,6 +1324,19 @@ export class Queries {
 			// changing, which is visible to a person looking at it -- and the
 			// next mount asks again.
 			if (stop.signal.aborted || v.retried) return
+
+			// Not at all, where the answer is that nothing is published here:
+			// that is the deployment, and the list is as current as it gets.
+			// `stop` stays, so reading the list again does not ask again either.
+			if (failed instanceof ConnectError && failed.code === Code.Unimplemented) return
+
+			// Not yet, where the server said when. Reading the list again is a
+			// call as well, and would be refused in front of whoever is looking.
+			const wait = retryAfter(failed)
+			if (wait !== undefined) {
+				await new Promise<void>((r) => { setTimeout(r, Math.min(wait, MAX_WAIT)) })
+				if (stop.signal.aborted) return
+			}
 
 			v.retried = true
 			v.stop = undefined

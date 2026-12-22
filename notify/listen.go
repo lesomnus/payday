@@ -30,7 +30,7 @@ func (s *Service) Listen(ctx context.Context, req ListenRequest, send func(Event
 		return err
 	}
 	if s.watch == nil || s.watch.Broker() == nil {
-		return status.Error(codes.Unavailable, "notification broker is unavailable")
+		return watch.ErrNoBroker
 	}
 	if send == nil {
 		return status.Error(codes.Internal, "notification listener has no sender")
@@ -134,7 +134,7 @@ func (s *Service) Invalidate(ctx context.Context, tenantID pdid.Id, topics []Top
 		return err
 	}
 	if s.watch == nil || s.watch.Broker() == nil {
-		return status.Error(codes.Unavailable, "notification broker is unavailable")
+		return watch.ErrNoBroker
 	}
 	return invalidate(ctx, s.watch, s.namespace, tenantID, ts)
 }

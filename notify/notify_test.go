@@ -654,7 +654,10 @@ func TestListenReportsBacklogAndDisabledBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = disabled.Listen(f.ctx, notify.ListenRequest{Tenant: f.tenant, Topics: []notify.Topic{f.topic}}, func(notify.Event) error { return nil })
-	expectCode(t, err, codes.Unavailable)
+	expectCode(t, err, codes.Unimplemented)
+	if v := pderr.ReasonOf(err); v != pderr.NoBroker {
+		t.Fatalf("a deployment with no broker said %q", v)
+	}
 	ready := make(chan struct{})
 	resume := make(chan struct{})
 	done := make(chan error, 1)
