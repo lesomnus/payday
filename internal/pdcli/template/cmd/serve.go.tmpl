@@ -13,6 +13,9 @@ import (
 	"github.com/protobuf-orm/ent/dialect"
 	entsql "github.com/protobuf-orm/ent/dialect/sql"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/tap"
 
 	"github.com/lesomnus/payday/access"
 	"github.com/lesomnus/payday/asset"
@@ -539,35 +542,83 @@ func (s *Server) accessed() access.Config {
 	}
 }
 
+// ShutdownGrace is how long a stop waits, from the moment the server is told
+// to, for the calls it is already answering.
+//
+// There has to be one because a stream never ends on its own: a `Watch` runs
+// until its client hangs up, so a server that waited for every call would wait
+// on one open page until whoever stopped it killed it, and what it had left to
+// do on its way out would not be done.
+//
+// Five seconds, and a constant rather than a setting, because the number that
+// decides it is somebody else's: `docker stop` waits ten and kills, and
+// Kubernetes thirty. A longer one is a grace nothing lives to use.
+//
+// Exported so that a test is bounded by what this app chose and not by a number
+// copied beside it.
+const ShutdownGrace = 5 * time.Second
+
 // Serve answers on `l` until the context is done, and lets what it is
-// answering end before it returns.
+// answering end before it returns, for [ShutdownGrace] and no longer. A stop
+// asked for is no failure, and is answered nil.
 func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
-	g, err := s.Grpc(ctx, c)
+	// Ended by the stop that was asked for, or below by a listener that failed:
+	// both stop the same way.
+	serving, end := context.WithCancel(ctx)
+	defer end()
+
+	g, err := s.Grpc(ctx, c,
+		// A connection that is open when the stop begins could go on making
+		// calls until the gRPC server itself is stopped, which is after the
+		// HTTP listener has drained. This refuses them, and only them: a tap
+		// is asked of a call that arrives on a connection of the server's own,
+		// and never of one the HTTP listener hands it, which that listener had
+		// taken before it stopped taking any.
+		grpc.InTapHandle(func(ctx context.Context, _ *tap.Info) (context.Context, error) {
+			if serving.Err() != nil {
+				return nil, status.Error(codes.Unavailable, "the server is stopping")
+			}
+			return ctx, nil
+		}),
+		// And a connection that has said nothing yet is waited for by both of
+		// gRPC's stops, for two minutes where nothing says otherwise. One
+		// accepted before the stop has said something, or is closed, by the
+		// time the grace is over.
+		grpc.ConnectionTimeout(ShutdownGrace),
+	)
 	if err != nil {
 		return err
 	}
 
-	stop, err := s.serveHttp(ctx, c, g)
+	stopHttp, err := s.serveHttp(ctx, c, g)
 	if err != nil {
 		return err
 	}
-	defer stop()
 
 	stopped := make(chan struct{})
 	go func() {
-		<-ctx.Done()
-		g.GracefulStop()
-		close(stopped)
+		defer close(stopped)
+		<-serving.Done()
+
+		// One grace for everything there is to stop, counted from here.
+		grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownGrace)
+		defer cancel()
+
+		// No new connection on either listener. The HTTP one is drained first,
+		// because a page's call is answered by `g` and `GracefulStop` cuts such
+		// a call at once, where it lets one made over gRPC finish.
+		l.Close()
+		stopHttp(grace)
+		stopGrpc(grace, g)
 	}()
 
 	err = g.Serve(l)
-	if ctx.Err() == nil {
-		return err
-	}
+	asked := ctx.Err() != nil
+	end()
 
-	// Asked to stop: what was being answered ends first, and what it read is
-	// written after it -- the access record's own last write, as its loop
-	// stops, is too early for a call that answers while the server drains.
+	// What was being answered ends first, and what it read is written after
+	// it -- the access record's own last write, as its loop stops, is too early
+	// for a call that answers while the server drains.
 	<-stopped
 	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -575,7 +626,40 @@ func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
 		log.From(ctx).ErrorContext(ctx, "access: the record waiting to be written was lost as the server stopped", "rows", s.Access.Pending(), "err", err)
 	}
 
+	if asked {
+		// What `g.Serve` said is that its listener was closed, which is the
+		// stop itself.
+		return nil
+	}
+
 	return err
+}
+
+// stopGrpc lets the calls `g` is answering end, and cuts what is still open
+// when `grace` is over.
+//
+// What is cut is waited for a moment longer, because it has something to say
+// on its way out: a stream's last reads are put on the access record as it
+// ends. Only a moment, because a handler that does not look at its context is
+// one nothing can end, and the process is about to.
+func stopGrpc(grace context.Context, g *grpc.Server) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.GracefulStop()
+	}()
+
+	select {
+	case <-done:
+		return
+	case <-grace.Done():
+	}
+
+	go g.Stop()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+	}
 }
 
 // serveHttp is the second listener, for whatever cannot speak gRPC -- which is
@@ -584,14 +668,18 @@ func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
 // It is the **same** `g`: a page reaches the handlers a gRPC client reaches,
 // through the interceptors a gRPC client goes through, behind the same wall.
 // There is no second stack here for a rule to be missing from.
-func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(), error) {
+//
+// What it answers with stops the listener: no new connection is taken, what it
+// is answering is answered, and what is still open when the context it is given
+// is done is cut.
+func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(context.Context), error) {
 	if !c.Server.Http.Serves() {
 		if s.Assets != nil {
 			// Files kept and nowhere to send one or fetch one: every URL a
 			// claim writes would be a dead link.
 			return nil, errors.New("files are kept (`assets.dir`, `assets.database`, or the stores handed in as `AssetStores`), and server.http.addr names no listener to upload or download them on")
 		}
-		return func() {}, nil
+		return func(context.Context) {}, nil
 	}
 
 	h, err := s.Http(ctx, c, g)
@@ -628,5 +716,9 @@ func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(
 
 	log.From(ctx).InfoContext(ctx, "http", slog.String("addr", l.Addr().String()))
 
-	return func() { srv.Close() }, nil
+	return func(grace context.Context) {
+		if err := srv.Shutdown(grace); err != nil {
+			srv.Close()
+		}
+	}, nil
 }

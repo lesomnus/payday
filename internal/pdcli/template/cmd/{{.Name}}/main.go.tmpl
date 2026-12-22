@@ -12,13 +12,19 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"{{.Module}}/cli"
 	"{{.Module}}/cmd"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// Both of the signals a process is asked to stop with. Ctrl-C is the first;
+	// `docker stop` and every orchestrator send the second, and a process that
+	// takes only the first is killed wherever it is deployed -- at once, or,
+	// where it is PID 1 and the signal has no default, when the grace it was
+	// given runs out. Either way nothing in `Serve` about stopping is run.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	var c cmd.Config
