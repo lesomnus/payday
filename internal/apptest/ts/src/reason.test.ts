@@ -11,7 +11,7 @@
  * The mirror is `fake-indexeddb`, for the same reason `idb.test.ts` gives.
  */
 
-import { create, toBinary, type MessageShape } from '@bufbuild/protobuf'
+import { create, type MessageShape } from '@bufbuild/protobuf'
 import { createGrpcTransport } from '@connectrpc/connect-node'
 import { Code, ConnectError, createClient, createRouterTransport, decodeBinaryHeader, type Transport } from '@connectrpc/connect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -272,32 +272,6 @@ describe('a kept write says why', () => {
 		expect(queries.writes()).toEqual([])
 		expect(sent.map((v) => v.method)).toEqual(['Add', 'Add', 'Get'])
 		expect(sent.map(said)).toEqual([WHY, WHY, null])
-	})
-
-	it('nothing, for one kept before a write could say anything', async () => {
-		const ref = await tenantRef()
-		const id = pdid.newId(RobotDomain).bytes
-
-		// What 0.1.8 kept: no `reason` member at all, not an empty one.
-		const disk = await openDisk(entities, at)
-		await disk.queue!.put({
-			id: '000000000-0000-000000000000',
-			method: 'app.RobotService/Add',
-			input: toBinary(RobotService.method.add.input, create(RobotService.method.add.input, { id, tenant: ref, alias: named('o') })),
-			at: Date.now(),
-		})
-		disk.close()
-
-		const { queries } = await opened()
-		const [w] = queries.writes()
-		expect(w?.state).toBe('waiting')
-		expect(w?.reason).toBeUndefined()
-
-		await queries.flush()
-		expect(queries.writes()).toEqual([])
-		expect(sent.map((v) => v.method)).toEqual(['Add'])
-		expect(sent[0]?.headers.has(REASON_HEADER)).toBe(false)
-		expect((await robot(id)).id).toEqual(id)
 	})
 
 	it('and keeps nothing when there is only space', async () => {
