@@ -12,6 +12,7 @@ import (
 	"github.com/lesomnus/otx/log"
 	"github.com/protobuf-orm/ent/dialect"
 	entsql "github.com/protobuf-orm/ent/dialect/sql"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -491,6 +492,25 @@ func (s *Server) Close() error {
 	return errors.Join(s.Watch.Close(), s.Db.Close())
 }
 
+// CloseWithin is [Server.Close] for a process on its way out: for [CloseGrace]
+// at most, after which what has not been given back is the process's exit to
+// take.
+func (s *Server) CloseWithin(ctx context.Context) {
+	done := make(chan error, 1)
+	go func() { done <- s.Close() }()
+
+	// The stop has ended `ctx`, and what is said here is said all the same.
+	after := context.WithoutCancel(ctx)
+	select {
+	case err := <-done:
+		if err != nil {
+			log.From(after).WarnContext(after, "stopping: what the server was built on was not all given back", slog.Any("err", err))
+		}
+	case <-time.After(CloseGrace):
+		log.From(after).WarnContext(after, "stopping: what the server was built on is not given back yet, and is not waited for", slog.Duration("within", CloseGrace))
+	}
+}
+
 // loggedReadings is the meters' sink of an app that bills nobody: each
 // reading, said in the log at debug.
 type loggedReadings struct{}
@@ -744,10 +764,10 @@ func (s *Server) accessed() access.Config {
 // decides it is somebody else's: `docker stop` waits ten and kills, and
 // Kubernetes thirty. A longer one is a grace nothing lives to use.
 //
-// It is the first of three parts, and `docker stop`'s ten are for all of them
-// and for the telemetry's last batch after them (`TelemetryGrace` in `cli`): a
-// process that is killed part way does not get to say what it lost. So raising
-// one is taking it from another, or from what is left over.
+// It is the first of five parts, and `docker stop`'s ten are for all of them:
+// the four here, and the telemetry's last batch after them (`TelemetryGrace` in
+// `cli`). They come to nine and a half. A process that is killed part way does
+// not get to say what it lost, so raising one is taking it from another.
 const (
 	ShutdownGrace = 5 * time.Second
 
@@ -763,8 +783,16 @@ const (
 
 	// ShutdownLimit is the longest [Server.Serve] takes to return once it is
 	// told to stop, with everything open that can be and a database that
-	// answers nothing.
+	// answers nothing. The loops, which are told at the same moment, have as
+	// long ([Beside]).
 	ShutdownLimit = ShutdownGrace + CutGrace + LastWrite
+
+	// CloseGrace is how long giving back what the server was built on may take
+	// ([Server.CloseWithin]): the broker's connections and the pool's. Where
+	// the other end answers it is a few round trips; where it does not, the
+	// broker alone waits five seconds to say goodbye, and by then there is
+	// nothing left to write.
+	CloseGrace = 500 * time.Millisecond
 )
 
 // Serve answers on `l` until the context is done, and lets what it is
@@ -836,7 +864,15 @@ func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
 		}
 	}()
 
-	err = g.Serve(l)
+	// Beside this and not in it: once a stop has begun, gRPC's `Serve` returns
+	// when its `Stop` has. That closes every connection in turn, and one over
+	// TLS is given five seconds to be told so.
+	fell := make(chan error, 1)
+	go func() { fell <- g.Serve(l) }()
+	select {
+	case err = <-fell:
+	case <-serving.Done():
+	}
 	asked := ctx.Err() != nil
 	end()
 
@@ -857,6 +893,43 @@ func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
 	}
 
 	return err
+}
+
+// Beside runs an app's loops beside what answers its callers, and whichever
+// stops first stops the other. A loop that keeps running under a server that is
+// going down is a process that will not exit, and a server that goes on
+// answering after its outbox drain has died is one that accepts writes it will
+// never publish.
+//
+// A signal tells both at the same moment. A pass of a loop ends with its
+// context, and gives its lease back, which a database that does not answer
+// holds for seconds; so the loops have [ShutdownLimit] from the stop, as
+// [Server.Serve] has. One that has not ended by then does not look at its
+// context, and nothing can end it but the process going: it is said and not
+// waited for.
+func Beside(ctx context.Context, loops, serve func(ctx context.Context) error) error {
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return serve(ctx) })
+	g.Go(func() error {
+		done := make(chan error, 1)
+		go func() { done <- loops(ctx) }()
+
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+		}
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(ShutdownLimit):
+			after := context.WithoutCancel(ctx)
+			log.From(after).WarnContext(after, "stopping: a loop has not ended, and is not waited for", slog.Duration("within", ShutdownLimit))
+			return nil
+		}
+	})
+
+	return g.Wait()
 }
 
 // stopGrpc lets the calls `g` is answering end, and cuts what is still open
@@ -942,11 +1015,29 @@ func (s *Server) serveHttp(ctx context.Context, c Config, g *grpc.Server) (func(
 
 	log.From(ctx).InfoContext(ctx, "http", slog.String("addr", l.Addr().String()))
 
-	return func(grace context.Context) bool {
-		if err := srv.Shutdown(grace); err != nil {
-			srv.Close()
-			return false
+	return func(grace context.Context) bool { return drainHttp(grace, srv) }, nil
+}
+
+// drainHttp lets the calls `srv` is answering end, and cuts what is still open
+// when `grace` is over. It answers whether there was nothing left to cut.
+//
+// Neither half is waited for past the grace: both close connections one after
+// another, looking at no context as they do, and one over TLS is given five
+// seconds to be told so. What a cut call was doing is `g`'s to wait for
+// ([stopGrpc]).
+func drainHttp(grace context.Context, srv *http.Server) bool {
+	done := make(chan error, 1)
+	go func() { done <- srv.Shutdown(grace) }()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			return true
 		}
-		return true
-	}, nil
+	case <-grace.Done():
+	}
+
+	go srv.Close()
+
+	return false
 }

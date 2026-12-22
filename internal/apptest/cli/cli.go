@@ -37,7 +37,6 @@ import (
 	"github.com/lesomnus/xli/cfg"
 	"github.com/lesomnus/xli/flg"
 	entschema "github.com/protobuf-orm/ent/dialect/sql/schema"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/pdcmd"
@@ -113,7 +112,7 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 			if err != nil {
 				return err
 			}
-			defer s.Close()
+			defer s.CloseWithin(ctx)
 
 			// The database, before anything is served on it.
 			//
@@ -177,15 +176,14 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 			}
 
 			// The background work and the server, together: whichever stops
-			// first stops the other. A loop that keeps running under a server
-			// that is going down is a process that will not exit, and a server
-			// that goes on answering after its outbox drain has died is one
-			// that accepts writes it will never publish.
-			g, ctx := errgroup.WithContext(ctx)
-			g.Go(func() error { return spin.Run(ctx, slices.Values(s.Spin), spin.WithLease(lease)) })
-			g.Go(func() error { return s.Serve(ctx, *c, l) })
-
-			return g.Wait()
+			// first stops the other, and both within what `cmd` says a stop
+			// takes.
+			return cmd.Beside(ctx,
+				func(ctx context.Context) error {
+					return spin.Run(ctx, slices.Values(s.Spin), spin.WithLease(lease))
+				},
+				func(ctx context.Context) error { return s.Serve(ctx, *c, l) },
+			)
 		}),
 	}
 }
@@ -284,8 +282,8 @@ func Telemetry(ctx context.Context, c *cmd.Config) (context.Context, func(), err
 
 // TelemetryGrace is how long what was logged, traced and measured last may take
 // to be sent once everything else has stopped. A second, because it comes after
-// all of `cmd.ShutdownLimit` and the two together are what `docker stop` waits
-// for: a collector that does not answer costs the last batch, and not the exit.
+// `cmd.ShutdownLimit` and `cmd.CloseGrace`, and `docker stop` waits ten for all
+// of it: a collector that does not answer costs the last batch, and not the exit.
 const TelemetryGrace = time.Second
 
 // stopTelemetry sends what `o` still holds and shuts it down.

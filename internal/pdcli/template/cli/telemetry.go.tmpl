@@ -65,8 +65,8 @@ func Telemetry(ctx context.Context, c *cmd.Config) (context.Context, func(), err
 
 // TelemetryGrace is how long what was logged, traced and measured last may take
 // to be sent once everything else has stopped. A second, because it comes after
-// all of `cmd.ShutdownLimit` and the two together are what `docker stop` waits
-// for: a collector that does not answer costs the last batch, and not the exit.
+// `cmd.ShutdownLimit` and `cmd.CloseGrace`, and `docker stop` waits ten for all
+// of it: a collector that does not answer costs the last batch, and not the exit.
 const TelemetryGrace = time.Second
 
 // stopTelemetry sends what `o` still holds and shuts it down.

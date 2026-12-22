@@ -104,9 +104,12 @@ func (command) Run(ctx context.Context, _ []string) error {
 //
 // What a stop does is shown on that app (`internal/apptest/cmd/stop_test.go`,
 // and `cli/telemetry_test.go` for what the telemetry sends last), since nothing
-// here can run the template's own `serve.go`, and it is shown of
-// what `pd new` writes only for as long as the two are one text. They are two
-// files because each holds what is its own above this.
+// here can run the template's own `serve.go`, and it is shown of what `pd new`
+// writes only for as long as the two are one text. They are two files because
+// each holds what is its own above this.
+//
+// And that the serve command goes through them: a bound nothing is held to is
+// none, and `defer s.Close()` compiles as well.
 func TestTheAppStopsAsTheTemplateDoes(t *testing.T) {
 	x := require.New(t)
 
@@ -151,7 +154,7 @@ func TestTheAppStopsAsTheTemplateDoes(t *testing.T) {
 		tried   string
 		names   []string
 	}{
-		{"cmd/serve.go", "cmd/serve.go", []string{"ShutdownGrace", "Serve", "stopGrpc", "serveHttp"}},
+		{"cmd/serve.go", "cmd/serve.go", []string{"ShutdownGrace", "Serve", "Beside", "stopGrpc", "serveHttp", "drainHttp", "CloseWithin"}},
 
 		// Not `Telemetry` itself, which names the app it is in.
 		{"cli/telemetry.go", "cli/cli.go", []string{"TelemetryGrace", "stopTelemetry"}},
@@ -161,6 +164,16 @@ func TestTheAppStopsAsTheTemplateDoes(t *testing.T) {
 		for _, name := range v.names {
 			x.NotEmpty(written[name], "the template has no %s", name)
 			x.Equal(written[name], tried[name], "%s is not the same in internal/apptest/%s", name, v.tried)
+		}
+	}
+
+	for _, p := range []string{
+		filepath.Join(dir, "cli", "serve.go"),
+		filepath.Join("..", "apptest", "cli", "cli.go"),
+	} {
+		serve := read(p)["NewCmdServe"]
+		for _, v := range []string{"defer done()", "defer s.CloseWithin(ctx)", "return cmd.Beside(ctx,"} {
+			x.Contains(serve, v, "%s: the serve command stops another way", p)
 		}
 	}
 }

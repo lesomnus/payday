@@ -2,13 +2,16 @@ package cli_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/lesomnus/flob"
 	_ "github.com/lesomnus/mkot/otlp"
 	"github.com/lesomnus/otx"
 	"github.com/lesomnus/otx/log"
@@ -16,6 +19,10 @@ import (
 	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
+
+	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/pdtest"
+	"github.com/lesomnus/payday/watch"
 
 	"github.com/lesomnus/payday/internal/apptest/cli"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
@@ -104,6 +111,8 @@ providers:
     exporters: [otlp]
   tracer:
     exporters: [otlp]
+  meter:
+    exporters: [otlp]
 `), &c.Otel))
 
 	return c
@@ -140,6 +149,75 @@ func TestWhatWasSaidLastReachesTheCollector(t *testing.T) {
 	}
 }
 
+// closing is a broker, for what its `Close` does.
+type closing struct {
+	watch.Broker
+	close func() error
+}
+
+func (b closing) Close() error { return b.close() }
+
+// TestWhatIsNotGivenBackHoldsNoStop: what the server was built on is given back
+// as the process goes, for [cmd.CloseGrace] at most, and the telemetry goes
+// after it -- so that what was not given back is said, and what says it is sent.
+func TestWhatIsNotGivenBackHoldsNoStop(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		close func(never <-chan struct{}) error
+		said  []string
+	}{
+		{"given back", func(<-chan struct{}) error { return nil }, nil},
+		{"refused", func(<-chan struct{}) error { return errors.New("no") }, []string{
+			"stopping: what the server was built on was not all given back",
+		}},
+		{"not answered", func(never <-chan struct{}) error { <-never; return nil }, []string{
+			"stopping: what the server was built on is not given back yet, and is not waited for",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := require.New(t)
+			at := collect(t)
+			c := sending(t, at.at, "{}")
+			c.Db.Driver, c.Db.Dsn = pdtest.DB(t)
+			c.Watch.Broker = config.BrokerMemory
+			c.AssetStores = flob.NewMemStores()
+
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			ctx, done, err := cli.Telemetry(ctx, &c)
+			x.NoError(err)
+			s, err := cmd.Build(ctx, c)
+			x.NoError(err)
+			before, _ := at.got()
+			x.Empty(before)
+
+			own := s.Watch
+			t.Cleanup(func() { own.Close() })
+			never := make(chan struct{})
+			t.Cleanup(func() { close(never) })
+			s.Watch = watch.New(closing{Broker: own.Broker(), close: func() error { return tc.close(never) }})
+
+			stop()
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				s.CloseWithin(ctx)
+			}()
+			select {
+			case <-ended:
+			// Beside the grace, a busy machine's.
+			case <-time.After(cmd.CloseGrace + 2*time.Second):
+				x.FailNow("the exit waits on what is not given back")
+			}
+			done()
+
+			logs, _ := at.got()
+			logs = slices.DeleteFunc(logs, func(v string) bool { return !strings.HasPrefix(v, "stopping:") })
+			x.ElementsMatch(tc.said, logs)
+		})
+	}
+}
+
 // TestACollectorThatDoesNotAnswerHoldsNoStop: what a collector never answers is
 // given up, by when the app says it is.
 func TestACollectorThatDoesNotAnswerHoldsNoStop(t *testing.T) {
@@ -160,6 +238,9 @@ func TestACollectorThatDoesNotAnswerHoldsNoStop(t *testing.T) {
 	log.From(ctx).InfoContext(ctx, "nobody is listening")
 	_, span := otx.From(ctx).Tracer().Start(ctx, "nobody is listening")
 	span.End()
+	n, err := otx.From(ctx).Meter().Int64Counter("nobody.is.listening")
+	x.NoError(err)
+	n.Add(ctx, 1)
 	conn, err := l.Accept()
 	x.NoError(err)
 	defer conn.Close()
