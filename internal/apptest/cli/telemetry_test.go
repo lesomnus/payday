@@ -163,21 +163,27 @@ func (b closing) Close() error { return b.close() }
 func TestWhatIsNotGivenBackHoldsNoStop(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
+		queue string
 		close func(never <-chan struct{}) error
 		said  []string
 	}{
-		{"given back", func(<-chan struct{}) error { return nil }, nil},
-		{"refused", func(<-chan struct{}) error { return errors.New("no") }, []string{
+		{"given back", "{}", func(<-chan struct{}) error { return nil }, nil},
+		{"refused", "{}", func(<-chan struct{}) error { return errors.New("no") }, []string{
 			"stopping: what the server was built on was not all given back",
 		}},
-		{"not answered", func(never <-chan struct{}) error { <-never; return nil }, []string{
+		{"not answered", "{}", func(never <-chan struct{}) error { <-never; return nil }, []string{
+			"stopping: what the server was built on is not given back yet, and is not waited for",
+		}},
+		// An exporter that sends each record as it is made refuses one with a
+		// context that is done, which the stop's is.
+		{"not answered, with no batch", "{enabled: false}", func(never <-chan struct{}) error { <-never; return nil }, []string{
 			"stopping: what the server was built on is not given back yet, and is not waited for",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x := require.New(t)
 			at := collect(t)
-			c := sending(t, at.at, "{}")
+			c := sending(t, at.at, tc.queue)
 			c.Db.Driver, c.Db.Dsn = pdtest.DB(t)
 			c.Watch.Broker = config.BrokerMemory
 			c.AssetStores = flob.NewMemStores()
