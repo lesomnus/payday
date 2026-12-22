@@ -111,7 +111,7 @@ export type App = Message<"payday.App"> & {
    *
    * Here and not on the entity, because a meter may count payday's own
    * entities as well as the app's -- a seat is a Holder -- and an overlay may
-   * add nothing to payday's declaration of one.
+   * add no meter to payday's declaration of one.
    *
    * @generated from field: repeated payday.Meter meters = 4;
    */
@@ -146,7 +146,7 @@ export type App = Message<"payday.App"> & {
    * [Accounts].
    *
    * Here rather than on the holder, because the holder is payday's entity and
-   * an overlay may add nothing to payday's declaration of one.
+   * an overlay may add only its page and its search to payday's declaration.
    *
    * @generated from field: payday.Accounts accounts = 6;
    */

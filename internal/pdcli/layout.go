@@ -77,10 +77,9 @@ type Layout struct {
 	// learn the name of the framework it was built with to say who they are.
 	//
 	// So there is no setting to turn on. Whatever the app calls its package is
-	// where these land, and `payday.` survives on the wire only on the services
-	// that are transports rather than domain concepts --
-	// `payday.ResourceService` and `payday.TokenService`, which have nothing
-	// per-app in them and which a generic client finds by those names.
+	// where these land, and what keeps `payday.` on the wire is what has
+	// nothing per-app in it -- `payday.ResourceService`, which a generic client
+	// finds by that name, and the rest docs/schema.md §3 lists.
 	//
 	// **One** package, and an app that declares two is refused, for the same
 	// reason as `go_package`: the copies have to say something, and there is no
