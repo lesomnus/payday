@@ -28,7 +28,7 @@ func (e *tooLarge) Error() string { return ErrTooLarge.Error() }
 func (e *tooLarge) Is(target error) bool { return target == ErrTooLarge }
 
 func (e *tooLarge) GRPCStatus() *status.Status {
-	return status.Newf(codes.ResourceExhausted, "the upload is larger than the %d bytes the server takes", e.limit)
+	return status.Convert(pderr.Refusef(pderr.TooLarge, "the upload is larger than the %d bytes the server takes", e.limit))
 }
 
 // StoreError is what this package answers when the flob store failed: an
@@ -74,7 +74,8 @@ func failed(ctx context.Context, err error) error {
 // erased since, or uploaded for another. One value for all three, so that
 // the refusal says nothing of what another tenant holds. The field rides
 // beside the message as [pderr] puts it, in a `google.rpc.BadRequest`, so a
-// form reading violations finds it as it finds every other.
+// form reading violations finds it as it finds every other, and the reason
+// ([pderr.FileNotUploaded]) beside both.
 var errUnclaimable = func() error {
 	s, err := status.New(codes.FailedPrecondition, "ref.digest: nothing was uploaded under this digest").
 		WithDetails(&errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{{
@@ -85,7 +86,7 @@ var errUnclaimable = func() error {
 		panic(err)
 	}
 
-	return s.Err()
+	return pderr.Because(pderr.FileNotUploaded, s.Err())
 }()
 
 // errNoTenant is a call that named no tenant, which is a bug in the caller:

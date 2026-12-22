@@ -725,7 +725,7 @@ func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Req
 // errNoOwnTenant is a path that named the caller's own tenant -- `_`, or
 // nothing for an upload -- from a caller who is of none, an account calling
 // as itself, for whom there is no namespace it could mean.
-var errNoOwnTenant = status.Error(codes.FailedPrecondition, "this call is of no tenant, so a path names the tenant it is for: <path><tenant>")
+var errNoOwnTenant = pderr.Refusef(pderr.NoTenant, "this call is of no tenant, so a path names the tenant it is for: <path><tenant>")
 
 // errNoTenantNamed is an upload to an alias that names no tenant, and to a
 // tenant the handler's rule refused ([ErrTenantRefused]).
@@ -757,17 +757,12 @@ func isMaxBytes(err error) bool {
 	return errors.As(err, &e)
 }
 
-// fail answers `err` as [webcall.Refuse] does, and an upload larger than the
-// store takes is 413, not the 429 its code is given. A [StoreError] is an
+// fail answers `err` as [webcall.Refuse] does, which for an upload larger than
+// the store takes ([ErrTooLarge]) is 413. A [StoreError] is an
 // Internal status over the store's error, so its cause is logged where every
 // such cause is, once ([webcall.StatusOf]), and never answered.
 func fail(ctx context.Context, w http.ResponseWriter, method string, err error) {
-	st := webcall.StatusOf(ctx, method, err)
-	code := webcall.HTTPStatus(st.Code())
-	if errors.Is(err, ErrTooLarge) {
-		code = http.StatusRequestEntityTooLarge
-	}
-	webcall.Answer(w, code, st)
+	webcall.Refuse(ctx, w, method, err)
 }
 
 // refuseMethod answers a method the path does not take, in the words the

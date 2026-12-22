@@ -1104,7 +1104,7 @@ type sinkHolder struct {
 }
 
 func (s Sink) Holder() second.HolderServiceServer {
-	v := sinkHolder{s.Server.Holder(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkHolder{writtenHolder{s.Server.Holder()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.HolderServiceServer = bare.HolderWithAddRule(v.HolderServiceServer, v.admit)
 	return v
 }
@@ -1133,6 +1133,20 @@ func (s sinkHolder) admit(ctx context.Context, req *second.HolderAddRequest) (*s
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenHolder is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenHolder struct{ second.HolderServiceServer }
+
+func (s writtenHolder) Patch(ctx context.Context, req *second.HolderPatchRequest) (*second.Holder, error) {
+	v, err := s.HolderServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenHolder) Erase(ctx context.Context, req *second.HolderRef) (*second.HolderEraseResponse, error) {
+	v, err := s.HolderServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -1997,7 +2011,7 @@ type sinkNote struct {
 }
 
 func (s Sink) Note() second.NoteServiceServer {
-	v := sinkNote{s.Server.Note(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkNote{writtenNote{s.Server.Note()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.NoteServiceServer = bare.NoteWithAddRule(v.NoteServiceServer, v.admit)
 	return v
 }
@@ -2026,6 +2040,20 @@ func (s sinkNote) admit(ctx context.Context, req *second.NoteAddRequest) (*secon
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenNote is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenNote struct{ second.NoteServiceServer }
+
+func (s writtenNote) Patch(ctx context.Context, req *second.NotePatchRequest) (*second.Note, error) {
+	v, err := s.NoteServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenNote) Erase(ctx context.Context, req *second.NoteRef) (*second.NoteEraseResponse, error) {
+	v, err := s.NoteServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -2376,7 +2404,7 @@ type sinkTenant struct {
 }
 
 func (s Sink) Tenant() second.TenantServiceServer {
-	v := sinkTenant{s.Server.Tenant(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkTenant{writtenTenant{s.Server.Tenant()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.TenantServiceServer = bare.TenantWithAddRule(v.TenantServiceServer, v.admit)
 	return v
 }
@@ -2405,6 +2433,20 @@ func (s sinkTenant) admit(ctx context.Context, req *second.TenantAddRequest) (*s
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenTenant is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenTenant struct{ second.TenantServiceServer }
+
+func (s writtenTenant) Patch(ctx context.Context, req *second.TenantPatchRequest) (*second.Tenant, error) {
+	v, err := s.TenantServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenTenant) Erase(ctx context.Context, req *second.TenantRef) (*second.TenantEraseResponse, error) {
+	v, err := s.TenantServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.

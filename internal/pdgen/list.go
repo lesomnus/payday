@@ -45,7 +45,7 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 	}
 	wraps := []*Entity{}
 	for _, v := range s.Sorted() {
-		if v.List != nil || admits(v) || names(v) || forgets(v) || answers(s, v) || v.carries["Patch"] || v.carries["Apply"] || v.carries["Erase"] || asksAdds(v) {
+		if v.List != nil || admits(v) || names(v) || forgets(v) || answers(s, v) || v.carries["Patch"] || v.carries["Apply"] || v.carries["Erase"] || asksAdds(v) || len(overwrites(v)) > 0 {
 			wraps = append(wraps, v)
 		}
 	}
@@ -217,14 +217,15 @@ func EmitSink(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoImp
 		g.P("}")
 		g.P("")
 		if admits(v) {
-			ruled(g, p, root, "Sink", e, "s.Server."+e+"(), s.Server.Store, s.w, s.namer, s.joined, s.relations")
+			ruled(g, p, root, "Sink", e, behind(v)+", s.Server.Store, s.w, s.namer, s.joined, s.relations")
 			emitSinkAdmit(g, v, root)
 		} else {
 			g.P("func (s Sink) ", e, "() ", root.Ident(e+"ServiceServer"), " {")
-			g.P("	return sink", e, "{s.Server.", e, "(), s.Server.Store, s.w, s.namer, s.joined, s.relations}")
+			g.P("	return sink", e, "{", behind(v), ", s.Server.Store, s.w, s.namer, s.joined, s.relations}")
 			g.P("}")
 			g.P("")
 		}
+		emitWritten(g, v, root)
 
 		if names(v) {
 			emitAlias(g, p, v, root)
@@ -486,6 +487,65 @@ func emitCursor(g *protogen.GeneratedFile) {
 	g.P("	return out")
 	g.P("}")
 	g.P("")
+}
+
+// overwrites is the writes the server behind has of a row that is there: the
+// ones it refuses for what the row, or another, holds.
+func overwrites(v *Entity) []string {
+	var verbs []string
+	r := v.Rpcs()
+	if r.HasPatch() {
+		verbs = append(verbs, "Patch")
+	}
+	if r.HasApply() {
+		verbs = append(verbs, "Apply")
+	}
+	if r.HasErase() {
+		verbs = append(verbs, "Erase")
+	}
+	return verbs
+}
+
+// behind is the server a Sink's is built on, as an expression: the ORM's, with
+// [emitWritten]'s around it where there is one.
+func behind(v *Entity) string {
+	e := v.GoName()
+	if len(overwrites(v)) == 0 {
+		return "s.Server." + e + "()"
+	}
+	return "written" + e + "{s.Server." + e + "()}"
+}
+
+// emitWritten writes the server between the Sink and the ORM's, which puts a
+// reason beside what that one refuses a write with ([pderr.Written]).
+//
+// Beneath everything the Sink says, and not at each of its returns, so that a
+// write the Sink overrides nothing of has its reason as well, and a return
+// added later cannot be the one without. On the Sink and not in an
+// interceptor, because a layer of the app's reads the reason too, and what a
+// layer calls is this.
+func emitWritten(g *protogen.GeneratedFile, v *Entity, root protogen.GoImportPath) {
+	verbs := overwrites(v)
+	if len(verbs) == 0 {
+		return
+	}
+
+	e := v.GoName()
+	g.P("// written", e, " is the server behind, with the reason beside what it refuses a")
+	g.P("// write with; see [pderr.Written].")
+	g.P("type written", e, " struct{ ", root.Ident(e+"ServiceServer"), " }")
+	g.P("")
+	for _, verb := range verbs {
+		req, res := root.Ident(e+verb+"Request"), root.Ident(e)
+		if verb == "Erase" {
+			req, res = root.Ident(e+"Ref"), root.Ident(e+"EraseResponse")
+		}
+		g.P("func (s written", e, ") ", verb, "(ctx ", pkgCtx.Ident("Context"), ", req *", req, ") (*", res, ", error) {")
+		g.P("	v, err := s.", e, "ServiceServer.", verb, "(ctx, req)")
+		g.P("	return v, ", pkgPderr.Ident("Written"), "(err)")
+		g.P("}")
+		g.P("")
+	}
 }
 
 // admits is whether the Sink says anything about a row being added: what it

@@ -11,13 +11,16 @@ There is no way to get the field out of that except by parsing it, which turns
 the message into a wire format nobody declared and makes every rewording of it
 break a page. So the field path travels **beside** the message, in the
 `google.rpc.BadRequest` that is already in the dependency tree and already
-understood by every gRPC tool.
+understood by every gRPC tool. And where one code is several causes that a caller
+answers differently, which cause it was travels there too, as a
+[reason](#5-why-when-the-code-is-not-enough).
 
 - [1. Refusing, on the server](#1-refusing-on-the-server)
 - [2. Building a path up](#2-building-a-path-up)
 - [3. Reading it, on the page](#3-reading-it-on-the-page)
 - [4. The words are yours](#4-the-words-are-yours)
-- [5. What this is not for](#5-what-this-is-not-for)
+- [5. Why, when the code is not enough](#5-why-when-the-code-is-not-enough)
+- [6. What this is not for](#6-what-this-is-not-for)
 
 ## 1. Refusing, on the server
 
@@ -181,8 +184,12 @@ And five that are the listener's own, before any handler:
 | a path no route and no method of a service takes | `unimplemented` | 404 |
 | an HTTP method a route or a call does not take | `unimplemented` | 405 |
 
-`429` is the rate limit's alone: a request too large is refused however long a
-client waits, so it is not told to wait.
+A message too large is the one refusal whose status is not its code's, `413` and
+not `429`: it is refused however long a client waits. An upload is, and so is
+whatever a route of yours refuses with `webcall.Refuse` for `TOO_LARGE`. So
+`429` leaves two: a caller asking faster than it may, which says how long to
+wait, and a stream whose subscriber fell behind, which is opened again at once --
+and [the reason says which](#5-why-when-the-code-is-not-enough).
 
 ## 4. The words are yours
 
@@ -211,20 +218,92 @@ table does not recognise should get your general wording rather than leaking
 developer prose onto a page — which is what happens when a UI shows
 `err.message` because the field was not in its table.
 
-## 5. What this is not for
+## 5. Why, when the code is not enough
 
-`pderr` is about **the request being wrong**. It is not:
+The code is what a caller acts on, and for most refusals it is all there is to
+act on. A few codes are several causes with a different thing to do about each:
+a patch refused because the row moved is read again and written again, and a row
+that cannot be erased because another names it is not. Those refusals carry a
+**reason**, a `google.rpc.ErrorInfo` beside the message whose `domain` is
+`payday`.
+
+**The reason is contract, and the message is not.** A reason keeps its spelling,
+its meaning and its code. A sentence is reworded whenever a better one is found,
+so nothing should compare one.
+
+| reason | code | what happened | what to do |
+| --- | --- | --- | --- |
+| `PATCH_TEST_FAILED` | `FailedPrecondition` | the row is not at the version, or not in the state, the `Patch` or `Apply` tests for | read it again, and show the difference or write again |
+| `ROW_IN_USE` | `FailedPrecondition` | another row still names the one to be erased | erase or move what names it first |
+| `FILE_NOT_UPLOADED` | `FailedPrecondition` | nothing was uploaded under this digest for the row's tenant | upload the file, and write the row again |
+| `NO_TENANT` | `FailedPrecondition` | the caller is in no tenant, and this is served in one | join one, or name the tenant where the call takes a name |
+| `TOO_MANY_READABLE` | `FailedPrecondition` | the caller may read more rows than a `List` that names none [is narrowed by](relationships.md#a-list-that-names-no-rows) | name the rows |
+| `RATE_LIMITED` | `ResourceExhausted` | the caller asks faster than it may | wait as long as it says, and send the same call |
+| `FELL_BEHIND` | `ResourceExhausted` | the stream was ended, because its subscriber did not keep up or the broker lost its place | open it again at once, and reconcile |
+| `TOO_LARGE` | `ResourceExhausted` | the message or the upload is larger than the server takes | send less |
+| `CALL_TOO_COSTLY` | `InvalidArgument` | one call counts as more calls than a caller may make at once | fewer items in each call |
+| `UNKNOWN_TOKEN` | `Unauthenticated` | the bearer token is not one the server knows, or honours any more | sign in again |
+| `CREDENTIAL_EXPIRED` | `Unauthenticated` | the stream outlived the credential it was opened with | get another, and open it again |
+| `CREDENTIAL_CHANGED` | `Unauthenticated` | the credential, or what it is allowed, changed while the call or the stream was served | ask again |
+| `NO_BROKER` | `Unimplemented` | the deployment publishes no changes, so there is nothing to watch | do not ask again; read when you need to |
+
+`ResourceExhausted` always has one of the three, and a delay beside it -- a
+`google.rpc.RetryInfo` -- exactly when waiting is the answer. There is one
+exception, and it is not payday's to make: over the gRPC listener itself a
+message larger than the server takes is refused by grpc-go before anything of
+payday's runs, and that refusal has neither. Through `web` it has its reason.
+
+`UNKNOWN_TOKEN` does not say whether the token was revoked, expired or never
+one: told apart, they would say to whoever guessed a string that it had been a
+token. A session cookie that has ended is `Unauthenticated` and nothing beside
+it: for a page there is one thing to do about it.
+
+On a page:
+
+```ts
+import { Reason, reasonOf, retryAfter } from '@lesomnus/payday/pderr'
+
+try {
+	await client.patch(req)
+} catch (err) {
+	if (reasonOf(err) === Reason.PatchTestFailed) return reload()
+
+	const ms = retryAfter(err)          // undefined unless waiting is the answer
+	if (ms !== undefined) return later(ms)
+
+	throw err
+}
+```
+
+In Go it is `pderr.ReasonOf(err)` and `pderr.RetryAfter(err)`:
+
+```go
+if pderr.ReasonOf(err) == pderr.PatchTestFailed {
+	// somebody else wrote the row first
+}
+```
+
+A server newer than its caller may answer a reason the caller does not know.
+Treat it as none: the code still says what kind of refusal it is.
+
+A layer of yours refuses for one of these with `pderr.Refusef(pderr.RowInUse,
+"...")`, which answers the reason's code. For a cause of your app's own, put an
+`ErrorInfo` with **your** domain beside your status; [the last
+section](#read-application-reasons-and-preconditions) reads one on a page.
+
+## 6. What this is not for
+
+A field path is about **the request being wrong**. It is not for:
 
 - **Authorization.** "You may not do this" is `PermissionDenied`, and it is not
   about a field. See [permissions](permissions.md).
 - **A missing row.** `NotFound`, which the generated servers already answer.
 - **A version conflict.** A patch whose `date_updated` no longer matches answers
-  `FailedPrecondition` — *"a test in the patch did not hold"* — and what a page
-  does about it is re-read and show the difference, not draw a red line.
+  `FailedPrecondition` for `PATCH_TEST_FAILED`, and what a page does about it is
+  re-read and show the difference, not draw a red line.
 - **A row something still names.** An `Erase` the database refuses because
-  another row's foreign key still points at the row answers
-  `FailedPrecondition` — *"<Entity> is still named by another row and cannot be
-  erased"* — and says neither which row nor which table. A required edge
+  another row's foreign key still points at the row answers `FailedPrecondition`
+  for `ROW_IN_USE`, and says neither which row nor which table. A required edge
   refuses it, and so does one that says `on_delete: ON_DELETE_RESTRICT`. What a
   page does is say the row is in use; what an app does is erase or move what
   names it first, or say on the edge what an erase does to it (`on_delete`).
@@ -268,7 +347,8 @@ violation. A detail type absent from the error produces an empty array.
 
 The same entry point includes `BadRequestSchema`, `RetryInfoSchema`,
 `ResourceInfoSchema` and the other standard error-detail schemas. The existing
-`pderr` helpers remain convenient for field validation.
+`pderr` helpers remain convenient for field validation and for payday's own
+reasons.
 
 ## Where to go next
 

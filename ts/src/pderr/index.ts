@@ -18,12 +18,20 @@
  * That is why [violations] answers with paths and not with a rendered message,
  * and why [messages] takes the table rather than having one.
  *
+ * # Why, when the code is not enough
+ *
+ * Some refusals of one code are answered differently -- a patch whose test did
+ * not hold is read again and written again, a row another still names is not --
+ * and those say which they are in a `google.rpc.ErrorInfo`: [reasonOf] reads
+ * it, and [Reason] is the list. How long to wait before the same call is served
+ * is beside it, and [retryAfter] reads that.
+ *
  * @module
  */
 
 import { ConnectError, Code } from '@connectrpc/connect'
 
-import { BadRequestSchema } from '../../gen/google/rpc/error_details_pb.js'
+import { BadRequestSchema, ErrorInfoSchema, RetryInfoSchema } from '../../gen/google/rpc/error_details_pb.js'
 
 /** Violation is one field of a request that was not acceptable. */
 export interface Violation {
@@ -116,4 +124,76 @@ export function messages(
  */
 export function isInvalid(err: unknown): boolean {
 	return err instanceof ConnectError && err.code === Code.InvalidArgument
+}
+
+/** DOMAIN is the `domain` of every `google.rpc.ErrorInfo` payday answers with. */
+export const DOMAIN = 'payday'
+
+/**
+ * Reason is why payday refused a call, where the code alone does not tell one
+ * cause from another that is answered differently.
+ *
+ * A contract, as the message beside it is not: a reason keeps its spelling, its
+ * meaning and its code. The table in `docs/guide/errors.md` says what to do
+ * about each, and the server's list is `pderr.Reason` in Go.
+ */
+export const Reason = {
+	/** `FailedPrecondition`: the row was written since it was read. Read it again. */
+	PatchTestFailed: 'PATCH_TEST_FAILED',
+	/** `FailedPrecondition`: another row still names the one to be erased. */
+	RowInUse: 'ROW_IN_USE',
+	/** `FailedPrecondition`: no file was uploaded under that digest. Upload it first. */
+	FileNotUploaded: 'FILE_NOT_UPLOADED',
+	/** `FailedPrecondition`: the caller is in no tenant, and this is served in one. */
+	NoTenant: 'NO_TENANT',
+	/** `FailedPrecondition`: the caller may read more rows than a `List` that names none is narrowed by. */
+	TooManyReadable: 'TOO_MANY_READABLE',
+	/** `ResourceExhausted`: too many calls. The same one is served after [retryAfter]. */
+	RateLimited: 'RATE_LIMITED',
+	/** `ResourceExhausted`: a stream was ended because it did not keep up. Open it again. */
+	FellBehind: 'FELL_BEHIND',
+	/** `ResourceExhausted`: a message or an upload larger than the server takes. */
+	TooLarge: 'TOO_LARGE',
+	/** `InvalidArgument`: one call that counts as more than a caller may make at once. */
+	CallTooCostly: 'CALL_TOO_COSTLY',
+	/** `Unauthenticated`: a bearer token the server does not know, or no longer honours. */
+	UnknownToken: 'UNKNOWN_TOKEN',
+	/** `Unauthenticated`: a stream outlived the credential it was opened with. */
+	CredentialExpired: 'CREDENTIAL_EXPIRED',
+	/** `Unauthenticated`: the credential, or what it is allowed, changed under the call. Ask again. */
+	CredentialChanged: 'CREDENTIAL_CHANGED',
+	/** `Unimplemented`: this deployment publishes no changes. Do not ask again. */
+	NoBroker: 'NO_BROKER',
+} as const
+
+export type Reason = (typeof Reason)[keyof typeof Reason]
+
+/**
+ * reasonOf is the reason payday refused for, and undefined for an error that
+ * says none: one whose code is the whole answer, one with a reason of the
+ * app's own domain, one that is no refusal at all.
+ *
+ * It may be one this page's version does not know, from a server that is
+ * newer, so treat what is not in the list as you treat no reason.
+ */
+export function reasonOf(err: unknown): Reason | undefined {
+	if (!(err instanceof ConnectError)) return undefined
+
+	const v = err.findDetails(ErrorInfoSchema).find((v) => v.domain === DOMAIN)
+	return v?.reason as Reason | undefined
+}
+
+/**
+ * retryAfter is how long to wait, in milliseconds, before the same call is
+ * made again, and undefined for a refusal that waiting does not answer.
+ *
+ * Rounded up: a call made a fraction of a millisecond early is refused again.
+ */
+export function retryAfter(err: unknown): number | undefined {
+	if (!(err instanceof ConnectError)) return undefined
+
+	const d = err.findDetails(RetryInfoSchema)[0]?.retryDelay
+	if (d === undefined) return undefined
+
+	return Math.max(0, Number(d.seconds) * 1000 + Math.ceil(d.nanos / 1e6))
 }

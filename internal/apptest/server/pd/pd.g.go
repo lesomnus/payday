@@ -1790,7 +1790,7 @@ type sinkCell struct {
 }
 
 func (s Sink) Cell() apptest.CellServiceServer {
-	v := sinkCell{s.Server.Cell(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkCell{writtenCell{s.Server.Cell()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.CellServiceServer = bare.CellWithAddRule(v.CellServiceServer, v.admit)
 	return v
 }
@@ -1819,6 +1819,20 @@ func (s sinkCell) admit(ctx context.Context, req *apptest.CellAddRequest) (*appt
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenCell is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenCell struct{ apptest.CellServiceServer }
+
+func (s writtenCell) Apply(ctx context.Context, req *apptest.CellApplyRequest) (*apptest.Cell, error) {
+	v, err := s.CellServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenCell) Erase(ctx context.Context, req *apptest.CellRef) (*apptest.CellEraseResponse, error) {
+	v, err := s.CellServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -2512,7 +2526,16 @@ type sinkFact struct {
 }
 
 func (s Sink) Fact() apptest.FactServiceServer {
-	return sinkFact{s.Server.Fact(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkFact{writtenFact{s.Server.Fact()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenFact is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenFact struct{ apptest.FactServiceServer }
+
+func (s writtenFact) Patch(ctx context.Context, req *apptest.FactPatchRequest) (*apptest.Fact, error) {
+	v, err := s.FactServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Patch forgets what the transaction was told about the row, before it is
@@ -2836,7 +2859,7 @@ type sinkFleet struct {
 }
 
 func (s Sink) Fleet() apptest.FleetServiceServer {
-	v := sinkFleet{s.Server.Fleet(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkFleet{writtenFleet{s.Server.Fleet()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.FleetServiceServer = bare.FleetWithAddRule(v.FleetServiceServer, v.admit)
 	return v
 }
@@ -2865,6 +2888,20 @@ func (s sinkFleet) admit(ctx context.Context, req *apptest.FleetAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenFleet is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenFleet struct{ apptest.FleetServiceServer }
+
+func (s writtenFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*apptest.Fleet, error) {
+	v, err := s.FleetServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenFleet) Erase(ctx context.Context, req *apptest.FleetRef) (*apptest.FleetEraseResponse, error) {
+	v, err := s.FleetServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -3215,7 +3252,7 @@ type sinkHolder struct {
 }
 
 func (s Sink) Holder() apptest.HolderServiceServer {
-	v := sinkHolder{s.Server.Holder(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkHolder{writtenHolder{s.Server.Holder()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.HolderServiceServer = bare.HolderWithAddRule(v.HolderServiceServer, v.admit)
 	return v
 }
@@ -3244,6 +3281,25 @@ func (s sinkHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenHolder is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenHolder struct{ apptest.HolderServiceServer }
+
+func (s writtenHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) (*apptest.Holder, error) {
+	v, err := s.HolderServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) (*apptest.Holder, error) {
+	v, err := s.HolderServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenHolder) Erase(ctx context.Context, req *apptest.HolderRef) (*apptest.HolderEraseResponse, error) {
+	v, err := s.HolderServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -4179,7 +4235,21 @@ type sinkJob struct {
 }
 
 func (s Sink) Job() apptest.JobServiceServer {
-	return sinkJob{s.Server.Job(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkJob{writtenJob{s.Server.Job()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenJob is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenJob struct{ apptest.JobServiceServer }
+
+func (s writtenJob) Patch(ctx context.Context, req *apptest.JobPatchRequest) (*apptest.Job, error) {
+	v, err := s.JobServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenJob) Erase(ctx context.Context, req *apptest.JobRef) (*apptest.JobEraseResponse, error) {
+	v, err := s.JobServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -4477,7 +4547,7 @@ type sinkJoint struct {
 }
 
 func (s Sink) Joint() apptest.JointServiceServer {
-	v := sinkJoint{s.Server.Joint(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkJoint{writtenJoint{s.Server.Joint()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.JointServiceServer = bare.JointWithAddRule(v.JointServiceServer, v.admit)
 	return v
 }
@@ -4506,6 +4576,20 @@ func (s sinkJoint) admit(ctx context.Context, req *apptest.JointAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenJoint is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenJoint struct{ apptest.JointServiceServer }
+
+func (s writtenJoint) Patch(ctx context.Context, req *apptest.JointPatchRequest) (*apptest.Joint, error) {
+	v, err := s.JointServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenJoint) Erase(ctx context.Context, req *apptest.JointRef) (*apptest.JointEraseResponse, error) {
+	v, err := s.JointServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -4856,7 +4940,7 @@ type sinkMachine struct {
 }
 
 func (s Sink) Machine() apptest.MachineServiceServer {
-	v := sinkMachine{s.Server.Machine(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkMachine{writtenMachine{s.Server.Machine()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.MachineServiceServer = bare.MachineWithAddRule(v.MachineServiceServer, v.admit)
 	return v
 }
@@ -4885,6 +4969,20 @@ func (s sinkMachine) admit(ctx context.Context, req *apptest.MachineAddRequest) 
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenMachine is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenMachine struct{ apptest.MachineServiceServer }
+
+func (s writtenMachine) Patch(ctx context.Context, req *apptest.MachinePatchRequest) (*apptest.Machine, error) {
+	v, err := s.MachineServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenMachine) Erase(ctx context.Context, req *apptest.MachineRef) (*apptest.MachineEraseResponse, error) {
+	v, err := s.MachineServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -5235,7 +5333,7 @@ type sinkPairing struct {
 }
 
 func (s Sink) Pairing() apptest.PairingServiceServer {
-	v := sinkPairing{s.Server.Pairing(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkPairing{writtenPairing{s.Server.Pairing()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.PairingServiceServer = bare.PairingWithAddRule(v.PairingServiceServer, v.admit)
 	return v
 }
@@ -5256,6 +5354,20 @@ func (s sinkPairing) admit(ctx context.Context, req *apptest.PairingAddRequest) 
 	}
 
 	return r, nil
+}
+
+// writtenPairing is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenPairing struct{ apptest.PairingServiceServer }
+
+func (s writtenPairing) Patch(ctx context.Context, req *apptest.PairingPatchRequest) (*apptest.Pairing, error) {
+	v, err := s.PairingServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenPairing) Erase(ctx context.Context, req *apptest.PairingRef) (*apptest.PairingEraseResponse, error) {
+	v, err := s.PairingServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -5885,7 +5997,21 @@ type sinkPlate struct {
 }
 
 func (s Sink) Plate() apptest.PlateServiceServer {
-	return sinkPlate{s.Server.Plate(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkPlate{writtenPlate{s.Server.Plate()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenPlate is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenPlate struct{ apptest.PlateServiceServer }
+
+func (s writtenPlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
+	v, err := s.PlateServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenPlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
+	v, err := s.PlateServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Patch folds a name it was given, and says nothing about one it was not.
@@ -6184,7 +6310,7 @@ type sinkReading struct {
 }
 
 func (s Sink) Reading() apptest.ReadingServiceServer {
-	v := sinkReading{s.Server.Reading(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkReading{writtenReading{s.Server.Reading()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.ReadingServiceServer = bare.ReadingWithAddRule(v.ReadingServiceServer, v.admit)
 	return v
 }
@@ -6205,6 +6331,20 @@ func (s sinkReading) admit(ctx context.Context, req *apptest.ReadingAddRequest) 
 	}
 
 	return r, nil
+}
+
+// writtenReading is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenReading struct{ apptest.ReadingServiceServer }
+
+func (s writtenReading) Patch(ctx context.Context, req *apptest.ReadingPatchRequest) (*apptest.Reading, error) {
+	v, err := s.ReadingServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenReading) Erase(ctx context.Context, req *apptest.ReadingRef) (*apptest.ReadingEraseResponse, error) {
+	v, err := s.ReadingServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -6573,7 +6713,7 @@ type sinkRobot struct {
 }
 
 func (s Sink) Robot() apptest.RobotServiceServer {
-	v := sinkRobot{s.Server.Robot(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkRobot{writtenRobot{s.Server.Robot()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.RobotServiceServer = bare.RobotWithAddRule(v.RobotServiceServer, v.admit)
 	return v
 }
@@ -6602,6 +6742,25 @@ func (s sinkRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenRobot is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenRobot struct{ apptest.RobotServiceServer }
+
+func (s writtenRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*apptest.Robot, error) {
+	v, err := s.RobotServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
+	v, err := s.RobotServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenRobot) Erase(ctx context.Context, req *apptest.RobotRef) (*apptest.RobotEraseResponse, error) {
+	v, err := s.RobotServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -7689,7 +7848,7 @@ type sinkSeal struct {
 }
 
 func (s Sink) Seal() apptest.SealServiceServer {
-	v := sinkSeal{s.Server.Seal(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkSeal{writtenSeal{s.Server.Seal()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.SealServiceServer = bare.SealWithAddRule(v.SealServiceServer, v.admit)
 	return v
 }
@@ -7718,6 +7877,20 @@ func (s sinkSeal) admit(ctx context.Context, req *apptest.SealAddRequest) (*appt
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenSeal is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenSeal struct{ apptest.SealServiceServer }
+
+func (s writtenSeal) Patch(ctx context.Context, req *apptest.SealPatchRequest) (*apptest.Seal, error) {
+	v, err := s.SealServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenSeal) Erase(ctx context.Context, req *apptest.SealRef) (*apptest.SealEraseResponse, error) {
+	v, err := s.SealServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -8068,7 +8241,21 @@ type sinkStint struct {
 }
 
 func (s Sink) Stint() apptest.StintServiceServer {
-	return sinkStint{s.Server.Stint(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	return sinkStint{writtenStint{s.Server.Stint()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
+}
+
+// writtenStint is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenStint struct{ apptest.StintServiceServer }
+
+func (s writtenStint) Patch(ctx context.Context, req *apptest.StintPatchRequest) (*apptest.Stint, error) {
+	v, err := s.StintServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenStint) Erase(ctx context.Context, req *apptest.StintRef) (*apptest.StintEraseResponse, error) {
+	v, err := s.StintServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Erase forgets what the transaction was told about the row, before it is
@@ -8366,7 +8553,7 @@ type sinkTenant struct {
 }
 
 func (s Sink) Tenant() apptest.TenantServiceServer {
-	v := sinkTenant{s.Server.Tenant(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkTenant{writtenTenant{s.Server.Tenant()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.TenantServiceServer = bare.TenantWithAddRule(v.TenantServiceServer, v.admit)
 	return v
 }
@@ -8395,6 +8582,15 @@ func (s sinkTenant) admit(ctx context.Context, req *apptest.TenantAddRequest) (*
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenTenant is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenTenant struct{ apptest.TenantServiceServer }
+
+func (s writtenTenant) Patch(ctx context.Context, req *apptest.TenantPatchRequest) (*apptest.Tenant, error) {
+	v, err := s.TenantServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.
@@ -8989,7 +9185,7 @@ type sinkThing struct {
 }
 
 func (s Sink) Thing() apptest.ThingServiceServer {
-	v := sinkThing{s.Server.Thing(), s.Server.Store, s.w, s.namer, s.joined, s.relations}
+	v := sinkThing{writtenThing{s.Server.Thing()}, s.Server.Store, s.w, s.namer, s.joined, s.relations}
 	v.ThingServiceServer = bare.ThingWithAddRule(v.ThingServiceServer, v.admit)
 	return v
 }
@@ -9018,6 +9214,25 @@ func (s sinkThing) admit(ctx context.Context, req *apptest.ThingAddRequest) (*ap
 	r.SetAlias(v)
 
 	return r, nil
+}
+
+// writtenThing is the server behind, with the reason beside what it refuses a
+// write with; see [pderr.Written].
+type writtenThing struct{ apptest.ThingServiceServer }
+
+func (s writtenThing) Patch(ctx context.Context, req *apptest.ThingPatchRequest) (*apptest.Thing, error) {
+	v, err := s.ThingServiceServer.Patch(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenThing) Apply(ctx context.Context, req *apptest.ThingApplyRequest) (*apptest.Thing, error) {
+	v, err := s.ThingServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
+func (s writtenThing) Erase(ctx context.Context, req *apptest.ThingRef) (*apptest.ThingEraseResponse, error) {
+	v, err := s.ThingServiceServer.Erase(ctx, req)
+	return v, pderr.Written(err)
 }
 
 // Add tries again when the name it made up was taken.

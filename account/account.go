@@ -57,6 +57,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/slug"
 )
@@ -170,7 +171,7 @@ func ErrNotIn(in Selector) error {
 
 // ErrInNone is the answer to a call that names no tenant, from an account that
 // is no tenant's member.
-var ErrInNone = status.Error(codes.FailedPrecondition, "this account is in no tenant")
+var ErrInNone = pderr.Refusef(pderr.NoTenant, "this account is in no tenant")
 
 // ErrNameOne is the answer to a call that names no tenant, from an account in
 // more than one: which of them is the caller's to say, in `header`.
