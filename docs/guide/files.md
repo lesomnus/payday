@@ -71,7 +71,7 @@ becoming the door again; raise it and the reasons above are back.
 ## 2. Turning it on
 
 `pd new` writes the block commented out in `<app>.yaml`, and an app made before
-it has the field to add (see [migrating](../migrating.md)):
+it has the field to add:
 
 ```yaml
 assets:
@@ -265,8 +265,7 @@ they guessed for a digest is right.
 
 The size an ask says is held to `max_upload_size` as the bytes are: 413. A
 body that is not an ask -- not a `payday.Asset` with a `ref` of a digest and a
-size, and nothing else -- is 400. A server before payday#447 answers an ask
-415, as a body of a type it does not take, and keeps nothing: send it the bytes.
+size, and nothing else -- is 400.
 
 **Up, the bytes.** A `POST` of the bytes, as `application/octet-stream`, to the
 path -- the caller's own tenant's namespace -- or to the path and a tenant,
@@ -1185,9 +1184,8 @@ over HTTP is. A transfer in flight when the sandbox is disconnected --
 
 The server's half is two lines `pd sandbox init` writes into `wasm/main.go`
 (`files.RegisterBridge(srv)`, and `asset.SkipBridge` around the stream
-interceptors; [migrating](../migrating.md) has a sandbox written before). A
-server without them refuses the client `unimplemented`, saying so. A client
-made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
+interceptors). A server without them refuses the client `unimplemented`,
+saying so. A client made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
 refuses `upload` and the `download` of a `ref` with a sentence that says to
 give it `box.assets`, rather than failing a `fetch` at a relative URL.
 `AssetClient.url` under the sandbox is `payday-sandbox:/assets/...`, which no

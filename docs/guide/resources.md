@@ -124,7 +124,7 @@ same `gate.Policy` the interceptor is given. The function
 `pd.ResourceProjector(db, scope, guard)` is still there, takes the scope by
 hand, and asks no relationship engine: an app that serves it streams what the
 sink's `Get` hides once relations are installed
-([upgrading](upgrading.md#9-the-resource-streams-projector-is-the-sinks)).
+([upgrading](upgrading.md#8-the-resource-streams-projector-is-the-sinks)).
 
 A row the stream sends
 is a read made on the subscriber's behalf, and gRPC dispatched the stream rather

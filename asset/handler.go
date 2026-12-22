@@ -148,9 +148,6 @@ const (
 // bytes. It is a call of [MethodUpload] as the upload of the bytes is, and an
 // upload by the third answer is a second.
 //
-// A client that asks a server that does not know the ask -- one before it --
-// is answered 415, and sends the bytes.
-//
 // # A download
 //
 // A `GET` admitted of a store that signs URLs ([flob.Presigner], S3's) is

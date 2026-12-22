@@ -56,13 +56,13 @@ func TestReadLinkedFindsWhatOtherAppsGenerated(t *testing.T) {
 		// payday itself, as little of it as the others import.
 		"payday/go.mod":             mod("github.com/lesomnus/payday", ""),
 		"payday/pdpb/pdpb.go":       genGo + "\npackage pdpb\n\ntype Asset struct{}\n",
-		"payday/version/version.go": "package version\n\nfunc Same(string) error { return nil }\n",
+		"payday/version/version.go": "package version\n\nfunc SameIn(string, string) error { return nil }\n",
 
 		"roster/go.mod":                 mod("example.com/roster", "\nrequire github.com/lesomnus/payday v0.0.0\n\nreplace github.com/lesomnus/payday => ../payday\n"),
 		"roster/rstr/robot.pb.go":       client("rstr"),
 		"roster/rstr/payday.stamp.g.go": stamp("rstr", "v0.0.0-20261201000000-aaaaaaaaaaaa", "1"),
 		"roster/server/pd/pd.g.go": genPd + "// payday: v0.0.0-20261201000000-aaaaaaaaaaaa\n\npackage pd\n\nimport \"github.com/lesomnus/payday/version\"\n\n" +
-			"const Payday = \"v0.0.0-20261201000000-aaaaaaaaaaaa\"\n\nfunc Check() error { return version.Same(Payday) }\n",
+			"const Payday = \"v0.0.0-20261201000000-aaaaaaaaaaaa\"\n\nfunc Check() error { return version.SameIn(Payday, \"example.com/roster/server/pd\") }\n",
 
 		"old/go.mod":      mod("example.com/old", "\nrequire github.com/lesomnus/payday v0.0.0\n"),
 		"old/api/x.pb.go": client("api"),

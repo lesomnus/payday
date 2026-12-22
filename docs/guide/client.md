@@ -294,8 +294,8 @@ already landed, say nothing.
 - **A kept write says it on every attempt.** `send` keeps the reason with the
   write, beside who it was made as, so it is what the server is told however
   many times the write is sent, after a reload and by a later deploy of the
-  page. A write kept by a page before 0.1.9 says nothing. `Write.reason` is what
-  a waiting or a refused write said, for a page to show beside it.
+  page. `Write.reason` is what a waiting or a refused write said, for a page to
+  show beside it.
 
 A call the query layer does not make -- a download, which is the call that
 *has* to say what it is for -- goes through a Connect client on the same

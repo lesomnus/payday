@@ -29,9 +29,6 @@
 // is sent with the same [http.Client], so a transport of the client's own
 // that adds a credential to every request adds it there too.
 //
-// A server that does not know the ask -- one before it -- refuses it as a
-// body of the wrong type, and the bytes are sent to it as they always were.
-//
 // # A refusal is a status
 //
 // The handler answers a refusal as Connect's JSON of a status, and this reads
@@ -230,27 +227,12 @@ func (c *Client) upload(ctx context.Context, p string, r io.Reader) (*pdpb.Asset
 		return nil, grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read: %v", err)
 	}
 	digest := "sha256:" + hex.EncodeToString(h.Sum(nil))
-	rewind := func() error {
-		if _, err := rs.Seek(start, io.SeekStart); err != nil {
-			return grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read again: %v", err)
-		}
-		return nil
-	}
 
 	to, err := c.ask(ctx, p, digest, size)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case to == nil:
-		// A server before the ask, which took it for an upload of the wrong
-		// type and kept nothing.
-		if err := rewind(); err != nil {
-			return nil, err
-		}
-		return c.send(ctx, p, rs)
-
-	case to.Asset != nil:
+	if to.Asset != nil {
 		a := &pdpb.Asset{}
 		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(to.Asset, a); err != nil || a.GetRef().GetDigest() != digest {
 			return nil, grpcstatus.Errorf(codes.Internal, "POST %s answered an ask about %s with another file: %q", p, digest, clip(to.Asset))
@@ -258,8 +240,8 @@ func (c *Client) upload(ctx context.Context, p string, r io.Reader) (*pdpb.Asset
 		return a, nil
 	}
 
-	if err := rewind(); err != nil {
-		return nil, err
+	if _, err := rs.Seek(start, io.SeekStart); err != nil {
+		return nil, grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read again: %v", err)
 	}
 	if here, ok := serverPath(to.Upload.URL); ok {
 		if to.Upload.Method != http.MethodPost {
@@ -289,7 +271,7 @@ type uploadTo struct {
 }
 
 // ask asks the server where the bytes of `digest`, `size` long, go for the
-// namespace `p` names: nil for a server that does not know the ask.
+// namespace `p` names.
 func (c *Client) ask(ctx context.Context, p, digest string, size int64) (*asked, error) {
 	b, err := protojson.Marshal(pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: digest, Size: size}.Build()}.Build())
 	if err != nil {
@@ -308,12 +290,6 @@ func (c *Client) ask(ctx context.Context, p, digest string, size int64) (*asked,
 	}
 	defer res.Body.Close()
 
-	// What a server before the ask answers a body that is not the bytes,
-	// before anything else; the one that knows it never does.
-	if res.StatusCode == http.StatusUnsupportedMediaType {
-		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
-		return nil, nil
-	}
 	if res.StatusCode != http.StatusOK {
 		return nil, refusal(res)
 	}

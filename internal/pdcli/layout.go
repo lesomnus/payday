@@ -474,7 +474,7 @@ func findUp(dir string, name string) (string, string, error) {
 // PaydayVersion is the payday an app generates with, as a version string.
 //
 // It is what gets stamped into the one generated Go file payday writes, so that
-// a runtime linking a different payday can refuse; see `payday/version.Same`.
+// a runtime linking a different payday can refuse; see `payday/version.SameIn`.
 //
 // "(devel)" is the honest answer more often than it looks: payday's own
 // repository under a `go.work`, an app with a `replace` to a checkout, and
@@ -501,7 +501,7 @@ func PaydayVersion(l Layout) string {
 }
 
 // devel is what a version nothing can name is written as. It is the toolchain's
-// own word for it, and `version.Same` reads it as "say nothing".
+// own word for it, and `version.SameIn` reads it as "say nothing".
 const devel = "(devel)"
 
 func SchemaDir() (string, error) {

@@ -98,8 +98,7 @@ export interface Queued {
 
 	/**
 	 * Why it was made, as the caller said it, and absent when they said
-	 * nothing -- which is also how a write kept before there was such a thing
-	 * reads.
+	 * nothing.
 	 *
 	 * Kept with the write rather than asked for again when it is sent, as its
 	 * presence is: it may be sent by a later page, a later deploy, after the

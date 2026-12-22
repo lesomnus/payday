@@ -227,8 +227,7 @@ has none:
 - **`@lesomnus/grpc-dgram` at 0.1.3 or later**, the first that says its worker
   module has side effects: through 0.1.2 a `vite build` of the page drops the
   import that makes the worker serve, and the page waits at *Starting the
-  server* for good. Below 0.1.1 it also starts the program with no
-  environment, and a shared sandbox keeps its database in memory
+  server* for good
 
 Each of the five fails in a way that does not name its cause, which is why they
 are checked and not merely written down.

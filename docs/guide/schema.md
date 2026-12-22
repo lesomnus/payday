@@ -68,9 +68,7 @@ Each verb is named on its own -- `add`, `get`, `patch`, `apply`, `erase` -- and
 is there when it is named and not disabled. None brings another: `patch` is the
 `Patch` that takes a field per property, and `apply`, the `Apply` that takes a
 patch document, is a second door onto the same columns that an entity asks for
-only when something calls it. A schema that still says `crud`, which stood for
-the first four and brought an `Apply` with every `Patch`, is refused by `pd gen`
-and `pd doctor` with the file and the line.
+only when something calls it.
 
 One of those RPCs is worth knowing about before a schema has many rows to
 write: `add: {many: {}}` in place of `add: {}` adds an `AddMany` beside the `Add`,
@@ -406,7 +404,7 @@ does not turn wrong once the moment has passed.
 
 A field or an edge may be named as Go names its own things -- `type`,
 `range`, `len`, `x` -- and a constructor whose parameter it is calls it
-`type_` ([migrating](../migrating.md#a-field-or-an-edge-may-be-named-as-go-names-its-own-things)).
+`type_`.
 An enum a field holds may be declared inside the entity's message, where Go
 names it `<Entity>_<Enum>`.
 

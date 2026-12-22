@@ -156,21 +156,6 @@ describe('upload', () => {
 		expect((await caught(other.upload(new File(['hello'], 'hello.txt')))).code).toBe(Code.Internal)
 	})
 
-	it('sends the bytes to a server before the ask, which refuses it as a body it does not take', async () => {
-		const f = fake((s) =>
-			s.headers['content-type'] === 'application/json'
-				? answer(415, JSON.stringify({ code: 'invalid_argument', message: '/assets/ takes a body of application/octet-stream' }))
-				: answer(201, uploaded),
-		)
-		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch })
-		const file = new File(['hello'], 'hello.txt')
-
-		const a = await c.upload(file)
-		expect(f.sent.map((s) => s.headers['content-type'])).toEqual(['application/json', 'application/octet-stream'])
-		expect(f.sent[1]?.body).toBe(file)
-		expect(a.body.case === 'ref' && a.body.value.digest).toBe(digest)
-	})
-
 	it('sends the bytes to a bucket with what the server said, and nothing of the page\'s', async () => {
 		const signed = {
 			method: 'PUT',
@@ -271,7 +256,7 @@ describe('the fetch', () => {
 		return function (this: unknown, _url: string, init?: { headers: Record<string, string> }) {
 			if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
 			calls.n++
-			return Promise.resolve(init?.headers['content-type'] === 'application/json' ? answer(415, '') : answer(201, uploaded))
+			return Promise.resolve(init?.headers['content-type'] === 'application/json' ? answer(200, JSON.stringify({ upload: { method: 'POST', url: '/assets/' } })) : answer(201, uploaded))
 		} as Fetch
 	}
 
