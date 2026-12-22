@@ -705,9 +705,8 @@ jobs:
       # every orchestrator send, and an app that takes it ends by its own stop,
       # with status 0. One that does not is ended by the signal, which is 143.
       # Told once it answers on its second listener, which it opens last.
-      # What a stop does is tried on `internal/apptest`, whose `Serve` is held
-      # to be the template's (`TestTheAppStopsAsTheTemplateDoes`); this is the
-      # template's own, built.
+      # What a stop does is tried in `payday/serve`, which this stops through;
+      # this is the template's own, built.
       - name: and it stops
         working-directory: widget
         run: |

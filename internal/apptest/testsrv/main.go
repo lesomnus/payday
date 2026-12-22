@@ -14,7 +14,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -31,6 +30,7 @@ import (
 	"github.com/lesomnus/payday/auth/authsession"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/serve"
 
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/cli"
@@ -113,27 +113,22 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	h, err := serveHttp(ctx, s, c, g, sessions)
+	h, err := listenHttp(ctx, s, c, g, sessions)
 	if err != nil {
 		return err
 	}
 
 	// The two lines the other side is waiting for.
 	fmt.Println(l.Addr().String())
-	fmt.Println(h)
+	fmt.Println(h.On[0].Addr().String())
 	os.Stdout.Sync()
 
-	go func() {
-		<-ctx.Done()
-		g.Stop()
-	}()
-
-	return g.Serve(l)
+	return cmd.Stop.Serve(ctx, serve.Plane{Grpc: g, On: []net.Listener{l}, Http: []serve.Http{h}, Access: s.Access})
 }
 
-// serveHttp serves what the app serves on its second listener -- the files,
+// listenHttp is what the app serves on its second listener -- the files,
 // at `/assets/` -- and the session endpoint beside them, as a deployment's
-// `serve.go` mounts its sign-in, and answers with where.
+// `serve.go` mounts its sign-in, and where it listens.
 //
 // The listener is this file's rather than the one [cmd.Server.Serve] opens,
 // because that one is opened at the address the configuration names and says
@@ -144,7 +139,7 @@ func run() error {
 // What a form contains is the app's, and here it is the holder's identifier,
 // believed -- `auth.Plain` in the shape of a sign-in, which is what a test
 // needs and nothing should be served with.
-func serveHttp(ctx context.Context, s *cmd.Server, c cmd.Config, g *grpc.Server, sessions *authsession.Sessions) (string, error) {
+func listenHttp(ctx context.Context, s *cmd.Server, c cmd.Config, g *grpc.Server, sessions *authsession.Sessions) (serve.Http, error) {
 	login := func(_ context.Context, r *http.Request) (authsession.Session, error) {
 		var body struct{ Id string }
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -156,25 +151,14 @@ func serveHttp(ctx context.Context, s *cmd.Server, c cmd.Config, g *grpc.Server,
 
 	mux, err := s.Http(ctx, c, g)
 	if err != nil {
-		return "", err
+		return serve.Http{}, err
 	}
 	mux.Handle("/session", sessions.Serve(login))
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", err
+		return serve.Http{}, err
 	}
 
-	srv := &http.Server{Handler: mux}
-	go func() {
-		<-ctx.Done()
-		srv.Close()
-	}()
-	go func() {
-		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			fmt.Fprintln(os.Stderr, "testsrv: http:", err)
-		}
-	}()
-
-	return l.Addr().String(), nil
+	return serve.Http{Server: &http.Server{Handler: mux}, On: []net.Listener{l}}, nil
 }
