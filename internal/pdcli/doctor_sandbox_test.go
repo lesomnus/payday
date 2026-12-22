@@ -184,6 +184,35 @@ func TestTheFiveWaysASandboxGoesQuietlyWrong(t *testing.T) {
 	})
 }
 
+// TestTheGoAskedIsTheOneTheAppResolves, wherever `pd doctor` is run from.
+//
+// Which go it is depends on the directory it is run in, by the `toolchain` line
+// there, and `pd sandbox build` runs it in the app's. A doctor that asked in
+// another would refuse the file that build has just written, and say to build.
+// The go here answers with the directory it is run in, in place of two
+// toolchains.
+func TestTheGoAskedIsTheOneTheAppResolves(t *testing.T) {
+	x := require.New(t)
+	dir, l := sandboxed(t, x)
+
+	bin := t.TempDir()
+	real, err := exec.LookPath("go")
+	x.NoError(err)
+	x.NoError(os.WriteFile(filepath.Join(bin, "go"),
+		[]byte("#!/bin/sh\nif [ \"$1 $2\" = 'env GOROOT' ]; then pwd; else exec '"+real+"' \"$@\"; fi\n"), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	x.NoError(os.MkdirAll(filepath.Join(dir, "lib", "wasm"), 0o755))
+	for _, p := range []string{filepath.Join("lib", "wasm"), filepath.Join("ts", "public")} {
+		x.NoError(os.WriteFile(filepath.Join(dir, p, "wasm_exec.js"), []byte("// the app's go\n"), 0o644))
+	}
+	x.NotContains(found(t, l), "wasm_exec.js")
+
+	// And it is compared at all: against another file, it is reported.
+	x.NoError(os.WriteFile(filepath.Join(dir, "lib", "wasm", "wasm_exec.js"), []byte("// another\n"), 0o644))
+	x.Contains(found(t, l), "not the one this Go ships")
+}
+
 // TestTheWorkerIsTheFileThatImportsBothHalves, wherever it is.
 //
 // `pd sandbox init` writes ts/src/sandbox-worker.ts, and an app whose pages are

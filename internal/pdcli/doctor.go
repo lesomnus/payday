@@ -402,7 +402,12 @@ func doctorWasmExec(ctx context.Context, l Layout) []Finding {
 		}}
 	}
 
-	out, err := exec.CommandContext(ctx, "go", "env", "GOROOT").Output()
+	// In the app's directory, where [Sandbox.Build] asks the same: its
+	// `toolchain` line decides which go this is, and asked from another
+	// directory it could be one whose copy the build never writes.
+	env := exec.CommandContext(ctx, "go", "env", "GOROOT")
+	env.Dir = l.Root
+	out, err := env.Output()
 	if err != nil {
 		// Nothing to compare against. Not a finding: it is this check that
 		// failed, not the app.
