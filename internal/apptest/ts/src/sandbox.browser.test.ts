@@ -1090,6 +1090,14 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(await alert.textContent()).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
     expect(await page.getByRole("status").textContent()).toBe("The sandbox did not start");
 
+    await page.addStyleTag({ content: `
+      body { letter-spacing: 24px !important }
+      button, [data-payday], [role="status"] { display: none !important }
+    ` });
+    expect(await page.evaluate(() => document.querySelector('[role="status"]') === null)).toBe(true);
+    const status = page.getByRole("status");
+    expect(await status.isVisible()).toBe(true);
+    expect(await status.evaluate(e => getComputedStyle(e).letterSpacing)).not.toBe("24px");
     const before = page.url();
     await page.getByRole("button", { name: "Retry" }).click();
     await shown(page);
@@ -1213,6 +1221,33 @@ describe.runIf(enabled)("the sandbox", () => {
     await ctx.close();
   }, 600_000);
 
+  it("keeps Monaco laid out inside Devtools under a page-wide reset", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${origin}/devtools.html`);
+      await page.addStyleTag({ content: "button, select, .view-line { display: none !important }" });
+      await page.getByText("payday", { exact: true }).click({ timeout: 240_000 });
+      const entity = page.getByRole("combobox", { name: "entity" });
+      await entity.click();
+      await entity.fill("robot");
+      await page.getByRole("option", { name: "app.Robot", exact: true }).click();
+      await entity.click();
+      await page.getByRole("option", { name: "app.Robot", exact: true, selected: true }).waitFor();
+      await entity.press("Escape");
+      const rows = page.getByLabel("served", { exact: true });
+      await rows.getByText("arm-01", { exact: true }).first().waitFor();
+      await rows.locator("tbody tr").first().getByRole("button").first().click();
+      // Monaco replaces its line nodes while measuring the first layout.
+      await page.waitForFunction(() => {
+        const root = document.querySelector('[data-payday="devtools"]')?.shadowRoot;
+        const line = root?.querySelector(".monaco-editor .view-line");
+        return line && getComputedStyle(line).position === "absolute" && line.clientHeight > 0;
+      });
+    } finally {
+      await page.close();
+    }
+  }, 300_000);
+
   it("opens and closes the overlay without moving the app", async () => {
     const ctx = await browser.newContext();
     const page = await ui(ctx);
@@ -1220,6 +1255,7 @@ describe.runIf(enabled)("the sandbox", () => {
     page.on("request", (r) => asked.push(r.url()));
     await page.reload({ waitUntil: "load" });
     await shown(page);
+    await page.addStyleTag({ content: "button, [role=dialog] { display: none !important }" });
     const app = page.locator("#app");
     const at = await app.boundingBox();
 
@@ -1236,12 +1272,12 @@ describe.runIf(enabled)("the sandbox", () => {
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" });
     expect(await page.getByRole("region", { name: "Sandbox" }).count()).toBe(1);
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Reset sandbox");
+    expect(await page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.textContent)).toBe("Reset sandbox");
     expect(await app.boundingBox()).toEqual(at);
 
     await page.keyboard.press("Escape");
     await page.getByRole("region", { name: "Sandbox" }).waitFor({ state: "detached" });
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Sandbox");
+    expect(await page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.textContent)).toBe("Sandbox");
     expect(await app.boundingBox()).toEqual(at);
 
     // The control for the page below: the sandbox's UI was fetched here.

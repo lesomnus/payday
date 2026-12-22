@@ -685,10 +685,20 @@ its own design takes the part it wants:
 | `<SandboxScreen opts children>` | the wait, drawn with the first hook; then `children(box, phase)` |
 | `<SandboxOverlay sandbox boot? corner? onGeneration?>` | the toggle and its panel |
 
-The hooks draw nothing. The two components bring their own look, as
-[the panel](#8-the-panel) does — inline styles, no stylesheet — and follow the
-viewer's light or dark theme; `className` and `style` on each are the way to
-move or adjust one.
+The loading screen, overlay and [Devtools](#8-the-panel) use open shadow
+roots by default. They need matching versions of `react` and `react-dom`.
+Each follows the viewer's light or dark theme. The app returned by
+`SandboxScreen` stays in the page DOM and keeps its own styles. React
+context crosses the boundary, so the panel can use the same Provider.
+
+Page selectors cannot style internal elements, including their `className`.
+Use the existing `style` prop for inline adjustments. Ancestor layout and
+inherited CSS custom properties can still affect a shadow tree.
+
+For DOM tests, find the host by its `data-payday` value (`loading`, `overlay`
+or `devtools`) and query its `shadowRoot`. While a control has focus,
+`document.activeElement` is the host and `host.shadowRoot.activeElement` is
+the control. Playwright role locators work directly.
 
 Wire it outside everything else, because nothing else can exist before the
 transport does, and behind the app's own switch, so that a build for a real
@@ -1080,6 +1090,11 @@ half-typed word.
 
 `jsonSchemaOf` is exported from `@lesomnus/payday/react/jsonschema` if you want
 the same thing for a form of your own.
+
+Monaco installs its theme in the shadow root. Payday also copies the
+editor and codicon rules it can read from the document's stylesheets.
+If the browser blocks access to a cross-origin stylesheet, pass Monaco's
+base CSS as a string in `monaco.cssText`.
 
 ---
 

@@ -47,11 +47,15 @@ w.__idOf = (b) => from(b).toString()
 
 // What each status the screen draws said, as it said it -- and whether it ever
 // counted bytes with no total, which is the line under the status.
-new MutationObserver(() => {
-	const v = document.querySelector('[role="status"]')?.textContent ?? ''
+const observer = new MutationObserver(() => {
+	const root = document.querySelector('[data-payday="loading"]')?.shadowRoot
+	if (!root) return
+	observer.observe(root, { subtree: true, childList: true, characterData: true })
+	const v = root.querySelector('[role="status"]')?.textContent ?? ''
 	if (v !== '' && w.__seen.at(-1) !== v) w.__seen.push(v)
-	if (/\d+\.\d MB\s+\/\s+— MB\s+—%/.test(document.body.textContent ?? '')) w.__read = true
-}).observe(document.body, { subtree: true, childList: true, characterData: true })
+	if (/\d+\.\d MB\s+\/\s+— MB\s+—%/.test(root.textContent ?? '')) w.__read = true
+})
+observer.observe(document.body, { subtree: true, childList: true })
 
 /** caller wraps a transport to say who is calling, as `shared.html` does. */
 function caller(box: Sandbox): App {

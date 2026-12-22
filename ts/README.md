@@ -191,6 +191,11 @@ Payday `Provider` as your page. The bottom **payday** handle opens the
 server and store views. The corner **Sandbox** menu controls connectivity
 and reset. See the [React example](https://github.com/lesomnus/payday/blob/main/docs/guide/client.md#8-the-panel).
 
+The loading screen, overlay and Devtools use open shadow roots via
+`react-dom`. App content stays in the page DOM. In DOM tests use
+`document.querySelector('[data-payday="overlay"]')?.shadowRoot` to reach
+the controls. The other hosts use `loading` and `devtools`.
+
 ## Reloading a shared sandbox
 
 With `mode: 'shared'`, the tab running the server offers **Sandbox → Open app
