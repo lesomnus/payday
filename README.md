@@ -117,8 +117,10 @@ does not have to try every table. See [`pdid`](pdid).
 people, and nobody calling your API should have to learn the name of the
 framework it was built with.
 
-One name survives on the wire, `payday.ResourceService`, and it is a transport
-rather than a domain concept: a live stream of what changed, of whatever entity,
+What keeps payday's name on the wire is
+[what has nothing per app in it](docs/schema.md#3-whose-names-these-are), and
+the one every client meets is `payday.ResourceService`, a transport rather than
+a domain concept: a live stream of what changed, of whatever entity,
 each row sent as its subscriber may read it. It keeps its name the way
 `grpc.health.v1.Health` does, so a client written once finds it in any payday
 app.

@@ -491,14 +491,19 @@ class Mirror implements Disk {
 /**
  * stampOf is what the rows in a mirror were written against.
  *
- * Every entity's name, and every field's number, name and kind. Which is the
- * question actually being asked: a field renamed, retyped, added or dropped
- * means the rows on disk mean something slightly different from what reading
- * them would conclude, and the cheap answer to that is to throw them away and
- * let the server fill it in again.
+ * Every entity's name and version field, and every field's number, name and
+ * kind: a field renamed, added, dropped or moved to another kind means the rows
+ * on disk mean something slightly different from what reading them would
+ * conclude, and the cheap answer to that is to throw them away and let the
+ * server fill it in again.
  *
- * Not a version anybody has to remember to bump. A deploy that changed the
- * schema changed this, and a deploy that did not, did not.
+ * The kind is protobuf-es's `fieldKind` -- scalar, enum, message, list, map --
+ * and nothing finer: one scalar made another, another enum or message type, the
+ * element of a list, and a change inside a nested message are not in it, and
+ * rows written before one are kept.
+ *
+ * Not a version anybody has to remember to bump: a deploy that changed any of
+ * that changed this.
  */
 async function stampOf(entities: readonly EntityDesc[]): Promise<string> {
 	// The shape of a record here, not only the shape of an entity. An entry of

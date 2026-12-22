@@ -232,6 +232,69 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 	x.NotContains(string(s), "worker: new URL(", "an asset to vite build, and not a worker")
 }
 
+// TestWhatASandboxBuildWritesIsIgnored, by git itself where there is one: the
+// two files `pd sandbox build` writes, and the file a person keeps the mode in.
+// `pd new` writes no rule for them, since an app with no sandbox has none of
+// them.
+func TestWhatASandboxBuildWritesIsIgnored(t *testing.T) {
+	x := require.New(t)
+
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git to ask")
+	}
+
+	dir, l := scaffold(t, x)
+	run := func(args ...string) string {
+		cmd := exec.CommandContext(t.Context(), git, args...)
+		cmd.Dir = dir
+		b, err := cmd.CombinedOutput()
+		x.NoError(err, "%s", b)
+
+		return string(b)
+	}
+	run("init", "-q")
+
+	steps, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	x.NotContains(strings.Join(steps, "\n"), ".gitignore", "nothing is left to add")
+
+	x.NoError(os.MkdirAll(filepath.Join(dir, "ts", "public"), 0o755))
+	for _, v := range []string{"public/app.wasm", "public/wasm_exec.js", ".env.development.local", "public/logo.svg"} {
+		x.NoError(os.WriteFile(filepath.Join(dir, "ts", v), nil, 0o644))
+	}
+
+	got := run("status", "--porcelain", "--untracked-files=all")
+	x.NotContains(got, "app.wasm")
+	x.NotContains(got, "wasm_exec.js")
+	x.NotContains(got, ".env")
+	x.Contains(got, "ts/public/logo.svg", "what the app puts in public/ is tracked")
+	x.Contains(got, "ts/.gitignore")
+}
+
+// TestAnIgnoreFileSomebodyWroteIsLeftAlone, and what to add to it is said.
+func TestAnIgnoreFileSomebodyWroteIsLeftAlone(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+
+	p := filepath.Join(dir, "ts", ".gitignore")
+	mine := "/coverage\n"
+	x.NoError(os.WriteFile(p, []byte(mine), 0o644))
+
+	steps, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+
+	b, err := os.ReadFile(p)
+	x.NoError(err)
+	x.Equal(mine, string(b), "somebody's ignore rules were overwritten")
+
+	joined := strings.Join(steps, "\n")
+	x.Contains(joined, "/public/app.wasm")
+	x.Contains(joined, "/public/wasm_exec.js")
+	x.Contains(joined, "/.env*.local")
+}
+
 // The line of `ts/src/main.tsx` that picks how the page reaches the app, as
 // `pd new` writes it and as `pd sandbox init` leaves it. Written out here
 // rather than read off the package, so that a change to either is a change
