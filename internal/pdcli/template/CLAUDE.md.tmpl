@@ -160,29 +160,30 @@ go run ./cmd/{{.Name}} config env    # every variable this can be told through
 cd ts && npm install && npm run dev
 ```
 
-Once the app has a sandbox (`go tool pd sandbox init .`, which writes
-`wasm/main.go` and `ts/src/sandbox.ts`), the page runs with no backend at all:
-the whole app compiled to wasm, in the page. Installing and starting it, as a
-tool that starts the page itself does:
+Once the app has a sandbox (`go tool pd sandbox init .`, and the steps it
+prints), the page runs with no backend at all: the whole app compiled to wasm,
+in the page. Installing and starting it, as a tool that starts the page itself
+does:
 
 ```sh
 # install, from the root: the page's packages, then ts/public/app.wasm and wasm_exec.js
 cd ts && npm ci && cd .. && go tool pd sandbox build .
 
 # start, in ts/: one foreground process
-npm run dev
+VITE_PAYDAY_SANDBOX=shared npm run dev
 ```
+
+`VITE_PAYDAY_SANDBOX` is what puts the page on the sandbox; unset, the page
+reaches the server at `VITE_ADDR`. `shared` is one server for every tab and
+frame of the origin, its data kept in the browser over a reload; `tab` is a
+server for each, from the seed at every reload. A person can keep the line in
+`ts/.env.development.local` instead, which `vite build` does not read. Run
+`go tool pd sandbox build .` again after changing the Go; in `shared` that
+starts the data again.
 
 The dev server takes its port from `PORT` where it is set, strictly: a port in
 use fails the start rather than moving to the next, and a value that is not a
-port is refused. Unset, it is 5173. Run `go tool pd sandbox build .` again
-after changing the Go. A reload is a fresh server with only the seed;
-`VITE_PAYDAY_SANDBOX=shared` in the start's environment gives every tab and
-frame of the origin one server and its data, each able to call as somebody
-else. Whether the page uses the sandbox or a server is `ts/src/main.tsx`'s
-choice, which payday does not make: on the sandbox it awaits `start()` from
-`sandbox.ts` and uses the answer's `transport`, and its `assets` for
-`AssetClient`, where it would use the server's address.
+port is refused. Unset, it is 5173 or the next free one.
 
 ## Files are not uploaded through an RPC
 
