@@ -923,6 +923,56 @@ in memory``. Nothing fails, and nothing is kept.
   is a seed that needs more
   ([how far along it is](../client.md#saying-how-far-along-it-is-and-not-fetching-it-twice)).
 
+### A tool that starts the page
+
+More and more of the tools somebody works on a page with start the project
+themselves: a design canvas, a coding agent's preview, a cloud workspace. Each
+does the same three things. It copies the repository's tracked files somewhere;
+it runs **an install step**, once, with minutes to spare; and it starts **the
+dev server as a foreground command with no terminal**, telling it its port in
+`PORT`, and expects one process to be listening there within a minute. Whoever
+configures it -- often an agent reading the app's `CLAUDE.md` -- needs those two
+commands to exist and to be said. With a sandbox, the page needs no backend
+for either, and an app gives:
+
+```sh
+# the install step, from the app's root: the page's packages, then what the page runs
+cd ts && npm ci && cd .. && go tool pd sandbox build .
+
+# the start, in ts/: the page on the sandbox
+VITE_PAYDAY_SANDBOX=shared npm run dev
+```
+
+`npm ci` installs what `ts/package-lock.json` holds, so the lock is one of the
+tracked files. `pd sandbox build` puts `app.wasm` and the toolchain's
+`wasm_exec.js` in `ts/public/`: tens of megabytes built from the tracked Go, to
+be ignored in git and built here rather than committed, so the machine it runs
+on has Go. It fails with the compiler's words and a non-zero exit, which is
+what an install step is read by.
+
+**The variable is part of the start.** Without it the page reaches the server at
+`VITE_ADDR`, and there is none. `ts/.env.development.local`, where a person
+keeps the line, is a file of one machine and not a tracked one, so the tool's
+copy does not have it. Set in the environment it does the same, and wins over
+the file. A `main.tsx` that is not as `pd new` wrote it has to read the variable
+itself ([the line](#a-loading-screen-and-an-overlay-ready-made)). Which value, and what each keeps over a reload, is
+[the table above](#what-the-sandbox-needs-checked): `shared` is one server for
+every frame and tab of the origin, and a reload finds the rows it left; `tab`
+is a server of each frame's own, from the seed at every reload.
+
+**The port is `PORT`**, where it is set, in the `vite.config.ts` that `pd new`
+and `pd sandbox init` write, and strictly: a port in use is a start that fails
+rather than one that moves to the next, and a value that is not a port is
+refused naming the variable. With no `PORT` it is Vite's, 5173 or the next free
+one; a `--port` on the command line wins over both. A `vite.config.ts` with no
+`port()` in it does not read `PORT`: take the function, its import and the
+`...port()` in `server` from the one `pd new` writes into a scratch directory.
+
+**A state worth showing is one a URL reaches.** A frame is opened at a URL and
+reloaded at will, so a screen that is only reached by clicking through is one
+the tool cannot show again. A URL that names a row by its id needs `shared`:
+in `tab` the ids are new at every reload.
+
 ### The registry a Connect transport is handed
 
 A transport that speaks Connect's JSON -- `createConnectTransport`, which is
