@@ -156,8 +156,12 @@ compile — they name messages that exist only after the merge.
 **Touching a payday-owned field number.** Adding is allowed; redeclaring is a
 generation failure. Of the past's Event and Fact, every number their template
 declares is payday's -- their 8..12 are not the app's, as they are elsewhere --
-and an overlay adds at the numbers they leave empty. The check is there because
-merging takes the overlay's word and says nothing about it: without it
+and an overlay adds at the numbers they leave empty. **So is a field in
+100..199** of any of payday's entities, where nothing is yet: a field payday
+adds later goes there, so that it lands on none an overlay took.
+
+The check is there because merging takes the overlay's word and says nothing
+about it: without it
 `string alias = 4` becomes `int64 alias = 4` and the app still compiles, while
 the wall goes on reading a tenant and `auth` goes on looking a holder up — both
 against a column that is no longer what they were written for. What is compared

@@ -2324,10 +2324,10 @@ func isTimestamp(f protoreflect.FieldDescriptor) bool {
 //
 // # Why the number is refused too
 //
-// The read does not use numbers, so a `name` at 9 costs nothing today. What
-// they buy is tomorrow: 4..7 and 13..15 are reserved so that payday can add a
-// header field later without every app having spent that number on something
-// else, and a reservation nothing enforces reserves nothing. Asking only where
+// The read does not use numbers, and a `name` at 9 would be read. What they
+// are for is a header that is the same in every entity, and in one that wants
+// a `labels` or a `date_updated` later: its number is empty then only if
+// nothing else could be put there meanwhile. Asking only where
 // the header's names sit did not enforce it -- `string binding_id = 4` is
 // another name, so it passed, and spent the number -- so each held number is
 // asked what sits there, by name and by shape.
@@ -2375,9 +2375,8 @@ func (s *Schema) checkHeader() error {
 							"    %s %s = %d;\n\n"+
 							"The numbers are the rule rather than the convention: 1 is the key, 2 is "+
 							"the tenant, 4..7 are the alias, the name, the description and the labels. "+
-							"An entity that does not want one of them leaves the number empty, which "+
-							"is what keeps payday able to add a header field later without every app "+
-							"having spent it on something else",
+							"An entity that does not want one of them leaves the number empty, so "+
+							"that one it wants later has its place",
 						v.FullName(), want.Name, f.Number(), want.At,
 						protoTypeOf(want.Type), want.Name, want.At)
 				}

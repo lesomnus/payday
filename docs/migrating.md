@@ -54,6 +54,20 @@ to compile, and a client generated before asks the server something else:
 field numbered 1000 or above, and one said twice. [The
 guide](guide/schema.md#5-list--the-page) has what the numbers keep from here on.
 
+## payday's numbers are refused to an app: a domain outside 7..247, and 100..199 of its entities
+
+**It applies to you** if an entity of your own says a `domain` in `1`..`6` or
+`248`..`255`, or if an overlay in `proto/ext/payday/` has a field numbered 100 to
+199. `go tool pd gen` refuses each by name.
+
+- **The domain** has to be one in 7..247 that nothing of yours holds. It is in
+  every identifier the entity ever issued, so a deployment with rows has to
+  issue them again. An entity at 5 or 6 stays there where the app gives payday's
+  `Archived` or `Access` another number, [as before](guide/schema.md#when-yours-hold-5-or-6-paydays-archived-and-access).
+- **The field** moves to 8..12, 16..99 or from 200. The column is named by the
+  field's name and keeps its rows; a client generated before reads the field by
+  its old number, so generate them together.
+
 ## The resource stream's projector is made by the walled sink alone
 
 **It applies to you** if `cmd/`, or a test of yours, calls
