@@ -26,12 +26,11 @@ const renamePkg = "github.com/lesomnus/payday/rename"
 // nothing reads; and on SQLite, in a table whose index names the column, not
 // even that, since the table is made again without it.
 //
-// Asked only of a column payday has renamed, and there is none until the first
-// app launches ([pdgen.ColumnRenames]). Read off the app's own Go, as the
-// access record's wiring is: a call of `rename.Columns` anywhere outside a
-// test is taken for the step, whatever it is handed -- an app that wrote its
-// own list is an app that decided. A test does not count, and neither does
-// generated Go.
+// Asked only of a column payday has renamed, and there is none until v1.0.0
+// ([pdgen.ColumnRenames]). Read off the app's own Go, as the access record's
+// wiring is: a call of `rename.Columns` anywhere outside a test is taken for
+// the step, whatever it is handed -- an app that wrote its own list is an app
+// that decided. A test does not count, and neither does generated Go.
 func doctorRenames(l Layout, vs []pdgen.ColumnRename) []Finding {
 	if len(vs) == 0 || callsRename(l, "Columns") {
 		return nil

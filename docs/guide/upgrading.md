@@ -125,8 +125,9 @@ names the package that is behind and what to upgrade first.
 
 That is the app's own generated code. Another app's Go client the app links
 -- roster's `rstr` -- is not generated again by this, and runs on the payday
-the app moves to as far as payday's own schema goes: what that schema keeps
-for such a client, and what it does not, is in
+the app moves to unless payday's own schema broke between the two. Until v1.0.0
+no break is held back for such a client, so move payday together with the apps
+whose clients you link. What breaks that schema, and what does not, is in
 [migrating](../migrating.md#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 where a payday that breaks it is entered as one that asks the other app to be
 upgraded first. `pd doctor` says of each package another app generated that the
