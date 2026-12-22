@@ -154,7 +154,7 @@ func TestTheAppStopsAsTheTemplateDoes(t *testing.T) {
 		tried   string
 		names   []string
 	}{
-		{"cmd/serve.go", "cmd/serve.go", []string{"ShutdownGrace", "Serve", "Beside", "stopGrpc", "serveHttp", "drainHttp", "CloseWithin"}},
+		{"cmd/serve.go", "cmd/serve.go", []string{"ShutdownGrace", "Serve", "refuseOnceStopped", "Beside", "stopGrpc", "serveHttp", "drainHttp", "CloseWithin"}},
 
 		// Not `Telemetry` itself, which names the app it is in.
 		{"cli/telemetry.go", "cli/cli.go", []string{"TelemetryGrace", "stopTelemetry"}},

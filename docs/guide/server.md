@@ -1783,7 +1783,8 @@ send, or Ctrl-C -- has one grace of five seconds from the signal,
 
 1. **It takes no new call.** Both listeners close at once, and a call on a gRPC
    connection that was already open is refused `Unavailable`, which a client
-   may try again elsewhere.
+   may try again elsewhere. A page's call the HTTP listener had taken by then
+   is not: gRPC asks the same tap of it since 1.86, and the tap lets it through.
 2. **What it holds is answered**, whichever listener it came in by. The HTTP
    one is drained first and the gRPC server after it: a page's call is answered
    by that server, whose `GracefulStop` would cut it at once.

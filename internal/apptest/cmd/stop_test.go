@@ -1,6 +1,7 @@
 package cmd_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -467,6 +468,48 @@ func TestAServerThatIsStoppingTakesNoNewCall(t *testing.T) {
 			v.ended(t, false)
 		})
 	}
+}
+
+// TestAPagesCallTheListenerHadTakenIsAnswered: a page's request that is on its
+// way in when the stop begins -- its headers here, its body not -- is one the
+// HTTP listener waits for, and the gRPC server behind it answers it though it
+// takes no new call of its own.
+//
+// The two meet once the body is here, and only on a gRPC that asks its tap of
+// such a call, which is 1.86 and later. On 1.85 this passes whatever the tap
+// says; it is here for the day this module moves, and
+// `TestTheTapRefusesOnlyWhatNoListenerHadTaken` holds the tap until then.
+func TestAPagesCallTheListenerHadTakenIsAnswered(t *testing.T) {
+	x := require.New(t)
+	v := serveToStop(t, false)
+
+	c, err := net.Dial("tcp", v.httpAt)
+	x.NoError(err)
+	defer c.Close()
+	body := fmt.Sprintf(`{"ref":{"id":%q}}`, base64.StdEncoding.EncodeToString(v.alice.Bytes()))
+	_, err = fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nConnect-Protocol-Version: 1\r\n%s: %s @acme/admin\r\nContent-Length: %d\r\n\r\n%s",
+		app.HolderService_Get_FullMethodName, v.httpAt, auth.Header, auth.PlainScheme, len(body), body[:1])
+	x.NoError(err)
+
+	// Taken by the listener before the stop, which nothing on it can say: a
+	// connection made after it is answered, and they are taken in turn.
+	res, err := v.post(t.Context(), app.HolderService_Get_FullMethodName, "application/json", []byte(body), false)
+	x.NoError(err)
+	x.NoError(res.Body.Close())
+	x.Equal(http.StatusOK, res.StatusCode)
+
+	v.stop()
+	refuses(t, v.httpAt, "the stop never began")
+
+	_, err = io.WriteString(c, body[1:])
+	x.NoError(err)
+	res, err = http.ReadResponse(bufio.NewReader(c), nil)
+	x.NoError(err, "the call was cut")
+	defer res.Body.Close()
+	said, err := io.ReadAll(res.Body)
+	x.NoError(err)
+	x.Equal(http.StatusOK, res.StatusCode, "%s", said)
+	v.ended(t, false)
 }
 
 // TestAStopEndsWhateverIsOpen: Serve returns within the grace with something

@@ -52,15 +52,18 @@ In `cmd/serve.go`, take these from
   what is still open when the grace is over: as they are.
 - **`Serve`**, in place of yours where you changed nothing in it. Where you did:
   `s.Grpc` is given two options, the tap that refuses a new call once the stop
-  has begun and the time a connection has to say something, five seconds where
-  gRPC gives it two minutes, and that while the app is up too; `g.Serve` is run
-  beside and not waited for once a stop has begun, since it waits for gRPC's
-  `Stop`; the stop is, in this order and under one deadline, `l.Close()`, the
-  HTTP listener's, and `stopGrpc`; the access record's last write is given
-  `LastWrite`; and all of it, the lines it logs too, is done under
-  `context.WithoutCancel(ctx)`. Your `Grpc` has to hand its options to
-  `grpc.NewServer`, as the template's does, and gRPC takes one tap: an app with
-  an `InTapHandle` already asks both in it.
+  has begun, **`refuseOnceStopped`**, as it is, and the time a connection has to
+  say something, five seconds where gRPC gives it two minutes, and that while
+  the app is up too; `g.Serve` is run beside and not waited for once a stop has
+  begun, since it waits for gRPC's `Stop`; the stop is, in this order and under
+  one deadline, `l.Close()`, the HTTP listener's, and `stopGrpc`; the access
+  record's last write is given `LastWrite`; and all of it, the lines it logs
+  too, is done under `context.WithoutCancel(ctx)`. Your `Grpc` has to hand its
+  options to `grpc.NewServer`, as the template's does, and gRPC takes one tap:
+  an app with an `InTapHandle` already asks both in it. Since 1.86 gRPC asks the
+  tap of a page's call too, which is why it lets through what an `http.Server`
+  is serving: without that, a call the HTTP listener had taken is refused as the
+  app stops.
 - **`serveHttp`** answers a `func(context.Context) bool` where it answered a
   `func()`: what stops it, which is **`drainHttp`**, as it is, and says whether
   there was nothing left to cut. Whatever else calls it, a test among them,
