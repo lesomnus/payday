@@ -31,10 +31,6 @@
  * that adds a credential. A bucket a page reaches this way allows the page's
  * origin in its CORS; `docs/guide/files.md` says what to allow.
  *
- * A server that does not know the ask -- one before it -- refuses it as a
- * body of a type it does not take, and the bytes are sent to it as they
- * always were.
- *
  * # It is handed what the transport is handed
  *
  * The server's address, the `fetch` and the headers -- the same three the page
@@ -357,9 +353,7 @@ export class AssetClient {
 
 		let a: Asset
 		const to = await this.ask(p, digest, size, o.signal)
-		if (to === undefined) {
-			a = await this.sendBytes(p, body, o.signal)
-		} else if (to.asset !== undefined) {
+		if (to.asset !== undefined) {
 			a = to.asset
 			if (a.body.case !== 'ref' || a.body.value.digest !== digest) {
 				throw new ConnectError(`POST ${p} answered an ask about ${digest} with another file`, Code.Internal)
@@ -380,18 +374,10 @@ export class AssetClient {
 		return a
 	}
 
-	/**
-	 * ask is where the bytes of `digest`, `size` long, go for the namespace
-	 * `p` names; nothing from a server that does not know the ask, which
-	 * refuses it 415 as a body of the wrong type and keeps nothing.
-	 */
-	private async ask(p: string, digest: string, size: number, signal: SignalLike | undefined): Promise<Asked | undefined> {
+	/** ask is where the bytes of `digest`, `size` long, go for the namespace `p` names. */
+	private async ask(p: string, digest: string, size: number, signal: SignalLike | undefined): Promise<Asked> {
 		const said = JSON.stringify({ ref: { digest, size: String(size) } })
 		const res = await this.request('POST', p, signal, said, 'application/json')
-		if (res.status === 415) {
-			await read(res, signal).catch(() => '')
-			return undefined
-		}
 		if (res.status !== 200) throw await refusal(res)
 
 		const text = await read(res, signal)
