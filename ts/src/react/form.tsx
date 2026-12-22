@@ -27,6 +27,7 @@
 import { ScalarType, type DescField, type DescMessage, type DescOneof } from '@bufbuild/protobuf'
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
+import { Dropdown } from './dropdown.js'
 import * as pdid from '../pdid/index.js'
 import { bytes } from '../store/index.js'
 
@@ -180,13 +181,12 @@ function path(at: string, name: string): string {
 	return at === '' ? name : `${at}.${name}`
 }
 
-const dim = '#8b8b8b'
-const line = '#2c2c2c'
+const dim = '#aaa'
 
 const style = {
-	group: { border: `1px solid ${line}`, borderRadius: 3, padding: '3px 5px', margin: '1px 0' },
+	group: { background: '#ffffff06', borderRadius: 8, padding: 6, margin: '2px 0' },
 	label: { color: dim, marginRight: 4 },
-	row: { display: 'flex', gap: 4, alignItems: 'center', margin: '1px 0', flexWrap: 'wrap' },
+	row: { display: 'flex', gap: 6, alignItems: 'center', margin: '3px 0', flexWrap: 'wrap' },
 
 	// Sized to be hit rather than to be read past, and the space around it is
 	// what pays: a form of taller boxes with less between them is the height it
@@ -194,13 +194,13 @@ const style = {
 	// The one control the browser draws in its own colours, which is a
 	// light-grey box in a dark form. `accentColor` is the whole of what it
 	// takes, and it keeps the box a real checkbox.
-	box: { accentColor: '#7db4ff', width: 13, height: 13, margin: 0, cursor: 'pointer' },
+	box: { accentColor: '#ededed', width: 13, height: 13, margin: 0, cursor: 'pointer' },
 
 	input: {
-		background: '#101010',
+		background: '#242424',
 		color: '#e6e6e6',
-		border: `1px solid ${line}`,
-		borderRadius: 3,
+		border: 'none',
+		borderRadius: 7,
 		padding: '5px 8px',
 		font: 'inherit',
 		minWidth: 0,
@@ -301,19 +301,12 @@ function OneOf(props: {
 	return (
 		<div style={style.row}>
 			<span style={style.label}>{props.oneof.localName}</span>
-			<select
-				aria-label={p}
-				style={style.input}
+			<Dropdown
+				label={p}
 				value={picked}
-				onChange={(e) => props.set('pick', p, e.target.value)}
-			>
-				<option value="" />
-				{props.oneof.fields.map((w) => (
-					<option key={w.localName} value={w.localName}>
-						{w.localName}
-					</option>
-				))}
-			</select>
+				options={[{ value: '', label: '—' }, ...props.oneof.fields.map(w => ({ value: w.localName, label: w.localName }))]}
+				onChange={v => props.set('pick', p, v)}
+			/>
 
 			{f !== undefined && (
 				<Field
@@ -396,19 +389,12 @@ function Field(props: {
 		return (
 			<span style={style.row}>
 				{name}
-				<select
-					aria-label={props.at}
-					style={style.input}
+				<Dropdown
+					label={props.at}
 					value={props.vals.leaf[props.at] ?? ''}
-					onChange={(e) => props.set('leaf', props.at, e.target.value)}
-				>
-					<option value="" />
-					{f.enum.values.map((v) => (
-						<option key={v.name} value={v.number}>
-							{v.name}
-						</option>
-					))}
-				</select>
+					options={[{ value: '', label: '—' }, ...f.enum.values.map(v => ({ value: String(v.number), label: v.name }))]}
+					onChange={v => props.set('leaf', props.at, v)}
+				/>
 			</span>
 		)
 	}
@@ -424,7 +410,7 @@ function Field(props: {
 		// A `label` and not a `span`, so the name turns the box: the browser
 		// has done that since forever and a span opts out of it for nothing.
 		return (
-			<label style={{ ...style.row, cursor: 'pointer' }}>
+			<label className="check-row">
 				<input
 					type="checkbox"
 					style={style.box}

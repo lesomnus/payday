@@ -20,8 +20,7 @@
  * A panel an app has to style is a panel an app does not mount. The styles are
  * inline objects rather than a stylesheet: a library that ships CSS asks every
  * consumer's bundler about it, and this one is meant to be one import and no
- * configuration. They are also **scoped by being inline** — nothing here can
- * be reached by the app's own selectors, and nothing here reaches them.
+ * configuration. An open shadow root isolates the panel from page selectors.
  *
  * # What it does not do
  *
@@ -50,6 +49,7 @@ import { createClient, type Transport } from '@connectrpc/connect'
 import {
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -58,6 +58,7 @@ import {
 	type ReactNode,
 } from 'react'
 
+import { Dropdown } from './dropdown.js'
 import * as pdid from '../pdid/index.js'
 import { bytes, key, type EntityDesc } from '../store/index.js'
 
@@ -67,6 +68,7 @@ export { Code, type MonacoLike }
 import { build, Form, leafOf, useForm, type Vals } from './form.js'
 import { jsonSchemaOf } from './jsonschema.js'
 import { useApp } from './index.js'
+import { ShadowSurface } from './shadow.js'
 import { Json } from './json.js'
 
 /** Props is what an app hands the panel. */
@@ -524,25 +526,109 @@ function write(v: Kept): void {
 	}
 }
 
-const ink = '#e6e6e6'
-const dim = '#8b8b8b'
-const line = '#2c2c2c'
-const back = '#161616'
+const ink = '#ededed'
+const dim = '#aaa'
+const line = '#292929'
+const back = '#181818'
+const mono = '12px/18px "Geist Mono Variable", "Geist Mono", ui-monospace, Consolas, monospace'
+const sans = '13px/18px "Geist Variable", Geist, system-ui, sans-serif'
+
+// Only style the panel's controls. Monaco owns its own inputs and tables.
+const interactions = `
+aside .check-row {
+	display: flex; align-items: center; gap: 6px; cursor: pointer;
+	margin-inline: -6px; padding: 2px 6px; min-height: 18px;
+}
+aside .check-row:hover, aside .check-row:focus-within { background: #303030 }
+aside > div > .check-row { margin-inline: -8px; padding-inline: 8px }
+.rows .compact { display: inline-block; cursor: help }
+.rows .expanded {
+	position: fixed; z-index: 4; pointer-events: none; background: #303030;
+	border-radius: 2px;
+	box-shadow: 0 0 0 5px #303030, 0 1px 5px 6px #000b, 0 6px 18px 6px #0009;
+	width: max-content; max-width: calc(100vw - 16px); white-space: normal; overflow-wrap: anywhere;
+}
+
+.choice { position: relative; min-width: 0; flex: 1 1 80px; display: flex }
+aside > div:first-child > .choice { flex: none }
+.choice input {
+	width: 100%; padding: 6px 28px 6px 10px; border-radius: 7px;
+	color: #ededed; background: #242424; font: inherit; border: 0; cursor: pointer; text-overflow: ellipsis;
+}
+.choice input:is(:hover,[aria-expanded=true]) { background: #303030 }
+.choice input[aria-expanded=true] { cursor: text }
+.choice::after {
+	content: ""; position: absolute; top: calc(50% - 5px); right: 12px; pointer-events: none;
+	width: 6px; height: 6px; border: solid #aaa; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.choices {
+	position: fixed; z-index: 3; padding: 4px; box-sizing: border-box; overflow: auto;
+	background: #202020f5; backdrop-filter: blur(16px); border: 1px solid #ffffff1f;
+	border-radius: 11px; box-shadow: 0 8px 24px #0006; scrollbar-width: thin; scrollbar-color: #484848 transparent;
+}
+.choices > span {
+	display: block; position: relative; padding: 6px 26px 6px 9px; border-radius: 6px;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.choices [data-active=true], .choices [role=option]:hover { background: #383838 }
+.choices [aria-selected=true]::after {
+	content: ""; position: absolute; right: 12px; top: 8px;
+	width: 5px; height: 10px; border: solid #d9ff30; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.choices [role=status] { color: #aaa; cursor: default }
+.trigger::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	background: #d9ff30;
+	border-radius: 50%;
+}
+.trigger::after {
+	content: "";
+	width: 5px;
+	height: 5px;
+	border: solid #aaa;
+	border-width: 1.5px 1.5px 0 0;
+	transform: translateY(1px) rotate(-45deg);
+}
+.trigger[aria-expanded=true]::after { transform: translateY(-1px) rotate(135deg) }
+.trigger, aside button, .rows button, .rows tbody tr { transition: background-color 120ms, color 120ms }
+.trigger:hover, aside button:enabled:hover, .rows button:enabled:hover {
+	background-color: #383838 !important;
+}
+.trigger:hover, aside button:enabled:hover { color: white !important }
+aside :is(button,input):focus-visible, .rows :focus-visible, .trigger:focus-visible {
+	outline: 2px solid #aaa;
+	outline-offset: -2px;
+}
+aside input:not([type=checkbox]) { min-width: 0; max-width: 100%; box-sizing: border-box }
+aside :is(span, div) > input:not([type=checkbox]) { flex-grow: 1 }
+aside button:disabled, .rows button:disabled { cursor: default !important }
+.rows tbody tr:hover { background-color: #202020 }
+.rows tbody tr:hover button:enabled { background-color: #282828 }
+.rows :disabled { opacity: .55 }
+aside, aside > div, .results { scrollbar-width: thin; scrollbar-color: transparent transparent }
+:is(aside, aside > div, .results):hover { scrollbar-color: #484848 transparent }
+@media (prefers-reduced-motion: reduce) {
+	.trigger, aside button, .rows button, .rows tbody tr { transition: none }
+}
+`
 
 const style = {
 	sheet: {
 		position: 'fixed',
-		left: 0,
-		right: 0,
-		bottom: 0,
+		inset: 'auto 0 0',
 		zIndex: 2147483000,
 		boxSizing: 'border-box',
-		background: back,
+		background: '#101010',
+		colorScheme: 'dark',
 		color: ink,
-		borderTop: `1px solid ${line}`,
-		font: '12px ui-monospace, SFMono-Regular, Menlo, monospace',
+		boxShadow: '0 -1px #ffffff14, 0 -8px 30px #0003',
+		font: sans,
 		display: 'flex',
 		flexDirection: 'column',
+		padding: 4,
+		maxHeight: 'calc(100dvh - 32px)',
 	},
 	// The handle is what is there when nothing else is, so it is its own
 	// element outside the sheet's flow: a page that never opens this sees a
@@ -558,21 +644,21 @@ const style = {
 		transform: 'translateX(-50%)',
 		zIndex: 2147483001,
 		boxSizing: 'border-box',
-		background: back,
-		color: dim,
-
-		// Brighter than the panel's own lines, because this is the one element
-		// that sits on a background it does not control. Against a white page
-		// any dark edge reads; against a dark one `line` is a shade off the
-		// ground and the handle dissolves into it -- and a handle nobody can
-		// find is the whole panel gone.
-		border: '1px solid #3f3f3f',
+		display: 'flex',
+		alignItems: 'center',
+		gap: 10,
+		background: '#202020',
+		color: ink,
+		border: '1px solid #ffffff20',
 		borderBottom: 'none',
-		borderRadius: '8px 8px 0 0',
-		padding: '3px 22px 4px',
+		borderRadius: '10px 10px 0 0',
+		padding: '0 14px',
+		height: 28,
 		cursor: 'pointer',
-		font: '12px ui-monospace, SFMono-Regular, Menlo, monospace',
-		lineHeight: '14px',
+		font: mono,
+		fontWeight: 600,
+		textTransform: 'uppercase',
+		letterSpacing: '0.1em',
 	},
 	bar: {
 		display: 'flex',
@@ -582,7 +668,7 @@ const style = {
 		borderBottom: `1px solid ${line}`,
 		flexWrap: 'wrap',
 	},
-	body: { flex: 1, minHeight: 0, display: 'flex' },
+	body: { flex: 1, minHeight: 0, display: 'flex', gap: 4 },
 
 	// Everything that is not the answer, down the left. It used to be a bar
 	// across the top and a pane under it, which is two places to look for one
@@ -590,10 +676,12 @@ const style = {
 	// and what is being searched for are one column of decisions, and the
 	// answer is what the rest of the sheet is for.
 	pane: {
-		width: 260,
+		width: 'clamp(180px, 24vw, 284px)',
+		background: back,
+		borderRadius: '10px 4px 4px 10px',
+		overflow: 'auto',
 		flex: 'none',
 		minHeight: 0,
-		borderRight: `1px solid ${line}`,
 		display: 'flex',
 		flexDirection: 'column',
 	},
@@ -601,27 +689,29 @@ const style = {
 	// Fixed at the top, and the form between it and the foot is what scrolls:
 	// a request with twenty filters should not push the entity picker off the
 	// screen.
-	top: { flex: 'none', padding: 4, display: 'flex', flexDirection: 'column', gap: 4 },
+	top: { flex: 'none', padding: '8px 8px 0', display: 'flex', flexDirection: 'column', gap: 6 },
 
 	// Three of one thing. Even widths rather than each taking what its name
 	// needs, because they are not three separate buttons -- which is the same
 	// reason `seg` exists for the match modes.
-	tabs: { display: 'flex', border: `1px solid ${line}`, borderRadius: 3, overflow: 'hidden' },
+	tabs: { display: 'flex', padding: 3, gap: 2, background: '#101010', borderRadius: 9 },
 	tab: {
 		flex: 1,
-		background: '#101010',
+		background: 'transparent',
 		color: dim,
 		border: 'none',
-		borderLeft: `1px solid ${line}`,
-		padding: '6px 0',
-		font: 'inherit',
+		borderRadius: 6,
+		padding: '4px 0',
+		font: sans,
+		fontWeight: 500,
+		textTransform: 'capitalize',
 		cursor: 'pointer',
 	},
 
 	// Pinned to the bottom, where a search box is.
 	foot: {
 		flex: 'none',
-		padding: 4,
+		padding: 8,
 		borderTop: `1px solid ${line}`,
 		display: 'flex',
 		flexDirection: 'column',
@@ -630,11 +720,11 @@ const style = {
 	// No padding at the top, which is not a nicety: a sticky header sticks to
 	// the scrollport's padding edge, so a padded top is a strip above the
 	// header that rows scroll through.
-	seen: { flex: 1, minWidth: 0, overflow: 'auto', padding: '0 4px 4px' },
+	seen: { flex: 1, minWidth: 0, overflow: 'auto', background: back, borderRadius: '4px 10px 10px 4px' },
 
 	// What the view puts in the middle of the sidebar, between the fixed head
 	// and the fixed foot.
-	asked: { flex: 1, minHeight: 0, overflow: 'auto', padding: 4, display: 'flex', flexDirection: 'column', gap: 4 },
+	asked: { flex: 1, minHeight: 80, overflow: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 6 },
 
 	// The top edge, which is where a sheet is resized from. It is its own
 	// element rather than a CSS `resize`, which cannot grow a thing anchored to
@@ -648,67 +738,47 @@ const style = {
 		cursor: 'ns-resize',
 		touchAction: 'none',
 	},
-	table: { borderCollapse: 'collapse', whiteSpace: 'nowrap', width: 'max-content' },
+	table: { borderCollapse: 'separate', borderSpacing: 0, whiteSpace: 'nowrap', width: 'max-content', minWidth: '100%' },
 	th: {
 		textAlign: 'left',
-		padding: '1px 8px',
-
-		// The cell centres what is in it, and what is in it is a `flex` label
-		// rather than an `inline-flex` one.
-		//
-		// Both halves matter. A table cell aligns its content by the baseline
-		// unless told otherwise, and an inline-flex label's baseline is its
-		// first item's -- the checkbox's, which is its bottom edge. So the
-		// whole label hung 1.75px above the middle of the row, box and word
-		// together, however well the two were centred against each other.
+		padding: '0 10px',
+		height: 36,
 		verticalAlign: 'middle',
-		// A rule between columns, because a row of a wide entity is read
-		// **across** and nothing else says where one value stops. Without it
-		// two empty cells in a row are one wide gap.
-		borderRight: `1px solid ${line}`,
 		borderBottom: `1px solid ${line}`,
 		color: dim,
-		fontWeight: 'normal',
+		fontWeight: 500,
 		position: 'sticky',
 		top: 0,
+		zIndex: 1,
 		background: back,
 	},
-	td: {
-		padding: '1px 8px',
-		borderRight: `1px solid ${line}`,
-		borderBottom: `1px solid ${line}`,
-		verticalAlign: 'top',
-	},
+	td: { padding: '2px 8px', height: 34, verticalAlign: 'middle', font: mono },
 	input: {
-		background: '#101010',
+		background: '#242424',
 		color: ink,
-		border: `1px solid ${line}`,
-		borderRadius: 3,
-		padding: '5px 8px',
-		font: 'inherit',
+		border: 'none',
+		borderRadius: 7,
+		padding: '6px 10px',
+		font: sans,
 	},
-
-	// The same box, sized to be hit rather than to be read past. What pays for
-	// it is the space around things and not the sheet: a bar of taller buttons
-	// with less between them is the height it was.
 	press: {
-		background: '#101010',
+		background: '#282828',
 		color: ink,
-		border: `1px solid ${line}`,
-		borderRadius: 3,
-		padding: '7px 14px',
-		font: 'inherit',
-		lineHeight: '16px',
+		border: 'none',
+		borderRadius: 7,
+		padding: '6px 12px',
+		font: sans,
+		textTransform: 'capitalize',
 		cursor: 'pointer',
 	},
 	link: {
-		background: 'none',
+		background: '#202020',
 		border: 'none',
-		color: '#7db4ff',
+		color: ink,
+		borderRadius: 6,
 		font: 'inherit',
-		padding: 0,
+		padding: '4px 8px',
 		cursor: 'pointer',
-		textDecoration: 'underline',
 	},
 	// Positioned in the **viewport** and not in the flow, which is not a
 	// nicety: the table scrolls inside a container of its own, and an
@@ -724,8 +794,10 @@ const style = {
 		zIndex: 2147483002,
 		background: '#101010',
 		border: `1px solid ${line}`,
-		borderRadius: 3,
-		padding: '1px 5px',
+		borderRadius: 8,
+		font: mono,
+		padding: '5px 9px',
+		boxShadow: '0 4px 16px #0005',
 		color: ink,
 		whiteSpace: 'nowrap',
 		pointerEvents: 'none',
@@ -736,8 +808,10 @@ const style = {
 	// does nothing -- which is what "is this a toggle?" looks like.
 	seg: {
 		display: 'inline-flex',
-		border: `1px solid ${line}`,
-		borderRadius: 3,
+		background: '#101010',
+		padding: 3,
+		gap: 2,
+		borderRadius: 8,
 		overflow: 'hidden',
 	},
 	bad: { color: '#ff8b8b', whiteSpace: 'pre-wrap' },
@@ -757,7 +831,7 @@ const style = {
 	// The one control the browser draws in its own colours, which is a
 	// light-grey box in a dark panel. `accentColor` is the whole of what it
 	// takes, and it keeps the box a real checkbox.
-	box: { accentColor: '#7db4ff', width: 13, height: 13, margin: 0, cursor: 'pointer' },
+	box: { accentColor: '#ededed', width: 13, height: 13, margin: 0, cursor: 'pointer' },
 
 	// A checkbox and the word it belongs to, which is four places in this file
 	// and was four answers -- two of them wrong the same way.
@@ -780,15 +854,15 @@ const style = {
 		background: '#101010',
 		color: dim,
 		border: 'none',
-		borderLeft: `1px solid ${line}`,
+		borderRadius: 5,
 		padding: 0,
-		width: 26,
-		height: 26,
+		width: 24,
+		height: 24,
 		font: 'inherit',
 		lineHeight: '24px',
 		cursor: 'pointer',
 	},
-	on: { color: '#101010', background: '#7db4ff' },
+	on: { color: ink, background: '#303030' },
 
 	// Loud on purpose. It is answering "why is this row here", and a highlight
 	// that has to be looked for does not answer it.
@@ -815,7 +889,7 @@ const style = {
 		background: back,
 		color: ink,
 		borderLeft: `1px solid ${line}`,
-		font: '12px ui-monospace, SFMono-Regular, Menlo, monospace',
+		font: mono,
 		display: 'flex',
 		flexDirection: 'column',
 	},
@@ -842,6 +916,15 @@ const style = {
 
 /** Devtools is the panel. */
 export function Devtools(props: Props): ReactNode {
+	return (
+		<ShadowSurface name="devtools">
+			<style>{interactions}</style>
+			<Panel {...props} />
+		</ShadowSurface>
+	)
+}
+
+function Panel(props: Props): ReactNode {
 	const app = useApp()
 	const [kept, setKept] = useState<Kept>(read)
 
@@ -937,18 +1020,12 @@ export function Devtools(props: Props): ReactNode {
 	const head = (
 		<div style={style.top}>
 			{/* Its own row: a type name is long and a row it shares is a row that wraps. */}
-			<select
-				aria-label="entity"
-				style={style.input}
+			<Dropdown
+				label="entity"
 				value={entity?.typeName ?? ''}
-				onChange={(e) => keep({ entity: e.target.value })}
-			>
-				{shown.map((v) => (
-					<option key={v.typeName} value={v.typeName}>
-						{v.typeName}
-					</option>
-				))}
-			</select>
+				options={shown.map(v => ({ value: v.typeName, label: v.typeName }))}
+				onChange={entity => keep({ entity })}
+			/>
 
 			{/* Three of one thing, so they share the width rather than each taking what its name needs. */}
 			<div style={style.tabs}>
@@ -972,7 +1049,7 @@ export function Devtools(props: Props): ReactNode {
 	const foot = (
 		<div style={style.foot}>
 			{props.ungated !== undefined && (
-				<label style={{ ...style.check, display: 'inline-flex', color: ungated ? '#ffb86b' : dim }}>
+				<label className="check-row" style={{ color: ungated ? '#ffb86b' : dim }}>
 					<input
 						type="checkbox"
 						style={style.box}
@@ -982,22 +1059,6 @@ export function Devtools(props: Props): ReactNode {
 					past the wall
 				</label>
 			)}
-
-			{/*
-				A zone and not a format: what the column holds is UTC either
-				way. The log this panel sits beside is a wall clock, which is
-				why the default is the viewer's own -- and why the offset is
-				always drawn, so that a row read out of here is unambiguous.
-			*/}
-			<label style={{ ...style.check, display: 'inline-flex', color: kept.utc ? '#7db4ff' : dim }}>
-				<input
-					type="checkbox"
-					style={style.box}
-					checked={kept.utc}
-					onChange={(e) => keep({ utc: e.target.checked })}
-				/>
-				utc
-			</label>
 
 			{/*
 				At the bottom, where a search box is. Over what is **on the
@@ -1013,11 +1074,20 @@ export function Devtools(props: Props): ReactNode {
 				version of them -- one that reads every row of a table to answer
 				what an index could.
 			*/}
-			<div style={{ display: 'flex', gap: 3 }}>
+			<div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 }}>
+				<label className="check-row" style={{ marginInline: 0, paddingInline: 4, borderRadius: 6, textTransform: 'uppercase', color: kept.utc ? '#ededed' : dim }}>
+					<input
+						type="checkbox"
+						style={style.box}
+						checked={kept.utc}
+						onChange={(e) => keep({ utc: e.target.checked })}
+					/>
+					utc
+				</label>
 				<input
 					aria-label="find"
-					style={{ ...style.input, flex: 1, minWidth: 0 }}
-					placeholder="find"
+					style={{ ...style.input, flex: '1 0 72px', minWidth: 0 }}
+					placeholder="Find"
 					spellCheck={false}
 					value={find.q}
 					onChange={(e) => setFind({ ...find, q: e.target.value })}
@@ -1029,7 +1099,7 @@ export function Devtools(props: Props): ReactNode {
 
 	if (!kept.open) {
 		return (
-			<button type="button" style={{ ...style.handle, bottom: 0 }} onClick={() => keep({ open: true })}>
+			<button type="button" className="trigger" aria-label="payday" aria-expanded={false} style={{ ...style.handle, bottom: 0 }} onClick={() => keep({ open: true })}>
 				payday
 			</button>
 		)
@@ -1039,7 +1109,9 @@ export function Devtools(props: Props): ReactNode {
 		<>
 			<button
 				type="button"
-				style={{ ...style.handle, bottom: kept.height }}
+				className="trigger"
+				aria-expanded={true}
+				style={{ ...style.handle, bottom: `min(${kept.height}px, 100dvh - 32px)` }}
 				onClick={() => keep({ open: false })}
 				aria-label="devtools"
 			>
@@ -1067,7 +1139,7 @@ export function Devtools(props: Props): ReactNode {
 							// is worse and is not broken.
 						}
 
-						grip.current = { y: e.clientY, height: kept.height }
+						grip.current = { y: e.clientY, height: e.currentTarget.parentElement?.offsetHeight ?? kept.height }
 					}}
 					onPointerMove={(e) => {
 						const from = grip.current
@@ -1351,7 +1423,7 @@ function List(props: View & { transport: Transport }): ReactNode {
 				</span>
 			</Pane>
 
-			<div style={style.seen} onScroll={more}>
+			<div className="results" style={style.seen} onScroll={more}>
 				<Table label="served" rows={rows} onSaved={() => void ask('', false)} {...props} />
 			</div>
 		</>
@@ -1681,7 +1753,7 @@ function Held(props: View): ReactNode {
 				</p>
 			</Pane>
 
-			<div style={style.seen}>
+			<div className="results" style={style.seen}>
 				<Table label="held" rows={rows} {...props} />
 			</div>
 		</>
@@ -1782,7 +1854,7 @@ function Table(props: View & { label: string; rows: Record<string, unknown>[]; o
 			}),
 		)
 		// `wants` is rebuilt every render; what it stands for is the query.
-	}, [props.rows, props.find.q, props.find.how, props.hidden, props.entity, props.registry]) // eslint-disable-line react-hooks/exhaustive-deps
+	}, [props.rows, props.find.q, props.find.how, props.hidden, props.entity, props.registry, props.utc, props.asId, props.names]) // eslint-disable-line react-hooks/exhaustive-deps
 
 	/**
 	 * The last column somebody turned, so that shift reaches back to it.
@@ -1874,7 +1946,7 @@ function Table(props: View & { label: string; rows: Record<string, unknown>[]; o
 				)
 			)}
 
-			<table style={style.table} aria-label={props.label}>
+			<table className="rows" style={style.table} aria-label={props.label}>
 				<thead>
 					<tr>
 						{fields.map((f) => (
@@ -2089,7 +2161,7 @@ function Head(props: {
 						style={{
 							...style.tag,
 							textDecoration: props.alias.on ? 'line-through' : 'none',
-							color: props.alias.on ? '#5f5f5f' : '#7db4ff',
+							color: props.alias.on ? '#5f5f5f' : '#ededed',
 						}}
 						aria-label={`${props.name} as id`}
 						aria-pressed={!props.alias.on}
@@ -2210,8 +2282,8 @@ function jsonOf(desc: DescMessage, v: object, registry: Registry | undefined): s
  * per locale: a column of them is read down, and two rows only compare at a
  * glance when every row is the same width in the same order. This is the ISO
  * spelling with the date and the time parted by a space -- a `T` is for a wire
- * and this is for a person -- and the offset always written, because a wall
- * clock with no zone on it is the thing this switch exists to stop being.
+ * and this is for a person. Keep the offset in the searchable value and
+ * reveal it on hover.
  *
  * Milliseconds and no further: the column holds nanoseconds and a JavaScript
  * `Date` does not, so the last six digits are gone before this is reached. The
@@ -2238,6 +2310,76 @@ function when(at: Date, utc: boolean): string {
 	return `${d} ${t} ${z}`
 }
 
+// The full text stays out of table layout. Position it from the text box
+// inside the button so padding never shifts the baseline on hover.
+function Compact({ text, short, hits, color, follow }: {
+	text: string
+	short: string
+	hits: Hits | undefined
+	color: string
+	follow?: () => void
+}): ReactNode {
+	const anchor = useRef<HTMLSpanElement>(null)
+	const popup = useRef<HTMLSpanElement>(null)
+	const [open, setOpen] = useState(false)
+	// Keep hover local to this cell so crossing columns never rerenders the table.
+	useLayoutEffect(() => {
+		const cell = anchor.current?.closest('td')
+		if (!cell) return
+		const show = () => setOpen(true)
+		const hide = () => setOpen(false)
+		cell.addEventListener('mouseenter', show)
+		cell.addEventListener('mouseleave', hide)
+		return () => {
+			cell.removeEventListener('mouseenter', show)
+			cell.removeEventListener('mouseleave', hide)
+		}
+	}, [])
+
+	useLayoutEffect(() => {
+		const source = anchor.current
+		const target = popup.current
+		if (!open || !source || !target) return
+		const rect = source.getBoundingClientRect()
+		target.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - target.offsetWidth - 8)) + 'px'
+		target.style.top = rect.top + 'px'
+		const root = source.getRootNode()
+		const close = () => setOpen(false)
+		const moved = () => {
+			const now = source.getBoundingClientRect()
+			if (now.left !== rect.left || now.top !== rect.top) close()
+		}
+		root.addEventListener('scroll', moved, true)
+		window.addEventListener('resize', close)
+		return () => {
+			root.removeEventListener('scroll', moved, true)
+			window.removeEventListener('resize', close)
+		}
+	}, [open, text])
+
+	const events = {
+		'aria-label': text,
+		onFocus: () => setOpen(true),
+		onBlur: () => setOpen(false),
+	}
+	const content = (
+		<>
+			<span ref={anchor} style={{ display: 'inline-block' }}>
+				{hits?.length ? <mark style={style.hit}>{short}</mark> : short}
+			</span>
+			{open && <span className="expanded" role="tooltip" ref={popup}><Mark text={text} hits={hits} /></span>}
+		</>
+	)
+	return follow
+		? <button type="button" {...events} style={{ ...style.link, color }} onClick={follow}>{content}</button>
+		: <span {...events} className="compact" tabIndex={0} style={{ color }}>{content}</span>
+}
+
+const tone = {
+	id: '#9dc5ff', time: '#80d4cb', number: '#f2bb83', string: '#c2dfa3',
+	enum: '#d5afff', bytes: '#e6a6cc', json: '#b5b9c6', yes: '#80dfa4', no: '#ee9999',
+}
+
 function Cell(
 	props: Value & {
 		/** Where the current query matched, for a panel that is searching. */
@@ -2251,26 +2393,28 @@ function Cell(
 	const text = shown(props)
 	if (text === '—') return <span style={{ color: dim }}>—</span>
 
-	const lit = <Mark text={text} hits={props.hit?.(text)} />
-
-	// An edge is not expanded. What the server answered with is a reference, so
-	// what there is to show is the row it names -- and following it is a `Get`,
-	// which is a click rather than a join nobody asked for.
-	if (props.to !== undefined) {
-		// Followed by identifier and not by what is on the screen: a column
-		// showing names shows `acme`, and `acme` is not what a `Get` takes.
-		const id = idOf(props.value)
-
+	const hits = props.hit?.(text)
+	const lit = <Mark text={text} hits={hits} />
+	const v = props.value
+	if (typeof v === 'boolean') {
+		const symbol = v ? '✓' : '✕'
 		return (
-			<button
-				type="button"
-				style={style.link}
-				disabled={id === undefined}
-				onClick={() => id !== undefined && props.look(props.to as string, id)}
-			>
-				{lit}
-			</button>
+			<span role="img" aria-label={text} style={{ color: v ? tone.yes : tone.no, fontWeight: 600 }}>
+				{hits?.length ? <mark style={style.hit}>{symbol}</mark> : symbol}
+			</span>
 		)
+	}
+	if (props.field.fieldKind === 'message' && props.field.message.typeName === 'google.protobuf.Timestamp') {
+		return <Compact text={text} short={text.slice(0, text.lastIndexOf(' '))} color={tone.time} hits={hits} />
+	}
+
+	const to = props.to
+	if (to !== undefined) {
+		const id = idOf(v)
+		if (id === undefined) return <span style={{ color: dim }}>—</span>
+		const follow = () => props.look(to, id)
+		if (id === text) return <Compact text={text} short={text.slice(-7)} color={tone.id} hits={hits} follow={follow} />
+		return <button type="button" style={{ ...style.link, color: tone.string }} onClick={follow}>{lit}</button>
 	}
 
 	// Bytes that are not an identifier. A marshalled patch is a column as wide
@@ -2278,7 +2422,10 @@ function Cell(
 	// could be full of, so it says how big it is -- which is what anybody reads
 	// at a glance -- and opens on a click.
 	const raw = rawOf(props.field, props.value)
-	if (raw !== undefined && !(props.id && raw.byteLength === 16)) {
+	if (raw !== undefined && props.id && raw.byteLength === 16) {
+		return <Compact text={text} short={text.slice(-7)} color={tone.id} hits={hits} />
+	}
+	if (raw !== undefined) {
 		return (
 			<button type="button" style={style.link} onClick={() => props.onRaw(raw)}>
 				{lit}
@@ -2286,7 +2433,10 @@ function Cell(
 		)
 	}
 
-	return <span>{lit}</span>
+	const color = props.field.fieldKind === 'enum' ? tone.enum
+		: typeof v === 'number' || typeof v === 'bigint' ? tone.number
+		: typeof v === 'string' ? tone.string : tone.json
+	return <span style={{ color }}>{lit}</span>
 }
 
 /**

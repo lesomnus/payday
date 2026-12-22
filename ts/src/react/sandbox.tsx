@@ -31,10 +31,9 @@
  *
  * # It brings its own look
  *
- * As `./devtools.tsx` does and for the same reason: inline styles, no
- * stylesheet for a bundler to be asked about, and nothing the app's selectors
- * reach. `className` and `style` on each root are the way in for an app that
- * wants to move it. Every string is a [ScreenLabels] or [OverlayLabels] field.
+ * Each control renders in an open shadow root. Page selectors cannot reach
+ * its className. Use style for inline adjustments. The app itself remains
+ * in the original tree. Strings live in [ScreenLabels] and [OverlayLabels].
  *
  * @module
  */
@@ -51,6 +50,7 @@ import {
 	type ReactNode,
 } from 'react'
 
+import { ShadowSurface } from './shadow.js'
 import { start as startSandbox, type AbortSignal, type Boot, type Load, type Opts, type Sandbox, type StartupLog, type State } from '../sandbox/index.js'
 
 export type { Boot, Load, Opts, Sandbox, StartupLog, State }
@@ -62,7 +62,7 @@ export type { Boot, Load, Opts, Sandbox, StartupLog, State }
 // how little it asks for. The element types are `@types/react`'s, which are
 // empty without `DOM`, so what is done to an element is said here too.
 declare const AbortController: { new (): { readonly signal: AbortSignal; abort(reason?: unknown): void } }
-declare const document: { readonly activeElement: unknown; readonly URL: string }
+declare const document: { readonly URL: string }
 declare const matchMedia: ((query: string) => {
 	readonly matches: boolean
 	addEventListener(type: 'change', fn: () => void): void
@@ -485,7 +485,11 @@ export function SandboxScreen(props: ScreenProps): ReactNode {
 	const phase = useSandboxStart(props.opts)
 	if (phase.sandbox !== undefined) return props.children(phase.sandbox, phase)
 
-	return <Waiting phase={phase} labels={{ ...defaultScreenLabels, ...props.labels }} {...(props.className === undefined ? {} : { className: props.className })} {...(props.style === undefined ? {} : { style: props.style })} />
+	return (
+		<ShadowSurface name="loading">
+			<Waiting phase={phase} labels={{ ...defaultScreenLabels, ...props.labels }} {...(props.className === undefined ? {} : { className: props.className })} {...(props.style === undefined ? {} : { style: props.style })} />
+		</ShadowSurface>
+	)
 }
 
 const mono = '13px/1.5 "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace'
@@ -518,21 +522,24 @@ function Beam({ label, load, still, theme: t }: { label: string; load: Load | un
 	const sweep = !still
 	const glow = t === dark ? '#32ff78' : '#00bd54'
 	const core = t === dark ? '#afffbb' : '#16ef63'
-	const light = measured && sweep
+	const light = sweep
 		? `linear-gradient(90deg, transparent 8%, ${glow}80 48%, ${glow} 68%, #f2fff6 82%, ${core} 87%, transparent 100%)`
-		: sweep
-		? `linear-gradient(90deg, transparent, ${glow}40 28%, ${glow} 68%, ${core} 84%, transparent 100%)`
 		: `linear-gradient(180deg, ${glow}, ${core} 55%, ${glow})`
 	return (
 		<div style={{ position: 'relative', height: 2, background: t.ground, borderRadius: 4, boxShadow: 'inset 0 1px 3px #0005' }}>
 			<progress aria-label={label} style={hidden} {...(measured && { value: measured.loaded, max: measured.total })} />
 			<style>{beamMotion}</style>
-			<div key={measured ? 'progress' : 'waiting'} aria-hidden="true" style={{
+			<div aria-hidden="true" style={{
 				position: 'absolute', top: -14, bottom: -14, left: 0, paddingBlock: 14, overflow: 'clip',
 				width: measured ? `${100 * Math.min(1, measured.loaded / measured.total)}%` : '100%',
-				transition: still || !measured ? 'none' : 'width 220ms ease-out',
+				transition: still ? 'none' : 'width 220ms ease-out',
 			}}>
-				{measured && <div style={{ position: 'absolute', inset: '14px 0', borderRadius: 4, background: glow + 'a6' }} />}
+				{/* Let the last width update settle before the rail fades under the moving light. */}
+				<div style={{
+					position: 'absolute', inset: '14px 0', borderRadius: 4, background: glow + 'a6',
+					opacity: measured ? 1 : 0,
+					transition: still || measured ? 'none' : 'opacity 540ms ease-in-out 180ms',
+				}} />
 				<div style={{
 					position: 'absolute', inset: 0, paddingBlock: 14,
 					maskImage: sweep ? 'linear-gradient(90deg, transparent, black 9%, black 91%, transparent)' : undefined,
@@ -540,7 +547,7 @@ function Beam({ label, load, still, theme: t }: { label: string; load: Load | un
 					<div style={{
 						position: 'relative', height: '100%', borderRadius: 4, background: light,
 						width: sweep ? '54%' : '100%',
-						animation: sweep ? `payday-sweep ${measured ? '820ms' : '1.05s'} cubic-bezier(.35,.14,.65,.86) infinite` : 'none',
+						animation: sweep ? 'payday-sweep 940ms cubic-bezier(.35,.14,.65,.86) infinite' : 'none',
 					}}>
 						<div style={{
 							position: 'absolute', inset: '0', background: light, filter: 'blur(2px)',
@@ -605,7 +612,9 @@ function Waiting(props: { phase: Phase; labels: ScreenLabels; className?: string
 			}}>
 				<div style={{ color: t.dim, fontSize: 12, letterSpacing: '0.16em', fontWeight: 700 }}>PAYDAY</div>
 				<div role="status" style={{ fontSize: 16, fontWeight: 600, margin: '10px 0 20px' }}>{title}</div>
-				{busy && <Beam label={l.progress} load={load} still={still} theme={t} />}
+				{/* Start at the first known fraction without shrinking from 100%.
+				    phase.load survives compilation so the sweep keeps its timeline. */}
+				{busy && <Beam key={phase.load && phase.load.total > 0 ? 'download' : 'pending'} label={l.progress} load={load} still={still} theme={t} />}
 				{busy && <div style={{ height: 40, paddingTop: 10, textAlign: 'right', whiteSpace: 'pre-wrap', fontSize: 12, color: t.dim }}>
 					{load !== undefined && l.bytes(load)}
 				</div>}
@@ -771,7 +780,7 @@ export interface OverlayProps {
  */
 export function SandboxOverlay(props: OverlayProps): ReactNode {
 	if (props.sandbox === undefined) return null
-	return <Overlay {...props} sandbox={props.sandbox} />
+	return <ShadowSurface name="overlay"><Overlay {...props} sandbox={props.sandbox} /></ShadowSurface>
 }
 
 function Overlay(props: OverlayProps & { sandbox: Sandbox }): ReactNode {
@@ -843,10 +852,10 @@ function Overlay(props: OverlayProps & { sandbox: Sandbox }): ReactNode {
 		if (els === undefined || els.length === 0) return
 		const first = els[0]!
 		const last = els[els.length - 1]!
-		if (e.shiftKey && document.activeElement === first) {
+		if (e.shiftKey && e.target === first) {
 			e.preventDefault()
 			last.focus()
-		} else if (!e.shiftKey && document.activeElement === last) {
+		} else if (!e.shiftKey && e.target === last) {
 			e.preventDefault()
 			first.focus()
 		}

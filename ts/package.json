@@ -101,6 +101,7 @@
 		"@connectrpc/connect": "^2.1.2",
 		"@lesomnus/grpc-dgram": "^0.1.1",
 		"@types/react": "^19.2.2",
+		"@types/react-dom": "^19.3.0",
 		"typescript": "~7.0.2",
 		"vitest": "^5.0.5"
 	},
@@ -108,8 +109,9 @@
 		"@bufbuild/protobuf": "^2",
 		"@connectrpc/connect": "^2",
 		"@lesomnus/grpc-dgram": "^0.1.1",
+		"monaco-editor": ">=0.40",
 		"react": "^18 || ^19",
-		"monaco-editor": ">=0.40"
+		"react-dom": "^18 || ^19"
 	},
 	"peerDependenciesMeta": {
 		"@bufbuild/protobuf": {
@@ -125,6 +127,9 @@
 			"optional": true
 		},
 		"monaco-editor": {
+			"optional": true
+		},
+		"react-dom": {
 			"optional": true
 		}
 	}

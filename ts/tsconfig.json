@@ -32,6 +32,7 @@
 	"exclude": [
 		"src/react/devtools.tsx",
 		"src/react/form.tsx",
+		"src/react/dropdown.tsx",
 		"src/react/json.tsx",
 		"src/react/code.tsx"
 	]
