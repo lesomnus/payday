@@ -179,3 +179,25 @@ func TestAColumnAnEarlierBuildDeclaredThatTakesNoRowWithoutOneIsRefused(t *testi
 	b, ctx := buildOn(t, db, config.WatchConfig{Broker: config.BrokerMemory})
 	b.serviced(t, b.as(ctx), machine(t, b, b.as(ctx)), b.person(t, ctx, "alice"))
 }
+
+// TestAnIndexTheSchemaDoesNotDeclareStays: a store with one more index than
+// this build declares -- the outbox's, of the key again, as an earlier build
+// made it -- migrates, passes the check a server starts with, and keeps the
+// index: it costs a write and refuses nothing until an operator drops it.
+func TestAnIndexTheSchemaDoesNotDeclareStays(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+
+	s, err := cmd.Build(ctx, cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}, AssetStores: flob.NewMemStores()})
+	x.NoError(err)
+	t.Cleanup(func() { s.Close() })
+	x.NoError(cli.Migrate(ctx, s))
+	execAll(t, s.Db, `CREATE INDEX outbox_queue ON outbox (id)`)
+
+	x.NoError(cli.Migrate(ctx, s))
+	x.NoError(valid.Indexes(ctx, s.Db, s.Dialect, entmigrate.Tables))
+	x.NoError(entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables))
+
+	// There still, since nothing dropped it.
+	execAll(t, s.Db, `DROP INDEX outbox_queue`)
+}

@@ -42,8 +42,9 @@ func orderField(v *Entity) string {
 // orderEnum is what the request's `order` is of.
 //
 // Its first value is the order a request gets by naming none, which is
-// `list.order`, and the rest are the declared ones in the order they were
-// declared, so a value keeps its number for as long as its order is there.
+// `list.order`, and the rest are the declared ones, each numbered by its name
+// ([NamedOrder.Number]), so a value keeps its number for as long as its order
+// keeps its name, whatever is declared, taken out or moved around it.
 func orderEnum(v *Entity) string {
 	if len(v.List.Orders) == 0 {
 		return ""
@@ -58,9 +59,11 @@ func orderEnum(v *Entity) string {
 enum %sListOrder {
   // The list's own order, which a request that names none gets.
   %sUNSPECIFIED = 0;
+
+  // The others, each numbered by its name: a number is one order's for good.
 `, e, e, e, prefix))
-	for i, o := range v.List.Orders {
-		b.WriteString(fmt.Sprintf("  %s%s = %d;\n", prefix, strings.ToUpper(o.Name), i+1))
+	for _, o := range v.List.Orders {
+		b.WriteString(fmt.Sprintf("  %s%s = %d;\n", prefix, strings.ToUpper(o.Name), o.Number()))
 	}
 	b.WriteString("}\n")
 
@@ -236,16 +239,20 @@ message %sWatchItem {
 `, e, e, e, e, e, e))
 		}
 
+		b.WriteString(fmt.Sprintf("\n// %sFilter is one thing a list of %ss is asked for: the rows\n", e, e))
+		b.WriteString("// that all it says is true of. A field compared for equality has the number\n")
+		b.WriteString("// of the entity's own field, `ref` that of the key, and the two that bound a\n")
+		b.WriteString("// field numbered n are 1000 + 2n and 1001 + 2n.\n")
 		b.WriteString(fmt.Sprintf("message %sFilter {\n", e))
-		for i, by := range v.List.By {
+		for _, by := range v.List.By {
 			if by.Ref {
-				b.WriteString(fmt.Sprintf("  %sRef ref = %d;\n", e, i+1))
+				b.WriteString(fmt.Sprintf("  %sRef ref = %d;\n", e, by.Number))
 				continue
 			}
 			if by.Edge != "" {
 				// The target's ref rather than its identifier, so that a caller
 				// names it the way they name it everywhere else.
-				b.WriteString(fmt.Sprintf("  %sRef %s = %d;\n", inPkg(by.Target, pkg), by.Edge, i+1))
+				b.WriteString(fmt.Sprintf("  %sRef %s = %d;\n", inPkg(by.Target, pkg), by.Edge, by.Number))
 				continue
 			}
 			if by.Map {
@@ -254,7 +261,7 @@ message %sWatchItem {
 				// `k in (...)`, `!k` -- is a language, and a language in a
 				// generator is where "an Rpc somebody wrote" is the better
 				// answer.
-				b.WriteString(fmt.Sprintf("  map<string, string> %s = %d;\n", by.Field, i+1))
+				b.WriteString(fmt.Sprintf("  map<string, string> %s = %d;\n", by.Field, by.Number))
 				continue
 			}
 
@@ -269,12 +276,11 @@ message %sWatchItem {
 					needsORM = true
 				}
 			}
-			b.WriteString(fmt.Sprintf("  %s %s = %d%s;\n", protoTypeOf(by.Type), by.Field, i+1, option))
+			b.WriteString(fmt.Sprintf("  %s %s = %d%s;\n", protoTypeOf(by.Type), by.Field, by.Number, option))
 		}
 		for _, r := range v.List.Range {
 			// Numbered from the entity field's number, in a block `by` does
-			// not reach, so that neither list moves the other's numbers; see
-			// [Range].
+			// not reach; see [Range].
 			t := protoTypeOf(r.Type)
 			if r.Type == ormpb.Type_TYPE_TIME {
 				t = "google.protobuf.Timestamp"

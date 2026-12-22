@@ -271,3 +271,69 @@ func TestOnlyArchivedAndAccessMove(t *testing.T) {
 		x.Contains(err.Error(), "fleet.Archived")
 	})
 }
+
+// TestAnAppsOwnEntityIsNumberedInTheAppsRange: 7..247, both ends of it, and
+// payday's own entities at theirs; and payday's 5 or 6 only for an app that
+// gives payday's entity there another number.
+func TestAnAppsOwnEntityIsNumberedInTheAppsRange(t *testing.T) {
+	robot := func(n int) string {
+		return entity("Robot", fmt.Sprintf(`domain: %d`, n), `Tenant tenant = 2 [(orm.edge) = {}];`)
+	}
+
+	for _, n := range []int{7, 100, 247} {
+		s, err := readAs(t, "fleet", ownAll(t)+robot(n))
+		require.NoError(t, err)
+		require.NoError(t, pdgen.CheckAppDomains(s), "%d", n)
+	}
+
+	// 1..6, 254 and 255 are held by payday's own in an app, so what is left
+	// to say is of the ones nothing holds yet.
+	for n := 248; n <= 253; n++ {
+		s, err := readAs(t, "fleet", ownAll(t)+robot(n))
+		require.NoError(t, err)
+		require.ErrorContains(t, pdgen.CheckAppDomains(s), fmt.Sprintf(
+			"fleet.Robot: domain: %d is payday's: it keeps 1..6 and 248..255 for what every app has", n))
+		require.ErrorContains(t, pdgen.CheckAppDomains(s), "An app's own entities are 7..247 -- 7, say, which nothing here holds")
+	}
+
+	t.Run("payday's own low ones, in a schema without them", func(t *testing.T) {
+		for n := 1; n <= 6; n++ {
+			s, err := read(t, entity("Robot", fmt.Sprintf(`domain: %d, global: {}`, n)))
+			require.NoError(t, err)
+			require.ErrorContains(t, pdgen.CheckAppDomains(s), fmt.Sprintf("test.Robot: domain: %d is payday's", n))
+		}
+	})
+
+	t.Run("5, for an app that numbers payday's Archived", func(t *testing.T) {
+		x := require.New(t)
+
+		s, err := readAs(t, "fleet", number("archived: 240")+renumbered(t, ownAll(t), pdpb.Own_OWN_ARCHIVED, 240)+robot(5))
+		x.NoError(err)
+		x.NoError(pdgen.CheckAppDomains(s))
+	})
+
+	t.Run("and nothing else of payday's for it", func(t *testing.T) {
+		x := require.New(t)
+
+		s, err := readAs(t, "fleet", number("archived: 240, access: 241")+numberedAs(t, 240, 241)+robot(250))
+		x.NoError(err)
+		x.ErrorContains(pdgen.CheckAppDomains(s), "domain: 250 is payday's")
+	})
+}
+
+// TestTheDomainSuggestedIsTheApps: what a refusal tells somebody to write is
+// one of theirs, whatever the entity is called.
+func TestTheDomainSuggestedIsTheApps(t *testing.T) {
+	x := require.New(t)
+
+	low, high := uint32(255), uint32(0)
+	for i := range 20000 {
+		n := pdgen.SuggestDomainOf(fmt.Sprintf("app.Thing%d", i))
+		low, high = min(low, n), max(high, n)
+	}
+	x.EqualValues(7, low)
+	x.EqualValues(247, high)
+
+	// As docs/guide/schema.md quotes it.
+	x.EqualValues(53, pdgen.SuggestDomainOf("app.Robot"))
+}

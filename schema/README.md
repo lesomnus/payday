@@ -15,8 +15,10 @@ copies these, merges whatever the app added in `proto/ext/payday/*.ext.proto`,
 and rewrites `go_package` to the app's module.
 
 Fields **1, 2, 4..7 and 13..15 are payday's** — 3 is the app's, held for the
-set edge — and an app adds its own in 8..12 and from 16. An overlay that
-redeclares a number payday owns is refused: protobuf-merge takes the overlay's
+set edge — and an app adds its own in 8..12 and from 16, all but **100..199**:
+those are kept, in every entity here and below, for the fields payday adds
+later, and a new one goes there. An overlay at one of them is refused, as is
+one that redeclares a number payday owns: protobuf-merge takes the overlay's
 word, so `alias` would quietly become whatever it said.
 
 Each says its domain once and is copied at it, with one exception:
@@ -52,7 +54,7 @@ at all, and `pd gen` writes the declared number in its place. A table every app
 has keeps the number payday gives it; a table an app opts into is numbered by
 the app, because payday would otherwise be taking a number from every app that
 had already spent it. Every field number they declare is payday's -- their 8..12
-included -- and an overlay adds at the ones they leave empty.
+included -- and an overlay adds at the ones they leave empty, all but 100..199.
 
 What a row of the Event holds is a message the app declares for each kind of
 operation, `option (payday.event)`, and `pd gen` keeps a lock beside the copies
@@ -80,7 +82,7 @@ policy. A past is independent: either feature may be enabled without the other.
 
 The record templates have domain zero until copied. Like the past's templates,
 every record field they declare is payday's; an overlay adds its own outside
-those numbers and may add indexes. The optional-feature marker is distinct
+those numbers and 100..199, and may add indexes. The optional-feature marker is distinct
 from its domain, so generation finds a record by its role rather than a fixed
 number or the name of the app's package.
 
@@ -97,7 +99,7 @@ option (payday.app) = {entitlements: {domain: 43}};
 and `pd gen` copies `entitlement.proto` into the app's package at that domain,
 and takes it out when the declaration goes. Its domain is the app's, as the
 past's are, and its fields -- 8..12 and 16..17 among them -- are payday's; an
-overlay adds at the numbers it leaves empty. It has no RPC: the `entitle`
+overlay adds at the numbers it leaves empty, all but 100..199. It has no RPC: the `entitle`
 package reads it in the transaction of the write it decides and its follower
 writes it, each write on the trail (`trail: {recorded: {}}`). The grants
 themselves are the source's, served as `payday.GrantService`

@@ -37,7 +37,8 @@ export const file_app_payday_entitlement: GenFile = /*@__PURE__*/
  *
  * **The numbers declared here are payday's**, its 8..12 and 16..17 among
  * them. An overlay in `proto/ext/payday/entitlement.ext.proto` adds indexes,
- * and fields at the numbers left empty.
+ * and fields at the numbers left empty, all but 100..199, which are kept for
+ * the fields payday adds later.
  *
  * @generated from message app.Entitlement
  */

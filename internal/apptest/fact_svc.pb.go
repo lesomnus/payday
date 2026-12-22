@@ -1797,11 +1797,15 @@ func (b0 FactListResponse_builder) Build() *FactListResponse {
 	return m0
 }
 
+// FactFilter is one thing a list of Facts is asked for: the rows
+// that all it says is true of. A field compared for equality has the number
+// of the entity's own field, `ref` that of the key, and the two that bound a
+// field numbered n are 1000 + 2n and 1001 + 2n.
 type FactFilter struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Ref         *FactRef               `protobuf:"bytes,1,opt,name=ref"`
-	xxx_hidden_SubjectId   []byte                 `protobuf:"bytes,2,opt,name=subject_id,json=subjectId"`
-	xxx_hidden_FieldNumber uint32                 `protobuf:"varint,3,opt,name=field_number,json=fieldNumber"`
+	xxx_hidden_SubjectId   []byte                 `protobuf:"bytes,8,opt,name=subject_id,json=subjectId"`
+	xxx_hidden_FieldNumber uint32                 `protobuf:"varint,12,opt,name=field_number,json=fieldNumber"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -2009,8 +2013,8 @@ const file_app_payday_fact_svc_g_proto_rawDesc = "" +
 	"FactFilter\x12\x1e\n" +
 	"\x03ref\x18\x01 \x01(\v2\f.app.FactRefR\x03ref\x12%\n" +
 	"\n" +
-	"subject_id\x18\x02 \x01(\fB\x06\xea\x82\x16\x02\x10@R\tsubjectId\x12!\n" +
-	"\ffield_number\x18\x03 \x01(\rR\vfieldNumber2\xf9\x01\n" +
+	"subject_id\x18\b \x01(\fB\x06\xea\x82\x16\x02\x10@R\tsubjectId\x12!\n" +
+	"\ffield_number\x18\f \x01(\rR\vfieldNumber2\xf9\x01\n" +
 	"\vFactService\x12%\n" +
 	"\x03Add\x12\x13.app.FactAddRequest\x1a\t.app.Fact\x12<\n" +
 	"\aAddMany\x12\x17.app.FactAddManyRequest\x1a\x18.app.FactAddManyResponse\x12%\n" +
