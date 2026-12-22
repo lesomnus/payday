@@ -945,9 +945,9 @@ VITE_PAYDAY_SANDBOX=shared npm run dev
 
 `npm ci` installs what `ts/package-lock.json` holds, so the lock is one of the
 tracked files. `pd sandbox build` puts `app.wasm` and the toolchain's
-`wasm_exec.js` in `ts/public/`: tens of megabytes built from the tracked Go, to
-be ignored in git and built here rather than committed, so the machine it runs
-on has Go. It fails with the compiler's words and a non-zero exit, which is
+`wasm_exec.js` in `ts/public/`: tens of megabytes built from the tracked Go,
+ignored by the `ts/.gitignore` `pd sandbox init` writes and built here rather
+than committed, so the machine it runs on has Go. It fails with the compiler's words and a non-zero exit, which is
 what an install step is read by.
 
 **The variable is part of the start.** Without it the page reaches the server at
@@ -1001,6 +1001,39 @@ transport speaks JSON and is handed none. The same registry is what
 `anyUnpack(ev.value, events)` reads a value with; see
 [Keeping a past](past.md#5-reading-an-event-back). And it is the panel's
 `registry`, which writes one out; see [§8](#8-the-panel).
+
+### What a client sends, and may read
+
+The query layer and the generated clients send what they need. This is the list
+for a client written by hand, over HTTP or gRPC. Header names are read in any
+case; a value is read as written.
+
+| sent | when | |
+| --- | --- | --- |
+| `Authorization: Bearer <token>` | the app takes tokens: its own (`auth.Bearer`) or an issuer's (`auth/authoidc`) | the scheme is matched as written: `bearer <token>` is a call with no credential. [An SSO access token](access-tokens.md), [a token another server issued](signing-in.md#accepting-a-token-another-server-issued) |
+| `Authorization: Plain @<tenant>/<holder>`, or `Plain <holder id>` | the app still believes its callers, as `pd new` writes it | matched as written too. [Not for production](server.md#authplain-is-not-for-production) |
+| `Cookie` | a page signed in by a session | the browser's to send; a page on another origin asks with `credentials: 'include'`. [Signing in](signing-in.md#a-page-on-another-origin) |
+| `payday-identity` | the call is made for one person's store | the store's identity; a session of anybody else is refused `Unauthenticated`, and any other credential does not read it. [A call made for a store](signing-in.md#a-call-made-for-a-store) |
+| `payday-reason-bin` | always, of a method the app counts as a download; any other call may | why the call is made, UTF-8 in base64, 1024 bytes at most; one that cannot be kept refuses the call. [Saying why](#saying-why), [the access record](server.md#the-access-record) |
+| `payday-presence` | a device or an agent calls for a person | the reference its verifier knows; one an app has no verifier for is refused. [Representing](representing.md#verify-a-presence) |
+| `payday-subject` | always with `payday-presence` | the person's identifier |
+| `payday-recorded` | with `payday-presence`, for a write made earlier | when it was made, RFC 3339 |
+| a header the app names | an account in several tenants calls | the tenant, by alias or identifier. [The tenant a call names](accounts.md#the-tenant-a-call-names) |
+| `Connect-Protocol-Version: 1` | always, of a unary Connect call by `POST`; a `GET` says `connect=v1` in its query | it is what makes the request a call. Without it the request goes to the app's own routes: a 404, or the page where the app serves one at `/`. Streams, gRPC and gRPC-Web say it in their `Content-Type`. [Serving a browser](server.md#9-serving-a-browser) |
+| `Connect-Timeout-Ms`, or `grpc-timeout` | a call has a deadline | the protocol's own |
+| `Content-Type`, `Accept`, `Range`, `If-None-Match` | a file goes up or down | what is sent, whether the answer is the file or where it is, which part, and which copy is held. [Files](files.md#3-up-told-read-down) |
+
+No answer carries a `payday-*` header. What one may carry, beside the code and
+message of [a refusal](errors.md#3-reading-it-on-the-page):
+
+| read | from | |
+| --- | --- | --- |
+| `ETag`, `Content-Range`, `Accept-Ranges` | a file's request | the digest, the part, and that parts may be asked for. [Files](files.md#3-up-told-read-down) |
+| `Set-Cookie` | signing in and out, and a call with a session the server has forgotten | the browser's to keep. [A cookie the server has forgotten](signing-in.md#a-cookie-the-server-has-forgotten) |
+
+`web.Cors` lets a page on another origin send every name here but the one the
+app chooses, whose preflight it does not answer for, and read the three of a
+file's answer.
 
 ## 8. The panel
 

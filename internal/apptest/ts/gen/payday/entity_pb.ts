@@ -754,6 +754,9 @@ export type Entity_List = Message<"payday.Entity.List"> & {
    * Max is required. A page with no cap is an answer with no cap, and the
    * request that finds that out is the one that reads the whole table.
    *
+   * Size is 50 when nothing is said, and one above Max is refused -- so a
+   * Max under 50 needs a Size said beside it.
+   *
    * @generated from field: uint32 size = 4;
    */
   size: number;
@@ -766,7 +769,7 @@ export type Entity_List = Message<"payday.Entity.List"> & {
   /**
    * Filters is how many filters one request may carry. Each is a predicate
    * in the same query, so this is what says how much of the database a
-   * request may ask to read.
+   * request may ask to read. 32 when nothing is said.
    *
    * Unlike the size it is **refused** rather than clamped: asking for more
    * rows than there are is a caller being generous with themselves, and

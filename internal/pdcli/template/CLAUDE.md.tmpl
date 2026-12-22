@@ -29,8 +29,8 @@ go tool pd upgrade --payday <commit> # go get, then that payday's gen, go mod ti
 go tool pd versions .                # the page packages payday holds to a floor, and what this has
 ```
 
-A commit, not `latest`: payday tags no versions, so `latest` is no version
-anybody chose -- it is whatever `main` is the moment `go get` asks.
+A commit or a release's tag, not `latest`: that is the newest release, or
+whatever `main` is the moment `go get` asks while there is none.
 
 `pd upgrade` runs `go` and `npm` and **commits nothing**: read `git diff`. It
 moves only what is below payday's floors, to the floor in the major it is in

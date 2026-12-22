@@ -702,7 +702,16 @@ a cursor cannot tell apart two rows equal in every column of the order, so the p
 
 **`max` is required.** A page with no cap is an answer with no cap, and the
 request that finds that out is the one that reads the whole table. `size` is
-what a request that asks for nothing gets, and it may not exceed `max`.
+what a request that asks for nothing gets, 50 when you do not say, and it may
+not exceed `max`. So `list: {max: 10}` alone is refused, by the size nobody
+wrote: say a `size` too whenever `max` is under 50.
+
+```
+app.Robot: list: `max` is 10 and `size` is 50, so what a request gets by asking for nothing is more than it may have
+```
+
+**`filters` is how many filters one request may carry**, 32 when you do not
+say. A request with more is refused, not cut short.
 
 **`by` is what a caller may filter on.** `"ref"` means naming a row outright;
 anything else is a field, compared for equality. A field that equality is not a
@@ -770,7 +779,8 @@ would answer differently between deployments), a bool or an enum (asking for
 one of its values is equality, which is `by`), a message, a map, a repeated
 field, an edge, a field that does not exist, the same field twice, and a field
 whose `_from` or `_until` would be the name of another field of the filter.
-A payday entity's `list` takes nothing from an app's overlay; its ranges are
+Of a payday entity's `list` an overlay says only the page, and only of
+[`Holder` and `Tenant`](#the-page-of-paydays-holder-and-tenant); its ranges are
 payday's to declare.
 
 **The numbers are kept.** A filter field is numbered by what it is about and
@@ -1130,9 +1140,9 @@ nothing and is not refused -- and is nothing an overlay needs to do.
 
 An overlay may add an **index**, as above. payday's entity declares
 `(orm.message)` too, and the two are merged: the overlay's indexes are appended
-to payday's. Nothing else in either option is the overlay's -- but for the verbs
-and the page of `Holder` and `Tenant`, below. `(payday.entity)` is payday's
-declaration, so an overlay that adds anything to it is refused.
+to payday's. Nothing else in either option is the overlay's -- but for the
+verbs, the page and the search of `Holder` and `Tenant`, below. `(payday.entity)`
+is payday's declaration, so an overlay that adds anything else to it is refused.
 `(payday.entity) = {tenanted: {via: "tenant"}}` on Holder is refused even though
 it restates the default, because saying nothing **is** Holder's declaration.
 Anything in `(orm.message)` other than an index is refused the same way.
@@ -1141,7 +1151,7 @@ A value the overlay says where payday's says another is refused the same way,
 and not merged away: `(payday.entity) = {domain: 99}` on Holder is
 
 ```
-  app.Holder: (payday.entity) domain is not payday's; an overlay may say the page of payday's Holder and Tenant (`list: {size: <n>, max: <n>}`) and may not add anything else to payday's declaration
+  app.Holder: (payday.entity) domain is not payday's; an overlay may say the page of payday's Holder and Tenant (`list: {size: <n>, max: <n>}`) and what they are found by (`search: {fields: [...]}`), and may not add anything else to payday's declaration
 ```
 
 Saying one of payday's values again, as payday says it, changes nothing and
@@ -1615,7 +1625,8 @@ only test for whether it belongs on this list.
 | a list edge -- declare the single side alone, and read the list by the other entity's List filtered by its edge; or a member named `<edge>_inverse` beside an edge to its own kind with no inverse | a server that does not compile, or one name for two things |
 | two unique indexes that begin with one field, or one that begins with a unique field; an index named `key` or as another member of the reference; a unique index that is not hidden and has no name; a unique edge | a reference with two members of one number, or one name for two members, or a member with no name |
 | an entity not named as protoc-gen-go names its message -- `message spool`, which is `Spool`; `O2m`, which is `O2M` -- or declared inside another message and named by an edge; refused by the graph, in its words | code written by a name Go does not define, in files the app cannot edit |
-| two `go_package`, or two proto packages | two Go packages is two ent schemas, and the wall is an edge |
+| two `go_package` | two Go packages is two ent schemas, and the wall is an edge |
+| two proto packages with `option (payday.app)` in neither, or in both | no one answer to which package payday's own entities are copied into -- see [more than one proto package](packages.md#2-one-app-two-packages) |
 | generated code from a different payday | a wall written by one version, read by another |
 | the database not matching the schema | a server up on a table that is not there |
 

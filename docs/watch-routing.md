@@ -73,7 +73,9 @@ already have expired. Resource mutations retain their own event ID, public
 images and ordering; no adapter may coalesce them by row ID.
 
 Applications upgrading a database with data must regenerate with this payday
-and run `pd migrate` before starting servers or drainers built with it. The
+and migrate it before starting other servers or drainers built with it: the
+app's own `Migrate` runs in a `serve` with `db.migrate: true`, and a deployment
+with migration files applies them ([migrations](guide/server.md#migrations)). The
 outbox adds nullable `routes` and `signal` columns. Rows without metadata use
 broad delivery. No broker or outbox acknowledgement means a client consumed the
 event: reconnecting Notification clients still reconcile with Read, and entity
