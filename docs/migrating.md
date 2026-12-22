@@ -26,9 +26,8 @@ and how a rename is carried.
 Both files are the app's, so upgrading payday changes neither.
 
 Two things are wrong with them. `docker stop` and every orchestrator send
-`SIGTERM`, which nothing took: the process died where it stood, or, as PID 1 of
-an image, was killed when the grace ran out, and what was read in its last
-second is on no access record. And the stop Ctrl-C began had no end: it waited
+`SIGTERM`, which nothing took: the process died where it stood, as PID 1 of an
+image too, and what was read in its last second is on no access record. And the stop Ctrl-C began had no end: it waited
 for every call, and one `Watch` over gRPC held the process until it was killed.
 A call through the HTTP listener was the other way round, and was cut at once.
 
