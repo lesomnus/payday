@@ -16,8 +16,8 @@ import (
 // behind", or "too large", and a client does a different thing about each. So
 // nothing here refuses with it but through a reason, which says which.
 //
-// Read off the source, what the generator writes included, because the
-// refusals are in a dozen packages and the next one is in none of them yet.
+// Read off the source, what the generator and `pd new` write included, because
+// the refusals are in a dozen packages and the next one is in none of them yet.
 func TestNoResourceExhaustedWithoutAReason(t *testing.T) {
 	x := require.New(t)
 
@@ -36,7 +36,8 @@ func TestNoResourceExhaustedWithoutAReason(t *testing.T) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		source := strings.HasSuffix(path, ".go") || strings.HasSuffix(path, ".go.tmpl")
+		if !source || strings.HasSuffix(strings.TrimSuffix(path, ".tmpl"), "_test.go") {
 			return nil
 		}
 
