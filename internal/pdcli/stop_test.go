@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"io"
 	"os"
@@ -99,81 +100,65 @@ func (command) Run(ctx context.Context, _ []string) error {
 	}
 }
 
-// TestTheAppStopsAsTheTemplateDoes: what serves and stops in the app payday is
-// tried against is the template's, to the letter.
+// TestTheTemplateAndTheTestAppStopThroughServe: what `pd new` writes and the
+// app payday is tried against both make their gRPC server, serve, run their
+// loops, close and flush their telemetry through `payday/serve`, and neither
+// stops anything itself.
 //
-// What a stop does is shown on that app (`internal/apptest/cmd/stop_test.go`,
-// and `cli/telemetry_test.go` for what the telemetry sends last), since nothing
-// here can run the template's own `serve.go`, and it is shown of what `pd new`
-// writes only for as long as the two are one text. They are two files because
-// each holds what is its own above this.
-//
-// And that the serve command goes through them: a bound nothing is held to is
-// none, and `defer s.Close()` compiles as well.
-func TestTheAppStopsAsTheTemplateDoes(t *testing.T) {
+// What a stop does is shown in that package, and that it is what these two do
+// is shown on the test app (`internal/apptest/cmd/stop_test.go`) and, of what
+// `pd new` writes, by CI's `new` job. Each call is asked for by name because
+// leaving one out compiles: `defer s.Close()` is a close with no bound, and
+// `errgroup` runs loops beside a server as well.
+func TestTheTemplateAndTheTestAppStopThroughServe(t *testing.T) {
 	x := require.New(t)
 
 	dir := filepath.Join(t.TempDir(), "app")
 	x.NoError((pdcli.New{Dir: dir, Module: "github.com/acme/thing"}).Write())
+	tried := filepath.Join("..", "apptest")
 
-	// Each declaration with its comment, by name.
-	read := func(p string) map[string]string {
-		b, err := os.ReadFile(p)
-		x.NoError(err)
+	// The body of a function, by its name, without its comments.
+	read := func(p string, name string) string {
 		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, p, b, parser.ParseComments)
+		f, err := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution)
 		x.NoError(err)
-
-		vs := map[string]string{}
 		for _, d := range f.Decls {
-			from, name := d.Pos(), ""
-			switch d := d.(type) {
-			case *ast.FuncDecl:
-				name = d.Name.Name
-				if d.Doc != nil {
-					from = d.Doc.Pos()
-				}
-			case *ast.GenDecl:
-				v, ok := d.Specs[0].(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				name = v.Names[0].Name
-				if d.Doc != nil {
-					from = d.Doc.Pos()
-				}
-			}
-			vs[name] = strings.TrimSpace(string(b[fset.Position(from).Offset:fset.Position(d.End()).Offset]))
-		}
+			if d, ok := d.(*ast.FuncDecl); ok && d.Name.Name == name {
+				b := &strings.Builder{}
+				x.NoError(printer.Fprint(b, fset, d.Body))
 
-		return vs
+				return b.String()
+			}
+		}
+		x.FailNow("no such function", "%s in %s", name, p)
+
+		return ""
 	}
 
 	for _, v := range []struct {
-		written string
-		tried   string
-		names   []string
+		app  string
+		file string
+		in   string
+		says []string
 	}{
-		{"cmd/serve.go", "cmd/serve.go", []string{"ShutdownGrace", "Serve", "refuseOnceStopped", "Beside", "stopGrpc", "serveHttp", "drainHttp", "CloseWithin"}},
+		{dir, "cmd/serve.go", "Grpc", []string{"g := Stop.NewServer(os...)"}},
+		{dir, "cmd/serve.go", "Serve", []string{"return Stop.Serve(ctx, serve.Plane{", "Http: h", "Access: s.Access"}},
+		{dir, "cli/serve.go", "NewCmdServe", []string{"defer done()", "defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{dir, "cli/telemetry.go", "Telemetry", []string{"cmd.Stop.Telemetry(ctx, o)"}},
 
-		// Not `Telemetry` itself, which names the app it is in.
-		{"cli/telemetry.go", "cli/cli.go", []string{"TelemetryGrace", "stopTelemetry"}},
+		{tried, "cmd/serve.go", "Grpc", []string{"g := Stop.NewServer(os...)"}},
+		{tried, "cmd/serve.go", "Serve", []string{"return Stop.Serve(ctx, serve.Plane{", "Http: h", "Access: s.Access"}},
+		{tried, "cli/cli.go", "NewCmdServe", []string{"defer done()", "defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{tried, "cli/cli.go", "Telemetry", []string{"cmd.Stop.Telemetry(ctx, o)"}},
 	} {
-		written := read(filepath.Join(dir, filepath.FromSlash(v.written)))
-		tried := read(filepath.Join("..", "apptest", filepath.FromSlash(v.tried)))
-		for _, name := range v.names {
-			x.NotEmpty(written[name], "the template has no %s", name)
-			x.Equal(written[name], tried[name], "%s is not the same in internal/apptest/%s", name, v.tried)
+		p := filepath.Join(v.app, filepath.FromSlash(v.file))
+		body := read(p, v.in)
+		for _, say := range v.says {
+			x.Contains(body, say, "%s: %s stops another way", p, v.in)
 		}
 	}
 
-	for _, p := range []string{
-		filepath.Join(dir, "cli", "serve.go"),
-		filepath.Join("..", "apptest", "cli", "cli.go"),
-	} {
-		serve := read(p)["NewCmdServe"]
-		for _, v := range []string{"defer done()", "defer s.CloseWithin(ctx)", "return cmd.Beside(ctx,"} {
-			x.Contains(serve, v, "%s: the serve command stops another way", p)
-		}
+	for _, app := range []string{dir, tried} {
+		x.NotContains(found(t, must(pdcli.Discover(app))), stopsItself)
 	}
 }
