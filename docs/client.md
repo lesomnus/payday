@@ -736,10 +736,13 @@ lives on any row. So the query layer mirrors its own answers under the same
 identity (`Store.blob`), and restoration is **synchronous** — a reopened page
 draws the list on its first frame.
 
-The mirror is stamped with a digest of field numbers, names and kinds. A
+The mirror is stamped with a digest of each entity's name and version field, and
+of its fields' numbers, names and kinds — scalar, enum, message, list or map. A
 mismatch throws the whole mirror away rather than reinterpreting it: an old
 shape read back as the current one is a screen that is wrong with nothing having
-failed.
+failed. A change within a kind is not in the digest — an `int64` made a
+`string`, another enum or message type, a field inside a nested message — so a
+mirror written before one is kept.
 
 ### A reply says what it was asked
 
