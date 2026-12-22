@@ -87,7 +87,7 @@ func (e ErrSandbox) Error() string {
 // Init writes the sandbox and answers with what is left to type.
 //
 // What it will not do is edit a file somebody else wrote. `ts/vite.config.ts`
-// and `ts/src/main.tsx` are the two files here that already exist, and each is
+// and `ts/src/main.tsx` are the two files here that `pd new` wrote, and each is
 // replaced only when it is still byte-for-byte what `pd new` left -- otherwise
 // what to change is reported for the app to do, which is the same rule `pd gen`
 // holds to about hand-written Go.
@@ -134,6 +134,10 @@ func (s Sandbox) Init() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	ignore, ignoreWhy, err := s.ignore()
+	if err != nil {
+		return nil, err
+	}
 
 	err = fs.WalkDir(sandboxTree, "template-sandbox", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -141,7 +145,7 @@ func (s Sandbox) Init() ([]string, error) {
 		}
 
 		rel := strings.TrimPrefix(p, "template-sandbox/")
-		if rel == "ts/vite.config.ts" && !vite {
+		if rel == "ts/vite.config.ts" && !vite || rel == "ts/.gitignore" && !ignore {
 			return nil
 		}
 
@@ -186,8 +190,40 @@ func (s Sandbox) Init() ([]string, error) {
 	if pageWhy != "" {
 		vs = append(vs, "", "# "+strings.ReplaceAll(pageWhy, "\n", "\n# "))
 	}
+	if ignoreWhy != "" {
+		vs = append(vs, "", "# "+strings.ReplaceAll(ignoreWhy, "\n", "\n# "))
+	}
 
 	return vs, nil
+}
+
+// ignore reports whether `ts/.gitignore` may be written, and what to say when
+// it may not.
+//
+// It is here and not in what `pd new` writes, because everything it names is
+// the sandbox's: an app that has none never has the files, and one that grew
+// a sandbox later gets the rules with it. In `ts/` and not in `ts/public/`,
+// which Vite copies into every build as it is, dotfiles included. `pd new`
+// writes no `ts/.gitignore`, so one that is there is the app's own.
+func (s Sandbox) ignore() (bool, string, error) {
+	have, err := os.ReadFile(s.Layout.Path("ts", ".gitignore"))
+	if os.IsNotExist(err) {
+		return true, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+
+	want, err := sandboxTree.ReadFile("template-sandbox/ts/.gitignore")
+	if err != nil {
+		return false, "", err
+	}
+	if bytes.Equal(bytes.TrimSpace(have), bytes.TrimSpace(want)) {
+		return true, "", nil
+	}
+
+	return false, fmt.Sprintf("%s is this app's own, so it was left alone. Add:\n\n%s",
+		s.Layout.Rel("ts", ".gitignore"), strings.TrimSpace(string(want))), nil
 }
 
 // The line of `ts/src/main.tsx` that says how the page reaches the app, as `pd

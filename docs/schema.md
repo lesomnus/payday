@@ -342,10 +342,18 @@ An entity's name lands beside what payday's half of a contract declares for
 every other entity -- `<E>Filter`, `<E>ListRequest`, `<E>WatchItem` and the
 rest -- and one named as another's is refused by `pd gen`.
 
-**`payday.` survives on the wire in exactly two places, and both are
-transports.** `/payday.ResourceService/Watch` streams what changed, of whatever
-entity; `/payday.TokenService/Introspect` says who an opaque token stands for. Neither describes your domain, and neither
-mentions an entity, so there is nothing per app in either of them to rename.
+**`payday.` survives on the wire where there is nothing per app to rename**, and
+none of it describes your domain:
+
+| | |
+| --- | --- |
+| `payday.ResourceService` | `Watch` streams what changed, of whatever entity, and `Search` finds rows of every type that declares a search |
+| `payday.TokenService` | `Introspect` says who an opaque token stands for, in an app that issues them |
+| `payday.GrantService` | `Watch` and `List` say what a tenant is entitled to, served by a source of entitlements and called by the app |
+| `/payday.AssetService/Upload`, `/Download` | what a policy, the limits and the log call a file's request; the request itself is plain HTTP, and no service of that name is registered |
+| `/payday.AssetBridge/Fetch` | how a page reaches the files of a [sandbox](client.md#files-with-no-listener), and nowhere else |
+| `payday.Asset`, `payday.EditableImage` | the types of fields your own messages declare |
+
 They keep their names on purpose, the way `grpc.health.v1.Health` does: a
 **shared contract** is what a client written once finds in any payday app, and
 renaming them per app would cost that and buy nothing.

@@ -1,0 +1,7 @@
+# What `go tool pd sandbox build` writes: tens of megabytes built from the Go
+# in this repository, and the JS half of the toolchain that built them.
+/public/app.wasm
+/public/wasm_exec.js
+
+# One machine's own, such as `VITE_PAYDAY_SANDBOX` in .env.development.local.
+/.env*.local

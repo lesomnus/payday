@@ -77,10 +77,9 @@ type Layout struct {
 	// learn the name of the framework it was built with to say who they are.
 	//
 	// So there is no setting to turn on. Whatever the app calls its package is
-	// where these land, and `payday.` survives on the wire only on the services
-	// that are transports rather than domain concepts --
-	// `payday.ResourceService` and `payday.TokenService`, which have nothing
-	// per-app in them and which a generic client finds by those names.
+	// where these land, and what keeps `payday.` on the wire is what has
+	// nothing per-app in it -- `payday.ResourceService`, which a generic client
+	// finds by that name, and the rest docs/schema.md §3 lists.
 	//
 	// **One** package, and an app that declares two is refused, for the same
 	// reason as `go_package`: the copies have to say something, and there is no
@@ -464,13 +463,6 @@ func findUp(dir string, name string) (string, string, error) {
 	}
 }
 
-// SchemaDir is where payday's own entities are, for the copy that begins a
-// generation.
-//
-// It is asked of the module graph rather than being a path written down, so an
-// app generating against payday v2 copies v2's entities without anybody having
-// edited a script. An app inside payday's own module is the one case where the
-// answer is here.
 // PaydayVersion is the payday an app generates with, as a version string.
 //
 // It is what gets stamped into the one generated Go file payday writes, so that
@@ -504,6 +496,15 @@ func PaydayVersion(l Layout) string {
 // own word for it, and `version.SameIn` reads it as "say nothing".
 const devel = "(devel)"
 
+// SchemaDir is where payday's own entities are, for the copy that begins a
+// generation.
+//
+// It is asked of the module graph rather than being a path written down, so an
+// app that moves payday to another version copies that version's entities
+// without anybody having edited a script. What it asks for is the module path
+// below, which has no major version in it: a payday whose path ended in `/v2`
+// would have to say so here, and in [version.Module]. An app inside payday's own
+// module is the one case where the answer is here.
 func SchemaDir() (string, error) {
 	if d, err := goList("-m", "-f", "{{.Dir}}", "github.com/lesomnus/payday"); err == nil {
 		return filepath.Join(strings.TrimSpace(d), "schema", "payday"), nil
