@@ -85,15 +85,25 @@ const (
 // chain, which is a handler every new interceptor would have to be added to
 // by hand, and the one an app forgot would be the door it was missing from.
 //
-// What the chain does is admit, and the handler adds nothing to it: which
-// tenants the call may see is not asked of the namespace in the path, since
-// the namespace says where a file is and the digest is the access right (see
-// the package comment). Inside the chain, a download of a digest the
-// namespace does not hold is refused NotFound, in the same words as an alias
-// that names no tenant. The bytes are moved once the chain has answered, on a
-// context that keeps what the chain put there and not its deadline: the
-// deadline a unary call is given is a call's, and a file of a gigabyte is not
-// one call's worth of time. It ends when the request does.
+// What the chain does is admit, and the handler adds nothing to it unless it
+// is told to: on its own it does not compare the tenant in the path with the
+// caller's, so whether a caller of one tenant may upload to another's
+// namespace, or download from it, is the app's to say. It says it with
+// [WithTenantRule], which the handler asks once the name is resolved -- the
+// ready-made rules are the caller's own tenant ([OwnTenant]) and the tenants
+// the wall lets it see ([InScope]) -- rather than in an interceptor of its
+// own, which is handed the path as it was sent, `_` and `@alias` unresolved.
+// What the handler does hold to is the namespace: an upload lands in the one
+// the path names, or is signed for it, and an ask and a download look in it
+// and nowhere else (see the package comment). Inside the chain, a download of
+// a digest the namespace does not hold is refused NotFound, in the same words
+// as an alias that names no tenant and as a tenant the rule refused -- and in
+// the same words whether another tenant holds that digest or nobody does.
+//
+// The bytes are moved once the chain has answered, on a context that keeps
+// what the chain put there and not its deadline: the deadline a unary call is
+// given is a call's, and a file of a gigabyte is not one call's worth of
+// time. It ends when the request does.
 //
 // # What it does not run
 //
@@ -118,23 +128,25 @@ const (
 //	{"upload": {"method": "PUT", "url": "https://bucket.example/…", "headers": {…}, "expires": "2026-12-11T10:05:00Z"}}
 //	{"upload": {"method": "POST", "url": "/assets/<tenant>"}}
 //
-// The first is that the store holds the file, now in the namespace, and
-// nothing is to be sent: the answer is what the bytes would have been
-// answered with. The second is a request the store signed ([flob.UploadPresigner]):
-// the bytes are its whole body, sent with exactly the headers given -- the
-// size and the digest among them, which the bucket holds the bytes to -- and
-// nothing else, the credential of this server above all, until `expires`. A
-// bucket that answers it 412 holds the bytes already. The third is this
-// server's own upload path, with the identifier in it, where the bytes are
-// sent as above. A URL that is a path is this server's; any other is not, and
-// is sent nothing of the app's. See [Store.ask] for which, and why.
+// The first is that the namespace the path names holds the file, and nothing
+// is to be sent: the answer is what the bytes would have been answered with.
+// The second is a request the store signed for that namespace
+// ([flob.NamespaceUploader]): the bytes are its whole body, sent with exactly
+// the headers given -- the size and the digest among them, which the bucket
+// holds the bytes to -- and nothing else, the credential of this server above
+// all, until `expires`. The bytes are then the namespace's own upload, which a
+// claim of a row of that tenant takes in, and nobody else's. The third is
+// this server's own upload path, with the identifier in it, where the bytes
+// are sent as above. A URL that is a path is this server's; any other is not,
+// and is sent nothing of the app's.
+//
+// Which is asked of that namespace alone: a digest another tenant holds is
+// answered as one nobody holds, the second or the third, by the same requests
+// to the store. See [Store.ask] for which, and why.
 //
 // An ask is held to [Store.UploadLimit] by the size it says, 413 as for the
 // bytes. It is a call of [MethodUpload] as the upload of the bytes is, and an
 // upload by the third answer is a second.
-//
-// A client that asks a server that does not know the ask -- one before it --
-// is answered 415, and sends the bytes.
 //
 // # A download
 //
@@ -173,6 +185,7 @@ type Handler struct {
 	store   *Store
 	door    *webcall.Door
 	aliases func(ctx context.Context, alias string) (pdid.Id, error)
+	tenants TenantRule
 }
 
 // HandlerOption is how a [Handler] is set up besides its store and chain.
@@ -188,6 +201,31 @@ type HandlerOption func(*Handler)
 // and the handler answers that as it answers a digest that is not there.
 func WithAliases(resolve func(ctx context.Context, alias string) (pdid.Id, error)) HandlerOption {
 	return func(h *Handler) { h.aliases = resolve }
+}
+
+// WithTenantRule holds the tenant a path names to `rule`: which tenants'
+// namespaces a caller may upload to and download from, which the chain does
+// not decide, since what it is handed is the path as it was sent. The rule is
+// asked inside the chain, after the interceptors admitted the call, once `_`
+// or `@alias` is resolved to the tenant it names, and before the store is
+// asked anything of the digest -- for an upload of the bytes, an ask, and a
+// download, the one answered with a URL the store signed among it, which is
+// signed only for a call the rule admitted. So a bucket is not signed a URL,
+// and a namespace is not asked whether it holds a digest, for a call that may
+// not name it.
+//
+//	asset.NewHandler(ctx, s.Assets, chain, asset.WithAliases(…), asset.WithTenantRule(asset.OwnTenant))
+//
+// A refusal ([ErrTenantRefused]) is answered as a tenant that is not there:
+// see there for the words, and why. Nil, and no option, is no rule: the
+// tenant in a path is not compared with anything, as before there was one.
+//
+// The handler is the one door a caller names a tenant by, so it is the one
+// this holds. A claim is asked for the tenant of the row, which the wall and
+// the gate already decided the caller may write; [Store.Copy] is the app's
+// own code, which decides before it calls.
+func WithTenantRule(rule TenantRule) HandlerOption {
+	return func(h *Handler) { h.tenants = rule }
 }
 
 // NewHandler serves `s`'s files through `chain`, the unary half of the chain
@@ -376,6 +414,9 @@ func (h *Handler) uploadBytes(ctx context.Context, w *webcall.Response, raw http
 		if err != nil {
 			return nil, err
 		}
+		if err := h.admit(ctx, t, MethodUpload, errNoTenantNamed); err != nil {
+			return nil, err
+		}
 
 		admitted, target = ctx, t
 		// The answer the chain sees has no file in it: the bytes are not
@@ -464,6 +505,11 @@ func (h *Handler) ask(ctx context.Context, w *webcall.Response, raw http.Respons
 	_, err = webcall.Call(h.door, w, r, MethodUpload, req, func(ctx context.Context, _ *pdpb.Asset) (*pdpb.Asset, error) {
 		t, err := h.resolve(ctx, n, errNoTenantNamed)
 		if err != nil {
+			return nil, err
+		}
+		// Before the store is asked: the answer says whether the namespace
+		// holds the digest, and a signed one is a way into it.
+		if err := h.admit(ctx, t, MethodUpload, errNoTenantNamed); err != nil {
 			return nil, err
 		}
 
@@ -591,6 +637,12 @@ func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Req
 		if err != nil {
 			return nil, err
 		}
+		// Before the namespace is asked whether it holds the digest, so a
+		// refusal is the same whether it does or not; and so before a URL is
+		// signed, which is after the chain.
+		if err := h.admit(ctx, t, MethodDownload, errNotFound); err != nil {
+			return nil, err
+		}
 
 		// Whether it is there, as the call's last word; opened again once the
 		// chain has answered, on a context whose end is the request's. One
@@ -675,7 +727,8 @@ func (h *Handler) download(ctx context.Context, w *webcall.Response, r *http.Req
 // as itself, for whom there is no namespace it could mean.
 var errNoOwnTenant = status.Error(codes.FailedPrecondition, "this call is of no tenant, so a path names the tenant it is for: <path><tenant>")
 
-// errNoTenantNamed is an upload to an alias that names no tenant.
+// errNoTenantNamed is an upload to an alias that names no tenant, and to a
+// tenant the handler's rule refused ([ErrTenantRefused]).
 var errNoTenantNamed = status.Error(codes.NotFound, "the path names no tenant")
 
 // body is a request's body as the store reads it: reading past the limit is
@@ -704,18 +757,11 @@ func isMaxBytes(err error) bool {
 	return errors.As(err, &e)
 }
 
-// fail answers `err` as [webcall.Refuse] does, with two things of this
-// package's own: a [StoreError]'s cause is logged, and never answered; and an
-// upload larger than the store takes is 413, not the 429 its code is given.
+// fail answers `err` as [webcall.Refuse] does, and an upload larger than the
+// store takes is 413, not the 429 its code is given. A [StoreError] is an
+// Internal status over the store's error, so its cause is logged where every
+// such cause is, once ([webcall.StatusOf]), and never answered.
 func fail(ctx context.Context, w http.ResponseWriter, method string, err error) {
-	var se *StoreError
-	if errors.As(err, &se) {
-		log.From(ctx).ErrorContext(ctx, "asset: the file store failed",
-			slog.String("grpc.method", method),
-			slog.Any("err", se.Err),
-		)
-	}
-
 	st := webcall.StatusOf(ctx, method, err)
 	code := webcall.HTTPStatus(st.Code())
 	if errors.Is(err, ErrTooLarge) {

@@ -29,7 +29,7 @@ runs:
     - shell: bash
       working-directory: ${{ inputs.payday }}
       run: |
-        for m in . internal/apptest trail/trailawskms relation/relationspicedb search/searchopensearch; do
+        for m in . internal/apptest internal/apptest/second trail/trailawskms relation/relationspicedb search/searchopensearch; do
           (
             cd "${m}"
             # What the module builds and tests with on its own, its tools

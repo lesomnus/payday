@@ -26,7 +26,7 @@ import (
 // Every other credential is [Resolver.Next]'s, as it was before there were
 // accounts, so this goes in front of the resolver an app already has:
 //
-//	auth.Interceptor(handler, pd.AccountResolver(client, "acme-workspace", signedIn, Resolver(ungated)), public)
+//	auth.Interceptor(pd.App, handler, pd.AccountResolver(client, "acme-workspace", signedIn, Resolver(ungated)), public)
 //
 // # What it does not decide
 //
@@ -143,6 +143,8 @@ func (r Resolver) Resolve(ctx context.Context, id auth.Identity) (*frame.Frame, 
 		Grant:       id.Grant,
 		DateExpired: id.DateExpired,
 		Scope:       id.Scope,
+
+		CredentialId: id.CredentialId,
 	})
 	if err != nil {
 		return nil, err

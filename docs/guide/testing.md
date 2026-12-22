@@ -20,6 +20,7 @@ a test travels as, because those are the things your app decides.
 - [8. The browser](#8-the-browser)
 - [9. Relationships](#9-relationships)
 - [10. A search engine for a test](#10-a-search-engine-for-a-test)
+- [11. An issuer for a test](#11-an-issuer-for-a-test)
 
 ## 1. The harness
 
@@ -736,6 +737,52 @@ name of its own, in the test binary alone, and answers the
 `config.SearchConfig` that names it -- so a server is built with the engine
 as a deployment's is, and the queue, the index loop and the search are all
 given it ([the search guide](search.md#13-the-engine-and-the-index-it-keeps)).
+
+## 11. An issuer for a test
+
+`auth/authoidc/oidctest` is an OpenID Connect issuer on an `httptest` server:
+discovery, a key set, the authorization code grant with PKCE, the device
+authorization grant (RFC 8628), refresh, revocation (RFC 7009) and
+RP-initiated logout. It is what a relying party -- `authoidc`'s sign-ins, or
+an app's own -- is tried against, so it holds a client to what a real issuer
+does rather than echoing what it is sent: a redirect is registered exactly
+(a loopback one on any port, as RFC 8252 allows), PKCE is S256 and required,
+a code and a refresh token are spent once -- a refresh token presented twice
+ends every token rotated from the same sign-in, as Hydra does -- a
+confidential client's secret is taken from the `Authorization` header and
+nowhere else, and a device code is polled no faster than its interval and is
+asked for with `client_id`, `scope` and `audience` alone.
+
+```go
+is := oidctest.New(t) // NewTLS for HTTPS, trusted by is.HTTPClient() alone
+is.Register(oidctest.Client{
+	Id: "app", Secret: "s",
+	Redirects:  []string{"https://app.test/oidc/callback"},
+	PostLogout: []string{"https://app.test/"},
+})
+is.SignInAs("0199c3f4-2a10-8002-...")
+```
+
+Nobody is asked to sign in: the authorization endpoint redirects back at once
+with a code for that subject, so a test drives the round trip with an
+`http.Client`. A device code waits for `Approve(userCode)` -- or for its
+verification address to be opened -- or approves itself after
+`ApproveAfter(n)` polls; `SlowDown(n)` answers the next polls `slow_down`.
+
+**Misbehaving.** `Fault(...)` bends every token from then on until `Clear()`:
+`WrongNonce`, `WrongAudience`, `WrongIssuer`, `WrongParty` (the client among
+two audiences, `azp` the other), `SeveralAudiences` (the same, and no `azp`),
+`Expired`, `WrongAccessHash`,
+`IdTokenAsAccess` (and no `at_hash`), `NoIdToken`, `UnknownKey`, `Deny`, `NoIss`
+(an authorization response without `iss`, which discovery says it sends;
+`AnnounceIss(false)` is an issuer from before RFC 9207). `Rotate()` signs with
+a new key published beside the old, `Retire()` drops the old,
+`KeepRefreshToken(true)` is an issuer that does not rotate refresh tokens,
+`SignedInAt(t)` is an issuer remembering a sign-in from `t`, and
+`Intercept(f)` answers any request instead -- a stall, a body too large.
+`Authorizations()`, `DeviceAuthorizations()`, `TokenRequests()`,
+`Revocations()` and `Logouts()` are what it was sent; `Live(refreshToken)`
+and `Revoked(token)` what became of a token.
 
 ## Where to go next
 

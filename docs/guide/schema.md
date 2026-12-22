@@ -68,9 +68,7 @@ Each verb is named on its own -- `add`, `get`, `patch`, `apply`, `erase` -- and
 is there when it is named and not disabled. None brings another: `patch` is the
 `Patch` that takes a field per property, and `apply`, the `Apply` that takes a
 patch document, is a second door onto the same columns that an entity asks for
-only when something calls it. A schema that still says `crud`, which stood for
-the first four and brought an `Apply` with every `Patch`, is refused by `pd gen`
-and `pd doctor` with the file and the line.
+only when something calls it.
 
 One of those RPCs is worth knowing about before a schema has many rows to
 write: `add: {many: {}}` in place of `add: {}` adds an `AddMany` beside the `Add`,
@@ -406,7 +404,7 @@ does not turn wrong once the moment has passed.
 
 A field or an edge may be named as Go names its own things -- `type`,
 `range`, `len`, `x` -- and a constructor whose parameter it is calls it
-`type_` ([migrating](../migrating.md#a-field-or-an-edge-may-be-named-as-go-names-its-own-things)).
+`type_`.
 An enum a field holds may be declared inside the entity's message, where Go
 names it `<Entity>_<Enum>`.
 
@@ -482,8 +480,10 @@ column — and the path is protojson's spelling, so `Path("displayName")` and
 claims as a write sets it: the request's digest is held to what the tenant of
 the row's namespace holds, and the row keeps the size and the URL the server
 writes ([files](files.md#4-a-file-on-an-entity)). It is a field of the entity
-itself, never inside another message, a list or a map, and the entity is
-behind the wall by a path that cannot change ([section 8](#8-what-generation-refuses)):
+itself, or inside a message the field holds, a list or a map's values, at any
+depth -- each one claimed as a write sets the whole field, and a write inside
+such a field refused ([files](files.md#a-file-inside-a-field)) -- and the
+entity is behind the wall by a path that cannot change ([section 8](#8-what-generation-refuses)):
 the file is kept in the namespace of the row's tenant, so a row has one
 tenant, for good. A file stays until it is erased
 ([files](files.md#9-when-a-file-goes)).
@@ -493,6 +493,13 @@ import "payday/asset.proto";
 
 payday.Asset manual = 34 [(orm.field) = {nullable: true}];
 ```
+
+**A picture a person edits is `payday.EditableImage`**, from
+`payday/image.proto`: the original, the crop chosen of it and the sizes made
+of that, in one field written whole
+([files](files.md#an-image-with-its-original-and-its-sizes)). It is a message
+of payday's, imported as `payday/asset.proto` is, and not one to declare again
+in the app.
 
 ### A field about a person
 
@@ -535,19 +542,25 @@ field is read like any other. Generation refuses the two on one field, and
 refuses `personal` on an edge or on the key — those are identifiers, which is
 what the trail is made of.
 
-The Secret layer (`pd.SecretBuild()`) is what keeps a secret from being
-answered with, and it keeps it from whatever leaves it: the generated verbs'
-answers and the answer of every [RPC of your own](#an-rpc-of-your-own), each
-message a stream sends, wherever the entity is in it — itself, an edge another
-row was read with, or a field of a message of yours, in a list, a map's values
-or a `oneof`'s case, at any depth. It does not look into a
-`google.protobuf.Any`, or `bytes` that hold a message: what is in one of those
-is answered as it was made. A request is not an answer, so what a caller may
-send is unchanged. A handler of an RPC of your own is in a layer of yours, and
-which side of the Secret layer that layer is on decides what it reads: stacked
-beneath it, as a layer that verifies a secret has to be, it reads the row as
-stored, secret and all, and what it answers is cleared on the way past; stacked
-above it, it reads every row with the secret already gone. To hand a secret
+The Secret layer is what keeps a secret from being answered with, and the
+gate puts it directly beneath itself: every stack built with `pd.GateBuild()`
+has it, and nothing in your list of layers names it. It keeps a secret from
+whatever leaves it: the generated verbs' answers and the answer of every
+[RPC of your own](#an-rpc-of-your-own), each message a stream sends, wherever
+the entity is in it — itself, an edge another row was read with, or a field of
+a message of yours, in a list, a map's values or a `oneof`'s case, at any
+depth. It does not look into a `google.protobuf.Any`, or `bytes` that hold a
+message: what is in one of those is answered as it was made. A request is not
+an answer, so what a caller may send is unchanged.
+
+A handler of an RPC of your own is in a layer of yours, beneath the gate and
+so beneath the Secret layer: it reads the row as stored, secret and all, as a
+layer that verifies a secret has to, and what it answers is cleared on the way
+past. The stack with no gate the deployment does its own work through
+(`Ungated`) reads it as stored too. The trail is written beneath every layer
+and clears a secret itself (see [the trail](permissions.md#8-the-audit-trail)).
+A stack with no gate that is to clear a secret all the same stacks
+`pd.SecretBuild()`. To hand a secret
 over once — a key, at the moment it is made — answer it in a field of the
 answer's own, not in the entity's secret field.
 
@@ -715,6 +728,62 @@ Three things it is worth knowing the answer to before asking:
 No selector grammar — `k in (...)`, `!k`. That is a language, and a language in
 a generator is where an `Rpc` somebody wrote is the better answer.
 
+**`range` is what a caller may bound.** A time or an integer, field by field,
+beside `by`:
+
+```proto
+list: {
+  by:    [{name: "ref"}, {name: "tenant"}]
+  range: [{name: "date_created"}, {name: "date_due"}]
+}
+```
+
+Each gives the filter two fields, `<field>_from` and `<field>_until`, asked as
+the half-open interval `[from, until)`: `from` is in it and `until` is not, so
+intervals laid end to end neither overlap nor leave a gap. Either alone bounds
+one side; neither constrains nothing. It combines as the rest of a filter
+does — `{actor: A, date_created_from: …, date_created_until: …}` is "A, in this
+interval", and two filters are either one.
+
+- **A bound is a bound when it is said.** The fields have presence, so an
+  integer's `0` and the Unix epoch are bounds like any other value and never
+  "not said".
+- **`from` not before `until` is refused**, `InvalidArgument`, equal included:
+  `[from, until)` then holds no value, so the request can match no row, and an
+  empty page would read as "there are none".
+- **A row whose field is NULL is in no interval**, of either side or both.
+- **A time is compared with what the column keeps.** Precision is not a
+  contract: a bound finer than the database stores is compared with the value
+  it stored, so keep bounds coarser than a microsecond.
+- **A Watch refuses a filter that bounds a range**, alone or beside its `ref`:
+  a watch is about the rows it names, and an interval names none.
+
+Generation refuses what it cannot bound, each with a sentence that says why: a
+string or bytes (its order is the database's collation, so the same interval
+would answer differently between deployments), a bool or an enum (asking for
+one of its values is equality, which is `by`), a message, a map, a repeated
+field, an edge, a field that does not exist, the same field twice, and a field
+whose `_from` or `_until` would be the name of another field of the filter.
+A payday entity's `list` takes nothing from an app's overlay; its ranges are
+payday's to declare.
+
+**The numbers are kept.** `by`'s fields are numbered `1, 2, …` in the order
+`by` is written. A range's two are numbered from the entity field's own number
+`n`: `<field>_from` is `1000 + 2n` and `<field>_until` is `1001 + 2n`. Adding,
+removing or reordering a `by` entry or a `range` entry moves no other filter
+field's number, so a client generated before the change asks what it asked.
+Generation refuses a `by` of a thousand entries, and a field whose two numbers
+would fall where protobuf allows none (19000–19999, or past the largest);
+bound a field numbered below 9000. A page tells a range's fields by that
+block, too: a filter field numbered 1000 or above bounds a range.
+
+**No index is required**, and `pd doctor` says when a range's field is in no
+index of the entity. Behind the wall the database has already narrowed to one
+tenant's rows when the bound is asked, and which index would serve it depends
+on that shape — so the generator does not judge it, and you do: an index that
+holds the field after what the wall narrows by, or nothing, for a table that
+stays small.
+
 **Declare an index that covers the order.** Generation *warns* rather than
 refuses — it is not wrong, only slow — but the read it names would scan the one
 table that never stops growing and sort what it found. Covered means some index
@@ -849,8 +918,8 @@ A watch sends state, so a client replaces what it holds -- and two answers about
 A version field is stamped on every write and refused to a patch document. That
 is what makes it a version rather than a field somebody can set. It is stamped at
 the microsecond, as every time the store writes is, on SQLite as on PostgreSQL,
-so the version an `Add` answers is the one a read gives, and two writes of one
-row within one microsecond leave the same version. A time is compared as it is
+so the version an `Add` answers is the one a read gives; a second write of one
+row within one microsecond is stamped a microsecond past the first. A time is compared as it is
 sent, so look a row up by its key or by the time the store answered, not by a
 time you handed in with digits below the microsecond. Only a time can be a
 version: `pd gen` refuses one on any other type (`currently, only the time
@@ -860,8 +929,9 @@ states of a row only so far -- see
 
 **A caller has to say which rows, and names them to say so.** A watch is a set
 of rows, resolved from the filters when the stream opens and compared identifier
-against identifier from then on — so **every** filter has to carry a `ref`. Two
-refusals at the call, both `InvalidArgument`. Filters that are empty:
+against identifier from then on — so **every** filter has to carry a `ref`, and
+nothing beside it. Three refusals at the call, all `InvalidArgument`. Filters
+that are empty:
 
 ```
 filters: a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open
@@ -883,6 +953,21 @@ ever told the stream about. Resolving the references at the open is also what
 makes a name that names nothing an answer rather than a stream quietly watching
 none, and what keeps a row renamed mid-stream the row that was asked for.
 
+And a filter that names its row and says something beside it — an edge, a map,
+a range bound, whatever else the entity's filter has:
+
+```
+filters[0]: a watch takes a ref and nothing beside it, and this filter also sets tenant, which only a List applies
+```
+
+The `List` reads every field a filter sets as one more condition: `{ref: X,
+tenant: T}` is X *if* it is in T. A watch that went on the `ref` and dropped the
+rest would be the same filter meaning something else, so it is refused rather
+than half-read (payday#494). It is not a permission: the watch reads X through
+the `Get` either way. "Sets" is presence, not value — a bound of `0`, a `""` or
+a `false` given on purpose is set, and a map or a list is set when it holds
+something — and the field named is the lowest-numbered one set.
+
 **A watch says a row is gone by naming it with no value.** The item carries the
 identifier, an absent value, and the RPC that did it. There are no tombstones,
 and there is deliberately no way to tell "erased" apart from "no longer yours":
@@ -895,55 +980,68 @@ caller goes on holding it for as long as the stream is open.
 
 ### What a version orders, and what it does not
 
-**A version is a time, and it orders two states of a row only as well as the
-writes were checked and the clocks that stamped them agree.** It is the clock
-of the process making the write, read before the write's statement is sent, so
-it can go back two ways:
+**A row's version never goes back.** A write stamps the later of its clock and
+a microsecond past the version the row holds, and reads that version under the
+write's own lock -- `FOR NO KEY UPDATE` on PostgreSQL; on SQLite a transaction
+that has read cannot write over a commit it did not see. So of two states of a
+row, the later one has the later version, whatever the writers' clocks say and in
+whichever order they read them:
 
 - **Writes that check nothing, racing.** A `Patch` with `date_updated_force`,
-  an `Apply` whose document tests nothing of the version, a soft `Erase`, a
-  write beneath the servers: one reads its time, a second reads a later one
-  and is executed first, and the first is executed last with the earlier time.
-  The row holds what the last write wrote, which is right; its version is
-  earlier than the one it held before.
-- **Clocks that disagree.** Two replicas whose clocks are further apart than
-  two writes of one row: the later write stamps the earlier time, checked or
-  not. A check does not prevent this one. It holds only that the write was
-  made against the state it named.
+  an `Apply` whose document tests nothing, a soft `Erase`: the one executed
+  last stamps past the one before it, even when it read its clock first.
+- **Clocks that disagree.** A replica whose clock is behind stamps a
+  microsecond past the version the row holds, checked or not, until its clock
+  passes it.
+- **Two writes in one microsecond** leave two versions, a microsecond apart.
 
-What a version still tells is whether the row changed since it was read, which
-is all a checked write asks: a version the row held before is refused after
-the row was written, even by a write that stamped an earlier time. The one
-exception is a version that comes back to exactly one the row held before --
-a writer behind by exactly the time between two writes, or two writes in one
-microsecond, above -- and a write naming it is then taken, refused by nothing.
+So a version the row held is never the one it holds again, and a write naming
+one it held before is refused (`FailedPrecondition`), however many states ago
+it was read. A version is a time and also a token: it is never earlier than the
+clock of the write that stamped it, and later than it by as much as that clock
+is behind the last writer's.
 
-So:
+What a version does not order is two states of a row written **beneath the
+servers** -- an `UPDATE` of a migration, a row put back by hand -- since those
+stamp what they say. A version is stamped at the microsecond, so a writer
+beneath the servers that wants its state ordered after the row's stamps a time
+past it.
 
-- **Write with the check** wherever two writers can meet a row -- a `Patch`
-  with `date_updated`, an `Apply` whose document tests `date_updated`. Of two
-  checked writes of one state, one is applied and the other is
-  `FailedPrecondition`; `date_updated_force` gives that up.
-- **Keep the replicas' clocks together.** The second way is as large as their
-  difference, and nothing in payday corrects it.
-- **Do not order two states of a row by their versions** across writers that
-  do neither. Two things that do order by it are the search index, whose
-  document of the row stays the earlier state until the row's next write or
-  the index made again ([search](search.md#versions-1)), and a client that
-  keeps the newer of two answers about a row by comparing versions, which
-  takes the later state for the stale one until a write stamps a later time.
+Two things order by it: the search index, whose document of a row is the one
+of the latest version it was given ([search](search.md#versions-1)), and a
+client that keeps the newer of two answers about a row by comparing versions.
 
-Why it is not otherwise: the time is stamped by the generated `bare` server,
-which the upstream generator writes, in the process and before the statement.
-Stamping it inside the statement -- from the database's clock, or one past the
-value stored -- is the alternative, and that generator's to make (payday#386).
+**Write with the check** wherever two writers can meet a row -- a `Patch` with
+`date_updated`, an `Apply` whose document tests `date_updated`. Of two checked
+writes of one state, one is applied and the other is `FailedPrecondition`;
+`date_updated_force` gives that up, and the later write's state is kept.
 
-The test app holds each of these with a clock handed in (`bare.WithClock`)
-rather than a race: `TestAVersionGoesBackByAWriteThatChecksNothing`,
-`TestAVersionGoesBackByACheckedWriteFromAClockBehind`,
-`TestAVersionThatComesBackToOneAReaderHoldsIsNoChange` and
-`TestIndexKeepsTheEarlierDocumentWhenAVersionGoesBack`; two checked writes of
-one state, `TestAPatchWhoseVersionMovedIsRefused`.
+It costs a write of a versioned row one read of the version, made inside the
+write's transaction, and makes a soft `Erase` of a versioned entity one
+transaction; an `Erase` stamps its mark with the same time as the version.
+
+`FOR NO KEY UPDATE` is the lock the write's `UPDATE` takes anyway, taken one
+statement earlier. Two writers of a row still go one at a time. A transaction
+that has added a row referring to this one -- a robot to its tenant, a booking
+to what it books -- holds `FOR KEY SHARE` on it until it ends, for the foreign
+key, and that does not hold the write up. Two such transactions that each then
+write the row both commit, one after the other. A write that changes a column
+a foreign key could name, one under a unique index that is not partial (a
+tenant's `alias`), is given `FOR UPDATE` by PostgreSQL for its `UPDATE`, read
+or no read, and waits for those transactions as any `UPDATE` of it does. So
+does a write whose recorders or admission ask for the row as it was
+(`SnapshotOptions.Previous`, as an `Erase` of an entity holding personal data
+does): that row is read `FOR UPDATE`.
+
+The test app holds it with a clock handed in (`bare.WithClock`):
+`TestAVersionNeverGoesBackByAWriteThatChecksNothing`,
+`TestACheckedWriteFromAClockBehindStepsPastTheVersion`,
+`TestAVersionNeverComesBackToOneAReaderHolds` and
+`TestIndexFollowsAWriteFromAClockBehind`; two checked writes of one state,
+`TestAPatchWhoseVersionMovedIsRefused`; two transactions each adding a robot
+to a tenant and then writing the tenant, on PostgreSQL,
+`TestTwoTransactionsAddingToATenantBothWriteIt`. The race itself is held by
+the generator's own tests, on PostgreSQL.
 
 ---
 
@@ -1451,12 +1549,13 @@ only test for whether it belongs on this list.
 | `stamp:` through a mutable or nullable step | a column that goes on saying where the row used to belong |
 | `personal` beside `secret`, on an edge, or on the key | one thing said twice, or a declaration on what the trail names a row by |
 | `(payday.field)` on a field of a message that is not an entity, or one the ORM maps to no column | a declaration nothing reads, kept as if it were |
-| a `payday.Asset` inside a message a column holds, in a list or a map's values, or `secret` | a file kept as the request named it, never claimed: another tenant's upload, or nothing, behind a URL its writer chose |
-| a `payday.Asset` field, `stamped` or not, on an entity behind no wall, one that names its tenant by a column, or one whose path to the tenant has a nullable or mutable step | a file claimed for a tenant the row no longer belongs to, or for none |
+| a `payday.Asset` field `secret`, or one that holds a `payday.Asset` -- in a message, a list or a map's values -- `secret` | a file promised to no reader that whoever knows its digest downloads |
+| a `payday.Asset` field, or one that holds one, `stamped` or not, on an entity behind no wall, one that names its tenant by a column, or one whose path to the tenant has a nullable or mutable step | a file claimed for a tenant the row no longer belongs to, or for none |
 | `agrees:` through a mutable step | an agreement true only until somebody repoints it |
 | `list:` with no `max` | an answer with no cap |
 | `list:` order not ending in the key | a cursor that repeats or skips a row |
 | `list:` order over a nullable, `secret:`, list, map, JSON or bytes column | a cursor that skips a row, or carries what is never answered with |
+| `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow; a `by` of a thousand entries | an interval each deployment answers differently, or a filter field that means two things |
 | `watch:` with no `list:` | nothing to order, filter or cap |
 | `watch:` with no `ref` in `by:` | no way to name the rows it is about |
 | `watch:` with no version field | a late answer overwriting a fresh one |

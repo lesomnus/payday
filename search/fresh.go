@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -183,6 +184,11 @@ func Note(ctx context.Context, typ string, ids ...pdid.Id) {
 }
 
 type writtenKey struct{}
+
+// What a call wrote is one app's as its frame is: another app's servers in
+// the same process read a context of this app's call with none
+// ([frame.For]), and this app's index is not asked for their rows.
+func init() { frame.OfTheCall(writtenKey{}) }
 
 // written is the rows one call wrote, as [Note] was told of them.
 //

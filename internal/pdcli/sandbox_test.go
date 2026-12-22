@@ -30,7 +30,7 @@ func TestTheSandboxIsNotWrittenByNew(t *testing.T) {
 	_, err := os.Stat(filepath.Join(dir, "wasm"))
 	x.True(os.IsNotExist(err), "pd new wrote a sandbox")
 
-	for _, v := range []string{"src/sandbox.ts", "src/sandbox-worker.ts"} {
+	for _, v := range []string{"src/sandbox.ts", "src/sandbox-worker.ts", "src/sandbox-page.tsx"} {
 		_, err := os.Stat(filepath.Join(dir, "ts", v))
 		x.True(os.IsNotExist(err), "pd new wrote %s", v)
 	}
@@ -181,6 +181,12 @@ func TestAViteConfigSomebodyEditedIsLeftAlone(t *testing.T) {
 	joined := strings.Join(steps, "\n")
 	x.Contains(joined, "optimizeDeps")
 	x.Contains(joined, "Cross-Origin-Embedder-Policy")
+	// Two again, and not the worker plugin a third was until grpc-dgram 0.1.3
+	// said its worker module has side effects: the floor installed is what
+	// a `vite build` needs now, and asks nothing of somebody's configuration.
+	x.NotContains(joined, "dgramWorker")
+	x.NotContains(joined, "worker: {")
+	x.Contains(joined, "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor+" ")
 
 	// And the rest was still written: a working copy this could not finish is
 	// not one it half-finished.
@@ -195,7 +201,7 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 
 	dir, l := scaffold(t, x)
 
-	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	steps, err := (pdcli.Sandbox{Layout: l}).Init()
 	x.NoError(err)
 
 	b, err := os.ReadFile(filepath.Join(dir, "ts", "vite.config.ts"))
@@ -210,6 +216,115 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 	// missing compression is a bigger download and not a failure that hides
 	// its cause -- so this is the only thing that would notice it going.
 	x.Contains(string(b), "brotli()")
+
+	// And a build with the variable set runs. The worker's own build keeps
+	// grpc-dgram's worker module because the package says, from 0.1.3, that
+	// it has side effects -- so that is the version installed, and the plugin
+	// that said it here before is not written. CI's fresh-app job builds it
+	// and looks, and a browser was what found it. Its other half is how
+	// sandbox.ts names the worker.
+	x.NotContains(string(b), "dgramWorker")
+	x.Contains(strings.Join(steps, "\n"), "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor+" ")
+	x.Equal("0.1.3", pdcli.DgramFloor, "the first grpc-dgram that keeps its worker module in a build; lower, and the plugin has to come back")
+	s, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+	x.NoError(err)
+	x.Contains(string(s), "import worker from './sandbox-worker.ts?worker&url'")
+	x.NotContains(string(s), "worker: new URL(", "an asset to vite build, and not a worker")
+}
+
+// The line of `ts/src/main.tsx` that picks how the page reaches the app, as
+// `pd new` writes it and as `pd sandbox init` leaves it. Written out here
+// rather than read off the package, so that a change to either is a change
+// this test is changed for.
+const (
+	pageDirect  = "const backend: Promise<Backend> = Promise.resolve(direct)"
+	pageSandbox = "const backend: Promise<Backend> = import.meta.env.VITE_PAYDAY_SANDBOX ? import('./sandbox-page.js').then((m) => m.sandboxed()) : Promise.resolve(direct)"
+)
+
+// TestAnUntouchedPageIsWiredToTheSandbox: after `pd new` and `pd sandbox
+// init`, the page reaches the app through the sandbox when it is served with
+// the variable set, behind payday's screen and overlay, and nothing else about
+// `main.tsx` changed -- it is what `pd new` wrote with one line different.
+//
+// That the branch is dropped from a build for a real server is the bundler's,
+// and is CI's fresh-app job: it builds the page both ways.
+func TestAnUntouchedPageIsWiredToTheSandbox(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	p := filepath.Join(dir, "ts", "src", "main.tsx")
+	was, err := os.ReadFile(p)
+	x.NoError(err)
+	x.Equal(1, strings.Count(string(was), pageDirect), "the line `pd sandbox init` changes is not in what `pd new` writes, once")
+
+	steps, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+
+	got, err := os.ReadFile(p)
+	x.NoError(err)
+	x.Equal(strings.Replace(string(was), pageDirect, pageSandbox, 1), string(got))
+
+	// The rest of the wiring, and the UI it draws with: payday's, so the app
+	// writes none -- and no OPFS or cross-tab code of its own either.
+	b, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox-page.tsx"))
+	x.NoError(err)
+	page := string(b)
+	x.Contains(page, "from '@lesomnus/payday/react/sandbox'")
+	x.Contains(page, "<SandboxScreen opts={opts}>")
+	x.Contains(page, "<SandboxOverlay sandbox={box}")
+	x.Contains(page, "export function sandboxed(): Promise<Backend>")
+	x.NotContains(page, "getDirectory", "the page's own OPFS code")
+	x.NotContains(page, "BroadcastChannel", "the page's own cross-tab code")
+
+	// The store's mirror is named for the generation, so a reset's old rows
+	// are not what a reload draws.
+	x.Contains(page, "store: (identity) => `${identity}@${box.state.generation ?? ''}`")
+
+	// One place goes to the root on a new generation, and the page uses it.
+	b, err = os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+	x.NoError(err)
+	x.Equal(1, strings.Count(string(b), "location."), "sandbox.ts moves the page in more than one place")
+	x.Contains(string(b), "location.replace(import.meta.env.BASE_URL)")
+	x.Contains(page, "useEffect(() => follow(box), [box])")
+	x.NotContains(page, "location.")
+	x.NotContains(page, "onGeneration", "a second place that acts on a new generation")
+
+	// And how to see it, which is the variable, kept where a build does not read it.
+	joined := strings.Join(steps, "\n")
+	x.Contains(joined, "VITE_PAYDAY_SANDBOX=tab > ts/.env.development.local")
+	x.Contains(joined, "@lesomnus/payday@^"+pdcli.PageFloor)
+	x.NotContains(joined, "onProgress", "the advice from before payday drew the wait")
+	x.NotContains(joined, "main.tsx", "a page that was replaced is not one to change")
+}
+
+// TestAPageSomebodyEditedIsLeftAlone, and is told the one line.
+func TestAPageSomebodyEditedIsLeftAlone(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+
+	p := filepath.Join(dir, "ts", "src", "main.tsx")
+	was, err := os.ReadFile(p)
+	x.NoError(err)
+	mine := strings.Replace(string(was), "void boot()", "// mine\nvoid boot()", 1)
+	x.NotEqual(string(was), mine)
+	x.NoError(os.WriteFile(p, []byte(mine), 0o644))
+
+	steps, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+
+	b, err := os.ReadFile(p)
+	x.NoError(err)
+	x.Equal(mine, string(b), "somebody's page was overwritten")
+
+	joined := strings.Join(steps, "\n")
+	x.Contains(joined, "ts/src/main.tsx is not what `pd new` wrote")
+	x.Contains(joined, pageSandbox)
+	x.Contains(joined, "docs/migrating.md", "where a page from before `Backend` is told what to do")
+
+	// And the rest was still written.
+	_, err = os.Stat(filepath.Join(dir, "ts", "src", "sandbox-page.tsx"))
+	x.NoError(err)
 }
 
 // TestTheSearchGuideIsWhatIsWritten: the Go of docs/guide/search.md § 10, each
@@ -248,8 +363,13 @@ func TestTheSearchGuideIsWhatIsWritten(t *testing.T) {
 	}
 
 	x.Contains(read(dir, "cmd", "serve.go"), blocks[0], "what a new app's Resources ends with")
-	x.Contains(read("..", "apptest", "cmd", "serve.go"), strings.Replace(blocks[1], "guard, nil)", "guard, s.searchEngine)", 1),
-		"what it becomes, which is the test app's")
+	// What it becomes for an app that declares a search and keeps no queue:
+	// no app here is one -- the test app keeps a queue, and its lines are
+	// § 12's searcher (TestTheQueueGuideIsWhatIsWritten) -- so what is held
+	// is that it is what the generated Searcher.Search does with an engine.
+	x.Contains(blocks[1], "searching, err := pd.Search(s.Walled, guard, nil)")
+	x.Contains(blocks[1], "searching.Log = log.From(ctx)")
+	x.Contains(blocks[1], "resource.WithSearch(searching))")
 	x.Contains(read(dir, "wasm", "main.go"), blocks[2], "the sandbox's interceptor")
 	x.Contains(read(dir, "wasm", "main.go"), blocks[3], "the sandbox's service")
 }

@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 import "orm.proto";
 import "payday.proto";
 import "payday/asset.proto";
+import "payday/image.proto";
 
 option features.field_presence = IMPLICIT;
 option go_package = "github.com/lesomnus/payday/internal/apptest";
@@ -184,9 +185,9 @@ message Cell {
 //
 // It is here for the gate, whose rule for an Add is not its rule for a write:
 // an edge a Patch or an Apply moves onto a row behind the wall is read through
-// the wall, and so is every row the write's own name goes through, whether or
-// not the entity has an Add. `robot` is the edge that moves, and the slug names
-// a plate through its tenant.
+// the wall, whether or not the entity has an Add. `robot` is the edge that
+// moves. The slug names a plate through its tenant, which the server behind
+// resolves within the wall.
 message Plate {
   bytes id = 1 [(orm.field) = {
     type: TYPE_UUID
@@ -336,6 +337,38 @@ message Robot {
     (payday.field) = {personal: false}
   ];
 
+  // How many runs it has made: an integer a list bounds by a range
+  // (payday#491), beside the two times it bounds -- `date_created`, which
+  // the list's index holds, and `date_attested`, which may be NULL.
+  int64 runs = 35;
+
+  // The robot's picture, and what was made of it (payday#510): files inside
+  // a column, the shape an editable image is (payday#499) -- an original, a
+  // caption beside it, and a list of variants each a file of its own. The
+  // column is one document, written whole: the gate claims every file in it
+  // for the robot's tenant as an Add, an AddMany, a Patch or an Apply sets
+  // it, and refuses a write inside it. `photos` is a list of files and
+  // `sheets` a map of them, which are the same claim of another shape; and
+  // `pd.AssetErase` counts every file in the three, a file twice in one of
+  // them twice. About no one, as the manual is.
+  Picture picture = 36 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: false}
+  ];
+  repeated payday.Asset photos = 37 [(payday.field) = {personal: false}];
+  map<string, payday.Asset> sheets = 38 [(payday.field) = {personal: false}];
+
+  // The robot's portrait, as payday's own editable image (payday#499): the
+  // message an app imports from `payday/image.proto` rather than declares, so
+  // that what `picture` proves of a message of the app's is proved of the one
+  // payday ships -- an original, a crop and the variants, claimed file by file
+  // and written whole. `picture` stays for what this has not: a value beside
+  // the files, in a message the app declared.
+  payday.EditableImage portrait = 39 [
+    (orm.field) = {nullable: true},
+    (payday.field) = {personal: false}
+  ];
+
   // Stamped on every write and refused to a patch document, so it is a version
   // and not a field. It is here because this entity declares a `watch:`, and
   // the generator refuses one without it: a watch sends state, so a client
@@ -444,6 +477,9 @@ message Robot {
       // makes this a test: the filter has to name `shared.ThingRef` and not
       // `ThingRef`, which would not resolve from here.
       by: [{name: "ref"}, {name: "tenant"}, {name: "thing"}]
+      // Bounded by intervals, numbered from each field's own number, so that
+      // the `by` above can grow without moving them (payday#491).
+      range: [{name: "date_created"}, {name: "date_attested"}, {name: "runs"}]
       size: 50
       max: 100
       // Orders a request may name beside the one above: `alias` reads robots
@@ -479,6 +515,24 @@ message RobotMoved {
 
 // Joint reaches its tenant through the Robot it is part of, which is what a
 // `via` of more than one step is for. Nothing else about it is interesting.
+// Picture is a file and what was made of it, kept whole in a column of the
+// row that shows it (`Robot.picture`): the shape of payday#499's editable
+// image, declared here so that payday's claim of a file inside a column is
+// tried against it (payday#510). The files are `original.file` and each
+// variant's; `caption` is a value beside them that holds none.
+message Picture {
+  Image original = 1;
+  string caption = 2;
+  repeated Image variants = 3;
+
+  // One file of a picture, and its size in pixels.
+  message Image {
+    payday.Asset file = 1;
+    uint32 width = 2;
+    uint32 height = 3;
+  }
+}
+
 // Pairing is two robots that work together, and the entity `agrees:` is for.
 //
 // It reaches its tenant through `lead`, which is the ordinary declaration. What

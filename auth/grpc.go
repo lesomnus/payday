@@ -41,15 +41,35 @@ func PublicDefault(method string) bool {
 // It is the two shapes and the option pair, as [grpcx.Recover] and
 // [grpcx.Closed] are: a server takes options, and a [grpcx.Chain] -- what the
 // wasm server is built from -- takes the interceptors themselves.
-func Interceptor(h Handler, r Resolver, public Public) []grpc.ServerOption {
+//
+// # Which app
+//
+// `app` is the app this chain serves, by its proto package: the generated
+// `pd.App`, the name `pdcmd.NewIn` takes. Every frame made here says it is of
+// that app ([frame.Frame.App]), and another app's servers in the same process
+// read it as no frame ([frame.For]) -- so a handler of this app that calls
+// another app's server in Go with its own context does not make that app act
+// as the person signed in here (`docs/guide/packages.md` §3).
+//
+// And every call it lets through, framed or not, is said to be that app's
+// ([frame.Serving]): what the call carries for the app besides its frame --
+// its access record's call, its reason, what it wrote -- is that app's, and
+// another app's servers read a context of it with none of that either.
+//
+// It is an argument and not an option because there is nothing safe for it
+// to default to: a chain that recorded no app would make frames every app
+// reads as its own, which is the thing it is for. An empty one panics as the
+// chain is built.
+func Interceptor(app string, h Handler, r Resolver, public Public) []grpc.ServerOption {
 	return []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(InterceptorUnary(h, r, public)),
-		grpc.ChainStreamInterceptor(InterceptorStream(h, r, public)),
+		grpc.ChainUnaryInterceptor(InterceptorUnary(app, h, r, public)),
+		grpc.ChainStreamInterceptor(InterceptorStream(app, h, r, public)),
 	}
 }
 
-func InterceptorUnary(h Handler, r Resolver, public Public) grpc.UnaryServerInterceptor {
-	of := authenticate(h, r, public)
+// InterceptorUnary is [Interceptor] for a call.
+func InterceptorUnary(app string, h Handler, r Resolver, public Public) grpc.UnaryServerInterceptor {
+	of := authenticate(app, h, r, public)
 
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		message, _ := req.(proto.Message)
@@ -63,7 +83,7 @@ func InterceptorUnary(h Handler, r Resolver, public Public) grpc.UnaryServerInte
 			return nil, err
 		}
 
-		return handler(ctx, req)
+		return handler(frame.Serving(ctx, app), req)
 	}
 }
 
@@ -100,8 +120,8 @@ var ErrChanged = errors.New("the credential or its authorization changed; reconn
 // periodically -- this cuts. `Watch` is already built so that a client which
 // was cut off reconnects and is sent what matches now, so an expiry travels a
 // road that exists. Re-checking would be a second road to the same place.
-func InterceptorStream(h Handler, r Resolver, public Public) grpc.StreamServerInterceptor {
-	of := authenticate(h, r, public)
+func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.StreamServerInterceptor {
+	of := authenticate(app, h, r, public)
 
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		ctx := context.WithValue(ss.Context(), authenticationCallKey{}, authenticationCall{method: info.FullMethod})
@@ -109,6 +129,7 @@ func InterceptorStream(h Handler, r Resolver, public Public) grpc.StreamServerIn
 		if err != nil {
 			return err
 		}
+		ctx = frame.Serving(ctx, app)
 
 		expires := id.DateExpired
 		var presenceChanged <-chan struct{}
@@ -163,16 +184,34 @@ func InterceptorStream(h Handler, r Resolver, public Public) grpc.StreamServerIn
 // authenticate is what both shapes of [Interceptor] do: the context a call is
 // served with, once whoever is calling has been worked out.
 //
-// A call that already has a frame is left alone. That is a call that did not
-// come in over the wire - one server calling another in the same process - and
-// it was vouched for when it did come in.
-func authenticate(h Handler, r Resolver, public Public) func(ctx context.Context, method string) (context.Context, Identity, error) {
+// A call that already has a frame of this app is left alone. That is a call
+// that did not come in over the wire - one server calling another in the same
+// process - and it was vouched for when it did come in. One with a frame of no
+// app, built by hand, is left alone too ([frame.For]).
+//
+// One with a frame of **another** app is a call nobody vouched for here: that
+// app's chain read the credential, and what is in the context besides -- the
+// metadata of the request that app was serving -- is not a call to this one.
+// So its frame is taken off and nothing is read in its place: a public method
+// is served to it as nobody, and any other is refused.
+func authenticate(app string, h Handler, r Resolver, public Public) func(ctx context.Context, method string) (context.Context, Identity, error) {
+	if app == "" {
+		panic("auth: an interceptor serves one app, and was told none: give it the app's proto package, `pd.App`")
+	}
 	if public == nil {
 		public = func(string) bool { return false }
 	}
 
 	return func(ctx context.Context, method string) (context.Context, Identity, error) {
-		if _, ok := frame.From(ctx); ok {
+		if f, ok := frame.From(ctx); ok {
+			if g := f.App(); g != "" && g != app {
+				if public(method) {
+					return frame.Without(ctx), Identity{}, nil
+				}
+
+				return nil, Identity{}, status.Error(codes.Unauthenticated, "who is asking?")
+			}
+
 			return ctx, Identity{}, nil
 		}
 
@@ -333,6 +372,17 @@ func authenticate(h Handler, r Resolver, public Public) func(ctx context.Context
 				// it would be whichever token's the frame was kept for. One the
 				// credential did not carry is empty, whatever the resolver said.
 				v = *v.WithTokenScope(id.Scope)
+
+				// And which credential it is, for the same reason. In a
+				// represented call that is the caller's: the credential read
+				// here is what the caller presented.
+				v = *v.WithCredentialId(id.CredentialId)
+
+				// And the app it is of, so that another app's servers in this
+				// process read it as none of theirs (`frame.For`). Over
+				// whatever the resolver said, for the reason the grant is: a
+				// resolver is asked who, not which app.
+				v = *v.WithApp(app)
 
 				md, _ := metadata.FromIncomingContext(ctx)
 				if (len(md.Get(PresenceHeader)) > 0 || len(md.Get(SubjectHeader)) > 0 || len(md.Get(RecordedHeader)) > 0) && f.Caller == nil {

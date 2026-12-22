@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 )
@@ -98,4 +100,93 @@ func TestACallThatHasEndedIsAnswered(t *testing.T) {
 	res, err := w.made(ctx)
 	x.ErrorIs(err, context.Canceled)
 	x.Nil(res)
+}
+
+// held is a client stream whose sending side stays under way until it is let
+// go, and which says when it was closed.
+type held struct {
+	connect.ClientStream
+
+	entered chan struct{}
+	leave   chan struct{}
+	closed  chan struct{}
+
+	sent atomic.Int32
+}
+
+func (h *held) hold() error {
+	h.sent.Add(1)
+	h.entered <- struct{}{}
+	<-h.leave
+
+	return nil
+}
+
+func (h *held) SendHeaders() error { return h.hold() }
+func (h *held) Send(any) error     { return h.hold() }
+func (h *held) CloseSend() error   { return h.hold() }
+
+func (h *held) Close() error {
+	close(h.closed)
+
+	return nil
+}
+
+// TestACloseWaitsForWhatIsBeingSent: the stream [Transcode] forwards on is not
+// closed while anything of its sending side is under way, and sends nothing
+// once it is closed (payday#497).
+//
+// Inside the package and against a stream of the test's own, because the two
+// calls meeting is otherwise seen only by the race detector
+// (`TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace`): here the stream
+// underneath says whether it was closed while it was sending, with no
+// detector. The fifty milliseconds are how long a `Close` that does not wait
+// is given to arrive; one that waits is never there, so a slow machine cannot
+// fail this, only pass it wrongly.
+func TestACloseWaitsForWhatIsBeingSent(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(connect.ClientStream) error
+	}{
+		{"Send", func(s connect.ClientStream) error { return s.Send(nil) }},
+		{"SendHeaders", func(s connect.ClientStream) error { return s.SendHeaders() }},
+		{"CloseSend", func(s connect.ClientStream) error { return s.CloseSend() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := require.New(t)
+
+			// Room in `entered` for every send below, so that one this lets
+			// through by mistake is counted and not waited on.
+			under := &held{entered: make(chan struct{}, 4), leave: make(chan struct{}), closed: make(chan struct{})}
+			s, err := closedAfterSend(func(context.Context, connect.Spec) (connect.ClientStream, error) {
+				return under, nil
+			})(t.Context(), connect.Spec{})
+			x.NoError(err)
+
+			sent := make(chan error, 1)
+			go func() { sent <- tc.send(s) }()
+			<-under.entered
+
+			done := make(chan error, 1)
+			go func() { done <- s.Close() }()
+
+			select {
+			case <-under.closed:
+				x.FailNow("the stream was closed while it was sending")
+			case <-time.After(50 * time.Millisecond):
+			}
+
+			close(under.leave)
+			x.NoError(<-sent)
+			x.NoError(<-done)
+			<-under.closed
+
+			// Closed, each is the end of the stream, and none reaches the
+			// stream underneath.
+			x.ErrorIs(s.Send(nil), io.EOF)
+			x.ErrorIs(s.SendHeaders(), io.EOF)
+			x.ErrorIs(s.CloseSend(), io.EOF)
+			x.EqualValues(1, under.sent.Load(), "something was sent on a closed stream")
+		})
+	}
 }

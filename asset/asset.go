@@ -12,12 +12,13 @@
 //
 // The upload is in one of two ways, and a client asks which first ([Handler]):
 // with the digest and the size, which it computed, the handler answers that
-// the store holds the file already, or with a URL the store signed for the
-// bytes to be sent straight to it (a bucket: [flob.UploadPresigner]), or with
-// its own upload path, where the bytes are sent to the server and the server
-// computes the digest ([Store.Upload]). A file sent straight to a bucket is in
-// no namespace until a claim takes it into one, and so is downloaded once a
-// row refers to it.
+// the tenant's namespace holds the file already, or with a URL the store
+// signed for the bytes to be sent straight to it for that tenant (a bucket:
+// [flob.NamespaceUploader]), or with its own upload path, where the bytes are
+// sent to the server and the server computes the digest ([Store.Upload]). A
+// file sent straight to a bucket is kept under the tenant the URL was signed
+// for and is in no namespace until a claim of that tenant takes it in, and so
+// is downloaded once a row refers to it.
 //
 // The bytes never travel through an RPC. A message is held whole in memory,
 // capped at the server's message size and a third larger again as a browser's
@@ -26,39 +27,69 @@
 // that a second request costs more than the bytes do, and its limit is what
 // keeps it from becoming the door again.
 //
-// # The digest is the access right
+// # A file is reached by its tenant and its digest
 //
-// Whoever knows a file's digest, and may call the upload and the download
-// methods, can write it on a row and download it. A digest is SHA-256 and is
-// not guessed: it is known by having the file, or by having read a row that
-// holds it. That fits a file anybody who has seen it may go on seeing -- a
-// portrait, a logo. An app that needs access decided file by file builds it
-// itself; nothing here decides it.
+// A file is in a tenant's namespace because bytes were sent for that tenant:
+// uploaded to a path that names it ([Store.Upload]), uploaded straight to a
+// bucket by a URL signed for it and taken in by a claim of its row
+// ([Store.Claim]), written inside a call that writes one of its rows
+// (`embedded`), or copied there by the app's own code ([Store.Copy]). Nothing
+// else puts one there. A download, a claim and an ask each look in the
+// namespace of the tenant they are for, and a claim at that tenant's own
+// upload too, and nowhere else.
+//
+// So reaching a file takes naming a tenant whose namespace holds it, and its
+// digest. The digest alone is nothing: that another tenant holds the same
+// bytes -- or that the store's pool does, where flob keeps them once for every
+// namespace -- is not something a claim, an ask or a download for this tenant
+// finds, and each answers a digest another tenant holds as it answers one
+// nobody holds, by the same requests to the store. That is the whole of what
+// this package decides.
+//
+// What it does not decide is who may name which tenant. The handler admits a
+// call by the app's chain and, on its own, does not compare the tenant in the
+// path with the caller's: whether a caller of one tenant may upload to, or
+// download from, another's namespace is the app's to say. It says it in one
+// option, [WithTenantRule], with a rule of this package's -- the caller's own
+// tenant only ([OwnTenant]), the tenants the wall lets it see ([InScope]), its
+// own question ([TenantsBy]), one for uploads and another for downloads
+// ([ByMethod]) -- or of its own; a tenant a rule refuses is answered as one
+// that is not there ([ErrTenantRefused]). And a row's tenant is what the
+// layers in front say it is: a claim is asked for the row's tenant, not the
+// caller's, and no rule is asked of it, nor of [Store.Copy], which only the
+// app's own code calls. A digest is SHA-256 and is not guessed,
+// but it is not a secret either -- it is on every row that refers to the file
+// -- and so it is not what admits anybody to anything.
 //
 // # A namespace a tenant
 //
 // The files are kept in flob namespaces, and the one a row's files are in is
 // named after the row's tenant ([NamespaceOf]): the same name is the segment
-// of the URL before the digest. The name says where a file is, and not who
-// may have it. It is kept because a [flob.Stores] tells its stores apart by
-// it: an app that keeps some tenants' files in another bucket hands in stores
-// whose `Use` routes by the name, and nothing here changes for it.
+// of the URL before the digest. It is also what a [flob.Stores] tells its
+// stores apart by: an app that keeps some tenants' files in another bucket
+// hands in stores whose `Use` routes by the name, and nothing here changes for
+// it.
 //
 // An upload lands in the namespace its URL names, or the caller's own tenant's
 // for none, and a claim finds the file in the namespace of the row's tenant.
-// One the namespace does not hold and the store's pool does -- uploaded under
-// another name, or straight to the bucket -- the claim takes into the
-// namespace ([flob.PoolLinker]): whoever knows the digest may write it on a
-// row, wherever the bytes were sent. A store that cannot link from its pool
-// finds only what the namespace holds.
+// A file uploaded for one tenant and written on a row of another is not
+// found: the client uploads for the row's tenant, or the app, having decided
+// the caller may, copies it there with [Store.Copy]. flob's [flob.PoolLinker],
+// which would take a blob from the pool into a namespace by its digest alone,
+// is not used, nor [flob.UploadPresigner], whose uploads land in the pool and
+// only that would take into a namespace.
 //
 // # A file nothing refers to
 //
 // Is kept. A file uploaded and never written on a row, and one a row let go of
 // -- the row erased, its field changed or cleared -- stays where it is. Which
-// files no row refers to is not a question this package asks: the store's own
-// tools answer it where they can ([flob.Reclaimer] for bytes no namespace
-// holds any more, a bucket's lifecycle rules), and the operator runs them.
+// files no row refers to is not a question this package asks, and the store's
+// own tools do not answer it either: [flob.Reclaimer], which the operator
+// runs, takes only bytes no namespace holds any more -- an upload straight to
+// a bucket that no row claimed, once it is older than the reclaim's grace,
+// and what an erasure left -- and a bucket's lifecycle rules know nothing of
+// rows. A file in a namespace, uploaded through the server, claimed or let go
+// of by its row, stays there until it is erased.
 //
 // An app that has to be rid of files now -- a person forgotten -- erases them
 // ([Store.Erase], through the generated `pd.AssetErase`, which asks the rows
@@ -77,10 +108,12 @@
 // download, each a call of a method of its own ([MethodUpload],
 // [MethodDownload]) through the app's own interceptors, which admit it, with
 // the bytes moved once they have -- or, on a store that signs URLs, moved
-// between the client and the store, by a URL the handler answers with. It is
+// between the client and the store, by a URL the handler answers with: for an
+// upload, one signed for the namespace the path names. It is
 // the one part of this package that knows who is calling, and it asks only
 // which tenant is the caller's own, for a path that names it as `_` or names
-// none.
+// none -- and, given a [TenantRule], whether the caller may name the tenant
+// the path does.
 //
 // # What it does not know
 //
@@ -151,7 +184,8 @@ type Options struct {
 	RedirectTTL time.Duration
 
 	// UploadTTL is how long a URL the store signs for an upload is good for,
-	// on a store that signs them ([flob.UploadPresigner]); see [Handler].
+	// on a store that signs them for a namespace ([flob.NamespaceUploader]);
+	// see [Handler].
 	UploadTTL time.Duration
 }
 

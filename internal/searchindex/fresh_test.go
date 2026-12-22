@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
+	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/search"
 )
@@ -169,4 +170,30 @@ func texts(d search.Doc) []string {
 		out = append(out, l.Text)
 	}
 	return out
+}
+
+// What a call wrote is one app's, as its frame is: a server of another app in
+// the same process, entered with the context of this app's call, notes its
+// rows to nobody, and this app's index is not asked about them.
+func TestFreshIsOneAppsCall(t *testing.T) {
+	x := require.New(t)
+	g := newRig(t)
+	tenant, id := pdid.New(2), pdid.New(7)
+	g.r.set(search.Row{Doc: robot(id, tenant, "arm", t0)})
+
+	ctx := frame.Serving(g.ctx, "app")
+	_, err := search.Fresh{Indexer: g.x}.Unary()(ctx, "req", freshInfo, func(ctx context.Context, req any) (any, error) {
+		search.Note(frame.For(ctx, "other"), "robot", id)
+		return "res", nil
+	})
+	x.NoError(err)
+	x.Empty(g.e.Ops(), "the other app's row was indexed by this app's call")
+
+	// This app's own, as ever.
+	_, err = search.Fresh{Indexer: g.x}.Unary()(ctx, "req", freshInfo, func(ctx context.Context, req any) (any, error) {
+		search.Note(frame.For(ctx, "app"), "robot", id)
+		return "res", nil
+	})
+	x.NoError(err)
+	x.NotEmpty(g.e.Ops())
 }

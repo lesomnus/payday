@@ -296,7 +296,7 @@ func TestResourceProjectorUsesHistoricalCustomScope(t *testing.T) {
 	x.NoError(err)
 	changed, err := b.Walled.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{Ref: first.Ref(), Alias: z.Ptr("denied"), DateUpdated: first.GetDateUpdated()}.Build())
 	x.NoError(err)
-	project := pd.ResourceProjector(b.Ent, bare.Scopes{pd.Wall(), historicalScope{}}, closedGuard)
+	project := relatedSink(t, b, nil, historicalScope{}).ResourceProjector(closedGuard)
 	got, err := project(b.as(ctx), first)
 	x.NoError(err)
 	x.NotNil(got)
@@ -412,7 +412,8 @@ func TestResourceHardDeletionUsesCurrentRelationScope(t *testing.T) {
 	x.NoError(err)
 	_, err = b.Walled.Pairing().Erase(b.as(ctx), pair.Ref())
 	x.NoError(err)
-	project := pd.ResourceProjector(b.Ent, pd.Wall(), closedGuard)
+	sink := relatedSink(t, b, nil)
+	project := sink.ResourceProjector(closedGuard)
 	got, err := project(b.as(ctx), pair)
 	x.NoError(err)
 	x.NotNil(got, "the hard-deleted root is authorized from its recorded foreign keys")
@@ -426,7 +427,7 @@ func TestResourceHardDeletionUsesCurrentRelationScope(t *testing.T) {
 	// root predicate is nil; it must remain a valid query.
 	guard := closedGuard
 	guard.Policy = console{}
-	got, err = pd.ResourceProjector(b.Ent, pd.Wall(), guard)(b.as(ctx), pair)
+	got, err = sink.ResourceProjector(guard)(b.as(ctx), pair)
 	x.NoError(err)
 	x.NotNil(got)
 }
@@ -445,7 +446,7 @@ func TestResourceSnapshotCannotAuthorizeUsingRedactedSecret(t *testing.T) {
 	// The public image has no secret, but that cannot make an IS NULL read rule
 	// grant access. The omitted SQL column makes the unsupported rule fail closed.
 	v.SetSecret(nil)
-	got, err := pd.ResourceProjector(b.Ent, secretReadScope{}, closedGuard)(b.as(ctx), v)
+	got, err := relatedSink(t, b, nil, secretReadScope{}).ResourceProjector(closedGuard)(b.as(ctx), v)
 	x.Error(err)
 	x.Nil(got)
 }

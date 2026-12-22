@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/lesomnus/z"
@@ -14,13 +13,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/relation"
-	"github.com/lesomnus/payday/resource"
 
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/server/bare"
@@ -28,8 +25,7 @@ import (
 )
 
 // The Go examples docs/guide/relationships.md gives, run: a set at field 3
-// whose members an engine answers, a projector that asks the engine about
-// each event a subscriber would be sent, and the adapter a relation.Guard asks
+// whose members an engine answers, and the adapter a relation.Guard asks
 // about reads and writes. What is under test is where each
 // answer lands and that it only narrows -- the engine itself is a map.
 
@@ -229,53 +225,6 @@ func TestRelationshipsGuideSetsHideARowOutsideTheEnginesCells(t *testing.T) {
 	x.Greater(e.count()-before, 1, "without the call's memory each query asks again, which is why it is there")
 }
 
-// viewable is the guide's `resource.Project`: what the generated projector
-// lets through, and then only a Robot every party of the subscriber may view.
-//
-// The generated projector goes first so that the wall and the scope answer
-// before the engine is asked: a row they hide costs no round trip, and nothing
-// the engine says can bring it back.
-func viewable(e *engine, next resource.Project) resource.Project {
-	return func(ctx context.Context, m proto.Message) (proto.Message, error) {
-		v, err := next(ctx, m)
-		if v == nil || err != nil {
-			return v, err
-		}
-		r, ok := v.(*app.Robot)
-		if !ok {
-			return v, nil
-		}
-		id, err := pdid.From(r.GetId())
-		if err != nil {
-			return nil, err
-		}
-
-		// The parties the gate asks: the person, and the device or agent they
-		// came through unless it acts by a delegation, which is the person's
-		// authority alone (docs/guide/representing.md). The generated
-		// projector already did this for the wall; this check is the app's,
-		// so the app does it again.
-		f := frame.Must(ctx)
-		parties := []pdid.Id{f.Actor}
-		if f.Caller != nil && !f.Delegated {
-			parties = append(parties, f.Caller.Actor)
-		}
-		for _, p := range parties {
-			ok, err := e.Check(ctx, named(id), "view", named(p))
-			if err != nil {
-				// Ends the subscription, Unavailable: subscribe again. Nil
-				// here would be "may not view", and an engine that is down
-				// would quietly empty every stream instead of ending them.
-				return nil, status.Error(codes.Unavailable, "relationships are unavailable")
-			}
-			if !ok {
-				return nil, nil
-			}
-		}
-		return v, nil
-	}
-}
-
 // subscribed is the stream of a ResourceService.Watch as the server is handed
 // it once gRPC has dispatched it and authentication has run: the subscriber's
 // frame is already on its context.
@@ -289,128 +238,6 @@ type subscribed struct {
 func (s *subscribed) Context() context.Context      { return s.ctx }
 func (s *subscribed) SendHeader(metadata.MD) error  { close(s.ready); return nil }
 func (s *subscribed) Send(v *pdpb.WatchEvent) error { s.sent <- v; return nil }
-
-// The event of a Robot the engine says the subscriber may not view is not
-// sent; the one of a Robot it may is. Represented, both parties are asked
-// unless the caller is delegated.
-func TestRelationshipsGuideProjectorHidesAnEventTheEngineDenies(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		// whether the person came through the station, and by a delegation
-		represented, delegated bool
-		// who may view which Robot, by alias: "holder" and "station"
-		grants map[string][]string
-	}{
-		{
-			name:   "direct",
-			grants: map[string][]string{"shown": {"holder"}},
-		},
-		{
-			// The person may view both; the station only one. The other is
-			// hidden for the station's sake.
-			name:        "represented",
-			represented: true,
-			grants:      map[string][]string{"shown": {"holder", "station"}, "hidden": {"holder"}},
-		},
-		{
-			// The station may view nothing, and is not asked.
-			name:        "delegated",
-			represented: true,
-			delegated:   true,
-			grants:      map[string][]string{"shown": {"holder"}},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			x := require.New(t)
-			b, ctx := build(t)
-
-			v, err := b.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{
-				Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
-				Alias:  "station",
-			}.Build())
-			x.NoError(err)
-			station := mustId(x, v.GetId())
-
-			// Written before anybody subscribes, so neither Add is an event
-			// the stream could be sent.
-			robots := map[string]*app.Robot{}
-			for _, alias := range []string{"hidden", "shown"} {
-				r, err := b.Ungated.Robot().Add(ctx, app.RobotAddRequest_builder{
-					Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
-					Alias:  alias,
-				}.Build())
-				x.NoError(err)
-				robots[alias] = r
-			}
-
-			e := newEngine()
-			subjects := map[string]pdid.Id{"holder": b.Holder, "station": station}
-			for alias, who := range tc.grants {
-				for _, w := range who {
-					e.grant(named(mustId(x, robots[alias].GetId())), "view", named(subjects[w]))
-				}
-			}
-
-			walled, err := pd.NewSink(b.Ent, bare.WithMinter(pd.Minter()), bare.WithScope(pd.Wall()))
-			x.NoError(err)
-			project := viewable(e, walled.ResourceProjector(cmd0.Server.Guard(b.Policy)))
-			resources, err := pd.Resources(b.Watch, project)
-			x.NoError(err)
-
-			f := frame.New(b.Holder, b.Tenant, frame.Whole()).WithScope(frame.Only(b.Tenant))
-			if tc.represented {
-				f.Caller, f.Delegated = &frame.Principal{Actor: station, Tenant: b.Tenant}, tc.delegated
-			}
-			if tc.delegated {
-				// What the verifier says the delegation covers: a Robot's
-				// row is a read of its Get (docs/guide/representing.md).
-				f.Covers = func(m string) bool { return m == app.RobotService_Get_FullMethodName }
-			}
-			sctx, cancel := context.WithCancel(frame.Into(ctx, f))
-			defer cancel()
-			s := &subscribed{ctx: sctx, ready: make(chan struct{}), sent: make(chan *pdpb.WatchEvent, 16)}
-			done := make(chan error, 1)
-			go func() { done <- resources.Watch(pdpb.WatchRequest_builder{}.Build(), s) }()
-			select {
-			case <-s.ready:
-			case err := <-done:
-				t.Fatalf("watch ended before it was subscribed: %v", err)
-			case <-time.After(5 * time.Second):
-				t.Fatal("watch was not subscribed")
-			}
-
-			// The hidden one first: had it been sent, it would be the first
-			// Robot the stream says anything about.
-			for _, alias := range []string{"hidden", "shown"} {
-				r := robots[alias]
-				x.NoError(b.Watch.Transaction(ctx, "/guide/Rename", func(ctx context.Context) error {
-					_, err := b.Ungated.Robot().Patch(ctx, app.RobotPatchRequest_builder{
-						Ref:         r.Ref(),
-						Alias:       z.Ptr(alias + "-renamed"),
-						DateUpdated: r.GetDateUpdated(),
-					}.Build())
-					return err
-				}))
-			}
-
-			for {
-				select {
-				case event := <-s.sent:
-					got := &app.Robot{}
-					if !event.HasValue() || event.GetValue().UnmarshalTo(got) != nil {
-						continue
-					}
-					x.Equal("shown-renamed", got.GetAlias())
-					return
-				case err := <-done:
-					t.Fatalf("watch ended: %v", err)
-				case <-time.After(5 * time.Second):
-					t.Fatal("the event the engine allows was not sent")
-				}
-			}
-		})
-	}
-}
 
 // adapter is the guide's adapter: each item a call asks, put to the engine
 // for every party of the call -- a read as `view`, a Patch or an Erase as

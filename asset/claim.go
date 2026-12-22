@@ -21,11 +21,13 @@ import (
 // caller's; see the package comment.
 //
 //   - Nil is nil: a request that did not set the field.
-//   - A `ref` is found by its digest in the tenant's namespace, or in the
-//     store's pool -- uploaded under another namespace, or straight to a
-//     bucket -- and then taken into the namespace. One the store holds
-//     nowhere is FailedPrecondition, at `ref.digest`: the request is well
-//     written and names nothing.
+//   - A `ref` is found by its digest in the tenant's namespace, or, on a
+//     store a client uploads straight to, in the tenant's own upload there,
+//     which is taken into the namespace now ([flob.NamespaceUploader]); and
+//     nowhere else. One neither holds is FailedPrecondition, at
+//     `ref.digest`: the request is well written and names nothing of this
+//     tenant's -- the same refusal, by the same requests to the store,
+//     whether another tenant holds the digest or nobody does.
 //   - `embedded` is stored in the tenant's namespace, up to the limit.
 //
 // What it answers with has `ref.size` from the store and `ref.url` from
@@ -98,27 +100,80 @@ func (s *Store) Claim(ctx context.Context, tenant pdid.Id, a *pdpb.Asset) (*pdpb
 }
 
 // find is the size of `d` in the tenant's namespace, held to what the
-// request said.
+// request said, and [errUnclaimable] where the namespace does not hold it.
+// Where it does not and the store takes uploads made straight to it for one
+// namespace ([flob.NamespaceUploader]: a bucket), the tenant's own upload of
+// `d` is taken in now, and found.
 //
-// Whether the file is there and nothing more: who uploaded it is not asked,
-// since the digest is the access right (see the package comment). So a file
-// the store's pool holds under another namespace -- uploaded for another
-// tenant, or straight to a bucket, which leaves it in no namespace at all --
-// is taken into this one here ([flob.PoolLinker]), and found. A store that
-// cannot link from its pool finds only what the namespace holds.
+// The namespace and its own upload, and nothing else. A file another tenant's
+// namespace holds, or the store's pool -- where flob keeps one copy of the
+// bytes for every namespace -- is not looked for, and not taken in.
+// [flob.PoolLinker] would put the file in this namespace on the strength of
+// its digest alone: that is how a caller of one tenant who knew a digest of
+// another's once got the file into its own namespace and downloaded it from
+// there, and how the three answers an ask gave told whether anybody held a
+// digest at all and confirmed a size guessed for it. An upload straight to a
+// bucket is not that: the bucket keeps it under the namespace the URL was
+// signed for, so what [flob.NamespaceUploader.TakeUpload] takes is bytes
+// somebody sent for this tenant, and for a digest only another tenant's
+// upload put in the pool it is [flob.ErrNotExist], by the same requests as a
+// digest nobody holds. Who sent the bytes for which tenant is what puts a
+// file in a namespace (see the package comment); a copy between two is
+// [Store.Copy], the app's to call.
 //
-// This is the one place a claim looks, and an ask ([Store.ask]) looks here
-// first too, so that bytes the store holds anywhere are not uploaded again.
+// This is the one place a claim looks. An ask ([Store.ask]) looks only in
+// the namespace ([inNamespace]) and takes nothing in: the bytes it asks about
+// are still to be sent, and a take is a claim's.
 func (s *Store) find(ctx context.Context, tenant pdid.Id, d flob.Digest, said int64) (int64, error) {
 	held := s.stores.Use(NamespaceOf(tenant))
+	size, err := inNamespace(ctx, held, d, said)
+	if !errors.Is(err, errUnclaimable) {
+		return size, err
+	}
+
+	u, ok := flob.AsNamespaceUploader(held)
+	if !ok {
+		return 0, errUnclaimable
+	}
+
+	// The size said, which the take holds the upload to. Zero is the
+	// upload's own size to flob, as zero is "any size" for a file the
+	// namespace holds; harmless here, since the upload is this tenant's and
+	// its size was fixed by the signature it was sent with -- a size
+	// checked, not one that grants anything.
+	m, err := u.TakeUpload(ctx, flob.Meta{Digest: d, Size: said})
+	switch {
+	case err == nil:
+		return m.Size, nil
+	case errors.Is(err, flob.ErrAlreadyExists):
+		// Taken in by another claim of the same upload since the look
+		// above, or by a take that wrote the reference and stopped: the
+		// namespace holds it, which is all this asked.
+		return inNamespace(ctx, held, d, said)
+	case errors.Is(err, flob.ErrNotExist):
+		return 0, errUnclaimable
+	case errors.Is(err, flob.ErrDigestMismatch) && said != 0:
+		// What flob answers a size said that is not the upload's, having
+		// taken nothing: the refusal of the same mistake about a file the
+		// namespace holds. flob answers it as well for an upload whose
+		// stored checksum is not the digest's, which only something other
+		// than a URL it signed could have written and which these words
+		// then misname; with no size said, that one is the store's failure
+		// below.
+		return 0, wrongSize()
+	default:
+		return 0, failed(ctx, err)
+	}
+}
+
+// inNamespace is the size of `d` in `held`, a tenant's namespace, held to the
+// size said; [errUnclaimable] where the namespace does not hold it.
+func inNamespace(ctx context.Context, held flob.Store, d flob.Digest, said int64) (int64, error) {
 	size, err := sizeIn(ctx, held, d)
 	switch {
 	case err == nil:
 	case errors.Is(err, flob.ErrNotExist):
-		size, err = linkPool(ctx, held, d, said)
-		if err != nil {
-			return 0, err
-		}
+		return 0, errUnclaimable
 	default:
 		return 0, failed(ctx, err)
 	}
@@ -127,40 +182,6 @@ func (s *Store) find(ctx context.Context, tenant pdid.Id, d flob.Digest, said in
 	}
 
 	return size, nil
-}
-
-// linkPool takes `d` from the pool of `held` into it, and answers with its
-// size: [errUnclaimable] where the pool does not hold it, or the store cannot
-// link from its pool, and the refusal of a size that is not said where the
-// pool's blob is of another.
-func linkPool(ctx context.Context, held flob.Store, d flob.Digest, said int64) (int64, error) {
-	l, ok := flob.AsPoolLinker(held)
-	if !ok {
-		return 0, errUnclaimable
-	}
-
-	m, err := l.LinkPool(ctx, flob.Meta{Digest: d, Size: said})
-	switch {
-	case err == nil:
-		return m.Size, nil
-	case errors.Is(err, flob.ErrAlreadyExists):
-		// Linked by another claim of the same file since the look above:
-		// it is there, which is all this asked.
-		size, err := sizeIn(ctx, held, d)
-		if err != nil {
-			return 0, failed(ctx, err)
-		}
-		return size, nil
-	case errors.Is(err, flob.ErrNotExist):
-		return 0, errUnclaimable
-	case errors.Is(err, flob.ErrDigestMismatch):
-		// What flob answers a size said that is not the blob's, having
-		// linked nothing: the refusal of the same mistake about a file the
-		// namespace held already.
-		return 0, wrongSize()
-	default:
-		return 0, failed(ctx, err)
-	}
 }
 
 // embed stores `b` in the tenant's namespace and answers with its digest and

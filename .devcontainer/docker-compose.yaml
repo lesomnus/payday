@@ -4,6 +4,10 @@ services:
       context: .
       dockerfile: Dockerfile
     command: sleep infinity
+    # Without an init, `sleep` is PID 1 and reaps nothing: every process whose
+    # parent exits first is left as a zombie until the container stops, and
+    # enough of them use up the `pids` limit below so that nothing can fork.
+    init: true
 
     user: "1000"
     privileged: true

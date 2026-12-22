@@ -830,14 +830,16 @@ func TestAWriteNothingCouldRecordIsUndone(t *testing.T) {
 
 		_, before := counts(x, "arm-undone")
 
-		err := add(sink(t, answers{err: errors.New("the queue is down")}), "arm-undone")
+		down := errors.New("the queue is down")
+		err := add(sink(t, answers{err: down}), "arm-undone")
 
 		// Internal whatever the recorder answered with, since keeping the
 		// trail is this server's job rather than anything the caller asked
-		// for; the words are kept so a log says which recorder gave up on
-		// what. See `record`.
+		// for. The words are the server's; what the recorder said is beneath
+		// them, for the app and its log. See `record`.
 		x.Equal(codes.Internal, status.Code(err))
-		x.ErrorContains(err, "the queue is down")
+		x.Equal("record the write by "+app.RobotService_Add_FullMethodName, status.Convert(err).Message())
+		x.ErrorIs(err, down)
 
 		rows, trail := counts(x, "arm-undone")
 		x.Zero(rows, "the write a recorder refused is in the database")

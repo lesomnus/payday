@@ -34,6 +34,9 @@ import type { Schema } from './jsonschema.js'
  * globals they need.
  */
 export interface MonacoLike {
+	/** Monaco base CSS when the page serves it from an unreadable cross-origin sheet. */
+	readonly cssText?: string
+
 	readonly editor: {
 		create(el: HTMLElement, opts: Record<string, unknown>): Editor
 		/**
@@ -90,6 +93,30 @@ const style = {
 	half: { flex: 1, minWidth: 0, height: '100%' },
 } satisfies Record<string, CSSProperties>
 
+// Monaco puts theme colours in its shadow root but bundlers put the base
+// editor CSS in the document. Keep only editor rules, even in a combined
+// production sheet. Never adopt a whole app stylesheet into the panel.
+function editorCSS(doc: Document): string {
+	const rules: string[] = []
+	for (const sheet of Array.from(doc.styleSheets)) {
+		if (sheet.disabled) continue
+		let list: CSSRuleList
+		try {
+			list = sheet.cssRules
+		} catch {
+			// Browsers restrict access to cross-origin sheets.
+			continue
+		}
+		for (const rule of Array.from(list)) {
+			if (!('selectorText' in rule) || typeof rule.selectorText !== 'string') continue
+			if (rule.selectorText.split(',').every(s => /\.(monaco[-\w]*|codicon[-\w]*)\b/.test(s))) {
+				rules.push(rule.cssText)
+			}
+		}
+	}
+	return rules.join('\n')
+}
+
 /**
  * Code is the document, edited.
  *
@@ -141,6 +168,7 @@ export function Code(props: {
 	debounceMs?: number
 }): ReactNode {
 	const box = useRef<HTMLDivElement>(null)
+	const stylesheet = useRef<HTMLStyleElement>(null)
 
 	// Kept in a ref and left out of the deps below, because an editor is not
 	// something anything swaps mid-life -- and because a caller writing
@@ -201,6 +229,10 @@ export function Code(props: {
 		const live = monaco.editor.createModel(props.value, 'json', uri)
 		mine.current = live
 
+		const css = stylesheet.current
+		if (css && el.getRootNode() !== el.ownerDocument) {
+			css.textContent = monaco.cssText ?? editorCSS(el.ownerDocument)
+		}
 		const editor = monaco.editor.create(el, { ...opts, model: live })
 
 		const shut: (() => void)[] = [
@@ -265,6 +297,7 @@ export function Code(props: {
 
 	return (
 		<div style={style.box}>
+			<style ref={stylesheet} />
 			<div ref={box} style={style.half} />
 			{split && <div ref={other} style={{ ...style.half, borderLeft: '1px solid #2c2c2c' }} />}
 		</div>

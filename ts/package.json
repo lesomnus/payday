@@ -1,6 +1,6 @@
 {
 	"name": "@lesomnus/payday",
-	"version": "0.1.13",
+	"version": "0.1.15",
 	"description": "The client half of a payday app: the identifier and the slug a row is named by, a local store of what one caller may see, and reads that keep themselves up to date",
 	"license": "Apache-2.0",
 	"author": "lesomnus",
@@ -62,6 +62,10 @@
 			"types": "./dist/src/react/devtools.d.ts",
 			"import": "./dist/src/react/devtools.js"
 		},
+		"./react/sandbox": {
+			"types": "./dist/src/react/sandbox.d.ts",
+			"import": "./dist/src/react/sandbox.js"
+		},
 		"./asset": {
 			"types": "./dist/src/asset/index.d.ts",
 			"import": "./dist/src/asset/index.js"
@@ -97,6 +101,7 @@
 		"@connectrpc/connect": "^2.1.2",
 		"@lesomnus/grpc-dgram": "^0.1.1",
 		"@types/react": "^19.2.2",
+		"@types/react-dom": "^19.3.0",
 		"typescript": "~7.0.2",
 		"vitest": "^5.0.5"
 	},
@@ -104,8 +109,9 @@
 		"@bufbuild/protobuf": "^2",
 		"@connectrpc/connect": "^2",
 		"@lesomnus/grpc-dgram": "^0.1.1",
+		"monaco-editor": ">=0.40",
 		"react": "^18 || ^19",
-		"monaco-editor": ">=0.40"
+		"react-dom": "^18 || ^19"
 	},
 	"peerDependenciesMeta": {
 		"@bufbuild/protobuf": {
@@ -121,6 +127,9 @@
 			"optional": true
 		},
 		"monaco-editor": {
+			"optional": true
+		},
+		"react-dom": {
 			"optional": true
 		}
 	}

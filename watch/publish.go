@@ -123,6 +123,11 @@ func message(v any) proto.Message {
 
 type key struct{}
 
+// What a call wrote, and which call it is, are one app's as its frame is:
+// another app's servers in the same process read a context of this app's call
+// with neither ([frame.For]), and announce nothing on this app's broker.
+func init() { frame.OfTheCall(key{}, callKey{}) }
+
 func into(ctx context.Context, v *changes) context.Context {
 	return context.WithValue(ctx, key{}, v)
 }

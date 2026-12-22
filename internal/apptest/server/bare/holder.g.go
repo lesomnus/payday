@@ -21,6 +21,7 @@ import (
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	time "time"
 	uuid "uuid"
 )
 
@@ -134,6 +135,26 @@ func (s HolderServiceServer) image(v *apptest.Holder) *apptest.Holder {
 		}
 	}
 	return out
+}
+func (s HolderServiceServer) stamp(ctx context.Context, p predicate.Holder) (time.Time, error) {
+	q := s.Db.Holder.Query().Where(p).Select(entHolder.FieldDateUpdated)
+	q.Modify(func(q *sql.Selector) {
+		switch s.Db.Dialect() {
+		case dialect.SQLite:
+		case dialect.Postgres:
+			q.For(sql.LockNoKeyUpdate)
+		default:
+			q.ForUpdate()
+		}
+	})
+	v, err := q.Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return s.now(), nil
+		}
+		return time.Time{}, err
+	}
+	return stampAfter(s.now(), v.DateUpdated), nil
 }
 
 // create is the row an Add of `req` writes, as a builder not yet saved,
@@ -296,11 +317,7 @@ func (s holderAddRuled) Add(ctx context.Context, req *apptest.HolderAddRequest) 
 }
 
 func (s HolderServiceServer) Get(ctx context.Context, req *apptest.HolderGetRequest) (*apptest.Holder, error) {
-	p, err := HolderPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := HolderPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -496,6 +513,25 @@ func (s HolderServiceServer) Apply(ctx context.Context, req *apptest.HolderApply
 	return s.apply(ctx, req.GetRef(), req.GetPatch(), apptest.HolderService_Apply_FullMethodName)
 }
 
+func (s HolderServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.HolderRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return HolderGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := HolderPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Holder.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Holder not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s HolderServiceServer) apply(ctx context.Context, ref *apptest.HolderRef, doc *patchpb.Patch, by string) (*apptest.Holder, error) {
 	plan := &ormpatch.Plan{Entity: holderOrmEntity}
 	if doc != nil {
@@ -534,7 +570,7 @@ func (s HolderServiceServer) apply(ctx context.Context, ref *apptest.HolderRef, 
 	st := s
 	st.Db = tx.Db
 
-	k, err := HolderGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -581,7 +617,11 @@ func (s HolderServiceServer) apply(ctx context.Context, ref *apptest.HolderRef, 
 		}
 		q.Modify(mod)
 		if !plan.WritesTo(13) {
-			q.SetDateUpdated(st.now())
+			next, err := st.stamp(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			q.SetDateUpdated(next)
 		}
 		tx.Writing()
 		if n, err := q.Save(ctx); err != nil {
@@ -636,16 +676,12 @@ func (s HolderServiceServer) Erase(ctx context.Context, req *apptest.HolderRef) 
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := HolderPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := HolderPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
 
-	tx, err := join(ctx, s.Db, s.Rec != nil || s.admission != nil, s.admission != nil)
+	tx, err := join(ctx, s.Db, true, s.admission != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -679,10 +715,14 @@ func (s HolderServiceServer) Erase(ctx context.Context, req *apptest.HolderRef) 
 		p = entHolder.And(p, entHolder.IdEQ(v.Id))
 	}
 
+	at, err := st.stamp(ctx, p)
+	if err != nil {
+		return nil, err
+	}
 	tx.Writing()
 	u := st.Db.Holder.Update().Where(p)
-	u.SetDateErased(st.now())
-	u.SetDateUpdated(st.now())
+	u.SetDateErased(at)
+	u.SetDateUpdated(at)
 	n, err := u.Save(ctx)
 	if err != nil {
 		return nil, err
@@ -747,4 +787,28 @@ func pickHolder(req *apptest.HolderRef) (predicate.Holder, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// HolderPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Holder is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func HolderPickWithin(ctx context.Context, scope Scope, req *apptest.HolderRef) (predicate.Holder, error) {
+	p, err := HolderPick(req)
+	if err != nil {
+		return nil, err
+	}
+	switch req.WhichKey() {
+	case apptest.HolderRef_Slug_case:
+		k := req.GetSlug()
+		ps := []predicate.Holder{}
+		ps = append(ps, entHolder.AliasEQ(k.GetAlias()))
+		if p, err := TenantPickWithin(ctx, scope, k.GetTenant()); err != nil {
+			return nil, err
+		} else {
+			ps = append(ps, entHolder.HasTenantWith(p))
+		}
+		p = entHolder.And(ps...)
+	}
+	return HolderNarrow(ctx, scope, p)
 }

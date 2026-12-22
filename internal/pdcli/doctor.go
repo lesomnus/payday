@@ -123,7 +123,6 @@ func Doctor(ctx context.Context, l Layout) []Finding {
 	}
 
 	vs = append(vs, doctorBuf(l)...)
-	vs = append(vs, doctorCrud(l)...)
 	vs = append(vs, doctorSchema(l)...)
 
 	// The app's own entities, read the way the generator reads them. Last of
@@ -139,12 +138,11 @@ func Doctor(ctx context.Context, l Layout) []Finding {
 	vs = append(vs, doctorLayers(l)...)
 	vs = append(vs, doctorAccess(l)...)
 	vs = append(vs, doctorSearchQueue(l)...)
-	vs = append(vs, doctorSearchIndex(l)...)
-	vs = append(vs, doctorRelations(l)...)
 	vs = append(vs, doctorSandbox(ctx, l)...)
 	vs = append(vs, doctorPage(l)...)
 	vs = append(vs, doctorVersions(ctx, l)...)
 	vs = append(vs, doctorPrinter(ctx, l)...)
+	vs = append(vs, doctorLinked(ctx, l)...)
 
 	return vs
 }
@@ -219,10 +217,10 @@ func doctorVersions(ctx context.Context, l Layout) []Finding {
 //     half of the Go runtime and is version-coupled to the compiler, so a copy
 //     that was right once goes wrong at the next toolchain bump -- silently,
 //     since nothing about it is checked at build time.
-//   - a `@lesomnus/grpc-dgram` older than [DgramFloor], which starts the
-//     program with no environment. A sandbox the tabs share then keeps its
-//     database in memory, and the symptom is data that is gone after a
-//     reload, in a mode that exists to keep it.
+//   - a `@lesomnus/grpc-dgram` older than [DgramFloor], which says the module
+//     that makes the worker serve has no side effects. A `vite build` with
+//     VITE_PAYDAY_SANDBOX set drops it, and the symptom is a page that waits
+//     at "starting the server" for good.
 //
 // None of it runs for an app with no sandbox, which is most of them.
 func doctorSandbox(ctx context.Context, l Layout) []Finding {
@@ -289,7 +287,7 @@ func doctorSandbox(ctx context.Context, l Layout) []Finding {
 		if h, ok := page["@lesomnus/grpc-dgram"]; ok {
 			if v := h.Version(); v != "" && older(v, DgramFloor) {
 				vs = append(vs, Finding{
-					What: fmt.Sprintf("%s has @lesomnus/grpc-dgram %s, which starts the sandbox's program with no environment: a sandbox the tabs share is never told where to keep its database, and keeps it in memory",
+					What: fmt.Sprintf("%s has @lesomnus/grpc-dgram %s, which says @lesomnus/grpc-dgram/wasm/worker has no side effects: a `vite build` with VITE_PAYDAY_SANDBOX set drops the worker's import of it, and the page waits at \"starting the server\" for good",
 						l.Rel("ts", "package.json"), v),
 					Fix: "cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor,
 				})

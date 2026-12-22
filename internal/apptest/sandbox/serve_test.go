@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lesomnus/flob"
+	"github.com/lesomnus/protobuf-patch/patch"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -312,4 +313,45 @@ func TestThePageKeepsAFileWrittenInTheCall(t *testing.T) {
 	b, err := io.ReadAll(r)
 	x.NoError(err)
 	x.Equal(content, b)
+}
+
+// TestThePageClaimsAFileInsideAColumn: [TestThePageKeepsAFileWrittenInTheCall]
+// of files inside a column (payday#510): the page's gate claims each, and a
+// write inside the column is refused there as it is by a server's.
+func TestThePageClaimsAFileInsideAColumn(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	w := served(t, nil)
+	original, variant := []byte("an original, embedded"), []byte("a variant, embedded")
+
+	robots := app.NewRobotServiceClient(w.conn)
+	v, err := robots.Add(admin(ctx), app.RobotAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: w.acme}.Build(),
+		Alias:  "arm-01",
+		Picture: app.Picture_builder{
+			Original: app.Picture_Image_builder{File: pdpb.Asset_builder{Embedded: original}.Build()}.Build(),
+			Variants: []*app.Picture_Image{app.Picture_Image_builder{File: pdpb.Asset_builder{Embedded: variant}.Build()}.Build()},
+		}.Build(),
+	}.Build())
+	x.NoError(err)
+
+	tenant, err := pdid.From(w.acme)
+	x.NoError(err)
+	for i, f := range []*pdpb.Asset{v.GetPicture().GetOriginal().GetFile(), v.GetPicture().GetVariants()[0].GetFile()} {
+		x.False(f.HasEmbedded(), i)
+		r, _, _, err := w.Assets.Open(ctx, tenant, f.GetRef().GetDigest())
+		x.NoError(err)
+		b, err := io.ReadAll(r)
+		r.Close()
+		x.NoError(err)
+		x.Equal([][]byte{original, variant}[i], b)
+	}
+
+	_, err = robots.Apply(admin(ctx), app.RobotApplyRequest_builder{
+		Ref: app.RobotRef_builder{Id: v.GetId()}.Build(),
+		Patch: patch.MustNewUntyped(patch.Target(patch.Append()).In(patch.Name("photos")).Insert(patch.Msg(
+			patch.F(patch.Name("embedded"), patch.Bytes(variant)),
+		))),
+	}.Build())
+	x.Equal(codes.Unimplemented, status.Code(err), err)
 }

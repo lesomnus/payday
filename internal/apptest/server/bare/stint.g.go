@@ -263,11 +263,7 @@ func (s stintAddRuled) Add(ctx context.Context, req *apptest.StintAddRequest) (*
 }
 
 func (s StintServiceServer) Get(ctx context.Context, req *apptest.StintGetRequest) (*apptest.Stint, error) {
-	p, err := StintPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := StintPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -407,6 +403,25 @@ var stintOrmEntity = ormpatch.MustEntityOf(apptest.File_app_stint_proto, "Stint"
 var stintPatchColumns = entpatch.Columns{
 	1: entStint.FieldId, 2: entStint.TenantColumn, 8: entStint.FieldRobotId, 9: entStint.FieldDateStart, 10: entStint.FieldDateEnd, 11: entStint.FieldEventId, 15: entStint.FieldDateCreated}
 
+func (s StintServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.StintRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return StintGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := StintPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Stint.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Stint not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s StintServiceServer) apply(ctx context.Context, ref *apptest.StintRef, doc *patchpb.Patch, by string) (*apptest.Stint, error) {
 	plan := &ormpatch.Plan{Entity: stintOrmEntity}
 	if doc != nil {
@@ -445,7 +460,7 @@ func (s StintServiceServer) apply(ctx context.Context, ref *apptest.StintRef, do
 	st := s
 	st.Db = tx.Db
 
-	k, err := StintGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -544,11 +559,7 @@ func (s StintServiceServer) Erase(ctx context.Context, req *apptest.StintRef) (*
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := StintPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := StintPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -627,4 +638,16 @@ func StintPick(req *apptest.StintRef) (predicate.Stint, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// StintPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Stint is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func StintPickWithin(ctx context.Context, scope Scope, req *apptest.StintRef) (predicate.Stint, error) {
+	p, err := StintPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return StintNarrow(ctx, scope, p)
 }

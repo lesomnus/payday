@@ -54,7 +54,7 @@ message Spoke {
 //
 // The whole of it needs protoc-gen-es, which is installed only where
 // `npm ci --prefix internal/apptest/ts` has run: it skips, saying so,
-// anywhere else, as [TestAHiddenAndADisabledIndexAreNoMemberOfTheReference]'s
+// anywhere else, as [checkHiddenIndexes]'s
 // page half does.
 func TestThePageNamesAFieldAsProtobufEsDoes(t *testing.T) {
 	x := require.New(t)

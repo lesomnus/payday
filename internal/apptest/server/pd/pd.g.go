@@ -23,6 +23,7 @@ import (
 	asset "github.com/lesomnus/payday/asset"
 	audit "github.com/lesomnus/payday/audit"
 	auth "github.com/lesomnus/payday/auth"
+	config "github.com/lesomnus/payday/config"
 	entitle "github.com/lesomnus/payday/entitle"
 	frame "github.com/lesomnus/payday/frame"
 	gate "github.com/lesomnus/payday/gate"
@@ -104,7 +105,6 @@ import (
 	sort "sort"
 	strings "strings"
 	sync "sync"
-	atomic "sync/atomic"
 	time "time"
 	uuid "uuid"
 )
@@ -124,7 +124,35 @@ const Payday = "(devel)"
 // It says nothing when either side cannot be named: a development build, a
 // `replace`, a workspace. Refusing those would be refusing every `go test`
 // in every app that develops against a checkout of payday.
-func Check() error { return version.Same(Payday) }
+//
+// Refusing, it names this package and what to upgrade first: a binary may
+// hold another app's generated servers beside its own.
+func Check() error {
+	return version.SameIn(Payday, "github.com/lesomnus/payday/internal/apptest/server/pd")
+}
+
+// App is this app, by its proto package: the name `pdcmd.NewIn` takes, and
+// what its authentication chain is told (`auth.Interceptor`), so that every
+// frame it makes says it is this app's (`frame.Frame.App`).
+const App = "app"
+
+// served is `next` entered as this app's servers read a context
+// (`frame.For`): a frame of another app in the same process is no frame
+// here, and this app's own and one of no app are read as they are.
+// [GateBuild] and [AuditBuild] put it over what they build, so every
+// stack built with either -- the walled one and the ungated one -- reads
+// what reaches it this way, every layer beneath included, whoever calls it.
+func served(next apptest.Server) apptest.Server {
+	return NewIntercept(next, []grpc.UnaryServerInterceptor{servedUnary}, []grpc.StreamServerInterceptor{servedStream})
+}
+
+func servedUnary(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	return next(frame.For(ctx, App), req)
+}
+
+func servedStream(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, next grpc.StreamHandler) error {
+	return next(srv, grpcx.StreamWithContext(ss, frame.For(ss.Context(), App)))
+}
 
 // moment is `at` as a time is written to a database here: UTC, and cut
 // to the microsecond, which is what PostgreSQL keeps -- on SQLite too, so
@@ -1163,8 +1191,9 @@ func (s Sink) WithRelations(g *relation.Guard) Sink {
 // Made from the walled server the served stack stands on, after
 // WithRelations: what it is told after this is not seen. Find it through the
 // stack rather than keep a copy beside it, so a Guard given where the stack
-// is built is the one asked. The function ResourceProjector is this without
-// the relations, and with a scope the caller has to pass again.
+// is built is the one asked. A layer that changes what a Get answers is not
+// asked: wrap this projector with its equivalent for a recorded image before
+// serving Resources.
 //
 //	walled, ok := app.Find[pd.Sink](stack)
 //	guard := c.Server.Guard(policy)
@@ -1688,6 +1717,38 @@ func filterAudit(f *apptest.AuditFilter) (predicate.Audit, error) {
 		}
 
 		ps = append(ps, entAudit.CounterpartTenantIdEQ(k))
+	}
+	if f.HasAction() {
+		ps = append(ps, entAudit.ActionEQ(f.GetAction()))
+	}
+	if f.HasDomain() {
+		ps = append(ps, entAudit.DomainEQ(f.GetDomain()))
+	}
+	if f.HasTraceId() {
+		ps = append(ps, entAudit.TraceIdEQ(f.GetTraceId()))
+	}
+	if f.HasCallerId() {
+		k, err := entuuid.FromBytes(f.GetCallerId())
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "caller_id: %s", err)
+		}
+
+		ps = append(ps, entAudit.CallerIdEQ(k))
+	}
+	if f.HasDateCreatedFrom() {
+		if err := f.GetDateCreatedFrom().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_created_from: %s", err)
+		}
+		ps = append(ps, entAudit.DateCreatedGTE(f.GetDateCreatedFrom().AsTime()))
+	}
+	if f.HasDateCreatedUntil() {
+		if err := f.GetDateCreatedUntil().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_created_until: %s", err)
+		}
+		ps = append(ps, entAudit.DateCreatedLT(f.GetDateCreatedUntil().AsTime()))
+	}
+	if f.HasDateCreatedFrom() && f.HasDateCreatedUntil() && !f.GetDateCreatedFrom().AsTime().Before(f.GetDateCreatedUntil().AsTime()) {
+		return nil, status.Error(codes.InvalidArgument, "date_created: date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
 	}
 	if len(ps) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
@@ -3812,6 +3873,17 @@ func (s sinkHolder) watchHolderKeys(
 		if !f.HasRef() {
 			return nil, status.Errorf(codes.InvalidArgument,
 				"filters[%d]: a watch says which rows it is about by naming them", i)
+		}
+		var also protoreflect.FieldDescriptor
+		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if d.Name() != "ref" && (also == nil || d.Number() < also.Number()) {
+				also = d
+			}
+			return true
+		})
+		if also != nil {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
 		}
 
 		v, err := s.Get(ctx, apptest.HolderGetRequest_builder{Ref: f.GetRef()}.Build())
@@ -7088,6 +7160,45 @@ func filterRobot(f *apptest.RobotFilter) (predicate.Robot, error) {
 			ps = append(ps, entRobot.HasThingWith(q))
 		}
 	}
+	if f.HasDateCreatedFrom() {
+		if err := f.GetDateCreatedFrom().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_created_from: %s", err)
+		}
+		ps = append(ps, entRobot.DateCreatedGTE(f.GetDateCreatedFrom().AsTime()))
+	}
+	if f.HasDateCreatedUntil() {
+		if err := f.GetDateCreatedUntil().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_created_until: %s", err)
+		}
+		ps = append(ps, entRobot.DateCreatedLT(f.GetDateCreatedUntil().AsTime()))
+	}
+	if f.HasDateCreatedFrom() && f.HasDateCreatedUntil() && !f.GetDateCreatedFrom().AsTime().Before(f.GetDateCreatedUntil().AsTime()) {
+		return nil, status.Error(codes.InvalidArgument, "date_created: date_created_from is not before date_created_until, and the interval is [date_created_from, date_created_until): it holds nothing, so no row could match")
+	}
+	if f.HasDateAttestedFrom() {
+		if err := f.GetDateAttestedFrom().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_attested_from: %s", err)
+		}
+		ps = append(ps, entRobot.DateAttestedGTE(f.GetDateAttestedFrom().AsTime()))
+	}
+	if f.HasDateAttestedUntil() {
+		if err := f.GetDateAttestedUntil().CheckValid(); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "date_attested_until: %s", err)
+		}
+		ps = append(ps, entRobot.DateAttestedLT(f.GetDateAttestedUntil().AsTime()))
+	}
+	if f.HasDateAttestedFrom() && f.HasDateAttestedUntil() && !f.GetDateAttestedFrom().AsTime().Before(f.GetDateAttestedUntil().AsTime()) {
+		return nil, status.Error(codes.InvalidArgument, "date_attested: date_attested_from is not before date_attested_until, and the interval is [date_attested_from, date_attested_until): it holds nothing, so no row could match")
+	}
+	if f.HasRunsFrom() {
+		ps = append(ps, entRobot.RunsGTE(f.GetRunsFrom()))
+	}
+	if f.HasRunsUntil() {
+		ps = append(ps, entRobot.RunsLT(f.GetRunsUntil()))
+	}
+	if f.HasRunsFrom() && f.HasRunsUntil() && f.GetRunsFrom() >= f.GetRunsUntil() {
+		return nil, status.Error(codes.InvalidArgument, "runs: runs_from is not before runs_until, and the interval is [runs_from, runs_until): it holds nothing, so no row could match")
+	}
 	if len(ps) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "a filter that names nothing")
 	}
@@ -7272,6 +7383,17 @@ func (s sinkRobot) watchRobotKeys(
 		if !f.HasRef() {
 			return nil, status.Errorf(codes.InvalidArgument,
 				"filters[%d]: a watch says which rows it is about by naming them", i)
+		}
+		var also protoreflect.FieldDescriptor
+		f.ProtoReflect().Range(func(d protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+			if d.Name() != "ref" && (also == nil || d.Number() < also.Number()) {
+				also = d
+			}
+			return true
+		})
+		if also != nil {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies", i, also.Name())
 		}
 
 		v, err := s.Get(ctx, apptest.RobotGetRequest_builder{Ref: f.GetRef()}.Build())
@@ -8592,15 +8714,9 @@ func filterTenant(f *apptest.TenantFilter) (predicate.Tenant, error) {
 
 // Get answers with the Tenant as the generated one reads it, and without
 // what its select did not ask for; see [pdUnselect].
-//
-// The gate's read of a Tenant a name goes through ([pdStep]) it answers
-// with the scope alone.
 func (s sinkTenant) Get(ctx context.Context, req *apptest.TenantGetRequest) (*apptest.Tenant, error) {
 	if err := pdSelectDepthOf(req.GetSelect().ProtoReflect()); err != nil {
 		return nil, err
-	}
-	if pdStepOf(ctx, req) {
-		return s.TenantServiceServer.Get(ctx, req)
 	}
 	if s.relations != nil {
 		ctx = pdDecide(ctx)
@@ -10755,7 +10871,8 @@ func (relationsScope) ThingScope(ctx context.Context) (predicate.Thing, error) {
 }
 
 // pdKeyOfCell is the key of the Cell `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`CellPickWithin`).
 func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]byte, bool, error) {
 	p, err := bare.CellPick(ref)
 	if err != nil {
@@ -10763,7 +10880,9 @@ func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]by
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.CellNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.CellPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Cell.Query().Where(p).OnlyId(ctx)
@@ -10778,7 +10897,8 @@ func pdKeyOfCell(ctx context.Context, st bare.Store, ref *apptest.CellRef) ([]by
 }
 
 // pdKeyOfFleet is the key of the Fleet `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`FleetPickWithin`).
 func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]byte, bool, error) {
 	p, err := bare.FleetPick(ref)
 	if err != nil {
@@ -10786,7 +10906,9 @@ func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.FleetNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.FleetPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Fleet.Query().Where(p).OnlyId(ctx)
@@ -10801,7 +10923,8 @@ func pdKeyOfFleet(ctx context.Context, st bare.Store, ref *apptest.FleetRef) ([]
 }
 
 // pdKeyOfHolder is the key of the Holder `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`HolderPickWithin`).
 func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) ([]byte, bool, error) {
 	p, err := bare.HolderPick(ref)
 	if err != nil {
@@ -10809,7 +10932,9 @@ func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) (
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.HolderNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.HolderPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Holder.Query().Where(p).OnlyId(ctx)
@@ -10824,7 +10949,8 @@ func pdKeyOfHolder(ctx context.Context, st bare.Store, ref *apptest.HolderRef) (
 }
 
 // pdKeyOfJob is the key of the Job `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`JobPickWithin`).
 func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte, bool, error) {
 	p, err := bare.JobPick(ref)
 	if err != nil {
@@ -10832,7 +10958,9 @@ func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.JobNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.JobPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Job.Query().Where(p).OnlyId(ctx)
@@ -10847,7 +10975,8 @@ func pdKeyOfJob(ctx context.Context, st bare.Store, ref *apptest.JobRef) ([]byte
 }
 
 // pdKeyOfJoint is the key of the Joint `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`JointPickWithin`).
 func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]byte, bool, error) {
 	p, err := bare.JointPick(ref)
 	if err != nil {
@@ -10855,7 +10984,9 @@ func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.JointNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.JointPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Joint.Query().Where(p).OnlyId(ctx)
@@ -10870,7 +11001,8 @@ func pdKeyOfJoint(ctx context.Context, st bare.Store, ref *apptest.JointRef) ([]
 }
 
 // pdKeyOfMachine is the key of the Machine `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`MachinePickWithin`).
 func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef) ([]byte, bool, error) {
 	p, err := bare.MachinePick(ref)
 	if err != nil {
@@ -10878,7 +11010,9 @@ func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef)
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.MachineNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.MachinePickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Machine.Query().Where(p).OnlyId(ctx)
@@ -10893,7 +11027,8 @@ func pdKeyOfMachine(ctx context.Context, st bare.Store, ref *apptest.MachineRef)
 }
 
 // pdKeyOfPairing is the key of the Pairing `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`PairingPickWithin`).
 func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef) ([]byte, bool, error) {
 	p, err := bare.PairingPick(ref)
 	if err != nil {
@@ -10901,7 +11036,9 @@ func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef)
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.PairingNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.PairingPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Pairing.Query().Where(p).OnlyId(ctx)
@@ -10916,7 +11053,8 @@ func pdKeyOfPairing(ctx context.Context, st bare.Store, ref *apptest.PairingRef)
 }
 
 // pdKeyOfPallet is the key of the Pallet `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`PalletPickWithin`).
 func pdKeyOfPallet(ctx context.Context, st bare.Store, ref *apptest.PalletRef) ([]byte, bool, error) {
 	p, err := bare.PalletPick(ref)
 	if err != nil {
@@ -10924,7 +11062,9 @@ func pdKeyOfPallet(ctx context.Context, st bare.Store, ref *apptest.PalletRef) (
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.PalletNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.PalletPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Pallet.Query().Where(p).OnlyId(ctx)
@@ -10939,7 +11079,8 @@ func pdKeyOfPallet(ctx context.Context, st bare.Store, ref *apptest.PalletRef) (
 }
 
 // pdKeyOfPlate is the key of the Plate `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`PlatePickWithin`).
 func pdKeyOfPlate(ctx context.Context, st bare.Store, ref *apptest.PlateRef) ([]byte, bool, error) {
 	p, err := bare.PlatePick(ref)
 	if err != nil {
@@ -10947,7 +11088,9 @@ func pdKeyOfPlate(ctx context.Context, st bare.Store, ref *apptest.PlateRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.PlateNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.PlatePickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Plate.Query().Where(p).OnlyId(ctx)
@@ -10962,7 +11105,8 @@ func pdKeyOfPlate(ctx context.Context, st bare.Store, ref *apptest.PlateRef) ([]
 }
 
 // pdKeyOfReading is the key of the Reading `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`ReadingPickWithin`).
 func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef) ([]byte, bool, error) {
 	p, err := bare.ReadingPick(ref)
 	if err != nil {
@@ -10970,7 +11114,9 @@ func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef)
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.ReadingNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.ReadingPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Reading.Query().Where(p).OnlyId(ctx)
@@ -10985,7 +11131,8 @@ func pdKeyOfReading(ctx context.Context, st bare.Store, ref *apptest.ReadingRef)
 }
 
 // pdKeyOfRobot is the key of the Robot `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`RobotPickWithin`).
 func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]byte, bool, error) {
 	p, err := bare.RobotPick(ref)
 	if err != nil {
@@ -10993,7 +11140,9 @@ func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.RobotNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.RobotPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Robot.Query().Where(p).OnlyId(ctx)
@@ -11008,7 +11157,8 @@ func pdKeyOfRobot(ctx context.Context, st bare.Store, ref *apptest.RobotRef) ([]
 }
 
 // pdKeyOfSeal is the key of the Seal `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`SealPickWithin`).
 func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]byte, bool, error) {
 	p, err := bare.SealPick(ref)
 	if err != nil {
@@ -11016,7 +11166,9 @@ func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]by
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.SealNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.SealPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Seal.Query().Where(p).OnlyId(ctx)
@@ -11031,7 +11183,8 @@ func pdKeyOfSeal(ctx context.Context, st bare.Store, ref *apptest.SealRef) ([]by
 }
 
 // pdKeyOfStint is the key of the Stint `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`StintPickWithin`).
 func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]byte, bool, error) {
 	p, err := bare.StintPick(ref)
 	if err != nil {
@@ -11039,7 +11192,9 @@ func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.StintNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.StintPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Stint.Query().Where(p).OnlyId(ctx)
@@ -11054,7 +11209,8 @@ func pdKeyOfStint(ctx context.Context, st bare.Store, ref *apptest.StintRef) ([]
 }
 
 // pdKeyOfTenant is the key of the Tenant `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`TenantPickWithin`).
 func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) ([]byte, bool, error) {
 	p, err := bare.TenantPick(ref)
 	if err != nil {
@@ -11062,7 +11218,9 @@ func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) (
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.TenantNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.TenantPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Tenant.Query().Where(p).OnlyId(ctx)
@@ -11077,7 +11235,8 @@ func pdKeyOfTenant(ctx context.Context, st bare.Store, ref *apptest.TenantRef) (
 }
 
 // pdKeyOfThing is the key of the Thing `ref` names, read through the
-// wall and the call's decision, and false when it names none.
+// wall and the call's decision, and false when it names none. A name is
+// resolved by the rule the server behind resolves it by (`ThingPickWithin`).
 func pdKeyOfThing(ctx context.Context, st bare.Store, ref *apptest.ThingRef) ([]byte, bool, error) {
 	p, err := bare.ThingPick(ref)
 	if err != nil {
@@ -11085,7 +11244,9 @@ func pdKeyOfThing(ctx context.Context, st bare.Store, ref *apptest.ThingRef) ([]
 		// so. The server behind says so in its own words.
 		return nil, false, pdUnpicked
 	}
-	if p, err = bare.ThingNarrow(ctx, st.Scope, p); err != nil {
+	// Resolved as the server behind resolves it: the row and every row the
+	// name goes through, each narrowed by its own scope.
+	if p, err = bare.ThingPickWithin(ctx, st.Scope, ref); err != nil {
 		return nil, false, err
 	}
 	k, err := st.Db.Thing.Query().Where(p).OnlyId(ctx)
@@ -11571,8 +11732,10 @@ type Gate struct {
 	assets *asset.Store
 }
 
+// NewGate puts the gate over `next`, with the Secret layer between them:
+// whatever this gate answers, a secret is not in it. See [Secret].
 func NewGate(next apptest.Server) Gate {
-	return Gate{Overlay: apptest.NewOverlay(next)}
+	return Gate{Overlay: apptest.NewOverlay(NewSecret(next))}
 }
 
 var _ apptest.Server = Gate{}
@@ -11625,13 +11788,14 @@ func (b gateBuilder) Build(next apptest.Server) (apptest.Server, error) {
 		// Refused here, as the server starts, rather than at the first
 		// write of a file: a gate with nowhere to claim one could only
 		// refuse it, or store it unclaimed.
-		return nil, errors.New("gate: app.Holder.portrait, app.Pairing.plan, app.Robot.manual, app.Tenant.logo are files the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets")
+		return nil, errors.New("gate: app.Holder.portrait, app.Pairing.plan, app.Robot.manual, app.Robot.picture, app.Robot.photos, app.Robot.sheets, app.Robot.portrait, app.Tenant.logo are files, or hold files, the gate claims as a write sets it, and it was given no store to claim in: name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets")
 	}
 
 	v := NewGate(next)
 	v.assets = b.assets
 
-	return v, nil
+	// Entered as this app's: see [served].
+	return served(v), nil
 }
 
 // claim is the store's claim of `a` for `tenant`: what a row of that tenant
@@ -11839,11 +12003,6 @@ func (s gateHolder) admit(ctx context.Context, req *apptest.HolderAddRequest) (*
 // membership of, which is what a call is resolved by: taking over
 // another account's membership is one Patch away otherwise.
 //
-// And it reads, through the wall, every row its own reference is named
-// through: a name is a path, followed only inside what this caller may
-// see. A name through a row this caller cannot see is a name of no row
-// it can reach, and is answered as one.
-//
 // And it claims every file the request sets, for the tenant of the row, and
 // sends on a copy of the request with what each claim answered. A file
 // cleared, or not mentioned, is passed as it is.
@@ -11864,19 +12023,6 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 			}
 
 			return nil, err
-		}
-	}
-
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
 		}
 	}
 
@@ -11917,10 +12063,6 @@ func (s gateHolder) Patch(ctx context.Context, req *apptest.HolderPatchRequest) 
 // behind writes that key into the column as it is -- compiling a document
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
-//
-// And it reads, through the wall, every row its own reference is named
-// through, as Patch does: a name is a path, followed only inside what
-// this caller may see.
 //
 // And it claims every file the document writes, for the tenant of the row,
 // and sends on a copy of the document that writes what each claim
@@ -11966,19 +12108,6 @@ func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 		}
 	}
 
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
-		}
-	}
-
 	{
 		var tenant pdid.Id
 		of := func(ctx context.Context) (pdid.Id, error) {
@@ -12011,77 +12140,6 @@ func (s gateHolder) Apply(ctx context.Context, req *apptest.HolderApplyRequest) 
 // gateHolderEntity is what a Holder document is compiled against: the entity
 // parsed from the file that declares it, as the server behind parses it.
 var gateHolderEntity = ormpatch.MustEntityOf((*apptest.Holder)(nil).ProtoReflect().Descriptor().ParentFile(), "Holder")
-
-// pdStepKey is where [pdStep] keeps its mark: unexported, so that nothing
-// outside this package -- a request, an interceptor, an app's layer -- can
-// put one in a context.
-type pdStepKey struct{}
-
-// pdStepRead is the gate's read of a row a name goes through: the request it
-// sends, and whether the Sink has answered it.
-type pdStepRead struct {
-	req  proto.Message
-	done atomic.Bool
-}
-
-// pdStep is `ctx` saying that `req` is the gate's read of a row a write's
-// own name goes through, which the Sink's Get of that row answers with the
-// scope alone, and asks the relations nothing about: a step of a name is
-// held to what the caller may see, and the relations decide the rows of the
-// entity a call is about.
-//
-// It is that one question, answered once ([pdStepOf]). A read an app's
-// layer makes while it is in flight that asks anything else is another
-// read, and so is anything the Sink reads for it; the write that follows is
-// made with the context the gate was called with. What the read answers
-// goes back to the gate, which takes from it whether the row was there and
-// nothing else.
-func pdStep(ctx context.Context, req proto.Message) context.Context {
-	return context.WithValue(ctx, pdStepKey{}, &pdStepRead{req: req})
-}
-
-// pdStepOf is whether `req` is the read [pdStep] marked, the first time it
-// is asked: that request, or one equal to it.
-//
-// Equal as well as the same, because a layer of an app's between the gate
-// and the Sink may send the read on as a copy, which is what Go does before
-// it changes a request, and a copy is still the gate's question. What
-// equality admits that identity did not is a read a layer makes itself
-// while the gate's is in flight, when it is the very same question -- the
-// same reference, no select: the scope's answer to it is the answer the
-// gate's own read would have had, and it goes back to that layer, inside a
-// call the gate takes only whether the row was there from. A read that asks
-// anything else of the row is another read, and the relations are asked
-// about it; so is a layer's that changes the gate's read before sending it
-// on. And once, so that a second read of the same question is one too.
-//
-// The pointer first: it is the common case, and costs nothing.
-func pdStepOf(ctx context.Context, req proto.Message) bool {
-	r, ok := ctx.Value(pdStepKey{}).(*pdStepRead)
-	return ok && (r.req == req || proto.Equal(r.req, req)) && r.done.CompareAndSwap(false, true)
-}
-
-// throughTenant is what a reference by name is sent on with for the Tenant
-// `ref` it goes through: `ref` itself when this caller's scope lets it see
-// the row, and the identifier of no row when it does not. The scope is all
-// it asks; see [pdStep].
-func (s Gate) throughTenant(ctx context.Context, ref *apptest.TenantRef) (*apptest.TenantRef, error) {
-	err := seen.Walled(ctx, s.drv, "Tenant", ref, func() error {
-		req := apptest.TenantGetRequest_builder{Ref: ref}.Build()
-		_, err := s.Next().Tenant().Get(pdStep(ctx, req), req)
-		return err
-	})
-	switch status.Code(err) {
-	case codes.OK, codes.InvalidArgument:
-		// Seen, or naming nothing: what is behind does with it what it
-		// does with no gate in front.
-		return ref, nil
-	case codes.NotFound:
-		return apptest.TenantRef_builder{Id: pdid.None(TenantDomain).Bytes()}.Build(), nil
-	default:
-		return nil, err
-	}
-}
 
 // tenantOfHolderViaTenant is the tenant of the Holder `ref` names,
 // reached by `tenant` and read through the wall: what a
@@ -12711,11 +12769,6 @@ func (s Gate) Plate() apptest.PlateServiceServer {
 // write points **at**. An edge is a read -- a `Select` walks it -- so one
 // moved out of the caller's scope is a way through the wall one hop later,
 // exactly as it would have been at `Add`.
-//
-// And it reads, through the wall, every row its own reference is named
-// through: a name is a path, followed only inside what this caller may
-// see. A name through a row this caller cannot see is a name of no row
-// it can reach, and is answered as one.
 func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*apptest.Plate, error) {
 	if ref := req.GetRobot(); ref != nil {
 		if err := seen.Visible(ctx, s.Gate.drv, "Robot", ref, func() error {
@@ -12732,19 +12785,6 @@ func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*
 		}
 	}
 
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
-		}
-	}
-
 	return s.PlateServiceServer.Patch(ctx, req)
 }
 
@@ -12755,10 +12795,6 @@ func (s gatePlate) Patch(ctx context.Context, req *apptest.PlatePatchRequest) (*
 // behind writes that key into the column as it is -- compiling a document
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
-//
-// And it reads, through the wall, every row its own reference is named
-// through, as Patch does: a name is a path, followed only inside what
-// this caller may see.
 func (s gatePlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*apptest.Plate, error) {
 	if !req.HasPatch() {
 		// Nothing written, and the server behind refuses it in its own words.
@@ -12790,19 +12826,6 @@ func (s gatePlate) Apply(ctx context.Context, req *apptest.PlateApplyRequest) (*
 				}
 
 				return nil, err
-			}
-		}
-	}
-
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
 			}
 		}
 	}
@@ -12982,6 +13005,118 @@ func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 			}
 			out.SetManual(c)
 		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("picture"); asset.Holds(req.ProtoReflect(), fd) {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("photos"); asset.Holds(req.ProtoReflect(), fd) {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("sheets"); asset.Holds(req.ProtoReflect(), fd) {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("portrait"); asset.Holds(req.ProtoReflect(), fd) {
+			if tenant.IsZero() {
+				var t pdid.Id
+				var err error
+				switch ref := req.GetTenant(); {
+				case ref.HasId():
+					// The tenant itself, by the identifier the read of the edge has
+					// just found through the wall.
+					t, err = pdid.From(ref.GetId())
+				case ref != nil:
+					t, err = s.Gate.tenantOfTenant(ctx, ref)
+				default:
+					err = pderr.Invalidf("tenant", "names no Tenant, which the tenant a file is kept in is found through")
+				}
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
 		if out != nil {
 			req = out
 		}
@@ -12996,11 +13131,6 @@ func (s gateRobot) admit(ctx context.Context, req *apptest.RobotAddRequest) (*ap
 // write points **at**. An edge is a read -- a `Select` walks it -- so one
 // moved out of the caller's scope is a way through the wall one hop later,
 // exactly as it would have been at `Add`.
-//
-// And it reads, through the wall, every row its own reference is named
-// through: a name is a path, followed only inside what this caller may
-// see. A name through a row this caller cannot see is a name of no row
-// it can reach, and is answered as one.
 //
 // And it claims every file the request sets, for the tenant of the row, and
 // sends on a copy of the request with what each claim answered. A file
@@ -13018,19 +13148,6 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 			}
 
 			return nil, err
-		}
-	}
-
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
 		}
 	}
 
@@ -13056,6 +13173,74 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 			}
 			out.SetManual(c)
 		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("picture"); asset.Holds(req.ProtoReflect(), fd) && !req.GetPictureNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfRobotViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("photos"); asset.Holds(req.ProtoReflect(), fd) {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfRobotViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("sheets"); asset.Holds(req.ProtoReflect(), fd) {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfRobotViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if fd := req.ProtoReflect().Descriptor().Fields().ByName("portrait"); asset.Holds(req.ProtoReflect(), fd) && !req.GetPortraitNull() {
+			if tenant.IsZero() {
+				t, err := s.Gate.tenantOfRobotViaTenant(ctx, req.GetRef())
+				if err != nil {
+					return nil, err
+				}
+				tenant = t
+			}
+			if out == nil {
+				out = proto.CloneOf(req)
+			}
+			if err := asset.ClaimIn(out.ProtoReflect(), fd, func(a *pdpb.Asset) (*pdpb.Asset, error) {
+				return s.Gate.claim(ctx, tenant, a)
+			}); err != nil {
+				return nil, err
+			}
+		}
 		if out != nil {
 			req = out
 		}
@@ -13071,10 +13256,6 @@ func (s gateRobot) Patch(ctx context.Context, req *apptest.RobotPatchRequest) (*
 // behind writes that key into the column as it is -- compiling a document
 // reads nothing. So the read Patch is asked is asked here of the key the
 // document lands in the column, compiled the way the server behind will.
-//
-// And it reads, through the wall, every row its own reference is named
-// through, as Patch does: a name is a path, followed only inside what
-// this caller may see.
 //
 // And it claims every file the document writes, for the tenant of the row,
 // and sends on a copy of the document that writes what each claim
@@ -13115,19 +13296,6 @@ func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 		}
 	}
 
-	if n := req.GetRef().GetSlug(); n != nil {
-		if ref := n.GetTenant(); ref != nil {
-			to, err := s.Gate.throughTenant(ctx, ref)
-			if err != nil {
-				return nil, err
-			}
-			if to != ref {
-				req = proto.CloneOf(req)
-				req.GetRef().GetSlug().SetTenant(to)
-			}
-		}
-	}
-
 	{
 		var tenant pdid.Id
 		of := func(ctx context.Context) (pdid.Id, error) {
@@ -13145,6 +13313,26 @@ func (s gateRobot) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*
 		doc := req.GetPatch()
 		if plan.WritesTo(34) {
 			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 34, of); err != nil {
+				return nil, err
+			}
+		}
+		if plan.WritesTo(36) {
+			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 36, of); err != nil {
+				return nil, err
+			}
+		}
+		if plan.WritesTo(37) {
+			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 37, of); err != nil {
+				return nil, err
+			}
+		}
+		if plan.WritesTo(38) {
+			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 38, of); err != nil {
+				return nil, err
+			}
+		}
+		if plan.WritesTo(39) {
+			if doc, err = s.Gate.claimPatch(ctx, doc, plan, 39, of); err != nil {
 				return nil, err
 			}
 		}
@@ -14331,6 +14519,10 @@ var assetColumns = []assetColumn{
 	{Table: entHolder.Table, Column: entHolder.FieldPortrait, read: assetRefsHolderPortrait},
 	{Table: entPairing.Table, Column: entPairing.FieldPlan, read: assetRefsPairingPlan},
 	{Table: entRobot.Table, Column: entRobot.FieldManual, read: assetRefsRobotManual},
+	{Table: entRobot.Table, Column: entRobot.FieldPicture, read: assetRefsRobotPicture},
+	{Table: entRobot.Table, Column: entRobot.FieldPhotos, read: assetRefsRobotPhotos},
+	{Table: entRobot.Table, Column: entRobot.FieldSheets, read: assetRefsRobotSheets},
+	{Table: entRobot.Table, Column: entRobot.FieldPortrait, read: assetRefsRobotPortrait},
 	{Table: entTenant.Table, Column: entTenant.FieldLogo, read: assetRefsTenantLogo},
 }
 
@@ -14418,6 +14610,122 @@ func assetRefsRobotManual(ctx context.Context, db *ent.Client, yield func(asset.
 	}
 }
 
+// assetRefsRobotPicture yields the file each row of robot refers to
+// by `picture`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsRobotPicture(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Robot.Query().
+			Where(entRobot.IdGT(after)).
+			Order(entRobot.ById()).
+			Limit(assetPage).
+			Select(entRobot.FieldId, entRobot.FieldPicture).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entRobot.Table, entRobot.FieldPicture, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefsIn(v.Picture, yield) {
+				return false
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefsRobotPhotos yields the file each row of robot refers to
+// by `photos`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsRobotPhotos(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Robot.Query().
+			Where(entRobot.IdGT(after)).
+			Order(entRobot.ById()).
+			Limit(assetPage).
+			Select(entRobot.FieldId, entRobot.FieldPhotos).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entRobot.Table, entRobot.FieldPhotos, err))
+			return false
+		}
+		for _, v := range vs {
+			for _, e := range v.Photos {
+				if !assetRefsIn(e, yield) {
+					return false
+				}
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefsRobotSheets yields the file each row of robot refers to
+// by `sheets`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsRobotSheets(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Robot.Query().
+			Where(entRobot.IdGT(after)).
+			Order(entRobot.ById()).
+			Limit(assetPage).
+			Select(entRobot.FieldId, entRobot.FieldSheets).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entRobot.Table, entRobot.FieldSheets, err))
+			return false
+		}
+		for _, v := range vs {
+			for _, e := range v.Sheets {
+				if !assetRefsIn(e, yield) {
+					return false
+				}
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
+// assetRefsRobotPortrait yields the file each row of robot refers to
+// by `portrait`: every row, erased by a stamp or not, and nobody's wall
+// around them.
+func assetRefsRobotPortrait(ctx context.Context, db *ent.Client, yield func(asset.Ref, error) bool) bool {
+	var after uuid.UUID
+	for {
+		vs, err := db.Robot.Query().
+			Where(entRobot.IdGT(after)).
+			Order(entRobot.ById()).
+			Limit(assetPage).
+			Select(entRobot.FieldId, entRobot.FieldPortrait).
+			All(ctx)
+		if err != nil {
+			yield(asset.Ref{}, fmt.Errorf("%s.%s: %w", entRobot.Table, entRobot.FieldPortrait, err))
+			return false
+		}
+		for _, v := range vs {
+			if !assetRefsIn(v.Portrait, yield) {
+				return false
+			}
+		}
+		if len(vs) < assetPage {
+			return true
+		}
+		after = vs[len(vs)-1].Id
+	}
+}
+
 // assetRefsTenantLogo yields the file each row of tenant refers to
 // by `logo`: every row, erased by a stamp or not, and nobody's wall
 // around them.
@@ -14458,9 +14766,22 @@ func assetRefOf(a *pdpb.Asset, yield func(asset.Ref, error) bool) bool {
 	return yield(r, nil)
 }
 
+// assetRefsIn yields what each file the stored `m` holds refers to, `m`
+// itself if it is one ([asset.Within]): every place of a column that holds
+// files is a reference, the same file twice among them.
+func assetRefsIn(m proto.Message, yield func(asset.Ref, error) bool) bool {
+	for a := range asset.Within(m) {
+		if !assetRefOf(a, yield) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // AssetRefs is every file a row of this app refers to, by the columns that
-// are a `payday.Asset` ([assetColumns]): a tenant and a digest for each row
-// that holds one, as often as rows hold it. Read on `db` below the wall --
+// are a `payday.Asset` or hold them ([assetColumns]): a tenant and a digest
+// for each place that holds one, as often as rows hold it. Read on `db` below the wall --
 // every tenant's rows, and a row erased by a stamp with them -- a column at a
 // time, a page at a time. A read that fails is yielded, and is the end.
 //
@@ -14555,7 +14876,10 @@ func AuditBuild() apptest.Builder { return auditBuilder{} }
 type auditBuilder struct{}
 
 func (auditBuilder) Build(next apptest.Server) (apptest.Server, error) {
-	return NewAudit(next), nil
+	// Entered as this app's: see [served]. The ungated stack is built with
+	// this and not with the gate, and is the one another app's code is most
+	// often handed.
+	return served(NewAudit(next)), nil
 }
 
 type auditService struct {
@@ -18092,7 +18416,13 @@ var _ *patchpb.Patch
 // this layer reads: an RPC of the app's own reads the secret and answers
 // with it, and this is where it stops.
 //
-//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.SecretBuild(), pd.GateBuild())
+// [NewGate] puts it directly beneath the gate, so a stack with a gate has
+// it without naming it, and every layer of the app's is beneath it:
+//
+//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild())
+//
+// A stack with no gate -- the one a deployment does its own work through --
+// does not have it, and reads a secret as it is stored.
 //
 // It clears rather than refuses. A caller asking for a column that is not
 // answered has not done anything wrong -- `Select{All: true}` is the
@@ -18121,6 +18451,9 @@ func (s Secret) WithDriver(drv dialect.Driver) (apptest.Server, error) {
 	return NewSecret(next), nil
 }
 
+// SecretBuild makes a builder of this layer, for a stack with no gate that
+// is to clear a secret all the same. A stack with a gate has the layer
+// already ([NewGate]), and naming it there clears what is already clear.
 func SecretBuild() apptest.Builder { return secretBuilder{} }
 
 type secretBuilder struct{}
@@ -18251,16 +18584,33 @@ func (s secretRobot) Watch(req *apptest.RobotWatchRequest, out grpc.ServerStream
 // sends whenever it has something, and there is no single place a
 // message passes through on the way back -- which is the difference
 // between a stream and a call.
+//
+// Both ways out are wrapped, as the hiding streams wrap them: a layer
+// beneath this one may hold the stream as a `grpc.ServerStream` and send
+// with SendMsg, which the typed Send it was handed would otherwise not
+// see -- an Intercept layer does, with any stream interceptor in it.
 type secretRobotStream struct {
 	grpc.ServerStreamingServer[apptest.RobotWatchResponse]
 }
 
 func (s secretRobotStream) Send(v *apptest.RobotWatchResponse) error {
+	s.hide(v)
+
+	return s.ServerStreamingServer.Send(v)
+}
+
+func (s secretRobotStream) SendMsg(m any) error {
+	if v, ok := m.(*apptest.RobotWatchResponse); ok {
+		s.hide(v)
+	}
+
+	return s.ServerStreamingServer.SendMsg(m)
+}
+
+func (secretRobotStream) hide(v *apptest.RobotWatchResponse) {
 	for _, w := range v.GetItems() {
 		hideRobot(w.GetValue())
 	}
-
-	return s.ServerStreamingServer.Send(v)
 }
 
 // Move clears the secrets its answer can carry.
@@ -18472,16 +18822,33 @@ func (s secretHolder) Watch(req *apptest.HolderWatchRequest, out grpc.ServerStre
 // sends whenever it has something, and there is no single place a
 // message passes through on the way back -- which is the difference
 // between a stream and a call.
+//
+// Both ways out are wrapped, as the hiding streams wrap them: a layer
+// beneath this one may hold the stream as a `grpc.ServerStream` and send
+// with SendMsg, which the typed Send it was handed would otherwise not
+// see -- an Intercept layer does, with any stream interceptor in it.
 type secretHolderStream struct {
 	grpc.ServerStreamingServer[apptest.HolderWatchResponse]
 }
 
 func (s secretHolderStream) Send(v *apptest.HolderWatchResponse) error {
+	s.hide(v)
+
+	return s.ServerStreamingServer.Send(v)
+}
+
+func (s secretHolderStream) SendMsg(m any) error {
+	if v, ok := m.(*apptest.HolderWatchResponse); ok {
+		s.hide(v)
+	}
+
+	return s.ServerStreamingServer.SendMsg(m)
+}
+
+func (secretHolderStream) hide(v *apptest.HolderWatchResponse) {
 	for _, w := range v.GetItems() {
 		hideHolder(w.GetValue())
 	}
-
-	return s.ServerStreamingServer.Send(v)
 }
 
 // Memberships clears the secrets its answer can carry.
@@ -23337,26 +23704,10 @@ var resourceSecrets = map[protoreflect.FullName][]protoreflect.FieldNumber{
 
 func publicResource(v proto.Message) proto.Message { return resource.Redact(v, resourceSecrets) }
 
-// ResourceProjector applies current Get authorization and scope to the historical
-// root row. Related rows are read as they are now, failing closed if gone.
-// Scope must be the one installed on the serving stack, and the guard built from
-// the configuration the interceptors are (`config.ServerConfig.Guard`), told the
-// public set the authentication interceptor is (`Guard.Public`). Custom
-// Get layers must wrap this projector with their historical equivalent before
-// serving Resources.
-//
-// It asks no relationship engine: a `relation.Guard` installed on the sink
-// (Sink.WithRelations) is not seen here, and the stream sends what the sink's
-// Get would hide. Sink.ResourceProjector is this with the sink's own scope and
-// its relations, and is what to serve.
-func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) resource.Project {
-	return resourceProjector(db, scope, guard, nil)
-}
-
-// resourceProjector is ResourceProjector, asking `relations` -- when it is not
-// nil -- about each image the guard and the scope let through; see
-// Sink.ResourceProjector. One body for both, so that the one an app serves
-// and the one it used to cannot come to differ in anything but that.
+// resourceProjector applies current Get authorization and scope to the historical
+// root row, and asks `relations` -- when it is not nil -- about each image the
+// guard and the scope let through; see Sink.ResourceProjector, which makes it.
+// Related rows are read as they are now, failing closed if gone.
 func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, relations *relation.Guard) resource.Project {
 	return func(ctx context.Context, message proto.Message) (proto.Message, error) {
 		switch v := message.(type) {
@@ -23977,6 +24328,7 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 				{Number: 4, Name: entRobot.FieldAlias, Type: 9, Nullable: false, Key: 0},
 				{Number: 31, Name: entRobot.FieldDateAttested, Type: 65, Nullable: true, Key: 0},
 				{Number: 32, Name: entRobot.FieldKeeper, Type: 9, Nullable: false, Key: 0},
+				{Number: 35, Name: entRobot.FieldRuns, Type: 3, Nullable: false, Key: 0},
 				{Number: 13, Name: entRobot.FieldDateUpdated, Type: 65, Nullable: false, Key: 0},
 				{Number: 15, Name: entRobot.FieldDateCreated, Type: 65, Nullable: false, Key: 0},
 				{Number: 14, Name: entRobot.FieldDateErased, Type: 65, Nullable: true, Key: 0},
@@ -26222,4 +26574,109 @@ func searchThingRows(ctx context.Context, s bare.Server, vs []*ent.Thing) ([]sea
 	}
 
 	return out, nil
+}
+
+// Searcher is this app's search as a deployment's `search` block makes it:
+// the engine it names, or none, and everything decided from that one value
+// -- whether a write is queued, the loop that keeps the engine's index or
+// the one that says a server runs with none, what puts a call's writes in
+// the index before it answers, and what a search asks. Made by
+// [NewSearcher]; each method is one place in `serve.go`:
+//
+//	searcher, err := pd.NewSearcher(ctx, c.Search, client, &content)
+//	rec := bare.Recorders{pd.Recorder(content), searcher.Recorder(), ...}
+//	s.Spin = append(s.Spin, searcher.Loops(lease)...)
+//	chain = chain.WithUnary(searcher.Unary()...) // inside the gate and the watch
+//	searched, err := searcher.Search(ctx, s.Walled, guard)
+//	resources, err := pd.Resources(s.Watch, walled.ResourceProjector(guard), resource.WithGuard(guard), searched)
+type Searcher struct {
+	// Index keeps the engine's index in step with the database, and is nil
+	// with no engine. What it says of how far behind the index is
+	// (`search.Indexer.Behind`), and an index made again on an operator's
+	// word (`Reindex`), are any process's to ask.
+	Index *search.Indexer
+
+	// Fresh puts the documents of what a call wrote into the engine before
+	// the call answers, and is nil with no engine. [Searcher.Unary] reads it
+	// as the chain is built.
+	Fresh *search.Fresh
+
+	engine  search.Engine
+	content audit.Contents
+	unkept  search.Unkept
+}
+
+// NewSearcher builds the engine `c` names -- none when it names none -- and
+// everything decided from it, on `db`. It sets `content.Search`, which every
+// writer of the queue reads -- the recorder, `Record`, `SearchTenantErased`
+// and `SearchTenantRestored` -- so it is called before the recorders are
+// made from `content`. What the loops say is said to the logger `ctx`
+// carries.
+func NewSearcher(ctx context.Context, c config.SearchConfig, db *ent.Client, content *audit.Contents) (*Searcher, error) {
+	engine, err := c.Build(ctx)
+	if err != nil {
+		return nil, err
+	}
+	content.Search = engine != nil
+	l := log.From(ctx)
+	s := &Searcher{engine: engine, content: *content}
+	if engine == nil {
+		s.unkept = search.Unkept{Queue: SearchQueue(db), Log: l}
+		return s, nil
+	}
+	s.Index = &search.Indexer{
+		Queue:  SearchQueue(db),
+		Rows:   SearchRows(db),
+		Engine: engine,
+		Shape:  search.ShapeOf(SearchNames),
+		Log:    l,
+	}
+	s.Fresh = &search.Fresh{Indexer: *s.Index}
+	return s, nil
+}
+
+// Engine is the engine the deployment named, and nil for none.
+func (s *Searcher) Engine() search.Engine { return s.engine }
+
+// Recorder puts a line on the search queue for each write of a searched
+// entity, in the write's transaction, when there is an engine to take it:
+// [SearchRecorder] of the content [NewSearcher] was given. Its place among
+// the recorders is beside the trail's, before the access record's.
+func (s *Searcher) Recorder() bare.Recorder { return SearchRecorder(s.content) }
+
+// Loops is what this process runs for the search, for its spin list: with
+// an engine the loop that keeps the index, which a lease runs in one process
+// of the deployment, and is handed `lease` to keep two reindexes apart
+// across them (nil keeps them apart within this one); with none, the loop
+// each process runs to say on the queue that it writes no line.
+func (s *Searcher) Loops(lease search.Lease) []any {
+	if s.Index == nil {
+		return []any{s.unkept}
+	}
+	s.Index.Lease = lease
+	return []any{s.Index}
+}
+
+// Unary is the interceptor that puts what a call wrote in the index before
+// the call answers -- inside the gate, since only a call that ran wrote
+// anything, and inside the watch's, so that a subscriber told of a write
+// who searches for it at once finds it -- and none with no engine, or with
+// [Searcher.Fresh] set to nil.
+func (s *Searcher) Unary() []grpc.UnaryServerInterceptor {
+	if s.Fresh == nil {
+		return nil
+	}
+	return []grpc.UnaryServerInterceptor{s.Fresh.Unary()}
+}
+
+// Search is ResourceService.Search as [Search] makes it, asking this
+// searcher's engine, as an option of the resource server. What a search
+// says of its engine is said to the logger `ctx` carries: the server's.
+func (s *Searcher) Search(ctx context.Context, stack apptest.Server, guard resource.Guard) (resource.Option, error) {
+	x, err := Search(stack, guard, s.engine)
+	if err != nil {
+		return nil, err
+	}
+	x.Log = log.From(ctx)
+	return resource.WithSearch(x), nil
 }

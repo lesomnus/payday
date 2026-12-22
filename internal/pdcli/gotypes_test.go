@@ -2,11 +2,9 @@ package pdcli_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -72,31 +70,8 @@ message Spindle {
 }
 `
 
-// TestAnEnumMayBeDeclaredInsideItsEntity: [spindle] generates, builds, vets,
-// and a row of it holding each enum is written, read, changed and listed
-// through the stack an app serves.
-func TestAnEnumMayBeDeclaredInsideItsEntity(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "spindle.proto"), []byte(spindle), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "spindle_test.go"), []byte(spindleTest), 0o644))
-
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestASpindleHoldsItsEnums$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err := run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestASpindleHoldsItsEnums", "%s", out)
-
-	vet := exec.CommandContext(t.Context(), "go", "vet", ".", "./server/...", "./internal/ent/...")
-	vet.Dir = l.Root
-	out, err = vet.CombinedOutput()
-	x.NoError(err, "%s", out)
-}
-
-// spindleTest is the test app's own test of [spindle], in its `cmd` package.
+// spindleTest writes, reads, changes and lists a [spindle] row holding
+// both the nested enum and the top-level enum.
 const spindleTest = `package cmd_test
 
 import (

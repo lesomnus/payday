@@ -19,17 +19,15 @@
 // # Where the bytes go
 //
 // An upload asks the server first, with the file's digest and size, which
-// are computed here: the server answers that it holds the file already, or
-// with a URL its store signed -- a bucket's, where the bytes are sent
-// straight to it -- or with its own upload path. A download asks where the
+// are computed here: the server answers that the tenant's namespace holds
+// the file already, or with a URL its store signed for that tenant -- a
+// bucket's, where the bytes are sent straight to it -- or with its own upload
+// path. A download asks where the
 // file is, and is answered with a URL the store signed, or with the bytes. A
 // request to a URL the store signed is made anew, and carries nothing of the
 // app's: no credential, no metadata, only what the server said to send. It
 // is sent with the same [http.Client], so a transport of the client's own
 // that adds a credential to every request adds it there too.
-//
-// A server that does not know the ask -- one before it -- refuses it as a
-// body of the wrong type, and the bytes are sent to it as they always were.
 //
 // # A refusal is a status
 //
@@ -156,9 +154,10 @@ type uploading struct {
 
 // Tenant is the tenant whose namespace the file goes to, for a row of a
 // tenant other than the caller's own, or for a caller of none -- an account
-// calling as itself, which has no namespace an upload could mean. The file
-// has to be uploaded for the tenant of the row that will refer to it: a row
-// of another tenant does not find it.
+// calling as itself, which has no namespace an upload could mean. A row
+// takes only a file uploaded for its own tenant, on every store: a file for a
+// row of another tenant is uploaded for the tenant of the row that will refer
+// to it.
 func Tenant(id pdid.Id) UploadOption { return func(u *uploading) { u.tenant = id } }
 
 // Name is what the answer calls the file, `name` on the [pdpb.Asset].
@@ -228,27 +227,12 @@ func (c *Client) upload(ctx context.Context, p string, r io.Reader) (*pdpb.Asset
 		return nil, grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read: %v", err)
 	}
 	digest := "sha256:" + hex.EncodeToString(h.Sum(nil))
-	rewind := func() error {
-		if _, err := rs.Seek(start, io.SeekStart); err != nil {
-			return grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read again: %v", err)
-		}
-		return nil
-	}
 
 	to, err := c.ask(ctx, p, digest, size)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case to == nil:
-		// A server before the ask, which took it for an upload of the wrong
-		// type and kept nothing.
-		if err := rewind(); err != nil {
-			return nil, err
-		}
-		return c.send(ctx, p, rs)
-
-	case to.Asset != nil:
+	if to.Asset != nil {
 		a := &pdpb.Asset{}
 		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(to.Asset, a); err != nil || a.GetRef().GetDigest() != digest {
 			return nil, grpcstatus.Errorf(codes.Internal, "POST %s answered an ask about %s with another file: %q", p, digest, clip(to.Asset))
@@ -256,8 +240,8 @@ func (c *Client) upload(ctx context.Context, p string, r io.Reader) (*pdpb.Asset
 		return a, nil
 	}
 
-	if err := rewind(); err != nil {
-		return nil, err
+	if _, err := rs.Seek(start, io.SeekStart); err != nil {
+		return nil, grpcstatus.Errorf(codes.InvalidArgument, "the file could not be read again: %v", err)
 	}
 	if here, ok := serverPath(to.Upload.URL); ok {
 		if to.Upload.Method != http.MethodPost {
@@ -287,7 +271,7 @@ type uploadTo struct {
 }
 
 // ask asks the server where the bytes of `digest`, `size` long, go for the
-// namespace `p` names: nil for a server that does not know the ask.
+// namespace `p` names.
 func (c *Client) ask(ctx context.Context, p, digest string, size int64) (*asked, error) {
 	b, err := protojson.Marshal(pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: digest, Size: size}.Build()}.Build())
 	if err != nil {
@@ -306,12 +290,6 @@ func (c *Client) ask(ctx context.Context, p, digest string, size int64) (*asked,
 	}
 	defer res.Body.Close()
 
-	// What a server before the ask answers a body that is not the bytes,
-	// before anything else; the one that knows it never does.
-	if res.StatusCode == http.StatusUnsupportedMediaType {
-		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
-		return nil, nil
-	}
 	if res.StatusCode != http.StatusOK {
 		return nil, refusal(res)
 	}

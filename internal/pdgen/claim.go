@@ -48,6 +48,25 @@ import (
 // Which schemas this is written for is [readAssets] and [Schema.checkAssets]:
 // the path is one a row cannot leave, so the tenant found here is the one the
 // row stays in.
+//
+// # A column that holds files
+//
+// A message, a list or a map with a `payday.Asset` inside it, at any depth
+// (payday#510), is claimed the same way and file by file: a write that sets
+// the column is copied, and every file the copy holds is claimed in place
+// (`asset.ClaimIn`), its refusal at its place inside the column --
+// `picture.variants[1].file.ref.digest`. Which files there are is the value's
+// to say, read by reflection as the request is handed over, and not a list
+// of paths written here: the descriptor says only that the column can hold
+// one, which is what the gate is written for. A column with no file set asks
+// the store nothing and reads no tenant, as an asset left unset does.
+//
+// Such a column is written whole or not at all. A Patch writes a field whole
+// already -- a message it sets, a list or a map it sets non-empty -- and an
+// Apply is held to it by `asset.Store.ClaimPatch`: an entry inside the
+// column, an edit of a list or a map, the column written twice, are refused,
+// since what each writes is a file inside a change of a document the gate
+// does not read, merged into the row behind it.
 
 // claimable is the files a write of `v` sets that the gate claims, of those
 // `msg` -- `AddRequest`, `PatchRequest` -- holds: every one of [Entity.Assets]
@@ -81,6 +100,20 @@ func (s *Schema) claims() []string {
 	}
 
 	return vs
+}
+
+// claimsIn is whether any file the gate claims is inside a column that holds
+// it ([Entity.holds]).
+func (s *Schema) claimsIn() bool {
+	for _, v := range s.Sorted() {
+		for _, name := range v.Assets {
+			if v.holds(name) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // emitGateBuild writes `GateBuild` and what it is told: the store the gate
@@ -119,6 +152,10 @@ func emitGateBuild(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 	g.P("	assets *", pkgAsset.Ident("Store"))
 	g.P("}")
 	g.P("")
+	are := map[bool]string{true: "is a file", false: "are files"}[len(claims) == 1]
+	if s.claimsIn() {
+		are = map[bool]string{true: "is a file, or holds files,", false: "are files, or hold files,"}[len(claims) == 1]
+	}
 	g.P("func (b gateBuilder) Build(next ", root.Ident("Server"), ") (", root.Ident("Server"), ", error) {")
 	if len(claims) > 0 {
 		g.P("	if b.assets == nil {")
@@ -126,7 +163,7 @@ func emitGateBuild(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 		g.P("		// write of a file: a gate with nowhere to claim one could only")
 		g.P("		// refuse it, or store it unclaimed.")
 		g.P("		return nil, ", pkgErrors.Ident("New"), "(", strconv.Quote(
-			"gate: "+strings.Join(claims, ", ")+" "+map[bool]string{true: "is a file", false: "are files"}[len(claims) == 1]+
+			"gate: "+strings.Join(claims, ", ")+" "+are+
 				" the gate claims as a write sets it, and it was given no store to claim in: "+
 				"name a directory in `assets.dir`, or keep them in the database with `assets.database: true`, or hand the store in with GateAssets"), ")")
 		g.P("	}")
@@ -135,7 +172,8 @@ func emitGateBuild(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 	g.P("	v := NewGate(next)")
 	g.P("	v.assets = b.assets")
 	g.P("")
-	g.P("	return v, nil")
+	g.P("	// Entered as this app's: see [served].")
+	g.P("	return served(v), nil")
 	g.P("}")
 	g.P("")
 
@@ -190,7 +228,9 @@ func (t tenantPath) name() string {
 
 // tenantPaths is every read [emitTenantOf] writes: of each entity whose
 // write the gate claims a file of, the row a Patch or an Apply writes, and
-// the row an Add's first hop names when it is not the tenant.
+// the read an Add calls ([Schema.addHop]) -- the tenant's own when its first
+// hop is the tenant, which a reference that does not carry the identifier
+// names.
 func (s *Schema) tenantPaths() []tenantPath {
 	if s.Tenant == nil {
 		return nil
@@ -217,11 +257,9 @@ func (s *Schema) tenantPaths() []tenantPath {
 		if len(v.Via) == 0 {
 			continue
 		}
-		if (v.Rpcs().HasAdd() || v.Rpcs().HasAddMany()) && len(v.Via) > 1 {
-			if e, ok := edge(v.Entity, v.Via[0]); ok {
-				if to, ok := s.of(e.Target().FullName()); ok {
-					add(tenantPath{from: to, path: v.Via[1:]})
-				}
+		if v.Rpcs().HasAdd() || v.Rpcs().HasAddMany() {
+			if h, ok := s.addHop(v); ok {
+				add(h.read)
 			}
 		}
 		if w, ok := s.patched(v); ok && len(w.assets) > 0 {
@@ -300,6 +338,36 @@ func emitTenantOf(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPa
 	}
 }
 
+// addHop is the first hop an Add of `v` names, what it names, and the read of
+// the tenant the Add calls from the row it names, which [emitAddClaims] writes
+// the call to and [Schema.tenantPaths] the method from: one answer for both,
+// so that a call is never written to a method that is not. One step from the
+// tenant the read is the tenant's own, an empty path. False where there is no
+// tenant to find: no tenant in the app, or none along `v`.
+func (s *Schema) addHop(v *Entity) (addHop, bool) {
+	if s.Tenant == nil || len(v.Via) == 0 {
+		return addHop{}, false
+	}
+	at := v.Via[0]
+	e, ok := edge(v.Entity, at)
+	if !ok {
+		return addHop{}, false
+	}
+	to, ok := s.of(e.Target().FullName())
+	if !ok {
+		return addHop{}, false
+	}
+
+	return addHop{at: at, to: to, read: tenantPath{from: to, path: v.Via[1:]}}, true
+}
+
+// addHop is [Schema.addHop]'s answer.
+type addHop struct {
+	at   string
+	to   *Entity
+	read tenantPath
+}
+
 // emitAddClaims writes, in an Add's `admit` of `v`, the claim of every file
 // the request sets, after every read of an edge it makes. The tenant is
 // found from the first hop the request names: by its identifier when it is
@@ -307,18 +375,14 @@ func emitTenantOf(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPa
 // wall, and otherwise by [emitTenantOf]'s read.
 func emitAddClaims(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportPath, v *Entity) {
 	fields := claimable(v, "AddRequest")
-	if len(fields) == 0 || len(v.Via) == 0 || s.Tenant == nil {
+	if len(fields) == 0 {
 		return
 	}
-	hop := v.Via[0]
-	e, ok := edge(v.Entity, hop)
+	h, ok := s.addHop(v)
 	if !ok {
 		return
 	}
-	to, ok := s.of(e.Target().FullName())
-	if !ok {
-		return
-	}
+	hop, to := h.at, h.to
 
 	emitClaims(g, root, v, "AddRequest", fields, func(in string) {
 		g.P(in, "var t ", pkgPdid.Ident("Id"))
@@ -331,7 +395,7 @@ func emitAddClaims(g *protogen.GeneratedFile, s *Schema, root protogen.GoImportP
 			g.P(in, "	t, err = ", pkgPdid.Ident("From"), "(ref.", to.get("Ref", "id"), "())")
 		}
 		g.P(in, "case ref != nil:")
-		g.P(in, "	t, err = s.Gate.", tenantPath{from: to, path: v.Via[1:]}.name(), "(ctx, ref)")
+		g.P(in, "	t, err = s.Gate.", h.read.name(), "(ctx, ref)")
 		g.P(in, "default:")
 		g.P(in, "	err = ", pkgPderr.Ident("Invalidf"), "(", strconv.Quote(hop), ", ",
 			strconv.Quote("names no "+to.GoName()+", which the tenant a file is kept in is found through"), ")")
@@ -373,13 +437,20 @@ func emitClaims(g *protogen.GeneratedFile, root protogen.GoImportPath, v *Entity
 	g.P("			out    *", root.Ident(v.GoName()+msg))
 	g.P("		)")
 	for _, name := range fields {
-		cond := "a != nil"
+		cleared := ""
 		if msg == "PatchRequest" && v.hasField(msg, name+"_null") {
 			// Cleared, which wins over a value sent beside it: there is no
 			// file to claim.
-			cond += " && !req." + v.get(msg, name+"_null") + "()"
+			cleared = " && !req." + v.get(msg, name+"_null") + "()"
 		}
-		g.P("		if a := req.", v.get(msg, name), "(); ", cond, " {")
+		if v.holds(name) {
+			// Every file inside the column, claimed in a copy and in place;
+			// one with none set asks for no tenant.
+			g.P("		if fd := req.ProtoReflect().Descriptor().Fields().ByName(", strconv.Quote(name), "); ",
+				pkgAsset.Ident("Holds"), "(req.ProtoReflect(), fd)", cleared, " {")
+		} else {
+			g.P("		if a := req.", v.get(msg, name), "(); a != nil", cleared, " {")
+		}
 		g.P("			if tenant.IsZero() {")
 		lookup("				")
 		g.P("				if err != nil {")
@@ -387,6 +458,18 @@ func emitClaims(g *protogen.GeneratedFile, root protogen.GoImportPath, v *Entity
 		g.P("				}")
 		g.P("				tenant = t")
 		g.P("			}")
+		if v.holds(name) {
+			g.P("			if out == nil {")
+			g.P("				out = ", pkgProto.Ident("CloneOf"), "(req)")
+			g.P("			}")
+			g.P("			if err := ", pkgAsset.Ident("ClaimIn"), "(out.ProtoReflect(), fd, func(a *", pkgPdpb.Ident("Asset"), ") (*", pkgPdpb.Ident("Asset"), ", error) {")
+			g.P("				return s.Gate.claim(ctx, tenant, a)")
+			g.P("			}); err != nil {")
+			g.P("				return nil, err")
+			g.P("			}")
+			g.P("		}")
+			continue
+		}
 		g.P("			c, err := s.Gate.claim(ctx, tenant, a)")
 		g.P("			if err != nil {")
 		g.P("				return nil, ", pkgAsset.Ident("At"), "(", strconv.Quote(name), ", err)")
@@ -406,7 +489,9 @@ func emitClaims(g *protogen.GeneratedFile, root protogen.GoImportPath, v *Entity
 
 // emitApplyClaims writes, in an Apply of `v`, the claim of every file the
 // document writes, and the request sent on with the document that writes the
-// claimed files in their place ([asset.Store.ClaimPatch]).
+// claimed files in their place ([asset.Store.ClaimPatch]). A column that holds
+// files is the same call: ClaimPatch reads which kind of column it is from
+// the descriptor, and refuses a write inside one.
 func emitApplyClaims(g *protogen.GeneratedFile, v *Entity, fields []string) {
 	if len(fields) == 0 {
 		return

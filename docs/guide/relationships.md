@@ -826,59 +826,6 @@ filtered by reference to it, one `Check` a type. `Skip` is asked with
 since a search reads every type under it. See
 [the search guide](search.md#the-path-a-search-takes).
 
-### Or ask the engine yourself
-
-An app with no `relation.Guard` can wrap the projector and ask its engine
-about what the projector let through:
-
-```go
-func viewable(e Engine, next resource.Project) resource.Project {
-	return func(ctx context.Context, m proto.Message) (proto.Message, error) {
-		v, err := next(ctx, m)
-		if v == nil || err != nil {
-			return v, err
-		}
-		r, ok := v.(*app.Robot)
-		if !ok {
-			return v, nil
-		}
-		id, err := pdid.From(r.GetId())
-		if err != nil {
-			return nil, err
-		}
-
-		f := frame.Must(ctx)
-		parties := []pdid.Id{f.Actor}
-		if f.Caller != nil && !f.Delegated {
-			parties = append(parties, f.Caller.Actor)
-		}
-		for _, p := range parties {
-			ok, err := e.Check(ctx, named(id), "view", named(p))
-			if err != nil {
-				return nil, status.Error(codes.Unavailable, "relationships are unavailable")
-			}
-			if !ok {
-				return nil, nil
-			}
-		}
-		return v, nil
-	}
-}
-
-project := viewable(engine, walled.ResourceProjector(c.Server.Guard(policy)))
-resources, err := pd.Resources(w, project)
-```
-
-The generated projector goes first, so the engine is not asked about a row the
-wall already hid, and nothing it says brings one back. An error ends the
-subscription, and `Unavailable` ends it as `Unavailable`; nil instead would be
-"may not view", and an engine that is down would quietly empty every stream
-rather than end it.
-
-On its own this narrows only the stream. The same Robot is still answered by
-`RobotService/Get` and `List` unless the sink asks too: that is what a
-`relation.Guard` on the sink is, above and below.
-
 ---
 
 ## A list with no container
@@ -940,14 +887,11 @@ decides:
   is said as gone, as a row walled off is, and the stream goes on.
 - **An image on the resource stream**: asked about by its identifier once the
   wall and the scope let it through, through the projector the sink makes
-  ([above](#the-resource-stream)). An app that serves the function
-  `pd.ResourceProjector` instead asks nothing there; `pd doctor` says so of
-  an app that builds a Guard (`pd.NewRelations`) and refers to the function,
-  in any file some build of the app could include. It reads the syntax, and
-  does not see what only the types would show: a Guard built otherwise, or
-  the function reached through another package that re-exports it.
-- **By name** (an alias, a slug): resolved once to a key through the wall,
-  inside the server, and checked whether or not it names a row -- a name of
+  ([above](#the-resource-stream)).
+- **By name** (an alias, a slug): resolved once to a key through the wall --
+  the row and every row the name goes through, each narrowed by its own
+  entity's scope -- inside the server, and checked whether or not it names a
+  row -- a name of
   no row is checked as the entity's `pdid.None`, whose answer is not used, so
   an adapter will be asked about it. A name of a row the caller may not read
   is refused as its key is; otherwise the request goes on by that key, and a
@@ -977,7 +921,9 @@ open list: it needs a Lister, or a `Skip` of the methods it runs under.
 
 A row a request names of another entity by name -- a filter's tenant alias, a
 slug's tenant, an edge a write sets -- is resolved inside the sink as the
-caller would read it, through that entity's own narrowing: a row it may not
+caller would read it, through that entity's own narrowing, and so is every row
+a call's own name goes through when the server behind resolves it for the
+call itself: a row it may not
 read, or that is not there, becomes a reference to no row, which matches
 nothing. A name of a row a set or an account's declared reads hide no longer
 matches, as it did unscoped, even with a Guard that allows everything.
@@ -1030,11 +976,12 @@ What it does not hide, or does not decide:
 - **That a name names a row the caller may not read**, in its own tenant: such
   a name is `PermissionDenied`, where a name nobody has -- or only another
   tenant has -- is `NotFound`. A unique name is told taken by `AlreadyExists`
-  anyway. By key nothing of the kind is told. And the gate's read of a row a
-  write's own name goes through -- a slug's tenant -- asks the relations
-  nothing: that is the wall's question
-  ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)), and
-  the name itself is decided here, in the sink, as with no gate in front.
+  anyway. By key nothing of the kind is told. And a row a call's own name
+  goes through -- a slug's tenant -- is not asked about on its account: it is
+  the wall's, held where the server resolves the name
+  ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)),
+  and the row the name names is decided here, in the sink, with or without
+  the gate in front.
 - **What the engine says of a key, before the request is validated.** A
   `Get`, `Patch`, `Apply` or `Erase` naming a key the engine refuses is
   `PermissionDenied` where it would be `InvalidArgument`. The same for any

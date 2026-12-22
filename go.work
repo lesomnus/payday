@@ -3,6 +3,7 @@ go 1.27.0
 use (
 	.
 	./internal/apptest
+	./internal/apptest/second
 	./relation/relationspicedb
 	./search/searchopensearch
 	./trail/trailawskms

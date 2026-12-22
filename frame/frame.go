@@ -27,6 +27,21 @@
 // and [OfAccount] is their frame: the account where a holder would be, and no
 // tenant. It sees nothing until the layer serving it says what it reads, and
 // it may be of no method but the ones it was made for; see [OfAccount].
+//
+// # One app's
+//
+// Two payday apps can share a process (`docs/guide/packages.md` §3), and both
+// read this one type out of a context. So a frame says which app it is of
+// ([Frame.App]): the chain that makes it records the app it serves, and an
+// app's generated stacks read a frame of another app as no frame ([For]).
+// [From] answers whatever frame the context holds; behind an app's stacks
+// that is the app's own or none, and code that can be reached with another
+// app's context without passing through them reads with [Of].
+//
+// What else a call carries for the app serving it -- its access record's
+// call, its reason, what it wrote -- is one app's in the same way: the chain
+// says which app serves the call ([Serving]), and those stacks read a call
+// another app serves with none of it ([For], [OfTheCall]).
 package frame
 
 import (
@@ -116,9 +131,10 @@ type Frame struct {
 	// deliberately given nothing of its own, so that its key alone opens
 	// nothing. Asked as a party, it would have to be bound everything its
 	// people do through it, which is the authority the design kept from it.
-	// What bounds it instead is the verifier, which held the method to the
-	// delegation before it answered; this is a claim about that verifier, so
-	// only it, or whatever builds the frame in its place, sets this.
+	// What bounds it instead is the verifier and what it says the delegation
+	// covers ([Frame.Covers]), which every method decided for the call is held
+	// to; this is a claim about that verifier, so only it, or whatever builds
+	// the frame in its place, sets this.
 	//
 	// The credential's grant still narrows a delegated call, and a method
 	// marked direct is still refused to it: neither is a question asked of
@@ -129,16 +145,15 @@ type Frame struct {
 	Delegated bool
 
 	// Covers is which methods the delegation a [Frame.Delegated] caller acts
-	// by covers, by the names gRPC knows them by: what the verifier held the
-	// dispatched method to, said so that a read made under another method's
-	// name can be held to it too. Nil covers nothing.
+	// by covers, by the names gRPC knows them by. Nil covers nothing.
 	//
-	// It is asked only of such reads -- the per-type reads of
-	// `ResourceService/Watch` and `ResourceService/Search`, each held to the
-	// `Get` or `List` it stands for (`resource.Guard`). The method gRPC
-	// dispatched is not asked about here: the verifier refused it at
-	// authentication or it would not have run. Nor is it asked of a frame
-	// that is not delegated, whose two parties the gate asks for every read.
+	// It is the one list a delegated call is held to (`gate.Covered`), asked
+	// of every method `gate.Decide` decides: the one gRPC dispatched, and the
+	// per-type reads of `ResourceService/Watch` and `ResourceService/Search`,
+	// each held to the `Get` or `List` it stands for (`resource.Guard`). A
+	// method it does not cover is refused, PermissionDenied. It is not asked
+	// of a frame that is not delegated, whose two parties the gate asks for
+	// every read.
 	//
 	// Nil covers nothing: a verifier that said nothing has not said
 	// everything its person may do. The verifier sets it, from the delegation's own
@@ -180,6 +195,133 @@ type Frame struct {
 	// resolver sets by mistake -- from a frame it keeps by actor, which is
 	// another token's. A copy of a frame keeps it, as it keeps the rest.
 	tokenScope string
+
+	// credentialId is which credential this call came with; see
+	// [Frame.CredentialId]. Unexported for tokenScope's reason, and a string
+	// rather than bytes so that the copies of a frame share nothing anybody
+	// could write to.
+	credentialId string
+
+	// app is the app this frame is of; see [Frame.App]. Unexported for
+	// tokenScope's reason: `auth` sets it as it makes the frame, and generated
+	// code as it reads one, and a resolver that set it would be saying which
+	// app it serves -- which it does not know.
+	app string
+}
+
+// CredentialId is which credential this call came with, as whatever keeps it
+// answered (`payday.TokenIntrospectResponse.credential_id`): the identifier of
+// its row for the key, the delegation, the session -- what the app names back
+// to the store to end it, say. Nil is a credential whose store did not say,
+// or one that has no row: a header, a certificate.
+//
+// payday does not read it and compares it with nothing; what it identifies is
+// the store's. It is not a secret: it names a row and opens nothing.
+//
+// In a represented call ([Frame.Caller] set) it is the credential the caller
+// presented -- the device's, the agent's -- since that is what admitted the
+// call; the person's side of it is [Frame.Presence].
+//
+// It is the credential's and not the actor's, as [Frame.TokenScope] is: two
+// keys of one person answer two, so whatever an app keeps by [Frame.Actor]
+// must not keep this.
+//
+// The answer is a copy, and may be written to.
+func (f *Frame) CredentialId() []byte {
+	if f == nil || f.credentialId == "" {
+		return nil
+	}
+
+	return []byte(f.credentialId)
+}
+
+// WithCredentialId answers with this frame carrying `id` as its credential's;
+// see [Frame.CredentialId]. `auth` calls it with what the credential said,
+// over whatever the resolver answered, so a resolver that calls it changes
+// nothing; a test or an in-process caller calls it to frame a call as a
+// credential's. `id` is copied.
+func (f *Frame) WithCredentialId(id []byte) *Frame {
+	v := *f
+	v.credentialId = string(id)
+
+	return &v
+}
+
+// App is the app this frame is of, by its proto package (the name
+// `pdcmd.NewIn` takes), and empty for a frame no authentication chain made: one
+// built by hand, which every app reads as it is ([For]).
+//
+// It is what keeps two payday apps in one process from reading each other's
+// frames (`docs/guide/packages.md` §3). The authentication chain records the
+// app it serves on every frame it makes (`auth.Interceptor`), and an app's
+// generated servers read a frame of another app as no frame ([For]). A frame
+// copied by any With method keeps it, as it keeps the rest.
+func (f *Frame) App() string {
+	if f == nil {
+		return ""
+	}
+
+	return f.app
+}
+
+// WithApp answers with this frame saying it is of `app`; see [Frame.App].
+// `auth` calls it as it makes a frame, and `gate` and [Narrow] for the
+// caller's frame of a represented call, which is of the app its person's is.
+// A test, or app code that builds a frame by hand, has no need to: a frame
+// with none is read as it is ([For]).
+func (f *Frame) WithApp(app string) *Frame {
+	v := *f
+	v.app = app
+
+	return &v
+}
+
+// For answers with `ctx` as the servers of `app` read it, which is what every
+// stack an app's generated code builds is entered with:
+//
+//   - a frame of `app` is left as it is, and so is a context with no frame;
+//   - a frame of **another app** is taken off ([Without]): what that app's
+//     authentication made is nothing this one vouched for, however much its
+//     identifiers look like this app's own;
+//   - a frame of **no app** -- one built by hand, by a test or by app code,
+//     rather than by an authentication chain -- is left as it is, and read as
+//     it always was. What was built by hand was built on purpose, by code
+//     that holds the servers it hands it to; taking it off would not be
+//     safer, since a server called by nobody is the deployment's own door
+//     wherever the wall is not installed. Nor is it given `app`: that would
+//     be another frame on every call, and what is kept by frame -- `seen`'s
+//     answers within a transaction -- would be asked again on each.
+//
+// And what else is one app's call goes with it: a call **another app serves**
+// ([Serving]) is read here with none of the values [OfTheCall] names -- its
+// access record's call, its reason, what it wrote -- whatever its frame, and
+// as served by no app. Those are that app's, put there by its chain and its
+// layers for its own to read. A call no chain served is read as it is, as a
+// frame of no app is.
+//
+// Two instances of one app share its name, and read each other's frames as
+// they always have.
+func For(ctx context.Context, app string) context.Context {
+	f, ok := From(ctx)
+	switch s := servedBy(ctx); {
+	case ok && f != nil && f.app != "" && f.app != app:
+		return Without(ctx)
+	case s != "" && s != app:
+		return taken{ctx, false}
+	default:
+		return ctx
+	}
+}
+
+// Of is [From] as the servers of `app` read it; see [For]. It is for code of
+// an app's own that can be entered with another app's context without
+// passing through that app's generated servers -- a service written by hand,
+// handed to the other app -- and is not needed anywhere behind them. Such code
+// that goes on to write through the app's own sink, rather than its stacks,
+// enters it with [For] instead, which takes off the rest of the other app's
+// call too.
+func Of(ctx context.Context, app string) (*Frame, bool) {
+	return From(For(ctx, app))
 }
 
 // TokenScope is the app's own word about the token this call came with: what
@@ -360,9 +502,46 @@ func Into(ctx context.Context, v *Frame) context.Context {
 	return context.WithValue(ctx, key{}, v)
 }
 
+// From answers the frame `ctx` holds, whichever app's it is: behind an app's
+// generated stacks, which pass on only their own ([For]), that is the app's
+// own or none. Code that can be reached with another app's context without
+// passing through them reads with [Of].
 func From(ctx context.Context) (*Frame, bool) {
 	v, ok := ctx.Value(key{}).(*Frame)
 	return v, ok
+}
+
+// none is what [Without] answers where a frame would be: a value of another
+// type, so that [From] finds nothing there and does not look further out.
+type none struct{}
+
+// Without answers with `ctx` carrying nothing of the call it is part of: no
+// frame, and none of what is one app's call as its frame is -- the app serving
+// it ([Serving]) and the values [OfTheCall] names, which are its access
+// record's call, its reason, what it wrote. Everything else it carries stays:
+// its deadline, its cancellation, its logger and every other value.
+//
+// It is what a call into **another app's server in this process** is made
+// with (`docs/guide/packages.md` §3). Both apps read this one frame type, and
+// the two share identifiers -- a person is one identifier in both -- so a
+// server handed the caller's context would read the caller's frame as one of
+// its own: it would act as the person signed in to the calling app, with the
+// tenants that app worked out for them. And what the call carries for the app
+// serving it is that app's to read, which the other app's would read as its
+// own. Called without them, the other app's server is called by nobody,
+// which is what the calling app's own work there is: its walled server
+// refuses it, and its ungated one is the deployment's own door, as for any
+// call the calling app makes with no request behind it. What is put on the
+// context afterwards -- a reason for the other app's trail -- is the other
+// app's to read.
+//
+// A context that carries none of it is answered as it is.
+func Without(ctx context.Context) context.Context {
+	if !carries(ctx) {
+		return ctx
+	}
+
+	return taken{ctx, true}
 }
 
 // Must is [From] for the places that are only reached behind authentication, so

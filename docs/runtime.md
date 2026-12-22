@@ -193,7 +193,7 @@ Everything payday enforces is placed as far left as it goes.
 | the watch broker is named | required config field — an unnamed one is right for one replica and silently wrong for two |
 | the spin lease is named | required config field, for the same reason: without one every process runs every loop — every sweep twice once there are two |
 | a loop one process of a deployment runs has a name of its own | `spin.Run` refuses it under a lease, before anything starts — the name is what the processes agree on |
-| generated code and linked payday agree | `version.Same`, refused at `NewSink` |
+| generated code and linked payday agree | `version.SameIn`, refused at `NewSink` |
 | the database is not behind the schema | `entschema.Check`, before anything is served on it |
 | the runtime assumes no file system | CI builds `GOOS=js GOARCH=wasm` |
 | a sandbox links no engine only a process uses | `TestTheSandboxCarriesNoEngine` lists payday's own sandbox under `GOOS=js` — no driver, migration engine or filter language — and `pd new`'s tests hold the template's `cmd` to naming none of them |
@@ -1064,16 +1064,19 @@ Two things are there for that, and a third that is the storage's:
   changes its labels, and says where the process comes up that its checkpoints
   are on a store that says it is write-once.
 
-  Tried on MinIO (`TestCheckpointsOnS3ObjectLock`, a bucket made with a default
-  retention in compliance mode): flob's layout — a blob, then a marker that
-  carries its labels — works on it as it is. An erase through flob is a delete
-  marker over the latest version, which the chain finds (`unkept`), and taking
-  the marker away brings the checkpoint back; a delete of a version is refused,
-  whoever's credentials ask; and a relabel is a new version, as locked as the
-  first, which is still beneath it. Not tried on AWS S3, whose documentation
-  asks a `PUT` of an object with an Object Lock retention for a `Content-MD5` or
-  checksum header, which flob sends only when it streams a blob — whether a
-  bucket's default retention counts is the first thing to try there.
+  Tried on the Versity S3 Gateway v1.12.0, and before it on MinIO
+  (`TestCheckpointsOnS3ObjectLock`, a bucket made with a default retention in
+  compliance mode): flob's layout — a blob, then a marker that carries its
+  labels — works on it as it is. An erase through flob is a delete marker over
+  the latest version, which the chain finds (`unkept`), and taking the marker
+  away brings the checkpoint back; a delete of a version is refused, whoever's
+  credentials ask; and a relabel is a new version, as locked as the first,
+  which is still beneath it. A bucket with Object Lock requires a checksum on
+  every `PutObject`: the gateway refuses one with neither `Content-MD5` nor an
+  `x-amz-checksum-*` header (`InvalidRequest`), as AWS documents, and a bucket's
+  default retention is enough for it to ask. flob sends the body's SHA-256 as
+  `x-amz-checksum-sha256` with every `PutObject`, the blob and the marker alike.
+  MinIO did not ask. Not tried on AWS S3.
 
 **A directory promises what its disk does.** On an ordinary disk, whoever holds
 the process's user, or root, removes or rewrites any file in
@@ -1698,15 +1701,19 @@ rows of one tenant share one, so no row's letting go is the file's end. And no
 loop compares the rows with the store: a file nothing refers to -- an upload
 never written on a row, a file a row let go of -- stays. Room is the
 operator's to reclaim with the store's own tools, flob's `Reclaim` and a
-bucket's lifecycle rules, which know nothing of the rows.
+bucket's lifecycle rules, which know nothing of the rows; and a reclaim takes
+only bytes no namespace holds -- an upload straight to a bucket that no row
+claimed, what an erasure left -- so a file in a tenant's namespace stays there
+until the app erases it.
 
 That is the decision payday#447 made against the pass payday#416 had built,
 which read every row's file each hour, moved what nothing referred to into an
 inbox and erased it a day later. What it kept was room; what it cost was a
 read of every file column on a timer, a clock every write had to beat, two
 builds that could not run side by side for long, and a restore of the database
-that could lose files. The digest is the access right (see the guide), so a
-file nothing refers to is not one anybody lost the right to.
+that could lose files. Who may download a file is the app's chain's to say,
+for a tenant and a digest (see the guide), and not whether a row refers to it,
+so a file nothing refers to is not one anybody lost the right to.
 
 **Forgetting a person, and a tenant leaving.** Both are the app's to start, as
 `trail.Policy.Forget` and `Policy.PurgeTenant` are. Forgetting a person is, in
@@ -1789,7 +1796,7 @@ call that carried nobody's data leaves nothing.
   dozen reads, and a statement in front of each would be the cost. The queue is
   the one loss: a process killed outright loses its last second of reads, and
   one stopped writes what it holds before it goes, and again once its server
-  has stopped. A stream's reads are queued
+  has [stopped](guide/server.md#11-stopping). A stream's reads are queued
   as it sends, so a watch open for an hour is a record of that hour.
 
   A process that ends with its call -- a command at a shell -- has no second

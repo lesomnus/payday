@@ -46,6 +46,14 @@
 // built where an entity of the app declares what a search finds it by, by the
 // same rule. See [cmdSearch].
 //
+// # login and logout
+//
+// [NewCmdLogin] and [NewCmdLogout] are a sign-in through the app's issuer for
+// the person at the terminal, kept in a file of their own; the tree's
+// connection carries it with `Terminal.Credentials`. Which issuer, which
+// client, and whether the app signs in this way at all are the app's: it hands
+// over the [authoidc.Terminal], as it hands over a [Connector].
+//
 // # What is not here
 //
 // `serve`. It is the one command whose body is the app's stack -- which layers,

@@ -8,6 +8,8 @@ const (
 	pkgWatch  = protogen.GoImportPath("github.com/lesomnus/payday/watch")
 	pkgGrpc   = protogen.GoImportPath("google.golang.org/grpc")
 	pkgSlices = protogen.GoImportPath("slices")
+
+	pkgProtoreflect = protogen.GoImportPath("google.golang.org/protobuf/reflect/protoreflect")
 )
 
 // emitWatch writes the stream that answers with what a caller may see, now and
@@ -213,6 +215,24 @@ func emitWatch(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoIm
 	g.P("		if !f.HasRef() {")
 	g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ",")
 	g.P("				\"filters[%d]: a watch says which rows it is about by naming them\", i)")
+	g.P("		}")
+	// Refused rather than left out of the comparison: the List reads every
+	// field a filter sets as one more condition, and a stream that went on
+	// the ref alone would be the same filter meaning something else
+	// (payday#494). Read by presence and not by value -- a zero set on
+	// purpose is a condition too -- and over whatever the filter holds, so a
+	// field the schema adds later is refused without this being touched. The
+	// lowest-numbered one is named, so the message is the same every time.
+	g.P("		var also ", pkgProtoreflect.Ident("FieldDescriptor"))
+	g.P("		f.ProtoReflect().Range(func(d ", pkgProtoreflect.Ident("FieldDescriptor"), ", _ ", pkgProtoreflect.Ident("Value"), ") bool {")
+	g.P("			if d.Name() != \"ref\" && (also == nil || d.Number() < also.Number()) {")
+	g.P("				also = d")
+	g.P("			}")
+	g.P("			return true")
+	g.P("		})")
+	g.P("		if also != nil {")
+	g.P("			return nil, ", pkgStatus.Ident("Errorf"), "(", pkgCodes.Ident("InvalidArgument"), ",")
+	g.P("				\"filters[%d]: a watch takes a ref and nothing beside it, and this filter also sets %s, which only a List applies\", i, also.Name())")
 	g.P("		}")
 	g.P("")
 	g.P("		v, err := s.Get(ctx, ", root.Ident(e+"GetRequest_builder"), "{Ref: f.GetRef()}.Build())")

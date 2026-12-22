@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/protobuf-orm/ent"
@@ -24,6 +25,13 @@ type Mutation struct {
 	keeper        *string
 	owner_id      *uuid.UUID
 	manual        **pdpb.Asset
+	runs          *int64
+	addruns       *int64
+	picture       **apptest.Picture
+	photos        *[]*pdpb.Asset
+	appendphotos  []*pdpb.Asset
+	sheets        *map[string]*pdpb.Asset
+	portrait      **pdpb.EditableImage
 	date_updated  *time.Time
 	date_created  *time.Time
 	date_erased   *time.Time
@@ -236,6 +244,207 @@ func (m *Mutation) ResetManual() {
 	m.manual = nil
 	delete(m.clearedFields, FieldManual)
 	delete(m.exprs, FieldManual)
+}
+
+// SetRuns sets the "runs" field.
+func (m *Mutation) SetRuns(i int64) {
+	m.runs = &i
+	m.addruns = nil
+	delete(m.exprs, FieldRuns)
+}
+
+// Runs returns the value of the "runs" field in the mutation.
+func (m *Mutation) Runs() (r int64, exists bool) {
+	v := m.runs
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// AddRuns adds i to the "runs" field.
+func (m *Mutation) AddRuns(i int64) {
+	if m.addruns != nil {
+		*m.addruns += i
+	} else {
+		m.addruns = &i
+	}
+}
+
+// AddedRuns returns the value that was added to the "runs" field in this mutation.
+func (m *Mutation) AddedRuns() (r int64, exists bool) {
+	v := m.addruns
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRuns resets all changes to the "runs" field.
+func (m *Mutation) ResetRuns() {
+	m.runs = nil
+	m.addruns = nil
+	delete(m.exprs, FieldRuns)
+}
+
+// SetPicture sets the "picture" field.
+func (m *Mutation) SetPicture(a *apptest.Picture) {
+	m.picture = &a
+	delete(m.clearedFields, FieldPicture)
+	delete(m.exprs, FieldPicture)
+}
+
+// Picture returns the value of the "picture" field in the mutation.
+func (m *Mutation) Picture() (r *apptest.Picture, exists bool) {
+	v := m.picture
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearPicture clears the value of the "picture" field.
+func (m *Mutation) ClearPicture() {
+	m.picture = nil
+	delete(m.exprs, FieldPicture)
+	m.clearedFields[FieldPicture] = struct{}{}
+}
+
+// PictureCleared returns if the "picture" field was cleared in this mutation.
+func (m *Mutation) PictureCleared() bool {
+	_, ok := m.clearedFields[FieldPicture]
+	return ok
+}
+
+// ResetPicture resets all changes to the "picture" field.
+func (m *Mutation) ResetPicture() {
+	m.picture = nil
+	delete(m.clearedFields, FieldPicture)
+	delete(m.exprs, FieldPicture)
+}
+
+// SetPhotos sets the "photos" field.
+func (m *Mutation) SetPhotos(p []*pdpb.Asset) {
+	m.photos = &p
+	m.appendphotos = nil
+	delete(m.clearedFields, FieldPhotos)
+	delete(m.exprs, FieldPhotos)
+}
+
+// Photos returns the value of the "photos" field in the mutation.
+func (m *Mutation) Photos() (r []*pdpb.Asset, exists bool) {
+	v := m.photos
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// AppendPhotos adds p to the "photos" field.
+func (m *Mutation) AppendPhotos(p []*pdpb.Asset) {
+	m.appendphotos = append(m.appendphotos, p...)
+}
+
+// AppendedPhotos returns the list of values that were appended to the "photos" field in this mutation.
+func (m *Mutation) AppendedPhotos() ([]*pdpb.Asset, bool) {
+	if len(m.appendphotos) == 0 {
+		return nil, false
+	}
+	return m.appendphotos, true
+}
+
+// ClearPhotos clears the value of the "photos" field.
+func (m *Mutation) ClearPhotos() {
+	m.photos = nil
+	m.appendphotos = nil
+	delete(m.exprs, FieldPhotos)
+	m.clearedFields[FieldPhotos] = struct{}{}
+}
+
+// PhotosCleared returns if the "photos" field was cleared in this mutation.
+func (m *Mutation) PhotosCleared() bool {
+	_, ok := m.clearedFields[FieldPhotos]
+	return ok
+}
+
+// ResetPhotos resets all changes to the "photos" field.
+func (m *Mutation) ResetPhotos() {
+	m.photos = nil
+	m.appendphotos = nil
+	delete(m.clearedFields, FieldPhotos)
+	delete(m.exprs, FieldPhotos)
+}
+
+// SetSheets sets the "sheets" field.
+func (m *Mutation) SetSheets(value map[string]*pdpb.Asset) {
+	m.sheets = &value
+	delete(m.clearedFields, FieldSheets)
+	delete(m.exprs, FieldSheets)
+}
+
+// Sheets returns the value of the "sheets" field in the mutation.
+func (m *Mutation) Sheets() (r map[string]*pdpb.Asset, exists bool) {
+	v := m.sheets
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearSheets clears the value of the "sheets" field.
+func (m *Mutation) ClearSheets() {
+	m.sheets = nil
+	delete(m.exprs, FieldSheets)
+	m.clearedFields[FieldSheets] = struct{}{}
+}
+
+// SheetsCleared returns if the "sheets" field was cleared in this mutation.
+func (m *Mutation) SheetsCleared() bool {
+	_, ok := m.clearedFields[FieldSheets]
+	return ok
+}
+
+// ResetSheets resets all changes to the "sheets" field.
+func (m *Mutation) ResetSheets() {
+	m.sheets = nil
+	delete(m.clearedFields, FieldSheets)
+	delete(m.exprs, FieldSheets)
+}
+
+// SetPortrait sets the "portrait" field.
+func (m *Mutation) SetPortrait(pi *pdpb.EditableImage) {
+	m.portrait = &pi
+	delete(m.clearedFields, FieldPortrait)
+	delete(m.exprs, FieldPortrait)
+}
+
+// Portrait returns the value of the "portrait" field in the mutation.
+func (m *Mutation) Portrait() (r *pdpb.EditableImage, exists bool) {
+	v := m.portrait
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearPortrait clears the value of the "portrait" field.
+func (m *Mutation) ClearPortrait() {
+	m.portrait = nil
+	delete(m.exprs, FieldPortrait)
+	m.clearedFields[FieldPortrait] = struct{}{}
+}
+
+// PortraitCleared returns if the "portrait" field was cleared in this mutation.
+func (m *Mutation) PortraitCleared() bool {
+	_, ok := m.clearedFields[FieldPortrait]
+	return ok
+}
+
+// ResetPortrait resets all changes to the "portrait" field.
+func (m *Mutation) ResetPortrait() {
+	m.portrait = nil
+	delete(m.clearedFields, FieldPortrait)
+	delete(m.exprs, FieldPortrait)
 }
 
 // SetDateUpdated sets the "date_updated" field.
@@ -528,7 +737,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 17)
 	if m.alias != nil || m.exprs[FieldAlias] != nil {
 		fields = append(fields, FieldAlias)
 	}
@@ -546,6 +755,21 @@ func (m *Mutation) Fields() []string {
 	}
 	if m.manual != nil || m.exprs[FieldManual] != nil {
 		fields = append(fields, FieldManual)
+	}
+	if m.runs != nil || m.exprs[FieldRuns] != nil {
+		fields = append(fields, FieldRuns)
+	}
+	if m.picture != nil || m.exprs[FieldPicture] != nil {
+		fields = append(fields, FieldPicture)
+	}
+	if m.photos != nil || m.exprs[FieldPhotos] != nil {
+		fields = append(fields, FieldPhotos)
+	}
+	if m.sheets != nil || m.exprs[FieldSheets] != nil {
+		fields = append(fields, FieldSheets)
+	}
+	if m.portrait != nil || m.exprs[FieldPortrait] != nil {
+		fields = append(fields, FieldPortrait)
 	}
 	if m.date_updated != nil || m.exprs[FieldDateUpdated] != nil {
 		fields = append(fields, FieldDateUpdated)
@@ -591,6 +815,16 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.OwnerId()
 	case FieldManual:
 		return m.Manual()
+	case FieldRuns:
+		return m.Runs()
+	case FieldPicture:
+		return m.Picture()
+	case FieldPhotos:
+		return m.Photos()
+	case FieldSheets:
+		return m.Sheets()
+	case FieldPortrait:
+		return m.Portrait()
 	case FieldDateUpdated:
 		return m.DateUpdated()
 	case FieldDateCreated:
@@ -681,6 +915,56 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetManual(v)
+		return nil
+	case FieldRuns:
+		v, ok := value.(int64)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRuns(v)
+		return nil
+	case FieldPicture:
+		v, ok := value.(*apptest.Picture)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPicture(v)
+		return nil
+	case FieldPhotos:
+		v, ok := value.([]*pdpb.Asset)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPhotos(v)
+		return nil
+	case FieldSheets:
+		v, ok := value.(map[string]*pdpb.Asset)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSheets(v)
+		return nil
+	case FieldPortrait:
+		v, ok := value.(*pdpb.EditableImage)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPortrait(v)
 		return nil
 	case FieldDateUpdated:
 		v, ok := value.(time.Time)
@@ -776,6 +1060,16 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		m.ResetOwnerId()
 	case FieldManual:
 		m.ResetManual()
+	case FieldRuns:
+		m.ResetRuns()
+	case FieldPicture:
+		m.ResetPicture()
+	case FieldPhotos:
+		m.ResetPhotos()
+	case FieldSheets:
+		m.ResetSheets()
+	case FieldPortrait:
+		m.ResetPortrait()
 	case FieldDateUpdated:
 		m.ResetDateUpdated()
 	case FieldDateCreated:
@@ -827,6 +1121,21 @@ func (m *Mutation) ExprFields() []string {
 	if _, ok := m.exprs[FieldManual]; ok {
 		fields = append(fields, FieldManual)
 	}
+	if _, ok := m.exprs[FieldRuns]; ok {
+		fields = append(fields, FieldRuns)
+	}
+	if _, ok := m.exprs[FieldPicture]; ok {
+		fields = append(fields, FieldPicture)
+	}
+	if _, ok := m.exprs[FieldPhotos]; ok {
+		fields = append(fields, FieldPhotos)
+	}
+	if _, ok := m.exprs[FieldSheets]; ok {
+		fields = append(fields, FieldSheets)
+	}
+	if _, ok := m.exprs[FieldPortrait]; ok {
+		fields = append(fields, FieldPortrait)
+	}
 	if _, ok := m.exprs[FieldDateUpdated]; ok {
 		fields = append(fields, FieldDateUpdated)
 	}
@@ -839,13 +1148,21 @@ func (m *Mutation) ExprFields() []string {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *Mutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addruns != nil {
+		fields = append(fields, FieldRuns)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *Mutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case FieldRuns:
+		return m.AddedRuns()
+	}
 	return nil, false
 }
 
@@ -854,6 +1171,13 @@ func (m *Mutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *Mutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case FieldRuns:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRuns(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Robot numeric field %s", name)
 }
@@ -873,6 +1197,18 @@ func (m *Mutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(FieldManual) {
 		fields = append(fields, FieldManual)
+	}
+	if m.FieldCleared(FieldPicture) {
+		fields = append(fields, FieldPicture)
+	}
+	if m.FieldCleared(FieldPhotos) {
+		fields = append(fields, FieldPhotos)
+	}
+	if m.FieldCleared(FieldSheets) {
+		fields = append(fields, FieldSheets)
+	}
+	if m.FieldCleared(FieldPortrait) {
+		fields = append(fields, FieldPortrait)
 	}
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
@@ -912,6 +1248,18 @@ func (m *Mutation) ClearField(name string) error {
 	case FieldManual:
 		m.ClearManual()
 		return nil
+	case FieldPicture:
+		m.ClearPicture()
+		return nil
+	case FieldPhotos:
+		m.ClearPhotos()
+		return nil
+	case FieldSheets:
+		m.ClearSheets()
+		return nil
+	case FieldPortrait:
+		m.ClearPortrait()
+		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
 		return nil
@@ -949,6 +1297,21 @@ func (m *Mutation) ResetField(name string) error {
 		return nil
 	case FieldManual:
 		m.ResetManual()
+		return nil
+	case FieldRuns:
+		m.ResetRuns()
+		return nil
+	case FieldPicture:
+		m.ResetPicture()
+		return nil
+	case FieldPhotos:
+		m.ResetPhotos()
+		return nil
+	case FieldSheets:
+		m.ResetSheets()
+		return nil
+	case FieldPortrait:
+		m.ResetPortrait()
 		return nil
 	case FieldDateUpdated:
 		m.ResetDateUpdated()

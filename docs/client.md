@@ -184,7 +184,7 @@ $ go tool pd sandbox init .
 ```
 
 It writes `wasm/main.go` — the second entry point — and the page's half:
-`ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, and a `ts/vite.config.ts`
+`ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox-page.tsx`, and a `ts/vite.config.ts`
 carrying the two settings the page needs plus the compression a demo build
 wants. Then it prints what is left to type, the build among it, which is not run
 for you because it fetches a module and writes tens of megabytes. The build is
@@ -215,7 +215,15 @@ new app would have run.
 
 `ts/vite.config.ts` already exists, so it is replaced only when it is still
 byte-for-byte what `pd new` wrote. Otherwise the two settings are printed for
-you to add — payday does not edit a file a person wrote.
+you to add — payday does not edit a file a person wrote. `ts/src/main.tsx` is
+held to the same rule, and what differs is one line: how the page reaches the
+app, which with a sandbox is `ts/src/sandbox-page.tsx` when the page is served
+with `VITE_PAYDAY_SANDBOX` set — payday's screen and overlay, a transport that
+calls as whoever signed in, the file client's `box.assets`, and the store named
+for the generation — and the server otherwise. It is a dynamic `import()` on a
+value Vite writes into the build, so a build for a real server drops it, and
+none of the sandbox is in it: CI builds the page both ways and looks. See [the
+guide](guide/client.md#what-the-sandbox-needs-checked) for the variable.
 
 `pd doctor` checks five things about a sandbox, and says nothing to an app that
 has none:
@@ -228,9 +236,10 @@ has none:
 - **`ts/public/wasm_exec.js` byte-equal to the toolchain's**, since it is the JS
   half of the Go runtime and is version-coupled to the compiler that built the
   module
-- **`@lesomnus/grpc-dgram` at 0.1.1 or later**, the first that starts the
-  program with the environment the page hands it: an older one drops it in
-  silence, and a shared sandbox keeps its database in memory
+- **`@lesomnus/grpc-dgram` at 0.1.3 or later**, the first that says its worker
+  module has side effects: through 0.1.2 a `vite build` of the page drops the
+  import that makes the worker serve, and the page waits at *Starting the
+  server* for good
 
 Each of the five fails in a way that does not name its cause, which is why they
 are checked and not merely written down.
@@ -249,9 +258,11 @@ start({
 })
 ```
 
-Leaving it out is a 404 in a worker: the instance never publishes its entry
-point, and what the page is told, ten seconds later, is that the server did not
-come up.
+Leaving it out fails the start at once, in the worker, and in a way that does
+not say "base": a host that answers the root's 404 is reported as `GET
+/wasm_exec.js failed`, with the line to copy it, and a dev server that answers
+an unknown path with the page is reported as `Unexpected token '<'`, which is
+the worker reading HTML as JavaScript.
 
 ### What the page needs from the app
 
@@ -285,11 +296,13 @@ in which the page has nothing to show, and a reload should not repeat it.
 const box = await start({
 	worker: new URL('./sandbox-worker.ts', import.meta.url),
 	onProgress: (v) => setGot(v),        // { loaded, total, from, keeping }
+	onBoot: (v) => setStep(v),           // { step, error?, at? }
 })
 ```
 
-Given `onProgress` or a cache — and the cache is on by default — payday fetches
-the module itself; otherwise the browser does and payday asks for nothing.
+Given `onProgress`, `onBoot` or a cache — and the cache is on by default —
+payday fetches the module itself; otherwise the worker does and payday asks for
+nothing.
 Either way it is compiled from the stream as it arrives, so watching costs only
 the counter, and what reaches the worker is a compiled `WebAssembly.Module`,
 which is structured-cloned by sharing the compiled code rather than copying
@@ -331,9 +344,97 @@ ones kept from last time — worth saying, because reading 68 MB off a disk fill
 a bar exactly like downloading it does, and somebody watching that on a reload
 concludes the caching is broken.
 
-The last call is `(total, total)` with the wait not over: compiling what arrived
-is the rest of it, and there is nothing to report from there. A full bar is the
-moment to say "compiling", not the moment to say "done".
+**A full bar is not the end, and an empty `total` never fills one.** The last
+call is `(total, total)` only when `total` is known; a `.br` served by a static
+host — what the template's `vite build` writes — has `total` 0 for the whole
+download, and a count alone never says it finished. Either way the wait is not
+over: the compiler finishes, a worker starts, and the program runs its init and
+seeds an empty database. So the end of the bytes is said, with the rest of the
+wait, by `onBoot`:
+
+| `step` | what the page is waiting for |
+| --- | --- |
+| `loading` | the module: `onProgress` is told the bytes until the next step |
+| `compiling` | every byte is in; the compiler is finishing — most of the wait when the bytes come off the disk |
+| `starting` | the server: a worker, the Go runtime, `init`, the schema and the seed |
+| `waiting` | `shared`: another tab's server, or the lock to start one; where every tab starts |
+| `retrying` | a server failed; `error` says why, `at` when this tab tries again, if it knows |
+| `ready` | connected: a call made now is answered |
+
+Each step is told once, in order, from the moment `start` is called — so it is
+what a loading screen draws before there is a `Sandbox` to read `state` off —
+and not only then: in `shared` a tab that takes over in the middle of a session
+says `loading` and is told `onProgress` again, since it loads the module afresh,
+and every tab ends on `ready`. A failure that nothing will try again is not a
+step: `start`, or the `reset()` that met it, rejects with it.
+
+`starting` is held to a limit, grpc-dgram's ready timeout: ten seconds unless
+`readyTimeoutMs` says otherwise, and 0 for none. **It includes the seed.** The
+program `pd sandbox init` writes makes the schema and the first rows before it
+serves, so a server that answers has its rows, and the clock runs from the
+worker being handed the module to that point. An app whose seed is large raises
+it; the symptom of one that has not is a first visit that fails with `no
+globalThis.drpcServe after 10000 ms` and a reload — on a kept database, which is
+not seeded again — that does not.
+
+**`ready` is a server that answers**, and a page need not make a call of its own
+to find out. The program publishes its entry point only once every service is
+registered and the seed is in — `Serve` is the last line of `main` — and the
+port a tab's first call goes out on is bound by the program in the turn it is
+handed over, so nothing posted on it is lost. A follower's first call goes to
+the leader on the same channel as its request for the connection, after it, in
+order. What can still happen to that call is what can happen to any call: the
+tab running the server goes in between, and the call ends `Unavailable` at once.
+`sandbox.browser.test.ts` makes a call the moment `start` answers, in a tab of
+its own, as a leader and as a follower.
+
+**A start can be abandoned.** `signal` rejects a pending `start` with the
+signal's reason and takes back what it took — the download, the worker and the
+program in it, and in `shared` the locks and the channel — so a `start` after it
+in the same page is a first one. It is what a component that starts the sandbox
+in an effect needs, since React runs an effect twice under StrictMode: a first
+start left running would be a second server in the page, and in `shared` one
+holding the files' store the second is about to open. Once `start` has
+answered, the signal does nothing; `close()` stops a sandbox that started.
+
+### A screen and an overlay payday draws
+
+Every app that ran in the sandbox was drawing the same wait and the same
+controls — a loading screen, a start deadline and its retry, a reset button —
+and guessing at the parts the runtime did not say yet, such as estimating
+"starting" from a byte count. `@lesomnus/payday/react/sandbox` is that, drawn
+once over what is above: `onBoot` and `onProgress` for the wait, `state` and
+`watch` for where a tab stands, `reset` and `reachable` for the controls. [The
+guide](guide/client.md#a-loading-screen-and-an-overlay-ready-made) is how to
+mount it. Three things about it are decisions:
+
+**Hooks under components, labels over both.** The logic — the start under
+StrictMode, one reset at a time, the state through `watch` — is hooks that draw
+nothing, and the two components draw them in shadow roots of their own, as
+Devtools does, where the page's CSS does not reach.
+An app with its own design system takes the hooks; one with its own
+translations hands each component its `labels`. Neither forks the part that is
+not about looks.
+
+**"Only in the sandbox" is a `Sandbox`, not a flag.** The overlay takes the
+sandbox and renders nothing without one, and the runtime has no mode to ask —
+an app called `start` or it did not. A build for a real server keeps the import
+behind its own switch, as a dynamic `import()`, and carries none of it.
+
+**What it says is what the runtime can say.** Storage is read off `state.role`:
+`solo` is a server of the tab's own, in memory; `leader` and `follower` are the
+shared server, which keeps its database in the origin's private file system.
+`solo` does not say whether `tab` was asked for or `shared` was and could not be
+had — the runtime says that once, on the console — so the overlay says what is
+true either way: in memory, until a reload. The reset's confirmation states the
+scope `reset()` has: the server's database and files, in every tab sharing it,
+and not the cached module or what the page keeps itself. And the offline switch
+is labelled as this tab's, because `reachable` is.
+
+What a page does on a new generation is not decided inside it: the overlay
+tells `onGeneration`, and the app chooses — the template starts the page
+again at its root, from `follow` in `sandbox.ts`, which watches the sandbox
+itself rather than the overlay.
 
 ### What the sandbox is not
 
@@ -384,7 +485,9 @@ again. `queries.send` sends again the writes it keeps, by its own rule. The new
 server opens the database the last one kept, so `state.generation` stays what
 it was: a change of leader loses nothing. `state` and `watch` say all of this;
 `reachable` keeps its meaning, and a call goes out only when it and
-`state.connected` both hold.
+`state.connected` both hold. `reachable` is **this tab's**: it cuts this tab's
+own calls and tells no other tab, and a leader that is "offline" still relays
+the others'.
 
 A tab that arrives asks the origin, with a `HEAD` and the leader's `ETag`,
 whether the module the leader runs is still the one it serves. If it was
@@ -392,8 +495,9 @@ rebuilt, the leader checks for itself and hands over, and whoever takes the
 lock loads the new one; otherwise a reloaded page would talk to the previous
 build for as long as an older tab stayed open.
 
-Web Locks, `BroadcastChannel` and the origin private file system are a secure
-context's, so a page at `http://192.168.x.x:5173` cannot share: it runs a
+Sharing takes Web Locks, `BroadcastChannel`, `localStorage` and the origin
+private file system, and Web Locks and the file system are a secure context's,
+so a page at `http://192.168.x.x:5173` cannot share: it runs a
 server of its own, in memory, says so once on the console, and `state.role` is
 `solo`.
 
@@ -473,6 +577,27 @@ one is started for:
   generation. It resolves once the calling tab is connected to it. In `tab`
   mode it is the tab's own server started again.
 
+  It rejects, with the cause, if a server fails before then: the new
+  generation's server not starting, or any start the asking tab is told failed
+  while it waits — the next tab's to take the lock, on a generation of its own
+  since the one that failed was never up, or a leader's whose server stopped
+  before it acted on the reset. The leader goes on as for any server that
+  fails, with `state.error`, a wait and another start. `reset()` again asks
+  again, of whoever is up next, and rejects again if that start fails too; a
+  leader that goes without failing — closed, or handing over to a rebuilt
+  module — is not a failure, and the reset is asked of the next one. One is in
+  flight per tab at a time, and a leader does one per reset however many tabs
+  asked. Nothing new crosses between tabs for it: a follower learns of the
+  failure from the reason a leader's `going` has always carried, so a leader
+  of an earlier build — a tab opened before a deploy — tells it too, and a
+  follower of an earlier build waits, as it always did, for a server of
+  another generation.
+
+  What a reset starts again is the server's: the database and the files, in
+  every tab. The module kept in the Cache API stays, being the same build; so
+  does whatever the page keeps of its own, an IndexedDB mirror of its store
+  among them — see below.
+
 As it starts, the leader removes every other generation's directory under the
 name's, the files' store in it included. Best effort: one a worker still holds
 a file in refuses. The files' store holds its `LOCK` for as long as its server
@@ -505,10 +630,14 @@ seconds, and after that the server exits with the reason —
 fail as it sees any server that exits on the way up.
 
 `state.generation` changing is the page's cue that what it kept is about data
-that is gone. The `sandbox.ts` `pd sandbox init` writes reloads the page, which
-is the simplest thing that is correct; a page that mirrors its store to
-IndexedDB opens it with the generation in its identity, so that
-`deleteOtherDisks` takes the old mirror away.
+that is gone. The `sandbox.ts` `pd sandbox init` writes starts the page again
+at its root, which is the simplest thing that is correct — and the root rather
+than the same URL, which can name a row the new generation does not have. A
+reload drops what the page held in memory and nothing in IndexedDB, so the
+`main.tsx` the sandbox runs opens the store with the generation in its identity
+— `${identity}@${box.state.generation}` — and `deleteOtherDisks` takes the old
+generation's mirror away: the page does not draw rows a reset removed while its
+queries are on their way.
 
 ### Files, with no listener
 

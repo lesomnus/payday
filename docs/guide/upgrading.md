@@ -111,11 +111,29 @@ exactly. They are two sections and one resolution.
 What the new payday asks of the app's own code, configuration and stored
 rows -- what no step here writes -- is in [migrating](../migrating.md), newest
 first: read the entries between the payday the app is on and the one it moves
-to, each of which says how to tell whether it applies.
+to, each of which says how to tell whether it applies. The page starts from
+payday `8afa3355d20d` of 2026-12-15 and says where an app older than that reads
+the entries before it.
 
 Steps 3, 5 and 6 run the payday that step 1 fetched, not the one you started
 with. Code that payday's generator writes is the only code its runtime accepts
-(`version.Same`), and its floors are the ones the page has to meet.
+(`version.SameIn`), and its floors are the ones the page has to meet. That
+holds for another app's server the app runs in its process too -- shale and
+loft run roster's -- so the two move with exactly the same payday: roster
+first, to its version generated with the payday the app moves to. A refusal
+names the package that is behind and what to upgrade first.
+
+That is the app's own generated code. Another app's Go client the app links
+-- roster's `rstr` -- is not generated again by this, and runs on the payday
+the app moves to unless payday's own schema broke between the two. Until v1.0.0
+no break is held back for such a client, so move payday together with the apps
+whose clients you link. What breaks that schema, and what does not, is in
+[migrating](../migrating.md#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
+where a payday that breaks it is entered as one that asks the other app to be
+upgraded first. `pd doctor` says of each package another app generated that the
+app builds with -- its client, and its server where the app runs it in its own
+process -- whether it fits the payday the app links, and which module to
+upgrade first when it does not.
 
 The generation comes before `go mod tidy` because tidy reads every import, and
 until the new payday writes it again the generated code imports what the old
@@ -146,8 +164,7 @@ What no generator writes is asked about instead:
 - **The page comes from the page.** Whether `--ts` is passed depends on whether
   the app has a page, not on whether its generator is installed. A page whose
   generator is missing is refused before step 1, with the install to run,
-  rather than left a payday behind its Go half: `npm ci` in `ts` first
-  ([migrating](../migrating.md#pd-upgrade-needs-the-pages-generator-first)).
+  rather than left a payday behind its Go half: `npm ci` in `ts` first.
 
 ### `buf.lock`
 
@@ -340,102 +357,3 @@ Omit `--ts` for an app without a page. Do not edit the copied payday schema by
 hand or add a forced downgrade without checking the client that required the
 newer printer. This diagnostic makes the cause visible; it does not isolate the
 generator from Go's module selection or pin all output to the payday version.
-
-## 8. Onto the payday where each verb is named
-
-`orm` no longer has `crud`, and an `Apply` no longer comes with every `Patch`
-(protobuf-orm/protobuf-orm#4): each verb is there when the entity names it,
-`apply` among them. The generators an app is built with follow it, and so does
-everything payday writes for a general write -- the gate, the Sink, the Secret
-layer, the trail, admission, the resource and access records -- which is
-written for the verbs the entity has and for no other.
-
-What an app does when it moves onto this payday, in the order to do it;
-[migrating](../migrating.md#crud-is-gone-and-so-is-an-apply-nothing-asked-for)
-has the same change as an entry, with how to tell whether it applies:
-
-1. **Name the verbs where it says `crud`.** `pd gen` and `pd doctor` find each
-   `crud` in an `(orm.message)`'s `rpc`, in the app's own files and its
-   overlays, and refuse with the file and the line before buf is run.
-   `rpc: {crud: true}` was `rpc: {add: {}, get: {}, patch: {}, erase: {}}`.
-2. **Ask for `apply: {}` where something calls an `Apply`.** Every entity that
-   had a `Patch` had an `Apply`, and after `pd gen` it has none unless it says
-   `apply: {}`: its `ApplyRequest`, the RPC, the client's method and the
-   command are gone. Search the app's code, its page and its tests for
-   `Apply(`, `ApplyRequest` and `.method.apply`, and give `apply: {}` to the
-   entities they name. An entity whose writes are all through `Patch` loses
-   nothing it used. An `Apply` and no `Patch` is a shape of its own now:
-   `rpc: {add: {}, get: {}, apply: {}}`.
-3. **Read what an `Erase` answers.** One the database refuses because another
-   row still names the row was `Unknown`, in the driver's words. It is
-   `FailedPrecondition` now (see [refusals](errors.md#5-what-this-is-not-for)).
-
-4. **Know what payday's own entities serve now.** Each has the verbs payday
-   calls or an app serves, and no more: the trail (`Audit`) has `Add`, which
-   its recorder calls, and `Get`, and no `Patch`, `Apply` or `Erase`, which
-   its layer refused to everybody. `Holder` and `Tenant` have `Add`, `Get`,
-   `Patch` and `Erase`, and no `Apply` unless the app asks for one (below); a past's `Fact` keeps the `Patch` that
-   supersedes one, and no `Apply`. Their RPCs, clients' methods and commands
-   are gone with them.
-
-5. **Switch what it does not serve, and ask for the Apply it calls.** An
-   overlay of payday's `Holder` or `Tenant` may now say
-   `rpc: {patch: {disabled: true}}` or `rpc: {erase: {disabled: true}}`, and
-   `rpc: {apply: {}}` for an app that writes either with a patch document; see
-   [switching a verb](schema.md#switching-a-verb-of-paydays-holder-and-tenant).
-   `add` and `get` are payday's, and refused.
-
-Nothing is kept for the old spelling: a schema that says `crud` is refused
-until it names its verbs.
-
-## 9. The resource stream's projector is the sink's
-
-`ResourceService.Watch` reads through no `Get` of the sink's, so a
-`relation.Guard` installed with `walled.WithRelations` reaches it only through
-the projector the walled sink makes, `walled.ResourceProjector(guard)`. The
-function an app's `cmd/serve.go` has called until now,
-`pd.ResourceProjector(db, scope, guard)`, keeps its signature and what it does:
-it asks no relationship engine. **An app that installs relations and still
-serves the function streams to a subscriber the changes of rows its `Get`
-answers `NotFound`.** It compiles, and nothing says so.
-
-To tell whether it applies: search `cmd/` for `pd.ResourceProjector(`. An app
-that installs no `relation.Guard` loses nothing by keeping it, and gains by
-moving all the same -- the scope is then the sink's rather than written out a
-second time.
-
-To switch, make the projector where the gRPC server is built, from the sink
-the served stack stands on -- found through the stack, so that what was
-installed on the sink, inline where the stack is built or anywhere else, is
-what the stream reads with. What `pd new` writes now does this, in `Grpc`:
-
-```go
-// in place of pd.ResourceProjector(s.Ent, pd.Wall(), …)
-walled, ok := app.Find[pd.Sink](s.Walled)
-if !ok {
-	return nil, errors.New("the resource stream needs the walled sink Walled is stacked on, and found none: …")
-}
-if walled.Store.Scope == nil {
-	return nil, errors.New("… Walled stands on a sink with no scope at all: build it with bare.WithScope(pd.Wall())")
-}
-resources, err := pd.Resources(s.Watch, walled.ResourceProjector(c.Server.Guard(s.Policy)))
-```
-
-`app.Find` walks the stack through each layer's `Next`, which every layer
-that embeds `app.Overlay` has. A layer of the app's own that hides what is
-behind it leads nowhere, and so does a stack standing on a pointer to the
-sink rather than the sink itself; the server refuses to start rather than
-stream rows held to nothing. So it does for a sink with no scope at all, whose
-stream would be narrowed by the method guard alone (it checks for a scope,
-not that the scope is the wall) -- the projector used to
-take `pd.Wall()` whatever the sink held, and now takes the sink's. Do not keep a second copy of the sink for this: one
-given a Guard where the stack is built, and not the copy, streams what the
-`Get` hides.
-
-A projector the app wraps around the function wraps the method instead.
-
-One more thing a subscriber may now see: a projector error whose code is
-`Unavailable`, `DeadlineExceeded` or `ResourceExhausted` ends the subscription
-with that code and payday's own message, where every projector error used to
-be `Internal`. Each means "subscribe again, and reconcile with `List`"; a
-client that gave up on `Internal` and retried on the rest needs nothing.

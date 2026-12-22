@@ -4,6 +4,7 @@
 package schema
 
 import (
+	apptest "github.com/lesomnus/payday/internal/apptest"
 	pdpb "github.com/lesomnus/payday/pdpb"
 	ent "github.com/protobuf-orm/ent"
 	entsql "github.com/protobuf-orm/ent/dialect/entsql"
@@ -147,6 +148,15 @@ func (Robot) Fields() []ent.Field {
 			Nillable().
 			Optional(),
 		field.Json("manual", &pdpb.Asset{}).ValueScanner(entpb.ValueScanner[*pdpb.Asset]{}).
+			Optional(),
+		field.Int64("runs"),
+		field.Json("picture", &apptest.Picture{}).ValueScanner(entpb.ValueScanner[*apptest.Picture]{}).
+			Optional(),
+		field.Json("photos", []*pdpb.Asset{}).ValueScanner(entpb.ListValueScanner[*pdpb.Asset]{}).
+			Optional(),
+		field.Json("sheets", map[string]*pdpb.Asset{}).ValueScanner(entpb.MapValueScanner[string, *pdpb.Asset]{}).
+			Optional(),
+		field.Json("portrait", &pdpb.EditableImage{}).ValueScanner(entpb.ValueScanner[*pdpb.EditableImage]{}).
 			Optional(),
 		field.Time("date_updated"),
 		field.Time("date_created").

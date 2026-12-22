@@ -184,8 +184,7 @@
 // projector answers, so no part of the request puts a predicate on a refused
 // image. A refused image is answered as one the scope hides: not sent, with
 // no error and no gap. A Guard that cannot answer ends the subscription,
-// rather than skip an event the subscriber could not know it missed. The
-// function `pd.ResourceProjector` asks nothing.
+// rather than skip an event the subscriber could not know it missed.
 //
 // # Writes
 //

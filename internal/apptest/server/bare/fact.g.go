@@ -20,6 +20,7 @@ import (
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	time "time"
 	uuid "uuid"
 )
 
@@ -115,6 +116,26 @@ func (s FactServiceServer) image(v *apptest.Fact) *apptest.Fact {
 		}
 	}
 	return out
+}
+func (s FactServiceServer) stamp(ctx context.Context, p predicate.Fact) (time.Time, error) {
+	q := s.Db.Fact.Query().Where(p).Select(entFact.FieldDateUpdated)
+	q.Modify(func(q *sql.Selector) {
+		switch s.Db.Dialect() {
+		case dialect.SQLite:
+		case dialect.Postgres:
+			q.For(sql.LockNoKeyUpdate)
+		default:
+			q.ForUpdate()
+		}
+	})
+	v, err := q.Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return s.now(), nil
+		}
+		return time.Time{}, err
+	}
+	return stampAfter(s.now(), v.DateUpdated), nil
 }
 
 // create is the row an Add of `req` writes, as a builder not yet saved,
@@ -403,11 +424,7 @@ func (s factAddRuled) AddMany(ctx context.Context, req *apptest.FactAddManyReque
 }
 
 func (s FactServiceServer) Get(ctx context.Context, req *apptest.FactGetRequest) (*apptest.Fact, error) {
-	p, err := FactPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := FactPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -565,6 +582,25 @@ var factOrmEntity = ormpatch.MustEntityOf(apptest.File_app_payday_fact_proto, "F
 var factPatchColumns = entpatch.Columns{
 	1: entFact.FieldId, 2: entFact.TenantColumn, 8: entFact.FieldSubjectId, 9: entFact.FieldKey, 10: entFact.FieldValue, 12: entFact.FieldFieldNumber, 13: entFact.FieldDateUpdated, 15: entFact.FieldDateCreated, 16: entFact.FieldDomain, 17: entFact.FieldDateStart, 19: entFact.FieldEventId, 20: entFact.FieldDateSuperseded, 21: entFact.FieldSupersededBy}
 
+func (s FactServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.FactRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return FactGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := FactPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Fact.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Fact not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s FactServiceServer) apply(ctx context.Context, ref *apptest.FactRef, doc *patchpb.Patch, by string) (*apptest.Fact, error) {
 	plan := &ormpatch.Plan{Entity: factOrmEntity}
 	if doc != nil {
@@ -603,7 +639,7 @@ func (s FactServiceServer) apply(ctx context.Context, ref *apptest.FactRef, doc 
 	st := s
 	st.Db = tx.Db
 
-	k, err := FactGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -650,7 +686,11 @@ func (s FactServiceServer) apply(ctx context.Context, ref *apptest.FactRef, doc 
 		}
 		q.Modify(mod)
 		if !plan.WritesTo(13) {
-			q.SetDateUpdated(st.now())
+			next, err := st.stamp(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			q.SetDateUpdated(next)
 		}
 		tx.Writing()
 		if n, err := q.Save(ctx); err != nil {
@@ -714,4 +754,16 @@ func FactPick(req *apptest.FactRef) (predicate.Fact, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// FactPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Fact is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func FactPickWithin(ctx context.Context, scope Scope, req *apptest.FactRef) (predicate.Fact, error) {
+	p, err := FactPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return FactNarrow(ctx, scope, p)
 }

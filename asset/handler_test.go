@@ -112,8 +112,8 @@ func TestHandlerUploadsClaimsAndDownloads(t *testing.T) {
 	res, b = do(t, http.MethodPost, srv.URL+"/assets/"+tenant.String(), bytes.NewReader(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 
-	// Downloaded by its digest at once: the digest is the access right, and
-	// a claim is what a row is checked by, not what the file is.
+	// Downloaded from the namespace by its digest at once: a claim is what
+	// a row is checked by, not what the file is.
 	url := srv.URL + "/assets/" + tenant.String() + "/" + digest
 	res, b = do(t, http.MethodGet, url, nil)
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
@@ -351,9 +351,9 @@ func TestHandlerMovesTheBytesAfterTheDeadline(t *testing.T) {
 	})
 }
 
-// TestHandlerAsksNothingOfTheNamespace: the namespace in the path says where
-// a file is and not who may have it, so the handler adds nothing to what the
-// chain admitted. A digest the namespace does not hold is NotFound, in the
+// TestHandlerAsksNothingOfTheNamespace: the handler does not hold the
+// tenant in the path to the caller's -- that is the app's policy, or an
+// interceptor's -- so it adds nothing to what the chain admitted. A digest the namespace does not hold is NotFound, in the
 // words every such download is answered with.
 func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	x := require.New(t)
@@ -366,7 +366,7 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 
 	srv := serve(t, s, as(mine, mine))
 	res, b := do(t, http.MethodGet, srv.URL+"/assets/"+other.String()+"/"+digest, nil)
-	x.Equal(http.StatusOK, res.StatusCode, "the digest is the access right")
+	x.Equal(http.StatusOK, res.StatusCode, "the tenant in the path is the app's policy's to hold to the caller's")
 	x.Equal(content, b)
 
 	theirs, theirsBody := do(t, http.MethodGet, srv.URL+"/assets/"+other.String()+"/"+missing, nil)

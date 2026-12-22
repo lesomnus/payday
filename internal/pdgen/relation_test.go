@@ -231,17 +231,15 @@ message Part {
 	x.Contains(out, "v := d.names[at] v.to = to d.names[at] = v")
 }
 
-// TestTheStreamsProjectorIsTheSinksAndTheFunctionIsWhatItWas: the walled
-// sink makes the resource stream's projector from its own database, scope
-// and relations, and the function an app's `serve.go` already calls keeps its
-// signature and asks no relations -- the same body, given none. An image of an
-// entity a Guard may select is asked about after the scope let it through,
-// before it is answered; one of an entity a Guard can never select, payday's
-// trail, is not.
+// TestTheStreamsProjectorIsTheSinks: the walled sink makes the resource
+// stream's projector from its own database, scope and relations, and nothing
+// else exported makes one. An image of an entity a Guard may select is asked
+// about after the scope let it through, before it is answered; one of an
+// entity a Guard can never select, payday's trail, is not.
 //
 // Asserted on the generated text; what the projector does is held by the
 // app's own suite (internal/apptest/cmd/relation_resource_test.go).
-func TestTheStreamsProjectorIsTheSinksAndTheFunctionIsWhatItWas(t *testing.T) {
+func TestTheStreamsProjectorIsTheSinks(t *testing.T) {
 	x := require.New(t)
 	s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", ownAll(t)+tenantedRobot)})
 	x.NoError(err)
@@ -266,7 +264,7 @@ func TestTheStreamsProjectorIsTheSinksAndTheFunctionIsWhatItWas(t *testing.T) {
 	}
 
 	x.Contains(out, "func (s Sink) ResourceProjector(guard resource.Guard) resource.Project { return resourceProjector(s.Server.Store.Db, s.Server.Store.Scope, guard, s.relations) }")
-	x.Contains(out, "func ResourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard) resource.Project { return resourceProjector(db, scope, guard, nil) }")
+	x.NotContains(out, "func ResourceProjector(")
 
 	robot := body("case *app.Robot:")
 	scoped := strings.Index(robot, ".Exist(ctx)")

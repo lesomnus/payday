@@ -231,11 +231,7 @@ func (s thingAddRuled) Add(ctx context.Context, req *apptest.ThingAddRequest) (*
 }
 
 func (s ThingServiceServer) Get(ctx context.Context, req *apptest.ThingGetRequest) (*apptest.Thing, error) {
-	p, err := ThingPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := ThingPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -367,6 +363,25 @@ func (s ThingServiceServer) Apply(ctx context.Context, req *apptest.ThingApplyRe
 	return s.apply(ctx, req.GetRef(), req.GetPatch(), apptest.ThingService_Apply_FullMethodName)
 }
 
+func (s ThingServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.ThingRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return ThingGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := ThingPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Thing.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Thing not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s ThingServiceServer) apply(ctx context.Context, ref *apptest.ThingRef, doc *patchpb.Patch, by string) (*apptest.Thing, error) {
 	plan := &ormpatch.Plan{Entity: thingOrmEntity}
 	if doc != nil {
@@ -405,7 +420,7 @@ func (s ThingServiceServer) apply(ctx context.Context, ref *apptest.ThingRef, do
 	st := s
 	st.Db = tx.Db
 
-	k, err := ThingGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -504,11 +519,7 @@ func (s ThingServiceServer) Erase(ctx context.Context, req *apptest.ThingRef) (*
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := ThingPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := ThingPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -604,4 +615,16 @@ func pickThing(req *apptest.ThingRef) (predicate.Thing, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// ThingPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Thing is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func ThingPickWithin(ctx context.Context, scope Scope, req *apptest.ThingRef) (predicate.Thing, error) {
+	p, err := ThingPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return ThingNarrow(ctx, scope, p)
 }

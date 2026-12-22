@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -55,7 +56,7 @@ func TestHTTPListenerUsesConfiguredTLS(t *testing.T) {
 			}}
 			stop, err := (&Server{}).serveHttp(ctx, c, g)
 			x.NoError(err)
-			t.Cleanup(stop)
+			t.Cleanup(func() { stop(context.Background()) })
 			var record struct{ Addr string }
 			x.NoError(json.Unmarshal(said.Bytes(), &record))
 			x.NotEmpty(record.Addr)
@@ -149,7 +150,7 @@ func TestHTTPListenerRejectsBrokenTLSBeforeListening(t *testing.T) {
 			Tls: cfg, Http: config.HttpConfig{Addr: "127.0.0.1:0"},
 		}}, g)
 		if stop != nil {
-			stop()
+			stop(t.Context())
 		}
 		g.Stop()
 		require.Error(t, err)

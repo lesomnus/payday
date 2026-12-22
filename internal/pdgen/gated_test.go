@@ -107,7 +107,7 @@ func TestTheGateAsksAWriteOfEveryEntityThatHasIt(t *testing.T) {
 	for _, verb := range []string{"Patch", "Apply"} {
 		plate := body("func (s gate" + "Plate) " + verb + "(")
 		x.Contains(plate, reads("Robot"), "%s of a plate: the robot it moves onto", verb)
-		x.Contains(plate, "s.Gate.throughTenant(ctx, ref)", "%s of a plate: the tenant its slug goes through", verb)
+		x.NotContains(plate, "s.Gate.through", "%s of a plate: the tenant its slug goes through is the server behind's to narrow", verb)
 
 		shelf := body("func (s gate" + "Shelf) " + verb + "(")
 		x.Contains(shelf, reads("Robot"), "%s of a shelf, which is not behind the wall, onto a robot, which is", verb)
@@ -250,5 +250,50 @@ message Box {
 		v := build(t, written+box)
 		x.Contains(v, "if b.assets == nil {")
 		x.Contains(v, "fleet.Box.label is a file the gate claims")
+	})
+}
+
+// TestTheGateStacksTheSecretLayerBeneathItself: where the schema declares a
+// secret an answer can carry, the gate is made over the Secret layer, so a
+// stack with a gate clears it with nothing in its list of layers to say so;
+// and where it declares none there is no Secret layer, and the gate is made
+// over what it is given.
+func TestTheGateStacksTheSecretLayerBeneathItself(t *testing.T) {
+	newGate := func(t *testing.T, src string) string {
+		t.Helper()
+		x := require.New(t)
+
+		s, p, err := readPlugin(t, map[string]string{"test/schema.proto": inPkg("fleet", ownAll(t)+src)})
+		x.NoError(err)
+
+		g := p.NewGeneratedFile("pd.go", "example.com/app/server/pd")
+		g.P("package pd")
+		g.P()
+		paths := pdgen.Paths{Ent: "example.com/app/internal/ent", Bare: "example.com/app/server/bare"}
+		pdgen.EmitGate(g, s, paths, protogen.GoImportPath("example.com/app"))
+		pdgen.EmitSecret(g, s, paths, protogen.GoImportPath("example.com/app"))
+		b, err := g.Content()
+		x.NoError(err)
+
+		at := strings.Index(string(b), "func NewGate(")
+		x.GreaterOrEqual(at, 0, "no NewGate in what the gate wrote")
+		v := string(b)[at:]
+		if end := strings.Index(v, "\n}\n"); end >= 0 {
+			v = v[:end+3]
+		}
+		return v + map[bool]string{true: "\n// secret layer written", false: ""}[strings.Contains(string(b), "func NewSecret(")]
+	}
+
+	t.Run("a secret", func(t *testing.T) {
+		x := require.New(t)
+		v := newGate(t, tenantedRobot+patcher)
+		x.Contains(v, "NewSecret(next)", "the gate is not made over the Secret layer")
+		x.Contains(v, "secret layer written")
+	})
+	t.Run("none", func(t *testing.T) {
+		x := require.New(t)
+		v := newGate(t, tenantedRobot)
+		x.NotContains(v, "NewSecret", "a schema with no secret has no layer to stack")
+		x.NotContains(v, "secret layer written")
 	})
 }

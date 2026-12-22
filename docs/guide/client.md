@@ -160,7 +160,18 @@ or a field, which the `List` takes, is refused by the `Watch`:
 filters[0]: a watch says which rows it is about by naming them
 ```
 
-and the client does not open it, for the reason above. Such a list is current
+and so is one that names its row by `ref` and sets anything beside it — a
+tenant, an edge, a map, a range bound — since the `List` reads that as one more
+condition and the `Watch` would have read the `ref` alone (payday#494):
+
+```
+filters[0]: a watch takes a ref and nothing beside it, and this filter also sets tenant, which only a List applies
+```
+
+The client does not open either, for the reason above. It reads a filter as the
+server does, by presence: `0`, `""` or `false` given on purpose is set, a field
+left `undefined` is not, and a map is set when it holds something — whether the
+request is an init object or a message `create` made. Such a list is current
 by the re-reads after this client's own writes; a page that wants other
 people's writes live lists the rows it is about by `ref`
 ([what a watch takes](schema.md#6-watch--the-page-kept-current)).
@@ -283,8 +294,8 @@ already landed, say nothing.
 - **A kept write says it on every attempt.** `send` keeps the reason with the
   write, beside who it was made as, so it is what the server is told however
   many times the write is sent, after a reload and by a later deploy of the
-  page. A write kept by a page before 0.1.9 says nothing. `Write.reason` is what
-  a waiting or a refused write said, for a page to show beside it.
+  page. `Write.reason` is what a waiting or a refused write said, for a page to
+  show beside it.
 
 A call the query layer does not make -- a download, which is the call that
 *has* to say what it is for -- goes through a Connect client on the same
@@ -455,8 +466,15 @@ remember to bump a version: change the schema and the mirror is discarded.
 ## 6. What is not here
 
 **No client-side query language.** The filters are the ones the schema declared
-in `list.by`, checked at generation. A filter the server cannot answer is not
-something to find out in a browser.
+in `list.by` and `list.range`, checked at generation. A filter the server
+cannot answer is not something to find out in a browser.
+
+A list is watched only when every filter names its row by `ref` and bounds no
+range, since that is what a generated `Watch` takes; any other list is current
+by the re-reads a write of this client's makes. A range's fields are told by
+their numbers, 1000 and above ([the numbers are kept](schema.md#5-list--the-page)),
+so a filter `create` made and an init object are read alike: a bound of `0n`
+is a bound.
 
 **No optimistic update API.** The answer to a write *is* the row, so the store
 has the truth about as fast as an optimistic guess would have had a guess —
@@ -507,7 +525,13 @@ committed before its answer was lost.
 Caller cancellation still reports cancellation and ordinary server refusals
 keep their codes. `box.close()` stops the server permanently; reachability
 cannot reopen a closed instance. The switch applies to `box.transport`, not to
-a separate connection an application opens directly from `box.sock`.
+a separate connection an application opens directly from `box.sock`, and to
+this tab alone: with the tabs sharing a server, the others keep calling.
+
+A server of the tab's own that stops on its own — a panic, a `log.Fatal` after
+it was up — is `state.connected: false` with the reason in `state.error`, told
+to `watch`, and its calls fail `Unavailable`. Nothing starts it again but
+`box.reset()`.
 
 ### Two people at once: one server for every tab
 
@@ -521,9 +545,10 @@ const box = await start({ worker, mode: 'shared' })
 ```
 
 In an app `pd sandbox init` wrote, that is `VITE_PAYDAY_SANDBOX=shared` in
-`ts/.env.local`, read in `src/sandbox.ts`; take the line out to go back. The
-module is the same build either way, so switching is a restart of `npm run dev`
-and not a rebuild. Each tab says who it is calling as the way it always did, by
+`ts/.env.development.local`, read in `src/sandbox.ts`; `tab` there is a server
+per tab again, and taking the line out is the page against a real server
+([below](#what-the-sandbox-needs-checked)). The module is the same build
+either way, so switching is a restart of `npm run dev` and not a rebuild. Each tab says who it is calling as the way it always did, by
 wrapping `box.transport`, and the server answers each as itself.
 
 The database is kept in the browser — the origin's private file system — so
@@ -549,11 +574,18 @@ tab:
 await box.reset()   // every tab: a disconnection, then a new generation
 ```
 
+It rejects, with why, in the tab that asked when a server fails before it is
+done — the new generation's not starting, or the next start after it — and
+calling it again asks again. What it starts again
+is the server's database and files. The module kept in the Cache API stays, and
+so does the page's IndexedDB mirror unless it is opened with the generation in
+its identity.
+
 `generation` changing means the data is not the data any more: a reset, or a
 module rebuilt since the data was made, which starts afresh on its own because
 there is no migration in a page. A change of leader does not change it. A page
 that kept anything about the data locally drops it; the `sandbox.ts`
-`pd sandbox init` writes reloads the page. `box.sock` is there only in the tab
+`pd sandbox init` writes starts the page again at its root. `box.sock` is there only in the tab
 running the server. Sharing needs a secure context (`localhost` or `https://`);
 a page reached at `http://192.168.x.x:5173` runs a server of its own, in
 memory, and says so once on the console. See
@@ -568,21 +600,26 @@ scaffolding. Ask for it when you want it:
 $ go tool pd sandbox init .
 ```
 
-Then a reload is a fresh server: new instance, new database, nothing left over,
-and no backend to start — unless the tabs share one, above. See [client.md §2](../client.md#2-the-whole-app-in-a-page)
+Then, served with `VITE_PAYDAY_SANDBOX` set, the page `pd new` wrote runs on
+it behind payday's loading screen and overlay
+([below](#a-loading-screen-and-an-overlay-ready-made)), and a reload is a fresh
+server: new instance, new database, nothing left over, and no backend to start
+— unless the tabs share one, above. See [client.md §2](../client.md#2-the-whole-app-in-a-page)
 for what it needs from the page, and run `pd doctor` — the five ways it goes
 wrong all fail without naming their cause.
 
 ### Do these two things while you are there
 
 The module is tens of megabytes — payday's own is 68 — and both of these are
-about that one fact. `pd sandbox init` writes the pass-through for them and the
-page decides:
+about that one fact. The page `pd sandbox init` writes has payday draw both
+([below](#a-loading-screen-and-an-overlay-ready-made)); a page that starts the
+sandbox itself passes them:
 
 ```ts
 const box = await start({
 	worker: new URL('./sandbox-worker.ts', import.meta.url),
 	onProgress: (v) => setGot(v),   // { loaded, total, from, keeping }
+	onBoot: (v) => setStep(v),      // loading, compiling, starting, waiting, retrying, ready
 })
 ```
 
@@ -609,8 +646,282 @@ visit. Three of the four fields are worth putting on the screen:
   `http://172.17.0.2:5173` — by address rather than through a forwarded port —
   has nowhere to keep anything.
 
-`internal/apptest/ts/src/devtools-page.tsx` in this repository draws all of it,
-in about forty lines.
+**Draw what comes after the bytes.** The bar is full, or never fills — `total`
+is 0 for the `.br` a static host serves — and the server still has to start:
+the compiler finishes, a worker starts, the program seeds an empty database.
+`onBoot` says each step, from the moment `start` is called, so the page can say
+`compiling`, `starting`, or in `shared` `waiting` for another tab's server, and
+show `retrying` with its `error` rather than a spinner. `ready` means a call
+made now is answered; there is no need to make one to find out. In `shared` the
+same steps come again mid-session, when the tab running the server goes and
+this one takes over — which is also when `onProgress` is told again.
+
+**Raise `readyTimeoutMs` for a large seed.** Starting is held to ten seconds,
+and the seed is in them: the program seeds before it serves. A first visit that
+fails with `no globalThis.drpcServe after 10000 ms` while a reload on the kept
+database starts fine is this.
+
+**Pass a `signal` from an effect.** React runs an effect twice under
+StrictMode; aborting the first run's start rejects it with the reason and takes
+its worker and, in `shared`, its locks with it, so the second run's start is a
+first one. Once `start` has answered it is `close()` that stops it — see
+[client.md §2](../client.md#saying-how-far-along-it-is-and-not-fetching-it-twice).
+
+`internal/apptest/ts/src/devtools-page.tsx` in this repository draws the bytes,
+in about forty lines. Or let payday draw all of it, below.
+
+### A loading screen and an overlay, ready-made
+
+`@lesomnus/payday/react/sandbox` draws what the two sections above describe:
+a screen for the wait before there is a server, and a corner of the running
+app with the sandbox's controls in it. It is in three layers, so an app with
+its own design takes the part it wants:
+
+| | |
+| --- | --- |
+| `useSandboxStart(opts)` | calls `start` and answers the phase: `{ boot, load, startupLog, retried, sandbox, error, retry }` |
+| `useSandboxState(box)` | `box.state`, kept current through `watch` |
+| `useSandboxReset(box)` | `{ reset, pending, error }`: one reset at a time, and a failure kept rather than thrown |
+| `<SandboxScreen opts children>` | the wait, drawn with the first hook; then `children(box, phase)` |
+| `<SandboxOverlay sandbox boot? corner? onGeneration?>` | the toggle and its panel |
+
+The loading screen, overlay and [Devtools](#8-the-panel) use open shadow
+roots by default. They need matching versions of `react` and `react-dom`.
+The loading screen and the overlay follow the viewer's light or dark theme;
+Devtools is always dark. The app returned by `SandboxScreen` stays in the page
+DOM and keeps its own styles. React context crosses the boundary, so the panel
+can use the same Provider.
+
+Page selectors cannot style internal elements, including their `className`.
+Use the existing `style` prop for inline adjustments. Ancestor layout and
+inherited CSS custom properties can still affect a shadow tree.
+
+For DOM tests, find the host by its `data-payday` value (`loading`, `overlay`
+or `devtools`) and query its `shadowRoot`. While a control has focus,
+`document.activeElement` is the host and `host.shadowRoot.activeElement` is
+the control. Playwright role locators work directly.
+
+Wire it outside everything else, because nothing else can exist before the
+transport does, and behind the app's own switch, so that a build for a real
+server imports none of it. In an app `pd new` and `pd sandbox init` wrote it is
+wired already: `ts/src/sandbox-page.tsx` renders the screen and the overlay, and
+`main.tsx` reaches the app through it on one line:
+
+```tsx
+// main.tsx: how the page reaches the app -- `direct` is the server at VITE_ADDR
+const backend: Promise<Backend> = import.meta.env.VITE_PAYDAY_SANDBOX ? import('./sandbox-page.js').then((m) => m.sandboxed()) : Promise.resolve(direct)
+```
+
+`sandboxed()` starts the sandbox behind `SandboxScreen`, in a React root of its
+own beside the page's, and answers the three things a page on it has that a
+page against a server does not: the transport, calling as whoever signed in;
+`box.assets` for the file client; and the store's name with the generation in
+it. The screen covers the window until there is a server, so the page renders
+as it does against one. `main.tsx` is replaced only when it is still what
+`pd new` wrote; otherwise `pd sandbox init` prints the line. Write
+`import.meta.env.VITE_PAYDAY_SANDBOX` and not `import.meta.env['…']`: Vite
+replaces the property and not the index, and a branch on an index is one the
+build cannot drop — a page for a real server would carry the 90 kB chunk.
+
+A page of its own wires the same components the same way:
+
+```tsx
+if (import.meta.env.VITE_PAYDAY_SANDBOX) {
+	const { SandboxOverlay, SandboxScreen } = await import('@lesomnus/payday/react/sandbox')
+	const opts = { worker: new URL('./sandbox-worker.ts', import.meta.url) }
+
+	root.render(
+		<SandboxScreen opts={opts}>
+			{(box, phase) => (
+				<>
+					<App transport={box.transport} />
+					<SandboxOverlay sandbox={box} boot={phase.boot} />
+				</>
+			)}
+		</SandboxScreen>,
+	)
+} else {
+	root.render(<App transport={createConnectTransport({ baseUrl: ADDR })} />)
+}
+```
+
+**We recommend mounting [Devtools](#8-the-panel) in sandbox builds.** Put it
+inside the app’s Payday `Provider`, alongside the page. If the sandbox screen
+and overlay use a separate React root, keep Devtools in the root that owns
+the store. Open the **payday** handle at the bottom to compare the current
+caller’s RPC results with the client cache. The **Sandbox** toggle in the
+corner controls connectivity and reset.
+
+**The screen** says which step the start is at: the module being read — and
+whether it is downloading or coming from the last visit, with a bar when the
+length is known and a count when it is not — compiling, starting the server,
+which on a first visit includes the seed, waiting for another tab's server, a
+retry with its reason, and a start that failed, with its cause and a Retry
+button that starts again in the same page. A tab that waits for another tab's
+server draws no download, because it does none. `keeping: false` gets its line,
+about the secure context. Once `start` answers it renders `children`, and a
+later step — another tab taking over, a reset — leaves the app where it is: that
+is the overlay's to say.
+
+**The options are read once per attempt**, on mount and on each Retry, and not
+compared: they are a new object every render, and a start is a server and a
+seed. To start with other options, call `retry()` from the hook, or remount
+with a `key`. Under StrictMode the first start is abandoned with `signal` and
+never becomes a second server; unmounting the screen closes the sandbox it
+started. `onBoot`, `onProgress`, `onStartupLog` and `signal` given in `opts` are
+told too, beside the hook's own.
+
+**The overlay** renders nothing at all for `sandbox={undefined}`; there is no
+sandbox flag to check, and a page against a real server has no sandbox to
+hand it. Open, it says where the data is — this tab's memory when
+`state.role` is `solo`, the browser's storage shared by the origin's tabs when
+it is `leader` or `follower` — whether the tab is connected and who runs the
+server, a server that stopped (`state.error`), and a start in the middle of the
+session when given `boot`. Its toggle sits in the top right unless `corner`
+says otherwise: the bottom edge is Devtools' handle and sheet, and the right
+edge its bytes view only when that is open.
+
+- **Simulate offline** is `box.reachable`, and it is labelled as **this tab
+  only**, because it is: the other tabs keep calling, through this one if it
+  runs the server.
+- **Reset sandbox** asks first, and says what is erased: the server's database
+  and files, for every tab of the origin that shares the sandbox — or this
+  tab's own, for `solo`. The cached module stays, and so does anything the page
+  keeps itself, such as an IndexedDB mirror. Cancel changes nothing. While the
+  reset is in flight the button does nothing more; a failure shows its cause and
+  a Try again.
+
+What a page does with **a new generation** is its own: `onGeneration` is told
+it, from a reset in any tab or a rebuilt module, and not the generation the page
+started on, and `box.watch` is told it whether or not the overlay is mounted.
+The template's is `follow` in `sandbox.ts`, and it is the one place that acts
+on it: the page starts again **at its root**, `import.meta.env.BASE_URL`.
+Not `location.reload()`, which drops every cache and keeps the URL — and a URL
+can name a row, a detail page at `/things/<id>`, that the new generation does
+not have. A page arriving cold at such a URL meets what it meets against a
+server for a deleted row, `NotFound`, and says so.
+
+Every string is in `labels`, one prop per component, typed, with a function
+where a value goes into it; `defaultScreenLabels` and `defaultOverlayLabels` are
+the English:
+
+```tsx
+<SandboxOverlay sandbox={box} labels={{ reset: t('sandbox.reset'), confirmBody: (shared) => t(shared ? 'sandbox.all' : 'sandbox.one') }} />
+```
+
+The overlay and the dialog are fixed-positioned, so they take no space from the
+app and opening one moves nothing; an ancestor with a `transform` makes
+`fixed` relative to it, so mount them outside one. Keyboard: the toggle is a
+button, Escape in the panel closes it and returns to the toggle, Escape in the
+dialog is its Cancel and returns to the Reset button, and the
+dialog keeps focus until it is answered. `internal/apptest/ts/src/ui-page.tsx`
+in this repository is a page wired this way.
+
+### What the sandbox needs, checked
+
+Everything a sandbox asks of the browser, the server of the page and the app,
+in one list to go down; each item links to where it is explained.
+
+**Which one.** `VITE_PAYDAY_SANDBOX`, read when the page is built or served,
+is one variable for both questions:
+
+| | the page reaches | the data |
+| --- | --- | --- |
+| unset, or empty | the server at `VITE_ADDR`, as `pd new` wrote it | the server's |
+| `shared` | one server in the page for every tab of the origin | kept in the browser until a reset or a rebuilt module |
+| `tab`, or any other value | a server of each tab's own | in memory: every reload and every tab starts from the seed |
+
+- [ ] `shared` for working on the UI again and again and for a demo: a reload
+  finds the rows it left and their ids, so a detail page is a URL that still
+  opens after one, and the seed ran once.
+- [ ] `tab` for a test that must start from nothing each time, and for two tabs
+  that must not see each other.
+- [ ] The line is in `ts/.env.development.local`, which `npm run dev` reads and
+  `vite build` does not, so a build for a real server is one. In `.env.local`
+  it is in every build too.
+- [ ] A demo is a static build on the sandbox: `VITE_PAYDAY_SANDBOX=shared npm
+  run build`, and `dist/` served with the headers below — `npm run preview`
+  sends them. The worker is a build of its own there, so the template names it
+  with `?worker&url`, and `@lesomnus/grpc-dgram` is 0.1.3 or later, the first
+  that keeps its worker module in that build; below it the page waits at
+  *Starting the server* for good.
+- [ ] `start()` in `sandbox.ts`, for a page or a script that starts the sandbox
+  itself, reads only the mode: anything but `shared` is a server per tab.
+
+**What the browser must have for `shared`**, all of them, checked as the
+sandbox starts ([one server for every tab](../client.md#one-server-for-every-tab)):
+
+- [ ] Web Locks (`navigator.locks`) — which tab runs the server;
+- [ ] `BroadcastChannel` — how the other tabs reach it;
+- [ ] `localStorage` — which generation the data is;
+- [ ] the origin private file system (`navigator.storage.getDirectory()`) — the
+  database, through SQLite's `opfs` VFS and its synchronous access handles,
+  and the files, through flob's store;
+- [ ] a secure context, without which there are no Web Locks and no origin
+  private file system: `localhost` or `https://`, and not
+  `http://192.168.x.x:5173`.
+
+Without any of them the tab runs a server of its own, in memory, as `tab` does:
+`state.role` is `solo`, the overlay says the data is in this tab's memory, and
+the console says once: ``payday sandbox: `shared` needs Web Locks,
+BroadcastChannel, localStorage and the origin private file system, and this
+page has not all of them (an insecure context?) -- running a server of its own,
+in memory``. Nothing fails, and nothing is kept.
+
+**What the server of the page must send**, in either mode:
+
+- [ ] `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` on the page, which make it
+  cross-origin isolated: SQLite in a Worker needs a `SharedArrayBuffer`, and
+  there is none without. The `vite.config.ts` `pd sandbox init` writes sends
+  both from the dev server, and `vite preview` takes the same; a host that
+  serves a build has to send them itself.
+- [ ] `pd doctor` reads `ts/vite.config.ts` for them — it looks for the
+  `Cross-Origin-Embedder-Policy` header there — and for `@lesomnus/grpc-dgram`
+  kept out of pre-bundling; it does not ask a host what it sends. Its other
+  three checks are the worker's two imports in one file, `ts/public/wasm_exec.js`
+  being the toolchain's, and `@lesomnus/grpc-dgram` at 0.1.3 or later
+  ([getting one](../client.md#getting-one)).
+
+**When the data is kept, and when it starts again** (`shared`;
+[what a shared sandbox keeps](../client.md#what-a-shared-sandbox-keeps)):
+
+- [ ] A reload, a closed tab, every tab closed and opened tomorrow: the same
+  generation, the same rows and ids.
+- [ ] A module the origin answers with another `ETag` — or `Last-Modified`
+  where it sends no `ETag` — than the one that made the data is a new
+  generation, empty, then seeded. Vite's `ETag` for `public/app.wasm` is its
+  size and modification time, so **every build that writes the file starts
+  again**, whatever it changed: there is no migration in a page. A module
+  served with neither is never judged rebuilt.
+- [ ] Data no server came up on — a tab closed while its server was still
+  seeding — is not opened again: the next start is a new generation.
+- [ ] A change of the tab that runs the server is a disconnection and keeps the
+  generation.
+
+**What a reset erases, and what it leaves** — from any tab, or the overlay's
+*Reset sandbox*:
+
+- [ ] erased: the server's database and its files, in every tab that shares
+  the sandbox (in `tab`, this tab's own); every tab sees a disconnection and a
+  new generation, and the template's page starts again at its root;
+- [ ] left: the module kept in the Cache API, the page's IndexedDB — the
+  template's store mirror is named for the generation, so the next one is a
+  new mirror and the old is swept when it opens — and anything else the page
+  keeps, its signed-in credential among it.
+
+**The seed and the time it has:**
+
+- [ ] The template's `wasm/main.go` seeds an empty database before it serves —
+  the tenant `acme` and its `admin`, the rows `init` writes — through the
+  server, so the ids are new in every generation. In `tab` that is every start;
+  in `shared` once a generation.
+- [ ] Starting is held to grpc-dgram's ready timeout, ten seconds unless
+  `readyTimeoutMs` says otherwise (in `opts`, in `sandbox.ts`), and 0 for none,
+  and **the seed is in it**. A first visit that fails with `no
+  globalThis.drpcServe after 10000 ms` while a reload on a kept database starts
+  is a seed that needs more
+  ([how far along it is](../client.md#saying-how-far-along-it-is-and-not-fetching-it-twice)).
 
 ### A tool that starts the page
 
@@ -716,26 +1027,30 @@ A window on the rows the server answers with and on what the store believes,
 in the page, without a network tab — which a sandbox does not have, since its
 calls travel a message port to a Worker.
 
-Nothing writes it for you. `pd new` does not and `pd sandbox init` does not:
-it is a development surface and where it belongs is a decision about your
-build, not about your schema. It is an import and an element.
+We recommend including the panel whenever you build a sandbox. Add it to the
+page yourself after `pd sandbox init`. Use the same build flag that starts the
+sandbox so the ordinary build can drop the panel. The generated Vite setup
+uses `VITE_PAYDAY_SANDBOX`.
 
 ```tsx
 import { Provider } from '@lesomnus/payday/react'
 import { Devtools } from '@lesomnus/payday/react/devtools'
-
 import { entities } from '../gen/entities.js'
+import { events } from '../gen/events.js'
 
 <Provider app={app}>
-	<Devtools entities={entities} />
+	<Page />
+	{import.meta.env.VITE_PAYDAY_SANDBOX && (
+		<Devtools entities={entities} registry={events} />
+	)}
 </Provider>
 ```
 
-**Under the `Provider`**, because it reads the same `App` and the same store
-your page does — that is the point of it. **`entities` is the generated array**,
-the one `Store.open` was already given; the panel takes it rather than reading
-it off the store because what a picker wants is the list as the app declared
-it.
+Use the same generated `entities` array as `Store.open`. Open the **payday**
+handle at the bottom center, select an entity, then use **list** or **get**
+to see the server response for the current caller. **store** shows rows held
+in this page’s Payday store. A direct RPC or an independent offline queue may
+never populate that store. The panel does not inspect SQLite tables.
 
 [client.md §4](../client.md#4-a-window-on-both-halves) is why it is payday's
 rather than each app's, and why it asks the server rather than the database
@@ -743,17 +1058,10 @@ it is sitting on top of.
 
 `internal/apptest/ts/src/devtools-page.tsx` in this repository is a whole page
 around it — the transport, the editor, and the progress a first load needs —
-and it is what payday's own sandbox is looked at through. The four lines above
-are the part that is the panel.
+and it is what payday's own sandbox is looked at through.
 
-**Hand it `events` as well**, the registry the page's Connect transport is
-handed ([above](#the-registry-a-connect-transport-is-handed)):
-
-```tsx
-import { events } from '../gen/events.js'
-
-<Devtools entities={entities} registry={events} />
-```
+Pass the same [event registry](#the-registry-a-connect-transport-is-handed)
+you give the Connect transport.
 
 The panel writes a row out as protobuf JSON -- the `get` tab's document, and a
 cell holding a message -- and an event keeps its value as an `Any`, which
@@ -852,6 +1160,11 @@ half-typed word.
 
 `jsonSchemaOf` is exported from `@lesomnus/payday/react/jsonschema` if you want
 the same thing for a form of your own.
+
+Monaco installs its theme in the shadow root. Payday also copies the
+editor and codicon rules it can read from the document's stylesheets.
+If the browser blocks access to a cross-origin stylesheet, pass Monaco's
+base CSS as a string in `monaco.cssText`.
 
 ---
 

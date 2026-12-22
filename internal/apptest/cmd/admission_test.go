@@ -144,7 +144,7 @@ func TestAdmissionTimeoutRollsBackAndDirectEntCannotBypass(t *testing.T) {
 	_, err := s.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "timeout"}.Build())
 	x.Equal(codes.DeadlineExceeded, status.Code(err))
 	x.Zero(b.Ent.Robot.Query().CountX(ctx))
-	_, err = b.Ent.Robot.Create().SetId(pdid.New(pd.RobotDomain).Uuid()).SetTenantId(b.Tenant.Uuid()).SetAlias("bypass").SetSecret([]byte{}).SetDateUpdated(time.Now()).Save(ctx)
+	_, err = b.Ent.Robot.Create().SetId(pdid.New(pd.RobotDomain).Uuid()).SetTenantId(b.Tenant.Uuid()).SetAlias("bypass").SetSecret([]byte{}).SetRuns(0).SetDateUpdated(time.Now()).Save(ctx)
 	x.Equal(codes.FailedPrecondition, status.Code(err))
 	x.Zero(b.Ent.Robot.Query().CountX(ctx))
 }

@@ -96,7 +96,7 @@ that, because there is then no owner and no answer to who may erase it.
 | | enforced by |
 | --- | --- |
 | `Get`, `List`, `Watch` | a **predicate** — a `WHERE` on the query |
-| `Patch`, `Apply`, `Erase` | a **predicate** — choosing the target *is* the `WHERE` |
+| `Patch`, `Apply`, `Erase` | a **predicate** — choosing the target *is* the `WHERE`, and so is resolving a name it is chosen by |
 | **`Add`** | a **layer** — an `INSERT` has no `WHERE` |
 
 This split is the single most important thing to understand about the wall,
@@ -156,7 +156,7 @@ other to write the same rows past it.
 | any other edge to a walled entity | **yes**, every one the request sets, at `Add` and at every item of an `AddMany`, whatever entity holds the edge -- one that is global, or names its tenant with a column, as well |
 | an edge to a global entity, or to one the schema does not describe | **no** |
 | any edge a `Patch` or an `Apply` moves | **yes**, the same read again, of every entity with the RPC, whether or not it has an `Add` |
-| the rows a `Patch`'s or an `Apply`'s own reference is named through -- a slug's tenant, the parent a unique index names | **yes**, through the wall and nothing else: the relations are not asked about them; a `Get`, an `Erase`, a `List` and a `Watch` match the name and the wall in one query |
+| the rows a call's own reference is named through -- a slug's tenant, the parent a unique index names | **no**: the server behind resolves the name within the wall, in the call's own query, for every verb |
 
 The first hop is the `tenant` edge for the ordinary entity, and for one that
 reaches its tenant through another row it is that row. Reading it through the
@@ -184,57 +184,45 @@ a `Select` walks; and of every entity that has a `Patch` or an `Apply`, an
 `Add` or none: a row the app makes itself and a caller only changes has edges
 that move all the same.
 
-A write's **own** reference is read too, when it names its row by name,
-because **a name is a path**. A robot's slug names it through its tenant, an
-index over a parent names a row through that parent, and finding the row walks
-each step. What has to hold of a name is that it is followed inside what the
-caller may see, so before a `Patch` or an `Apply` by name goes on, the gate
-reads each row the name goes through by that row's own `Get`, **through the
-wall and nothing else**; a step given by name itself (a tenant by its alias) is
-resolved by that read. The relations, where an app installs them, are not asked
-about a step: they decide the rows of the entity a call is about, and what they
-do with the names a request carries is done behind the gate as it is with no
-gate in front. A step is not a row the call reads or writes, and asking an
-engine about it would be a Check for every write by name, about a row nobody is
-reading -- and a caller allowed to write its robots and not to read its
-tenant's row could not write a robot by name. The read is the gate's question,
-and a copy of it sent on by a layer of yours between the gate and the Sink is
-that question still; a layer of yours that sends the gate's read on changed has
-it asked of the relations like any other read of that row, and then their
-refusal is the write's answer.
+A call's **own** reference is not read by the gate, though it may name its row
+by name, and **a name is a path**: a robot's slug names it through its tenant,
+an index over a parent names a row through that parent, and finding the row
+walks each step. What has to hold of a name is that it is followed inside what
+the caller may see, and that is the wall's to hold, in the query, as it holds
+the row: the server behind resolves a reference by name within its scope
+(`bare.<Entity>PickWithin`), every row the name goes through narrowed by that
+row's own wall -- a step given by name itself, a tenant by its alias, too --
+for a `Get`, an `Erase`, a `Patch` and an `Apply` alike, and a `List` filter
+and a `Watch` match the name and the wall in one query. A name through a row
+the caller cannot see -- another tenant's, or one that is not there -- is a
+name of no row, answered what a name nobody has is answered, in the same words
+and at the same point: `NotFound`, `"Robot not found"`, an `Erase` that erased
+nothing, or the fault the server finds first. So a stack with a walled sink and
+no gate in front answers it the same. The relations, where an app installs
+them, decide the rows of the entity a call is about; a step is not one, and
+they are not asked about it on its account.
 
-Each of these reads, of an edge and of a step, is a call of that row's `Get`
-through every layer of yours behind the gate, with the write as the RPC gRPC
-dispatched, for a row nobody is shown: a layer's `Get` answers the gate's
-question and does nothing else ([server
-guide](server.md#a-read-in-a-layer-answers-a-question)).
+A reference by key names nothing it goes through, and is narrowed with the
+rest of the call. A name made of fields alone, such as an alias unique over the
+whole table, or a name through rows that are all global -- a unique index over
+an edge onto a global entity and a field -- goes through nothing behind the
+wall: it is unique over the whole table, and that a name unique over the whole
+table is taken is told anyway (see [What the wall tells anyway](#what-the-wall-tells-anyway-a-key-or-a-name-that-is-taken)).
 
-A step the caller may see goes on as it was given. A name through a row the
-caller cannot see -- another tenant's, or one that is not there -- is a name of
-no row the caller can reach, and it is sent on as one: the step goes on as the
-identifier of no row, and the write is answered what a name nobody has is
-answered, by the server behind, in its words and at its point -- `NotFound`,
-`"Robot not found"`, or the fault it finds first. A reference by key names
-nothing to read, and nor does a name made of fields alone, such as an alias
-unique over the whole table, or a name through rows that are all global -- a
-unique index over an edge onto a global entity and a field: such a name is
-unique over the whole table too, and that a name unique over the whole table
-is taken is told anyway (see [What the wall tells anyway](#what-the-wall-tells-anyway-a-key-or-a-name-that-is-taken)).
-A `Get`, an `Erase`, a `List` filter and a `Watch`
-are not read for: each matches the name and the wall in one query, which
-already answers a name through a row the caller cannot see as one nobody has.
-That is a read per step per write by name, remembered in a transaction like the
-read of an edge (below), and no Check; nothing for a write by key.
+Each read of an edge is a call of that row's `Get` through every layer of yours
+behind the gate, with the write as the RPC gRPC dispatched, for a row nobody is
+shown: a layer's `Get` answers the gate's question and does nothing else
+([server guide](server.md#a-read-in-a-layer-answers-a-question)).
 
-It is the gate that reads them, and that is the limit of it. A stack with a
-walled sink and no gate in front reads none of them, as it reads no edge; what
-the gate reads is the gate's to promise, and what such a stack writes is the
+It is the gate that reads the edges a write sets, and that is the limit of it.
+A stack with a walled sink and no gate in front reads none of them; what the
+gate reads is the gate's to promise, and what such a stack writes is the
 wall's all the same. And an RPC of your own that takes a reference is yours to
 answer: one that reads the row by its `Get`, through the wall, before it does
 anything else with it answers as that `Get` does.
 
-Inside one transaction begun with `dialect.BeginTx` it is a read per edge, and
-per step of a name, per **row**: the second write naming a row asks what the
+Inside one transaction begun with `dialect.BeginTx` it is a read per edge per
+**row**: the second write naming a row asks what the
 first was told, and the answer is the one it got. A layer's that writes several
 rows is such a transaction
 ([server guide](server.md#completing-a-generated-verb)), and so is an RPC of
@@ -354,7 +342,7 @@ answers with the frame the request is served as — and what it answers comes fr
 the database, never from the caller.
 
 ```go
-srv := grpc.NewServer(auth.Interceptor(handler, resolver, auth.PublicDefault)...)
+srv := grpc.NewServer(auth.Interceptor(pd.App, handler, resolver, auth.PublicDefault)...)
 ```
 
 `PublicDefault` is health and reflection: served to anybody, because neither says
@@ -436,6 +424,15 @@ return frame.Only(f.Tenant), nil   // everybody sees their own tenant, and nobod
 An operator who may see several tenants is a `Where` that answers with several.
 An operator who may see all of them answers `frame.Everything`. Both are the
 deployment saying so, in code it wrote, rather than a row somebody found.
+
+**A file's namespace is not a row**, and the wall does not narrow it on its
+own: a file's URL names a tenant and a digest, and the handler serves whatever
+the chain admits. One option holds the tenant in that URL to this same answer
+-- `asset.WithTenantRule(asset.InScope)`, so a caller reaches the files of the
+tenants whose rows it may read -- or to the caller's own tenant
+(`asset.OwnTenant`); a tenant refused there is answered as one that is not
+there, as a row outside the wall is. See
+[files](files.md#holding-the-tenant-in-a-path-to-the-callers).
 
 "Headquarters, but acting as customer X right now" comes free: issue the session
 a `frame.Grant` narrowed to X (§6), and the wall does the rest. The audit trail
@@ -555,6 +552,30 @@ axis is a promise that payday narrowed the call, and this is one only your code
 can keep. A header, a certificate and a session carry none; only a
 `TokenStore` fills `Identity.Scope`.
 
+### Which credential a call came with
+
+A handler that has to name the credential itself — to end the key a task was
+given once the task is done, to show a person which of their sessions this is
+— reads it off the frame too:
+
+```go
+f.CredentialId() // nil when the store did not say, and for a header or a certificate
+```
+
+It is the identifier of the row the store keeps the credential as: the key or
+the delegation an identity store answers in `TokenIntrospectResponse.credential_id`
+(`Identity.CredentialId` in process), and for a session `authsession`'s own
+(`Session.CredentialId`, which `Mint` fills). payday reads nothing of it and
+compares it with nothing; what the bytes mean, and what a call naming them is
+answered, is the store's. It is not a secret — it names a row and opens
+nothing — so a store answers an identifier of its own and never the token.
+
+In a represented call it is the credential the **caller** presented, the
+device's or the agent's: that is what admitted the call, and the person is
+there by `f.Presence`. Like the scope it is the credential's and not the
+person's, put on each call's frame over whatever your resolver answered, so
+whatever you keep by `frame.Actor` keeps none of it.
+
 ---
 
 ## 7. A second axis, if you need one
@@ -668,7 +689,47 @@ it. That is right for every column but a verifier, which in the trail would be a
 second copy of itself, in the one table nothing erases.
 
 Reads go through `AuditService.List`, filtered by object, actor, object tenant,
-actor tenant, or counterpart tenant.
+actor tenant, or counterpart tenant, and by what a line says about itself: the
+RPC that did it (`action`), the kind of thing it was about (`domain`), the
+request it belonged to (`trace_id`), and the credential that made a
+represented call (`caller_id`). Each is an equality; the fields of one filter
+are ANDed and the filters of one request ORed, so
+
+```json
+{"filters": [{"actorId": "<holder>", "action": "/app.PostService/Publish"}]}
+```
+
+is what that holder published. A field a filter sets is a condition even at
+its zero -- `"domain": 0` is the lines about no object, an empty `traceId` the
+lines nobody traced -- and a field it leaves out asks nothing. A direct call's
+line has no `caller_id`, and a filter on one never matches it: ask for direct
+calls by `actorId`. An empty `callerId` is refused, as an empty identifier is
+in every filter.
+
+The four are conditions on what the wall leaves, and no index was added for
+them: a caller's read is narrowed first by the indexes on the tenant columns,
+and the four filter that. A read **with no wall** -- the ungated server, a
+scope over every tenant -- by `action`, `trace_id` or `caller_id` alone has
+nothing to narrow it first, and reads the trail until it has a page: the whole
+table when nothing matches. An app that asks such a question of a whole
+deployment adds the index in its `audit.ext.proto`
+([adding to payday's entities](schema.md#7-adding-to-paydays-entities)).
+`reason`, `caller_tenant_id` and `presence` are not filters: a sentence
+compared whole is missed by one letter, and lines that belong together are an
+entity of the app's, with a key.
+
+And by period: `dateCreatedFrom` and `dateCreatedUntil` are the interval
+`[from, until)` of when a line was written (payday#491), either side alone or
+both, ANDed with the rest of the filter --
+
+```json
+{"filters": [{"actorId": "<holder>", "dateCreatedFrom": "2026-12-01T00:00:00Z", "dateCreatedUntil": "2027-01-01T00:00:00Z"}]}
+```
+
+is what that holder did in December. `date_created` is the second column of
+each index the wall reads by, so the interval costs no index of its own. A
+`from` not before its `until` is refused; see
+[a list's ranges](schema.md#5-list--the-page).
 
 With [relations](relationships.md) installed, who may read the trail is a
 role's question and not the engine's. The trail is not narrowed by them: a
@@ -784,8 +845,8 @@ own, err := app.Build(ungated.WithWatch(w), pd.AuditBuild())
 // Who is calling comes first: everything after it reads the frame.
 h := auth.Seq(auth.Bearer(sessions), auth.MTLS())
 chain := grpcx.Serving(ctx).
-	WithUnary(auth.InterceptorUnary(h, resolver, auth.PublicDefault)).
-	WithStream(auth.InterceptorStream(h, resolver, auth.PublicDefault)).
+	WithUnary(auth.InterceptorUnary(pd.App, h, resolver, auth.PublicDefault)).
+	WithStream(auth.InterceptorStream(pd.App, h, resolver, auth.PublicDefault)).
 	With(gate.Interceptor(policy))
 
 g := grpc.NewServer(chain.ServerOptions()...)

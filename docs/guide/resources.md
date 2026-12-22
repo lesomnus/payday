@@ -120,11 +120,7 @@ The sink hands the projector its own database, the `bare.Scope` installed on it
 -- the wall, and any grouped or custom scope beside it -- and the
 `relation.Guard` it was given ([relationships](relationships.md#the-resource-stream)),
 so nothing is written out a second time and nothing can be left out. Pass the
-same `gate.Policy` the interceptor is given. The function
-`pd.ResourceProjector(db, scope, guard)` is still there, takes the scope by
-hand, and asks no relationship engine: an app that serves it streams what the
-sink's `Get` hides once relations are installed
-([upgrading](upgrading.md#9-the-resource-streams-projector-is-the-sinks)).
+same `gate.Policy` the interceptor is given.
 
 A row the stream sends
 is a read made on the subscriber's behalf, and gRPC dispatched the stream rather
@@ -160,9 +156,8 @@ covers the stream says so of the stream. So:
 each of its rows would have been refused with, rather than left open and
 silent: a subscriber with no credential where the guard was told no public set
 (`Unauthenticated`), and a delegated one whose verifier said nothing of what
-its delegation covers (`PermissionDenied`: watch each entity by its own
-`Watch`, which its verifier is asked of, or have the delegation say what it
-covers). The server learns that of the guard it is handed with
+its delegation covers (`PermissionDenied`, as the gate refuses every method
+such a delegation is used for). The server learns that of the guard it is handed with
 `resource.WithGuard` -- the same value the projector is made with -- and one
 handed none refuses a stream for nobody. A subscriber some type may be read
 for opens, and a type it may not read is not sent, as a type the policy refuses

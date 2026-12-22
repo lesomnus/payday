@@ -21,6 +21,7 @@ import (
 	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	time "time"
 	uuid "uuid"
 )
 
@@ -277,11 +278,7 @@ func (s cellAddRuled) Add(ctx context.Context, req *apptest.CellAddRequest) (*ap
 }
 
 func (s CellServiceServer) Get(ctx context.Context, req *apptest.CellGetRequest) (*apptest.Cell, error) {
-	p, err := CellPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := CellPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +413,25 @@ func (s CellServiceServer) Apply(ctx context.Context, req *apptest.CellApplyRequ
 	return s.apply(ctx, req.GetRef(), req.GetPatch(), apptest.CellService_Apply_FullMethodName)
 }
 
+func (s CellServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.CellRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return CellGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := CellPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Cell.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Cell not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s CellServiceServer) apply(ctx context.Context, ref *apptest.CellRef, doc *patchpb.Patch, by string) (*apptest.Cell, error) {
 	plan := &ormpatch.Plan{Entity: cellOrmEntity}
 	if doc != nil {
@@ -454,7 +470,7 @@ func (s CellServiceServer) apply(ctx context.Context, ref *apptest.CellRef, doc 
 	st := s
 	st.Db = tx.Db
 
-	k, err := CellGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -553,11 +569,7 @@ func (s CellServiceServer) Erase(ctx context.Context, req *apptest.CellRef) (*ap
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := CellPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := CellPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -653,6 +665,18 @@ func pickCell(req *apptest.CellRef) (predicate.Cell, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// CellPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Cell is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func CellPickWithin(ctx context.Context, scope Scope, req *apptest.CellRef) (predicate.Cell, error) {
+	p, err := CellPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return CellNarrow(ctx, scope, p)
 }
 
 type PlateServiceServer struct {
@@ -759,11 +783,7 @@ func (s PlateServiceServer) image(v *apptest.Plate) *apptest.Plate {
 	return out
 }
 func (s PlateServiceServer) Get(ctx context.Context, req *apptest.PlateGetRequest) (*apptest.Plate, error) {
-	p, err := PlatePick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := PlatePickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -926,6 +946,25 @@ func (s PlateServiceServer) Apply(ctx context.Context, req *apptest.PlateApplyRe
 	return s.apply(ctx, req.GetRef(), req.GetPatch(), apptest.PlateService_Apply_FullMethodName)
 }
 
+func (s PlateServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.PlateRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return PlateGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := PlatePickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Plate.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Plate not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s PlateServiceServer) apply(ctx context.Context, ref *apptest.PlateRef, doc *patchpb.Patch, by string) (*apptest.Plate, error) {
 	plan := &ormpatch.Plan{Entity: plateOrmEntity}
 	if doc != nil {
@@ -956,7 +995,7 @@ func (s PlateServiceServer) apply(ctx context.Context, ref *apptest.PlateRef, do
 	st := s
 	st.Db = tx.Db
 
-	k, err := PlateGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -1074,6 +1113,30 @@ func PlatePick(req *apptest.PlateRef) (predicate.Plate, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// PlatePickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Plate is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func PlatePickWithin(ctx context.Context, scope Scope, req *apptest.PlateRef) (predicate.Plate, error) {
+	p, err := PlatePick(req)
+	if err != nil {
+		return nil, err
+	}
+	switch req.WhichKey() {
+	case apptest.PlateRef_Slug_case:
+		k := req.GetSlug()
+		ps := []predicate.Plate{}
+		ps = append(ps, entPlate.AliasEQ(k.GetAlias()))
+		if p, err := TenantPickWithin(ctx, scope, k.GetTenant()); err != nil {
+			return nil, err
+		} else {
+			ps = append(ps, entPlate.HasTenantWith(p))
+		}
+		p = entPlate.And(ps...)
+	}
+	return PlateNarrow(ctx, scope, p)
 }
 
 type PalletServiceServer struct {
@@ -1419,11 +1482,7 @@ func (s palletAddRuled) AddMany(ctx context.Context, req *apptest.PalletAddManyR
 }
 
 func (s PalletServiceServer) Get(ctx context.Context, req *apptest.PalletGetRequest) (*apptest.Pallet, error) {
-	p, err := PalletPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := PalletPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -1509,6 +1568,18 @@ func PalletPick(req *apptest.PalletRef) (predicate.Pallet, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// PalletPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Pallet is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func PalletPickWithin(ctx context.Context, scope Scope, req *apptest.PalletRef) (predicate.Pallet, error) {
+	p, err := PalletPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return PalletNarrow(ctx, scope, p)
 }
 
 type RobotServiceServer struct {
@@ -1632,6 +1703,26 @@ func (s RobotServiceServer) image(v *apptest.Robot) *apptest.Robot {
 	}
 	return out
 }
+func (s RobotServiceServer) stamp(ctx context.Context, p predicate.Robot) (time.Time, error) {
+	q := s.Db.Robot.Query().Where(p).Select(entRobot.FieldDateUpdated)
+	q.Modify(func(q *sql.Selector) {
+		switch s.Db.Dialect() {
+		case dialect.SQLite:
+		case dialect.Postgres:
+			q.For(sql.LockNoKeyUpdate)
+		default:
+			q.ForUpdate()
+		}
+	})
+	v, err := q.Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return s.now(), nil
+		}
+		return time.Time{}, err
+	}
+	return stampAfter(s.now(), v.DateUpdated), nil
+}
 
 // create is the row an Add of `req` writes, as a builder not yet saved,
 // and what the answer says about its edges. Add and AddMany both write
@@ -1699,6 +1790,19 @@ func (st RobotServiceServer) create(ctx context.Context, req *apptest.RobotAddRe
 	}
 	if req.HasManual() {
 		q.SetManual(req.GetManual())
+	}
+	q.SetRuns(req.GetRuns())
+	if req.HasPicture() {
+		q.SetPicture(req.GetPicture())
+	}
+	if u := req.GetPhotos(); len(u) > 0 {
+		q.SetPhotos(u)
+	}
+	if u := req.GetSheets(); len(u) > 0 {
+		q.SetSheets(u)
+	}
+	if req.HasPortrait() {
+		q.SetPortrait(req.GetPortrait())
 	}
 	q.SetDateUpdated(st.now())
 	if req.HasDateCreated() {
@@ -1930,11 +2034,7 @@ func (s robotAddRuled) AddMany(ctx context.Context, req *apptest.RobotAddManyReq
 }
 
 func (s RobotServiceServer) Get(ctx context.Context, req *apptest.RobotGetRequest) (*apptest.Robot, error) {
-	p, err := RobotPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := RobotPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -1984,6 +2084,21 @@ func RobotSelectedFields(m *apptest.RobotSelect) []string {
 	}
 	if m.GetManual() {
 		vs = append(vs, entRobot.FieldManual)
+	}
+	if m.GetRuns() {
+		vs = append(vs, entRobot.FieldRuns)
+	}
+	if m.GetPicture() {
+		vs = append(vs, entRobot.FieldPicture)
+	}
+	if m.GetPhotos() {
+		vs = append(vs, entRobot.FieldPhotos)
+	}
+	if m.GetSheets() {
+		vs = append(vs, entRobot.FieldSheets)
+	}
+	if m.GetPortrait() {
+		vs = append(vs, entRobot.FieldPortrait)
 	}
 	if m.GetDateUpdated() {
 		vs = append(vs, entRobot.FieldDateUpdated)
@@ -2130,7 +2245,7 @@ func RobotGetKey(ctx context.Context, db *ent.Client, ref *apptest.RobotRef) (uu
 var robotOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Robot")
 
 var robotPatchColumns = entpatch.Columns{
-	1: entRobot.FieldId, 2: entRobot.TenantColumn, 30: entRobot.ThingColumn, 3: entRobot.CellColumn, 4: entRobot.FieldAlias, 8: entRobot.FieldSecret, 31: entRobot.FieldDateAttested, 32: entRobot.FieldKeeper, 33: entRobot.FieldOwnerId, 34: entRobot.FieldManual, 13: entRobot.FieldDateUpdated, 15: entRobot.FieldDateCreated, 14: entRobot.FieldDateErased}
+	1: entRobot.FieldId, 2: entRobot.TenantColumn, 30: entRobot.ThingColumn, 3: entRobot.CellColumn, 4: entRobot.FieldAlias, 8: entRobot.FieldSecret, 31: entRobot.FieldDateAttested, 32: entRobot.FieldKeeper, 33: entRobot.FieldOwnerId, 34: entRobot.FieldManual, 35: entRobot.FieldRuns, 36: entRobot.FieldPicture, 37: entRobot.FieldPhotos, 38: entRobot.FieldSheets, 39: entRobot.FieldPortrait, 13: entRobot.FieldDateUpdated, 15: entRobot.FieldDateCreated, 14: entRobot.FieldDateErased}
 
 func (s RobotServiceServer) Apply(ctx context.Context, req *apptest.RobotApplyRequest) (*apptest.Robot, error) {
 	if s.admission != nil {
@@ -2140,6 +2255,25 @@ func (s RobotServiceServer) Apply(ctx context.Context, req *apptest.RobotApplyRe
 		return nil, status.Errorf(codes.InvalidArgument, "%s", ormpatch.ErrNoPatch)
 	}
 	return s.apply(ctx, req.GetRef(), req.GetPatch(), apptest.RobotService_Apply_FullMethodName)
+}
+
+func (s RobotServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.RobotRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return RobotGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := RobotPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Robot.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Robot not found")
+		}
+		return z, err
+	}
+	return v, nil
 }
 
 func (s RobotServiceServer) apply(ctx context.Context, ref *apptest.RobotRef, doc *patchpb.Patch, by string) (*apptest.Robot, error) {
@@ -2180,7 +2314,7 @@ func (s RobotServiceServer) apply(ctx context.Context, ref *apptest.RobotRef, do
 	st := s
 	st.Db = tx.Db
 
-	k, err := RobotGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -2227,7 +2361,11 @@ func (s RobotServiceServer) apply(ctx context.Context, ref *apptest.RobotRef, do
 		}
 		q.Modify(mod)
 		if !plan.WritesTo(13) {
-			q.SetDateUpdated(st.now())
+			next, err := st.stamp(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			q.SetDateUpdated(next)
 		}
 		tx.Writing()
 		if n, err := q.Save(ctx); err != nil {
@@ -2282,16 +2420,12 @@ func (s RobotServiceServer) Erase(ctx context.Context, req *apptest.RobotRef) (*
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := RobotPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := RobotPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
 
-	tx, err := join(ctx, s.Db, s.Rec != nil || s.admission != nil, s.admission != nil)
+	tx, err := join(ctx, s.Db, true, s.admission != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2325,10 +2459,14 @@ func (s RobotServiceServer) Erase(ctx context.Context, req *apptest.RobotRef) (*
 		p = entRobot.And(p, entRobot.IdEQ(v.Id))
 	}
 
+	at, err := st.stamp(ctx, p)
+	if err != nil {
+		return nil, err
+	}
 	tx.Writing()
 	u := st.Db.Robot.Update().Where(p)
-	u.SetDateErased(st.now())
-	u.SetDateUpdated(st.now())
+	u.SetDateErased(at)
+	u.SetDateUpdated(at)
 	n, err := u.Save(ctx)
 	if err != nil {
 		return nil, err
@@ -2393,6 +2531,30 @@ func pickRobot(req *apptest.RobotRef) (predicate.Robot, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// RobotPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Robot is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func RobotPickWithin(ctx context.Context, scope Scope, req *apptest.RobotRef) (predicate.Robot, error) {
+	p, err := RobotPick(req)
+	if err != nil {
+		return nil, err
+	}
+	switch req.WhichKey() {
+	case apptest.RobotRef_Slug_case:
+		k := req.GetSlug()
+		ps := []predicate.Robot{}
+		ps = append(ps, entRobot.AliasEQ(k.GetAlias()))
+		if p, err := TenantPickWithin(ctx, scope, k.GetTenant()); err != nil {
+			return nil, err
+		} else {
+			ps = append(ps, entRobot.HasTenantWith(p))
+		}
+		p = entRobot.And(ps...)
+	}
+	return RobotNarrow(ctx, scope, p)
 }
 
 type PairingServiceServer struct {
@@ -2638,11 +2800,7 @@ func (s pairingAddRuled) Add(ctx context.Context, req *apptest.PairingAddRequest
 }
 
 func (s PairingServiceServer) Get(ctx context.Context, req *apptest.PairingGetRequest) (*apptest.Pairing, error) {
-	p, err := PairingPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := PairingPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -2788,6 +2946,25 @@ var pairingOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Pair
 var pairingPatchColumns = entpatch.Columns{
 	1: entPairing.FieldId, 2: entPairing.LeadColumn, 8: entPairing.FollowColumn, 9: entPairing.FieldPlan, 15: entPairing.FieldDateCreated}
 
+func (s PairingServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.PairingRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return PairingGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := PairingPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Pairing.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Pairing not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s PairingServiceServer) apply(ctx context.Context, ref *apptest.PairingRef, doc *patchpb.Patch, by string) (*apptest.Pairing, error) {
 	plan := &ormpatch.Plan{Entity: pairingOrmEntity}
 	if doc != nil {
@@ -2826,7 +3003,7 @@ func (s PairingServiceServer) apply(ctx context.Context, ref *apptest.PairingRef
 	st := s
 	st.Db = tx.Db
 
-	k, err := PairingGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -2925,11 +3102,7 @@ func (s PairingServiceServer) Erase(ctx context.Context, req *apptest.PairingRef
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := PairingPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := PairingPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -3008,6 +3181,18 @@ func PairingPick(req *apptest.PairingRef) (predicate.Pairing, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// PairingPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Pairing is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func PairingPickWithin(ctx context.Context, scope Scope, req *apptest.PairingRef) (predicate.Pairing, error) {
+	p, err := PairingPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return PairingNarrow(ctx, scope, p)
 }
 
 type JointServiceServer struct {
@@ -3230,11 +3415,7 @@ func (s jointAddRuled) Add(ctx context.Context, req *apptest.JointAddRequest) (*
 }
 
 func (s JointServiceServer) Get(ctx context.Context, req *apptest.JointGetRequest) (*apptest.Joint, error) {
-	p, err := JointPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := JointPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -3365,6 +3546,25 @@ var jointOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Joint"
 var jointPatchColumns = entpatch.Columns{
 	1: entJoint.FieldId, 2: entJoint.RobotColumn, 4: entJoint.FieldAlias, 14: entJoint.FieldDateErased}
 
+func (s JointServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.JointRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return JointGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := JointPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Joint.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Joint not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s JointServiceServer) apply(ctx context.Context, ref *apptest.JointRef, doc *patchpb.Patch, by string) (*apptest.Joint, error) {
 	plan := &ormpatch.Plan{Entity: jointOrmEntity}
 	if doc != nil {
@@ -3403,7 +3603,7 @@ func (s JointServiceServer) apply(ctx context.Context, ref *apptest.JointRef, do
 	st := s
 	st.Db = tx.Db
 
-	k, err := JointGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -3502,11 +3702,7 @@ func (s JointServiceServer) Erase(ctx context.Context, req *apptest.JointRef) (*
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := JointPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := JointPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -3602,6 +3798,18 @@ func pickJoint(req *apptest.JointRef) (predicate.Joint, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// JointPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Joint is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func JointPickWithin(ctx context.Context, scope Scope, req *apptest.JointRef) (predicate.Joint, error) {
+	p, err := JointPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return JointNarrow(ctx, scope, p)
 }
 
 type FleetServiceServer struct {
@@ -3799,11 +4007,7 @@ func (s fleetAddRuled) Add(ctx context.Context, req *apptest.FleetAddRequest) (*
 }
 
 func (s FleetServiceServer) Get(ctx context.Context, req *apptest.FleetGetRequest) (*apptest.Fleet, error) {
-	p, err := FleetPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := FleetPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -3919,6 +4123,25 @@ var fleetOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Fleet"
 var fleetPatchColumns = entpatch.Columns{
 	1: entFleet.FieldId, 4: entFleet.FieldAlias, 14: entFleet.FieldDateErased}
 
+func (s FleetServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.FleetRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return FleetGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := FleetPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Fleet.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Fleet not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s FleetServiceServer) apply(ctx context.Context, ref *apptest.FleetRef, doc *patchpb.Patch, by string) (*apptest.Fleet, error) {
 	plan := &ormpatch.Plan{Entity: fleetOrmEntity}
 	if doc != nil {
@@ -3957,7 +4180,7 @@ func (s FleetServiceServer) apply(ctx context.Context, ref *apptest.FleetRef, do
 	st := s
 	st.Db = tx.Db
 
-	k, err := FleetGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -4056,11 +4279,7 @@ func (s FleetServiceServer) Erase(ctx context.Context, req *apptest.FleetRef) (*
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := FleetPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := FleetPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -4158,6 +4377,18 @@ func pickFleet(req *apptest.FleetRef) (predicate.Fleet, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// FleetPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Fleet is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func FleetPickWithin(ctx context.Context, scope Scope, req *apptest.FleetRef) (predicate.Fleet, error) {
+	p, err := FleetPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return FleetNarrow(ctx, scope, p)
 }
 
 type ReadingServiceServer struct {
@@ -4512,11 +4743,7 @@ func (s readingAddRuled) AddMany(ctx context.Context, req *apptest.ReadingAddMan
 }
 
 func (s ReadingServiceServer) Get(ctx context.Context, req *apptest.ReadingGetRequest) (*apptest.Reading, error) {
-	p, err := ReadingPick(req.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := ReadingPickWithin(ctx, s.Scope, req.GetRef())
 	if err != nil {
 		return nil, err
 	}
@@ -4650,6 +4877,25 @@ var readingOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Read
 var readingPatchColumns = entpatch.Columns{
 	1: entReading.FieldId, 2: entReading.RobotColumn, 9: entReading.FieldTenantId, 8: entReading.FieldCelsius, 15: entReading.FieldDateCreated}
 
+func (s ReadingServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.ReadingRef) (uuid.UUID, error) {
+	if ref.HasId() {
+		return ReadingGetKey(ctx, db, ref)
+	}
+	var z uuid.UUID
+	p, err := ReadingPickWithin(ctx, s.Scope, ref)
+	if err != nil {
+		return z, err
+	}
+	v, err := db.Reading.Query().Where(p).OnlyId(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return z, status.Error(codes.NotFound, "Reading not found")
+		}
+		return z, err
+	}
+	return v, nil
+}
+
 func (s ReadingServiceServer) apply(ctx context.Context, ref *apptest.ReadingRef, doc *patchpb.Patch, by string) (*apptest.Reading, error) {
 	plan := &ormpatch.Plan{Entity: readingOrmEntity}
 	if doc != nil {
@@ -4688,7 +4934,7 @@ func (s ReadingServiceServer) apply(ctx context.Context, ref *apptest.ReadingRef
 	st := s
 	st.Db = tx.Db
 
-	k, err := ReadingGetKey(ctx, st.Db, ref)
+	k, err := s.key(ctx, st.Db, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -4787,11 +5033,7 @@ func (s ReadingServiceServer) Erase(ctx context.Context, req *apptest.ReadingRef
 	if s.admission != nil {
 		ctx = request(ctx, req)
 	}
-	p, err := ReadingPick(req)
-	if err != nil {
-		return nil, err
-	}
-	p, err = s.narrow(ctx, p)
+	p, err := ReadingPickWithin(ctx, s.Scope, req)
 	if err != nil {
 		return nil, err
 	}
@@ -4870,4 +5112,16 @@ func ReadingPick(req *apptest.ReadingRef) (predicate.Reading, error) {
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "unknown type of key: %s", req.WhichKey())
 	}
+}
+
+// ReadingPickWithin answers with the predicate `req` selects on, narrowed
+// by `scope` as a read of a Reading is, and with every row `req` names
+// it through narrowed by `scope` as a read of that row's entity is. A name
+// through a row `scope` keeps from the caller selects no row.
+func ReadingPickWithin(ctx context.Context, scope Scope, req *apptest.ReadingRef) (predicate.Reading, error) {
+	p, err := ReadingPick(req)
+	if err != nil {
+		return nil, err
+	}
+	return ReadingNarrow(ctx, scope, p)
 }

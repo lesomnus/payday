@@ -12,7 +12,7 @@
  * the server actually sends and the moment a subscriber is called.
  */
 
-import type { DescMessage, DescMethodUnary, MessageInitShape } from '@bufbuild/protobuf'
+import { create, type DescMessage, type DescMethodUnary, type MessageInitShape } from '@bufbuild/protobuf'
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { createGrpcTransport } from '@connectrpc/connect-node'
 import { createClient, type Transport } from '@connectrpc/connect'
@@ -23,7 +23,7 @@ import { Queries } from '@lesomnus/payday/query'
 import { key, Store } from '@lesomnus/payday/store'
 
 import { Cell, entities, Robot, Tenant } from '../gen/entities.js'
-import { CellService, RobotPatchRequestSchema, RobotService } from '../gen/app/robot_svc_pb.js'
+import { CellService, RobotListRequestSchema, RobotPatchRequestSchema, RobotService } from '../gen/app/robot_svc_pb.js'
 import { TenantService } from '../gen/app/payday/tenant_svc_pb.js'
 import { RobotDomain } from '../gen/domains.js'
 import { start, type Server } from './testsrv.js'
@@ -402,6 +402,122 @@ describe('a list a Watch does not take is not watched', () => {
 		await new Promise<void>((ok) => q.subscribe(m.key, () => ok()))
 		await new Promise((ok) => setTimeout(ok, 300))
 		expect(streams).toBe(0)
+	})
+
+	it('opens no stream for a list that bounds a range beside its ref', { timeout: 30_000 }, async () => {
+		let streams = 0
+		let lists = 0
+		const q = new Queries(
+			store,
+			counting((kind, method) => {
+				if (kind === 'stream') streams++
+				if (kind === 'unary' && method === 'List') lists++
+			}),
+			entities,
+		)
+
+		// A filter that names its row and bounds a range (payday#491): the
+		// List answers the row if it is in the interval, and the Watch refuses
+		// it, as it would otherwise watch the row and drop the bound. Asked as
+		// an init object, with a zero for a bound -- which is a bound, and
+		// not "not said" -- and as a message `create` made, which keeps an
+		// unset field on its prototype.
+		const made = await add(named('rw'))
+		const ref = { key: { case: 'id' as const, value: made.id } }
+		const plain = { filters: [{ ref, runsFrom: 0n }] }
+		const e = q.get(RobotService.method.list, plain)
+		await new Promise<void>((ok) => q.subscribe(e.key, () => ok()))
+		expect(q.get(RobotService.method.list, plain).data?.items.length).toBe(1)
+
+		const built = create(RobotListRequestSchema, {
+			filters: [{ ref, dateCreatedFrom: timestampFromDate(new Date('2000-01-01T00:00:00Z')) }],
+		})
+		const m = q.get(RobotService.method.list, built)
+		await new Promise<void>((ok) => q.subscribe(m.key, () => ok()))
+
+		await new Promise((ok) => setTimeout(ok, 300))
+		expect(streams).toBe(0)
+		expect(lists).toBe(2)
+
+		// And the same row with no bound is watched, which is what proves the
+		// counter counts and that it is the bound that kept it from a stream.
+		const f = q.get(RobotService.method.list, create(RobotListRequestSchema, { filters: [{ ref }] }))
+		await new Promise<void>((ok) => q.subscribe(f.key, () => ok()))
+		await until(() => streams === 1)
+	})
+
+	it('opens no stream for a list that sets anything beside its ref', { timeout: 30_000 }, async () => {
+		let streams = 0
+		const q = new Queries(
+			store,
+			counting((kind) => {
+				if (kind === 'stream') streams++
+			}),
+			entities,
+		)
+
+		// The List reads each field a filter sets as one more condition, and
+		// the Watch refuses a filter it would read as the ref alone
+		// (payday#494): an edge, an edge to another package, a bound of zero.
+		// As init objects and as messages `create` made, each a request of its
+		// own (a size apiece), since one the layer already holds is not read
+		// again.
+		const made = await add(named('ro'))
+		const ref = { key: { case: 'id' as const, value: made.id } }
+		const tenant = { key: { case: 'alias' as const, value: 'acme' } }
+		const thing = { key: { case: 'id' as const, value: made.id } }
+		const asked = [
+			{ filters: [{ ref, tenant }], size: 11 },
+			{ filters: [{ ref, thing }], size: 12 },
+			{ filters: [{ ref, runsUntil: 0n }], size: 13 },
+			create(RobotListRequestSchema, { filters: [{ ref, tenant }], size: 14 }),
+			create(RobotListRequestSchema, { filters: [{ ref, runsFrom: 0n }], size: 15 }),
+			create(RobotListRequestSchema, { filters: [{ ref }, { ref, thing }], size: 16 }),
+		]
+		for (const req of asked) {
+			const e = q.get(RobotService.method.list, req)
+			await new Promise<void>((ok) => q.subscribe(e.key, () => ok()))
+		}
+		await new Promise((ok) => setTimeout(ok, 300))
+		expect(streams).toBe(0)
+
+		// A field named and left undefined is not set, and neither is one
+		// `create` left alone: the ref is all either says, and it is watched.
+		const alone = q.get(RobotService.method.list, { filters: [{ ref, tenant: undefined }] })
+		await new Promise<void>((ok) => q.subscribe(alone.key, () => ok()))
+		await until(() => streams === 1)
+
+		const built = q.get(RobotService.method.list, create(RobotListRequestSchema, { filters: [{ ref }], size: 5 }))
+		await new Promise<void>((ok) => q.subscribe(built.key, () => ok()))
+		await until(() => streams === 2)
+	})
+
+	it('which the server does refuse, of an edge beside a ref', async () => {
+		const made = await add(named('re'))
+		const c = createClient(RobotService, transport)
+		const s = c.watch({
+			filters: [{ ref: { key: { case: 'id', value: made.id } }, tenant: { key: { case: 'alias', value: 'acme' } } }],
+		})
+		await expect(
+			(async () => {
+				for await (const _ of s) {
+					// nothing arrives
+				}
+			})(),
+		).rejects.toThrow('a watch takes a ref and nothing beside it, and this filter also sets tenant,')
+	})
+
+	it('which the server does refuse, of a range', async () => {
+		const made = await add(named('rr'))
+		const c = createClient(RobotService, transport)
+		const s = c.watch({ filters: [{ ref: { key: { case: 'id', value: made.id } }, runsUntil: 1n }] })
+		await expect(
+			(async () => {
+				for await (const _ of s) {
+					// nothing arrives
+				}
+			})(),
+		).rejects.toThrow('a watch takes a ref and nothing beside it, and this filter also sets runs_until,')
 	})
 
 	it('which the server does refuse', async () => {

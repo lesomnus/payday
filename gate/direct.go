@@ -14,6 +14,26 @@ import (
 	"github.com/lesomnus/payday/pdpb"
 )
 
+// Covered holds a delegated caller ([frame.Frame.Delegated]) to the methods its
+// delegation covers ([frame.Frame.Covers]): PermissionDenied for one it does not
+// cover, and for every method when the verifier said nothing of what it covers.
+// A frame that is not delegated, and a call with no frame, are not asked.
+//
+// [Decide] asks it of every method it decides -- the one gRPC dispatched, and
+// each read a cross-type RPC makes under another method's name -- so the
+// delegation's list is read here and in no other place: a verifier sets
+// Covers from it and need not hold the method to it a second time.
+func Covered(ctx context.Context, method string) error {
+	f, ok := frame.From(ctx)
+	if !ok || f == nil || !f.Delegated {
+		return nil
+	}
+	if f.Covers == nil || !f.Covers(method) {
+		return status.Errorf(codes.PermissionDenied, "%s: a delegation is held to the methods it covers, and this one does not cover that", method)
+	}
+	return nil
+}
+
 // Direct enforces (payday.method).direct on the method being served, including
 // in-process calls through the generated gate. The transport gate also calls
 // it for hand-written services. A permissive app policy cannot widen it.

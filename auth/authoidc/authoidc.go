@@ -12,14 +12,22 @@
 // no reason to carry. `config/dbpgx` is here for the same reason: a thing you
 // import when you have decided to use it.
 //
+// # Signing in through the issuer
+//
+// [Page] is the relying party for a browser: the round trip to the issuer and
+// back, ending in an [authsession] session, and the sign-out that ends both.
+// What the issuer asks of the person -- a password, a second factor, which
+// connection -- is the issuer's and none of this package's; what is this
+// package's is that the round trip is the browser's own and finished once,
+// and that what comes back is checked the way OIDC Core asks a relying party
+// to check it. [Terminal] is the same for a command line: a sign-in on
+// loopback or by device code, a login file, an access token renewed before it
+// ends, and a sign-out that revokes; `pdcmd` mounts it as `login` and
+// `logout`. `oidctest` is an issuer to try both against.
+//
 // # What it does not do
 //
-// Anything about logging in. Whoever issued the token asked for a password, ran
-// an OIDC dance, checked a second factor, and decided the answer -- and none of
-// that has a right answer a framework can pick. What arrives here is the
-// conclusion, signed.
-//
-// It also does not decide who the token names. It reads claims into an
+// It does not decide who the token names. It reads claims into an
 // [auth.Identity], which is text, and an app's `Resolver` looks that up against
 // its own rows. That is the same boundary every handler in `auth` sits on.
 //
@@ -120,8 +128,27 @@ type Config struct {
 
 	// AccessToken requires the RFC 9068 access-token profile, including a
 	// protected at+jwt type, client_id and this resource's audience. Leave it
-	// false only when this endpoint intentionally accepts OIDC ID tokens.
+	// false only when this endpoint intentionally accepts OIDC ID tokens. An
+	// issuer that types its access tokens `JWT` also needs UntypedAccessToken.
 	AccessToken bool
+
+	// UntypedAccessToken says the issuer does not type its access tokens as
+	// RFC 9068 §4 asks: their protected `typ` is `JWT`, as on its ID tokens,
+	// rather than at+jwt. Ory Hydra is one; its type is a constant no setting
+	// changes. It requires AccessToken, and changes nothing for a token typed
+	// at+jwt.
+	//
+	// A token typed `JWT` is held to everything else AccessToken holds it to,
+	// and is refused besides when its `aud` holds its own `client_id`, or it
+	// carries `nonce` or `at_hash`. What tells it from an ID token is then the
+	// audience alone, which RFC 8725 §3.12 allows in place of the type: an ID
+	// token is for a client, an access token for this API. So this is safe
+	// only where Audience is the id of no client at the issuer -- an
+	// identifier such as `urn:example:widget:api`, never the client id the
+	// app's page or terminal signs in as -- and where whatever writes claims
+	// into the issuer's ID tokens, Hydra's consent app, is trusted not to
+	// write a misleading one there, such as an `aud` or a `client_id`.
+	UntypedAccessToken bool
 
 	// Lazy defers discovery as well as key fetching until a Bearer credential
 	// arrives. Public calls and other authentication methods need no issuer.
@@ -151,10 +178,14 @@ var ErrNoAudience = errors.New("authoidc: no audience; a token for any relying p
 //		Audience: "widget",
 //	})
 //	...
-//	chain.WithUnary(auth.InterceptorUnary(auth.Seq(h, auth.MTls()), Resolver(s.Ungated), auth.PublicDefault))
+//	chain.WithUnary(auth.InterceptorUnary(pd.App, auth.Seq(h, auth.MTls()), Resolver(s.Ungated), auth.PublicDefault))
 func New(ctx context.Context, c Config) (auth.Handler, error) {
 	if c.Audience == "" {
 		return nil, ErrNoAudience
+	}
+
+	if c.UntypedAccessToken && !c.AccessToken {
+		return nil, fmt.Errorf("authoidc: an untyped access token is an access token; set AccessToken too")
 	}
 
 	if c.RefreshInterval < 0 {
@@ -176,6 +207,9 @@ func discover(ctx context.Context, c Config) (auth.Handler, error) {
 		return nil, fmt.Errorf("authoidc: %s: %w", c.Issuer, err)
 	}
 	v := p.VerifierContext(ctx, &oidc.Config{ClientID: c.Audience})
+	if c.UntypedAccessToken {
+		return UntypedAccessVerifier(v, c.Audience, c.Claims), nil
+	}
 	if c.AccessToken {
 		return AccessVerifier(v, c.Audience, c.Claims), nil
 	}
@@ -188,10 +222,12 @@ func discover(ctx context.Context, c Config) (auth.Handler, error) {
 // whose key set is a file, a test that mints its own tokens -- and for nothing
 // else. Everything after the verifying is the same.
 func Verifier(v *oidc.IDTokenVerifier, claims Claims) auth.Handler {
-	return verifier(v, claims, "")
+	return verifier(v, claims, "", false)
 }
 
-func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string) auth.Handler {
+// untyped is [Config.UntypedAccessToken], and means nothing without
+// accessAudience.
+func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string, untyped bool) auth.Handler {
 	if claims == nil {
 		claims = Subject
 	}
@@ -228,11 +264,17 @@ func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string) aut
 				return auth.Identity{}, fmt.Errorf("%s: the token names nobody", Method)
 			}
 			if accessAudience != "" {
-				if err := accessType(strings.TrimSpace(raw)); err != nil {
+				typed, err := accessType(strings.TrimSpace(raw), untyped)
+				if err != nil {
 					return auth.Identity{}, err
 				}
 				if _, err := ReadAccess(t, accessAudience); err != nil {
 					return auth.Identity{}, err
+				}
+				if !typed {
+					if err := untypedAccess(t); err != nil {
+						return auth.Identity{}, err
+					}
 				}
 			}
 

@@ -47,10 +47,12 @@ import (
 // is the one the commands' calls carry, put on the client with
 // [assetclient.WithAuth].
 //
-// A file goes to the namespace of the caller's own tenant, and a row of
-// another tenant takes it from there where the store can link from its pool,
-// as flob's stores can. A caller who is of no tenant, or whose server keeps
-// files in a store that cannot, names the row's with `--files-for`.
+// A file goes to the namespace of the caller's own tenant, and a row takes
+// only a file its own tenant's namespace holds: one uploaded for another
+// tenant is refused, as though nothing had been uploaded, on every store. A
+// caller who writes a row of a tenant other than their own, or who is of no
+// tenant, names the row's with `--files-for`, and the refusal of a write
+// without it says so.
 //
 // `--in protojson` reads no `"@path"`, as it reads no reference: it is
 // protojson exactly, and a string is not a `payday.Asset` there.
@@ -99,8 +101,9 @@ func filesForOf(cmd *xli.Command) (pdid.Id, error) {
 	if err != nil {
 		return pdid.Nil, fmt.Errorf("--files-for %s: not a tenant's identifier: %w", v, err)
 	}
-	// Refused here rather than by the server, which answers a holder's
-	// identifier as a tenant it does not see -- true, and no help.
+	// Refused here, since the server would not: it holds the identifier in a
+	// path to no tenant, and a holder's would put the file in a namespace no
+	// row is of -- never what the flag was meant to say.
 	if d, ok := pdid.TenantDomain(); ok && id.Domain() != d {
 		return pdid.Nil, fmt.Errorf("--files-for %s: %w", v, &pdid.DomainError{Want: d, Got: id.Domain()})
 	}
@@ -211,15 +214,13 @@ func (n *named) close() {
 }
 
 // unsent is `err`, the refusal of the upload of `path`, with --files-for named
-// where the tenant is what it is about: a caller of no tenant who named none,
-// and a tenant the call does not see.
+// where the tenant is what it is about: a caller of no tenant who named none.
+// A tenant --files-for names is not one the server refuses an upload for: the
+// handler holds an identifier in a path to no tenant the caller sees.
 func (n *named) unsent(path string, err error) error {
 	err = fmt.Errorf("upload %s: %w", path, err)
-	switch {
-	case n.tenant.IsZero() && status.Code(err) == codes.FailedPrecondition:
+	if n.tenant.IsZero() && status.Code(err) == codes.FailedPrecondition {
 		return fmt.Errorf("%w\nthis caller is of no tenant of its own: say the tenant of the row the file is for with --files-for <tenant>", err)
-	case !n.tenant.IsZero() && status.Code(err) == codes.NotFound:
-		return fmt.Errorf("%w\n--files-for %s names a tenant this caller does not see", err, n.tenant)
 	}
 
 	return err
@@ -274,9 +275,9 @@ func mediaTypeOf(name string) string {
 
 // misplaced is `err`, a refusal of a call whose files were uploaded before it,
 // with --files-for named where the row could not take them: a `ref.digest`
-// refused is a file the row's tenant's namespace does not hold and its store
-// did not take from elsewhere, and the one way the command line puts it in
-// another is the tenant it uploaded for.
+// refused is a file the row's tenant's namespace does not hold -- uploaded,
+// but for another tenant, which a row never takes from -- and the one way the
+// command line puts it in the row's is the tenant it uploads for.
 func (n *named) misplaced(err error) error {
 	if status.Code(err) != codes.FailedPrecondition {
 		return err
@@ -293,8 +294,8 @@ func (n *named) misplaced(err error) error {
 
 	files := strings.Join(n.uploaded, ", ")
 	if n.tenant.IsZero() {
-		return fmt.Errorf("%w\n%s went to the caller's own tenant, and the row's did not take it from there: for a row of another, say its tenant with --files-for <tenant>", err, files)
+		return fmt.Errorf("%w\n%s was uploaded for the caller's own tenant, and a row takes only a file uploaded for its own: for a row of another tenant, say that tenant with --files-for <tenant>", err, files)
 	}
 
-	return fmt.Errorf("%w\n%s went to tenant %s (--files-for), and the row's did not take it from there: is the row of that one?", err, files, n.tenant)
+	return fmt.Errorf("%w\n%s was uploaded for tenant %s (--files-for), and a row takes only a file uploaded for its own: is the row of that one?", err, files, n.tenant)
 }

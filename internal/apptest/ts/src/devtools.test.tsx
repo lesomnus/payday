@@ -16,7 +16,7 @@
 import { create, toJson, type Registry } from '@bufbuild/protobuf'
 import { anyPack, timestampFromDate } from '@bufbuild/protobuf/wkt'
 import type { Transport } from '@connectrpc/connect'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { pdid } from '@lesomnus/payday'
@@ -27,15 +27,15 @@ import { Store } from '@lesomnus/payday/store'
 
 import type { EntityDesc } from '@lesomnus/payday/store'
 
-import { entities, Audit, Cell, Event, Robot, Tenant } from '../gen/entities.js'
+import { entities, Audit, Cell, Event, Machine, Robot, Tenant } from '../gen/entities.js'
 import { RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
 import { AuditSchema } from '../gen/app/payday/audit_pb.js'
 import { EventSchema, type Event as EventMsg } from '../gen/app/payday/event_pb.js'
 import { TenantSchema } from '../gen/app/payday/tenant_pb.js'
-import { MachineServicedSchema, Mode } from '../gen/app/machine_pb.js'
+import { MachineSchema, MachineServicedSchema, Mode } from '../gen/app/machine_pb.js'
 import { RobotService, RobotListResponseSchema } from '../gen/app/robot_svc_pb.js'
 import { EventService, EventListResponseSchema } from '../gen/app/payday/event_svc_pb.js'
-import { AuditDomain, EventDomain, RobotDomain, TenantDomain } from '../gen/domains.js'
+import { AuditDomain, EventDomain, MachineDomain, RobotDomain, TenantDomain } from '../gen/domains.js'
 import { events } from '../gen/events.js'
 
 const id = pdid.newId(RobotDomain).bytes
@@ -112,7 +112,10 @@ afterEach(() => {
 	store.close()
 })
 
-async function mount(given: { ungated?: Transport; registry?: Registry } = {}): Promise<void> {
+const surface = () => document.querySelector('[data-payday="devtools"]')!.shadowRoot!.querySelector('div')!
+const panel = () => within(surface())
+
+async function mount(given: { entities?: readonly EntityDesc[]; ungated?: Transport; registry?: Registry } = {}): Promise<void> {
 	await act(async () =>
 		void render(
 			<Provider app={app}>
@@ -123,7 +126,7 @@ async function mount(given: { ungated?: Transport; registry?: Registry } = {}): 
 
 	// It opens as a handle and nothing else, which is what a page that never
 	// uses it sees. Everything below is about what is behind that.
-	await act(async () => void fireEvent.click(screen.getByText('payday')))
+	await act(async () => void fireEvent.click(panel().getByText('payday')))
 }
 
 /**
@@ -132,8 +135,12 @@ async function mount(given: { ungated?: Transport; registry?: Registry } = {}): 
  * and the fake answers Robots.
  */
 async function pick(typeName: string): Promise<void> {
-	const select = screen.getByLabelText('entity')
-	await act(async () => void fireEvent.change(select, { target: { value: typeName } }))
+	await choose('entity', typeName)
+}
+
+async function choose(label: string, name: string): Promise<void> {
+	await act(async () => void fireEvent.click(panel().getByLabelText(label)))
+	await act(async () => void fireEvent.click(panel().getByRole('option', { name })))
 }
 
 /**
@@ -144,7 +151,7 @@ async function pick(typeName: string): Promise<void> {
  * for, so one assertion covers both.
  */
 function hex(): string {
-	const el = screen.getByLabelText('hex')
+	const el = panel().getByLabelText('hex')
 	if (el instanceof HTMLTextAreaElement) return el.value
 
 	// A row is a div and a byte under edit is an input, so neither the row
@@ -181,7 +188,7 @@ async function settle(): Promise<void> {
  */
 function edge(of: EntityDesc, name: string, label = 'served'): HTMLElement {
 	const at = of.schema.fields.findIndex((f) => f.localName === name)
-	const cell = screen.getByLabelText(label).querySelectorAll('tbody td')[at]
+	const cell = panel().getByLabelText(label).querySelectorAll('tbody td')[at]
 
 	return cell?.querySelector('button') as HTMLElement
 }
@@ -190,29 +197,46 @@ function edge(of: EntityDesc, name: string, label = 'served'): HTMLElement {
 function text(of: EntityDesc, name: string, label = 'served'): string {
 	const at = of.schema.fields.findIndex((f) => f.localName === name)
 
-	return screen.getByLabelText(label).querySelectorAll('tbody td')[at]?.textContent ?? ''
+	return panel().getByLabelText(label).querySelectorAll('tbody td')[at]?.textContent ?? ''
 }
 
 /** tab switches to one of the three. */
 async function tab(name: string): Promise<void> {
-	await act(async () => void fireEvent.click(screen.getByText(name)))
+	await act(async () => void fireEvent.click(panel().getByText(name)))
 }
 
 /**
  * box is a column's checkbox in the table served, by the column's name: the
  * request above it has a select whose boxes are named for the same fields.
  */
-const box = (name: string): HTMLElement => within(screen.getByLabelText('served')).getByLabelText(name)
+const box = (name: string): HTMLElement => within(panel().getByLabelText('served')).getByLabelText(name)
 
 describe('the panel over a whole schema', () => {
 	it('offers the entities that answer a List, and no others', async () => {
 		await mount()
 
-		const names = Array.from(screen.getByLabelText('entity').querySelectorAll('option'), (o) => o.textContent)
+		await act(async () => void fireEvent.click(panel().getByLabelText('entity')))
+		const names = panel().getAllByRole('option').map(o => o.textContent)
 
 		expect(names).toContain(Robot.typeName)
 		expect(names, 'Cell declares no `list:`').not.toContain(Cell.typeName)
 		expect(names.length).toBe(listable(entities).length)
+	})
+
+	it('filters in place and cancels without changing the entity', async () => {
+		await mount()
+		const field = panel().getByLabelText('entity') as HTMLInputElement
+		const original = field.value
+		fireEvent.click(field)
+		fireEvent.change(field, { target: { value: 'no-such-entity' } })
+		expect(panel().getByText('No results')).toBeTruthy()
+		fireEvent.keyDown(field, { key: 'Escape' })
+		expect(field.value).toBe(original)
+		expect(panel().queryByRole('listbox')).toBeNull()
+		fireEvent.click(field)
+		fireEvent.change(field, { target: { value: 'ROBOT' } })
+		await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }))
+		expect((panel().getByLabelText('entity') as HTMLInputElement).value).toBe(Robot.typeName)
 	})
 
 	it('asks the server, and shows what it answered', async () => {
@@ -223,7 +247,7 @@ describe('the panel over a whole schema', () => {
 		// else -- this answer carries no edge, and an edge is the only thing
 		// that is looked up to be named.
 		expect(asked.map((v) => v.method)).toEqual(['List', 'List'])
-		expect(screen.getByLabelText('served').textContent).toContain('arm-01')
+		expect(panel().getByLabelText('served').textContent).toContain('arm-01')
 	})
 
 	// The whole reason the read goes past `Queries`: this tab and the store tab
@@ -233,8 +257,22 @@ describe('the panel over a whole schema', () => {
 		await mount()
 		await pick(Robot.typeName)
 
-		expect(screen.getByLabelText('served').textContent).toContain('arm-01')
+		expect(panel().getByLabelText('served').textContent).toContain('arm-01')
 		expect(store.all(Robot.typeName)).toHaveLength(0)
+	})
+
+	it('distinguishes true and false with accessible symbols in the store', async () => {
+		for (const running of [true, false]) {
+			store.put(Machine.typeName, create(MachineSchema, { id: pdid.newId(MachineDomain).bytes, running }))
+		}
+		// The fixture Machine has no List RPC. Give it the fake server's
+		// list descriptor so the store picker includes its boolean field.
+		await mount({ entities: [...entities.filter(e => e !== Machine), { ...Machine, service: RobotService }] })
+		await tab('store')
+		await pick(Machine.typeName)
+		const table = within(panel().getByLabelText('held'))
+		expect(table.getByRole('img', { name: 'true' }).textContent).toBe('✓')
+		expect(table.getByRole('img', { name: 'false' }).textContent).toBe('✕')
 	})
 
 	it('shows the store beside it, which is a different answer', async () => {
@@ -244,7 +282,7 @@ describe('the panel over a whole schema', () => {
 		await pick(Robot.typeName)
 		await tab('store')
 
-		const held = screen.getByLabelText('held').textContent
+		const held = panel().getByLabelText('held').textContent
 		expect(held).toContain('held-by-the-page')
 		expect(held, 'the server said arm-01 and the store did not hear it').not.toContain('arm-01')
 	})
@@ -254,7 +292,7 @@ describe('the way past the wall', () => {
 	it('is not offered when the app handed over no such transport', async () => {
 		await mount()
 
-		expect(screen.queryByText('past the wall')).toBeNull()
+		expect(panel().queryByText('past the wall')).toBeNull()
 	})
 
 	// Structural rather than a flag: a served deployment has no ungated port,
@@ -283,7 +321,7 @@ describe('the way past the wall', () => {
 		await pick(Robot.typeName)
 		expect(other).toBe(0)
 
-		await act(async () => void fireEvent.click(screen.getByText('past the wall')))
+		await act(async () => void fireEvent.click(panel().getByText('past the wall')))
 		expect(other).toBe(1)
 	})
 })
@@ -310,9 +348,9 @@ describe('what a Patch may set', () => {
 		// The value in the table, edited where it is: two clicks on the cell,
 		// which is the whole gesture.
 		asked = []
-		await act(async () => void fireEvent.doubleClick(screen.getByText('arm-01')))
-		fireEvent.change(screen.getByLabelText('editing'), { target: { value: 'arm-02' } })
-		await act(async () => void fireEvent.click(screen.getByText('save')))
+		await act(async () => void fireEvent.doubleClick(panel().getByText('arm-01')))
+		fireEvent.change(panel().getByLabelText('editing'), { target: { value: 'arm-02' } })
+		await act(async () => void fireEvent.click(panel().getByText('save')))
 
 		const sent = asked.find((v) => v.method === 'Patch')
 		expect(sent).toBeDefined()
@@ -332,15 +370,15 @@ describe('what a Patch may set', () => {
 		await mount()
 		await pick(Robot.typeName)
 
-		await act(async () => void fireEvent.doubleClick(screen.getByText('arm-09')))
-		fireEvent.change(screen.getByLabelText('editing'), { target: { value: 'typed and forgotten' } })
+		await act(async () => void fireEvent.doubleClick(panel().getByText('arm-09')))
+		fireEvent.change(panel().getByLabelText('editing'), { target: { value: 'typed and forgotten' } })
 
 		// The identifier's cell is not editable -- `patchable` says so -- so
 		// the second edit is opened on the alias of the same row, which is
 		// enough to prove the first one closed.
-		await act(async () => void fireEvent.click(screen.getByText('cancel')))
-		expect(screen.queryByLabelText('editing')).toBeNull()
-		expect(screen.getByText('arm-09'), 'cancelling leaves the value alone').toBeDefined()
+		await act(async () => void fireEvent.click(panel().getByText('cancel')))
+		expect(panel().queryByLabelText('editing')).toBeNull()
+		expect(panel().getByText('arm-09'), 'cancelling leaves the value alone').toBeDefined()
 	})
 })
 
@@ -355,11 +393,12 @@ describe('the sheet', () => {
 		)
 
 		// The whole of what a page that never uses this sees.
-		expect(screen.getByText('payday')).toBeDefined()
-		expect(screen.queryByLabelText('entity')).toBeNull()
+		expect(panel().getByText('payday')).toBeDefined()
+		expect(document.querySelector('[data-payday="devtools"]')!.textContent).toBe('')
+		expect(panel().queryByLabelText('entity')).toBeNull()
 
-		await act(async () => void fireEvent.click(screen.getByText('payday')))
-		expect(screen.getByLabelText('entity')).toBeDefined()
+		await act(async () => void fireEvent.click(panel().getByText('payday')))
+		expect(panel().getByLabelText('entity')).toBeDefined()
 	})
 
 	// What it remembers is what makes it worth opening twice.
@@ -377,9 +416,9 @@ describe('the sheet', () => {
 			),
 		)
 
-		expect(screen.queryByText('payday'), 'it was open when it was left').not.toBeNull()
-		expect((screen.getByLabelText('entity') as HTMLSelectElement).value).toBe(Robot.typeName)
-		expect(screen.getByLabelText('held')).toBeDefined()
+		expect(panel().queryByText('payday'), 'it was open when it was left').not.toBeNull()
+		expect((panel().getByLabelText('entity') as HTMLInputElement).value).toBe(Robot.typeName)
+		expect(panel().getByLabelText('held')).toBeDefined()
 	})
 })
 
@@ -390,7 +429,7 @@ describe('the table', () => {
 
 		// The name, with the `(id)` switch an edge column carries taken off:
 		// what is being checked is which columns there are and in what order.
-		const head = Array.from(screen.getByLabelText('served').querySelectorAll('th'), (v) =>
+		const head = Array.from(panel().getByLabelText('served').querySelectorAll('th'), (v) =>
 			(v.textContent ?? '').replace('(id)', ''),
 		)
 		expect(head).toEqual(Robot.schema.fields.map((f) => f.localName))
@@ -402,7 +441,7 @@ describe('the table', () => {
 
 		await act(async () => void fireEvent.click(box('alias')))
 
-		const head = () => Array.from(screen.getByLabelText('served').querySelectorAll('th'), (v) => v.textContent)
+		const head = () => Array.from(panel().getByLabelText('served').querySelectorAll('th'), (v) => v.textContent)
 		expect(head()).not.toContain('alias')
 		expect(head(), 'only the one').toContain('secret')
 
@@ -418,11 +457,23 @@ describe('the table', () => {
 	// protojson would render sixteen bytes as base64, which is not what anybody
 	// has written down: an identifier is a uuid and carries its entity in the
 	// ninth byte.
-	it('shows an identifier the way it is typed', async () => {
+	it('reveals the full identifier and time offset without widening their columns', async () => {
 		await mount()
 		await pick(Robot.typeName)
 
-		expect(screen.getByLabelText('served').textContent).toContain(pdid.from(id).toString())
+		const table = within(panel().getByLabelText('served'))
+		const full = pdid.from(id).toString()
+		const button = table.getByRole('button', { name: full })
+		expect(button.textContent).toBe(full.slice(-7))
+		const cell = button.closest('td')!
+		fireEvent.mouseEnter(cell)
+		expect(table.getByRole('tooltip').textContent).toBe(full)
+		fireEvent.mouseLeave(cell)
+		expect(table.queryByRole('tooltip')).toBeNull()
+		const date = table.getByLabelText(/\.000 [+-]\d\d:\d\d$/)
+		expect(date.textContent).toMatch(/\.000$/)
+		fireEvent.mouseEnter(date.closest('td')!)
+		expect(table.getByRole('tooltip').textContent).toBe(date.getAttribute('aria-label'))
 	})
 })
 
@@ -449,11 +500,11 @@ describe('an edge', () => {
 		await act(async () => void fireEvent.click(link))
 
 		// It followed the edge into the entity it names, by identifier -- and
-		// the form says so, because what was sent is what is on the screen.
+		// the form says so, because what was sent is what is on the panel().
 		expect(asked.map((v) => v.method)).toEqual(['Get'])
-		expect((screen.getByLabelText('entity') as HTMLSelectElement).value).toBe(Tenant.typeName)
-		expect((screen.getByLabelText('ref.key') as HTMLSelectElement).value).toBe('id')
-		expect((screen.getByLabelText('ref.id') as HTMLInputElement).value).toBe(pdid.from(tenant).toString())
+		expect((panel().getByLabelText('entity') as HTMLInputElement).value).toBe(Tenant.typeName)
+		expect((panel().getByLabelText('ref.key') as HTMLInputElement).value).toBe('id')
+		expect((panel().getByLabelText('ref.id') as HTMLInputElement).value).toBe(pdid.from(tenant).toString())
 	})
 })
 
@@ -466,11 +517,11 @@ describe('a request of an entity with an edge to its own kind', () => {
 		await tab('get')
 		await pick('app.Cell')
 
-		const open = screen.getByLabelText('open select.within')
-		expect(screen.queryByLabelText('open select.within.within')).toBeNull()
+		const open = panel().getByLabelText('open select.within')
+		expect(panel().queryByLabelText('open select.within.within')).toBeNull()
 
 		await act(async () => void fireEvent.click(open))
-		expect(screen.getByLabelText('open select.within.within')).toBeDefined()
+		expect(panel().getByLabelText('open select.within.within')).toBeDefined()
 	})
 })
 
@@ -481,20 +532,18 @@ describe('the get form', () => {
 		await pick(Robot.typeName)
 
 		asked = []
+		await choose('ref.key', 'id')
 		await act(async () => {
-			fireEvent.change(screen.getByLabelText('ref.key'), { target: { value: 'id' } })
+			fireEvent.change(panel().getByLabelText('ref.id'), { target: { value: pdid.from(id).toString() } })
 		})
-		await act(async () => {
-			fireEvent.change(screen.getByLabelText('ref.id'), { target: { value: pdid.from(id).toString() } })
-		})
-		await act(async () => void fireEvent.click(screen.getByText('look up')))
+		await act(async () => void fireEvent.click(panel().getByText('look up')))
 
 		expect(asked.map((v) => v.method)).toEqual(['Get'])
 
 		// One row is a document rather than a row of a table, so it is shown
 		// as one.
-		expect(screen.queryByLabelText('served'), 'a Get is not a table').toBeNull()
-		expect(document.body.textContent).toContain('arm-01')
+		expect(panel().queryByLabelText('served'), 'a Get is not a table').toBeNull()
+		expect(surface().textContent).toContain('arm-01')
 	})
 
 	// A `Get` exists for every entity and a `List` does not, so the two tabs
@@ -504,7 +553,8 @@ describe('the get form', () => {
 		await mount()
 		await tab('get')
 
-		const names = Array.from(screen.getByLabelText('entity').querySelectorAll('option'), (o) => o.textContent)
+		await act(async () => void fireEvent.click(panel().getByLabelText('entity')))
+		const names = panel().getAllByRole('option').map(o => o.textContent)
 		expect(names).toContain(Cell.typeName)
 		expect(names.length).toBeGreaterThan(listable(entities).length)
 	})
@@ -572,13 +622,11 @@ describe('an event', () => {
 	async function look(): Promise<void> {
 		await tab('get')
 		await pick(Event.typeName)
+		await choose('ref.key', 'id')
 		await act(async () => {
-			fireEvent.change(screen.getByLabelText('ref.key'), { target: { value: 'id' } })
+			fireEvent.change(panel().getByLabelText('ref.id'), { target: { value: pdid.from(event.id).toString() } })
 		})
-		await act(async () => {
-			fireEvent.change(screen.getByLabelText('ref.id'), { target: { value: pdid.from(event.id).toString() } })
-		})
-		await act(async () => void fireEvent.click(screen.getByText('look up')))
+		await act(async () => void fireEvent.click(panel().getByText('look up')))
 	}
 
 	it('shows what it holds in the table, given the registry', async () => {
@@ -595,7 +643,7 @@ describe('an event', () => {
 		await mount({ registry: events })
 		await look()
 
-		const doc = JSON.parse(document.querySelector('pre')?.textContent ?? '') as Record<string, unknown>
+		const doc = JSON.parse(surface().querySelector('pre')?.textContent ?? '') as Record<string, unknown>
 		expect(doc.kind).toBe('machine.service')
 		expect(doc.value).toMatchObject(held)
 	})
@@ -611,8 +659,8 @@ describe('an event', () => {
 		expect(text(Event, 'value')).toBe(`type.googleapis.com/app.MachineServiced, ${String(bytes)} bytes`)
 
 		await look()
-		expect(screen.getByText(/"type\.googleapis\.com\/app\.MachineServiced" is not in the type registry/)).toBeDefined()
-		expect(document.querySelector('pre'), 'nothing is shown as if it were the row').toBeNull()
+		expect(panel().getByText(/"type\.googleapis\.com\/app\.MachineServiced" is not in the type registry/)).toBeDefined()
+		expect(surface().querySelector('pre'), 'nothing is shown as if it were the row').toBeNull()
 	})
 })
 
@@ -626,15 +674,15 @@ describe('following edges', () => {
 
 		// Nothing to go back to yet -- but the button keeps its place, because
 		// one that appears and disappears moves the row it shares.
-		const back = (): HTMLButtonElement => screen.getByLabelText('back') as HTMLButtonElement
+		const back = (): HTMLButtonElement => panel().getByLabelText('back') as HTMLButtonElement
 		expect(back().disabled).toBe(true)
 
 		await act(async () => void fireEvent.click(edge(Robot, 'tenant')))
-		expect((screen.getByLabelText('entity') as HTMLSelectElement).value).toBe(Tenant.typeName)
+		expect((panel().getByLabelText('entity') as HTMLInputElement).value).toBe(Tenant.typeName)
 		expect(back().disabled).toBe(false)
 
 		await act(async () => void fireEvent.click(back()))
-		expect((screen.getByLabelText('entity') as HTMLSelectElement).value).toBe(Robot.typeName)
+		expect((panel().getByLabelText('entity') as HTMLInputElement).value).toBe(Robot.typeName)
 		expect(back().disabled, 'the trail is empty again').toBe(true)
 	})
 })
@@ -645,7 +693,7 @@ describe('a column that is turned off', () => {
 		await pick(Robot.typeName)
 
 		// The box is in the header, beside the name.
-		const head = () => Array.from(screen.getByLabelText('served').querySelectorAll('th'), (v) => v.textContent)
+		const head = () => Array.from(panel().getByLabelText('served').querySelectorAll('th'), (v) => v.textContent)
 		expect(head()).toContain('alias')
 
 		await act(async () => void fireEvent.click(box('alias')))
@@ -653,10 +701,10 @@ describe('a column that is turned off', () => {
 		expect(box('alias'), 'the box is still there to turn back on').toBeDefined()
 
 		// Hovering it brings the name back, over the rows rather than in them.
-		expect(screen.queryByRole('tooltip')).toBeNull()
+		expect(panel().queryByRole('tooltip')).toBeNull()
 		await act(async () => void fireEvent.mouseEnter(box('alias').parentElement as Element))
 
-		const tip = screen.getByRole('tooltip')
+		const tip = panel().getByRole('tooltip')
 		expect(tip.textContent).toBe('alias')
 
 		// In the viewport and not in the table, which is what makes it
@@ -670,7 +718,7 @@ describe('how a query is read', () => {
 	it('is one of three rather than three switches', async () => {
 		await mount()
 
-		const modes = screen.getByRole('group', { name: 'how to match' })
+		const modes = panel().getByRole('group', { name: 'how to match' })
 		expect(Array.from(modes.querySelectorAll('button'), (v) => v.getAttribute('aria-label'))).toEqual([
 			'match fuzzy',
 			'match text',
@@ -679,8 +727,8 @@ describe('how a query is read', () => {
 
 		// Pressing the one that is already on leaves it on, which is what a
 		// group of three means and is why it is drawn as one control.
-		await act(async () => void fireEvent.click(screen.getByLabelText('match fuzzy')))
-		expect(screen.getByLabelText('match fuzzy').getAttribute('aria-pressed')).toBe('true')
+		await act(async () => void fireEvent.click(panel().getByLabelText('match fuzzy')))
+		expect(panel().getByLabelText('match fuzzy').getAttribute('aria-pressed')).toBe('true')
 	})
 
 	// A glyph nobody has met before needs to say what it is, and the browser's
@@ -688,9 +736,9 @@ describe('how a query is read', () => {
 	it('says what a glyph means when it is hovered', async () => {
 		await mount()
 
-		expect(screen.queryByRole('tooltip')).toBeNull()
-		await act(async () => void fireEvent.mouseEnter(screen.getByLabelText('match regex')))
-		expect(screen.getByRole('tooltip').textContent).toBe('regex — a pattern')
+		expect(panel().queryByRole('tooltip')).toBeNull()
+		await act(async () => void fireEvent.mouseEnter(panel().getByLabelText('match regex')))
+		expect(panel().getByRole('tooltip').textContent).toBe('regex — a pattern')
 	})
 })
 
@@ -702,15 +750,15 @@ describe('the table as it is scrolled', () => {
 		await mount()
 		await pick(Robot.typeName)
 
-		expect(screen.getAllByText('arm-01')).toHaveLength(1)
+		expect(panel().getAllByText('arm-01')).toHaveLength(1)
 
 		asked = []
-		await act(async () => void fireEvent.scroll(screen.getByLabelText('served').parentElement as Element))
+		await act(async () => void fireEvent.scroll(panel().getByLabelText('served').parentElement as Element))
 
 		const sent = asked.filter((v) => v.method === 'List')
 		expect(sent, 'scrolling to the end asks for the page after the cursor').toHaveLength(1)
 		expect((sent[0]?.req as { after?: string }).after).toBe('more')
-		expect(screen.getAllByText('arm-01'), 'the page is added, not swapped in').toHaveLength(2)
+		expect(panel().getAllByText('arm-01'), 'the page is added, not swapped in').toHaveLength(2)
 	})
 
 	it('puts the cursor in the form, where it can be read and typed over', async () => {
@@ -719,10 +767,10 @@ describe('the table as it is scrolled', () => {
 
 		// Blank until something has paged: writing it on the first answer
 		// makes the next press of `ask` a second page nobody asked for.
-		expect((screen.getByLabelText('after') as HTMLInputElement).value).toBe('')
+		expect((panel().getByLabelText('after') as HTMLInputElement).value).toBe('')
 
-		await act(async () => void fireEvent.scroll(screen.getByLabelText('served').parentElement as Element))
-		expect((screen.getByLabelText('after') as HTMLInputElement).value).toBe('more')
+		await act(async () => void fireEvent.scroll(panel().getByLabelText('served').parentElement as Element))
+		expect((panel().getByLabelText('after') as HTMLInputElement).value).toBe('more')
 	})
 })
 
@@ -738,14 +786,14 @@ describe('bytes that are not an identifier', () => {
 		await pick(Audit.typeName)
 		await tab('store')
 
-		const open = screen.getByText('4 bytes')
+		const open = panel().getByText('4 bytes')
 		await act(async () => void fireEvent.click(open))
 
-		const dialog = screen.getByRole('dialog')
+		const dialog = panel().getByRole('dialog')
 		expect(dialog.getAttribute('aria-label')).toBe('patch bytes')
 		expect(hex()).toBe('de ad be ef')
-		expect(screen.getByLabelText('text').textContent).toBe('....')
-		expect(screen.getByLabelText('offset').textContent).toBe('0000 0000')
+		expect(panel().getByLabelText('text').textContent).toBe('....')
+		expect(panel().getByLabelText('offset').textContent).toBe('0000 0000')
 
 		// Under the panel, which is what somebody is working in: an editor over
 		// the top of it means closing the editor to do anything at all.
@@ -762,7 +810,7 @@ describe('bytes that are not an identifier', () => {
 		// A trace is sixteen bytes and every sixteen bytes can be read as a
 		// UUID. What keeps it from being printed as somebody's row is the
 		// domain byte, which nothing registered.
-		expect(screen.getByText('16 bytes'), 'a trace is bytes, not an identifier').toBeDefined()
+		expect(panel().getByText('16 bytes'), 'a trace is bytes, not an identifier').toBeDefined()
 	})
 })
 
@@ -787,7 +835,7 @@ describe('a hex dump', () => {
 		await mount()
 		await pick(Robot.typeName)
 		await tab('store')
-		await act(async () => void fireEvent.click(screen.getByText(what)))
+		await act(async () => void fireEvent.click(panel().getByText(what)))
 	}
 
 	// Four groups of four are read; sixteen pairs in a row are counted.
@@ -800,7 +848,7 @@ describe('a hex dump', () => {
 		// Counted from what is on each line, so that a line somebody shortens
 		// moves the ones under it rather than lying about them -- and split in
 		// half, because eight digits in a row is a number to be counted.
-		expect(screen.getByLabelText('offset').textContent).toBe('0000 0000\n0000 0010')
+		expect(panel().getByLabelText('offset').textContent).toBe('0000 0000\n0000 0010')
 	})
 
 	// The gesture this exists for: click the byte, type two digits, and be on
@@ -809,19 +857,19 @@ describe('a hex dump', () => {
 		long()
 		await open('20 bytes')
 
-		await act(async () => void fireEvent.mouseDown(screen.getByText('02')))
+		await act(async () => void fireEvent.mouseDown(panel().getByText('02')))
 		await act(async () => {
-			fireEvent.change(screen.getByLabelText('byte 2'), { target: { value: 'ff' } })
+			fireEvent.change(panel().getByLabelText('byte 2'), { target: { value: 'ff' } })
 		})
 
 		// Two digits is the whole of a byte and there is no third thing it
 		// could be waiting for, so it is already on the next one.
-		expect(screen.getByLabelText('byte 3')).toBeDefined()
-		expect(screen.queryByLabelText('byte 2')).toBeNull()
+		expect(panel().getByLabelText('byte 3')).toBeDefined()
+		expect(panel().queryByLabelText('byte 2')).toBeNull()
 
 		// And the byte it moved off is what was typed. Read after clicking
 		// away, since the one under edit is a box and not a pair of digits.
-		await act(async () => void fireEvent.mouseDown(screen.getByRole('dialog')))
+		await act(async () => void fireEvent.mouseDown(panel().getByRole('dialog')))
 		expect(hex().startsWith('00 01 ff 03')).toBe(true)
 	})
 
@@ -829,11 +877,11 @@ describe('a hex dump', () => {
 		long()
 		await open('20 bytes')
 
-		await act(async () => void fireEvent.mouseDown(screen.getByText('02')))
-		expect(screen.getByLabelText('byte 2')).toBeDefined()
+		await act(async () => void fireEvent.mouseDown(panel().getByText('02')))
+		expect(panel().getByLabelText('byte 2')).toBeDefined()
 
-		await act(async () => void fireEvent.mouseDown(screen.getByRole('dialog')))
-		expect(screen.queryByLabelText('byte 2')).toBeNull()
+		await act(async () => void fireEvent.mouseDown(panel().getByRole('dialog')))
+		expect(panel().queryByLabelText('byte 2')).toBeNull()
 
 		// And half a byte typed into it is left alone rather than written as
 		// one: half a byte is not a value anybody meant.
@@ -846,11 +894,11 @@ describe('a hex dump', () => {
 		long()
 		await open('20 bytes')
 
-		expect(screen.queryByRole('textbox', { name: 'hex' })).toBeNull()
+		expect(panel().queryByRole('textbox', { name: 'hex' })).toBeNull()
 
-		await act(async () => void fireEvent.click(screen.getByLabelText('edit as text')))
+		await act(async () => void fireEvent.click(panel().getByLabelText('edit as text')))
 
-		const box = screen.getByLabelText('hex') as HTMLTextAreaElement
+		const box = panel().getByLabelText('hex') as HTMLTextAreaElement
 		expect(box.tagName).toBe('TEXTAREA')
 		expect(box.value.startsWith('00 01 02 03')).toBe(true)
 	})
@@ -866,13 +914,13 @@ describe('find', () => {
 
 	async function look(q: string, how?: string): Promise<string[]> {
 		if (how !== undefined) {
-			await act(async () => void fireEvent.click(screen.getByLabelText(`match ${how}`)))
+			await act(async () => void fireEvent.click(panel().getByLabelText(`match ${how}`)))
 		}
 		await act(async () => {
-			fireEvent.change(screen.getByLabelText('find'), { target: { value: q } })
+			fireEvent.change(panel().getByLabelText('find'), { target: { value: q } })
 		})
 
-		const table = screen.getByLabelText('held')
+		const table = panel().getByLabelText('held')
 		const at = Array.from(table.querySelectorAll('thead th')).findIndex((th) => th.textContent === 'alias')
 
 		return Array.from(table.querySelectorAll('tbody tr')).map(
@@ -889,7 +937,7 @@ describe('find', () => {
 
 	it('keeps the rows something on the screen matches', async () => {
 		expect(await look('arm', 'text')).toEqual(['arm-01', 'arm-02'])
-		expect(screen.getByLabelText('matched').textContent).toBe('2 of 3')
+		expect(panel().getByLabelText('matched').textContent).toBe('2 of 3')
 	})
 
 	// The letters in order and anything between them, which is the gesture
@@ -912,7 +960,7 @@ describe('find', () => {
 	// the error would show and is indistinguishable from a wrong pattern.
 	it('says what is wrong with a pattern rather than matching nothing', async () => {
 		await look('arm-(', 'regex')
-		expect(screen.getByText(/SyntaxError|Invalid regular expression/)).toBeDefined()
+		expect(panel().getByText(/SyntaxError|Invalid regular expression/)).toBeDefined()
 	})
 
 	// Which is what makes fuzzy usable as the default: the letters it matched
@@ -923,7 +971,7 @@ describe('find', () => {
 
 		// By its content and not by `getByText`, which cannot find a value the
 		// highlight has broken into pieces -- which is the thing being tested.
-		const row = Array.from(screen.getByLabelText('held').querySelectorAll('tbody tr')).find((tr) =>
+		const row = Array.from(panel().getByLabelText('held').querySelectorAll('tbody tr')).find((tr) =>
 			Array.from(tr.querySelectorAll('td')).some((td) => td.textContent === 'crane-07'),
 		)
 		expect(row).toBeDefined()
@@ -936,16 +984,16 @@ describe('find', () => {
 		// A substring is also a subsequence, so the default never keeps back
 		// what `text` would have found.
 		expect(await look('crane')).toEqual(['crane-07'])
-		expect(screen.getByLabelText('match fuzzy').getAttribute('aria-pressed')).toBe('true')
+		expect(panel().getByLabelText('match fuzzy').getAttribute('aria-pressed')).toBe('true')
 	})
 
 	// A column somebody turned off is a column they said they are not reading.
 	it('does not keep a row for what is in a column that is turned off', async () => {
 		expect(await look('crane', 'text')).toEqual(['crane-07'])
 
-		await act(async () => void fireEvent.click(screen.getByLabelText('alias')))
+		await act(async () => void fireEvent.click(panel().getByLabelText('alias')))
 		expect(
-			screen.getByLabelText('held').querySelectorAll('tbody tr'),
+			panel().getByLabelText('held').querySelectorAll('tbody tr'),
 			'the only column that said crane is gone',
 		).toHaveLength(0)
 	})
@@ -966,7 +1014,7 @@ describe('an edge column', () => {
 		await settle()
 
 		const cell = (): string =>
-			(screen.getByLabelText('served').querySelectorAll('tbody td')[
+			(panel().getByLabelText('served').querySelectorAll('tbody td')[
 				Robot.schema.fields.findIndex((f) => f.localName === 'tenant')
 			]?.textContent ?? '')
 
@@ -974,9 +1022,9 @@ describe('an edge column', () => {
 
 		// Turned off, it is the identifier again -- and the switch is
 		// remembered, like a hidden column is.
-		await act(async () => void fireEvent.click(screen.getByLabelText('tenant as id')))
-		expect(cell()).toBe(pdid.from(tenant).toString())
-		expect(screen.getByLabelText('tenant as id').getAttribute('aria-pressed')).toBe('true')
+		await act(async () => void fireEvent.click(panel().getByLabelText('tenant as id')))
+		expect(cell()).toBe(pdid.from(tenant).toString().slice(-7))
+		expect(panel().getByLabelText('tenant as id').getAttribute('aria-pressed')).toBe('true')
 	})
 
 	it('does not turn the column off when the switch is pressed', async () => {
@@ -992,8 +1040,8 @@ describe('an edge column', () => {
 
 		// The name beside it is a `label`, so a click that reached it would
 		// turn the whole column off instead.
-		await act(async () => void fireEvent.click(screen.getByLabelText('tenant as id')))
-		expect((screen.getByLabelText('tenant') as HTMLInputElement).checked).toBe(true)
+		await act(async () => void fireEvent.click(panel().getByLabelText('tenant as id')))
+		expect((panel().getByLabelText('tenant') as HTMLInputElement).checked).toBe(true)
 	})
 })
 
@@ -1035,18 +1083,16 @@ describe('a request form', () => {
 		// them are boxes: `size` is the panel's own, because the table pages as
 		// it is scrolled and a number somebody could type over would disagree
 		// with the scrolling.
-		expect(screen.getByLabelText('after')).toBeDefined()
-		expect(screen.queryByLabelText('size'), 'the panel drives the page size').toBeNull()
+		expect(panel().getByLabelText('after')).toBeDefined()
+		expect(panel().queryByLabelText('size'), 'the panel drives the page size').toBeNull()
 
 		asked = []
-		await act(async () => void fireEvent.click(screen.getByText('add')))
+		await act(async () => void fireEvent.click(panel().getByText('add')))
+		await choose('filters.0.ref.key', 'id')
 		await act(async () => {
-			fireEvent.change(screen.getByLabelText('filters.0.ref.key'), { target: { value: 'id' } })
+			fireEvent.change(panel().getByLabelText('filters.0.ref.id'), { target: { value: pdid.from(id).toString() } })
 		})
-		await act(async () => {
-			fireEvent.change(screen.getByLabelText('filters.0.ref.id'), { target: { value: pdid.from(id).toString() } })
-		})
-		await act(async () => void fireEvent.click(screen.getByText('ask')))
+		await act(async () => void fireEvent.click(panel().getByText('ask')))
 
 		const sent = asked.find((v) => v.method === 'List')
 		expect(sent).toBeDefined()
@@ -1064,7 +1110,7 @@ describe('a request form', () => {
 		await pick(Robot.typeName)
 
 		asked = []
-		await act(async () => void fireEvent.click(screen.getByText('ask')))
+		await act(async () => void fireEvent.click(panel().getByText('ask')))
 
 		const sent = asked.find((v) => v.method === 'List')
 

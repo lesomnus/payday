@@ -106,7 +106,7 @@ func TestATokenScopeReachesTheHandler(t *testing.T) {
 				h := store(t)
 
 				var got string
-				err := auth.InterceptorStream(h, said, nil)(
+				err := auth.InterceptorStream("app", h, said, nil)(
 					nil,
 					fakeStream{ctx: incoming("Bearer rk_doors")},
 					&grpc.StreamServerInfo{FullMethod: getMethod},

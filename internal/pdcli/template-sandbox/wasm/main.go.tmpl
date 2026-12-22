@@ -62,6 +62,7 @@ import (
 	app "{{.Pkg}}"
 	"{{.Module}}/cmd"
 	entmigrate "{{.Module}}/internal/ent/migrate"
+	"{{.Module}}/server/pd"
 )
 
 func main() {
@@ -188,7 +189,7 @@ func main() {
 	// nobody is `s.Public`, the value `s.Resources` tells the guard, so the
 	// page's stream answers nobody what its chain does.
 	unary := grpcx.ChainUnary([]grpc.UnaryServerInterceptor{
-		pdauth.InterceptorUnary(pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
+		pdauth.InterceptorUnary(pd.App, pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
 		gate.Unary(s.Policy),
 
 		// What publishes a call's changes once it has answered. The recorder
@@ -213,7 +214,7 @@ func main() {
 	srv := drpc.NewServer(gw,
 		drpc.UnaryInterceptor(unary),
 		drpc.ChainStreamInterceptor(asset.SkipBridge(
-			pdauth.InterceptorStream(pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
+			pdauth.InterceptorStream(pd.App, pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
 			gate.Stream(s.Policy),
 		)...),
 	)

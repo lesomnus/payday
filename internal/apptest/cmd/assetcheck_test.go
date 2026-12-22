@@ -30,10 +30,10 @@ func serving(t *testing.T, c cmd.Config, d time.Duration) (error, time.Duration)
 	c.Server.Http.Addr = "127.0.0.1:0"
 	c.Spin.Lease = config.LeaseNone
 
+	at := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), d)
 	defer cancel()
 
-	at := time.Now()
 	err := cli.Cmd(&c).Run(ctx, []string{"serve"})
 	return err, time.Since(at)
 }

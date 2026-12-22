@@ -10,6 +10,7 @@
  * const blob = await files.download(row.manual)                 // the bytes, typed by the row
  * const shown = await files.src(row.portrait)                   // a URL for an <img>, here and under the sandbox
  * img.src = shown.url                                           // and shown.revoke() when it goes
+ * const banner = pick(row.banner, 1200 * devicePixelRatio)     // which variant of an EditableImage: files.src(banner.file)
  * ```
  *
  * The bytes go over HTTP and never through a call -- the server's `asset`
@@ -20,19 +21,15 @@
  * # Where the bytes go
  *
  * An upload hashes the file here, and asks the server with its digest and
- * size: the server answers that it holds the file already -- nothing is sent
- * -- or with a URL its store signed, a bucket's, where the bytes go straight
- * to it, or with its own upload path. A download asks where the file is, and
+ * size: the server answers that the tenant's namespace holds the file already
+ * -- nothing is sent -- or with a URL its store signed for that tenant, a
+ * bucket's, where the bytes go straight to it, or with its own upload path. A download asks where the file is, and
  * is answered with a URL the store signed, or with the bytes. A request to a
  * URL the store signed carries nothing of the page's: it is sent with
  * `credentials: 'omit'` and the headers the server said and no others, by
  * [Options.directFetch] -- never by the page's own `fetch`, which is the one
  * that adds a credential. A bucket a page reaches this way allows the page's
  * origin in its CORS; `docs/guide/files.md` says what to allow.
- *
- * A server that does not know the ask -- one before it -- refuses it as a
- * body of a type it does not take, and the bytes are sent to it as they
- * always were.
  *
  * # It is handed what the transport is handed
  *
@@ -87,6 +84,8 @@ import { Code, ConnectError } from '@connectrpc/connect'
 import { AssetSchema, type Asset } from '../../gen/payday/asset_pb.js'
 import { from } from '../pdid/index.js'
 import { Sha256 } from './sha256.js'
+
+export { pick, type Sized } from './image.js'
 
 // The whole of what this module needs from a browser, declared rather than by
 // putting `DOM` in `lib`: Node and a worker have them too. See
@@ -211,8 +210,9 @@ export interface UploadOptions {
 	/**
 	 * The tenant whose namespace the file goes to, as its identifier or its
 	 * bytes: for a row of a tenant other than the caller's own, or a caller
-	 * of none. None is the caller's own. It is the tenant of the row that will refer to the
-	 * file, since a row finds only what was uploaded for its own.
+	 * of none. None is the caller's own. A row takes only a file uploaded for
+	 * its own tenant, so for a row of another, name the tenant of the row that
+	 * will refer to the file.
 	 */
 	readonly tenant?: Uint8Array | string
 
@@ -335,7 +335,7 @@ export class AssetClient {
 	 * page holds already; bytes are hashed where they are. The server is then
 	 * asked where the bytes go, and they are sent there -- to the server, or
 	 * straight to the bucket its store signed a URL for -- or not at all, for a
-	 * file the server holds already. See the note on the module.
+	 * file the tenant's namespace holds already. See the note on the module.
 	 *
 	 * The name and the type are this side's because the server's answer has
 	 * neither: the bytes are all an upload sends, and the same bytes are one
@@ -353,9 +353,7 @@ export class AssetClient {
 
 		let a: Asset
 		const to = await this.ask(p, digest, size, o.signal)
-		if (to === undefined) {
-			a = await this.sendBytes(p, body, o.signal)
-		} else if (to.asset !== undefined) {
+		if (to.asset !== undefined) {
 			a = to.asset
 			if (a.body.case !== 'ref' || a.body.value.digest !== digest) {
 				throw new ConnectError(`POST ${p} answered an ask about ${digest} with another file`, Code.Internal)
@@ -376,18 +374,10 @@ export class AssetClient {
 		return a
 	}
 
-	/**
-	 * ask is where the bytes of `digest`, `size` long, go for the namespace
-	 * `p` names; nothing from a server that does not know the ask, which
-	 * refuses it 415 as a body of the wrong type and keeps nothing.
-	 */
-	private async ask(p: string, digest: string, size: number, signal: SignalLike | undefined): Promise<Asked | undefined> {
+	/** ask is where the bytes of `digest`, `size` long, go for the namespace `p` names. */
+	private async ask(p: string, digest: string, size: number, signal: SignalLike | undefined): Promise<Asked> {
 		const said = JSON.stringify({ ref: { digest, size: String(size) } })
 		const res = await this.request('POST', p, signal, said, 'application/json')
-		if (res.status === 415) {
-			await read(res, signal).catch(() => '')
-			return undefined
-		}
 		if (res.status !== 200) throw await refusal(res)
 
 		const text = await read(res, signal)

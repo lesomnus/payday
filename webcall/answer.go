@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -11,7 +12,23 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/lesomnus/payday/grpcx"
 )
+
+// chained is an error [Call] answered whose cause the door's chain said: a
+// status, wrapped only so that [StatusOf] does not say the cause again. It is read as the error it wraps -- its
+// status as gRPC reads that error's, and errors.Is and errors.As through it.
+type chained struct{ err error }
+
+func (e *chained) Error() string { return e.err.Error() }
+
+func (e *chained) Unwrap() error { return e.err }
+
+func (e *chained) GRPCStatus() *status.Status {
+	s, _ := status.FromError(e.err)
+	return s
+}
 
 // Refuse answers `err` as a transcoded call's refusal is answered: the status
 // [HTTPStatus] gives its code, and Connect's JSON of it. An error that carries
@@ -30,9 +47,18 @@ func Refuse(ctx context.Context, w http.ResponseWriter, method string, err error
 // at all -- nothing the chain or a generated server answers, so a bug -- is
 // answered as the chain answers one, `Internal` in words of its own, and is
 // said on the log under `method`: its own words are not the caller's to read.
+//
+// A status passes as it is, and one that is `Internal` over an error of its
+// own has that cause logged once at ERROR, as the chain logs it
+// ([grpcx.RecordCause]) -- unless the error is one [Call] answered whose
+// cause the chain said already.
 func StatusOf(ctx context.Context, method string, err error) *status.Status {
 	st, ok := status.FromError(err)
 	if ok {
+		var c *chained
+		if !errors.As(err, &c) {
+			grpcx.RecordCause(ctx, method, err)
+		}
 		return st
 	}
 

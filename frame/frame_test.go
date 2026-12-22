@@ -352,3 +352,182 @@ func TestATokenScopeIsCarriedThroughACopy(t *testing.T) {
 	x.Equal("cameras:01", f.WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).TokenScope())
 	x.Empty(f.WithTokenScope("").TokenScope())
 }
+
+// Which credential a call came with is carried as a token's scope is, and its
+// bytes are the frame's own: neither what it was given nor what it answers is
+// shared with whoever holds the frame, so no copy of it can be written into
+// another's.
+func TestACredentialIdIsCarriedThroughACopy(t *testing.T) {
+	x := require.New(t)
+
+	var none *frame.Frame
+	x.Nil(none.CredentialId())
+
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+	kept := frame.New(actor, tenant, frame.Whole())
+	x.Nil(kept.CredentialId())
+
+	given := []byte("key-07")
+	f := kept.WithCredentialId(given)
+	x.Equal([]byte("key-07"), f.CredentialId())
+	x.Nil(kept.CredentialId())
+
+	given[0] = 'X'
+	x.Equal([]byte("key-07"), f.CredentialId(), "what it was given is copied")
+	f.CredentialId()[0] = 'X'
+	x.Equal([]byte("key-07"), f.CredentialId(), "what it answers is a copy")
+
+	x.Equal([]byte("key-07"), f.WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).WithTokenScope("s").CredentialId())
+	x.Nil(f.WithCredentialId(nil).CredentialId())
+	x.Nil(f.WithCredentialId([]byte{}).CredentialId())
+}
+
+// A context without its frame is the same context in every other way: what
+// it is called with keeps its deadline, its cancellation and its values, so
+// that a call into another app's server is bounded as the caller's own call is
+// -- all but what is one app's call, which goes with the frame.
+func TestWithoutTakesTheCallAndNothingElse(t *testing.T) {
+	x := require.New(t)
+
+	type mark struct{}
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+
+	base, cancel := context.WithCancel(context.WithValue(t.Context(), mark{}, "kept"))
+	ctx := frame.Into(base, frame.New(actor, tenant, frame.Whole()))
+	_, ok := frame.From(ctx)
+	x.True(ok)
+
+	gone := frame.Without(ctx)
+	f, ok := frame.From(gone)
+	x.False(ok)
+	x.Nil(f)
+	_, ok = frame.AccountOf(gone)
+	x.False(ok)
+	x.Panics(func() { frame.Must(gone) })
+
+	x.Equal("kept", gone.Value(mark{}))
+	cancel()
+	x.ErrorIs(gone.Err(), context.Canceled, "cancelled with the caller's")
+
+	// The context it was taken from still has it.
+	got, ok := frame.From(ctx)
+	x.True(ok)
+	x.Equal(actor, got.Actor)
+
+	// One that had none is answered as it was, and a frame put back is read.
+	x.Equal(base, frame.Without(base))
+	again := frame.Into(gone, frame.New(tenant, tenant, frame.Whole()))
+	got, ok = frame.From(again)
+	x.True(ok)
+	x.Equal(tenant, got.Actor)
+
+	// What is one app's call goes too, with or without a frame: the app
+	// serving it and its values.
+	served := context.WithValue(frame.Serving(base, "fleet"), ofTheCall{}, "fleet's")
+	x.Equal("fleet", frame.ServedBy(served))
+	gone = frame.Without(served)
+	x.Empty(frame.ServedBy(gone))
+	x.Nil(gone.Value(ofTheCall{}))
+	x.Equal("kept", gone.Value(mark{}))
+	gone = frame.Without(context.WithValue(base, ofTheCall{}, "nobody's"))
+	x.Nil(gone.Value(ofTheCall{}), "a value of the call with no app serving it")
+
+	// And what is put on it afterwards is read.
+	x.Equal("said after", context.WithValue(gone, ofTheCall{}, "said after").Value(ofTheCall{}))
+}
+
+// For is how an app's servers read a context: their own frame as it is, a
+// frame of no app as it is, another app's as none, and no frame as none.
+func TestForReadsOnlyThisAppsFrame(t *testing.T) {
+	x := require.New(t)
+
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+	base := frame.New(actor, tenant, frame.Whole())
+	x.Empty(base.App())
+	var none *frame.Frame
+	x.Empty(none.App())
+
+	// Its own, as it is.
+	own := frame.Into(t.Context(), base.WithApp("fleet"))
+	x.Equal(own, frame.For(own, "fleet"))
+
+	// Another app's, none -- and the context it came from keeps it.
+	other := frame.For(own, "directory")
+	_, ok := frame.From(other)
+	x.False(ok)
+	_, ok = frame.Of(own, "directory")
+	x.False(ok)
+	x.Equal("fleet", frame.Must(own).App())
+
+	// No app's, read as it is by any app: the same context, the same frame.
+	bare := frame.Into(t.Context(), base)
+	x.Equal(bare, frame.For(bare, "fleet"))
+	x.Equal(bare, frame.For(bare, "directory"))
+	f, ok := frame.Of(bare, "fleet")
+	x.True(ok)
+	x.Same(base, f)
+	x.Equal(actor, f.Actor)
+
+	// No frame, none.
+	x.Equal(t.Context(), frame.For(t.Context(), "fleet"))
+
+	// Every copy keeps it.
+	g := base.WithApp("fleet").WithScope(frame.Only(tenant)).WithRow(nil).WithAccount(pdid.Nil).WithTokenScope("s")
+	x.Equal("fleet", g.App())
+}
+
+// ofTheCall is a value a call carries for the app serving it, as the access
+// record's call is.
+type ofTheCall struct{}
+
+func init() { frame.OfTheCall(ofTheCall{}) }
+
+// What a call carries for the app serving it is read by that app's servers,
+// and by no other's: For takes it off a call another app serves, whatever its
+// frame, and leaves a call no app serves as it is.
+func TestForReadsOnlyThisAppsCall(t *testing.T) {
+	x := require.New(t)
+
+	actor, tenant := pdid.New(Holder), pdid.New(Tenant)
+	hand := frame.New(actor, tenant, frame.Whole())
+
+	served := context.WithValue(frame.Serving(t.Context(), "fleet"), ofTheCall{}, "fleet's")
+
+	// Its own, as it is.
+	x.Equal(served, frame.For(served, "fleet"))
+
+	// Another app's, with none of it.
+	other := frame.For(served, "directory")
+	x.Nil(other.Value(ofTheCall{}))
+	x.Empty(frame.ServedBy(other))
+	x.Equal("fleet's", served.Value(ofTheCall{}), "and the context it came from keeps it")
+
+	// With a frame of no app on it, which is read as it is.
+	framed := frame.Into(served, hand)
+	other = frame.For(framed, "directory")
+	x.Nil(other.Value(ofTheCall{}))
+	f, ok := frame.From(other)
+	x.True(ok)
+	x.Same(hand, f)
+
+	// With the app's own frame, as with none: another app's frame and call go.
+	framed = frame.Into(served, hand.WithApp("fleet"))
+	other = frame.For(framed, "directory")
+	x.Nil(other.Value(ofTheCall{}))
+	_, ok = frame.From(other)
+	x.False(ok)
+
+	// What the other app's code says on it after is the other app's.
+	said := context.WithValue(frame.For(served, "directory"), ofTheCall{}, "directory's")
+	x.Equal("directory's", frame.For(said, "directory").Value(ofTheCall{}))
+
+	// A call no app serves: as it is, by any app.
+	unserved := context.WithValue(t.Context(), ofTheCall{}, "nobody's")
+	x.Equal(unserved, frame.For(unserved, "directory"))
+
+	// Serving another app's call is serving it with none of the first's.
+	again := frame.Serving(served, "directory")
+	x.Equal("directory", frame.ServedBy(again))
+	x.Nil(again.Value(ofTheCall{}))
+	x.Equal(served, frame.Serving(served, "fleet"))
+}

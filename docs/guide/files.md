@@ -5,19 +5,27 @@ over HTTP: a client uploads the file, writes the row with the digest the upload
 answered, and downloads it again by the URL the row then holds
 (payday#410, #411). payday keeps the bytes, a namespace per tenant, and serves
 the two requests through the same interceptors every call goes through. A
-field of an entity that is a `payday.Asset` is claimed by the generated gate as
-a write sets it (payday#413). On a store that signs URLs -- S3 -- the bytes do
+field of an entity that is a `payday.Asset`, or holds them inside a message, a
+list or a map, is claimed by the generated gate as a write sets it (payday#413,
+#510). On a store that signs URLs -- S3 -- the bytes do
 not pass through the server: a client uploads to the bucket and downloads from
 it, by URLs the server hands out once its interceptors have admitted the call
 (payday#447).
 
-**The digest is the access right.** Whoever knows a file's digest, and may
-call the upload and download methods, can write the file on a row and download
-it. **An app that needs access decided file by file builds it itself**: payday
-does not decide it. And **payday does not remove a file nothing refers to**:
-one uploaded and never written on a row, or let go of by its row, stays until
-the operator reclaims it with the store's own tools
-([section 9](#9-when-a-file-goes)).
+**A file is reached by its tenant and its digest.** A file is in a tenant's
+namespace because bytes were sent for that tenant -- uploaded for it, written
+inside a call that writes one of its rows, or copied there by the app's own
+code -- and a row of that tenant takes only a file its namespace holds. A
+digest alone gets nothing: one only another tenant holds is, to this tenant's
+asks, claims and downloads, a digest nobody holds. **Who may name which tenant
+is the app's**: on its own, payday does not compare the tenant in a file's URL
+with the caller's; an app that needs it says so in one line where it makes its
+handler -- the caller's own tenant, or the tenants the wall lets it see
+([section 6](#holding-the-tenant-in-a-path-to-the-callers)); access decided
+file by file the app builds itself. And **payday does not remove a file nothing refers to**:
+one uploaded and never written on a row, or let go of by its row, stays in its
+namespace until the app erases it; the store's own reclaim takes only bytes no
+namespace holds ([section 9](#9-when-a-file-goes)).
 
 The runtime is the [`asset`](../../asset) package; its comments are the detail.
 The snippets use `pd` for your generated `server/pd` package and `acme` for
@@ -63,7 +71,7 @@ becoming the door again; raise it and the reasons above are back.
 ## 2. Turning it on
 
 `pd new` writes the block commented out in `<app>.yaml`, and an app made before
-it has the field to add (see [migrating](../migrating.md)):
+it has the field to add:
 
 ```yaml
 assets:
@@ -145,20 +153,29 @@ out at the first restart.
 **Where each tenant's files go** is the `flob.Stores` the store is made on. A
 tenant's files are the flob namespace `asset-<tenant>` (`asset.NamespaceOf`),
 the same tenant that is the segment of a file's URL before its digest, and the
-store asks the stores to `Use` that name. The name says where a file is, not
-who may have it. A deployment that keeps some tenants' files in another bucket
-hands in stores whose `Use` routes by it, through `c.Assets.On(stores)`; payday
-has nothing to be told about it.
+store asks the stores to `Use` that name. A namespace is what a file is
+found in: a row's claim, an ask and a download each look in the one of the
+tenant they are for, and nowhere else. It is not a check of the caller,
+though: whoever may call `asset.MethodUpload` may name any tenant in the path
+unless the app's policy says otherwise, so an app that routes names to
+separate buckets should know that an upload can be addressed to any of them.
+A deployment that keeps some tenants' files in another bucket hands in stores
+whose `Use` routes by it, through `c.Assets.On(stores)`; payday has nothing to
+be told about it.
 
 **On S3**, a store that signs URLs (flob's `S3Stores`, handed in with
 `c.Assets.On(stores)`), the bytes go between the client and the bucket:
 
 - **Up.** A client that asks where to send a file ([section 3](#3-up-told-read-down))
-  is answered with a `PUT` the bucket signed, good for `upload_ttl` -- five
-  minutes unless written -- whose signature covers the file's SHA-256, its
-  length, `content-type: application/octet-stream` and `if-none-match: *`.
-  The bucket refuses other bytes, and does not replace a blob it holds. flob
-  signs one only where it has seen the bucket check the checksum
+  is answered with a `PUT` the bucket signed for the tenant's namespace, good
+  for `upload_ttl` -- five minutes unless written -- whose signature covers
+  the file's SHA-256, its length and `content-type: application/octet-stream`.
+  The bucket refuses other bytes. The bytes land at `up/<namespace>/…`, a key
+  of that tenant's own, and stay there until a row of the tenant claims the
+  file: the claim takes them in (flob's `TakeUpload`, a copy inside the
+  bucket to the one shared `blob/` where it has not got them, and the upload
+  deleted), and a claim of any other tenant finds nothing there. flob signs
+  one only where it has seen the bucket check the checksum
   (`S3Config.DirectAdd`; see flob's `s3.md`); otherwise, and for a file over 5
   GiB, the client is sent to the server's own upload path as on every other
   store.
@@ -175,14 +192,22 @@ What the operator gives the bucket for this:
 - **It is reachable by the clients**, at `public_endpoint` where that is not
   the address the server reaches it by.
 - **For a page, CORS** that allows the page's origin to send `PUT` with the
-  request headers `content-type`, `if-none-match` and `x-amz-checksum-sha256`,
-  and `GET` with none. Nothing else is sent: no credential (`credentials:
-  'omit'`), and `content-length` is the browser's own. No response header has
-  to be exposed. For MinIO, `MINIO_API_CORS_ALLOW_ORIGIN=https://app.example`.
-- **A lifecycle rule, if it wants one**, knowing that a blob uploaded straight
-  to the bucket is in no namespace until a row claims it, and that flob's
-  reclaim takes such a blob once it is older than its grace
-  ([section 9](#9-when-a-file-goes)).
+  request headers `content-type` and `x-amz-checksum-sha256` -- to the keys
+  under `up/`, where the uploads go -- and `GET` with none, of the keys under
+  `blob/` and `trash/`, which the downloads are signed for. A rule that names
+  keys, rather than the bucket, covers both. Nothing else is sent: no
+  credential (`credentials: 'omit'`), and `content-length` is the browser's
+  own. No response header has to be exposed. For MinIO,
+  `MINIO_API_CORS_ALLOW_ORIGIN=https://app.example`.
+- **The rights of the server's own credential over `up/`** as well as over
+  `blob/`, `refs/` and `trash/`: it reads an upload, copies it to `blob/` and
+  deletes it. A policy written for the keys a payday before this used names
+  `up/` too.
+- **A lifecycle rule, if it wants one**, knowing that an upload straight to
+  the bucket is kept under `up/` until a row of its tenant claims it, and
+  that flob's reclaim removes one older than its grace ([section 9](#9-when-a-file-goes)):
+  a rule that expires `up/` after longer than that grace does the same. A rule
+  on `blob/` is a rule on files rows hold.
 
 Whoever holds a signed URL uses it until it expires -- downloads the file, or
 uploads those exact bytes -- so both are kept short; neither is taken back.
@@ -217,25 +242,30 @@ It is answered 200 with one of three:
 
 ```json
 {"asset": {"ref": {"digest": "sha256:9f86…", "size": "20481"}}}
-{"upload": {"method": "PUT", "url": "https://bucket.example/…", "headers": {"content-length": "20481", "content-type": "application/octet-stream", "if-none-match": "*", "x-amz-checksum-sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="}, "expires": "2026-12-11T10:05:00Z"}}
+{"upload": {"method": "PUT", "url": "https://bucket.example/up/asset-01a257fa-…/sha256/9f86…?X-Amz-…", "headers": {"content-length": "20481", "content-type": "application/octet-stream", "x-amz-checksum-sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="}, "expires": "2026-12-11T10:05:00Z"}}
 {"upload": {"method": "POST", "url": "/assets/01a257fa-…"}}
 ```
 
-- **`asset`**: the store holds the file -- the namespace, or the store's pool,
-  from which it is taken into the namespace now -- and there is nothing to
+- **`asset`**: the tenant's namespace holds the file, and there is nothing to
   send. It is the answer an upload of the bytes would have had.
-- **`upload` to a URL**: the bucket's. Send the bytes as the whole body, with
-  exactly those headers and nothing else -- no credential of the app's -- before
-  `expires`. 2xx is done, and so is 412: the bucket holds those bytes already.
-  The file is then in the bucket and in no namespace: it downloads once a row
-  claims it.
+- **`upload` to a URL**: the bucket's, signed for the tenant's namespace. Send
+  the bytes as the whole body, with exactly those headers and nothing else --
+  no credential of the app's -- before `expires`. 2xx is done, and so is 412.
+  The file is then the tenant's upload and in no namespace yet: a row of that
+  tenant claims it, and it downloads from then on. Sending the same bytes
+  again is harmless, and an ask before the claim is signed again.
 - **`upload` to a path**: the server's own upload path, with the tenant's
   identifier in it. Send the bytes there, as below.
 
+Only the tenant's namespace is asked. A digest another tenant holds -- which
+the store keeps once for every tenant, in its pool -- is answered as one
+nobody holds, with the same answer and by the same requests to the store, so
+an ask tells a caller nothing of what anybody else has, nor whether a size
+they guessed for a digest is right.
+
 The size an ask says is held to `max_upload_size` as the bytes are: 413. A
 body that is not an ask -- not a `payday.Asset` with a `ref` of a digest and a
-size, and nothing else -- is 400. A server before payday#447 answers an ask
-415, as a body of a type it does not take, and keeps nothing: send it the bytes.
+size, and nothing else -- is 400.
 
 **Up, the bytes.** A `POST` of the bytes, as `application/octet-stream`, to the
 path -- the caller's own tenant's namespace -- or to the path and a tenant,
@@ -254,18 +284,21 @@ curl -X POST http://localhost:8080/assets/ \
 
 It is answered 201, or 200 for bytes the namespace already holds, and `ETag` is
 the digest. The file is in the namespace from then on, and downloads by its
-digest; there is no URL in the answer, since a URL is what a row holds. A row
-of another tenant finds it too, and takes it into its own tenant's namespace
-as it claims it (section 4), so where it was uploaded matters only to where it
-downloads from before then. A caller of no tenant -- an account calling as
-itself -- names the tenant: `POST /assets/<tenant>`.
+digest; there is no URL in the answer, since a URL is what a row holds. It is
+that tenant's: a row of another tenant does not find it (section 4), so a
+file is uploaded for the tenant of the row that will refer to it. A caller of
+no tenant -- an account calling as itself -- names the tenant: `POST
+/assets/<tenant>`, and so does a caller writing a row of a tenant not their
+own.
 
 **The tenant in a path** is written one of three ways, in an upload, an ask
 and a download alike: its identifier; `_`, the caller's own; and `@alias`, the
 tenant of that alias, which `pd new`'s `serve.go` resolves with the app's own
 lookup of a tenant by alias (`asset.WithAliases`). Both are resolved inside the
 chain, after the interceptors admitted the call, so an alias is looked up only
-for a caller the limiter and the policy let through. An alias of no tenant is
+for a caller the limiter and the policy let through, and the tenant it names
+is what a rule of which tenants a caller may name is asked about
+([section 6](#holding-the-tenant-in-a-path-to-the-callers)). An alias of no tenant is
 answered as a file that is not there, in the same words. What the server
 writes -- the path in an ask's answer, a row's `url` -- always holds the
 identifier: an alias can change, and a URL a row keeps cannot. Any other
@@ -356,35 +389,266 @@ to have uploaded it for. A `Patch` that clears the field (`file_null`) or does
 not mention it, and an `Apply` that does not write it, ask the store nothing.
 
 The claim asks whether the row's tenant's namespace holds the digest -- or,
-where it does not, whether the store's pool does, uploaded for another tenant
-or straight to a bucket, and then takes it into the namespace (flob's
-`PoolLinker`, which its memory, directory, database and S3 stores have) -- and
-whether its size is what the request said; nothing else. Whoever knows the
-digest may write it on a row. A refusal is at the field: a digest the store
-holds nowhere -- never uploaded, or erased from every namespace -- is
-`FailedPrecondition` at `file.ref.digest`, and in an `AddMany` at
-`items[1].file.ref.digest`. An `Apply` is claimed where the document writes the
-field once, in an entry of its own; a document that writes it twice, or with
-other columns in one entry, is refused `Unimplemented`, since the document is
-what the trail records and the other writes would stay in it unclaimed.
+where it does not and the store takes uploads straight to it (S3), whether
+that tenant uploaded it there, and then takes the upload in -- and whether its
+size is what the request said; nothing else. It does not look at another
+tenant's namespace, nor at the store's pool, where the same bytes uploaded for
+another tenant are kept: a file is a row's because bytes were sent for the
+row's tenant. A refusal is at the field: a digest the row's tenant holds
+nowhere -- never uploaded for it, uploaded for another tenant, or erased --
+is `FailedPrecondition` at `file.ref.digest`, and in an `AddMany` at
+`items[1].file.ref.digest`, in the same words whichever it is. An `Apply` is
+claimed where the document writes the field once, in an entry of its own; a
+document that writes it twice, or with other columns in one entry, is refused
+`Unimplemented`, since the document is what the trail records and the other
+writes would stay in it unclaimed.
+
+A file of one tenant that a row of another should hold -- a template a
+headquarters shares with its branches, a caller who sees two tenants and
+uploaded for the wrong one -- is uploaded again for the row's tenant, or
+copied there by the app's own code once it has decided the caller may:
+
+```go
+// In a layer or an RPC of the app's, after its own check.
+if _, err := s.Assets.Copy(ctx, hq, branch, digest); err != nil {
+	return nil, err
+}
+```
+
+`Store.Copy` links the file -- no bytes are read on a store that keeps both
+tenants in one pool, and they are read and added where it keeps them apart --
+and nothing in the handler or the gate calls it. A file `from` does not hold
+is `NotFound`, as its download is.
 
 A file field may be `personal`, which keeps its value off the trail as any
 personal field's is, and `stamped`, which a request does not set and the
 gate does not claim (section 5). An immutable one is claimed by the `Add`
 alone, which is the one write that sets it.
 
+### A file inside a field
+
+A field may hold files rather than be one: a message with a `payday.Asset` in
+it, a list of them, a map whose values are them or hold them, at any depth --
+an image and the variants made of it, in one field (payday#510). The shape
+below is an app's own; payday ships one for an edited picture, `payday.EditableImage`
+([below](#an-image-with-its-original-and-its-sizes)):
+
+```proto
+message Picture {
+  Image original = 1;
+  string caption = 2;
+  repeated Image variants = 3;
+
+  message Image {
+    payday.Asset file = 1;
+    uint32 width = 2;
+    uint32 height = 3;
+  }
+}
+
+message Robot {
+  ...
+  Picture picture = 36 [(orm.field) = {nullable: true}];
+  repeated payday.Asset photos = 37;
+  map<string, payday.Asset> sheets = 38;
+}
+```
+
+The column is one document, and **it is written whole**. A write that sets it
+-- an `Add`, an item of an `AddMany`, a `Patch` that sets the field, an
+`Apply` entry that assigns it -- has every file in it claimed, as one that is
+the field is: for the row's tenant, in a copy of the request, with the size
+the store has and the URL the server writes in place of what the request
+said. What is beside them -- `caption`, `width` -- is kept as it was written.
+A refusal names the place of the file in the field: a digest the store holds
+nowhere is `FailedPrecondition` at `picture.variants[1].file.ref.digest`, at
+`photos[0].ref.digest`, at `sheets["front"].ref.digest`, and in an `AddMany`
+at `items[1].picture.original.file.ref.digest`. A field with no file set in
+it asks the store nothing.
+
+**A write inside such a field is refused**, `Unimplemented`, and nothing is
+stored: an `Apply` entry whose path goes into the field, an append to a list,
+an element of one set or removed, a key of a map set or removed, a `nest`
+into it, the field written twice in one document or with other columns in
+one entry. Each would be a part of the document merged into what the row
+holds, and the gate would have to find a file in a change of a document it
+does not read. It is refused by which field it is and not by what it writes:
+an element with no file in it is refused too, since what one entry leaves
+without a file the next can fill. **Set the whole field**, with what it holds
+now -- which is how an image and its variants are meant to change, together.
+A `Patch` sets a field whole already; it cannot write inside one. Removing the
+field, as an entry of its own, is passed as it is: there is nothing to claim.
+Of a field that is a message, a path into it is refused before the gate reads
+the document, by the patch engine, which writes the message as one column with
+nothing inside it to address; the gate's own refusal is what covers a list or
+a map, which the engine would write into. Either way it is `Unimplemented` and
+nothing is stored.
+
 `pd gen` refuses a file field the gate could not claim safely
-([schema](schema.md#8-what-generation-refuses)): in a list or a map, inside
-another message, `secret`, on an entity behind no wall or one that names its
-tenant by a column, or on one whose path to the tenant has a step that may be
-empty or repointed. Each follows from the namespace being the row's tenant: a
+([schema](schema.md#8-what-generation-refuses)): `secret`, whether it is a
+file or holds them; on an entity behind no wall or one that names its tenant
+by a column, or on one whose path to the tenant has a step that may be empty
+or repointed. The last follow from the namespace being the row's tenant: a
 row with no tenant, several, or one it can leave has no one namespace for its
-file to be in.
+file to be in. A message that holds itself is accepted with the rest: what is
+walked is the value, which ends where the type need not.
 
 **A write that fails after the claim** -- refused behind the gate, or by the
 database -- leaves the file in the namespace with no row referring to it, as
 it was before the claim. Nothing takes it away
 ([section 9](#9-when-a-file-goes)); the same digest written again finds it.
+
+### An image, with its original and its sizes
+
+A picture a person edits -- a profile photo cropped to a square, a cover cut to
+a band -- is kept as three things: the file it was made from, the crop chosen
+of it, and the files made of that crop at the sizes the pages draw it at. Kept
+so, a second device opens the editor where the first left it, and can bring
+back what the crop cut away. payday ships the message for it,
+`payday.EditableImage` in `payday/image.proto` (payday#499), which an app
+declares as a field like any other:
+
+```proto
+import "payday/image.proto";
+
+message Profile {
+  ...
+  payday.EditableImage portrait = 9 [(orm.field) = {nullable: true}];
+  payday.EditableImage banner = 10 [(orm.field) = {nullable: true}];
+}
+```
+
+```proto
+message EditableImage {
+  Image original = 1;           // may be unset
+  ImageCrop crop = 2;           // unset or all zero: the whole image
+  repeated Image variants = 3;  // ascending by width
+}
+message Image {
+  payday.Asset file = 1;
+  uint32 width = 2;             // the size the file is, in pixels
+  uint32 height = 3;
+}
+message ImageCrop {
+  double left = 1;              // fractions of the original cut from each edge
+  double top = 2;
+  double right = 3;
+  double bottom = 4;
+  double rotation = 5;          // degrees clockwise
+}
+```
+
+It is a field that holds files, so it is what the section above says: every
+file in it claimed as a write sets it, and **written whole** -- a write of the
+crop alone, or of one variant, is refused. That is also what keeps the
+original, the crop and the variants one edit: a row never holds variants made
+of a crop it no longer has.
+
+**The app makes the variants.** payday does no image work: it decodes nothing,
+measures nothing, resizes nothing, strips no metadata, and checks none of the
+numbers against the bytes or against each other. An edit is, in the page or
+the app's own server:
+
+1. Apply the original's EXIF orientation to its pixels, strip what it should
+   not keep -- a location, a camera's serial -- and upload it. Its `width` and
+   `height` are of that upright image.
+2. Let the person choose the crop, and write it as fractions of that size.
+3. Render the crop at each size the app shows it at, measure each result,
+   upload each.
+4. Write the field once, with all of it.
+
+A page can do all four with a canvas and `files.upload`. A server that must
+know the bytes are clean -- a page can be bypassed -- does them itself: it
+downloads the original the page uploaded, makes the rest, and writes the field
+through the gate. Neither is payday's; what the field holds is the writer's
+word, as `name` and `media_type` are.
+
+**The crop is of the oriented original**, the image upright with its
+orientation in its pixels, `W` × `H` (`original.width` × `original.height`).
+`left` and `right` are the fractions of `W` cut from those edges, `top` and
+`bottom` of `H`, so what is kept is
+
+```
+x ∈ [left·W, (1−right)·W]     y ∈ [top·H, (1−bottom)·H]
+```
+
+with x to the right and y down from the top-left corner. **All zero is the
+whole image, unedited**, and an unset `crop` is the same: a number left unset
+reads zero, so a crop is written as insets for zero to mean that nothing was
+done. A banner kept at its own proportions has no crop. The edited image has
+the proportions `(1−left−right)·W : (1−top−bottom)·H`, and so has every
+variant, up to rounding.
+
+`rotation` turns the image, in degrees clockwise, about the centre of the kept
+rectangle; what is kept is what a frame of the kept rectangle's size, upright,
+centred on that point, shows of it. Written out, so that two editors agree: a
+point of the edited image at `(u, v)` from its centre -- in pixels of the
+original, y down -- shows the original at
+
+```
+c + (u·cos θ + v·sin θ,  −u·sin θ + v·cos θ)
+```
+
+where `c` is the centre of the kept rectangle and `θ` the rotation in radians.
+Turned, the frame's corners can fall outside the original; what fills them, or
+whether the editor refuses such a crop, is the app's.
+
+For example, a photo 3000 × 2000 cut to a square in its middle is
+
+```
+left: 0.25  right: 0.25  top: 0.125  bottom: 0.125
+```
+
+which keeps x from 750 to 2250 and y from 250 to 1750: 1500 × 1500, centred on
+(1500, 1000). With `rotation: 10` as well, the top-left corner of the edited
+image, at (−750, −750) from its centre, shows the original at
+(1500 − 750·0.985 − 750·0.174, 1000 + 750·0.174 − 750·0.985) ≈ (631, 392):
+still inside the photo, so nothing has to be filled there. Its variants are
+square, say 128, 512 and 1024 on a side.
+
+**payday checks no range.** An app refuses what makes no rectangle: an inset
+below zero, `left + right ≥ 1` or `top + bottom ≥ 1`, and NaN or an infinity
+in any of the five.
+
+**A variant's size is the size its file is**, not the size it was made for.
+An app that makes a 128-pixel variant of a 100 × 100 original stores 100 ×
+100 and says so; a page that took the 128 at its word would draw it blurred
+without knowing. Ascending by width, no two alike. `original` and a variant may
+be one file, by the same digest -- a small original shown as it is -- which is
+two references to it ([section 9](#9-when-a-file-goes)).
+
+**Choosing one.** A page draws the smallest variant at least as large as it
+draws in device pixels, and where none is, the largest. `pick` in
+`@lesomnus/payday/asset` is that choice, and does not trust the order:
+
+```tsx
+import { pick } from '@lesomnus/payday/asset'
+
+const shown = pick(row.portrait, 96 * devicePixelRatio)     // a width, in device pixels
+const cover = pick(row.banner, 1200 * devicePixelRatio, 300 * devicePixelRatio) // a frame to fill
+const src = useAssetSrc(files, shown?.file)
+```
+
+At a `devicePixelRatio` of 2, the 96-pixel avatar asks for 192 and is shown
+the 512; drawn at 1200 device pixels, it is shown the 1024, the largest there
+is. `undefined` is an unset field, or one with no variants. A server
+that answers with the picture -- a route that redirects to it -- has
+`asset.Pick(v.GetVariants(), width, height)`, which chooses alike.
+
+**What `original` gives away.** A row holds the URL of each of its files, and
+a field is not answered to one caller and kept from another: whoever may read
+the row may download the original, **with what the crop cut away**. A person who cut
+someone out of a photo has not removed them from what the row serves. An app
+that minds leaves `original` unset and keeps it elsewhere -- a row of its own
+only the person's editors read -- and an editor that finds no original starts
+from the largest variant, uncropped. So does a picture written before the app
+kept originals.
+
+**When a file goes.** As for every file: nothing removes the variants an edit
+replaced, nor an original cleared. `pd.AssetErase` counts each place a file
+is in the field ([section 9](#9-when-a-file-goes)), so an app that erases the
+files of the edit before passes their digests and is answered which are still
+held.
 
 ## 5. A write that does not pass the gate
 
@@ -416,10 +680,13 @@ func (s *reports) Attach(ctx context.Context, req *acme.ReportAttachRequest) (*a
 ```
 
 `s.Assets` is the server's store, handed to the layer where it is built. The
-claim finds the digest among what the tenant's namespace holds, or the store's
-pool, as above -- reading nothing of the bytes, so a gigabyte costs what a byte
-does -- and answers with a `ref` of its own writing. A digest the store holds
-nowhere is `FailedPrecondition` at `ref.digest`.
+claim finds the digest among what the tenant's namespace holds, or that
+tenant's own upload straight to a bucket, as above -- reading nothing of the
+bytes, so a gigabyte costs what a byte does -- and answers with a `ref` of its
+own writing. A digest the row's tenant holds nowhere -- another tenant's
+among them -- is `FailedPrecondition` at `ref.digest`. A layer that means to
+put another tenant's file on the row copies it first (`s.Assets.Copy`,
+section 4), having decided the caller may.
 `asset.At` puts the refusal under your field, `file.ref.digest`, where
 `pderr.At` would leave the `FailedPrecondition` where it was. A row written
 with an unclaimed `payday.Asset` keeps what the request said, a URL that
@@ -455,15 +722,91 @@ func (p policy) May(ctx context.Context, c gate.Call) error {
 ```
 
 and a role in a [file policy](file-policy.md) lists them as it lists any
-other. The handler adds nothing to what the chain admits: the tenant in the
-path is not held to what `Where` answers, since it says where the file is and
-the digest is the access right. The request an interceptor is handed is a
-`payday.Asset` whose `ref.url` is the path the request was sent to -- the
-tenant in it as it was written, `_` and `@alias` among them, and for a
-download the digest, which is `ref.digest` as well; an ask's carries its
-digest and size -- so an interceptor of the app's own can decide by either. A
-digest the namespace does not hold is 404, `not_found`, in the same words
-whichever tenant the path names, and so is an alias of no tenant.
+other, as does a delegation's `Covers` ([representing](representing.md)).
+
+The handler adds nothing to what the chain admits unless it is told to: on its
+own, the tenant in the path is not held to what `Where` answers, nor compared
+with the caller's, so a caller of one tenant who knows another's identifier and
+a digest it holds downloads the file, and puts bytes in that namespace. Whether
+it may is the app's to say, and the next part is how. What the handler holds to
+either way is the namespace: an upload lands in the one the path names, or is
+signed for it, and an ask and a download look in it and in no other. The
+request an interceptor is handed is a `payday.Asset` whose `ref.url` is the
+path the request was sent to -- the tenant in it as it was written, `_` and
+`@alias` among them, and for a download the digest, which is `ref.digest` as
+well; an ask's carries its digest and size -- so an interceptor of the app's
+own can decide by either. A digest the namespace does not hold is 404,
+`not_found`, in the same words whichever tenant the path names and whether
+another tenant holds it or nobody does, and so is an alias of no tenant.
+
+### Holding the tenant in a path to the caller's
+
+One option where `cmd/serve.go` makes the handler, in `Files` -- which the
+HTTP listener and the sandbox's bridge both serve, so both hold it:
+
+```go
+return asset.NewHandler(ctx, s.Assets, chain,
+	asset.WithAliases(tenantByAlias(s.Ungated)),
+	asset.WithTenantRule(asset.OwnTenant),
+)
+```
+
+It is not an interceptor of the app's because an interceptor is handed the path
+as it was sent: `_` is whoever's frame it is and `@acme` is a lookup, and the
+handler makes both only inside the chain, as its last word. The rule is asked
+then, with the call's context and the tenant the path names, for an upload of
+the bytes, an ask and a download alike, and **before the store is asked
+anything**: no namespace is asked whether it holds the digest, no `PUT` is
+signed for an ask and no redirect for a download, for a call the rule refuses.
+
+| rule | admits | refuses |
+| --- | --- | --- |
+| `asset.OwnTenant` | the caller's frame's tenant: `_`, nothing, its identifier, its `@alias` | every other, whatever the caller may see; every tenant, to a caller of none |
+| `asset.InScope` | a tenant in the scope the gate worked out for the call (`Frame.Scope`), or every tenant if that is `frame.Everything` | every other; every tenant, to an account calling as itself, whose scope is nothing |
+| `asset.TenantsBy(f)` | what the app's `f(ctx, tenant) (bool, error)` says yes to | what it says no to; its error is answered as it is |
+| `asset.ByMethod(up, down)` | `up` for an upload and an ask, `down` for a download; nil is that method asked nothing | |
+
+**`InScope` is the wall's question.** The scope is what every generated read of
+the same call would be narrowed by, so files follow rows: whoever may read a
+tenant's rows reaches its files. It is the policy's `Where` asked with
+`asset.MethodUpload` or `asset.MethodDownload` as the action, met with the
+credential's grant -- so with no policy it is the caller's own tenant and the
+same as `OwnTenant`, and a policy that answers by method may let files be
+reached more or less widely than rows. A chain without `gate.Interceptor` leaves
+whatever scope authentication put on the frame, which is nothing unless it said
+otherwise: refused, not open.
+
+**One for uploads and another for downloads** is the common shape for an app
+whose operator, or a tenant shared with, may read another tenant's rows:
+
+```go
+asset.WithTenantRule(asset.ByMethod(asset.OwnTenant, asset.InScope))
+```
+
+**A caller of no tenant** -- an account calling as itself, a configuration
+principal -- has no tenant `OwnTenant` could compare with and is refused every
+one. Where such a caller uploads or downloads at all, the app says so with a
+rule of its own: `InScope` where its `Where` answers for it, or `TenantsBy`
+with the app's own question, asked of the frame on `ctx`. A call with no frame
+-- only a public method's is one -- is refused `unauthenticated` by both
+ready-made rules: there is nobody to compare.
+
+**A refusal is a tenant that is not there**, not a 403. A refused download is
+404 in the words of a digest the namespace does not hold; a refused upload or
+ask is 404 in the words of an alias of no tenant. The same whether the other
+tenant's namespace holds the digest or not -- the store was not asked -- and
+whether there is such a tenant at all. That is what the wall says of a row of a
+tenant the caller may not see, and what the gate says of an `Add` that names
+one ([permissions](permissions.md#3-where-it-is-enforced-and-why-in-two-places)):
+narrowing is not refusing. A rule of the app's returns `asset.ErrTenantRefused`
+to be answered so; any other error it returns is answered as it is.
+
+**What it does not cover, because it is decided elsewhere.** A claim -- of the
+generated gate, an app's own write, an `embedded` file -- is for the tenant of
+the row, which the wall and the gate already decided the caller may write;
+no path names it, and the rule is not asked. `Store.Copy` is called by the
+app's own code, which decides before it calls. Without the option, everything
+is as above: the chain alone admits.
 
 A credential whose grant lists the methods it is for -- a token with scopes, a
 delegation -- lists these two as well, or an upload with it is refused 403
@@ -519,16 +862,21 @@ a download. A panic while the bytes move is logged as a call's is and answered
 
 ## 8. The limits, which are decisions
 
-- **Who can read a file is whoever knows its digest** and may call
-  `asset.MethodDownload`. A digest is SHA-256, not guessed: it is learnt by
-  having the file or by reading a row that holds it, so the row's wall is
-  where most callers first meet it. What is accepted with it: somebody who
-  could read the row once and has lost the right, and kept the digest, can
-  still download the file; and so can anybody the digest was passed to. A file
-  fits this when whoever has seen it may go on seeing it -- a portrait, a logo.
-  **An app that needs access decided file by file builds it itself**: a route
-  of its own that reads the row through the chain as the row's `Get`, and
-  serves the file the row holds
+- **Who can read a file is whoever names a tenant whose namespace holds it,
+  and its digest** -- its URL, `/assets/<tenant>/<digest>`, which every row
+  that refers to it holds -- and may call `asset.MethodDownload`. A digest
+  alone is nothing: a file is not found in a namespace it was not sent to,
+  whoever else holds the same bytes. payday does not hold the tenant in the
+  path to the caller's unless the app says so: one option, the caller's own
+  tenant or the tenants the wall lets it see
+  ([section 6](#holding-the-tenant-in-a-path-to-the-callers)). What is
+  accepted with it: somebody who could read the
+  row once and has lost the right, and kept the URL, can still download the
+  file unless the app's policy says otherwise; and so can anybody the URL was
+  passed to. A file fits this when whoever has seen it may go on seeing it --
+  a portrait, a logo. **An app that needs access decided file by file builds
+  it itself**: a route of its own that reads the row through the chain as the
+  row's `Get`, and serves the file the row holds
   ([a route of your own, as a call](server.md#a-route-of-your-own-as-a-call)).
 - **A file is always served as `application/octet-stream`**, as an attachment,
   with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src
@@ -547,10 +895,15 @@ a download. A panic while the bytes move is logged as a call's is and answered
   the limit of one, and never multipart, since a multipart object's checksum
   is not of its bytes. The bucket has to be reachable by the clients, and its
   CORS opened for a page (section 2). A URL signed for an upload sends those
-  bytes and no others, by whoever holds it, until it expires.
-- **A file uploaded straight to the bucket is in no namespace** until a row
-  claims it: it downloads once a row refers to it, and is the reclaim's after
-  its grace if none does.
+  bytes and no others, for that tenant, by whoever holds it, until it expires.
+- **A file uploaded straight to the bucket is the tenant's upload, in no
+  namespace,** until a row of that tenant claims it: it downloads once a row
+  refers to it, and is the reclaim's after its grace if none does. A row of
+  another tenant does not take it, whatever it knows of the digest.
+- **Bytes another tenant holds are sent again.** The store keeps one copy of
+  each file for every tenant, but a tenant is not told another has it: an
+  upload for a tenant that does not hold a file sends the bytes, on every
+  store, and the bucket or the server keeps them once.
 - **A file nothing refers to stays.** An upload never written on a row, and a
   file whose rows let go of it, are kept; see [section 9](#9-when-a-file-goes).
 - **One limit for every upload.** `max_upload_size` is the deployment's; there
@@ -578,10 +931,13 @@ tenant share a file, so no single row's letting go is the file's end.
 **Reclaiming room** is the operator's, with the store's own tools: flob's
 `Reclaim` gives back the bytes no namespace holds any more on a directory store,
 in the database (`assets.database`) and in a bucket, and a bucket has its
-lifecycle rules. A file uploaded straight to a bucket is held by no namespace
-until a row claims it, so a reclaim takes it once it is older than the
-reclaim's grace; a claim after that is refused, and the client uploads it
-again.
+lifecycle rules. A file uploaded straight to a bucket is kept under `up/`,
+for its tenant and in no namespace, until a row of that tenant claims it, so a
+reclaim removes it once it is older than the reclaim's grace; a claim after
+that is refused, and the client uploads it again. What a reclaim does not take is a file a namespace holds: one uploaded
+through the server, which lands in the namespace its path names, and one a row
+claimed and then let go of both stay in that namespace, whatever their age,
+until the app erases them (below).
 Neither knows which files rows refer to; a rule that expires what a row still
 refers to leaves the row's file downloading nothing.
 
@@ -593,8 +949,9 @@ erased, kept, err := pd.AssetErase(ctx, client, s.Assets, tenant, digests)
 ```
 
 It reads what the rows refer to (`pd.AssetRefs`: every `payday.Asset` column,
-the gate's and a `stamped` one an app's layer writes, a row erased softly
-among them), passes over a digest a row of the tenant still refers to --
+and every file inside a column that holds them, the gate's and a `stamped` one
+an app's layer writes, a row erased softly among them -- one file in two places
+of a document, or on two rows, is referred to by each), passes over a digest a row of the tenant still refers to --
 answered in `kept` -- and takes the rest out of the tenant's namespace at
 once. A digest you keep somewhere the schema's columns do not say -- a column
 of your own -- is not read: ask your own rows, and call `s.Assets.Erase(ctx,
@@ -663,12 +1020,12 @@ await robots.patch({ ref, manual })                                 // the gate 
 
 `upload` hashes the file in the page -- SHA-256, read 4 MiB at a time, so a
 large file is not held twice -- asks the server, and sends the bytes where it
-is told: nowhere, for a file the server holds; straight to the bucket; or to
-the server. The answer is the same `Asset` whichever way they went: the digest
+is told: nowhere, for a file the tenant's namespace holds; straight to the
+bucket, signed for that tenant; or to the server. The answer is the same `Asset` whichever way they went: the digest
 and size, and a `name` and `mediaType` that are the `File`'s, or what `upload`
 is told, since the server's answer has neither. `tenant` names the namespace
-for a caller of no tenant, or for a row of another tenant on a store that
-cannot take a file from its pool. A small file goes inside the call instead,
+for a caller of no tenant, or for a row of a tenant other than the caller's:
+a row takes only a file uploaded for its own tenant. A small file goes inside the call instead,
 with no second request: `manual: await embed(file)`.
 
 **Shown, by its URL.** Against a server, a row's URL is the `src` of an
@@ -694,8 +1051,9 @@ the cookies the browser holds for the server, and nothing a page adds -- no
 - a page signed in by a session cookie (`session.tsx`), on the server's own
   site -- the cookie is `SameSite=Lax`, and is not sent on an image request
   from another site. The download is admitted as the session the browser
-  holds, whoever signed in last; the digest is the access right (section 8),
-  so that is all a picture needs.
+  holds, whoever signed in last; the row's URL names the tenant and the
+  digest, which is all a download asks of a caller the chain admits
+  (section 8), so that is all a picture needs.
 - any page, where the server's public set (`s.Public`, the methods served to
   a caller with no credential) names `asset.MethodDownload`: pictures anybody
   may see.
@@ -826,9 +1184,8 @@ over HTTP is. A transfer in flight when the sandbox is disconnected --
 
 The server's half is two lines `pd sandbox init` writes into `wasm/main.go`
 (`files.RegisterBridge(srv)`, and `asset.SkipBridge` around the stream
-interceptors; [migrating](../migrating.md) has a sandbox written before). A
-server without them refuses the client `unimplemented`, saying so. A client
-made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
+interceptors). A server without them refuses the client `unimplemented`,
+saying so. A client made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
 refuses `upload` and the `download` of a `ref` with a sentence that says to
 give it `box.assets`, rather than failing a `fetch` at a relative URL.
 `AssetClient.url` under the sandbox is `payday-sandbox:/assets/...`, which no
@@ -885,11 +1242,10 @@ with none, its bytes go inside the call, `embedded`, and one over the server's
 the server's HTTP address. `--in protojson` reads no `"@path"`.
 
 A file goes to the namespace of the caller's own tenant, as an upload that
-names none does (section 3), and a row of another tenant takes it from there.
-A caller who is of none, or whose server keeps its files in a store that
-cannot take a file from its pool, names the row's tenant by identifier with
-`--files-for`; without it the write is refused at `<field>.ref.digest` and the
-command says the flag:
+names none does (section 3), and a row takes only a file uploaded for its own
+tenant. A caller who writes a row of another tenant, or who is of none, names
+the row's tenant by identifier with `--files-for`; without it the write is
+refused at `<field>.ref.digest` and the command says the flag:
 
 ```sh
 app robot add --files-for 01a0011c-5078-8018-ad01-940b1f868ded @other/arm-01 '{"manual": "@./manual.pdf"}'
@@ -947,12 +1303,20 @@ exists.
 
 ## 14. What is not here yet
 
-A file in a list, a map or a nested message, and one on an entity whose tenant
-can change, are refused by `pd gen` until a claim of them is written. Which row
-a downloaded file belongs to is not asked: the digest is the access right, and
-there is no index from a digest to the rows that hold it. An upload straight
-to the bucket, without the bytes passing through the server, is not here yet
-(payday#447).
+A file on an entity whose tenant can change is refused by `pd gen` until a
+claim of it is written. A write of one file inside a field that holds several
+-- replacing a variant and leaving the rest -- is refused: the field is set
+whole ([section 4](#a-file-inside-a-field)). Which row a downloaded file
+belongs to is not asked: a download names a tenant and a digest, and there is
+no index from a digest to the rows that hold it, so a file inside a field is
+downloaded by whoever may read the row, as one that is the field is.
+
+"At any depth" is of the schema's types. A `payday.Asset` carried where the
+descriptor says no `payday.Asset` is -- packed in a `google.protobuf.Any`,
+inside a `google.protobuf.Struct` or `Value`, or marshalled into `bytes` --
+is not a file field: `pd gen` cannot see it, the gate does not claim it,
+`pd.AssetErase` does not count it, and its digest and URL are whatever its
+writer put there. Declare a file as a `payday.Asset` the schema names.
 
 The page `pd new` writes makes a file client and draws no file with it: its
 `Thing` has no `payday.Asset` field until the app declares one. An upload is

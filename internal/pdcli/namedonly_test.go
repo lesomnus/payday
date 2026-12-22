@@ -1,17 +1,5 @@
 package pdcli_test
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"testing"
-	"time"
-
-	"github.com/stretchr/testify/require"
-
-	"github.com/lesomnus/payday/internal/pdcli"
-)
-
 // tag is a file of the test app whose entity is named through a row behind the
 // wall and moves no edge: a slug through its tenant, an `Apply`, and nothing
 // else that points anywhere. Its write is in the gate for its name alone.
@@ -43,36 +31,12 @@ message Tag {
 }
 `
 
-// TestAWriteNamedOnlyThroughARowBuilds: [tag] generates, builds and vets, and
-// an Apply by its slug writes the row it names, through the stack an app
-// serves.
+// tagTest applies a [tag] by its slug and checks the row it names.
 //
 // The gate's Apply for such an entity compiled its document into a plan that
 // nothing asked, and the generated package did not build (`declared and not
 // used: plan`). The test app has no entity of the shape, and the generator's
 // own test of it reads the text it writes, which compiles nothing.
-func TestAWriteNamedOnlyThroughARowBuilds(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "tag.proto"), []byte(tag), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "cmd", "tag_test.go"), []byte(tagTest), 0o644))
-
-	vet := exec.CommandContext(t.Context(), "go", "vet", ".", "./server/...", "./internal/ent/...")
-	vet.Dir = l.Root
-	out, err := vet.CombinedOutput()
-	x.NoError(err, "%s", out)
-
-	run := exec.CommandContext(t.Context(), "go", "test", "./cmd", "-run", "^TestATagIsAppliedByItsSlug$", "-count=1", "-v")
-	run.Dir = l.Root
-	run.WaitDelay = 2 * time.Second
-	out, err = run.CombinedOutput()
-	x.NoError(err, "%s", out)
-	x.Contains(string(out), "--- PASS: TestATagIsAppliedByItsSlug", "%s", out)
-}
-
-// tagTest is the test app's own test of [tag], in its `cmd` package.
 const tagTest = `package cmd_test
 
 import (

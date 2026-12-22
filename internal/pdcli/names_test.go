@@ -40,62 +40,21 @@ import (
 // tool but the compiler, so this builds what it generates.
 func TestAnEntityMayBeNamedWhatTheGeneratedServerNamesItsOwn(t *testing.T) {
 	x := require.New(t)
-
 	l := genApp(t)
 
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"), []byte(namedEntities(100, "Image", "Wall", "Page", "Read")), 0o644))
+	// The same build checks collisions in payday's server, the ORM's
+	// bare servers (payday#174) and ent's locals (protobuf-orm/ent#27).
+	// Keep each set's domain numbers and compile every generated package.
+	for name, src := range map[string]string{
+		"named.proto":       namedEntities(100, "Image", "Wall", "Page", "Read"),
+		"named_ent.proto":   namedEntities(110, "Record", "Request", "Doc", "Join", "Previous", "Pred", "Req", "Q"),
+		"named_local.proto": namedEntities(130, "Ctx", "Err", "Ok", "M", "I", "T", "Name", "Context"),
+	} {
+		x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", name), []byte(src), 0o644))
+	}
 	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
 
-	build := exec.Command("go", "build", "./...")
-	build.Dir = l.Root
-	out, err := build.CombinedOutput()
-	x.NoError(err, "%s", out)
-}
-
-// TestAnEntityMayBeNamedWhatTheEntGeneratorNamesItsOwn.
-//
-// An entity named `Record`, `Scope`, `Previous`, `Pred` or `Doc` did not
-// compile, in what protoc-gen-orm-ent writes into `server/bare` rather than in
-// what payday does (payday#174): each met a name of the generator's own, a
-// declaration of the file or a local, because the entity's ent package was
-// imported under the entity's name folded down. The generator imports it as
-// `ent<Entity>` now, as payday does (protoc-gen-orm-ent#17), so these build,
-// through everything `pd gen` writes -- the bare servers, and payday's layers
-// above them. `Request`, `Join`, `Req` and `Q` are more of the names the
-// generator binds where a package of ent's is in scope. `Scope` is not here:
-// it is a member of the generated Store, and refused (below).
-func TestAnEntityMayBeNamedWhatTheEntGeneratorNamesItsOwn(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"),
-		[]byte(namedEntities(110, "Record", "Request", "Doc", "Join", "Previous", "Pred", "Req", "Q")), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-
-	build := exec.Command("go", "build", "./...")
-	build.Dir = l.Root
-	out, err := build.CombinedOutput()
-	x.NoError(err, "%s", out)
-}
-
-// TestAnEntityMayBeNamedWhatEntsOwnCodeNamesALocal.
-//
-// ent imports each schema's package by an alias now, `ent<pkg>`, always
-// (protobuf-orm/ent#27), so a schema's package meets none of the locals and
-// parameters ent's own code declares -- `ctx`, `err`, `ok`, `m`, `i`, `t`,
-// `name` -- nor a package it imports, `context`. Each of these entities folds
-// down to one of them; they build now, through everything `pd gen` writes.
-func TestAnEntityMayBeNamedWhatEntsOwnCodeNamesALocal(t *testing.T) {
-	x := require.New(t)
-
-	l := genApp(t)
-
-	x.NoError(os.WriteFile(filepath.Join(l.Root, "proto", "app", "named.proto"),
-		[]byte(namedEntities(130, "Ctx", "Err", "Ok", "M", "I", "T", "Name", "Context")), 0o644))
-	x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
-
-	build := exec.Command("go", "build", "./...")
+	build := exec.CommandContext(t.Context(), "go", "build", "./...")
 	build.Dir = l.Root
 	out, err := build.CombinedOutput()
 	x.NoError(err, "%s", out)

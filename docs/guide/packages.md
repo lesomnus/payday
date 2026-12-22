@@ -199,6 +199,107 @@ package, even though it has only one. That is not a workaround; it is the same
 sentence the option always says — *this package is the app's own* — being useful
 in a second place.
 
+### A frame is one app's
+
+Both apps read payday's one frame type out of the context, and the frame of the
+request a handler is serving is in its `ctx`. Called over the `bufconn`, it
+stays behind: a context's values do not cross a connection. Called as Go — the
+embedded app's `Walled` or `Ungated`, handed to `dispatch` — it would go along,
+and the two share identifiers: the embedded app would recognise the person
+signed in to `dispatch` as one of its own people and act as them, with the
+tenants `dispatch` worked out for them.
+
+So **a frame says which app it is of, and an app's servers read another app's
+frame as no frame.** The app is the proto package, the name `pdcmd.NewIn`
+takes, which the generated code says as `pd.App`:
+
+- **The authentication chain records it.** `auth.Interceptor` is told the app
+  it serves — `auth.InterceptorUnary(pd.App, h, r, public)` — and every frame
+  it makes is of that app (`frame.Frame.App`). A frame another app's chain made
+  is nothing this chain vouched for: it is taken off, and the call is served as
+  nobody.
+- **The stacks read it.** A stack built with `pd.GateBuild()` or
+  `pd.AuditBuild()` — the walled one and the ungated one, as `pd new` writes
+  them — is entered as its app reads a context (`frame.For`): its own frame as
+  it is, another app's as none. Everything beneath reads what that entry
+  passes on: the wall, the trail, the relations, and every layer of the app's
+  own.
+- **Two instances of one app** share its name, and read each other's frames.
+- **A frame of no app** — built by hand, by a test or by code of yours, rather
+  than by an authentication chain — is read as it is, by any app. It was built
+  on purpose by code that holds the servers it is handed to; read as none
+  instead, it would be a wider call wherever no wall is installed, since an
+  ungated server called by nobody is the deployment's own door. So code of
+  yours that builds a frame for its own app does not hand that context to the
+  other app's servers: it calls them with `frame.Without(ctx)`, as below.
+
+So a handler of `dispatch` that calls the embedded app's stack with its own
+`ctx` calls it as nobody: its walled server refuses that, as it refuses any
+call nobody vouched for, and its ungated one is the deployment's own door,
+which is what `dispatch`'s own work there is.
+
+**What is not a stack is yours to say.** A service of the embedded app written
+by hand, a policy, a resolver — code that reads the frame and is reached
+without passing through one of those stacks — reads whatever frame it is
+given. Call such a thing without your frame, as the embedded app's stack would
+have read it anyway:
+
+```go
+// in a handler of dispatch's, serving a person signed in to dispatch
+_, err := e.Policy.Check(frame.Without(ctx), req)
+```
+
+`frame.Without` takes the frame off, and what else is your call's (below), and
+leaves the rest — the deadline, the cancellation, the logger — so the call is
+bounded as the request is. Code of an app's own that may be entered with
+another app's context reads its frame with `frame.Of(ctx, pd.App)`, which
+answers none for another app's; code of its own that writes through its sink
+rather than a stack enters with `frame.For(ctx, pd.App)`.
+
+### A call is one app's
+
+The frame is not all a request carries for the app serving it. Its context
+holds the access record's call (`access.Call`), which the generated recorder
+adds every write of the call to, and the interceptor writes the call's rows
+from; the reason the caller gave (`audit.Because`) and what a layer said the
+write concerns (`audit.Concerning`), which the trail's recorder writes on its
+lines; and what the call wrote, which the watch announces and search indexes
+before it answers. Each is found by a key of payday's, the same in both apps.
+
+So **a call's access record is one app's, as its frame is**, and so is the
+rest. `auth.Interceptor` says which app serves every call it lets through,
+framed or not (`frame.Serving`), and a stack built with `pd.GateBuild()` or
+`pd.AuditBuild()` reads a call another app serves with none of it — the same
+entry that reads that app's frame as none (`frame.For`). A handler of
+`dispatch` that calls the embedded app's stack with its own `ctx`:
+
+- **adds nothing to `dispatch`'s access record.** What `dispatch`'s call
+  showed and wrote is on `dispatch`'s record, written as it would be had the
+  call not been made. What the embedded app wrote is on its trail, made by
+  nobody, as any call through its own door is; it keeps no access record of
+  the call, since the call is not its own. Whose data `dispatch` shows from
+  what the embedded app answered is `dispatch`'s to record: read off its own
+  answer by its own `personal` declarations, or said with
+  `access.Saw(ctx, ...)` where it shows what no declaration of its own
+  describes.
+- **puts neither `dispatch`'s reason nor what `dispatch`'s layer said it
+  concerns on the embedded app's trail.** What `dispatch` wants that trail to
+  say, it says on the context it calls with, after the frame is off:
+
+  ```go
+  to, err := audit.Because(frame.Without(ctx), "linking the person")
+  ```
+
+- **announces nothing on `dispatch`'s watch, and has `dispatch`'s index asked
+  about none of the embedded app's rows.**
+
+`frame.Without` takes all of it off too, so the hand-written code above —
+reached without passing through a stack — reads none of it either.
+
+The transaction a write joins is not one of these: a server joins the one its
+own database client is in, whatever the context says, so the embedded app's
+writes commit with its own database and `dispatch`'s with `dispatch`'s.
+
 ---
 
 ## What is refused

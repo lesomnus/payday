@@ -89,15 +89,23 @@ type Entity struct {
 	// names it (payday#151). By name, which is the column's.
 	Pointers []string
 
-	// Assets are the fields that are a `payday.Asset` and that a request
-	// writes -- all but a stamped one -- which the gate claims, with the
-	// tenant of the row, as a write sets them (payday#413). By name. See
-	// [readAssets].
+	// Assets are the fields that are a `payday.Asset`, or hold one, and that a
+	// request writes -- all but a stamped one -- which the gate claims, with
+	// the tenant of the row, as a write sets them (payday#413, #510). By name.
+	// See [readAssets], and [Entity.holds] for which of them hold files
+	// rather than being one.
 	Assets []string
 
-	// assets are every field that is a `payday.Asset`, stamped ones too:
-	// what [Schema.checkAssets] holds the entity's tenancy to.
+	// assets are every field that is a `payday.Asset` or holds one, stamped
+	// ones too: what [Schema.checkAssets] holds the entity's tenancy to, and
+	// what is read to know which files the rows refer to.
 	assets []string
+
+	// holding are the fields of [Entity.assets] that hold a `payday.Asset`
+	// rather than being one: a message, a list or a map with one somewhere
+	// inside it, which the gate claims file by file as a write sets the
+	// whole column, and refuses a write inside of ([Entity.holds]).
+	holding map[string]bool
 
 	// Domain is what identifiers of this entity carry.
 	Domain uint8
@@ -265,6 +273,13 @@ type Schema struct {
 	// full name: what a row of the past's Event holds, one message per kind of
 	// operation. Empty for nearly every app, and refused in one with no past.
 	Events []*Event
+
+	// App is the app this generation is of, by its proto package: the one a
+	// file declares with `option (payday.app)`, or the one package that holds
+	// the entities when none does -- the name `pdcmd.NewIn` takes. The
+	// generated code says it as `App`, and reads a frame of any other app as
+	// no frame (`frame.For`).
+	App protoreflect.FullName
 
 	// Payloads are the app's notification payloads -- `option
 	// (payday.notification)` -- by full name: the messages a notification may
@@ -457,6 +472,7 @@ func Read(g *graph.Graph, files []*protogen.File) (*Schema, error) {
 		return nil, err
 	}
 
+	s.App = readApp(s, files)
 	s.nameOrders()
 	s.rpcs = interceptRpcs(s, files, true)
 	s.hiding = readHiding(s, files)
@@ -545,10 +561,10 @@ func mapped(e graph.Entity, fd protoreflect.FieldDescriptor) bool {
 // assetName is the message a file a row refers to is written as.
 var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 
-// readAssets is the fields of `e` that are a `payday.Asset`, by name, and the
-// ones of them a request writes -- every one but a stamped one -- which the
-// gate claims as it writes them ([emitClaims]). It refuses an asset held any
-// way but as the whole of a field of its own.
+// readAssets is the fields of `e` that are a `payday.Asset` or hold one, by
+// name, the ones of them a request writes -- every one but a stamped one --
+// which the gate claims as it writes them ([emitClaims]), and which of them
+// hold one rather than being one.
 //
 // A generated write stores a message field as the request wrote it. So an
 // asset is accepted where generation can claim it on the way in -- its digest
@@ -556,11 +572,20 @@ var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 // the server -- and refused everywhere else, since what is not claimed is a
 // digest of anything and a url to anywhere (payday#410, #413):
 //
-//   - In a list, a map, or a message the column holds: each is a column of
-//     one JSON document, and a claim of it would be a walk of documents the
-//     gate does not read. Not yet asked for; refused until it is.
-//   - Secret: a field nobody reads back, of a file whoever knows its digest
-//     downloads, is a promise the store cannot keep.
+//   - The field, or inside it: in a message the column is, in a list, in a
+//     map's values, at any depth (payday#510). The column is one JSON
+//     document, and what the gate claims of it is the whole document a write
+//     sets, walked by `asset.ClaimIn` for every file in it; a write of part
+//     of one is refused (`asset.Store.ClaimPatch`). A message that holds
+//     itself is accepted with the rest: the walk is of the value, which is
+//     finite where the type is not.
+//   - Secret, as the field or inside it: a field nobody reads back, of a file
+//     whoever knows its digest downloads, is a promise the store cannot keep.
+//
+// Where in the column a file is, is not written down here: the descriptor
+// says whether a value of the field can hold one, and the value says where
+// it does. So a column that can hold a file is one the gate claims of, and
+// refuses a write inside of, whether or not the value written holds one.
 //
 // What the row's tenant is, and whether it can change, is the schema's to say
 // and not the field's: see [Schema.checkAssets].
@@ -571,7 +596,7 @@ var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 //
 // An edge is passed over: it holds the key of a row of its own kind, and that
 // entity is read for its own fields.
-func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []string, err error) {
+func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []string, holding map[string]bool, err error) {
 	edges := map[protoreflect.FieldNumber]bool{}
 	for p := range e.Props() {
 		if _, ok := p.(graph.Edge); ok {
@@ -579,10 +604,7 @@ func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []st
 		}
 	}
 
-	// Shared by every field: a message once walked without meeting an asset
-	// holds none however it is reached again, and a message that holds itself
-	// is walked once.
-	seen := map[protoreflect.FullName]bool{}
+	holding = map[string]bool{}
 	fs := m.Desc.Fields()
 	for i := range fs.Len() {
 		fd := fs.Get(i)
@@ -590,41 +612,35 @@ func readAssets(e graph.Entity, m *protogen.Message) (all []string, claimed []st
 			continue
 		}
 
-		at, ok := assetIn(fd, seen)
+		at, ok := assetIn(fd)
 		if !ok {
 			continue
 		}
 
-		var why string
-		switch {
-		case len(at) > 0:
-			why = "holds a payday.Asset, at " + strings.Join(append([]string{string(fd.Name())}, at...), ".") +
-				", and only a field that is one is claimed as it is written: a file inside a document " +
-				"of the column is one the gate would have to find in the document. Make it a field of " +
-				"the entity of its own"
-		case fd.IsList() || fd.IsMap():
-			why = "is a payday.Asset in a list or a map, and only a field that is one is claimed as it " +
-				"is written. Make each a field of the entity of its own, or a row of an entity of its own"
-		}
 		f, _ := proto.GetExtension(fd.Options(), pdpb.E_Field).(*pdpb.Field)
-		if why == "" && f.GetSecret() {
-			why = "is a payday.Asset declared secret, and a file is downloaded by whoever knows its " +
-				"digest: the store cannot keep a field from every read"
-		}
-		if why != "" {
-			return nil, nil, fmt.Errorf(
-				"%s: %s; a write of it would keep it as the request wrote it, never claimed: a digest "+
-					"of anything, a url to anywhere (payday#410)",
-				fd.FullName(), why)
+		if f.GetSecret() {
+			what := "is a payday.Asset"
+			if len(at) > 0 || fd.IsList() || fd.IsMap() {
+				what = "holds a payday.Asset, at " + strings.Join(append([]string{string(fd.Name())}, at...), ".") + ","
+			}
+			return nil, nil, nil, fmt.Errorf(
+				"%s: %s declared secret, and a file is downloaded by whoever knows its digest: the "+
+					"store cannot keep a field from every read; a write of it would keep it as the request "+
+					"wrote it, never claimed: a digest of anything, a url to anywhere (payday#410)",
+				fd.FullName(), what)
 		}
 
-		all = append(all, string(fd.Name()))
+		name := string(fd.Name())
+		all = append(all, name)
+		if len(at) > 0 || fd.IsList() || fd.IsMap() {
+			holding[name] = true
+		}
 		if !f.GetStamped() {
-			claimed = append(claimed, string(fd.Name()))
+			claimed = append(claimed, name)
 		}
 	}
 
-	return all, claimed, nil
+	return all, claimed, holding, nil
 }
 
 // checkAssets refuses an entity with a `payday.Asset` field whose rows are not
@@ -647,18 +663,22 @@ func (s *Schema) checkAssets(v *Entity) error {
 	}
 
 	field := v.FullName().Append(protoreflect.Name(v.assets[0]))
+	is := "is a payday.Asset"
+	if v.holds(v.assets[0]) {
+		is = "holds a payday.Asset"
+	}
 	switch {
 	case v.IsGlobal:
 		return fmt.Errorf(
-			"%s: is a payday.Asset on an entity that is not behind the wall, and a file is "+
+			"%s: %s on an entity that is not behind the wall, and a file is "+
 				"kept in the namespace of the tenant of its row: there is none here to keep it in",
-			field)
+			field, is)
 	case len(v.Columns) > 0:
 		return fmt.Errorf(
-			"%s: is a payday.Asset on an entity that names its tenant by column, which may name "+
+			"%s: %s on an entity that names its tenant by column, which may name "+
 				"several or one that is gone; a file is kept in the namespace of the one tenant of "+
 				"its row. Reach the tenant by `via:`",
-			field)
+			field, is)
 	}
 
 	at, step, nullable, ok := unfixed(v)
@@ -672,13 +692,22 @@ func (s *Schema) checkAssets(v *Entity) error {
 	}
 
 	return fmt.Errorf(
-		"%s: is a payday.Asset, and %s reaches its tenant through %s.%s, which is %s",
-		field, v.FullName(), at.FullName(), step, what)
+		"%s: %s, and %s reaches its tenant through %s.%s, which is %s",
+		field, is, v.FullName(), at.FullName(), step, what)
 }
 
-// assetIn is the path from `fd` to a `payday.Asset` its value holds -- empty
-// when it is one -- and whether there is one.
-func assetIn(fd protoreflect.FieldDescriptor, seen map[protoreflect.FullName]bool) ([]string, bool) {
+// assetIn is the path from `fd` to a `payday.Asset` a value of it can hold --
+// empty when it is one, or a list or a map of them -- and whether there is
+// one.
+//
+// Asked of each field afresh, with what it has walked so far and no more: a
+// message on the way is not yet known to hold none, and an answer kept from
+// a walk that met it on the way would be wrong for the next field.
+func assetIn(fd protoreflect.FieldDescriptor) ([]string, bool) {
+	return assetWalk(fd, map[protoreflect.FullName]bool{})
+}
+
+func assetWalk(fd protoreflect.FieldDescriptor, seen map[protoreflect.FullName]bool) ([]string, bool) {
 	md := fd.Message()
 	if fd.IsMap() {
 		md = fd.MapValue().Message()
@@ -697,12 +726,18 @@ func assetIn(fd protoreflect.FieldDescriptor, seen map[protoreflect.FullName]boo
 	fs := md.Fields()
 	for i := range fs.Len() {
 		f := fs.Get(i)
-		if at, ok := assetIn(f, seen); ok {
+		if at, ok := assetWalk(f, seen); ok {
 			return append([]string{string(f.Name())}, at...), true
 		}
 	}
 
 	return nil, false
+}
+
+// holds is whether the column `name` holds files rather than being one
+// ([Entity.holding]).
+func (v *Entity) holds(name string) bool {
+	return v.holding[name]
 }
 
 func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
@@ -727,7 +762,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		return nil, fmt.Errorf("domain: %d does not fit in the one byte an identifier carries; it must be 1..255", d)
 	}
 
-	assets, claimed, err := readAssets(e, m)
+	assets, claimed, holding, err := readAssets(e, m)
 	if err != nil {
 		return nil, err
 	}
@@ -794,6 +829,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 		Pointers:        pointers,
 		Assets:          claimed,
 		assets:          assets,
+		holding:         holding,
 		Domain:          uint8(d),
 		Name:            pdid.Name(opts.GetName(), string(e.FullName().Name())),
 		Own:             opts.GetOwn(),
@@ -1491,7 +1527,55 @@ type List struct {
 	// Orders are the other orders a request may name, in the order they were
 	// declared; `Order` is the one it gets by naming none.
 	Orders []NamedOrder
+
+	// Range is what a filter may bound, in the order it was declared; see
+	// [Range].
+	Range []Range
 }
+
+// Filtered is whether a list takes filters at all: it declared something a
+// filter may be about, by equality (`by`) or by an interval (`range`). Every
+// part of a List that reads a filter asks this rather than either list, so an
+// entity that declares only a range is filtered everywhere one that declares
+// `by` is.
+func (l *List) Filtered() bool {
+	return l != nil && (len(l.By) > 0 || len(l.Range) > 0)
+}
+
+// Range is a field a filter may bound by a half-open interval: `From`, which
+// the interval holds, and `Until`, which it does not.
+//
+// # How its fields are numbered
+//
+// The filter fields of `by` are numbered `1, 2, ...` in the order `by` is
+// written. A range's two are numbered from the entity field's own number `n`
+// -- `From` is `1000 + 2n`, `Until` is `1001 + 2n` -- in a block `by` does
+// not reach (generation refuses a `by` of 1000 entries). So a `by` entry
+// added, removed or moved moves no range field's number, a range entry added,
+// removed or moved moves no other field's, and a client generated before
+// either reads every field it knew where it was. An app may rely on this; it
+// is written in docs/guide/schema.md.
+type Range struct {
+	// Field is the entity field bounded, and Number its number.
+	Field  string
+	Number int
+
+	// Type is the column's: a time or an integer, which are what an order the
+	// database does not borrow from a collation is defined for.
+	Type ormpb.Type
+}
+
+// rangeBase is where a range's filter fields are numbered from; see [Range].
+const rangeBase = 1000
+
+// FromNumber and UntilNumber are the numbers of the two filter fields of the
+// range; see [Range].
+func (r Range) FromNumber() int  { return rangeBase + 2*r.Number }
+func (r Range) UntilNumber() int { return rangeBase + 2*r.Number + 1 }
+
+// FromName and UntilName are the names of the two filter fields of the range.
+func (r Range) FromName() string  { return r.Field + "_from" }
+func (r Range) UntilName() string { return r.Field + "_until" }
 
 // NamedOrder is an order of a list a request names.
 type NamedOrder struct {
@@ -1721,6 +1805,10 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 		v.By = append(v.By, By{Field: name, Type: f.Type()})
 	}
 
+	if err := readRange(e, v, opts.GetRange()); err != nil {
+		return err
+	}
+
 	for _, name := range v.With {
 		if _, ok := edge(e.Entity, name); !ok {
 			return fmt.Errorf("list: with: %s has no edge %q", e.FullName(), name)
@@ -1729,6 +1817,115 @@ func readList(e *Entity, opts *pdpb.Entity_List) error {
 
 	e.List = v
 	return nil
+}
+
+// rangeTypes are the columns a range may bound: a time, and an integer of the
+// four kinds a filter writes. Each is ordered by its value on every engine; a
+// string or bytes is ordered by the database's collation, so the same interval
+// would answer differently between deployments, and nothing else has an order
+// a caller could mean.
+var rangeTypes = map[ormpb.Type]bool{
+	ormpb.Type_TYPE_TIME:   true,
+	ormpb.Type_TYPE_INT32:  true,
+	ormpb.Type_TYPE_INT64:  true,
+	ormpb.Type_TYPE_UINT32: true,
+	ormpb.Type_TYPE_UINT64: true,
+}
+
+// maxFieldNumber is the largest number a protobuf field may have.
+const maxFieldNumber = 536870911
+
+// readRange reads `range` onto `v`, whose `by` is read already, and refuses
+// what would be wrong: a field that is not there, an edge, a repeated field,
+// a type with no order to ask about, the same field twice, a filter field
+// numbered where protobuf does not allow it, and a filter field name another
+// filter field has.
+func readRange(e *Entity, v *List, refs []*ormpb.Ref) error {
+	if len(v.By) >= rangeBase {
+		// What keeps `by`'s numbers below the block a range is numbered in.
+		return fmt.Errorf("list: by: %d entries, and a filter's fields from %d up are a range's; "+
+			"a filter about that many things is an RPC somebody writes", len(v.By), rangeBase)
+	}
+
+	// Every name the filter message has so far, and what it is.
+	taken := map[string]string{}
+	for _, by := range v.By {
+		switch {
+		case by.Ref:
+			taken["ref"] = "`by`'s \"ref\""
+		case by.Edge != "":
+			taken[by.Edge] = fmt.Sprintf("`by`'s %q", by.Edge)
+		default:
+			taken[by.Field] = fmt.Sprintf("`by`'s %q", by.Field)
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, w := range refs {
+		name, err := named(e.Entity, w, "range")
+		if err != nil {
+			return err
+		}
+		if seen[name] {
+			return fmt.Errorf("list: range: %q is named twice, and one field has one interval to ask about", name)
+		}
+		seen[name] = true
+
+		if _, ok := edge(e.Entity, name); ok {
+			return fmt.Errorf(
+				"list: range: %q is an edge, and an edge names a row rather than holding a value in order; "+
+					"bound one of this entity's own fields, or filter by the edge with `by`", name)
+		}
+		f, ok := field(e.Entity, name)
+		if !ok {
+			return fmt.Errorf("list: range: %s has no field %q", e.FullName(), name)
+		}
+		if d := f.Descriptor(); d.IsList() || d.IsMap() {
+			return fmt.Errorf(
+				"list: range: %q holds %s, and an interval bounds one value; "+
+					"of many, it would have to say which of them falls in it", name, fieldType(d))
+		}
+		if !rangeTypes[f.Type()] {
+			return fmt.Errorf(
+				"list: range: %q is %s, and a range bounds a time or an integer: %s",
+				name, f.Type(), rangeWhy(f.Type()))
+		}
+
+		r := Range{Field: name, Number: int(f.Number()), Type: f.Type()}
+		for _, n := range []int{r.FromNumber(), r.UntilNumber()} {
+			if n > maxFieldNumber || (n >= 19000 && n <= 19999) {
+				return fmt.Errorf(
+					"list: range: %q is field %d, and its filter fields are numbered 1000 + 2n and 1001 + 2n -- "+
+						"%d is not a number protobuf allows a field; bound a field numbered below 9000",
+					name, r.Number, n)
+			}
+		}
+		for _, n := range []string{r.FromName(), r.UntilName()} {
+			if was, ok := taken[n]; ok {
+				return fmt.Errorf(
+					"list: range: %q makes a filter field %q, and %s is called that already; "+
+						"one name cannot be two fields of a filter", name, n, was)
+			}
+			taken[n] = fmt.Sprintf("range %q's", name)
+		}
+
+		v.Range = append(v.Range, r)
+	}
+
+	return nil
+}
+
+// rangeWhy is why a type is not a range's, for the sentence that refuses it.
+func rangeWhy(t ormpb.Type) string {
+	switch t {
+	case ormpb.Type_TYPE_STRING, ormpb.Type_TYPE_BYTES, ormpb.Type_TYPE_UUID:
+		return "its order is the database's collation, so the same interval would answer " +
+			"differently between deployments"
+	case ormpb.Type_TYPE_BOOL, ormpb.Type_TYPE_ENUM:
+		return "it holds a few values, and asking for one of them is equality -- which is `by`"
+	}
+
+	return "nothing else has an order a caller could mean and every engine agrees on"
 }
 
 // orderName is what a request names an order by, which becomes a value of an
@@ -2571,4 +2768,21 @@ func named(e graph.Entity, ref *ormpb.Ref, what string) (string, error) {
 	}
 
 	return "", fmt.Errorf("list: %s: %s has nothing at %d", what, e.FullName(), number)
+}
+
+// readApp is [Schema.App]: the package a file declared as the app's own, and
+// otherwise the package of payday's tenant, which is copied into the app's
+// package, or of the first entity. A generation that holds entities in two
+// packages and declares neither was refused before this is asked.
+func readApp(s *Schema, files []*protogen.File) protoreflect.FullName {
+	for _, f := range files {
+		if f.Generate && proto.HasExtension(f.Desc.Options(), pdpb.E_App) {
+			return f.Desc.Package()
+		}
+	}
+	if s.Tenant != nil {
+		return s.Tenant.FullName().Parent()
+	}
+
+	return s.Entities[0].FullName().Parent()
 }

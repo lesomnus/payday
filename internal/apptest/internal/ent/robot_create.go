@@ -9,6 +9,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	entcell "github.com/lesomnus/payday/internal/apptest/internal/ent/cell"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
@@ -76,6 +77,36 @@ func (_c *RobotCreate) SetNillableOwnerId(v *uuid.UUID) *RobotCreate {
 // SetManual sets the "manual" field.
 func (_c *RobotCreate) SetManual(v *pdpb.Asset) *RobotCreate {
 	_c.mutation.SetManual(v)
+	return _c
+}
+
+// SetRuns sets the "runs" field.
+func (_c *RobotCreate) SetRuns(v int64) *RobotCreate {
+	_c.mutation.SetRuns(v)
+	return _c
+}
+
+// SetPicture sets the "picture" field.
+func (_c *RobotCreate) SetPicture(v *apptest.Picture) *RobotCreate {
+	_c.mutation.SetPicture(v)
+	return _c
+}
+
+// SetPhotos sets the "photos" field.
+func (_c *RobotCreate) SetPhotos(v []*pdpb.Asset) *RobotCreate {
+	_c.mutation.SetPhotos(v)
+	return _c
+}
+
+// SetSheets sets the "sheets" field.
+func (_c *RobotCreate) SetSheets(v map[string]*pdpb.Asset) *RobotCreate {
+	_c.mutation.SetSheets(v)
+	return _c
+}
+
+// SetPortrait sets the "portrait" field.
+func (_c *RobotCreate) SetPortrait(v *pdpb.EditableImage) *RobotCreate {
+	_c.mutation.SetPortrait(v)
 	return _c
 }
 
@@ -211,6 +242,9 @@ func (_c *RobotCreate) check() error {
 	if _, ok := _c.mutation.Keeper(); !ok {
 		return &ValidationError{Name: "keeper", err: errors.New(`ent: missing required field "Robot.keeper"`)}
 	}
+	if _, ok := _c.mutation.Runs(); !ok {
+		return &ValidationError{Name: "runs", err: errors.New(`ent: missing required field "Robot.runs"`)}
+	}
 	if _, ok := _c.mutation.DateUpdated(); !ok {
 		return &ValidationError{Name: "date_updated", err: errors.New(`ent: missing required field "Robot.date_updated"`)}
 	}
@@ -304,6 +338,54 @@ func (_c *RobotCreate) createSpec() (*Robot, *sqlgraph.CreateSpec, error) {
 		}
 		_spec.SetField(entrobot.FieldManual, field.TypeJson, vv)
 		_node.Manual = value
+	}
+	if value, ok := _c.mutation.Runs(); ok {
+		_spec.SetField(entrobot.FieldRuns, field.TypeInt64, value)
+		_node.Runs = value
+	}
+	if value, ok := _c.mutation.Picture(); ok {
+		vv, err := entrobot.ValueScanner.Picture.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entrobot.FieldPicture, field.TypeJson, vv)
+		_node.Picture = value
+	}
+	if value, ok := _c.mutation.Photos(); ok {
+		vv, err := entrobot.ValueScanner.Photos.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entrobot.FieldPhotos, field.TypeJson, vv)
+		_node.Photos = value
+	}
+	if value, ok := _c.mutation.Sheets(); ok {
+		vv, err := entrobot.ValueScanner.Sheets.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entrobot.FieldSheets, field.TypeJson, vv)
+		_node.Sheets = value
+	}
+	if value, ok := _c.mutation.Portrait(); ok {
+		vv, err := entrobot.ValueScanner.Portrait.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entrobot.FieldPortrait, field.TypeJson, vv)
+		_node.Portrait = value
 	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
 		_spec.SetField(entrobot.FieldDateUpdated, field.TypeTime, value)

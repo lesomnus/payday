@@ -17,6 +17,8 @@ repository rather than behind a function call.
 - [7. The database](#7-the-database)
 - [8. The commands](#8-the-commands)
 - [9. Serving a browser](#9-serving-a-browser)
+- [10. Logging an error](#10-logging-an-error)
+- [11. Stopping](#11-stopping)
 
 ## 1. The stack
 
@@ -459,7 +461,7 @@ put in one happens for those too. What calls them, and what
 | what reads | through | `grpc.Method(ctx)` in your layer |
 | --- | --- | --- |
 | a caller, by the entity's own `Get` or `List` | every layer | that RPC: `/app.RobotService/Get` |
-| the gate, before a write: the row each edge it sets points at, and each row its name goes through ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)) | the layers behind the gate | the write: `/app.JointService/Add` |
+| the gate, before a write: the row each edge it sets points at ([permissions](permissions.md#what-the-gate-reads-and-what-it-does-not)) | the layers behind the gate | the write: `/app.JointService/Add` |
 | a search: each candidate an engine answered, or each type's `List` page by page, every row the caller may read ([search](search.md#what-a-layers-read-is-called-for)) | every layer | `/payday.ResourceService/Search` |
 | the resource stream, and an entity's own `Watch` | none: each reads at the sink | |
 | your own code, in process: a job, a test | the stack it is handed | nothing; `ok` is false |
@@ -640,16 +642,20 @@ recorder rather than to an option on `WithRecorder`. Give `WithRecorder` one
 neither dropping one nor appending in call order is a thing a framework should
 decide quietly.
 
-The write a recorder undid answers `Internal`, *record the write by <the RPC>:
-<the recorder's error>*, whatever code the recorder's error carried: a conflict
-on the trail's row is not the caller's conflict. Where the call's own context
-ended while the recorder wrote, and the recorder's error is that context's, it
-answers `Canceled` or `DeadlineExceeded` in the same words, as a write whose own
-statement was interrupted does. Beneath those words the error is still the
-recorder's: code of yours around the store, in the same process -- a layer, an
-interceptor -- reaches the driver's error with `errors.As`, so a transaction the
-database aborted reads the same whether it aborted the row's statement or the
-trail's. A client sees only the code and the words.
+The write a recorder undid answers `Internal`, *record the write by <the RPC>*,
+whatever code the recorder's error carried: a conflict on the trail's row is
+not the caller's conflict. The words name the RPC and nothing of what the
+recorder said, which is the store's and not the caller's to read. Where the
+call's own context ended while the recorder wrote, and the recorder's error is
+that context's, it answers `Canceled` or `DeadlineExceeded` in the same words,
+as a write whose own statement was interrupted does. Beneath those words the
+error is still the recorder's: code of yours around the store, in the same
+process -- a layer, an interceptor -- reaches the driver's error with
+`errors.As`, so a transaction the database aborted reads the same whether it
+aborted the row's statement or the trail's. A client sees only the code and the
+words; the recorder's error is on the server's log, once, at `ERROR` (see
+[what a handler's error becomes](#what-a-handlers-error-becomes)). Read
+the code and not the words: they are for a person.
 
 What to decide on is in `bare.Change` and in the frame:
 
@@ -887,8 +893,8 @@ The chain is built in `cmd/serve.go` and the order is readable there:
 
 ```go
 chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
-	WithUnary(auth.InterceptorUnary(h, Resolver(s.Ungated), s.Public)).
-	WithStream(auth.InterceptorStream(h, Resolver(s.Ungated), s.Public)).
+	WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
+	WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
 	WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 	With(s.accessed().Interceptor()).
 	With(gate.Interceptor(s.Policy)).
@@ -1006,6 +1012,16 @@ error under `err`, beside the service and method the logger of the call
 carries. The record of the call that follows it (`gRPC out`) says what the
 caller was told. So a call that failed is two lines on purpose: one says why,
 in words kept from the caller, and one says the call.
+
+A status passes as it is, and an `Internal` one that keeps an error beneath
+its own words -- a recorder's failure, above, or one of yours that answers a
+`GRPCStatus()` and an `Unwrap()` -- has that error logged the same way, once,
+at `ERROR`, as `answered Internal over a cause its words do not say`, with the
+same attributes and the cause under `err`. A status of any other code, or one
+that keeps nothing beneath it, logs nothing here. A route of yours answers by
+the same rule: `webcall.Refuse` (and `webcall.StatusOf`) logs the cause of
+such a status once -- not again when the chain `webcall.Call` ran it through
+already said it -- and a file route's store failure is said the same way.
 
 A cancelled call is the caller's, and is answered `Canceled` whatever the
 database said of the read it interrupted: PostgreSQL's driver wraps the
@@ -1759,6 +1775,70 @@ survives.
 generates, and in what `pd new` writes. It also pins the bridge's behaviour: a
 bridge that changes any of this fails that test in the pull request that moves
 it.
+
+## 11. Stopping
+
+An app told to stop -- `SIGTERM`, which `docker stop` and every orchestrator
+send, or Ctrl-C -- has one grace of five seconds from the signal,
+`cmd.ShutdownGrace`, for everything it is doing:
+
+1. **It takes no new call.** Both listeners close at once, and a call on a gRPC
+   connection that was already open is refused `Unavailable`, which a client
+   may try again elsewhere. A page's call the HTTP listener had taken by then
+   is not: gRPC asks the same tap of it since 1.86, and the tap lets it through.
+2. **What it holds is answered**, whichever listener it came in by. The HTTP
+   one is drained first and the gRPC server after it: a page's call is answered
+   by that server, whose `GracefulStop` would cut it at once.
+3. **What is still open when the grace is over is cut.** That is every stream,
+   since a `Watch` never ends on its own -- so an app with a page open takes
+   the whole five seconds, and one with none is gone as soon as it has answered.
+   What is cut has a second, `cmd.CutGrace`, to end, and a handler that does not
+   look at its context is not waited for past it.
+4. **The access record is written once more**, with what was read while it
+   stopped. Two seconds, `cmd.LastWrite`: a database that does not answer costs
+   those rows, and the log says how many.
+5. **What the server was built on is given back**, the broker's connections and
+   the pool's, in half a second at most, `cmd.CloseGrace`.
+6. **The telemetry's last batch is sent**, in a second at most,
+   `cli.TelemetryGrace`, and the process exits 0.
+
+So `Serve` returns within eight seconds, `cmd.ShutdownLimit`, and the process is
+gone **nine and a half seconds after the signal at the worst**: everything open
+that can be, a database that does not answer and a collector that does not
+either. `docker stop` waits ten before it kills and Kubernetes thirty, and that
+is what the parts are chosen against, which is why they are constants and no
+setting: a process killed part way does not say what it lost. A part you make
+longer is taken from another.
+
+With the telemetry's queue turned off (`sending_queue: {enabled: false}`) a
+collector that does not answer is outside that number. What is being answered
+keeps its five seconds, and the stop is longer by the exporter's `timeout` for
+each line it writes, ten seconds where nothing says otherwise, as every line of
+the app waits while it is up. An app that turns the queue off sets that timeout
+to what its stop can wait.
+
+The loops of [background work](#6-background-work) are told at the signal too,
+and have the same eight seconds beside `Serve` (`cmd.Beside`) to end the pass
+they are in and give their lease back. One that does not end with its context is
+left where it is when they are over, and goes with the process.
+
+The log says when a stop begins, and that the grace ran out when something was
+cut. With only the first, everything was answered. A loop that was left, and a
+broker or a pool that was not given back in time, are each a warning: neither is
+what a stop is like.
+
+A connection to the gRPC listener has five seconds to finish connecting, its TLS
+handshake with it, **while the app is up too** and not only as it stops: gRPC
+waits on one that has said nothing before it stops anything else, and its own
+limit is two minutes.
+
+Whoever sends the signal has to send it to the app: an image whose entrypoint is
+a shell script ends with `exec`, or the shell is what is told.
+
+It is `Serve`, `Beside` and `CloseWithin` in your `cmd/serve.go`, which your
+`cli/serve.go` calls; the signals are in your `main.go` and the last batch in
+your `cli/telemetry.go`. An app made before `pd new` wrote it so has [its own to
+change](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
 
 ## Where to go next
 

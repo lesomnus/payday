@@ -10,6 +10,9 @@ modules:
       # The overlays: fragments handed to protobuf-merge by path, naming types
       # that exist only after the merge. buf must not try to compile them.
       - internal/apptest/proto/ext
+  # A second app, linked into the test app's process: the smallest there is,
+  # for what two payday apps in one process do to each other.
+  - path: ./internal/apptest/second/proto
 deps:
   - buf.build/orm/orm
   - buf.build/patch/patch
@@ -32,5 +35,11 @@ lint:
     - RPC_RESPONSE_STANDARD_NAME
     - RPC_REQUEST_RESPONSE_UNIQUE
 breaking:
+  # FILE, and nothing weaker: it is what keeps a client another app generated
+  # with an earlier payday running on a later one, and each weaker category lets
+  # through a change that does not (docs/migrating.md, "What payday's own
+  # schema keeps for a client another app generated"). An exception here for a
+  # file under proto/ is a break of that, and internal/compat refuses it unless
+  # docs/migrating.md enters it.
   use:
     - FILE

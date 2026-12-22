@@ -80,8 +80,13 @@ import { SandboxLink } from './link.js'
 // `lib` -- see `index.ts` and `store/idb.ts` for why. Each is in a page, a
 // worker and Node, and the list is also the documentation of how little is
 // asked for.
-type AbortSignal = { readonly aborted: boolean }
-declare const AbortController: { new (): { readonly signal: AbortSignal; abort(): void } }
+export interface AbortSignal {
+	readonly aborted: boolean
+	readonly reason: unknown
+	addEventListener(type: 'abort', fn: () => void, opts?: { once?: boolean }): void
+	removeEventListener(type: 'abort', fn: () => void): void
+}
+declare const AbortController: { new (): { readonly signal: AbortSignal; abort(reason?: unknown): void } }
 
 interface MessagePortLike {
 	postMessage(v: unknown): void
@@ -144,6 +149,92 @@ export interface State {
 	readonly error: Error | undefined
 }
 
+/**
+ * Boot is how far this tab has got towards a server it can call, which is what
+ * a page shows while [start] has not answered and whenever the server is being
+ * started again afterwards.
+ *
+ * [Load] says how many bytes; this says what the wait is *for*, and the two
+ * are separate because most of a start has no bytes in it. After the last byte
+ * the module still has to finish compiling, a worker has to start, and the
+ * program has to run its init and -- the first time, on an empty database --
+ * make the schema and the first rows. None of that moves a bar, and a page
+ * that only has the bar shows a full one that does not go away.
+ *
+ * Told in order, each step once per attempt (a `retrying` each time), and with
+ * nothing implied by a count: a response whose length is not knowable -- [Load.total]
+ * 0, which a `.br` the template's build serves always is -- still gets
+ * `compiling` the moment its last byte is in. So "the bytes are done" is read
+ * off this and never inferred from `loaded === total`.
+ *
+ * The steps, by what a page might say:
+ *
+ *   - `loading`: this tab is reading the module. [Opts.onProgress] is told
+ *     the bytes from here until `compiling`, and [Load.from] says whether they
+ *     are the network's or the last visit's.
+ *   - `compiling`: every byte is in and the compiler is finishing. It
+ *     compiles as the bytes arrive, so this is usually short; read back from
+ *     the cache, where bytes arrive faster than they compile, it is most of
+ *     the wait.
+ *   - `starting`: the module is compiled and a server of it is being
+ *     started: a worker, the Go runtime, the program's init and its seed.
+ *     [Opts.readyTimeoutMs] is how long this may take. A reset is this and
+ *     `ready` and nothing before them, since the module is already compiled.
+ *   - `waiting`: `shared` only. This tab is waiting for a server another tab
+ *     runs -- for the tab that holds the lock to say it is up, or for one to
+ *     take the lock. It is also where every tab starts, until it knows whether
+ *     it is the one to load the module. A tab that waits is told no bytes and
+ *     no `compiling`: those happen in the other tab.
+ *   - `retrying`: a server did not start, or stopped on its own, and another
+ *     attempt will be made; see [Boot.error] and [Boot.at]. What follows it is
+ *     `waiting` or `loading` as the next attempt begins -- so a page that wants
+ *     to keep the reason on the screen keeps it itself until `ready`.
+ *   - `ready`: this tab is connected, and a call made now is answered. It is
+ *     [State.connected] becoming true, said here too so that one callback
+ *     describes the whole wait.
+ *
+ * A failure no attempt will follow is not a step: the start this tab is
+ * waiting on rejects with it, and a server of a tab's own that stops after
+ * that says so in [State] and is started again only by [Sandbox.reset]. The
+ * next attempt is a new one all the same, and says its steps again: a reset
+ * of a tab's own that failed and is asked again is `starting`, `starting`,
+ * `ready` -- the second `starting` being the one a page that drew the
+ * failure needs, to know the retry began.
+ *
+ * The same steps describe a start in the middle of a session. In `shared`,
+ * when the tab running the server goes, the tab that takes over says
+ * `loading` and is told [Opts.onProgress] again -- it loads the module afresh,
+ * from the cache when it can -- and the others say `waiting`; every tab ends on
+ * `ready`.
+ */
+export type Boot =
+	| { readonly step: 'loading' | 'compiling' | 'waiting' | 'ready' }
+	/** Reopening a generation that previously reached ready, independent of module caching. */
+	| { readonly step: 'starting'; readonly reopening?: boolean }
+	| {
+		readonly step: 'retrying'
+
+		/**
+		 * Why the last attempt failed -- also [State.error]. In a tab that
+		 * waits it is the message the failing tab posted, as an `Error` with
+		 * that message and nothing else: its stack and cause stayed in that
+		 * tab.
+		 */
+		readonly error: Error
+
+		/**
+		 * When this tab will itself try again, as `Date.now()` reads, or
+		 * `undefined` when it does not know.
+		 *
+		 * It is known only to the tab whose server failed, after a wait that
+		 * doubles each time (1s to 30s). Every other tab keeps asking for the
+		 * lock, and any of them may take it first and try at once -- so in a
+		 * tab that waits this is `undefined`, and the next step says when an
+		 * attempt began.
+		 */
+		readonly at: number | undefined
+	}
+
 /** Validator is what names one build of the module, as the server said it. */
 export interface Validator {
 	readonly etag?: string
@@ -186,8 +277,13 @@ export interface Module {
 	 * program's environment, and nothing is handed over without one: `tab`
 	 * passes the page's [Opts.env] or none, and its server keeps everything
 	 * in memory either way.
+	 *
+	 * `signal` abandons a start in progress: it rejects with the signal's
+	 * reason and takes down whatever it had started, the worker above all --
+	 * one left to finish starting would hold the files' store of the
+	 * generation the next leader is about to open.
 	 */
-	start(env?: Record<string, string>): Promise<Host>
+	start(env?: Record<string, string>, signal?: AbortSignal): Promise<Host>
 }
 
 /**
@@ -237,8 +333,12 @@ export interface Channel {
 
 /** Deps is what this needs from a page, handed in. */
 export interface Deps {
-	/** load fetches and compiles the module, and starts nothing. */
-	load(): Promise<Module>
+	/**
+	 * load fetches and compiles the module, and starts nothing. `compiling`
+	 * is told once every byte is in, which only the loader can see; `signal`
+	 * abandons the load, the download with it.
+	 */
+	load(how?: { compiling?: () => void; signal?: AbortSignal }): Promise<Module>
 
 	/**
 	 * probe asks the origin whether the module it serves now is still the one
@@ -325,7 +425,11 @@ export type Message =
 	| { pdsandbox: 'starting'; leader: string }
 	/** The leader, with the server up. */
 	| { pdsandbox: 'up'; leader: string; generation: string; validator?: Validator }
-	/** The leader, stopping on purpose, and why if it is a failure. */
+	/**
+	 * The leader, stopping on purpose, and why if it is a failure. A failure
+	 * is also how a tab waiting on a reset learns it failed: see
+	 * [Shared.resetFailed].
+	 */
 	| { pdsandbox: 'going'; leader: string; error?: string }
 	/** A tab asking the leader for a connection to the server. */
 	| { pdsandbox: 'open'; leader: string; tab: string; conn: number }
@@ -377,11 +481,20 @@ function fresh(): string {
 let warned = false
 
 /**
+ * How is what a page asks of a start beyond the module and the mode:
+ * [Opts.signal] and [Opts.onBoot].
+ */
+export interface How {
+	readonly signal?: AbortSignal
+	readonly onBoot?: (v: Boot) => void
+}
+
+/**
  * begin starts a sandbox in the mode asked for: a server of this tab's own, or
  * a share of the origin's. `env` is the page's environment for the server
  * ([Opts.env]), handed to every server this tab starts.
  */
-export async function begin(mode: Mode, name: string, deps: Deps, env?: Record<string, string>): Promise<Sandbox> {
+export async function begin(mode: Mode, name: string, deps: Deps, env?: Record<string, string>, how: How = {}): Promise<Sandbox> {
 	const taken = Object.keys(env ?? {}).filter((k) => k.startsWith(RESERVED))
 	if (taken.length > 0) {
 		// Refused in every mode, although only `shared` sets one now: a page
@@ -390,13 +503,17 @@ export async function begin(mode: Mode, name: string, deps: Deps, env?: Record<s
 		throw new Error(`payday sandbox: env sets ${taken.join(', ')}, and names starting with ${RESERVED} are reserved for the sandbox: it decides ${SANDBOX_DIR}, the directory of each generation of data, and a page that set it would point two generations at one database`)
 	}
 
+	// Before anything is asked for, so that a start abandoned already takes
+	// nothing -- no lock, no channel, no download.
+	if (how.signal?.aborted) throw how.signal.reason
+
 	// A copy, so that a page changing its object afterwards does not change
 	// what a reset, or the next leader in this tab, starts a server with.
 	const own = env === undefined ? undefined : { ...env }
 
 	if (mode === 'shared') {
 		const can = deps.sharing()
-		if (can !== undefined) return Shared.open(name, can.locks, can.channel(channelName(name)), can.keep, deps, own)
+		if (can !== undefined) return Shared.open(name, can.locks, can.channel(channelName(name)), can.keep, deps, own, how)
 
 		// Said rather than refused: a page reached at `http://192.168.x.x:5173`
 		// has no Web Locks, and a sandbox that works there alone is more use
@@ -408,18 +525,96 @@ export async function begin(mode: Mode, name: string, deps: Deps, env?: Record<s
 		}
 	}
 
-	return solo(deps, own)
+	return solo(deps, own, how)
+}
+
+/**
+ * Told is how [Opts.onBoot] is told: each step once, a page's callback that
+ * throws is the page's own, and nothing after the start was abandoned or the
+ * sandbox closed -- a page that left is not told what it left behind.
+ */
+class Told {
+	private last: Boot['step'] | undefined
+	private quiet = false
+
+	constructor(private readonly fn: ((v: Boot) => void) | undefined) {}
+
+	say(v: Boot): void {
+		if (this.quiet || this.fn === undefined) return
+		// A `retrying` each time: it is another failure, with its own reason.
+		if (v.step !== 'retrying' && v.step === this.last) return
+		this.last = v.step
+		try { this.fn(v) } catch { /* the page's own */ }
+	}
+
+	hush(): void {
+		this.quiet = true
+	}
+
+	/**
+	 * forget is an attempt that ended in a failure nothing will try again,
+	 * which no step says: the next attempt's first step is news, even where
+	 * it is the step this one ended on.
+	 */
+	forget(): void {
+		this.last = undefined
+	}
+}
+
+/**
+ * abortable is `p`, or the signal's reason the moment it is aborted. What `p`
+ * answers after that is nobody's, so it goes to `drop` -- a server started for
+ * a page that stopped waiting for it is a server to stop.
+ *
+ * It does not rely on `p` heeding the signal, although what this package hands
+ * it does: a start that is abandoned is abandoned now, whatever is underneath.
+ */
+export function abortable<T>(p: Promise<T>, signal: AbortSignal | undefined, drop?: (v: T) => void): Promise<T> {
+	if (signal === undefined) return p
+	return new Promise<T>((resolve, reject) => {
+		const stop = () => reject(signal.reason)
+		if (signal.aborted) stop()
+		else signal.addEventListener('abort', stop, { once: true })
+		p.then(
+			(v) => {
+				signal.removeEventListener('abort', stop)
+				if (signal.aborted) drop?.(v)
+				else resolve(v)
+			},
+			(e) => {
+				signal.removeEventListener('abort', stop)
+				reject(e)
+			},
+		)
+	})
 }
 
 /** solo is a server of this tab's own, which is what `tab` always was. */
-async function solo(deps: Deps, env: Record<string, string> | undefined): Promise<Sandbox> {
-	const mod = await deps.load()
-	let host = await mod.start(env)
+async function solo(deps: Deps, env: Record<string, string> | undefined, how: How): Promise<Sandbox> {
+	const told = new Told(how.onBoot)
+	const signal = how.signal
+
+	let mod: Module
+	let host: Host
+	try {
+		told.say({ step: 'loading' })
+		mod = await abortable(deps.load({ compiling: () => told.say({ step: 'compiling' }), ...(signal === undefined ? {} : { signal }) }), signal)
+		told.say({ step: 'starting' })
+		host = await abortable(mod.start(env, signal), signal, (h) => h.close())
+	} catch (e) {
+		told.hush()
+		throw e
+	}
+
 	const link = new SandboxLink(host.dial())
 	const watchers = new Set<(s: State) => void>()
 	let state: State = { role: 'solo', connected: true, generation: fresh(), error: undefined }
 	let closed = false
 	let resetting: Promise<void> | undefined
+
+	// The server this tab means to be running: not one it stopped itself, for
+	// a reset or a close, whose `exited` settles all the same.
+	let serving: Host | undefined = host
 
 	const set = (next: Partial<State>) => {
 		state = { ...state, ...next }
@@ -428,16 +623,36 @@ async function solo(deps: Deps, env: Record<string, string> | undefined): Promis
 		}
 	}
 
+	// A server that ends on its own -- a panic, a `log.Fatal` after it was up,
+	// a `main` that returned -- is a server this tab no longer has, and its
+	// calls would otherwise fail with nothing in `state` to say why. Nothing
+	// starts it again: in `tab` there is no other tab to, and a server that
+	// exited once is likely to again. [Sandbox.reset] does, when asked.
+	const watchExit = (h: Host) => {
+		void h.exited.then((cause) => {
+			if (serving !== h) return
+			serving = undefined
+			const error = asError(cause ?? 'the sandbox server exited')
+			link.detach(error)
+			set({ connected: false, error })
+		})
+	}
+	watchExit(host)
+	told.say({ step: 'ready' })
+
 	// A new server of the module already loaded: its database is in its
 	// memory, so a new server is all a reset of it is.
 	const reset = async () => {
 		if (closed) throw new Error('payday sandbox: reset of a sandbox that was closed')
 		link.detach('the sandbox is being reset')
 		set({ connected: false })
+		serving = undefined
 		host.close()
+		told.say({ step: 'starting' })
 		try {
 			host = await mod.start(env)
 		} catch (e) {
+			told.forget()
 			set({ error: asError(e) })
 			throw e
 		}
@@ -445,8 +660,11 @@ async function solo(deps: Deps, env: Record<string, string> | undefined): Promis
 			host.close()
 			return
 		}
+		serving = host
+		watchExit(host)
 		link.attach(host.dial())
 		set({ connected: true, generation: fresh(), error: undefined })
+		told.say({ step: 'ready' })
 	}
 
 	return {
@@ -464,6 +682,8 @@ async function solo(deps: Deps, env: Record<string, string> | undefined): Promis
 		close: () => {
 			if (closed) return
 			closed = true
+			told.hush()
+			serving = undefined
 			link.close()
 			host.close()
 			if (!state.connected) return
@@ -523,6 +743,12 @@ interface Term {
 	generation: string | undefined
 	checking: boolean
 	resetting: boolean
+	/**
+	 * What abandons what this term is doing -- the load, the server's start --
+	 * once it is over: a worker still starting for a term that ended would
+	 * hold the store the next one is about to open.
+	 */
+	readonly stop: { readonly signal: AbortSignal; abort(reason?: unknown): void }
 	/** The leader's end of each relayed connection, by `tab/conn`. */
 	readonly conns: Map<string, MessagePortLike>
 	/** The request for each connected tab's lock, granted when it is gone. */
@@ -537,6 +763,7 @@ class Shared {
 	private state: State = { role: 'follower', connected: false, generation: undefined, error: undefined }
 	private readonly watchers = new Set<(s: State) => void>()
 	private closed = false
+	private readonly told: Told
 
 	// As a follower: the leader this tab is connected to, and through what.
 	private leader: string | undefined
@@ -545,6 +772,10 @@ class Shared {
 	// arrive after its successor's `starting`; connecting to it would be a
 	// connection nobody answers once the successor lets the lock go too.
 	private latest: string | undefined
+	// The last leader this tab was connected to, which [leader] forgets once
+	// it goes: a reset's `going` is two, and the second is the one that says
+	// whether the new server started.
+	private followed: string | undefined
 	private conn: { relay: Relay; conn: Conn } | undefined
 	private conns = 0
 	private probed = false
@@ -569,23 +800,36 @@ class Shared {
 		private readonly keep: Keep,
 		private readonly deps: Deps,
 		private readonly env: Record<string, string> | undefined,
-	) {}
+		onBoot: ((v: Boot) => void) | undefined,
+	) {
+		this.told = new Told(onBoot)
+	}
 
-	static async open(name: string, locks: Locks, channel: Channel, keep: Keep, deps: Deps, env: Record<string, string> | undefined): Promise<Sandbox> {
-		const s = new Shared(name, locks, channel, keep, deps, env)
+	static async open(name: string, locks: Locks, channel: Channel, keep: Keep, deps: Deps, env: Record<string, string> | undefined, how: How = {}): Promise<Sandbox> {
+		const s = new Shared(name, locks, channel, keep, deps, env, how.onBoot)
 		const ready = new Promise<void>((resolve, reject) => { s.settle = { resolve, reject } })
+		const signal = how.signal
+
+		// Until this tab knows whether it is the one to load the module, it is
+		// waiting for a server -- whoever's it turns out to be.
+		s.told.say({ step: 'waiting' })
 
 		try {
 			// Held before anything is posted, so that by the time a leader
 			// asks for it -- having been told this tab exists -- it is this
 			// tab's and is granted only when the tab is gone.
-			await new Promise<void>((granted, failed) => {
-				locks.request(tabLock(name, s.id), {}, () => {
+			await abortable(new Promise<void>((granted, failed) => {
+				locks.request(tabLock(name, s.id), signal === undefined ? {} : { signal }, () => {
+					// Granted as it was abandoned: nobody is left to let it go.
+					if (signal?.aborted) return
 					granted()
 					return new Promise<void>((release) => { s.releaseTab = release })
 				}).catch(failed)
-			})
+			}), signal)
 		} catch (e) {
+			// Granted in the moment it was abandoned is still held: let go.
+			s.releaseTab?.()
+			s.told.hush()
 			channel.close()
 			throw e
 		}
@@ -594,11 +838,26 @@ class Shared {
 		s.queue()
 		s.post({ pdsandbox: 'who', tab: s.id })
 
+		// Abandoned while it waits -- for the lock, for a leader to say it is
+		// up, for its own server to start -- is the start rejecting with the
+		// reason and [close] taking everything back: the term and its worker,
+		// the lock asked for, the channel, this tab's lock. After the start is
+		// over the signal means nothing; stopping a sandbox that started is
+		// what `close` is for.
+		const abandon = () => {
+			const waiting = s.settle
+			s.settle = undefined
+			waiting?.reject(signal?.reason)
+		}
+		signal?.addEventListener('abort', abandon, { once: true })
+
 		try {
 			await ready
 		} catch (e) {
 			s.close()
 			throw e
+		} finally {
+			signal?.removeEventListener('abort', abandon)
 		}
 
 		const link = s.link
@@ -629,6 +888,7 @@ class Shared {
 			this.settle.resolve()
 			this.settle = undefined
 		}
+		if (now.connected && !was.connected) this.told.say({ step: 'ready' })
 		for (const fn of [...this.watchers]) {
 			// One page's watcher throwing is not a reason for another's not to
 			// hear, nor for this tab to stop following its leader.
@@ -647,15 +907,26 @@ class Shared {
 				// Another tab holds the lock, so whatever this one was
 				// connected to is gone.
 				this.latest = m.leader
-				if (this.term === undefined) this.lost('the tab running the sandbox server changed')
+				if (this.term === undefined) {
+					this.lost('the tab running the sandbox server changed')
+					this.told.say({ step: 'waiting' })
+				}
 				return
 			case 'up':
 				if (this.term === undefined) this.found(m.leader, m.generation, m.validator)
 				return
 			case 'going': {
-				if (this.term !== undefined || m.leader !== this.leader) return
-				const error = m.error === undefined ? undefined : new Error(m.error)
+				if (this.term !== undefined) return
+				const error = typeof m.error === 'string' ? new Error(m.error) : undefined
+
+				// The leader this tab is connected to; or, waiting, the last tab
+				// to say it took the lock -- whose start it is waiting on -- or
+				// failing that the one it followed until its first `going`. A
+				// leader older than those is old news.
+				if (m.leader !== (this.leader ?? this.latest ?? this.followed)) return
 				this.lost(error ?? 'the tab running the sandbox server stopped it', error)
+				if (error !== undefined) this.resetFailed(error)
+				this.told.say(error === undefined ? { step: 'waiting' } : { step: 'retrying', error, at: undefined })
 				return
 			}
 			case 'open':
@@ -690,6 +961,7 @@ class Shared {
 		this.drop()
 
 		this.leader = leader
+		this.followed = leader
 		const relay = new Relay(this.channel, leader, this.id, ++this.conns)
 		this.post({ pdsandbox: 'open', leader, tab: this.id, conn: relay.conn })
 
@@ -741,6 +1013,7 @@ class Shared {
 		// listening. Either way there is a leader, so ask it to say so.
 		this.conn = undefined
 		this.lost('the sandbox server closed the connection')
+		this.told.say({ step: 'waiting' })
 		this.post({ pdsandbox: 'who', tab: this.id })
 	}
 
@@ -763,7 +1036,7 @@ class Shared {
 
 		let release!: () => void
 		const held = new Promise<void>((r) => { release = r })
-		const term: Term = { id: fresh(), release, module: undefined, host: undefined, generation: undefined, checking: false, resetting: false, conns: new Map(), tabs: new Map() }
+		const term: Term = { id: fresh(), release, module: undefined, host: undefined, generation: undefined, checking: false, resetting: false, stop: new AbortController(), conns: new Map(), tabs: new Map() }
 
 		// Before anything is loaded: see `starting` on [Message].
 		this.post({ pdsandbox: 'starting', leader: term.id })
@@ -772,6 +1045,9 @@ class Shared {
 		this.term = term
 		this.set({ role: 'leader', connected: false })
 
+		// Every term loads the module afresh, which is why a tab that takes
+		// over in the middle of a session is told the bytes again.
+		this.told.say({ step: 'loading' })
 		void this.boot(term)
 		return held
 	}
@@ -779,7 +1055,7 @@ class Shared {
 	private async boot(term: Term): Promise<void> {
 		let mod: Module
 		try {
-			mod = await this.deps.load()
+			mod = await this.deps.load({ compiling: () => { if (this.term === term) this.told.say({ step: 'compiling' }) }, signal: term.stop.signal })
 		} catch (e) {
 			this.stepDown(term, { error: asError(e) })
 			return
@@ -787,7 +1063,8 @@ class Shared {
 		if (this.term !== term) return
 		term.module = mod
 
-		await this.run(term, this.generation(mod))
+		const { generation, reopening } = this.generation(mod)
+		await this.run(term, generation, reopening)
 	}
 
 	/**
@@ -795,11 +1072,11 @@ class Shared {
 	 * for the name, unless it is of another build or no server ever came up
 	 * on it, and then a new one, kept before anything is made in it.
 	 */
-	private generation(mod: Module): string {
+	private generation(mod: Module): { generation: string; reopening: boolean } {
 		const kept = this.readKept()
-		if (kept !== undefined && kept.up && !differs(kept.validator, mod.validator)) return kept.generation
+		if (kept !== undefined && kept.up && !differs(kept.validator, mod.validator)) return { generation: kept.generation, reopening: true }
 
-		return this.begin(mod)
+		return { generation: this.begin(mod), reopening: false }
 	}
 
 	/** begin is a new generation of data, kept as made by `mod` and not yet up. */
@@ -813,7 +1090,7 @@ class Shared {
 	 * run starts the server on `generation`, once every other generation's
 	 * directory is gone, and says so once it is up.
 	 */
-	private async run(term: Term, generation: string): Promise<void> {
+	private async run(term: Term, generation: string, reopening = false): Promise<void> {
 		const mod = term.module
 		if (mod === undefined) return
 
@@ -829,10 +1106,11 @@ class Shared {
 
 		let host: Host
 		let direct: Transport
+		this.told.say({ step: 'starting', reopening })
 		try {
 			// This tab's `env`, which is the server's for every tab while
 			// this one leads: see [Opts.env].
-			host = await mod.start(envOf(this.env, this.name, generation))
+			host = await mod.start(envOf(this.env, this.name, generation), term.stop.signal)
 		} catch (e) {
 			this.stepDown(term, { error: asError(e) })
 			return
@@ -979,6 +1257,7 @@ class Shared {
 	private stepDown(term: Term, how: { error?: Error; again?: boolean }): void {
 		if (this.term !== term) return
 		this.term = undefined
+		term.stop.abort(how.error ?? new Error('payday sandbox: the term ended'))
 
 		this.post({ pdsandbox: 'going', leader: term.id, ...(how.error === undefined ? {} : { error: how.error.message }) })
 		for (const ctl of term.tabs.values()) ctl.abort()
@@ -989,6 +1268,7 @@ class Shared {
 		this.link.detach(how.error ?? 'the tab running the sandbox server stopped it')
 		this.set({ role: 'follower', connected: false, ...(how.error === undefined ? {} : { error: how.error }) })
 		term.release()
+		if (how.error !== undefined) this.resetFailed(how.error)
 
 		const waiting = this.settle
 		if (how.error !== undefined && waiting !== undefined) {
@@ -1001,15 +1281,49 @@ class Shared {
 
 		if (this.closed) return
 		if (how.error === undefined) {
+			this.told.say({ step: 'waiting' })
 			if (how.again !== false) this.queue()
 			return
 		}
 
 		this.failures++
+		const wait = backoff(this.failures)
+		this.told.say({ step: 'retrying', error: how.error, at: Date.now() + wait })
 		this.retry = setTimeout(() => {
 			this.retry = undefined
 			this.queue()
-		}, backoff(this.failures))
+		}, wait)
+	}
+
+	/**
+	 * resetFailed is a server failing while this tab waits on a reset it
+	 * asked for: the reset rejects with why, whichever server it was.
+	 *
+	 * Whichever, and not only the one the reset itself started, because each
+	 * is the start the reset is waiting for. The server of the new generation
+	 * not starting is the plain case; after it, the next tab to take the lock
+	 * starts on a new generation of its own -- the one that failed was never
+	 * up -- and that start failing is the same reset failing again, one try
+	 * later. Telling them apart would take a name on the channel for "the
+	 * start a reset asked for", which a tab of an earlier build would not
+	 * send, and a reset that waited on the ones it could not tell apart would
+	 * be the reset that never answers. And a leader whose server stops before
+	 * it acted on the reset -- it exited on its own -- is a reset that did not
+	 * happen, for a reason worth saying: asking again asks whoever is up next.
+	 *
+	 * A leader that goes without a failure -- closed, or handing over to a
+	 * rebuilt module -- rejects nothing: the reset is asked again of the next
+	 * leader, see [resetDone]. Nor does a failure this tab hears of only as
+	 * old news; see `going` in [receive].
+	 *
+	 * The tab that held the lock goes on as any leader whose server failed
+	 * does: a wait, and the lock asked for again.
+	 */
+	private resetFailed(error: Error): void {
+		const r = this.resetting
+		if (r === undefined) return
+		this.resetting = undefined
+		r.reject(error)
 	}
 
 	/** accept is a tab asking for a connection to the server this tab runs. */
@@ -1099,6 +1413,7 @@ class Shared {
 
 	close(): void {
 		if (this.closed) return
+		this.told.hush()
 		const term = this.term
 		if (term !== undefined) this.stepDown(term, { again: false })
 		this.closed = true

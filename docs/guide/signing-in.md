@@ -14,8 +14,8 @@ and where sessions live.
 sessions := authsession.New(store)
 
 chain := grpcx.Serving(ctx).
-	WithUnary(auth.InterceptorUnary(sessions.Handler(), Resolver(s.Ungated), public)).
-	WithStream(auth.InterceptorStream(sessions.Handler(), Resolver(s.Ungated), public))
+	WithUnary(auth.InterceptorUnary(pd.App, sessions.Handler(), Resolver(s.Ungated), public)).
+	WithStream(auth.InterceptorStream(pd.App, sessions.Handler(), Resolver(s.Ungated), public))
 
 // ... and on the HTTP listener, which is the mux `web.New` answered:
 h.Handle("GET /session", sessions.Serve(login))
@@ -129,6 +129,194 @@ So the question is not "password or OIDC" and not even "one relying party or
 many". It is **who is holding the credential** — a browser being sent somewhere
 to sign in, or a caller presenting a string.
 
+## Signing a page in through the issuer
+
+`authoidc.Page` is the relying party: the sign-in that goes to the issuer, the
+callback that comes back from it, and the sign-out, ending in the same session
+`Serve` mints. What an app writes is its configuration and one function:
+
+```go
+// auth:
+//   oidc:
+//     issuer: https://sso.example.com
+//     client_id: widget
+//     client_secret: ${env:WIDGET_OIDC_SECRET}
+//     origin: https://widget.example.com
+var c authoidc.PageConfig // read from the app's file, as its other blocks are
+
+sessions := authsession.New(store)
+page, err := authoidc.NewPage(c, sessions,
+	authoidc.WithPageSession(func(ctx context.Context, s authoidc.PageSignedIn) (authsession.Session, error) {
+		// Who `sub` is here, and whether this app serves them.
+		h, err := holders.BySubject(ctx, s.IdToken.Subject)
+		if err != nil {
+			return authsession.Session{}, err
+		}
+		return authsession.Session{Id: h.Id, TenantId: h.Tenant, Grant: frame.Whole()}, nil
+	}))
+if err != nil {
+	return err
+}
+page.Mount(h) // the mux web.New answered, beside sessions.Serve
+```
+
+```
+GET  /oidc/login?next=/somewhere   to the issuer: state, nonce, PKCE
+GET  /oidc/callback                the code exchanged, the ID token checked, a session
+POST /oidc/logout                  the session ended here, then at the issuer
+```
+
+The client is a confidential one with the authorization code grant, registered
+with `client_secret_basic`, `page.Redirect()` (`<origin>/oidc/callback`) as its
+redirect and `<origin>/` as where a sign-out may come back to.
+
+**Who it serves.** Without `WithPageSession`, everybody the issuer signs in is
+served, as their `sub`, with the whole grant. An app behind an issuer it
+shares with other apps says who it serves with `WithPageSession`, and refuses
+the rest there.
+
+A button that names an issuer's connection, or a `login_hint`, is
+`WithAuthParams`; the parameters a sign-in is held by -- `state`, `nonce`,
+`redirect_uri` and the rest -- are not an app's to set, and a parameter given
+twice refuses the sign-in, since an authorization request may not carry one
+twice and an issuer reads it as it pleases.
+
+**What it holds a sign-in to.** The round trip is carried in a cookie of its
+own, `__Host-pd_oidc`, sealed under a key drawn from the client's secret: the
+state the issuer must send back, the nonce the ID token must carry, the PKCE
+verifier (S256) the code must be redeemed with, and where to land. It is
+`HttpOnly`, `Secure` and `SameSite=Lax` -- not `Strict`, because the browser
+comes back from the issuer by a redirect from another site, which carries a
+`Lax` cookie and not a `Strict` one. A callback is refused without that
+cookie, which is what stops somebody else's callback signing this browser in
+as them (login CSRF); the callback clears it whatever it answers, and the code
+is spent at the issuer, so a flow finishes once. It is one cookie per browser,
+so one sign-in at a time: a second begun in another tab replaces the first's
+flow, and the first's callback is refused. A response that names another
+issuer as `iss`, or names none when the issuer's discovery says it always
+does (RFC 9207), is refused before its code is redeemed. The ID token is
+go-oidc's to verify -- signature, issuer, audience, expiry -- and then `azp`,
+the nonce, `at_hash` when present, `sub`, and `auth_time` when `max_age` was
+asked for. A session the browser held before is ended, not left beside the new
+one.
+
+**Where it lands.** `next` is a path on this origin and nothing else: an
+absolute URL, `//elsewhere` and `/\elsewhere` land on `/`.
+
+**The issuer.** HTTPS, or HTTP on a loopback address -- and the same of every
+endpoint discovery publishes, since that is where the code, the verifier and
+the secret go. The secret is sent in the `Authorization` header and nowhere
+else. Every call has a deadline (ten seconds unless the client given with
+`WithPageClient` says another), an answer is read to 1 MiB, and a redirect is
+not followed. Nothing is asked until the first browser comes, so an app whose
+issuer is down still starts; what discovery found is then kept for the life
+of the process -- keys rotate under it, an endpoint the issuer moves takes a
+restart. An issuer that did not answer is asked once for all the sign-ins
+waiting on it, and remembered as down for five seconds (`IssuerRetry`), so a
+burst is told at once rather than queueing. What a refused sign-in says to the browser is one
+sentence; why, without any code or token, goes to the log.
+
+**Signing out** is a form that posts to `/oidc/logout` from the app's own page:
+
+```html
+<form method="post" action="/oidc/logout"><button>Sign out</button></form>
+```
+
+It ends the session here, then sends the browser to the issuer's end-session
+endpoint with the ID token as `id_token_hint` -- kept in `Session.Held` for that
+and nothing else -- and back to `post_logout`. Ended here alone, the next
+sign-in would find the issuer still remembering the browser and come back
+signed in without asking anybody. It is refused from another origin: a cross-site
+POST carries no `Lax` cookie, but its answer would still clear the cookie, which
+is a sign-out any page could cause.
+
+## Signing a terminal in through the issuer
+
+`authoidc.Terminal` is the same sign-in for the app's command line: `<app>
+login`, the login file, the access token every command presents, and `<app>
+logout`. What an app writes is its configuration, two commands, and the
+credentials on the connection its `pdcmd.Connector` makes:
+
+```go
+// auth:
+//   oidc:
+//     issuer: https://sso.example.com
+//     client_id: widget-cli
+//     audience: widget
+var c authoidc.TerminalConfig // read from the app's file, as its other blocks are
+
+terminal := func(ctx context.Context) (*authoidc.Terminal, error) {
+	if c.File == "" {
+		f, err := authoidc.DefaultLoginFile("widget") // <user config dir>/widget/login.json
+		if err != nil {
+			return nil, err
+		}
+		c.File = f
+	}
+	return authoidc.NewTerminal(c)
+}
+root.Commands = append(root.Commands, pdcmd.NewCmdLogin(terminal), pdcmd.NewCmdLogout(terminal))
+
+// and where the Connector dials:
+t, err := terminal(ctx)
+conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(tlsCreds), grpc.WithPerRPCCredentials(t.Credentials()))
+```
+
+The client is a public one -- a terminal keeps no secret -- registered with the
+authorization code grant and `http://127.0.0.1/callback` (and
+`http://[::1]/callback`) as its redirect, any port, with the device grant, and
+with refresh; the access tokens are for the API, which reads them with
+`Config.AccessToken`.
+
+The scopes asked for are `openid offline_access` unless `scopes` says others.
+Hydra's customary word for a refresh token is `offline`, and a client
+registered with `offline` and not `offline_access` is answered `invalid_scope`
+when it asks for `offline_access`. Ask for the word the client is registered
+with: `scopes: [openid, offline]`. Hydra also needs `audience`, registered
+among the client's audiences: without it the access token's `aud` is empty and
+the API refuses it. Its access tokens are
+typed `JWT`, which the API takes with [`UntypedAccessToken`](access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
+
+**Two ways in.** With a browser on this machine, `login` opens it, and the
+issuer sends it back to a listener on loopback on a port the system chose, with
+a code redeemed by PKCE (RFC 8252). The listener binds `127.0.0.1` or `[::1]`
+and nothing else, answers only its own host name, takes the one callback that
+carries this sign-in's state -- and names the issuer, as the page's must -- and
+closes; the page the browser is shown says signed in -- once the login is
+kept, not when the code arrives -- or not, and nothing more. Over SSH or with
+no display -- or with `--device` -- it is the device grant (RFC 8628): a code
+to approve in a browser anywhere, polled for no faster than the issuer's `interval`, five seconds
+slower each time it says `slow_down`. The address and the code it prints are
+the issuer's answer and are held before they are printed: the address HTTPS
+(or HTTP on loopback), and neither with a control or format character in it,
+or the sign-in is refused. The device authorization is sent
+`client_id`, `scope` and `audience` and nothing else; never `max_age`, which
+the grant has no way to honour.
+
+**What it keeps.** The access, refresh and ID tokens, in the login file: 0600,
+in a directory held to 0700, written to a temporary file and renamed over the
+old one, and never printed. It is opened once and what was opened is checked:
+anything but a regular file -- a link at the path, say -- and a file another
+user could read are refused rather than used. A token that is the ID token, or an ID token that does not verify,
+is for another client, carries another nonce or after a renewal names somebody
+else, is refused at sign-in and kept nowhere.
+
+**Renewal.** An access token is renewed a minute before it ends, holding a lock
+on the file and reading it again under the lock: two commands at once spend the
+refresh token once, and the second finds the first's renewal rather than
+presenting a refresh token the issuer has already rotated -- which an issuer
+that detects reuse answers by ending the whole sign-in. A refresh token the
+issuer refuses forgets the login, and the next command says to sign in again.
+
+**Signing out** removes the file first, whatever the issuer says, then revokes
+the refresh token and the access token (RFC 7009) within ten seconds. `logout`
+says whether the issuer took it, since a refresh token it did not take is still
+good there until it expires.
+
+**The issuer** is held as the page's is: HTTPS or loopback HTTP, every endpoint
+it publishes too, a deadline on every call, 1 MiB to an answer, no redirect
+followed, and no token or code in any error.
+
 ## Accepting a token another server issued
 
 An opaque token carries nothing. That is what makes it revocable and it is also
@@ -157,6 +345,7 @@ operator decides which of them may ask.
 | | |
 | --- | --- |
 | who the bearer is | an identifier, or a `tenant`/`alias` pair |
+| which credential it is | the identifier of the store's row for it, opaque to payday |
 | what the token was narrowed to | the three axes of a `frame.Grant` |
 | when it stops working | so that a stream is cut by it |
 | **what they may do in your app** | **does not cross.** Your policy decides, unchanged |
@@ -196,6 +385,13 @@ token is minted. A store that keeps none leaves it empty, and the app reads an
 empty scope; see [a token that reaches some of your
 rows](permissions.md#a-token-that-reaches-some-of-your-rows).
 
+Which credential the token is goes in `Identity.CredentialId`: the identifier
+of the store's row for the key or the delegation, so that the calling app can
+name it back — to end it, say. It is not a secret and must not be the token or
+anything made from it. A store that leaves it empty is one the app reads no
+credential from; see [which credential a call came
+with](permissions.md#which-credential-a-call-came-with).
+
 ### It asks on every request
 
 There is no cache, deliberately: a token revoked a second ago stops working now,
@@ -225,6 +421,13 @@ type Store interface {
 A store may forget a session whenever it likes. Expiry is checked by the handler
 regardless, so a cache with a TTL is a legitimate store and a table you never
 sweep is too.
+
+A store keeps `Session.CredentialId` as it keeps the rest; a table may make it
+the row's identifier. `Mint` fills it with a fresh UUID when the session it is
+given has none, and a sign-in that already knows its row sets it. It is what a
+call made with the session carries as `frame.Frame.CredentialId`, so an app can
+name "this session". It is never the key. A store that answers none is a
+session the frame says nothing about.
 
 ### Checking an open stream again
 

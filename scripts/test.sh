@@ -40,7 +40,7 @@ go run ./scripts/renovate-go-common.go -check
 # protobuf-patch, which `audit` imports, and apptest's named the payday of
 # 1 September.
 echo "== each go.mod, without go.work"
-for m in . internal/apptest trail/trailawskms relation/relationspicedb search/searchopensearch; do
+for m in . internal/apptest internal/apptest/second trail/trailawskms relation/relationspicedb search/searchopensearch; do
 	if ! (cd "${__root}/${m}" && GOWORK=off go mod tidy -diff); then
 		echo "${m}/go.mod is not what that module builds with on its own:" >&2
 		echo >&2
@@ -49,24 +49,37 @@ for m in . internal/apptest trail/trailawskms relation/relationspicedb search/se
 	fi
 done
 
-# How long one package's tests may take, said here rather than inherited.
-# `go test`'s own limit is ten minutes a package, and internal/pdcli takes
-# 560 to 725 seconds alone -- most of it real generations of the test app, each
-# a buf run, the plugins and a build -- so on a machine doing anything else the
-# gate failed for want of time and for nothing a change did. Twice what the
-# slowest package takes alone, rounded up, so that a busy machine is not a red
-# run and a test that hangs still is one. Before the caller's own flags, so a -timeout
-# given to this script is the one that holds. CI's postgres job runs the
-# suites apart from this script and says the same.
+# Real generations and builds in internal/pdcli can exceed Go's ten
+# minutes on a busy machine. Keep the same limit in scripts/test-root.sh.
 timeout=25m
 
 echo "== payday"
 go build ./...
 go vet ./...
-go test -timeout "${timeout}" "$@" ./...
+ci_database=false
+if [[ ${1:-} == --ci-database ]]; then
+	ci_database=true
+	shift
+	./scripts/test-root.sh database
+else
+	go test -timeout "${timeout}" "$@" ./...
+fi
 
 echo "== the app it is tried against"
 cd internal/apptest
+go build ./...
+go vet ./...
+if [[ $ci_database == true ]]; then
+	"${__root}/scripts/test-app.sh"
+else
+	go test -timeout "${timeout}" "$@" ./...
+fi
+
+# And the second app, a module of its own so that the test app's generation
+# leaves its files alone: two apps in one process, and what one's frame is to
+# the other (`docs/guide/packages.md` §3).
+echo "== a second app beside it"
+cd "${__root}/internal/apptest/second"
 go build ./...
 go vet ./...
 go test -timeout "${timeout}" "$@" ./...
@@ -121,3 +134,8 @@ if [ ! -x internal/apptest/ts/node_modules/.bin/protoc-gen-es ]; then
 	exit 1
 fi
 go tool pd gen --check --ts internal/apptest
+
+# And the second app, linked into the first's process for what two apps in one
+# process do to each other (`internal/apptest/second`). It has no page, so no
+# TypeScript half.
+go tool pd gen --check internal/apptest/second

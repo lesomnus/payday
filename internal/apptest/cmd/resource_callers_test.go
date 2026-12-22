@@ -60,8 +60,8 @@ func (b *built) acrossResolved(t *testing.T, r auth.Resolver, public, told auth.
 	x := require.New(t)
 	h := auth.Plain()
 	chain := grpcx.Serving(t.Context(), grpcx.WithDeadline(cmd0.Server.CallTimeout())).
-		WithUnary(auth.InterceptorUnary(h, r, public)).
-		WithStream(auth.InterceptorStream(h, r, public)).
+		WithUnary(auth.InterceptorUnary(pd.App, h, r, public)).
+		WithStream(auth.InterceptorStream(pd.App, h, r, public)).
 		WithUnary(grpcx.LimitUnary(cmd0.Server.Limiter(), gate.ByTenant(), pd.Cost)).
 		With(access.Config{Subjects: pd.Subjects, Refs: pd.SubjectRefs, Address: access.Peer, Downloads: b.Downloads, Writer: b.Access}.Interceptor()).
 		With(gate.Interceptor(b.Policy)).
@@ -147,8 +147,8 @@ func valueSent(t *testing.T, stream grpc.ServerStreamingClient[pdpb.WatchEvent])
 // TestResourceWatchHoldsADelegationToWhatItCovers: an agent whose delegation
 // covers `ResourceService/Watch` is sent a row only of a type whose Get the
 // delegation covers too, as its verifier said. A verifier that said nothing
-// covers nothing, and the stream is refused as it opens. The verifier is
-// asked once, of the stream, and never of a row.
+// covers nothing, the stream included, and it is refused as it opens. The
+// verifier is asked once, of the stream, and never of a row.
 func TestResourceWatchHoldsADelegationToWhatItCovers(t *testing.T) {
 	b, ctx := build(t)
 	person, err := b.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{
@@ -215,7 +215,7 @@ func TestResourceWatchHoldsADelegationToWhatItCovers(t *testing.T) {
 			if c.delegated && c.says == nil {
 				err := refusedAtOpen(sctx, conn)
 				x.Equal(codes.PermissionDenied, status.Code(err))
-				x.Contains(status.Convert(err).Message(), "own Watch")
+				x.Contains(status.Convert(err).Message(), "a delegation is held to the methods it covers")
 				return
 			}
 			stream, err := opened(sctx, conn)

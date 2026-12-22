@@ -1,0 +1,156 @@
+edition = "2023";
+
+package payday;
+
+import "payday/asset.proto";
+
+option features.field_presence = IMPLICIT;
+option go_package = "github.com/lesomnus/payday/pdpb";
+
+// EditableImage is a picture kept so that it can be edited again: the file it
+// was made from, the crop that was chosen of it, and the files that were made
+// of that crop, at the sizes a page shows it at (payday#499). An app declares
+// one where it would have declared the edited picture -- `EditableImage
+// portrait`, `EditableImage banner` -- and a second device that opens the
+// editor finds the original and the crop and starts where the first left off,
+// including what was cut away.
+//
+// # payday defines it and does nothing to the pixels
+//
+// No image is decoded, measured, cropped, resized or stripped of its metadata
+// here or anywhere in payday. Every number in it is the writer's: the app --
+// its page, or its server -- makes the variants, measures each, uploads each
+// and writes the field. payday claims each `payday.Asset` in it as it claims
+// any file inside a field (payday#510), and holds none of the numbers to the
+// bytes or to each other. A file stored straight to a bucket never passes
+// through the server at all, so a promise about its pixels is one payday could
+// not keep.
+//
+// # Written whole
+//
+// The field is one column, and a write inside it is refused -- an `Apply` of
+// the crop alone, of one variant, an append to `variants`. A path into the
+// message is refused by the patch engine, to which it is one column with
+// nothing inside to address; what the engine would write and the gate could
+// not claim, the gate refuses. So the original, the crop and
+// the variants change in one write, and a row never holds variants made of a
+// crop it no longer has.
+//
+// # `original` is as readable as the row
+//
+// Whoever may read the row may download every file in it: the row holds the
+// URL of each, its tenant and its digest, and a download asks nothing more of
+// the caller than the app's own chain does; a field is not answered to one
+// caller and kept from another. So the original, and with it what the crop cut away, is
+// seen by everyone who sees the picture. An app that minds leaves `original`
+// unset and keeps it somewhere else -- a row only its editors read.
+//
+// And nothing removes a file the field let go of: a variant replaced, an
+// original cleared. `pd.AssetErase` counts each place a file is in the field,
+// so a file that is both the original and a variant is one reference for
+// each.
+message EditableImage {
+  // The file the edit was made from, with its orientation applied to its
+  // pixels -- the image as it is shown, upright -- and its size. The crop's
+  // fractions are of this size.
+  //
+  // Absent where there is none to keep: a picture written before the app
+  // kept originals, or an app that keeps none, or keeps it elsewhere (above).
+  // An editor then starts from the largest variant, with no crop.
+  Image original = 1;
+
+  // What was kept of the original. Absent and all zero are the same: the
+  // whole of it, unedited -- a banner kept at its own proportions has none.
+  ImageCrop crop = 2;
+
+  // The edited image as files, **ascending by width**, no two the same size.
+  // Each is the crop, scaled: the same proportions, up to rounding.
+  //
+  // A reader picks the smallest that is at least as large as what it draws,
+  // and the largest where none is -- `pick` in `@lesomnus/payday/asset` does.
+  // It does not trust the order to have been kept: a writer of another
+  // version, or of another app, may not have kept it.
+  //
+  // A variant may be the original's file itself, by the same digest, where
+  // nothing was edited and the original is small enough to show as it is.
+  repeated Image variants = 3;
+}
+
+// Image is one file of a picture and its size in pixels.
+message Image {
+  Asset file = 1;
+
+  // The size of the file in pixels, as it is shown: after its orientation is
+  // applied, which for the file an app keeps -- orientation in the pixels --
+  // is the size as stored. Zero is not known.
+  //
+  // It is the size the file **is**, and not the size it was made for: an
+  // app that makes a 128-pixel variant of a 100×100 original stores 100×100,
+  // and says so here. A reader that chose by the size asked for would draw
+  // the 100-pixel file as though it were 128.
+  //
+  // Kept on the row so that an editor lays the original out, and a page
+  // chooses a variant, before a byte is downloaded.
+  uint32 width = 2;
+  uint32 height = 3;
+}
+
+// ImageCrop is the part of the original an edit kept, as how far in from each
+// edge it was cut: fractions of the oriented original's size, W×H
+// (`original.width` × `original.height`), so that the same numbers name the
+// same region whatever size it is later drawn at.
+//
+// The kept rectangle is
+//
+//	x ∈ [left·W, (1−right)·W]
+//	y ∈ [top·H, (1−bottom)·H]
+//
+// with x to the right and y down from the original's top-left corner. Its
+// proportions are those of every variant: (1−left−right)·W : (1−top−bottom)·H.
+//
+// # Insets, so that zero is nothing done
+//
+// A field this message does not set reads zero, there being no presence for
+// a number (`field_presence = IMPLICIT`). Written as insets, all zero is the
+// whole image unturned, which is what a crop nobody chose has to mean; a
+// scale would have read zero for "unscaled", and a width would have read zero
+// for "nothing kept". So an absent crop and a zero one are the same edit.
+//
+// # Rotation
+//
+// `rotation` is degrees clockwise, about the centre of the kept rectangle.
+// The original is turned that much about that point, and what is kept is
+// what a frame of the kept rectangle's size, upright, centred on that point,
+// then shows. With
+//
+//	c = ((left + 1 − right)·W/2, (top + 1 − bottom)·H/2)
+//	θ = rotation in radians
+//
+// a point of the edited image at (u, v) from its centre, in pixels of the
+// original, y down, shows the original at
+//
+//	c + (u·cos θ + v·sin θ, −u·sin θ + v·cos θ)
+//
+// which is c + R(−θ)·(u, v): the image turned by θ is the original read
+// turned back. A variant is that, scaled by its width over the frame's.
+// Turned, the frame's corners can fall outside the original; what fills them
+// -- a colour, transparency -- or whether such a crop is refused, is the
+// app's. 360 is a whole turn, the same as 0.
+//
+// # What is not checked
+//
+// payday holds none of the numbers to anything. An app refuses what makes no
+// rectangle: an inset below zero, `left + right ≥ 1` or `top + bottom ≥ 1`,
+// and NaN or an infinity in any of the five.
+message ImageCrop {
+  // The fraction of W cut from the left edge.
+  double left = 1;
+  // The fraction of H cut from the top edge.
+  double top = 2;
+  // The fraction of W cut from the right edge.
+  double right = 3;
+  // The fraction of H cut from the bottom edge.
+  double bottom = 4;
+  // Degrees clockwise, about the centre of what the four insets keep.
+  double rotation = 5;
+}
