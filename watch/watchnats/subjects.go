@@ -61,7 +61,7 @@ func (b *Broker) patterns(s watch.Interest) ([]string, error) {
 	keys = slices.Compact(slices.Sorted(slices.Values(keys)))
 	routes = slices.Compact(slices.Sorted(slices.Values(routes)))
 	if len(keys) > maxBindings/len(services) || len(routes) > maxBindings/(len(services)*len(keys)) {
-		return nil, status.Errorf(codes.ResourceExhausted, "watchnats: interest exceeds %d native subscriptions", maxBindings)
+		return nil, status.Errorf(codes.InvalidArgument, "watchnats: interest exceeds %d native subscriptions", maxBindings)
 	}
 	out := make([]string, 0, len(services)*len(keys)*len(routes))
 	for _, a := range services {

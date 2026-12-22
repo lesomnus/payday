@@ -525,7 +525,7 @@ func TestSpiceDBListsExactlyWhatGetAllows(t *testing.T) {
 	t.Run("and more than the bound is refused, not cut short", func(t *testing.T) {
 		s := spiceServe(t, w.built, w.ctx, e, spiceDefault(), relation.Options{Most: len(readable) - 1})
 		_, err := s.client.Robot().List(s.as("viewer"), app.RobotListRequest_builder{Size: 4}.Build())
-		require.Equal(t, codes.ResourceExhausted, status.Code(err), "%v", err)
+		require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
 		ids, _ := s.listed(t, s.as("owner"), 4)
 		require.Equal(t, []pdid.Id{w.robot}, ids, "a caller under the bound is listed as before")
 	})

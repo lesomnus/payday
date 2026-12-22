@@ -24,6 +24,57 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A refusal says its reason, and some answer another code
+
+**It applies to you** if code of yours, a test, a page or a command line compares
+the *message* of a payday refusal, or acts on `ResourceExhausted`, on `429`, or on
+`Unavailable` from a `Watch` or a `Listen`. Nothing fails to compile: a
+comparison goes on compiling, and the codes in the table arrive as others.
+
+**Compare the reason, not the sentence.** Where one code is several causes payday
+says which, as a `google.rpc.ErrorInfo` of the domain `payday`; the list is in
+[refusals](guide/errors.md#5-why-when-the-code-is-not-enough):
+
+```go
+// before
+status.Code(err) == codes.FailedPrecondition &&
+	status.Convert(err).Message() == "a test in the patch did not hold"
+
+// after
+pderr.ReasonOf(err) == pderr.PatchTestFailed
+```
+
+On a page it is `reasonOf(err) === Reason.PatchTestFailed`, from
+`@lesomnus/payday/pderr`.
+
+| the refusal | was | is |
+| --- | --- | --- |
+| one call costs more than a caller may make at once | `ResourceExhausted` | `InvalidArgument`, `CALL_TOO_COSTLY` |
+| a `List` for a caller who may read more than `relation.Options.Most`; a set past `relation.DefaultMost` | `ResourceExhausted` | `FailedPrecondition`, `TOO_MANY_READABLE` |
+| every slot of an admission policy or a relationship engine is taken | `ResourceExhausted` | `Unavailable` |
+| the resource stream's projector has no room now | `ResourceExhausted` | `Unavailable` |
+| a `ResourceService/Watch` filter over its evaluation budget | `ResourceExhausted` | `InvalidArgument` |
+| more than 100 topics in a notification request | `ResourceExhausted` | `InvalidArgument`, at `topics` |
+| `watchnats`: one subscription's interest is more than a connection holds | `ResourceExhausted` | `InvalidArgument` |
+| `watchnats`: the connection's subscriptions are used up | `ResourceExhausted` | `Unavailable` |
+| `ResourceService/Watch` and `NotificationService/Listen` with no broker | `Unavailable` | `Unimplemented`, `NO_BROKER` |
+
+- **What is left of `ResourceExhausted`** is a rate limit (`RATE_LIMITED`, always
+  with a `RetryInfo`), a stream that fell behind (`FELL_BEHIND`: open it again at
+  once) and what is too large (`TOO_LARGE`).
+- **A client that reopened a `Watch` or a `Listen` on `Unavailable`** for ever,
+  against a deployment with `watch.broker: none`, now has a code to stop on.
+- **A refused `filters`, `after`, `order` or `select`** has its field path in a
+  `BadRequest`, `filters[0].tenant.id` say. A path that was already in the
+  sentence may be spelled more exactly there, and an interval that holds nothing
+  is refused at its `<field>_until`.
+- **The page's write queue** keeps a write the rate limit refused and sends it
+  after the delay. A page that sent such a write again itself, on finding it
+  refused, has nothing left to do.
+- **A search** reports `REASON_TOO_MANY` for `TOO_MANY_READABLE` alone. A `List`
+  of your own that answers `ResourceExhausted` for something else now fails the
+  search, as any other error of it does.
+
 ## An app stops when it is told to, and the stop ends
 
 **It applies to you** if your `cmd/serve.go` stops its servers itself: it calls

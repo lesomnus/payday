@@ -44,6 +44,15 @@
 // message to place, so whoever handed the part over is the one who can put it
 // back.
 //
+// # And which refusal it was, where the code does not say
+//
+// Not every refusal is about a field, and one code is several causes: a stale
+// version and a row still in use are both FailedPrecondition, and a page reads
+// the row again for one and not for the other. [Reason] is the word that tells
+// them apart, in a `google.rpc.ErrorInfo` beside the message, from a short
+// fixed list; [ReasonOf] reads it, and [RetryAfter] reads how long to wait
+// where waiting is the answer.
+//
 // # What it will not do
 //
 // [At] does not turn somebody else's refusal into an InvalidArgument. An error
@@ -60,6 +69,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/protoadapt"
 )
 
 // Violation is one field of a request that was not acceptable.
@@ -142,14 +152,26 @@ func At(field string, err error) error {
 
 	vs := Violations(err)
 	if len(vs) == 0 {
-		return Invalid(Violation{Field: field, Why: err.Error()})
+		vs = []Violation{{Why: said(err)}}
 	}
 
 	for i, v := range vs {
 		vs[i].Field = join(field, v.Field)
 	}
 
-	return Invalid(vs...)
+	// What else was beside the refusal -- a reason, of payday's or of the
+	// app's -- is still why, wherever the field sat.
+	out := Invalid(vs...)
+	for _, d := range detailsOf(err) {
+		if _, ok := d.(*errdetails.BadRequest); ok {
+			continue
+		}
+		if m, ok := d.(protoadapt.MessageV1); ok {
+			out = with(status.Convert(out), m)
+		}
+	}
+
+	return out
 }
 
 // join puts a path underneath a name.

@@ -50,7 +50,7 @@ func TestRunFailsAtOnceWithEverySlotTaken(t *testing.T) {
 
 		start := time.Now()
 		err := b.Run(t.Context(), answered())
-		require.Equal(t, codes.ResourceExhausted, status.Code(err))
+		require.Equal(t, codes.Unavailable, status.Code(err))
 		require.Equal(t, "busy", status.Convert(err).Message())
 		require.Zero(t, time.Since(start))
 		require.NoError(t, release())
@@ -80,7 +80,7 @@ func TestWaitWaitsForASlotAFinishingCallGivesBack(t *testing.T) {
 
 // TestWaitIsBoundedByTheTimeout: with every slot held by a callee that never
 // returns -- one that ignores cancellation keeps its slot until it does -- a
-// wait ends after the timeout, ResourceExhausted in the busy words, rather
+// wait ends after the timeout, Unavailable in the busy words, rather
 // than never.
 func TestWaitIsBoundedByTheTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestWaitIsBoundedByTheTimeout(t *testing.T) {
 
 		start := time.Now()
 		err := b.Wait(t.Context(), answered())
-		require.Equal(t, codes.ResourceExhausted, status.Code(err))
+		require.Equal(t, codes.Unavailable, status.Code(err))
 		require.Equal(t, "busy", status.Convert(err).Message())
 		require.Equal(t, time.Second, time.Since(start))
 
@@ -105,7 +105,7 @@ func TestWaitIsBoundedByTheTimeout(t *testing.T) {
 		// holds it; so the next waits its timeout and is refused too.
 		require.Equal(t, codes.DeadlineExceeded, status.Code(<-first))
 		start = time.Now()
-		require.Equal(t, codes.ResourceExhausted, status.Code(b.Wait(t.Context(), answered())))
+		require.Equal(t, codes.Unavailable, status.Code(b.Wait(t.Context(), answered())))
 		require.Equal(t, time.Second, time.Since(start))
 	})
 }

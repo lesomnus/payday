@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lesomnus/payday/notify"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/resource"
@@ -370,7 +371,7 @@ func TestPendingReadinessDoesNotBlockPublishOrSurviveAGap(t *testing.T) {
 	resume()
 	select {
 	case err := <-result:
-		require.Equal(t, codes.ResourceExhausted, status.Code(err))
+		require.Equal(t, pderr.FellBehind, pderr.ReasonOf(err))
 	case <-time.After(time.Second):
 		t.Fatal("registration did not stop after its epoch was lost")
 	}

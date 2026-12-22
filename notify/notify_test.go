@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/notify"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/watch"
 )
@@ -302,7 +304,16 @@ func TestTopicsAndTenantAreCheckedBeforeReading(t *testing.T) {
 		_, err := f.s.List(f.ctx, notify.Query{Tenant: f.tenant, Topics: topics})
 		expectCode(t, err, codes.InvalidArgument)
 	}
-	_, err := f.s.List(f.ctx, notify.Query{Tenant: pdid.New(tenantDomain), Topics: []notify.Topic{f.topic}})
+	many := make([]notify.Topic, 101)
+	for i := range many {
+		many[i] = notify.Named(fmt.Sprintf("t%d", i))
+	}
+	_, err := f.s.List(f.ctx, notify.Query{Tenant: f.tenant, Topics: many})
+	expectCode(t, err, codes.InvalidArgument)
+	if vs := pderr.Violations(err); len(vs) != 1 || vs[0].Field != "topics" {
+		t.Fatalf("too many topics were refused at %v", vs)
+	}
+	_, err = f.s.List(f.ctx, notify.Query{Tenant: pdid.New(tenantDomain), Topics: []notify.Topic{f.topic}})
 	expectCode(t, err, codes.PermissionDenied)
 	f.policy.read = func(_ context.Context, _, _ pdid.Id, topic notify.Topic) error {
 		if topic.Name == "forbidden" {
@@ -643,7 +654,10 @@ func TestListenReportsBacklogAndDisabledBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = disabled.Listen(f.ctx, notify.ListenRequest{Tenant: f.tenant, Topics: []notify.Topic{f.topic}}, func(notify.Event) error { return nil })
-	expectCode(t, err, codes.Unavailable)
+	expectCode(t, err, codes.Unimplemented)
+	if v := pderr.ReasonOf(err); v != pderr.NoBroker {
+		t.Fatalf("a deployment with no broker said %q", v)
+	}
 	ready := make(chan struct{})
 	resume := make(chan struct{})
 	done := make(chan error, 1)
@@ -661,7 +675,11 @@ func TestListenReportsBacklogAndDisabledBroker(t *testing.T) {
 		f.watch.Broker().Publish(f.ctx, watch.Event{})
 	}
 	close(resume)
-	expectCode(t, receive(t, done), codes.ResourceExhausted)
+	err = receive(t, done)
+	expectCode(t, err, codes.ResourceExhausted)
+	if v := pderr.ReasonOf(err); v != pderr.FellBehind {
+		t.Fatalf("a subscriber that fell behind was told %q", v)
+	}
 }
 
 // TestMarkNotesItsReceiptForTheReaderAfterCommit: a receipt is no server's

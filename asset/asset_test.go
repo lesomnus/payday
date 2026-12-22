@@ -184,6 +184,7 @@ func TestUploadHoldsToTheLimit(t *testing.T) {
 		_, _, err = s.Upload(ctx, tenant, bytes.NewReader(over))
 		require.ErrorIs(t, err, ErrTooLarge)
 		require.Equal(t, codes.ResourceExhausted, status.Code(err))
+		require.Equal(t, pderr.TooLarge, pderr.ReasonOf(err))
 
 		_, err = s.stores.Use(NamespaceOf(tenant)).Stat(ctx, flob.DigestFromBytes(over))
 		require.ErrorIs(t, err, flob.ErrNotExist)

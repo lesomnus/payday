@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pderr"
 )
 
 // chained is an error [Call] answered whose cause the door's chain said: a
@@ -34,13 +35,17 @@ func (e *chained) GRPCStatus() *status.Status {
 // [HTTPStatus] gives its code, and Connect's JSON of it. An error that carries
 // no status is [StatusOf]'s.
 //
-// A route that means something the code's status does not say writes [Answer]
-// itself: an upload larger than the server takes is 413 and not 429, though
-// both are `resource_exhausted`, since a client told 429 waits and sends the
-// same request again.
+// But for what is refused for [pderr.TooLarge], as a transcoded call's is: 413
+// and not 429, though both are `resource_exhausted`, since a client told 429
+// waits and sends the same request again. A route that means something else the
+// code's status does not say writes [Answer] itself.
 func Refuse(ctx context.Context, w http.ResponseWriter, method string, err error) {
 	st := StatusOf(ctx, method, err)
-	Answer(w, HTTPStatus(st.Code()), st)
+	code := HTTPStatus(st.Code())
+	if pderr.ReasonOf(st.Err()) == pderr.TooLarge {
+		code = http.StatusRequestEntityTooLarge
+	}
+	Answer(w, code, st)
 }
 
 // StatusOf is the status `err` is answered with. An error that is not a status

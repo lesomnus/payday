@@ -67,6 +67,7 @@ import {
 } from '@bufbuild/protobuf'
 import { Code, ConnectError, createClient, encodeBinaryHeader, type CallOptions, type Transport } from '@connectrpc/connect'
 
+import { retryAfter } from '../pderr/index.js'
 import { random } from '../random.js'
 import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
 
@@ -104,9 +105,14 @@ export const MAX_REASON = 1024
  */
 const PATCH = 'patch.Patch'
 
-// Declared rather than putting `DOM` in `lib`: these two are in a page, a
+/** MAX_WAIT is the longest a timer takes; one asked for more fires at once. */
+const MAX_WAIT = 2 ** 31 - 1
+
+// Declared rather than putting `DOM` in `lib`: these are in a page, a
 // worker and Node, and they are all this module needs from outside the
 // language. See `store/identity.ts` for the same reasoning.
+declare function setTimeout(f: () => void, ms: number): unknown
+declare function clearTimeout(id: unknown): void
 type AbortSignal = { readonly aborted: boolean }
 type Aborter = { readonly signal: AbortSignal; abort(): void }
 declare const AbortController: { new (): Aborter }
@@ -301,6 +307,9 @@ export class Queries {
 	private flushing: Promise<void> = Promise.resolve()
 	private next: Promise<void> | undefined
 
+	/** The wait a server asked for, while there is one; see [Queries.hold]. */
+	private held: unknown
+
 	/** What [Queries.writes] last answered, and what it was answered from. */
 	private seen: { of: readonly Queued[]; v: readonly Write[] } | undefined
 
@@ -321,6 +330,8 @@ export class Queries {
 	/** Stops this person's reads and watches without discarding device-owned work. */
 	close(): void {
 		this.closed = true
+		clearTimeout(this.held)
+		this.held = undefined
 		for (const v of this.live.values()) {
 			v.gen++
 			v.stop?.abort()
@@ -586,6 +597,9 @@ export class Queries {
 	 * what another tab sent is not sent again and what another tab kept is
 	 * sent.
 	 *
+	 * Nothing is sent while a wait the server asked for is on: the queue is sent
+	 * when it is over, whoever asks in between.
+	 *
 	 * Rejects only when the mirror does. What the server says lands in
 	 * [Queries.writes], not here.
 	 */
@@ -707,7 +721,8 @@ export class Queries {
 	/**
 	 * drain sends every write that is waiting, in order, and stops at the first
 	 * the server did not judge -- not answered, or refused for the credential
-	 * it carried rather than for what it asked. The rest would not be judged
+	 * it carried or for how many calls there were, rather than for what it
+	 * asked. The rest would not be judged
 	 * either, and would arrive out of order if they were.
 	 *
 	 * A refused write does not stop it. The server judged that one, and the
@@ -725,6 +740,9 @@ export class Queries {
 		// since is theirs to send, not this page's -- which no longer knows
 		// who it would be sending as.
 		if (this.closed || q.closed) return
+
+		// The server said when to ask again, and [Queries.hold] does.
+		if (this.held !== undefined) return
 
 		// Another page on this store may have sent some of these, or kept more.
 		await q.reload()
@@ -801,7 +819,10 @@ export class Queries {
 		try {
 			return (await this.invoke(method, req, saying(headers, reason))) as Message
 		} catch (err) {
-			if (unjudged(err)) return undefined
+			if (unjudged(err)) {
+				this.hold(err)
+				return undefined
+			}
 
 			const e = ConnectError.from(err)
 			if (e.code !== Code.AlreadyExists) return e
@@ -856,8 +877,28 @@ export class Queries {
 
 			return (await this.invoke(get, ref, headers)) as Message
 		} catch (err) {
-			return unjudged(err) ? null : undefined
+			if (!unjudged(err)) return undefined
+
+			this.hold(err)
+			return null
 		}
+	}
+
+	/**
+	 * hold keeps the queue where it is for as long as the refusal says to wait,
+	 * and sends it after.
+	 *
+	 * On a timer and not on the next call that comes back, as [Queries.resume]
+	 * is: a page that is rate-limited is online, and may make no other call.
+	 */
+	private hold(err: unknown): void {
+		const ms = retryAfter(err)
+		if (ms === undefined || this.closed || this.held !== undefined) return
+
+		this.held = setTimeout(() => {
+			this.held = undefined
+			void this.flush().catch(() => {})
+		}, Math.min(ms, MAX_WAIT))
 	}
 
 	/**
@@ -1237,6 +1278,7 @@ export class Queries {
 		v.stop = stop
 
 		void (async () => {
+			let failed: unknown
 			try {
 				const client = createClient(m.parent, this.transport) as unknown as Record<string, unknown>
 				const f = client[m.localName] as (
@@ -1264,9 +1306,10 @@ export class Queries {
 
 					this.store.apply(entityOf(m), items)
 				}
-			} catch {
+			} catch (err) {
 				// Fall through to the same place a stream that simply ended
 				// does.
+				failed = err
 			}
 
 			// The stream is over, and if nobody asked for that then this query
@@ -1281,6 +1324,19 @@ export class Queries {
 			// changing, which is visible to a person looking at it -- and the
 			// next mount asks again.
 			if (stop.signal.aborted || v.retried) return
+
+			// Not at all, where the answer is that nothing is published here:
+			// that is the deployment, and the list is as current as it gets.
+			// `stop` stays, so reading the list again does not ask again either.
+			if (failed instanceof ConnectError && failed.code === Code.Unimplemented) return
+
+			// Not yet, where the server said when. Reading the list again is a
+			// call as well, and would be refused in front of whoever is looking.
+			const wait = retryAfter(failed)
+			if (wait !== undefined) {
+				await new Promise<void>((r) => { setTimeout(r, Math.min(wait, MAX_WAIT)) })
+				if (stop.signal.aborted) return
+			}
 
 			v.retried = true
 			v.stop = undefined
@@ -1511,10 +1567,17 @@ function messageOf(f: DescField): DescMessage | undefined {
  * again; refused now, it would be a count taken in a basement lost to a
  * timeout.
  *
+ * And a refusal that says how long to wait (`google.rpc.RetryInfo`), which is
+ * about how many calls there were and not about this one: a queue sent all at
+ * once, when the network is back, is what meets a rate limit. The delay is what
+ * tells it from the refusals of the same code that no wait answers -- a write
+ * larger than the server takes stays refused.
+ *
  * Anything else, the server said -- and saying it again changes nothing.
  */
 function unjudged(err: unknown): boolean {
 	if (!(err instanceof ConnectError)) return true
+	if (retryAfter(err) !== undefined) return true
 
 	switch (err.code) {
 		case Code.Unavailable:

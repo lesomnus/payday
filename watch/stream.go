@@ -4,9 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -14,10 +12,12 @@ import (
 //
 // ResourceExhausted, and the message says what to do about it: ask again. A
 // fresh stream begins with everything that matches now, so a client that was
-// cut off converges by reconnecting rather than by being sent what it missed.
+// cut off converges by reconnecting -- at once, so it carries no time to wait,
+// where a rate limit's refusal under the same code does ([pderr.FellBehind],
+// [pderr.RateLimited]) -- rather than by being sent what it missed.
 // That is the whole of the recovery story, and it is only enough because what
 // is sent is state.
-var ErrBehind = status.Error(codes.ResourceExhausted,
+var ErrBehind = pderr.Refusef(pderr.FellBehind,
 	"this stream fell behind and was cut off; ask again and you will be given what is there now")
 
 // ErrNoBroker is a Watch asked of a deployment that publishes nowhere.
@@ -35,9 +35,11 @@ var ErrBehind = status.Error(codes.ResourceExhausted,
 // the setting somebody reaches for to turn a feature off was the one that hid
 // its absence best.
 //
-// Unimplemented rather than FailedPrecondition, and it is the same word the
-// generated guard uses: nobody may, and no credential or retry changes it.
-var ErrNoBroker = status.Error(codes.Unimplemented,
+// Unimplemented rather than FailedPrecondition or Unavailable: nobody may, and
+// no credential or retry changes it. Every stream of changes answers it --
+// an entity's Watch, `ResourceService/Watch` and `NotificationService/Listen` --
+// and [pderr.NoBroker] is what tells it from a method that is not there.
+var ErrNoBroker = pderr.Refusef(pderr.NoBroker,
 	"this deployment publishes no changes, so there is nothing to watch")
 
 // Seen is which rows a stream has carried, so that one leaving the answer can

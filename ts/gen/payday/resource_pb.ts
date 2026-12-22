@@ -228,7 +228,7 @@ export enum SearchIncomplete_Reason {
 
   /**
    * This caller may read more rows of the type than a search, or a List,
-   * narrows by one at a time: its List answers ResourceExhausted.
+   * narrows by one at a time: its List answers FailedPrecondition.
    *
    * @generated from enum value: REASON_TOO_MANY = 4;
    */

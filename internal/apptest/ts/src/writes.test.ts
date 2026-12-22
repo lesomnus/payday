@@ -18,8 +18,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 
 import { pdid } from '@lesomnus/payday'
-import { violations } from '@lesomnus/payday/pderr'
+import { DOMAIN, Reason, reasonOf, violations } from '@lesomnus/payday/pderr'
 import { Queries } from '@lesomnus/payday/query'
+import { ErrorInfoSchema, RetryInfoSchema } from '@lesomnus/payday/rpc'
 import { Store } from '@lesomnus/payday/store'
 import { deleteDisk, openDisk } from '@lesomnus/payday/store/idb'
 
@@ -55,6 +56,7 @@ afterAll(() => {
 /** What the transport below does to the next call; see the note at the top. */
 let offline = false
 let lose = false
+let refusals: (ConnectError | undefined)[] = []
 
 /** calls is every method the layer sent, by name, in order. */
 let calls: string[] = []
@@ -64,6 +66,14 @@ function gone(): ConnectError {
 	return new ConnectError('Failed to fetch', Code.Unknown, undefined, undefined, new TypeError('Failed to fetch'))
 }
 
+/** exhausted is `ResourceExhausted` as the server says it, for `reason` and with the wait it may name. */
+function exhausted(reason: Reason, ms?: number): ConnectError {
+	return new ConnectError(reason, Code.ResourceExhausted, undefined, [
+		{ desc: ErrorInfoSchema, value: { domain: DOMAIN, reason } },
+		...(ms === undefined ? [] : [{ desc: RetryInfoSchema, value: { retryDelay: { seconds: 0n, nanos: ms * 1e6 } } }]),
+	])
+}
+
 /** flakyOver is `t` with the network this file can take away; see the note at the top. */
 function flakyOver(t: Transport): Transport {
 	return {
@@ -71,6 +81,8 @@ function flakyOver(t: Transport): Transport {
 			if (offline) throw gone()
 
 			calls.push(method.name)
+			const refused = refusals.shift()
+			if (refused !== undefined) throw refused
 			const res = await t.unary(method, ...rest)
 
 			// Sent, done, and the answer lost: the row exists and this side was
@@ -101,6 +113,7 @@ let n = 0
 beforeEach(async () => {
 	offline = false
 	lose = false
+	refusals = []
 	calls = []
 
 	at = { name: 'writes', identity: `t${n++}` }
@@ -449,6 +462,80 @@ describe('a write the server refuses', () => {
 
 		expect(queries.writes().map((w) => w.state)).toEqual(['refused'])
 		expect((await robot(id)).id).toEqual(id)
+	})
+})
+
+describe('a write the server has no room for yet', () => {
+	it('waits as long as it is told to, and goes', async () => {
+		const ref = await tenantRef()
+		const ids = [pdid.newId(RobotDomain).bytes, pdid.newId(RobotDomain).bytes]
+
+		offline = true
+		const { queries } = await opened()
+		for (const id of ids) await queries.send(RobotService.method.add, { id, tenant: ref, alias: named('w') })
+
+		// What a queue sent all at once is told, once the network is back.
+		offline = false
+		refusals = [exhausted(Reason.RateLimited, 400)]
+		const from = Date.now()
+		await queries.flush()
+		expect(queries.writes().map((w) => w.state)).toEqual(['waiting', 'waiting'])
+		expect(calls).toEqual(['Add'])
+
+		// Asked in between, nothing goes: each would be refused again.
+		await queries.flush()
+		expect(calls).toEqual(['Add'])
+
+		// And nobody has to ask again.
+		await until(() => queries.writes().length === 0)
+		expect(Date.now() - from).toBeGreaterThanOrEqual(390)
+		expect(calls).toEqual(['Add', 'Add', 'Add'])
+		for (const id of ids) expect((await robot(id)).id).toEqual(id)
+	})
+
+	it('waits as well when it is the question of whether it landed that is refused', async () => {
+		const ref = await tenantRef()
+		const id = pdid.newId(RobotDomain).bytes
+
+		// Landed already, as when the answer was lost: the Add says it is there,
+		// and it is the Get after it that is refused.
+		const alias = named('w')
+		await createClient(RobotService, transport).add({ id, tenant: ref, alias })
+
+		const { queries } = await opened()
+		refusals = [undefined, exhausted(Reason.RateLimited, 50)]
+		await queries.send(RobotService.method.add, { id, tenant: ref, alias })
+		await queries.flush()
+		expect(queries.writes().map((w) => w.state)).toEqual(['waiting'])
+
+		await until(() => queries.writes().length === 0)
+		expect(calls).toEqual(['Add', 'Get', 'Add', 'Get'])
+	})
+
+	it('is not sent after the page let go of its queries', async () => {
+		const ref = await tenantRef()
+
+		const { queries } = await opened()
+		refusals = [exhausted(Reason.RateLimited, 50)]
+		await queries.send(RobotService.method.add, { id: pdid.newId(RobotDomain).bytes, tenant: ref, alias: named('w') })
+		await queries.flush()
+		queries.close()
+
+		await new Promise((ok) => setTimeout(ok, 150))
+		expect(calls).toEqual(['Add'])
+	})
+
+	it('is refused when it is the write that is too large, which no wait answers', async () => {
+		const ref = await tenantRef()
+
+		const { queries } = await opened()
+		refusals = [exhausted(Reason.TooLarge)]
+		await queries.send(RobotService.method.add, { id: pdid.newId(RobotDomain).bytes, tenant: ref, alias: named('w') })
+		await queries.flush()
+
+		const [w] = queries.writes()
+		expect(w?.state).toBe('refused')
+		expect(reasonOf(w?.error)).toBe(Reason.TooLarge)
 	})
 })
 

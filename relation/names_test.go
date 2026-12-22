@@ -68,7 +68,7 @@ func TestTheGuardCountsWhatTheListerAnswered(t *testing.T) {
 	g, err := relation.New(l, relation.Options{Entities: []string{"app.Robot"}, Most: 3, Log: quiet()}, names(), eligible(), nil)
 	x.NoError(err)
 	ids, all, err := g.Readable(identity(), "/app.RobotService/List", "app.Robot")
-	x.Equal(codes.ResourceExhausted, status.Code(err), "answered %v, all=%v", ids, all)
+	x.Equal(codes.FailedPrecondition, status.Code(err), "answered %v, all=%v", ids, all)
 
 	// At the bound, what it leaves out is left out.
 	l.readable = func(context.Context, relation.Listing) ([]pdid.Id, bool, error) {

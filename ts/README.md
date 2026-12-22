@@ -147,7 +147,8 @@ A few things it is worth knowing before reaching for it:
   would have thrown, until somebody dismisses it. A write that sets a declared
   secret is refused rather than kept, as is a patch to an entity that has one. A
   write refused for its credential waits for its caller to sign in again rather
-  than being refused, and signing out means `store.forget()` in every tab.
+  than being refused, one refused by the rate limit waits as long as it was told
+  to, and signing out means `store.forget()` in every tab.
 - **A write may say why.** `{ reason }` to `call` or `send` goes in
   `payday-reason-bin`, and the server's trail keeps it on every line the write
   leaves. A kept write keeps it too, and says the same on every attempt. One the

@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +15,10 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectproto"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/lesomnus/payday/pderr"
 )
 
 // jsonCodec is the JSON a call is read and answered in: protojson, with
@@ -172,9 +176,9 @@ func (s *receiving) failed() error {
 //     waits: it is 413, and the code in the body stays `resource_exhausted`, as
 //     a gRPC caller of the same request is told.
 //
-// A message too large is told by its sentence, the one thing that tells it
-// from a rate limit: both refusals are already in [larger]'s words by the time
-// they are written ([readably]). The status is set here rather than where the
+// A message too large is told by its reason, which is what tells it from a
+// rate limit: both refusals are already [larger]'s by the time they are written
+// ([readably]). The status is set here rather than where the
 // refusal happens because it is connect-go's: an error carries a code, and
 // connect-go alone says which status a code is.
 //
@@ -256,13 +260,13 @@ func (a *answer) finish() {
 
 	switch a.held {
 	case http.StatusTooManyRequests:
-		if msg, ok := toldLarger(a.body.Bytes()); ok {
-			a.fail(http.StatusRequestEntityTooLarge, connect.CodeResourceExhausted, msg)
-			return
+		// The body is as it was, whichever it is: only the status of one that
+		// is too large is not connect-go's.
+		code := a.held
+		if toldLarger(a.body.Bytes()) {
+			code = http.StatusRequestEntityTooLarge
 		}
-
-		// The rate limit's, or a handler's: as it was.
-		a.ResponseWriter.WriteHeader(a.held)
+		a.ResponseWriter.WriteHeader(code)
 		_, _ = a.ResponseWriter.Write(a.body.Bytes())
 
 	case http.StatusNotFound:
@@ -309,31 +313,52 @@ func (a *answer) fail(status int, code connect.Code, msg string) {
 	_, _ = a.ResponseWriter.Write(b)
 }
 
-// largerThan is how [larger]'s sentence begins.
-const largerThan = "the request is larger than this server takes, "
-
 // larger is the refusal of a request with a message larger than the server
-// takes, `max` bytes: the one sentence a caller is told it in, whichever half
-// of the transcoder refused it and in whichever protocol.
+// takes, `max` bytes: the one sentence a caller is told it in, and the reason
+// beside it, whichever half of the transcoder refused it and in whichever
+// protocol.
 func larger(max string) *connect.Error {
-	return connect.NewError(connect.CodeResourceExhausted, largerThan+max+" bytes")
+	err := connect.NewError(connect.CodeResourceExhausted, "the request is larger than this server takes, "+max+" bytes")
+	d, failed := connectproto.NewErrorDetail(&errdetails.ErrorInfo{Reason: string(pderr.TooLarge), Domain: pderr.Domain})
+	if failed != nil {
+		// Only if it cannot be marshalled, which it can.
+		return err
+	}
+
+	return err.WithDetail(d)
 }
 
-// toldLarger is whether a Connect unary answer is [larger]'s refusal, and its
-// sentence.
-func toldLarger(body []byte) (string, bool) {
+// toldLarger is whether a Connect unary answer refuses for [pderr.TooLarge]:
+// [larger]'s refusal, or a handler's own for the same reason.
+func toldLarger(body []byte) bool {
 	var e struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Details []struct {
+			Type  string `json:"type"`
+			Value string `json:"value"`
+		} `json:"details"`
 	}
-	if err := json.Unmarshal(body, &e); err != nil || e.Code != connect.CodeResourceExhausted.String() {
-		return "", false
-	}
-	if !strings.HasPrefix(e.Message, largerThan) {
-		return "", false
+	if err := json.Unmarshal(body, &e); err != nil {
+		return false
 	}
 
-	return e.Message, true
+	for _, d := range e.Details {
+		if d.Type != "google.rpc.ErrorInfo" {
+			continue
+		}
+
+		// Unpadded, as the Connect protocol has it.
+		b, err := base64.RawStdEncoding.DecodeString(d.Value)
+		if err != nil {
+			continue
+		}
+
+		v := &errdetails.ErrorInfo{}
+		if proto.Unmarshal(b, v) == nil && v.GetDomain() == pderr.Domain && v.GetReason() == string(pderr.TooLarge) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // tooLarge is whether an error is gRPC's refusal of a message larger than the
@@ -343,8 +368,9 @@ func toldLarger(body []byte) (string, bool) {
 // server is within its limit as bytes; what it still refuses is a JSON body
 // that fits and spells a protobuf that does not. Read off gRPC's sentence,
 // which is the one thing that tells it from the rate limit's: both are
-// `ResourceExhausted`. TestTheRefusalIsOneSentence holds it to
-// grpc-go's words, so a release that changes them fails there.
+// `ResourceExhausted`, and grpc-go gives its own no reason.
+// TestTheRefusalIsOneSentence holds it to grpc-go's words, so a release that
+// changes them fails there.
 func tooLarge(err error) (string, bool) {
 	e, ok := errors.AsType[*connect.Error](err)
 	if !ok || e.Code() != connect.CodeResourceExhausted {

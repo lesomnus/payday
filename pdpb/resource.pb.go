@@ -91,7 +91,7 @@ const (
 	// Unimplemented.
 	SearchIncomplete_REASON_UNLISTABLE SearchIncomplete_Reason = 3
 	// This caller may read more rows of the type than a search, or a List,
-	// narrows by one at a time: its List answers ResourceExhausted.
+	// narrows by one at a time: its List answers FailedPrecondition.
 	SearchIncomplete_REASON_TOO_MANY SearchIncomplete_Reason = 4
 )
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/watch"
@@ -244,9 +245,10 @@ func TestWhatAFilterFailsWithIsWhatTheSubscriberIsTold(t *testing.T) {
 }
 
 // TestWhatAProjectorFailsWithEndsTheSubscriptionInPaydaysWords: a projector
-// that could not answer now -- Unavailable, DeadlineExceeded,
-// ResourceExhausted -- ends the subscription with that code, so the subscriber
-// knows to subscribe again; every other failure is Internal. Neither carries
+// that could not answer now -- Unavailable, DeadlineExceeded, or
+// ResourceExhausted, which is Unavailable to a subscriber -- ends the
+// subscription so that the subscriber knows to subscribe again; every other
+// failure is Internal. Neither carries
 // what the projector said, and the event it failed on is not sent.
 func TestWhatAProjectorFailsWithEndsTheSubscriptionInPaydaysWords(t *testing.T) {
 	for _, test := range []struct {
@@ -256,7 +258,7 @@ func TestWhatAProjectorFailsWithEndsTheSubscriptionInPaydaysWords(t *testing.T) 
 	}{
 		{"unavailable", status.Error(codes.Unavailable, "private-error-sentinel"), codes.Unavailable},
 		{"deadline", status.Error(codes.DeadlineExceeded, "private-error-sentinel"), codes.DeadlineExceeded},
-		{"exhausted", status.Error(codes.ResourceExhausted, "private-error-sentinel"), codes.ResourceExhausted},
+		{"exhausted", status.Error(codes.ResourceExhausted, "private-error-sentinel"), codes.Unavailable},
 		{"wrapped", fmt.Errorf("asking: %w", status.Error(codes.Unavailable, "private-error-sentinel")), codes.Unavailable},
 		{"another status", status.Error(codes.PermissionDenied, "private-error-sentinel"), codes.Internal},
 		{"not found", status.Error(codes.NotFound, "private-error-sentinel"), codes.Internal},
@@ -321,14 +323,19 @@ func TestBacklogIsAnError(t *testing.T) {
 		publish(w, event)
 	}
 	close(stream.block)
-	require.Equal(t, codes.ResourceExhausted, status.Code(result(t, done)))
+	err := result(t, done)
+	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+	require.Equal(t, pderr.FellBehind, pderr.ReasonOf(err))
+	_, wait := pderr.RetryAfter(err)
+	require.False(t, wait, "a fresh stream may be opened at once")
 }
 
 func TestDisabledBroker(t *testing.T) {
 	s, _, _ := testServer(t)
 	s.watch = watch.New(nil)
 	err := s.Watch(&pdpb.WatchRequest{}, newStream(t))
-	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+	require.Equal(t, pderr.NoBroker, pderr.ReasonOf(err))
 }
 
 func TestAnUpdateRequiresBothImages(t *testing.T) {
