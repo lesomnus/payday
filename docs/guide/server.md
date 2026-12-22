@@ -1790,20 +1790,38 @@ send, or Ctrl-C -- has one grace of five seconds from the signal,
 3. **What is still open when the grace is over is cut.** That is every stream,
    since a `Watch` never ends on its own -- so an app with a page open takes
    the whole five seconds, and one with none is gone as soon as it has answered.
+   What is cut has a second, `cmd.CutGrace`, to end, and a handler that does not
+   look at its context is not waited for past it.
 4. **The access record is written once more**, with what was read while it
-   stopped, and the process exits 0.
+   stopped. Two seconds, `cmd.LastWrite`: a database that does not answer costs
+   those rows, and the log says how many.
+5. **The telemetry's last batch is sent**, in a second at most,
+   `cli.TelemetryGrace`, and the process exits 0.
+
+So `Serve` returns within eight seconds, `cmd.ShutdownLimit`, and the process is
+gone **nine seconds after the signal at the worst**: everything open that can be,
+a database that does not answer and a collector that does not either. `docker
+stop` waits ten before it kills and Kubernetes thirty, and that is what the parts
+are chosen against, which is why they are constants and no setting: a process
+killed part way does not say what it lost. A part you make longer is taken from
+another.
 
 The loops of [background work](#6-background-work) stop at the signal, beside
-all of this.
+all of this, and one that does not end with its context is outside that number.
 
-`docker stop` waits ten seconds before it kills and Kubernetes thirty, and that
-is what the five are chosen against: a longer grace is one nothing lives to
-use, which is why it is a constant and no setting. Whoever sends the signal has
-to send it to the app: an image whose entrypoint is a shell script ends with
-`exec`, or the shell is what is told.
+The log says when a stop begins, and that the grace ran out when something was
+cut. With only the first, everything was answered.
 
-It is `Serve` in your `cmd/serve.go`, and the signals are in your `main.go`. An
-app made before `pd new` wrote it so has
+A connection to the gRPC listener has five seconds to finish connecting, its TLS
+handshake with it, **while the app is up too** and not only as it stops: gRPC
+waits on one that has said nothing before it stops anything else, and its own
+limit is two minutes.
+
+Whoever sends the signal has to send it to the app: an image whose entrypoint is
+a shell script ends with `exec`, or the shell is what is told.
+
+It is `Serve` in your `cmd/serve.go`, the signals are in your `main.go` and the
+last batch in your `cli/telemetry.go`. An app made before `pd new` wrote it so has
 [its own to change](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
 
 ## Where to go next
