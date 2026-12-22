@@ -1369,13 +1369,17 @@ func (b0 EventListResponse_builder) Build() *EventListResponse {
 	return m0
 }
 
+// EventFilter is one thing a list of Events is asked for: the rows
+// that all it says is true of. A field compared for equality has the number
+// of the entity's own field, `ref` that of the key, and the two that bound a
+// field numbered n are 1000 + 2n and 1001 + 2n.
 type EventFilter struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Ref         *EventRef              `protobuf:"bytes,1,opt,name=ref"`
-	xxx_hidden_SubjectId   []byte                 `protobuf:"bytes,2,opt,name=subject_id,json=subjectId"`
-	xxx_hidden_Kind        *string                `protobuf:"bytes,3,opt,name=kind"`
-	xxx_hidden_ActorId     []byte                 `protobuf:"bytes,4,opt,name=actor_id,json=actorId"`
-	xxx_hidden_CauseId     []byte                 `protobuf:"bytes,5,opt,name=cause_id,json=causeId"`
+	xxx_hidden_SubjectId   []byte                 `protobuf:"bytes,12,opt,name=subject_id,json=subjectId"`
+	xxx_hidden_Kind        *string                `protobuf:"bytes,8,opt,name=kind"`
+	xxx_hidden_ActorId     []byte                 `protobuf:"bytes,9,opt,name=actor_id,json=actorId"`
+	xxx_hidden_CauseId     []byte                 `protobuf:"bytes,18,opt,name=cause_id,json=causeId"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -1631,10 +1635,10 @@ const file_app_payday_event_svc_g_proto_rawDesc = "" +
 	"\vEventFilter\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.EventRefR\x03ref\x12%\n" +
 	"\n" +
-	"subject_id\x18\x02 \x01(\fB\x06\xea\x82\x16\x02\x10@R\tsubjectId\x12\x12\n" +
-	"\x04kind\x18\x03 \x01(\tR\x04kind\x12!\n" +
-	"\bactor_id\x18\x04 \x01(\fB\x06\xea\x82\x16\x02\x10@R\aactorId\x12!\n" +
-	"\bcause_id\x18\x05 \x01(\fB\x06\xea\x82\x16\x02\x10@R\acauseId2\xd7\x01\n" +
+	"subject_id\x18\f \x01(\fB\x06\xea\x82\x16\x02\x10@R\tsubjectId\x12\x12\n" +
+	"\x04kind\x18\b \x01(\tR\x04kind\x12!\n" +
+	"\bactor_id\x18\t \x01(\fB\x06\xea\x82\x16\x02\x10@R\aactorId\x12!\n" +
+	"\bcause_id\x18\x12 \x01(\fB\x06\xea\x82\x16\x02\x10@R\acauseId2\xd7\x01\n" +
 	"\fEventService\x12'\n" +
 	"\x03Add\x12\x14.app.EventAddRequest\x1a\n" +
 	".app.Event\x12>\n" +

@@ -66,8 +66,8 @@ the billing service's price book in every app it sells for.
 | entitlements declared in two files | two answers to where the copy is numbered |
 
 An overlay at `proto/ext/payday/entitlement.ext.proto` may add indexes, and
-fields at the numbers the copy leaves empty -- 3 to 7 -- as for any of payday's
-entities.
+fields at the numbers the copy leaves empty -- 3 to 7 among them, and not 100 to 199 -- as for
+any of payday's entities.
 
 ## 2. What a grant is
 

@@ -245,13 +245,6 @@ var (
 		Name:       "outbox",
 		Columns:    OutboxColumns,
 		PrimaryKey: []*schema.Column{OutboxColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "outbox_queue",
-				Unique:  false,
-				Columns: []*schema.Column{OutboxColumns[0]},
-			},
-		},
 	}
 	// OwedColumns holds the columns for the "owed" table.
 	OwedColumns = []*schema.Column{

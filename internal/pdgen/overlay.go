@@ -135,6 +135,14 @@ func CheckOwn(s *Schema) error {
 		strings.Join(gone, ", "))
 }
 
+// The numbers of every entity payday owns that are kept for the fields payday
+// adds to it later: a new one goes here, and an overlay is refused here. Past
+// what an app counts up to from 16, and past what payday's own have used.
+const (
+	KeptFieldMin = 100
+	KeptFieldMax = 199
+)
+
 // CheckOverlay refuses an entity of payday's that an app changed rather than
 // added to.
 //
@@ -154,7 +162,15 @@ func CheckOwn(s *Schema) error {
 // the table is a column, and without `(payday.field) = {personal: true}` what
 // a holder is called goes onto the trail as a value. A field redeclared as
 // payday declares it, option for option, changes nothing and passes. An app
-// is free to do anything at a number payday never used.
+// is free to do anything at a number payday neither used nor keeps.
+//
+// # And the numbers kept for what payday adds
+//
+// [KeptFieldMin]..[KeptFieldMax] of every entity payday owns, the optional
+// records included, are refused to an overlay though nothing is there: a field
+// payday adds to one of them goes there. Without them a number payday had not
+// used was the app's, so any payday added could be one an app's rows already
+// held something else at, and that app could not upgrade.
 //
 // # And the options, which are the declaration
 //
@@ -269,6 +285,16 @@ func CheckOverlay(s *Schema) error {
 			}
 		}
 
+		for n, g := range got {
+			if _, ok := want[n]; ok || n < KeptFieldMin || n > KeptFieldMax {
+				continue
+			}
+			errs = append(errs, fmt.Sprintf(
+				"%s: %d is kept for payday, and %q is at it: %d..%d of payday's own entities are where a field "+
+					"payday adds later goes, so that it lands on none of an app's; give this one another number",
+				v.FullName(), n, g.Name, KeptFieldMin, KeptFieldMax))
+		}
+
 		d := declared[v.Own]
 		e, _ := proto.GetExtension(v.Descriptor().Options(), pdpb.E_Entity).(*pdpb.Entity)
 		shipped := d.Entity
@@ -329,6 +355,7 @@ func CheckOverlay(s *Schema) error {
 		"an overlay may add to one of payday's entities and may not change it.\n"+
 			"payday keeps 1, 2, 4..7 and 13..15; 3 is the app's set edge, and an app's own go in 8..12 and from 16.\n"+
 			"Of its optional records, payday keeps every number they declare, and an app's own go at any other.\n"+
+			"Of all of them it keeps 100..199 as well, for the fields it adds later.\n"+
 			"Of its options, an overlay may add an index to (orm.message), and of Holder and Tenant switch a verb\n"+
 			"off that payday does not call, `rpc: {<verb>: {disabled: true}}`, or an Apply on, `rpc: {apply: {}}`,\n"+
 			"and say their page, `(payday.entity) = {list: {size: <n>, max: <n>}}`, and what they are found by,\n"+

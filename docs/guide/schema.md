@@ -104,10 +104,10 @@ it names. Generation refuses an entity without one:
 ```
 app.Robot: no (payday.entity) option: every entity has to say what its identifiers name and whether its rows are behind the tenant wall
 
-    option (payday.entity) = {domain: 153, tenanted: {via: "tenant"}};
+    option (payday.entity) = {domain: 53, tenanted: {via: "tenant"}};
 ```
 
-The number in the suggestion is derived from the entity's own name — `153` is
+The number in the suggestion is derived from the entity's own name — `53` is
 what `app.Robot` hashes to — so it is a number nothing is likely to be using
 rather than the next free one. Two schemas that take the hint at once are caught
 by the duplicate check below, which is the point: a suggestion that pretended to
@@ -118,7 +118,9 @@ given to something else.** An identifier outlives the row it named — that is
 most of what carrying the domain buys — so reusing a number makes an old
 identifier lie about what it used to be.
 
-- `1`–`6` and `248`–`255` are payday's. Yours are `7`–`247`.
+- `1`–`6` and `248`–`255` are payday's, for the tables every app has and the
+  ones it adds later. Yours are `7`–`247`, and an entity of yours outside them
+  is refused.
 - `0` is refused: it is what an identifier nothing registered reads as.
 - Two entities sharing one is refused.
 - payday's past, when you declare one, takes two of yours: the numbers you give
@@ -393,10 +395,14 @@ An entity that does not want one of 4–7 or 13–15 **leaves the number empty**
 rather than spending it on something else. `pd gen` and `pd doctor` refuse
 fields in these slots unless they have the listed name and protobuf shape,
 including singular strings, string-to-string labels and singular timestamps.
-Declaring `alias`, `name` or `desc` somewhere else is also refused. Holding the
-numbers is what lets payday add a header field later without every app having
-already spent it. Payday-owned entities use their shipped schema, which is
-checked separately.
+Declaring `alias`, `name` or `desc` somewhere else is also refused: a reader
+that finds one by its name finds it at one number in every entity.
+
+In **payday's own entities** the numbers payday's schema declares are payday's
+too, and so is **100–199** of each, whether or not anything is there: it is
+where a field payday adds later goes, so that it lands on none your overlay
+took. An overlay's own fields are at any other; see
+[adding to payday's entities](#7-adding-to-paydays-entities).
 
 A field that holds a moment is `date_` and its event in the past tense --
 `date_created`, `date_erased`, a grant's `date_expired` -- so that its name
@@ -777,15 +783,22 @@ Of a payday entity's `list` an overlay says only the page, and only of
 [`Holder` and `Tenant`](#the-page-of-paydays-holder-and-tenant); its ranges are
 payday's to declare.
 
-**The numbers are kept.** `by`'s fields are numbered `1, 2, …` in the order
-`by` is written. A range's two are numbered from the entity field's own number
-`n`: `<field>_from` is `1000 + 2n` and `<field>_until` is `1001 + 2n`. Adding,
+**The numbers are kept.** A filter field is numbered by what it is about and
+not by where it is written. A `by` of the entity's field or edge numbered `n`
+is `n`, and `ref`, which names the row, is the key's number, 1. A range's two
+are `1000 + 2n`, `<field>_from`, and `1001 + 2n`, `<field>_until`; so a filter
+field numbered 1000 or above bounds a range, and one below does not. Adding,
 removing or reordering a `by` entry or a `range` entry moves no other filter
-field's number, so a client generated before the change asks what it asked.
-Generation refuses a `by` of a thousand entries, and a field whose two numbers
-would fall where protobuf allows none (19000–19999, or past the largest);
-bound a field numbered below 9000. A page tells a range's fields by that
-block, too: a filter field numbered 1000 or above bounds a range.
+field's number, and a client generated before the change asks what it asked.
+What it asked by an entry that is gone, the server does not know: a filter that
+says only that is refused, and one that says more is read without it. So
+regenerate the clients before you take an entry out.
+
+What has no number of its own is refused: the key in `by`, whose number is
+`ref`'s, and which `ref` asks for; a `by` field numbered 1000 or above; the
+same entry twice; and a range's field whose two numbers would fall where
+protobuf allows none (19000–19999, or past the largest) — bound a field
+numbered below 9000.
 
 **No index is required**, and `pd doctor` says when a range's field is in no
 index of the entity. Behind the wall the database has already narrowed to one
@@ -861,6 +874,12 @@ list: {
 
 The request then has `order`, an enum of them -- `STOCK_MOVEMENT_LIST_ORDER_OCCURRED`,
 and `…_UNSPECIFIED` for `order` itself -- and any of them can be read `reverse`.
+Each value's number is made of the order's name, so it looks like nothing you
+would write -- `occurred` is `1904830394` -- and it is that name's in every schema: adding,
+removing or reordering an order moves no other's. **Renaming one makes another
+order**: a client generated before the rename asks for a number the server does
+not know and is refused, `InvalidArgument`, as it is for one you took out.
+Generation refuses two names that make one number.
 A request names an order and never makes one up: an order is a walk of an
 index, and which indexes there are is the schema's to know. **Declare the index
 each one walks**: some index has to begin with its columns, in its directions or
@@ -1081,12 +1100,15 @@ unioned into the file it is merged into, so a field here may be a message the
 app declared elsewhere — see [a field can be a message](#a-field-can-be-a-message)
 for what that costs.
 
-You may add at any number payday does not use; changing one it does is refused:
+You may add at any number payday neither uses nor keeps: `8`–`12` and from `16`,
+all but `100`–`199`, which are where the fields payday adds later go. A field
+at one of those is refused, and so is one that changes a field of payday's:
 
 ```
 an overlay may add to one of payday's entities and may not change it.
 payday keeps 1, 2, 4..7 and 13..15; 3 is the app's set edge, and an app's own go in 8..12 and from 16.
 Of its optional records, payday keeps every number they declare, and an app's own go at any other.
+Of all of them it keeps 100..199 as well, for the fields it adds later.
 Of its options, an overlay may add an index to (orm.message), and of Holder and Tenant switch a verb
 off that payday does not call, `rpc: {<verb>: {disabled: true}}`, or an Apply on, `rpc: {apply: {}}`,
 and say their page, `(payday.entity) = {list: {size: <n>, max: <n>}}`, and what they are found by,
@@ -1309,8 +1331,8 @@ the template leaves empty, and an index. Every number the template declares is
 payday's -- an Event's 8..12 are its kind, its actor, when, why and what about,
 and its 6 is `desc`, the sentence it is said in, which is answered and kept in
 no column ([what an event holds](#what-an-event-holds)) -- so what is free is
-what it leaves empty: 17 and from 20 on an Event, 11, 18 and from 22 on a Fact,
-and on both the header's numbers the template leaves empty, which hold the
+what it leaves empty but for 100..199: 17 and from 20 on an Event, 11, 18 and
+from 22 on a Fact, and on both the header's numbers the template leaves empty, which hold the
 header's fields here as everywhere, and 3, the set edge. An app moving its own
 events into payday's table keeps what they had, under names of its own:
 
@@ -1548,11 +1570,12 @@ only test for whether it belongs on this list.
 | --- | --- |
 | no `(payday.entity)` | identifiers that say nothing about what they name |
 | `domain: 0`, or `> 255` | zero is what an unregistered identifier reads as |
+| an entity of yours in `1`–`6` or `248`–`255` -- but for `5` or `6` where you give payday's another | a number payday gives a table later, held by every identifier of yours |
 | two entities, one domain | an old identifier starts lying about what it was |
 | a `formerly:` name that is what it is called now, said twice, or that another entity is called, is written as, is stored in, or was | an earlier build's table, chunk or setting read as another kind's |
 | erasure unsaid, or said twice | a row destroyed where one was meant to stay |
 | `alias`, `name` or `desc` of another type | a generic read that finds nothing and says nothing |
-| `alias`, `name` or `desc` at another number | a header number spent, and nothing payday adds later can land on it |
+| `alias`, `name` or `desc` at another number | a header number spent on something else, and a header that is another one in each entity |
 | `tenanted:` with no tenant in the schema | a wall made of nothing |
 | a `via:` that does not reach the tenant | a predicate narrowing to the wrong rows |
 | `via:` and `field:` together | an edge says the tenant is still there; a column says only what its identifier was |
@@ -1566,11 +1589,14 @@ only test for whether it belongs on this list.
 | `list:` with no `max` | an answer with no cap |
 | `list:` order not ending in the key | a cursor that repeats or skips a row |
 | `list:` order over a nullable, `secret:`, list, map, JSON or bytes column | a cursor that skips a row, or carries what is never answered with |
-| `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow; a `by` of a thousand entries | an interval each deployment answers differently, or a filter field that means two things |
+| `list: by:` over the key, a field numbered 1000 or above, or one said twice | a filter field with another's number, which a client generated before would ask by |
+| two `list: orders:` whose names make one number | an order asked for and another answered |
+| `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow | an interval each deployment answers differently, or a filter field that means two things |
 | `watch:` with no `list:` | nothing to order, filter or cap |
 | `watch:` with no `ref` in `by:` | no way to name the rows it is about |
 | `watch:` with no version field | a late answer overwriting a fresh one |
 | an overlay changing payday's field | a column that is no longer what its readers expect |
+| an overlay's field in 100–199 | an upgrade to a payday that added a field there, refused on the day it is made |
 | an overlay adding to payday's options, beyond an index, and the page and the search of `Holder` and `Tenant` | an entity declared differently from the one payday's layers were written for |
 | a `search:` that names no field, a field twice, a field the entity does not have or the ORM maps to no column, a `secret` field, an edge, a list, a message, a time, a number, a bool, an enum, bytes other than the key, or a map that is not `map<string, string>`; one on an entity of payday's but `Holder` and `Tenant`, on one in several tenants' walls, or on one with neither a `List` nor a `Get` | a copy of what is never answered with, text made of what is compared, or a row found and never read back -- see [search](search.md#4-what-an-entity-is-found-by) |
 | an overlay setting a file-level `features.` option | the whole contract silently changed by one line |

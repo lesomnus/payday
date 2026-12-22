@@ -469,14 +469,19 @@ func findUp(dir string, name string) (string, string, error) {
 // a runtime linking a different payday can refuse; see `payday/version.SameIn`.
 //
 // "(devel)" is the honest answer more often than it looks: payday's own
-// repository under a `go.work`, an app with a `replace` to a checkout, and
-// payday building itself all report nothing usable. Every one of those is a
-// build somebody is working in, and the comparison is written to say nothing
-// about them rather than to refuse them.
+// repository, a `go.work` that uses a checkout, an app with a `replace` of
+// payday, and payday building itself all have none to give. Every one of those
+// is a build somebody is working in, and the comparison is written to say
+// nothing about them rather than to refuse them.
+//
+// A `replace` is asked about, because the version go lists for a replaced
+// module is the one that was *required*, which is not the one these files came
+// from: stamped with it, they would pass for that release's once the `replace`
+// was gone. `version.Of` reads a replaced payday the same way.
 func PaydayVersion(l Layout) string {
 	// In the app rather than wherever `pd` was launched from. The module graph
 	// this is asking about is the app's, and `pd` is often not in it.
-	cmd := exec.Command("go", "list", "-m", "-f", "{{.Version}}", version.Module)
+	cmd := exec.Command("go", "list", "-m", "-f", "{{if not .Replace}}{{.Version}}{{end}}", version.Module)
 	cmd.Dir = l.Work
 
 	out, err := cmd.Output()

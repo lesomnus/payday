@@ -135,6 +135,9 @@ func run(ctx context.Context, p *protogen.Plugin, o opts) error {
 		if err := pdgen.CheckOwn(s); err != nil {
 			return err
 		}
+		if err := pdgen.CheckAppDomains(s); err != nil {
+			return err
+		}
 	}
 
 	// The module root is where the message package lives, and everything else

@@ -156,11 +156,15 @@ compile — they name messages that exist only after the merge.
 **Touching a payday-owned field number.** Adding is allowed; redeclaring is a
 generation failure. Of the past's Event and Fact, every number their template
 declares is payday's -- their 8..12 are not the app's, as they are elsewhere --
-and an overlay adds at the numbers they leave empty. The check is there because
-merging takes the overlay's word and says nothing about it: without it
-`string alias = 4` becomes `int64 alias = 4` and the app still compiles, while
-the wall goes on reading a tenant and `auth` goes on looking a holder up — both
-against a column that is no longer what they were written for. What is compared
+and an overlay adds at the numbers they leave empty. **So is a field in
+100..199** of any of payday's entities, where nothing is yet: a field payday
+adds later goes there, so that it lands on none an overlay took.
+
+The check is there because merging takes the overlay's word and says nothing
+about it: without it `string alias = 4` becomes `int64 alias = 4` and the app
+still compiles, while the wall goes on reading a tenant and `auth` goes on
+looking a holder up — both against a column that is no longer what they were
+written for. What is compared
 is what payday shipped against what is about to be generated, by number: the
 name it was given, the kind it holds and whether it is a list, for a message
 field what it points at, and everything said beside it -- its JSON name and
@@ -528,9 +532,9 @@ three.
 the number payday gives it: 1..6 from the bottom -- Tenant 1, Holder 2, Audit 3,
 Outbox 4, Archived 5, Access 6 -- and, for what it added once apps were
 numbering theirs up from 7, from the top down: RowSeal 255, Owed 254. So 1..6
-and 248..255 are payday's. Everything else is the app's, 7..247: its own
-entities, and the tables it opts into -- the past's Event and Fact take the two
-numbers its declaration gives them, which `pd gen` refuses in payday's ranges,
+and 248..255 are payday's, and `pd gen` refuses an entity of the app's there.
+Everything else is the app's, 7..247: its own entities, and the tables it opts
+into -- the past's Event and Fact take the two numbers its declaration gives them, which `pd gen` refuses in payday's ranges,
 the same for both, or held by another entity. The rules for choosing one are in
 [the schema guide](guide/schema.md#2-what-you-have-to-say-and-what-you-may-leave-out).
 

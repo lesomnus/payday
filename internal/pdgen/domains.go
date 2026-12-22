@@ -161,6 +161,66 @@ func CheckDomains(d *pdpb.Domains, past *pdpb.Past, notifications ...*pdpb.Notif
 	return nil
 }
 
+// CheckAppDomains refuses an entity of the app's own at a number that is
+// payday's: 1..6 and 248..255, which payday numbers what every app has with,
+// the tables it has yet to add included. One an app holds there is an app that
+// cannot take the payday that adds one: two entities would hold the number, and
+// the app's is in every identifier it ever issued.
+//
+// # The two an app may hold
+//
+// payday's Archived and Access are at 5 and 6, which apps held before payday
+// did, and an app whose own entity holds one keeps it by giving payday's
+// another ([AppDomains], payday#163). Nothing payday adds later lands on
+// either, so that is the app's for good. Without the declaration the number is
+// held twice, which [Schema.checkDomains] refuses with the line to write.
+//
+// # Why the plugin calls it rather than [Read]
+//
+// For [CheckOwn]'s reason: whose an entity is is its marker, and what makes the
+// marker true is `pd gen` having copied payday's in. A schema a library caller
+// built by hand has a tenant at 1 that says no `own:`.
+//
+// payday's own entities are not asked: an overlay that numbers one again is
+// [CheckOverlay]'s to refuse, and one an app numbers is held to the app's range
+// where it is declared.
+func CheckAppDomains(s *Schema) error {
+	errs := []string{}
+	for _, v := range s.Sorted() {
+		if v.Own != pdpb.Own_OWN_UNSPECIFIED || (v.Domain >= AppDomainMin && v.Domain <= AppDomainMax) {
+			continue
+		}
+		if s.gaveAway(v.Domain) {
+			continue
+		}
+
+		errs = append(errs, fmt.Sprintf(
+			"%s: domain: %d is payday's: it keeps 1..%d and %d..255 for what every app has, the tables it "+
+				"has yet to add included. An app's own entities are %d..%d -- %d, say, which nothing here holds",
+			v.FullName(), v.Domain, AppDomainMin-1, AppDomainMax+1, AppDomainMin, AppDomainMax, s.free()))
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%s", strings.Join(errs, "\n"))
+}
+
+// gaveAway answers whether `n` is the number payday gives one of [Numbered]
+// that this app numbers itself, which leaves `n` to the app.
+func (s *Schema) gaveAway(n uint8) bool {
+	for _, v := range Numbered {
+		if _, ok := s.Domains.Domain(v.Own); !ok {
+			continue
+		}
+		if was, err := Shipped(v.Own); err == nil && was == uint32(n) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // readDomains is the domains the schema's own files give payday's Archived and
 // Access, and nil when none does. `past` is the past the same files declare,
 // whose numbers neither may take.

@@ -1439,11 +1439,15 @@ func (b0 HolderListResponse_builder) Build() *HolderListResponse {
 	return m0
 }
 
+// HolderFilter is one thing a list of Holders is asked for: the rows
+// that all it says is true of. A field compared for equality has the number
+// of the entity's own field, `ref` that of the key, and the two that bound a
+// field numbered n are 1000 + 2n and 1001 + 2n.
 type HolderFilter struct {
 	state             protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Ref    *HolderRef             `protobuf:"bytes,1,opt,name=ref"`
 	xxx_hidden_Tenant *TenantRef             `protobuf:"bytes,2,opt,name=tenant"`
-	xxx_hidden_Labels map[string]string      `protobuf:"bytes,3,rep,name=labels" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	xxx_hidden_Labels map[string]string      `protobuf:"bytes,7,rep,name=labels" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -1891,7 +1895,7 @@ const file_second_payday_holder_svc_g_proto_rawDesc = "" +
 	"\fHolderFilter\x12#\n" +
 	"\x03ref\x18\x01 \x01(\v2\x11.second.HolderRefR\x03ref\x12)\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x11.second.TenantRefR\x06tenant\x128\n" +
-	"\x06labels\x18\x03 \x03(\v2 .second.HolderFilter.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\a \x03(\v2 .second.HolderFilter.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"p\n" +

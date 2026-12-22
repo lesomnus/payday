@@ -31,21 +31,22 @@ type RobotListOrder int32
 const (
 	// The list's own order, which a request that names none gets.
 	RobotListOrder_ROBOT_LIST_ORDER_UNSPECIFIED RobotListOrder = 0
-	RobotListOrder_ROBOT_LIST_ORDER_ALIAS       RobotListOrder = 1
-	RobotListOrder_ROBOT_LIST_ORDER_ALIAS_DESC  RobotListOrder = 2
+	// The others, each numbered by its name: a number is one order's for good.
+	RobotListOrder_ROBOT_LIST_ORDER_ALIAS      RobotListOrder = 2099675479
+	RobotListOrder_ROBOT_LIST_ORDER_ALIAS_DESC RobotListOrder = 1640916041
 )
 
 // Enum value maps for RobotListOrder.
 var (
 	RobotListOrder_name = map[int32]string{
-		0: "ROBOT_LIST_ORDER_UNSPECIFIED",
-		1: "ROBOT_LIST_ORDER_ALIAS",
-		2: "ROBOT_LIST_ORDER_ALIAS_DESC",
+		0:          "ROBOT_LIST_ORDER_UNSPECIFIED",
+		2099675479: "ROBOT_LIST_ORDER_ALIAS",
+		1640916041: "ROBOT_LIST_ORDER_ALIAS_DESC",
 	}
 	RobotListOrder_value = map[string]int32{
 		"ROBOT_LIST_ORDER_UNSPECIFIED": 0,
-		"ROBOT_LIST_ORDER_ALIAS":       1,
-		"ROBOT_LIST_ORDER_ALIAS_DESC":  2,
+		"ROBOT_LIST_ORDER_ALIAS":       2099675479,
+		"ROBOT_LIST_ORDER_ALIAS_DESC":  1640916041,
 	}
 )
 
@@ -4709,11 +4710,15 @@ func (b0 RobotListResponse_builder) Build() *RobotListResponse {
 	return m0
 }
 
+// RobotFilter is one thing a list of Robots is asked for: the rows
+// that all it says is true of. A field compared for equality has the number
+// of the entity's own field, `ref` that of the key, and the two that bound a
+// field numbered n are 1000 + 2n and 1001 + 2n.
 type RobotFilter struct {
 	state                        protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Ref               *RobotRef              `protobuf:"bytes,1,opt,name=ref"`
 	xxx_hidden_Tenant            *TenantRef             `protobuf:"bytes,2,opt,name=tenant"`
-	xxx_hidden_Thing             *ThingRef              `protobuf:"bytes,3,opt,name=thing"`
+	xxx_hidden_Thing             *ThingRef              `protobuf:"bytes,30,opt,name=thing"`
 	xxx_hidden_DateCreatedFrom   *timestamppb.Timestamp `protobuf:"bytes,1030,opt,name=date_created_from,json=dateCreatedFrom"`
 	xxx_hidden_DateCreatedUntil  *timestamppb.Timestamp `protobuf:"bytes,1031,opt,name=date_created_until,json=dateCreatedUntil"`
 	xxx_hidden_DateAttestedFrom  *timestamppb.Timestamp `protobuf:"bytes,1062,opt,name=date_attested_from,json=dateAttestedFrom"`
@@ -9054,7 +9059,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\vRobotFilter\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.RobotRefR\x03ref\x12&\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x0e.app.TenantRefR\x06tenant\x12&\n" +
-	"\x05thing\x18\x03 \x01(\v2\x10.shared.ThingRefR\x05thing\x12G\n" +
+	"\x05thing\x18\x1e \x01(\v2\x10.shared.ThingRefR\x05thing\x12G\n" +
 	"\x11date_created_from\x18\x86\b \x01(\v2\x1a.google.protobuf.TimestampR\x0fdateCreatedFrom\x12I\n" +
 	"\x12date_created_until\x18\x87\b \x01(\v2\x1a.google.protobuf.TimestampR\x10dateCreatedUntil\x12I\n" +
 	"\x12date_attested_from\x18\xa6\b \x01(\v2\x1a.google.protobuf.TimestampR\x10dateAttestedFrom\x12K\n" +
@@ -9190,11 +9195,11 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\ttenant_id\x18\x12 \x01(\fB\x06\xea\x82\x16\x02\x10@R\btenantId\x12\x18\n" +
 	"\acelsius\x18\x10 \x01(\x01R\acelsius\".\n" +
 	"\x14ReadingEraseResponse\x12\x16\n" +
-	"\x06erased\x18\x01 \x01(\bR\x06erased*o\n" +
+	"\x06erased\x18\x01 \x01(\bR\x06erased*w\n" +
 	"\x0eRobotListOrder\x12 \n" +
-	"\x1cROBOT_LIST_ORDER_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16ROBOT_LIST_ORDER_ALIAS\x10\x01\x12\x1f\n" +
-	"\x1bROBOT_LIST_ORDER_ALIAS_DESC\x10\x022\xb5\x01\n" +
+	"\x1cROBOT_LIST_ORDER_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x16ROBOT_LIST_ORDER_ALIAS\x10ׂ\x9a\xe9\a\x12#\n" +
+	"\x1bROBOT_LIST_ORDER_ALIAS_DESC\x10\xc9ȹ\x8e\x062\xb5\x01\n" +
 	"\vCellService\x12%\n" +
 	"\x03Add\x12\x13.app.CellAddRequest\x1a\t.app.Cell\x12%\n" +
 	"\x03Get\x12\x13.app.CellGetRequest\x1a\t.app.Cell\x12)\n" +
