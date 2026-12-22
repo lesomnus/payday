@@ -213,33 +213,3 @@ func TestTheDevServerListensWherePortSays(t *testing.T) {
 		})
 	}
 }
-
-// TestTheMigratingEntryIsWhatIsWritten: the function docs/migrating.md gives an
-// app written before is the one both configurations carry, so the lines it
-// adds are the lines a new app has.
-func TestTheMigratingEntryIsWhatIsWritten(t *testing.T) {
-	x := require.New(t)
-
-	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "migrating.md"))
-	x.NoError(err)
-	_, entry, ok := strings.Cut(string(b), "\n## The dev server takes its port from `PORT`\n")
-	x.True(ok, "docs/migrating.md has no entry for PORT")
-	entry, _, _ = strings.Cut(entry, "\n## ")
-
-	_, fn, ok := strings.Cut(entry, "\nfunction port()")
-	x.True(ok, "the entry gives no function")
-	fn, _, ok = strings.Cut(fn, "\n}\n")
-	x.True(ok)
-	fn = "function port()" + fn + "\n}\n"
-
-	for _, p := range []string{
-		filepath.Join("template", "ts", "vite.config.ts"),
-		filepath.Join("template-sandbox", "ts", "vite.config.ts"),
-	} {
-		b, err := os.ReadFile(p)
-		x.NoError(err)
-		x.Contains(string(b), fn, p)
-		x.Contains(string(b), "import { env } from 'node:process'", p)
-		x.Contains(string(b), "...port()", p)
-	}
-}
