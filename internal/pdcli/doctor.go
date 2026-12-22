@@ -221,10 +221,7 @@ func doctorVersions(ctx context.Context, l Layout) []Finding {
 //   - a `@lesomnus/grpc-dgram` older than [DgramFloor], which says the module
 //     that makes the worker serve has no side effects. A `vite build` with
 //     VITE_PAYDAY_SANDBOX set drops it, and the symptom is a page that waits
-//     at "starting the server" for good. Older than [dgramEnv] as well, it
-//     starts the program with no environment: a sandbox the tabs share keeps
-//     its database in memory, and the symptom is data that is gone after a
-//     reload, in a mode that exists to keep it.
+//     at "starting the server" for good.
 //
 // None of it runs for an app with no sandbox, which is most of them.
 func doctorSandbox(ctx context.Context, l Layout) []Finding {
@@ -290,13 +287,9 @@ func doctorSandbox(ctx context.Context, l Layout) []Finding {
 	if page, ok, err := Page(l); err == nil && ok {
 		if h, ok := page["@lesomnus/grpc-dgram"]; ok {
 			if v := h.Version(); v != "" && older(v, DgramFloor) {
-				why := "which says @lesomnus/grpc-dgram/wasm/worker has no side effects: a `vite build` with VITE_PAYDAY_SANDBOX set drops the worker's import of it, and the page waits at \"starting the server\" for good"
-				if older(v, dgramEnv) {
-					why = "which starts the sandbox's program with no environment: a sandbox the tabs share is never told where to keep its database, and keeps it in memory. And it says @lesomnus/grpc-dgram/wasm/worker has no side effects, so a `vite build` with VITE_PAYDAY_SANDBOX set drops the worker's import of it and the page waits at \"starting the server\" for good"
-				}
 				vs = append(vs, Finding{
-					What: fmt.Sprintf("%s has @lesomnus/grpc-dgram %s, %s",
-						l.Rel("ts", "package.json"), v, why),
+					What: fmt.Sprintf("%s has @lesomnus/grpc-dgram %s, which says @lesomnus/grpc-dgram/wasm/worker has no side effects: a `vite build` with VITE_PAYDAY_SANDBOX set drops the worker's import of it, and the page waits at \"starting the server\" for good",
+						l.Rel("ts", "package.json"), v),
 					Fix: "cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor,
 				})
 			}

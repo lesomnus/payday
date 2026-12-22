@@ -41,21 +41,9 @@ const DirWasm = "wasm"
 // template's `vite.config.ts` carried a plugin that said it for that one
 // module; the package says it now, and the plugin is gone.
 //
-// Below 0.1.1, too, the program is started with no environment (`open(app,
-// { env })` drops it in silence), and a sandbox the tabs share is a server
-// that was never told `PAYDAY_SANDBOX_DIR`: it keeps its database in memory
-// and loses it at the next change of tab or reload. [dgramEnv] is that one,
-// for what `pd doctor` says.
-//
 // `pd doctor` checks for it; it is not in [Floors], which are held to the page
 // `pd new` writes, and that page has no sandbox.
 const DgramFloor = "0.1.3"
-
-// dgramEnv is the first `@lesomnus/grpc-dgram` that starts the program with
-// the environment the page hands it. A page below it has that wrong as well as
-// [DgramFloor]'s, and `pd doctor` names both, since the one a `vite build` shows
-// is not the one the dev server does.
-const dgramEnv = "0.1.1"
 
 // PageFloor is the oldest `@lesomnus/payday` the sandbox's page builds on: the
 // first with `@lesomnus/payday/react/sandbox`, which `ts/src/sandbox-page.tsx`
