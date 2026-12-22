@@ -364,7 +364,7 @@ func TestNotifyPolicyCannotBeBypassedByOtherRoutes(t *testing.T) {
 	// Mark writes it past the servers (payday#197).
 	x.Empty(app.NotificationReceiptRecordService_ServiceDesc.Methods, "a receipt record has an RPC of its own")
 	x.Empty(app.NotificationReceiptRecordService_ServiceDesc.Streams, "a receipt record has a stream of its own")
-	project := pd.ResourceProjector(f.b.Ent, pd.Wall(), closedGuard)
+	project := relatedSink(t, f.b, nil).ResourceProjector(closedGuard)
 	n := f.b.Ent.NotificationRecord.Query().OnlyX(t.Context()).Proto()
 	public, err := project(f.b.as(t.Context()), n)
 	x.NoError(err)

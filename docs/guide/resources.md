@@ -120,11 +120,7 @@ The sink hands the projector its own database, the `bare.Scope` installed on it
 -- the wall, and any grouped or custom scope beside it -- and the
 `relation.Guard` it was given ([relationships](relationships.md#the-resource-stream)),
 so nothing is written out a second time and nothing can be left out. Pass the
-same `gate.Policy` the interceptor is given. The function
-`pd.ResourceProjector(db, scope, guard)` is still there, takes the scope by
-hand, and asks no relationship engine: an app that serves it streams what the
-sink's `Get` hides once relations are installed
-([upgrading](upgrading.md#8-the-resource-streams-projector-is-the-sinks)).
+same `gate.Policy` the interceptor is given.
 
 A row the stream sends
 is a read made on the subscriber's behalf, and gRPC dispatched the stream rather
