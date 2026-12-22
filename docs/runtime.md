@@ -70,6 +70,7 @@ table is for finding the right one.
 | --- | --- |
 | [`grpcx`](../grpcx) | what every call goes through: deadlines, recovery, logging, rate limits, and what is closed |
 | [`web`](../web) | the same gRPC server answering Connect and gRPC-Web, for browsers |
+| [`serve`](../serve) | answers on an app's listeners and stops them when it is told to: no new call, what is being answered let end, streams cut, the access record written once more, the loops and the closing bounded beside it |
 | [`config`](../config) | the blocks every app is configured with, and a loader that fills in any struct. Opening what they name waits a moment, at start, for a database that cannot be reached yet |
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
 | [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is |
@@ -165,8 +166,9 @@ own layer, or a `gate.Policy` you inject. The generated `Gate` is not edited.
 
 **The filters in your `List`s.** Paging is the runtime's.
 
-**The wiring.** Ten lines in `cmd/serve.go` that stack the layers, build both
-server instances, and order the interceptors.
+**The wiring.** `cmd/serve.go`, which `pd new` writes once and is yours from
+then on: `Build` opens the database, stacks the layers and builds both server
+instances, `Grpc` orders the interceptors, and `Http` holds the routes.
 
 That last one is deliberately not `pd.Serve(cfg)`. The order of the stack and
 the existence of an ungated instance are the two most load-bearing facts about
@@ -174,6 +176,12 @@ an app, and a framework that supplied them would be hiding the thing a reader
 most needs to see. Both are then answerable by reading one file: which layer
 sees a call first, and who is handed the instance the wall was never installed
 on. **The wiring stays where it can be read; the runtime supplies the parts.**
+
+How it stops is one of the parts, and is not in your file. It says nothing of who
+sees what, every app needs it the same, and a copy of it would be right until the
+day one was changed: `payday/serve` takes the servers you made and the listeners
+you opened, answers on them, and
+[stops them in a time that is known](guide/server.md#11-stopping).
 
 ## 5. How each rule is enforced
 
