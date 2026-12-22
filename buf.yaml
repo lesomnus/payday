@@ -43,27 +43,3 @@ breaking:
   # docs/migrating.md enters it.
   use:
     - FILE
-  # Once: a filter field has the number of the entity's field it compares, and
-  # a named order the number its name makes, where each had its place in the
-  # list it was declared in (lesomnus/payday#532 F1). Those numbers are the
-  # wire of an app's generated contract, so the test apps' moved; nothing under
-  # proto/ did. Remove once main has it.
-  ignore_only:
-    ENUM_VALUE_NO_DELETE:
-      - internal/apptest/proto/app/robot_svc.g.proto
-    FIELD_NO_DELETE:
-      - internal/apptest/proto/app/payday/access_svc.g.proto
-      - internal/apptest/proto/app/payday/audit_svc.g.proto
-      - internal/apptest/proto/app/payday/event_svc.g.proto
-      - internal/apptest/proto/app/payday/fact_svc.g.proto
-      - internal/apptest/proto/app/payday/holder_svc.g.proto
-      - internal/apptest/proto/app/robot_svc.g.proto
-      - internal/apptest/second/proto/second/payday/access_svc.g.proto
-      - internal/apptest/second/proto/second/payday/audit_svc.g.proto
-      - internal/apptest/second/proto/second/payday/holder_svc.g.proto
-    FIELD_SAME_JSON_NAME:
-      - internal/apptest/proto/app/payday/audit_svc.g.proto
-      - internal/apptest/second/proto/second/payday/audit_svc.g.proto
-    FIELD_SAME_NAME:
-      - internal/apptest/proto/app/payday/audit_svc.g.proto
-      - internal/apptest/second/proto/second/payday/audit_svc.g.proto
