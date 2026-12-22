@@ -293,7 +293,9 @@ func TestAServerThatIsStoppingTakesNoNewCall(t *testing.T) {
 // open that would keep it for good.
 //
 // Each of these takes the whole grace, which is what it is about, so they are
-// run beside each other: one grace for the four of them.
+// run beside each other: one grace for the four of them. Each is brought up
+// before it steps aside, because two migrations in one process share what ent
+// generated of the tables, and write to it.
 func TestAStopEndsWhateverIsOpen(t *testing.T) {
 	// watch opens a stream of alice over gRPC and is closed when it ends.
 	watch := func(t *testing.T, v *stopping) <-chan struct{} {
@@ -332,8 +334,8 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 	}
 
 	t.Run("a watch over gRPC", func(t *testing.T) {
-		t.Parallel()
 		v := serveToStop(t, false)
+		t.Parallel()
 
 		cut := watch(t, v)
 		v.stop()
@@ -342,9 +344,9 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 	})
 
 	t.Run("a watch through the HTTP listener", func(t *testing.T) {
-		t.Parallel()
 		x := require.New(t)
 		v := serveToStop(t, false)
+		t.Parallel()
 
 		msg := fmt.Appendf(nil, `{"filters":[{"ref":{"id":%q}}]}`, base64.StdEncoding.EncodeToString(v.alice.Bytes()))
 		body := binary.BigEndian.AppendUint32([]byte{0}, uint32(len(msg)))
@@ -372,8 +374,8 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 	})
 
 	t.Run("a call that does not look at its context", func(t *testing.T) {
-		t.Parallel()
 		v := serveToStop(t, true)
+		t.Parallel()
 
 		go func() { _ = stopWays[0].hold(v, t.Context()) }()
 		<-v.held
@@ -385,9 +387,9 @@ func TestAStopEndsWhateverIsOpen(t *testing.T) {
 	// gRPC waits for one of these before it looks at anything else, in its
 	// hard stop too, so the stream beside it is what would be left open.
 	t.Run("a connection that never said anything", func(t *testing.T) {
-		t.Parallel()
 		x := require.New(t)
 		v := serveToStop(t, false)
+		t.Parallel()
 
 		cut := watch(t, v)
 		c, err := net.Dial("tcp", v.grpcAt)
