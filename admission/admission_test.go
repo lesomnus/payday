@@ -123,7 +123,7 @@ func TestDeadlineAndBoundedAbandonedPolicies(t *testing.T) {
 		start := time.Now()
 		x.Equal(codes.DeadlineExceeded, status.Code(check.Check(identity(), admission.Call{})))
 		x.Equal(time.Second, time.Since(start))
-		x.Equal(codes.ResourceExhausted, status.Code(check.Check(identity(), admission.Call{})))
+		x.Equal(codes.Unavailable, status.Code(check.Check(identity(), admission.Call{})))
 	})
 }
 
@@ -197,7 +197,7 @@ func TestACallThePolicyIsNotAskedAboutSpendsNothing(t *testing.T) {
 			want  codes.Code
 		}{
 			{"asked about one method", func(m string) bool { return m == asked }, codes.OK},
-			{"asked about every call", nil, codes.ResourceExhausted},
+			{"asked about every call", nil, codes.Unavailable},
 		} {
 			check, err := admission.New(policy, admission.Options{Timeout: time.Minute, Limit: 1, Log: quiet(), Asked: tt.asked}, nil, nil)
 			x.NoError(err)

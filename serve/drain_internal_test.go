@@ -1,14 +1,17 @@
-package cmd
+package serve
 
 import (
 	"context"
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/tap"
@@ -21,16 +24,22 @@ func TestTheTapRefusesOnlyWhatNoListenerHadTaken(t *testing.T) {
 
 	serving, end := context.WithCancel(t.Context())
 	defer end()
-	asked := refuseOnceStopped(serving)
+	m := &made{}
+	asked := m.refuse
 	own := t.Context()
 	// As net/http marks the context of every request it serves.
 	taken := context.WithValue(t.Context(), http.ServerContextKey, &http.Server{})
 
-	for _, ctx := range []context.Context{own, taken} {
-		got, err := asked(ctx, &tap.Info{})
-		x.NoError(err, "refused before the stop")
-		x.Equal(ctx, got)
+	before := func(why string) {
+		for _, ctx := range []context.Context{own, taken} {
+			got, err := asked(ctx, &tap.Info{})
+			x.NoError(err, why)
+			x.Equal(ctx, got)
+		}
 	}
+	before("refused by a server that is not served")
+	m.serving.Store(&serving)
+	before("refused before the stop")
 
 	end()
 	_, err := asked(own, &tap.Info{})
@@ -119,4 +128,22 @@ func TestAConnectionThatDoesNotCloseHoldsNoDrain(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAServerIsNotKeptByWhatIsKnownOfIt: a process that makes gRPC servers and
+// drops them, which a test binary is, does not keep every one it made.
+func TestAServerIsNotKeptByWhatIsKnownOfIt(t *testing.T) {
+	x := require.New(t)
+
+	p := func() weak.Pointer[grpc.Server] {
+		g := Stop{}.NewServer()
+		defer g.Stop()
+
+		return weak.Make(g)
+	}()
+	x.Eventually(func() bool {
+		runtime.GC()
+		_, known := servers.Load(p)
+		return !known
+	}, 10*time.Second, 10*time.Millisecond)
 }

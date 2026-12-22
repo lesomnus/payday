@@ -6,9 +6,8 @@ import (
 	"sync"
 
 	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pderr"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 // Store replaces complete, validated policies. A request can pin a snapshot
@@ -102,7 +101,7 @@ func (s *Store) Interceptor() grpcx.Chain {
 			defer cancel(nil)
 			done := make(chan struct{})
 			defer close(done)
-			errChanged := status.Error(codes.Unauthenticated, "authorization policy changed; reconnect")
+			errChanged := pderr.Refusef(pderr.CredentialChanged, "authorization policy changed; reconnect")
 			go func() {
 				select {
 				case <-changed:

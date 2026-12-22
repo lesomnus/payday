@@ -776,7 +776,7 @@ silently:
 | `REASON_UNFINISHED` | it read 1000 rows of the type, or the 5000 of the whole search ran out, and there were more. Only the rows read were matched. The count is of rows the `List` answered, which are rows the caller may read -- under relations a `List` is narrowed to what the engine lists before its query is built -- so the report says nothing of a row the caller cannot read |
 | `REASON_NO_LIST` | the type has no `List`, so there is nothing to read it by; an engine finds it, and it is read back by its `Get` -- unless an app's scope narrows the type for the caller, when the engine is not asked about it either (section 7) |
 | `REASON_UNLISTABLE` | its `List` answered `Unimplemented`: relations are installed and their engine cannot list what the caller may read (no `relation.Lister`) |
-| `REASON_TOO_MANY` | its `List` answered `ResourceExhausted`: the caller may read more rows than relations narrow a `List` by (`relation.Options.Most`) |
+| `REASON_TOO_MANY` | its `List` answered `FailedPrecondition` for `TOO_MANY_READABLE`: the caller may read more rows than relations narrow a `List` by (`relation.Options.Most`) |
 
 The last two are said for a search of every type. A search that named the
 type is answered with the error, as the type's `List` answers it. Any other

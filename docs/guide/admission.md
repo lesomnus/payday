@@ -192,7 +192,8 @@ captured (`pd.AdmissionUnary`, or `bare.Origin`), or, where none was, the
 generated RPC that wrote -- the same string the policy would have been given. A
 call it answers false for is admitted at once: the policy is not called,
 nothing is copied for it, and it takes no slot, while a policy that hangs holds
-every slot and refuses everything else it is asked about. It is otherwise a
+every slot and refuses everything else it is asked about, `Unavailable`. It is
+otherwise a
 call the policy let through: its write is counted against the guard on direct
 ent writes, and a transaction another write already had refused stays refused.
 `Asked` runs first and unbounded, inside the write's transaction: keep it a

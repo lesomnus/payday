@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/relation"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -55,7 +56,8 @@ type SetsOptions struct {
 // nobody can take away.
 //
 // An engine that cannot answer is Unavailable, and more sets than
-// [relation.DefaultMost] is ResourceExhausted -- that bound and not the
+// [relation.DefaultMost] is FailedPrecondition, for
+// [pderr.TooManyReadable] -- that bound and not the
 // Guard's `relation.Options.Most`, which nothing tells this: no Guard stands
 // between it and the caller, to say a bound or to turn a plain error into a
 // status, and an empty answer for an engine that failed would read as "no
@@ -102,7 +104,7 @@ func (a *Adapter) Sets(entity string, o SetsOptions) (frame.Sets, error) {
 				return nil, status.Error(codes.Unavailable, "relationships are unavailable")
 			}
 			if over {
-				return nil, status.Errorf(codes.ResourceExhausted, "relations: this caller may read more than %d of %s", relation.DefaultMost, entity)
+				return nil, pderr.Refusef(pderr.TooManyReadable, "relations: this caller may read more than %d of %s", relation.DefaultMost, entity)
 			}
 			vs := make([]uuid.UUID, len(ids))
 			for i, v := range ids {

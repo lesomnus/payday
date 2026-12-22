@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pderr"
 )
 
 // stubLimiter answers what it was told to, and remembers what it was asked.
@@ -67,6 +68,7 @@ func TestLimit(t *testing.T) {
 		ran, err := limited(t, l, by("tenant:acme"))
 		x.False(ran)
 		x.Equal(codes.ResourceExhausted, status.Code(err))
+		x.Equal(pderr.RateLimited, pderr.ReasonOf(err))
 		x.Equal([]string{"tenant:acme"}, l.keys, "asked once; asking again would charge for the refusal")
 	})
 
@@ -89,6 +91,16 @@ func TestLimit(t *testing.T) {
 		}
 		x.NotNil(found)
 		x.Equal(250*time.Millisecond, found.GetRetryDelay().AsDuration())
+	})
+
+	t.Run("and is told so by a limiter that names no wait", func(t *testing.T) {
+		x := require.New(t)
+
+		_, err := limited(t, &stubLimiter{retry: 0}, by("tenant:acme"))
+		x.Equal(pderr.RateLimited, pderr.ReasonOf(err))
+		wait, ok := pderr.RetryAfter(err)
+		x.True(ok)
+		x.Positive(wait)
 	})
 
 	t.Run("a call the keying names nothing for is not counted", func(t *testing.T) {
@@ -150,7 +162,8 @@ func TestLimit(t *testing.T) {
 
 		ran, err := limited(t, &stubLimiter{retry: grpcx.Never}, by("tenant:acme"))
 		x.False(ran)
-		x.Equal(codes.ResourceExhausted, status.Code(err))
+		x.Equal(codes.InvalidArgument, status.Code(err))
+		x.Equal(pderr.CallTooCostly, pderr.ReasonOf(err))
 		x.Contains(status.Convert(err).Message(), "ask for less")
 
 		s, _ := status.FromError(err)

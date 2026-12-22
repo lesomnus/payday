@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/watch"
 )
@@ -29,7 +30,7 @@ func (s *Service) Listen(ctx context.Context, req ListenRequest, send func(Event
 		return err
 	}
 	if s.watch == nil || s.watch.Broker() == nil {
-		return status.Error(codes.Unavailable, "notification broker is unavailable")
+		return watch.ErrNoBroker
 	}
 	if send == nil {
 		return status.Error(codes.Internal, "notification listener has no sender")
@@ -55,7 +56,7 @@ func (s *Service) Listen(ctx context.Context, req ListenRequest, send func(Event
 			return status.FromContextError(ctx.Err()).Err()
 		case event, ok := <-sub.Events:
 			if !ok {
-				return status.Error(codes.ResourceExhausted, "notification stream lost its broker connection or fell behind; reconnect and reconcile")
+				return pderr.Refusef(pderr.FellBehind, "notification stream lost its broker connection or fell behind; reconnect and reconcile")
 			}
 			invalidated := make(map[Topic]bool)
 			hints, err := s.resolve(ctx, event)
@@ -133,7 +134,7 @@ func (s *Service) Invalidate(ctx context.Context, tenantID pdid.Id, topics []Top
 		return err
 	}
 	if s.watch == nil || s.watch.Broker() == nil {
-		return status.Error(codes.Unavailable, "notification broker is unavailable")
+		return watch.ErrNoBroker
 	}
 	return invalidate(ctx, s.watch, s.namespace, tenantID, ts)
 }

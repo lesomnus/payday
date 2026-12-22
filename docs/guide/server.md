@@ -1551,7 +1551,7 @@ deployment.
 | `pd entity add <Name>` | a new entity, with a free domain number picked and the tenancy stated |
 | `pd sandbox init [dir]` | the second entry point and the page's half of it, so the app runs inside the page it serves — see [the whole app in a page](../client.md#2-the-whole-app-in-a-page) |
 | `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it |
-| `pd doctor` | what would go wrong: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
+| `pd doctor` | what would go wrong: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
 | `pd buf [args...]` | the buf every generation runs, for what your app does with buf itself — a module of its own to lint, format or check for breaks. The arguments are buf's as written, and so are the streams and the exit status |
 
 The other commands are on **your** binary, because each needs something only
@@ -1638,11 +1638,11 @@ With an empty TLS block it serves plaintext, for local development or behind a
 TLS-terminating proxy. A deployment with required client certificates requires
 them on the browser port too; a cookie does not bypass the TLS handshake.
 
-Apps created before this wiring was added must update their own `serveHttp`:
-`pd gen` preserves app-owned Go files. Resolve `c.Server.Tls.Server()` before
-`net.Listen`, return its error, and set the result on `http.Server.TLSConfig`.
-Call `srv.ServeTLS(l, "", "")` when that result is non-nil, and `srv.Serve(l)`
-otherwise. The certificate is already loaded; `ServeTLS` also configures HTTP/2.
+An app that opens the listener in code of its own resolves
+`c.Server.Tls.Server()` before `net.Listen`, returns its error, and sets the
+result on the `http.Server.TLSConfig` it hands to `Stop.Serve`
+([stopping](#11-stopping)), which serves TLS where there is one and plain text
+where there is none.
 
 A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide with
 one — and `ServeMux` panics rather than shadowing if one somehow does.
@@ -1705,8 +1705,8 @@ h.HandleFunc("GET /holders/{id}/portrait", func(w http.ResponseWriter, r *http.R
 - **`Refuse`** writes an error as a transcoded call's is, the status its code
   is given over HTTP and Connect's JSON of it, so a page reads the route's
   refusals as it reads an RPC's. `Answer` is the same with a status of the
-  route's choosing, for what the code's status would say wrong -- the file
-  handler's 413 for an upload too large, where the code's is 429.
+  route's choosing, for what the code's status would say wrong. What is refused
+  for `TOO_LARGE` needs none: `Refuse` answers it 413, as a call's is.
 - **`Transfer`** is the context a body is moved on after the chain answered:
   what the chain put there, the frame and the logger, without the call's
   deadline, and ended when the request is.
@@ -1779,36 +1779,40 @@ it.
 ## 11. Stopping
 
 An app told to stop -- `SIGTERM`, which `docker stop` and every orchestrator
-send, or Ctrl-C -- has one grace of five seconds from the signal,
-`cmd.ShutdownGrace`, for everything it is doing:
+send, or Ctrl-C -- stops through [`payday/serve`](../../serve), and what follows
+is that package's behaviour: true of every app that serves through it, and of no
+other. `pd new` writes one that does; what yours has to call is
+[below](#what-your-app-calls).
 
-1. **It takes no new call.** Both listeners close at once, and a call on a gRPC
+It has one grace of five seconds from the signal, `serve.ShutdownGrace`, for
+everything it is doing, on however many listeners:
+
+1. **It takes no new call.** Every listener closes at once, and a call on a gRPC
    connection that was already open is refused `Unavailable`, which a client
    may try again elsewhere. A page's call the HTTP listener had taken by then
    is not: gRPC asks the same tap of it since 1.86, and the tap lets it through.
 2. **What it holds is answered**, whichever listener it came in by. The HTTP
-   one is drained first and the gRPC server after it: a page's call is answered
-   by that server, whose `GracefulStop` would cut it at once.
+   ones are drained first and the gRPC server behind them after: a page's call
+   is answered by that server, whose `GracefulStop` would cut it at once.
 3. **What is still open when the grace is over is cut.** That is every stream,
    since a `Watch` never ends on its own -- so an app with a page open takes
    the whole five seconds, and one with none is gone as soon as it has answered.
-   What is cut has a second, `cmd.CutGrace`, to end, and a handler that does not
-   look at its context is not waited for past it.
+   What is cut has a second, `serve.CutGrace`, to end, and a handler that does
+   not look at its context is not waited for past it.
 4. **The access record is written once more**, with what was read while it
-   stopped. Two seconds, `cmd.LastWrite`: a database that does not answer costs
-   those rows, and the log says how many.
+   stopped. Two seconds, `serve.LastWrite`: a database that does not answer
+   costs those rows, and the log says how many.
 5. **What the server was built on is given back**, the broker's connections and
-   the pool's, in half a second at most, `cmd.CloseGrace`.
+   the pool's, in half a second at most, `serve.CloseGrace`.
 6. **The telemetry's last batch is sent**, in a second at most,
-   `cli.TelemetryGrace`, and the process exits 0.
+   `serve.TelemetryGrace`, and the process exits 0.
 
-So `Serve` returns within eight seconds, `cmd.ShutdownLimit`, and the process is
-gone **nine and a half seconds after the signal at the worst**: everything open
-that can be, a database that does not answer and a collector that does not
-either. `docker stop` waits ten before it kills and Kubernetes thirty, and that
-is what the parts are chosen against, which is why they are constants and no
-setting: a process killed part way does not say what it lost. A part you make
-longer is taken from another.
+So `Stop.Serve` returns within eight seconds, `Stop.Limit()`, and the process is
+gone **nine and a half seconds after the signal at the worst**, `Stop.Total()`:
+everything open that can be, a database that does not answer and a collector
+that does not either. `docker stop` waits ten before it kills and Kubernetes
+thirty, and that is what the parts are chosen against: a process killed part way
+does not say what it lost.
 
 With the telemetry's queue turned off (`sending_queue: {enabled: false}`) a
 collector that does not answer is outside that number. What is being answered
@@ -1818,7 +1822,7 @@ the app waits while it is up. An app that turns the queue off sets that timeout
 to what its stop can wait.
 
 The loops of [background work](#6-background-work) are told at the signal too,
-and have the same eight seconds beside `Serve` (`cmd.Beside`) to end the pass
+and have the same eight seconds beside `Serve` (`Stop.Beside`) to end the pass
 they are in and give their lease back. One that does not end with its context is
 left where it is when they are over, and goes with the process.
 
@@ -1835,10 +1839,41 @@ limit is two minutes.
 Whoever sends the signal has to send it to the app: an image whose entrypoint is
 a shell script ends with `exec`, or the shell is what is told.
 
-It is `Serve`, `Beside` and `CloseWithin` in your `cmd/serve.go`, which your
-`cli/serve.go` calls; the signals are in your `main.go` and the last batch in
-your `cli/telemetry.go`. An app made before `pd new` wrote it so has [its own to
-change](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
+### What your app calls
+
+One value in your `cmd/serve.go`, and five calls on it:
+
+| | |
+| --- | --- |
+| `Stop.NewServer(opts...)` | in `Grpc`, in place of `grpc.NewServer`: your interceptors, in your order, with what a stop needs beside them. `Stop.Serve` refuses to start with a server made any other way |
+| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in |
+| `Stop.Beside(ctx, loops, serve)` | in your `cli/serve.go`: `spin.Run` and `Serve`, together |
+| `defer Stop.Close(ctx, s.Close)` | there too: your own `Close`, bounded |
+| `Stop.Telemetry(ctx, o)` | in your `cli/telemetry.go` |
+
+The signals are taken in your `main.go`.
+
+`var Stop serve.Stop` is the times above. A part you say is that part in every
+one of the five, and the rest keep theirs:
+
+```go
+var Stop = serve.Stop{ShutdownGrace: 20 * time.Second}
+```
+
+They are in your Go and in no configuration key, because a part you make longer
+is taken from another or from whoever sends the signal: this one is twenty-four
+and a half seconds in all, which `docker stop` does not wait unless it is told
+to (`--time`), and Kubernetes does.
+
+A second gRPC server -- operators on an address of their own -- is a second
+`serve.Plane` in the same call, and both stop within the one grace. An HTTP
+server of your own that calls into the gRPC server in the process goes in that
+plane's `Http`, so that it is drained first. One that reaches it over a
+connection, as a client does, is refused once the stop has begun, as every
+client is.
+
+`pd doctor` names an app that stops a server itself, and what to change is in
+[migrating](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
 
 ## Where to go next
 

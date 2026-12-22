@@ -22,6 +22,7 @@ import (
 
 	"github.com/lesomnus/otx/log"
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/serve"
 	"github.com/lesomnus/xli/cfg/ref"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -30,7 +31,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-// Use serveHttp itself: httptest.StartTLS would add the missing handshake for
+// Use listenHttp itself: httptest.StartTLS would add the missing handshake for
 // the app and pass even when the listener the app actually opened was plaintext.
 func TestHTTPListenerUsesConfiguredTLS(t *testing.T) {
 	cert, key, pair, roots := httpCertificate(t)
@@ -46,20 +47,27 @@ func TestHTTPListenerUsesConfiguredTLS(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x := require.New(t)
-			g := grpc.NewServer()
+			g := Stop.NewServer()
 			healthpb.RegisterHealthServer(g, health.NewServer())
-			t.Cleanup(g.Stop)
 			var said bytes.Buffer
 			ctx := log.Into(t.Context(), slog.New(slog.NewJSONHandler(&said, nil)))
 			c := Config{Server: config.ServerConfig{
 				Tls: tc.tls, Http: config.HttpConfig{Addr: "127.0.0.1:0", AllowWeb: true},
 			}}
-			stop, err := (&Server{}).serveHttp(ctx, c, g)
+			h, err := (&Server{}).listenHttp(ctx, c, g)
 			x.NoError(err)
-			t.Cleanup(func() { stop(context.Background()) })
 			var record struct{ Addr string }
 			x.NoError(json.Unmarshal(said.Bytes(), &record))
 			x.NotEmpty(record.Addr)
+
+			// Until the clients made below have hung up.
+			serving, stop := context.WithCancel(context.Background())
+			served := make(chan error, 1)
+			go func() { served <- Stop.Serve(serving, serve.Plane{Grpc: g, Http: h}) }()
+			t.Cleanup(func() {
+				stop()
+				x.NoError(<-served)
+			})
 			endpoint := "http://" + record.Addr
 			cfg := &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 			if tc.tls.Active() {
@@ -146,14 +154,12 @@ func TestHTTPListenerRejectsBrokenTLSBeforeListening(t *testing.T) {
 		{Enabled: true}, {Cert: fileRef(t, "missing.pem"), Key: fileRef(t, "missing.key")}, {ClientCA: fileRef(t, "missing.pem")},
 	} {
 		g := grpc.NewServer()
-		stop, err := (&Server{}).serveHttp(t.Context(), Config{Server: config.ServerConfig{
+		h, err := (&Server{}).listenHttp(t.Context(), Config{Server: config.ServerConfig{
 			Tls: cfg, Http: config.HttpConfig{Addr: "127.0.0.1:0"},
 		}}, g)
-		if stop != nil {
-			stop(t.Context())
-		}
 		g.Stop()
 		require.Error(t, err)
+		require.Empty(t, h)
 	}
 }
 

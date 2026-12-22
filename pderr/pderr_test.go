@@ -12,7 +12,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/pderr"
-	"github.com/lesomnus/payday/pdtest"
 	"github.com/lesomnus/payday/slug"
 )
 
@@ -50,7 +49,7 @@ func TestTheDetailSurvivesTheWire(t *testing.T) {
 
 	s := grpc.NewServer()
 	grpc_health_v1.RegisterHealthServer(s, refusing{})
-	c := grpc_health_v1.NewHealthClient(pdtest.Serve(t, s))
+	c := grpc_health_v1.NewHealthClient(served(t, s))
 
 	_, err := c.Check(t.Context(), &grpc_health_v1.HealthCheckRequest{})
 	x.Error(err)

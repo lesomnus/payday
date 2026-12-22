@@ -43,7 +43,8 @@ const (
 	MaxDepth = 64
 
 	// MaxCost is what evaluating a filter against one event may spend, in
-	// CEL's cost units. Past it the subscription ends ResourceExhausted.
+	// CEL's cost units. Past it the subscription ends InvalidArgument: it is
+	// the filter that asks too much, and a cheaper one is the way on.
 	MaxCost = 100_000
 )
 
@@ -97,7 +98,7 @@ func (p program) Match(ctx context.Context, event *pdpb.WatchEvent) (bool, error
 	if err != nil {
 		var cancelled interpreter.EvalCancelledError
 		if errors.As(err, &cancelled) && cancelled.Cause == interpreter.CostLimitExceeded {
-			return false, status.Error(codes.ResourceExhausted, "watch filter exceeded its evaluation budget")
+			return false, status.Error(codes.InvalidArgument, "watch filter exceeded its evaluation budget")
 		}
 		// The CEL error may embed a field's value. Never return it to the caller.
 		return false, status.Error(codes.InvalidArgument, "watch filter failed on an authorized event; guard dynamic fields with type and presence checks")

@@ -22,6 +22,7 @@ import (
 
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/pdtest"
+	"github.com/lesomnus/payday/serve"
 	"github.com/lesomnus/payday/watch"
 
 	"github.com/lesomnus/payday/internal/apptest/cli"
@@ -158,7 +159,7 @@ type closing struct {
 func (b closing) Close() error { return b.close() }
 
 // TestWhatIsNotGivenBackHoldsNoStop: what the server was built on is given back
-// as the process goes, for [cmd.CloseGrace] at most, and the telemetry goes
+// as the process goes, for [serve.CloseGrace] at most, and the telemetry goes
 // after it -- so that what was not given back is said, and what says it is sent.
 func TestWhatIsNotGivenBackHoldsNoStop(t *testing.T) {
 	for _, tc := range []struct {
@@ -207,12 +208,12 @@ func TestWhatIsNotGivenBackHoldsNoStop(t *testing.T) {
 			ended := make(chan struct{})
 			go func() {
 				defer close(ended)
-				s.CloseWithin(ctx)
+				cmd.Stop.Close(ctx, s.Close)
 			}()
 			select {
 			case <-ended:
 			// Beside the grace, a busy machine's.
-			case <-time.After(cmd.CloseGrace + 2*time.Second):
+			case <-time.After(serve.CloseGrace + 2*time.Second):
 				x.FailNow("the exit waits on what is not given back")
 			}
 			done()

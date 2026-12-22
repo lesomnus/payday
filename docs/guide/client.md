@@ -147,10 +147,13 @@ filters: a watch says which rows it is about; one that says nothing is the whole
 
 Opening it anyway would spend a stream on a refusal nobody ever reads — a failed
 stream looks like one that ended, and what follows an ended stream is one reopen
-— so the client does not open it. `{ filters: [] }` is the first page plus a
-re-read after every write **this** client makes, which is what a page that shows
-only what it is itself changing needs. A page that wants *other people's* writes
-live says which rows it is about.
+— so the client does not open it. (Two failures are told apart: a server that
+says when to come back is asked again then, and one that answers
+`Unimplemented`, as a deployment with no broker does, is not asked again.) `{
+filters: [] }` is the first page plus a re-read after every write **this**
+client makes, which is what a page that shows only what it is itself changing
+needs. A page that wants *other people's* writes live says which rows it is
+about.
 
 **Nor is a list over anything but rows.** A `Watch` is about the rows its
 filters name, resolved when it opens, so a filter that names a tenant, an edge
@@ -334,6 +337,10 @@ is sent. After that it is tried, and what happens depends on the answer:
 - **Nobody answered** (no network, or no server behind the proxy): it waits,
   and every write made after it waits behind it, so they arrive in the order
   they were made.
+- **Told to wait** (the rate limit's refusal, which says how long): it waits, and
+  so does everything behind it, and the queue is sent again when the wait is
+  over. A queue sent all at once, when the network is back, is what meets a rate
+  limit.
 - **Refused:** it stays, with the error a `call` would have thrown, details
   included, so `pderr` reads it as it reads any other refusal.
 

@@ -12,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/relation"
 	"github.com/stretchr/testify/require"
@@ -426,7 +427,8 @@ func TestReadableIsAskedAsACheckIs(t *testing.T) {
 		return []pdid.Id{pdid.New(robotDomain), pdid.New(robotDomain), pdid.New(robotDomain)}, false, nil
 	}
 	_, _, err = g.Readable(identity(), "/app.RobotService/List", "app.Robot")
-	x.Equal(codes.ResourceExhausted, status.Code(err))
+	x.Equal(codes.FailedPrecondition, status.Code(err))
+	x.Equal(pderr.TooManyReadable, pderr.ReasonOf(err))
 	answer = func(context.Context, relation.Listing) ([]pdid.Id, bool, error) { return make([]pdid.Id, 3), true, nil }
 	_, all, err = g.Readable(identity(), "/app.RobotService/List", "app.Robot")
 	x.NoError(err)
@@ -632,7 +634,7 @@ func TestDeadlineAndBoundedAbandonedCheckers(t *testing.T) {
 		x.Equal(codes.DeadlineExceeded, status.Code(err))
 		x.Equal(time.Second, time.Since(start))
 		_, err = g.Check(identity(), "/app.RobotService/Get", item)
-		x.Equal(codes.ResourceExhausted, status.Code(err))
+		x.Equal(codes.Unavailable, status.Code(err))
 	})
 	synctest.Test(t, func(t *testing.T) {
 		g, err := relation.New(relation.Func(func(ctx context.Context, _ relation.Query) ([]bool, error) { <-ctx.Done(); return []bool{true}, nil }),
@@ -784,7 +786,7 @@ func TestAStreamsChecksHaveSlotsOfTheirOwnAndWait(t *testing.T) {
 		_, err = g.Check(identity(), by, sinks)
 		x.Equal(codes.DeadlineExceeded, status.Code(err))
 		_, err = g.Check(identity(), by, sinks)
-		x.Equal(codes.ResourceExhausted, status.Code(err), "Check fails fast, as it did")
+		x.Equal(codes.Unavailable, status.Code(err), "Check fails fast, as it did")
 
 		// The stream's are another pool.
 		done := make(chan error, 2)
@@ -868,7 +870,7 @@ func TestAWaitAbandonedLeavesNoSlotTaken(t *testing.T) {
 // TestAStreamCheckThatCannotGetASlotIsRefusedAfterTheTimeout: a Checker
 // that never returns -- one that ignores cancellation keeps its slot until it
 // does -- holds every slot of the stream's; the next Streamed waits the
-// timeout and is refused ResourceExhausted, rather than waiting for ever. The
+// timeout and is refused Unavailable, rather than waiting for ever. The
 // worst case of one call: a timeout waiting, then a timeout asking.
 func TestAStreamCheckThatCannotGetASlotIsRefusedAfterTheTimeout(t *testing.T) {
 	item := []relation.Item{{Action: relation.Read, Entity: "app.Robot", Object: pdid.New(robotDomain)}}
@@ -889,7 +891,7 @@ func TestAStreamCheckThatCannotGetASlotIsRefusedAfterTheTimeout(t *testing.T) {
 		for range 3 {
 			start = time.Now()
 			_, err = g.Streamed(identity(), by, item)
-			x.Equal(codes.ResourceExhausted, status.Code(err))
+			x.Equal(codes.Unavailable, status.Code(err))
 			x.Equal("relation checker is busy", status.Convert(err).Message())
 			x.Equal(time.Second, time.Since(start))
 		}

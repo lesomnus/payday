@@ -199,7 +199,7 @@ func (b *Broker) install(ctx context.Context, interest watch.Interest, patterns 
 		if e.readers == 0 {
 			b.cut(e)
 		}
-		return nil, nil, status.Error(codes.ResourceExhausted, "watchnats: native subscription budget exhausted")
+		return nil, nil, status.Error(codes.Unavailable, "watchnats: native subscription budget exhausted")
 	}
 	local, err := e.hub.Open(ctx, interest)
 	if err != nil {

@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/lesomnus/payday/gate"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 )
@@ -161,7 +162,7 @@ func Begin(ctx context.Context, s Store, ev Event) (context.Context, *Op, error)
 		return ctx, nil, err
 	}
 	if f.Tenant.IsZero() {
-		return ctx, nil, status.Error(codes.FailedPrecondition, "an event is filed under the tenant of whoever did it, and this caller is of none")
+		return ctx, nil, pderr.Refusef(pderr.NoTenant, "an event is filed under the tenant of whoever did it, and this caller is of none")
 	}
 
 	kind, value, err := kindOf(s, ev.Kind, ev.Value)

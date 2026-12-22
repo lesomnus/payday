@@ -70,6 +70,7 @@ table is for finding the right one.
 | --- | --- |
 | [`grpcx`](../grpcx) | what every call goes through: deadlines, recovery, logging, rate limits, and what is closed |
 | [`web`](../web) | the same gRPC server answering Connect and gRPC-Web, for browsers |
+| [`serve`](../serve) | answers on an app's listeners and stops them when it is told to: no new call, what is being answered let end, streams cut, the access record written once more, the loops and the closing bounded beside it |
 | [`config`](../config) | the blocks every app is configured with, and a loader that fills in any struct. Opening what they name waits a moment, at start, for a database that cannot be reached yet |
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
 | [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is |
@@ -82,7 +83,7 @@ table is for finding the right one.
 | [`resource/resourcecel`](../resource/resourcecel) | CEL, the language a Watch filter is written in. A process imports it; a sandbox does not, and is 10 MB lighter for it |
 | [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
 | [`search/searchopensearch`](../search/searchopensearch) | `search`'s engine on OpenSearch with nori, the Korean analyzer: an index of each type behind an alias, every condition of a query a filter, a removal kept as a document so that a late put does not bring a row back, and every ability beside `Engine` -- making the index again and swapping it in, counting, removing a tenant's documents and every index. A module of its own that needs only the standard library and payday; [the guide](guide/search.md#15-opensearch-the-adapter-payday-ships) installs it, and `deploy/opensearch` is its image |
-| [`pderr`](../pderr) | the shape of a refusal: which field, and why |
+| [`pderr`](../pderr) | the shape of a refusal: which field, and why; and the reason beside a code that is several causes |
 | [`version`](../version) | what build is running, read from what the toolchain already stamps |
 | [`pdcmd`](../pdcmd) | the commands every app has, ready to mount on your binary |
 | [`trail`](../trail) | how long the audit table keeps a row, per kind of thing, and where it goes when it leaves |
@@ -165,8 +166,9 @@ own layer, or a `gate.Policy` you inject. The generated `Gate` is not edited.
 
 **The filters in your `List`s.** Paging is the runtime's.
 
-**The wiring.** Ten lines in `cmd/serve.go` that stack the layers, build both
-server instances, and order the interceptors.
+**The wiring.** `cmd/serve.go`, which `pd new` writes once and is yours from
+then on: `Build` opens the database, stacks the layers and builds both server
+instances, `Grpc` orders the interceptors, and `Http` holds the routes.
 
 That last one is deliberately not `pd.Serve(cfg)`. The order of the stack and
 the existence of an ungated instance are the two most load-bearing facts about
@@ -174,6 +176,12 @@ an app, and a framework that supplied them would be hiding the thing a reader
 most needs to see. Both are then answerable by reading one file: which layer
 sees a call first, and who is handed the instance the wall was never installed
 on. **The wiring stays where it can be read; the runtime supplies the parts.**
+
+How it stops is one of the parts, and is not in your file. It says nothing of who
+sees what, every app needs it the same, and a copy of it would be right until the
+day one was changed: `payday/serve` takes the servers you made and the listeners
+you opened, answers on them, and
+[stops them in a time that is known](guide/server.md#11-stopping).
 
 ## 5. How each rule is enforced
 
@@ -1890,10 +1898,13 @@ that question once, in the wrong place, for everybody.
 
 Two things to know beside it. `broker: none` refuses a `Watch` outright —
 `watch.ErrNoBroker` — rather than handing back a stream that sends a snapshot
-and then never speaks. And `pd.Drain` publishes into the broker it was given,
-so an outbox buys **durability** and not fan-out on its own: with `memory` a
-drained event still reaches one process, and with `postgres` it reaches all of
-them. The pair is what a deployment that can lose neither wants.
+and then never speaks. So do the streams beside it, `ResourceService/Watch` and
+`NotificationService/Listen`: `Unimplemented`, for the reason `NO_BROKER`, on
+each, so a client that reads it stops asking. And `pd.Drain` publishes into the
+broker it was given, so an outbox buys **durability** and not fan-out on its
+own: with `memory` a drained event still reaches one process, and with
+`postgres` it reaches all of them. The pair is what a deployment that can lose
+neither wants.
 
 **Not built, and the reason is written where the seam is:**
 

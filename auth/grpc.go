@@ -16,6 +16,7 @@ import (
 
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pderr"
 )
 
 // Public reports whether a method is served without asking who is calling.
@@ -171,10 +172,10 @@ func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.St
 		}
 		err = handler(srv, grpcx.StreamWithContext(ss, ctx))
 		if errors.Is(context.Cause(ctx), ErrExpired) {
-			return status.Error(codes.Unauthenticated, ErrExpired.Error())
+			return pderr.Refusef(pderr.CredentialExpired, "%s", ErrExpired)
 		}
 		if errors.Is(context.Cause(ctx), ErrChanged) {
-			return status.Error(codes.Unauthenticated, ErrChanged.Error())
+			return pderr.Refusef(pderr.CredentialChanged, "%s", ErrChanged)
 		}
 
 		return err
@@ -228,7 +229,7 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 		if err == nil {
 			select {
 			case <-id.Changed:
-				return nil, Identity{}, status.Error(codes.Unauthenticated, ErrChanged.Error())
+				return nil, Identity{}, pderr.Refusef(pderr.CredentialChanged, "%s", ErrChanged)
 			default:
 			}
 			f, err := r.Resolve(ctx, id)
@@ -467,6 +468,9 @@ func statusOf(err error) error {
 	}
 	if s, ok := status.FromError(err); ok {
 		return s.Err()
+	}
+	if errors.Is(err, ErrUnknownToken) {
+		return pderr.Refusef(pderr.UnknownToken, "%s", err)
 	}
 
 	return status.Error(codes.Unauthenticated, err.Error())

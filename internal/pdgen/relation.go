@@ -756,7 +756,7 @@ func emitDecideList(g *protogen.GeneratedFile, v *Entity, root protogen.GoImport
 	g.P("// may read. See [pdDecide].")
 	g.P("//")
 	g.P("// Before the request is validated, so a malformed one -- a bad `after`, an")
-	g.P("// order there is not -- may be answered Unimplemented, ResourceExhausted or")
+	g.P("// order there is not -- may be answered Unimplemented, FailedPrecondition or")
 	g.P("// Unavailable by the relations where it was InvalidArgument. Which says")
 	g.P("// nothing about any row: the decision depends on the caller and the keys")
 	g.P("// it named, never on what the rows hold.")

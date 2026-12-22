@@ -8,6 +8,7 @@ import (
 
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/relation"
 	"github.com/lesomnus/payday/relation/relationspicedb"
@@ -126,7 +127,7 @@ func TestSetsAnswerAStatus(t *testing.T) {
 		require.Equal(t, codes.Canceled, status.Code(err))
 	})
 
-	t.Run("more than the bound is ResourceExhausted", func(t *testing.T) {
+	t.Run("more than the bound is FailedPrecondition", func(t *testing.T) {
 		many := []string{}
 		for range relation.DefaultMost + 1 {
 			many = append(many, pdid.New(cellDomain).String())
@@ -135,7 +136,8 @@ func TestSetsAnswerAStatus(t *testing.T) {
 		of, err := adapter(t, f, options()).Sets("app.Cell", relationspicedb.SetsOptions{})
 		require.NoError(t, err)
 		_, _, err = of(p)
-		require.Equal(t, codes.ResourceExhausted, status.Code(err))
+		require.Equal(t, codes.FailedPrecondition, status.Code(err))
+		require.Equal(t, pderr.TooManyReadable, pderr.ReasonOf(err))
 	})
 
 	t.Run("of an entity it was not made for", func(t *testing.T) {
@@ -190,7 +192,7 @@ func TestThroughAGuard(t *testing.T) {
 			g, err := relation.New(adapter(t, f, options()), relation.Options{Entities: []string{"app.Robot"}, Most: most}, names(), names().Entities(), nil)
 			require.NoError(t, err)
 			_, _, err = g.Readable(frame.Into(context.Background(), person()), "/app.RobotService/List", "app.Robot")
-			require.Equal(t, codes.ResourceExhausted, status.Code(err), most)
+			require.Equal(t, codes.FailedPrecondition, status.Code(err), most)
 			require.Equal(t, most+1, f.streams[0].recv, "read one more than the bound, and no further")
 
 			f = &fake{lookup: func(*v1.LookupResourcesRequest) []*v1.LookupResourcesResponse { return found(many[:most]...) }}
