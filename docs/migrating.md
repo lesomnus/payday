@@ -28,13 +28,13 @@ changes none of them.
 
 Three things are wrong with them. `docker stop` and every orchestrator send
 `SIGTERM`, which nothing took: the process died where it stood, as PID 1 of an
-image too, and what was read in its last second is on no access record. And the stop Ctrl-C began had no end: it waited
-for every call, and one `Watch` over gRPC held the process until it was killed.
-A call through the HTTP listener was the other way round, and was cut at once.
-Last, the telemetry was shut down with the context the signal had ended, and an
-exporter handed that gives up its last batch: what was logged and traced in the
-last second or so never reached a collector. An app that logs to its console
-alone lost nothing by it.
+image too, and what was read in its last second is on no access record. And the
+stop Ctrl-C began had no end: it waited for every call, and one `Watch` over
+gRPC held the process until it was killed. A call through the HTTP listener was
+the other way round, and was cut at once. Last, the telemetry was shut down with
+the context the signal had ended, and an exporter handed that gives up its last
+batch: what was logged and traced in the last second or so never reached a
+collector. An app that logs to its console alone lost nothing by it.
 
 In `cmd/<name>/main.go`, take both signals:
 
@@ -47,19 +47,19 @@ In `cmd/serve.go`, take these from
 
 - **`ShutdownGrace`** and the constants with it, and **`stopGrpc`**, which cuts
   what is still open when the grace is over: as they are.
-- **`Serve`**, in place of yours where you changed nothing in it. Where you
-  did: `s.Grpc` is given two options, the tap that refuses a new call once the
-  stop has begun and the time a connection has to say something, five
-  seconds where gRPC gives it two minutes, and that while the app is up too; the
-  stop is, in this order and under one deadline, `l.Close()`, the HTTP
-  listener's, and `stopGrpc`; the access record's last write is given
-  `LastWrite`; and all of it, the lines it logs too, is done under
-  `context.WithoutCancel(ctx)`. Your `Grpc` has to hand its options to `grpc.NewServer`, as
-  the template's does, and gRPC takes one tap: an app with an `InTapHandle`
-  already asks both in it.
+- **`Serve`**, in place of yours where you changed nothing in it. Where you did:
+  `s.Grpc` is given two options, the tap that refuses a new call once the stop
+  has begun and the time a connection has to say something, five seconds where
+  gRPC gives it two minutes, and that while the app is up too; the stop is, in
+  this order and under one deadline, `l.Close()`, the HTTP listener's, and
+  `stopGrpc`; the access record's last write is given `LastWrite`; and all of
+  it, the lines it logs too, is done under `context.WithoutCancel(ctx)`. Your
+  `Grpc` has to hand its options to `grpc.NewServer`, as the template's does,
+  and gRPC takes one tap: an app with an `InTapHandle` already asks both in it.
 - **`serveHttp`** answers a `func(context.Context) bool` where it answered a
   `func()`: `srv.Shutdown` under the context it is given, `srv.Close` when that
-  is over, and whether there was nothing left to cut. Whatever else calls it, a test among them, hands it one.
+  is over, and whether there was nothing left to cut. Whatever else calls it, a
+  test among them, hands it one.
 - **A listener of your own** beside these two stops under the same context: one
   that calls into the gRPC server before `stopGrpc`, and any other beside it
   rather than after, or each adds a grace of its own.

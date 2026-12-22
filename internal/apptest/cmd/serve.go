@@ -828,7 +828,11 @@ func (s *Server) Serve(ctx context.Context, c Config, l net.Listener) error {
 		answered := stopHttp(grace)
 		answered = stopGrpc(grace, g) && answered
 		if !answered {
-			log.From(after).WarnContext(after, "stopping: the grace ran out, and what was still open was cut", slog.Duration("grace", ShutdownGrace))
+			// No warning yet: it cannot tell a stream that was always going to
+			// be cut, which a page's `Watch` is at every stop, from a call that
+			// should have been answered, and a warning that is written every
+			// time is one nobody reads.
+			log.From(after).InfoContext(after, "stopping: the grace ran out, and what was still open was cut", slog.Duration("grace", ShutdownGrace))
 		}
 	}()
 
