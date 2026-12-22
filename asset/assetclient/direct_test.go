@@ -234,43 +234,6 @@ func TestAnUploadIsAskedAboutFirst(t *testing.T) {
 	x.Equal(codes.ResourceExhausted, status.Code(err), err)
 }
 
-// TestAServerBeforeTheAskIsSentTheBytes: a server that does not know the ask
-// refuses it 415, as a body of a type it does not take, and keeps nothing;
-// the client sends it the bytes.
-func TestAServerBeforeTheAskIsSentTheBytes(t *testing.T) {
-	x := require.New(t)
-	s, err := asset.New(flob.NewMemStores(), asset.Options{})
-	x.NoError(err)
-	mux := http.NewServeMux()
-	asset.NewHandler(context.Background(), s, believing()).Mount(mux)
-
-	var asked int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.Header.Get("Content-Type") != "application/octet-stream" {
-			// What 0.1.8's handler answered every type but the bytes.
-			asked++
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnsupportedMediaType)
-			_, _ = io.WriteString(w, `{"code":"invalid_argument","message":"/assets/ takes a body of application/octet-stream, and this is \"application/json\""}`)
-			return
-		}
-		mux.ServeHTTP(w, r)
-	}))
-	t.Cleanup(srv.Close)
-
-	tenant := pdid.New(pdid.Domain(1))
-	c, err := assetclient.New(srv.URL, assetclient.WithAuth(auth.PlainProvider(tenant.String())))
-	x.NoError(err)
-
-	content := []byte("to a server before the ask")
-	up, err := c.Upload(t.Context(), bytes.NewReader(content))
-	x.NoError(err)
-	x.Equal(1, asked)
-	x.Equal(string(flob.DigestFromBytes(content)), up.GetRef().GetDigest())
-	_, err = s.Claim(t.Context(), tenant, up)
-	x.NoError(err, "the bytes were sent, from their beginning")
-}
-
 // TestABucketIsSentNothingOfTheApps: an upload to the URL a store signed
 // carries exactly the headers the server said and nothing of the app's --
 // not the credential, not the metadata a call carries -- and so does a

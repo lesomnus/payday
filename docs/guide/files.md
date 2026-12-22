@@ -265,8 +265,7 @@ they guessed for a digest is right.
 
 The size an ask says is held to `max_upload_size` as the bytes are: 413. A
 body that is not an ask -- not a `payday.Asset` with a `ref` of a digest and a
-size, and nothing else -- is 400. A server before payday#447 answers an ask
-415, as a body of a type it does not take, and keeps nothing: send it the bytes.
+size, and nothing else -- is 400.
 
 **Up, the bytes.** A `POST` of the bytes, as `application/octet-stream`, to the
 path -- the caller's own tenant's namespace -- or to the path and a tenant,

@@ -321,8 +321,9 @@ func TestALengthKnownIsSaid(t *testing.T) {
 	var length atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") != "application/octet-stream" {
-			// A server before the ask, which takes the bytes alone.
-			w.WriteHeader(http.StatusUnsupportedMediaType)
+			// The ask, answered with the server's own upload path.
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"upload":{"method":"POST","url":"/assets/"}}`)
 			return
 		}
 		length.Store(r.ContentLength)
