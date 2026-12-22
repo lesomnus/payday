@@ -29,6 +29,8 @@ import (
 
 	entrowseal "github.com/lesomnus/payday/internal/apptest/second/internal/ent/rowseal"
 
+	entstoremark "github.com/lesomnus/payday/internal/apptest/second/internal/ent/storemark"
+
 	enttenant "github.com/lesomnus/payday/internal/apptest/second/internal/ent/tenant"
 )
 
@@ -90,15 +92,16 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			entaccess.Table:   entaccess.ValidColumn,
-			entarchived.Table: entarchived.ValidColumn,
-			entaudit.Table:    entaudit.ValidColumn,
-			entholder.Table:   entholder.ValidColumn,
-			entnote.Table:     entnote.ValidColumn,
-			entoutbox.Table:   entoutbox.ValidColumn,
-			entowed.Table:     entowed.ValidColumn,
-			entrowseal.Table:  entrowseal.ValidColumn,
-			enttenant.Table:   enttenant.ValidColumn,
+			entaccess.Table:    entaccess.ValidColumn,
+			entarchived.Table:  entarchived.ValidColumn,
+			entaudit.Table:     entaudit.ValidColumn,
+			entholder.Table:    entholder.ValidColumn,
+			entnote.Table:      entnote.ValidColumn,
+			entoutbox.Table:    entoutbox.ValidColumn,
+			entowed.Table:      entowed.ValidColumn,
+			entrowseal.Table:   entrowseal.ValidColumn,
+			entstoremark.Table: entstoremark.ValidColumn,
+			enttenant.Table:    enttenant.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

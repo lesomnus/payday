@@ -52,6 +52,7 @@ import (
 	entSeal "github.com/lesomnus/payday/internal/apptest/internal/ent/seal"
 	entSearchStale "github.com/lesomnus/payday/internal/apptest/internal/ent/searchstale"
 	entStint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
+	entStoreMark "github.com/lesomnus/payday/internal/apptest/internal/ent/storemark"
 	entTally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 	entTenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	entThing "github.com/lesomnus/payday/internal/apptest/internal/ent/thing"
@@ -584,6 +585,8 @@ func WithAdmission(check Admission, entities ...string) Option {
 		a.methods["/app.RowSealService"] = "app.RowSeal"
 		a.types["SearchStale"] = "app.SearchStale"
 		a.methods["/app.SearchStaleService"] = "app.SearchStale"
+		a.types["StoreMark"] = "app.StoreMark"
+		a.methods["/app.StoreMarkService"] = "app.StoreMark"
 		a.types["Seal"] = "app.Seal"
 		a.methods["/app.SealService"] = "app.Seal"
 		a.types["Stint"] = "app.Stint"
@@ -761,6 +764,7 @@ type Scope interface {
 	OwedScope(ctx context.Context) (predicate.Owed, error)
 	RowSealScope(ctx context.Context) (predicate.RowSeal, error)
 	SearchStaleScope(ctx context.Context) (predicate.SearchStale, error)
+	StoreMarkScope(ctx context.Context) (predicate.StoreMark, error)
 	SealScope(ctx context.Context) (predicate.Seal, error)
 	StintScope(ctx context.Context) (predicate.Stint, error)
 	TallyScope(ctx context.Context) (predicate.Tally, error)
@@ -852,6 +856,9 @@ func (Unscoped) RowSealScope(_ context.Context) (predicate.RowSeal, error) {
 	return nil, nil
 }
 func (Unscoped) SearchStaleScope(_ context.Context) (predicate.SearchStale, error) {
+	return nil, nil
+}
+func (Unscoped) StoreMarkScope(_ context.Context) (predicate.StoreMark, error) {
 	return nil, nil
 }
 func (Unscoped) SealScope(_ context.Context) (predicate.Seal, error) {
@@ -1386,6 +1393,26 @@ func (ss Scopes) SearchStaleScope(ctx context.Context) (predicate.SearchStale, e
 	return entSearchStale.And(ps...), nil
 }
 
+func (ss Scopes) StoreMarkScope(ctx context.Context) (predicate.StoreMark, error) {
+	ps := make([]predicate.StoreMark, 0, len(ss))
+	for _, s := range ss {
+		p, err := s.StoreMarkScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			continue
+		}
+
+		ps = append(ps, p)
+	}
+	if len(ps) == 0 {
+		return nil, nil
+	}
+
+	return entStoreMark.And(ps...), nil
+}
+
 func (ss Scopes) SealScope(ctx context.Context) (predicate.Seal, error) {
 	ps := make([]predicate.Seal, 0, len(ss))
 	for _, s := range ss {
@@ -1741,6 +1768,9 @@ func (s Server) Owed() apptest.OwedServiceServer       { return OwedServiceServe
 func (s Server) RowSeal() apptest.RowSealServiceServer { return RowSealServiceServer{Store: s.Store} }
 func (s Server) SearchStale() apptest.SearchStaleServiceServer {
 	return SearchStaleServiceServer{Store: s.Store}
+}
+func (s Server) StoreMark() apptest.StoreMarkServiceServer {
+	return StoreMarkServiceServer{Store: s.Store}
 }
 func (s Server) Seal() apptest.SealServiceServer   { return SealServiceServer{Store: s.Store} }
 func (s Server) Stint() apptest.StintServiceServer { return StintServiceServer{Store: s.Store} }

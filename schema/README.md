@@ -21,6 +21,10 @@ later, and a new one goes there. An overlay at one of them is refused, as is
 one that redeclares a number payday owns: protobuf-merge takes the overlay's
 word, so `alias` would quietly become whatever it said.
 
+`storemark.proto` is the exception: an overlay adds nothing to it, at any
+number, nor an index. It is the one row a database says of itself, and payday
+writes it in SQL of its own (`valid.Migrate`).
+
 Each says its domain once and is copied at it, with one exception:
 `archived.proto` and `access.proto` say 5 and 6, which apps on payday had spent
 on entities of their own before payday took them. An app whose own entity holds

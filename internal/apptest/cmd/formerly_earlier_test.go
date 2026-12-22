@@ -359,7 +359,7 @@ func TestAStoreOfARenamedEntityIsMovedWhole(t *testing.T) {
 	x.NoError(cli.Migrate(ctx, s))
 	x.NoError(entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables))
 	x.False(holds(t, s.Db, s.Dialect, droid.From))
-	x.Equal(want, contentsOf(t, s.Db, entmigrate.Tables), "a value is not the one written before the migration")
+	x.Equal(besidesWhen(want), besidesWhen(contentsOf(t, s.Db, entmigrate.Tables)), "a value is not the one written before the migration")
 	x.Empty(namedAfter(t, s.Db, s.Dialect, droid.From), "named after the table it was")
 
 	got := indexesOf(t, s.Db, s.Dialect)
@@ -391,9 +391,19 @@ func TestAStoreOfARenamedEntityIsMovedWhole(t *testing.T) {
 
 		x.NoError(cli.Migrate(ctx, s))
 		x.NoError(entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables))
-		x.Equal(now, contentsOf(t, s.Db, entmigrate.Tables))
+		x.Equal(besidesWhen(now), besidesWhen(contentsOf(t, s.Db, entmigrate.Tables)))
 		x.Equal(got, indexesOf(t, s.Db, s.Dialect))
 	})
+}
+
+// besidesWhen is `vs` without when the store was last migrated, the one value
+// every migration writes again (`valid.Migrate`).
+func besidesWhen(vs map[string][]map[string]any) map[string][]map[string]any {
+	for _, v := range vs["storemark"] {
+		delete(v, "date_migrated")
+	}
+
+	return vs
 }
 
 // indexesOf is every index the database holds that is not the engine's own,

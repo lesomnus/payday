@@ -1,7 +1,9 @@
 // Package valid refuses a database a migration would take for this build's
 // shape and is not: one with an index PostgreSQL has not finished, which the
 // migration takes for one it made ([Indexes]), and one with a column nothing
-// this build writes that takes no row without a value ([Columns]).
+// this build writes that takes no row without a value ([Columns]). And one
+// that says itself it is not this build's: a newer payday's, or another app's
+// ([Migrate], [Store]).
 //
 // PostgreSQL writes an index it is building `CONCURRENTLY` into the catalog
 // first and builds it after, marked invalid until it is done, so that writes
@@ -95,6 +97,22 @@
 //	if err := valid.Columns(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
 //		return err
 //	}
+//
+// # What the shape does not say
+//
+// Both of those, and `entschema.Check`, look at the tables. Whose store it is,
+// and whether what is in the tables is what this payday writes there, is in no
+// column's name. So a store says it: one row, payday's `StoreMark`, with the
+// app it belongs to and the number of what payday stores (`version.Store`).
+// [Migrate] is what an app's migration runs in, and writes the row; [Store]
+// reads it before anything is served:
+//
+//	return valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) error {
+//		return migrate(ctx, s) // the renames, the checks above and `Create`
+//	})
+//
+// Both refuse a store a newer payday wrote and one that is another app's, and
+// [Store] refuses one that is not migrated to this payday.
 package valid
 
 import (

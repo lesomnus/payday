@@ -881,6 +881,21 @@ var (
 			},
 		},
 	}
+	// StoremarkColumns holds the columns for the "storemark" table.
+	StoremarkColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUuid, Unique: true},
+		{Name: "format", Type: field.TypeUint32},
+		{Name: "app", Type: field.TypeString},
+		{Name: "payday", Type: field.TypeString},
+		{Name: "date_migrated", Type: field.TypeTime, Nullable: true},
+		{Name: "date_created", Type: field.TypeTime, Nullable: true},
+	}
+	// StoremarkTable holds the schema information for the "storemark" table.
+	StoremarkTable = &schema.Table{
+		Name:       "storemark",
+		Columns:    StoremarkColumns,
+		PrimaryKey: []*schema.Column{StoremarkColumns[0]},
+	}
 	// TallyColumns holds the columns for the "tally" table.
 	TallyColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUuid, Unique: true},
@@ -978,6 +993,7 @@ var (
 		SealTable,
 		SearchstaleTable,
 		StintTable,
+		StoremarkTable,
 		TallyTable,
 		TenantTable,
 		ThingTable,
@@ -1083,6 +1099,9 @@ func init() {
 	StintTable.ForeignKeys[0].RefTable = TenantTable
 	StintTable.Annotation = &entsql.Annotation{
 		Table: "stint",
+	}
+	StoremarkTable.Annotation = &entsql.Annotation{
+		Table: "storemark",
 	}
 	TallyTable.ForeignKeys[0].RefTable = TenantTable
 	TallyTable.Annotation = &entsql.Annotation{

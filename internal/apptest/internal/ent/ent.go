@@ -65,6 +65,8 @@ import (
 
 	entstint "github.com/lesomnus/payday/internal/apptest/internal/ent/stint"
 
+	entstoremark "github.com/lesomnus/payday/internal/apptest/internal/ent/storemark"
+
 	enttally "github.com/lesomnus/payday/internal/apptest/internal/ent/tally"
 
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
@@ -156,6 +158,7 @@ func checkColumn(t, c string) error {
 			entseal.Table:                      entseal.ValidColumn,
 			entsearchstale.Table:               entsearchstale.ValidColumn,
 			entstint.Table:                     entstint.ValidColumn,
+			entstoremark.Table:                 entstoremark.ValidColumn,
 			enttally.Table:                     enttally.ValidColumn,
 			enttenant.Table:                    enttenant.ValidColumn,
 			entthing.Table:                     entthing.ValidColumn,

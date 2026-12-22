@@ -34,6 +34,7 @@ import (
 	entOwed "github.com/lesomnus/payday/internal/apptest/second/internal/ent/owed"
 	predicate "github.com/lesomnus/payday/internal/apptest/second/internal/ent/predicate"
 	entRowSeal "github.com/lesomnus/payday/internal/apptest/second/internal/ent/rowseal"
+	entStoreMark "github.com/lesomnus/payday/internal/apptest/second/internal/ent/storemark"
 	entTenant "github.com/lesomnus/payday/internal/apptest/second/internal/ent/tenant"
 	bare "github.com/lesomnus/payday/internal/apptest/second/server/bare"
 	pderr "github.com/lesomnus/payday/pderr"
@@ -137,15 +138,16 @@ func moment(at time.Time) time.Time {
 // trail says what kind of thing it was long after the row is gone. So a
 // number is chosen once and never given to something else.
 const (
-	AccessDomain   pdid.Domain = 6   // "access"
-	ArchivedDomain pdid.Domain = 5   // "archived"
-	AuditDomain    pdid.Domain = 3   // "audit"
-	HolderDomain   pdid.Domain = 2   // "holder"
-	NoteDomain     pdid.Domain = 7   // "note"
-	OutboxDomain   pdid.Domain = 4   // "outbox"
-	OwedDomain     pdid.Domain = 254 // "owed"
-	RowSealDomain  pdid.Domain = 255 // "row-seal"
-	TenantDomain   pdid.Domain = 1   // "tenant"
+	AccessDomain    pdid.Domain = 6   // "access"
+	ArchivedDomain  pdid.Domain = 5   // "archived"
+	AuditDomain     pdid.Domain = 3   // "audit"
+	HolderDomain    pdid.Domain = 2   // "holder"
+	NoteDomain      pdid.Domain = 7   // "note"
+	OutboxDomain    pdid.Domain = 4   // "outbox"
+	OwedDomain      pdid.Domain = 254 // "owed"
+	RowSealDomain   pdid.Domain = 255 // "row-seal"
+	StoreMarkDomain pdid.Domain = 253 // "store-mark"
+	TenantDomain    pdid.Domain = 1   // "tenant"
 )
 
 func init() {
@@ -157,6 +159,7 @@ func init() {
 	pdid.Register("second.Outbox", OutboxDomain, "outbox")
 	pdid.Register("second.Owed", OwedDomain, "owed")
 	pdid.Register("second.RowSeal", RowSealDomain, "row-seal")
+	pdid.Register("second.StoreMark", StoreMarkDomain, "store-mark")
 	pdid.Register("second.Tenant", TenantDomain, "tenant")
 
 	pdid.RegisterTenant(TenantDomain)
@@ -165,15 +168,16 @@ func init() {
 // Domains is the domain of each entity by the full name of its message,
 // which is the name a [Minter] is asked about.
 var Domains = map[string]pdid.Domain{
-	"second.Access":   AccessDomain,
-	"second.Archived": ArchivedDomain,
-	"second.Audit":    AuditDomain,
-	"second.Holder":   HolderDomain,
-	"second.Note":     NoteDomain,
-	"second.Outbox":   OutboxDomain,
-	"second.Owed":     OwedDomain,
-	"second.RowSeal":  RowSealDomain,
-	"second.Tenant":   TenantDomain,
+	"second.Access":    AccessDomain,
+	"second.Archived":  ArchivedDomain,
+	"second.Audit":     AuditDomain,
+	"second.Holder":    HolderDomain,
+	"second.Note":      NoteDomain,
+	"second.Outbox":    OutboxDomain,
+	"second.Owed":      OwedDomain,
+	"second.RowSeal":   RowSealDomain,
+	"second.StoreMark": StoreMarkDomain,
+	"second.Tenant":    TenantDomain,
 }
 
 // TableRenames are the tables of this schema's entities that an earlier
@@ -341,6 +345,15 @@ func (wall) RowSealScope(ctx context.Context) (predicate.RowSeal, error) {
 	}
 
 	return entRowSeal.TenantIdIn(vs...), nil
+}
+
+// StoreMarkScope: declared `global`, so it is not behind the wall at all.
+func (wall) StoreMarkScope(ctx context.Context) (predicate.StoreMark, error) {
+	if _, ok := frame.AccountOf(ctx); ok {
+		return nothing[predicate.StoreMark](), nil
+	}
+
+	return nil, nil
 }
 
 // TenantScope: a tenant is inside itself, which is what a tenant being a wall comes down to.
@@ -3713,6 +3726,10 @@ func (relationsScope) RowSealScope(ctx context.Context) (predicate.RowSeal, erro
 	return nil, nil
 }
 
+func (relationsScope) StoreMarkScope(ctx context.Context) (predicate.StoreMark, error) {
+	return nil, nil
+}
+
 func (relationsScope) TenantScope(ctx context.Context) (predicate.Tenant, error) {
 	out, only, limited := pdDecisionOf(ctx).of("second.Tenant")
 	// Never the identifier of no row, whatever was decided: it is what a
@@ -4875,6 +4892,8 @@ func described(key pdid.Id) (protoreflect.MessageDescriptor, []protoreflect.Fiel
 		return describedOwed.md, describedOwed.secret, describedOwed.personal
 	case RowSealDomain:
 		return describedRowSeal.md, describedRowSeal.secret, describedRowSeal.personal
+	case StoreMarkDomain:
+		return describedStoreMark.md, describedStoreMark.secret, describedStoreMark.personal
 	case TenantDomain:
 		return describedTenant.md, describedTenant.secret, describedTenant.personal
 	}
@@ -4924,6 +4943,9 @@ var (
 		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
 	describedRowSeal = describe((*second.RowSeal)(nil),
+		[]protoreflect.FieldNumber{},
+		[]protoreflect.FieldNumber{})
+	describedStoreMark = describe((*second.StoreMark)(nil),
 		[]protoreflect.FieldNumber{},
 		[]protoreflect.FieldNumber{})
 	describedTenant = describe((*second.Tenant)(nil),
@@ -7947,6 +7969,7 @@ func Resources(w *watch.Watch, project resource.Project, opts ...resource.Option
 		&second.Outbox{},
 		&second.Owed{},
 		&second.RowSeal{},
+		&second.StoreMark{},
 		&second.Tenant{},
 	}, opts...)
 }
@@ -8362,6 +8385,7 @@ func Admission(policy admission.Policy, options admission.Options) bare.Option {
 			{Row: &second.Outbox{}, Requests: []proto.Message{}},
 			{Row: &second.Owed{}, Requests: []proto.Message{}},
 			{Row: &second.RowSeal{}, Requests: []proto.Message{}},
+			{Row: &second.StoreMark{}, Requests: []proto.Message{}},
 			{Row: &second.Tenant{}, Requests: []proto.Message{
 				&second.TenantRef{},
 				&second.TenantAddRequest{},
@@ -8453,6 +8477,11 @@ var RelationNames = relation.NewNames(
 		Entity: "second.RowSeal",
 		Type:   entRowSeal.Table,
 		Domain: RowSealDomain,
+	},
+	relation.Name{
+		Entity: "second.StoreMark",
+		Type:   entStoreMark.Table,
+		Domain: StoreMarkDomain,
 	},
 	relation.Name{
 		Entity: "second.Tenant",

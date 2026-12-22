@@ -237,7 +237,7 @@ message Past {
 // `own:` marker, the archive files a row under its kind's name -- `access`,
 // whatever the number -- and everything that knows the number is generated
 // from the copy. The others keep theirs: Tenant 1, Holder 2, Audit 3, Outbox
-// 4, Owed 254 and RowSeal 255.
+// 4, StoreMark 253, Owed 254 and RowSeal 255.
 //
 // Each is a domain like any other: 7..247, the two different, and neither one
 // another entity of the app's holds, the past's included. And like any other

@@ -139,6 +139,9 @@ type SearchStale func(*sql.Selector)
 // Stint is the predicate function for stint builders.
 type Stint func(*sql.Selector)
 
+// StoreMark is the predicate function for storemark builders.
+type StoreMark func(*sql.Selector)
+
 // Tally is the predicate function for tally builders.
 type Tally func(*sql.Selector)
 

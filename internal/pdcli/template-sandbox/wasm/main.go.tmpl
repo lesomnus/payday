@@ -56,6 +56,7 @@ import (
 	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/pdpb"
+	"github.com/lesomnus/payday/valid"
 
 	// SQLite in a worker of its own. The other driver runs the engine on
 	// wazero, which is a wasm runtime written in Go, so here it would be wasm
@@ -152,8 +153,12 @@ func main() {
 		// with another validator than the one that made the data.
 		// sql/no-client-schema omits Client.Schema, so use the generated
 		// migration package with the same driver the server's client was built
-		// on.
-		if err := entmigrate.NewSchema(s.Drv).Create(ctx); err != nil {
+		// on. Inside `valid.Migrate`, as `cli.Migrate` is, so that this
+		// database says whose it is and which payday made it, as every other
+		// does.
+		if err := valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) error {
+			return entmigrate.NewSchema(s.Drv).Create(ctx)
+		}); err != nil {
 			log.Fatal(err)
 		}
 
