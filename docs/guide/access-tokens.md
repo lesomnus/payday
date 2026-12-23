@@ -133,12 +133,26 @@ revocation mechanism or a maximum age for already cached signing keys.
 
 With lazy discovery, a request carrying no Bearer credential does not contact
 the issuer. An unavailable discovery endpoint returns `auth.ErrUnavailable`
-for token-bearing calls and can be retried after the interval. Canceling one
+for token-bearing calls and can be retried after the interval.
+
+**A signing key that could not be fetched is the same answer**, whichever way
+discovery is done: the caller is told `Unavailable`, and not that its token is
+bad, which would send it for another to the issuer that is down. That holds
+however the fetch failed -- the issuer not reached, a status other than 200, a
+document that is not a key set -- and for as long as the failure is reused,
+which is the interval. What is fetched for is a key: a token that a key already
+in hand verifies is served through the outage, and one that none does, for a
+`kid` not seen before or a signature that does not fit, cannot be told from one
+under a key the issuer has just rotated to, and is `Unavailable` until the
+issuer answers. What failed is on the log.
+
+Canceling one
 caller does not cancel shared discovery for others. `oidc.ClientContext` still
 selects your HTTP client; payday copies it, preserves its settings, and supplies
 a ten-second timeout only when it had none. `Verifier`/`AccessVerifier` with a
-caller-supplied key set retain that key set's own fetching policy; these limits
-belong to `New`.
+caller-supplied key set retain that key set's own fetching policy, and a fetch
+of its that fails reads as a token that does not verify; these limits, and that
+answer, belong to `New`.
 
 ## Map a directory subject to the local holder
 

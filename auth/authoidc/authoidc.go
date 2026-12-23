@@ -172,7 +172,8 @@ var ErrNoAudience = errors.New("authoidc: no audience; a token for any relying p
 //
 // By default discovery happens here, so an unavailable issuer can fail startup.
 // Config.Lazy defers it until the first Bearer credential; JWKS fetching is lazy
-// in either mode. Remote misses are coalesced and rate limited per handler.
+// in either mode. An issuer whose discovery or whose keys could not be fetched
+// when a token needs them is [auth.ErrUnavailable], and not a bad token. Remote misses are coalesced and rate limited per handler.
 // Reuse the handler for the life of the server to retain its cache and limit.
 //
 //	h, err := authoidc.New(ctx, authoidc.Config{
@@ -208,7 +209,10 @@ func discover(ctx context.Context, c Config) (auth.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("authoidc: %s: %w", c.Issuer, err)
 	}
-	v := p.VerifierContext(ctx, &oidc.Config{ClientID: c.Audience})
+	v, err := keyedVerifier(ctx, p, c)
+	if err != nil {
+		return nil, fmt.Errorf("authoidc: %s: %w", c.Issuer, err)
+	}
 	if c.UntypedAccessToken {
 		return UntypedAccessVerifier(v, c.Audience, c.Claims), nil
 	}
@@ -222,7 +226,9 @@ func discover(ctx context.Context, c Config) (auth.Handler, error) {
 //
 // It is here for the deployment that cannot do discovery -- an air-gapped one
 // whose key set is a file, a test that mints its own tokens -- and for nothing
-// else. Everything after the verifying is the same.
+// else. Everything after the verifying is the same. What is not is a key set
+// that fetches: this cannot tell its failure from a signature that is wrong,
+// and [New] can, because the key set is its own.
 func Verifier(v *oidc.IDTokenVerifier, claims Claims) auth.Handler {
 	return verifier(v, claims, "", false)
 }
@@ -246,8 +252,18 @@ func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string, unt
 				continue
 			}
 
-			t, err := v.Verify(ctx, strings.TrimSpace(raw))
+			asked, unfetched := watchKeys(ctx)
+			t, err := v.Verify(asked, strings.TrimSpace(raw))
 			if err != nil {
+				// No key to check it with is not a token that is no good. A
+				// token under a key this has never seen, or whose signature
+				// fails under the ones it has, is one the issuer may have
+				// rotated to, so while the keys cannot be fetched nobody can
+				// say of either.
+				if *unfetched != nil {
+					return auth.Identity{}, fmt.Errorf("%w: %s: the issuer's signing keys: %s", auth.ErrUnavailable, Method, *unfetched)
+				}
+
 				// A token that is present and does not verify stops the
 				// search. Falling through would serve the caller as whatever
 				// the next handler makes of them, which is a question nobody

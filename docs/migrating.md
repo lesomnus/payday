@@ -47,6 +47,9 @@ whether a request carried a credential. Nothing fails to compile.
   on a stream, whichever handler answered it; and an `authoidc.Claims` cannot
   answer one later than the token's own expiry. A token store that hands out
   rows past their expiry, on purpose, says so with a later one.
+- **`authoidc.New` answers `Unavailable` where the issuer's signing keys could
+  not be fetched**, which was `Unauthenticated`. On a public method that is
+  `Unavailable` too, where the caller was served as nobody.
 - **An operator** finds the cause in the log, as `could not say whether a
   credential is good`, `a credential was refused` or `could not resolve who is
   calling`, under `error`.
