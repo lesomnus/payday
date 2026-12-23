@@ -212,32 +212,35 @@ the mux: each is a second door the chain, the limit and the gate's claim are
 not on. payday's `docs/guide/files.md` sections 10 to 13 say why for each.
 
 No `bytes` field on a request for a file, and no RPC that takes one. A client
-hashes the file and asks `assets.path` (`/assets/`) where to send it, with a
-JSON `POST` of its digest and size; the answer is that the store holds it
-already, a URL a bucket signed (on S3) or the server's own path, where the
-bytes are `POST`ed. The clients above do all of it. The row is written with
-that digest in a `payday.Asset` field of the entity, and
-the generated gate claims it, for the tenant **of the row**, on the Add, Patch
-or Apply that sets it. A write that does not pass the gate -- through
-`Ungated`, or a layer of yours -- hands it to `s.Assets.Claim` itself, with the
-tenant of the row. A schema with such a field does not start without
-`assets.dir` or `assets.database: true` (the files in this app's database, for
-small ones); a test or the sandbox sets `AssetStores: flob.NewMemStores()`,
-and the sandbox, having no listener, serves the same handler to its page over
-the connection the calls take (`files.RegisterBridge` in `wasm/main.go`) --
-a row's `url` there opens nothing, so a page under the sandbox shows a file
-by a `blob:` URL. A message is held
-whole in memory, capped at the server's size, a third larger as a page's JSON,
-and cut by the call's deadline; the upload is none of those. `embedded` is for
-a file of a few KiB and no more. payday's `docs/guide/files.md` has the flow,
-the config and the two methods a policy is asked about.
+hashes the file and asks `assets.path` (`/files/`) where to send it, with a
+JSON `POST` of its digest and size; the answer is that the tenant's namespace
+holds it already, a URL a bucket signed (on S3) or the server's own path, where
+the bytes are `POST`ed. A bucket that signs none is refused,
+`NO_DIRECT_UPLOAD`: its credential or its setup is what to fix, before
+`upload_through_server`. The clients above do all of it. The row is written
+with that digest in a `payday.Asset` field of the entity, and the generated
+gate claims it, for the tenant **of the row**, on the Add, Patch or Apply that
+sets it. A write that does not pass the gate -- through `Ungated`, or a layer
+of yours -- hands it to `s.Assets.Claim` itself, with the tenant of the row. A
+schema with such a field does not start without `assets.dir` or
+`assets.database: true` (the files in this app's database, for small ones); a
+test or the sandbox sets `AssetStores: flob.NewMemStores()`, and the sandbox,
+having no listener, serves the same handler to its page over the connection the
+calls take (`files.RegisterBridge` in `wasm/main.go`) -- a row's `url` there
+opens nothing, so a page under the sandbox shows a file by a `blob:` URL. A
+message is held whole in memory, capped at the server's size, a third larger as
+a page's JSON, and cut by the call's deadline; the upload is none of those.
+`embedded` is for a file of a few KiB and no more. payday's
+`docs/guide/files.md` has the flow, the config and the two methods a policy is
+asked about.
 
 A file is reached by its tenant and its digest: a row takes only a file
 uploaded for its own tenant (or copied there by your code, `s.Assets.Copy`),
 and a digest another tenant holds is, to this tenant, a digest nobody holds.
-payday does not compare the tenant in a file's URL with the caller's; whether
-a caller of one tenant may upload to or download from another's is your
-policy's to say. A file that needs access decided file by file is yours to
+A caller reaches the files of its own tenant only, whatever
+its policy lets it read. Where one of yours reads rows of several tenants, the
+files on them are 404 until `Files` in `cmd/serve.go` says
+`asset.WithTenantRule(asset.InScope)`. A file that needs access decided file by file is yours to
 build. payday removes no file
 nothing refers to, and the store's own reclaim (flob's `Reclaim`, the
 operator's to run) takes only bytes no namespace holds -- an upload straight

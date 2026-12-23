@@ -20,7 +20,11 @@ import (
 // here that a row still refers to is a row whose file downloads nothing.
 //
 // Gone is gone from the namespace at once: nothing downloads it from there
-// after this returns, and no claim for the tenant finds it. The bytes go with
+// after this returns, and no claim for the tenant finds it -- an upload of the
+// tenant's straight to a bucket that no row claimed is erased with it. What
+// was handed out before is not taken back: a URL signed for a download serves
+// the file, and one signed for an upload takes the same bytes again, until
+// each expires ([Options.RedirectTTL], [Options.UploadTTL]). The bytes go with
 // the last namespace that held them on a memory store, and on a directory
 // store as a rule; on any store, the store's reclaim gives back what is left
 // ([flob.Reclaimer]), which the operator runs. A digest the namespace does
@@ -48,6 +52,8 @@ func (s *Store) Erase(ctx context.Context, tenant pdid.Id, digests ...string) er
 // Empty erases every file in the namespace of `tenant`, and answers how many
 // it erased: what an app calls as a tenant leaves. The namespace is not
 // listed afterwards ([flob.Namespacer]). The bytes go as [Store.Erase] says.
+// What was uploaded straight to a bucket and claimed by no row goes too, and is
+// not in the count, being no file of the namespace's yet.
 //
 // An app that does not call it keeps the tenant's files after its rows are
 // gone: nothing here removes a file nothing refers to.
@@ -69,6 +75,15 @@ func (s *Store) empty(ctx context.Context, st flob.Store) (int, error) {
 	w, ok := flob.AsWalker(st)
 	if !ok {
 		return 0, errors.New("the flob store cannot walk a namespace, so what it holds cannot be found to erase")
+	}
+
+	// First what no walk lists: the uploads straight to a bucket that no row
+	// claimed. Before the walk, so that what a claim took in until now is in
+	// the namespace for it to find, and what one looks for from now on is gone.
+	if u, ok := flob.AsNamespaceUploader(st); ok {
+		if err := u.DropUploads(ctx); err != nil {
+			return 0, err
+		}
 	}
 
 	// Walked whole before anything is erased: a walk that changes under its

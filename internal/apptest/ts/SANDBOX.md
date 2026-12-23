@@ -64,7 +64,7 @@ script has run; `npm run test:sandbox` types `arm-01` into it.
 The page uploads and downloads with the `AssetClient` it would use against the
 process, given `sb.assets` in place of an address: each request goes over the
 sandbox's own connection, as one stream of `payday.AssetBridge/Fetch`, to the
-handler the process mounts at `/assets/` -- `files.RegisterBridge(srv)` in
+handler the process mounts at `/files/` -- `files.RegisterBridge(srv)` in
 `../wasm/main.go`, with `asset.SkipBridge` around the stream interceptors, so
 the request is put to the unary chain as `/payday.AssetService/Upload` or
 `/Download` and the stream carrying it to nothing. `sandbox.html` and
@@ -73,7 +73,7 @@ the request is put to the unary chain as `/payday.AssetService/Upload` or
 - a file written `embedded` reads back as a `ref`, and its bytes download;
 - 3 MiB uploaded, claimed by a robot, read back and downloaded are the same
   bytes, typed by the row, at a URL the server wrote
-  (`/assets/<tenant>/sha256:<hex>`);
+  (`/files/<tenant>/sha256:<hex>`);
 - 64 MiB and a byte is refused `resource_exhausted` -- asked by its size, and
   sent as bytes without asking, `413` before any is read -- as over HTTP;
 - a holder the seed does not have is refused `unauthenticated` both ways;

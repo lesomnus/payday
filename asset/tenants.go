@@ -15,8 +15,9 @@ import (
 // TenantRule says whether the call of `ctx` -- an upload or an ask, as
 // [MethodUpload], or a download, as [MethodDownload] -- may reach the
 // namespace of `tenant`: nil admits it, and any error refuses it. A [Handler]
-// given one by [WithTenantRule] asks it of every request, once the name in the
-// path is resolved to a tenant and before the store is asked anything.
+// asks one of every request, once the name in the path is resolved to a tenant
+// and before the store is asked anything: [OwnTenant], or what [WithTenantRule]
+// gave it.
 //
 // [ErrTenantRefused], or an error that wraps it, is a tenant the call may not
 // name, and is answered as a tenant that is not there; any other error is
@@ -24,7 +25,7 @@ import (
 // the call's context inside the chain, so the frame authentication put there
 // and the scope the gate worked out for this method are on it.
 //
-// Ready-made: [OwnTenant], [InScope] and [TenantsBy], and [ByMethod] to ask
+// Ready-made: [OwnTenant], [InScope], [TenantsBy] and [AnyTenant], and [ByMethod] to ask
 // an upload one and a download another. A rule is a function, so an app's own
 // is written as one, and may ask one of these first.
 type TenantRule func(ctx context.Context, tenant pdid.Id, method string) error
@@ -45,8 +46,9 @@ type TenantRule func(ctx context.Context, tenant pdid.Id, method string) error
 // download of a file it may not see is, to it, a file that is not there.
 var ErrTenantRefused = errors.New("asset: this call may not reach this tenant's files")
 
-// OwnTenant is the rule that the tenant a path names is the one the call's
-// frame is of ([frame.Frame.Tenant]) and no other: `_` and nothing, which are
+// OwnTenant is what a [Handler] asks when it is told nothing else: the tenant
+// a path names is the one the call's frame is of ([frame.Frame.Tenant]) and no
+// other: `_` and nothing, which are
 // the caller's own by definition, an identifier that is its own, and an
 // `@alias` of its own tenant. Every other tenant is refused, whatever the
 // caller may otherwise see -- an operator whose policy answers several
@@ -72,6 +74,16 @@ func OwnTenant(ctx context.Context, tenant pdid.Id, _ string) error {
 
 	return nil
 }
+
+// AnyTenant is the rule that a caller may name any tenant: the chain alone
+// admits. Whoever it admits downloads a file of any tenant whose identifier
+// and digest it knows, and puts bytes in any tenant's namespace; and a public
+// method, which has no caller, is served.
+//
+// It is for files that are nobody's secret -- pictures anybody may see, by
+// [ByMethod] for the download alone -- and for an app whose own interceptor
+// decides.
+func AnyTenant(context.Context, pdid.Id, string) error { return nil }
 
 // InScope is the rule that the tenant a path names is one the wall lets the
 // call see: in [frame.Frame.Scope], or the scope is every tenant. That is
@@ -134,15 +146,16 @@ func TenantsBy(may func(ctx context.Context, tenant pdid.Id) (bool, error)) Tena
 //
 //	asset.ByMethod(asset.OwnTenant, asset.InScope)
 //
-// Nil for either is that method asked nothing, as on a handler given no rule.
+// Nil for either panics: a method asked nothing is [AnyTenant], said.
 func ByMethod(upload, download TenantRule) TenantRule {
+	if upload == nil || download == nil {
+		panic("asset.ByMethod: a rule for uploads and one for downloads, and one of them is nil; a method that may name any tenant is asset.AnyTenant")
+	}
+
 	return func(ctx context.Context, tenant pdid.Id, method string) error {
 		rule := download
 		if method == MethodUpload {
 			rule = upload
-		}
-		if rule == nil {
-			return nil
 		}
 
 		return rule(ctx, tenant, method)
@@ -154,14 +167,9 @@ func ByMethod(upload, download TenantRule) TenantRule {
 var errNobody = status.Error(codes.Unauthenticated, "who is asking?")
 
 // admit is the handler's rule asked of `tenant`, inside the chain, once the
-// path's name is resolved and before the store is asked anything: nothing
-// without one. A refusal is `refused`, the words of the method's own "not
+// path's name is resolved and before the store is asked anything. A refusal is `refused`, the words of the method's own "not
 // there", and any other error is the rule's.
 func (h *Handler) admit(ctx context.Context, tenant pdid.Id, method string, refused error) error {
-	if h.tenants == nil {
-		return nil
-	}
-
 	err := h.tenants(ctx, tenant, method)
 	if errors.Is(err, ErrTenantRefused) {
 		return refused

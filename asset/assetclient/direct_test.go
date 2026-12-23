@@ -34,8 +34,7 @@ import (
 // first, sent straight to a bucket by a URL the store signed for the
 // tenant's namespace, and downloaded from it by a URL it signed. The bucket
 // here is a fake that holds a body to the checksum its request says, as S3
-// does; the real one is the asset package's tests on PDTEST_S3, the Versity S3
-// Gateway in CI.
+// does; the real one is [TestAFileOnS3NeverPassesThroughTheServer]'s.
 
 // bucket is a fake of the part of a bucket a signed URL reaches: a PUT of
 // `/up/<namespace>/<digest>` held to its checksum, as flob's S3 store signs
@@ -142,6 +141,17 @@ func (s signedStore) TakeUpload(ctx context.Context, m flob.Meta) (flob.Meta, er
 	return got, err
 }
 
+func (s signedStore) DropUploads(context.Context) error {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	for k := range s.b.ups {
+		if strings.HasPrefix(k, s.ns+"/") {
+			delete(s.b.ups, k)
+		}
+	}
+	return nil
+}
+
 func (s signedStore) PresignUpload(ctx context.Context, d flob.Digest, size int64, ttl time.Duration) (flob.PresignedUpload, error) {
 	if _, err := s.Store.Stat(ctx, d); err == nil {
 		return flob.PresignedUpload{}, flob.ErrAlreadyExists
@@ -238,8 +248,8 @@ func TestAnUploadIsAskedAboutFirst(t *testing.T) {
 // carries exactly the headers the server said and nothing of the app's --
 // not the credential, not the metadata a call carries -- and so does a
 // download from one; the upload is the tenant's own, which a claim of the
-// tenant takes in and a claim of another does not; a bucket that holds the
-// bytes already, 412, is an upload done, and one that refuses is a refusal.
+// tenant takes in and a claim of another does not; and a bucket that refuses
+// is a refusal, whatever it refuses with.
 func TestABucketIsSentNothingOfTheApps(t *testing.T) {
 	x := require.New(t)
 	b := newBucket(t)
@@ -281,10 +291,9 @@ func TestABucketIsSentNothingOfTheApps(t *testing.T) {
 	_, err = c.Upload(ctx, bytes.NewReader(content))
 	x.NoError(err)
 
-	// A bucket's 412 is the upload done.
 	b.refuse = http.StatusPreconditionFailed
-	_, err = c.Upload(ctx, strings.NewReader("held by the bucket"))
-	x.NoError(err)
+	_, err = c.Upload(ctx, strings.NewReader("a condition nobody signed"))
+	x.Error(err)
 	b.refuse = http.StatusForbidden
 	_, err = c.Upload(ctx, strings.NewReader("refused by the bucket"))
 	x.Equal(codes.PermissionDenied, status.Code(err), err)

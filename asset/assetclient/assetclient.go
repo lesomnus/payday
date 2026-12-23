@@ -76,7 +76,7 @@ import (
 // DefaultPath is where a server serves its files unless its `assets.path`
 // says otherwise: `asset.DefaultPath`, held equal to it by a test rather than
 // imported, for the reason the package comment gives.
-const DefaultPath = "/assets/"
+const DefaultPath = "/files/"
 
 // contentType is the one type the handler takes an upload as. Any other is
 // refused 415: a form on another origin can post three others with no
@@ -157,7 +157,8 @@ type uploading struct {
 // calling as itself, which has no namespace an upload could mean. A row
 // takes only a file uploaded for its own tenant, on every store: a file for a
 // row of another tenant is uploaded for the tenant of the row that will refer
-// to it.
+// to it. A server takes one for the caller's own tenant alone unless it was
+// told otherwise (`asset.WithTenantRule`), and answers NotFound.
 func Tenant(id pdid.Id) UploadOption { return func(u *uploading) { u.tenant = id } }
 
 // Name is what the answer calls the file, `name` on the [pdpb.Asset].
@@ -308,8 +309,6 @@ func (c *Client) ask(ctx context.Context, p, digest string, size int64) (*asked,
 
 // direct sends `body`, `size` bytes, by the request a store signed: made
 // anew, with exactly the headers the server said and nothing of the app's.
-// A 412 is the store holding the bytes already -- another upload of the same
-// file got there first -- which is what this was for.
 func (c *Client) direct(ctx context.Context, to *uploadTo, body io.Reader, size int64) error {
 	if err := storeURL(to.URL); err != nil {
 		return err
@@ -345,7 +344,7 @@ func (c *Client) direct(ctx context.Context, to *uploadTo, body io.Reader, size 
 	defer res.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 
-	if res.StatusCode/100 == 2 || res.StatusCode == http.StatusPreconditionFailed {
+	if res.StatusCode/100 == 2 {
 		return nil
 	}
 

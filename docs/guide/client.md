@@ -1263,7 +1263,8 @@ const src = URL.createObjectURL(await files.download(row.manual))
 A row's file is shown by a `blob:` URL of what `download` answers, typed by the
 row's `media_type`; or, against a server, by `files.url(asset)` in an
 `<img src>` where the download is admitted without a header -- by a session
-cookie, or by a public `asset.MethodDownload` -- since an image request
+cookie, or by a public `asset.MethodDownload` the app's
+file rule admits -- since an image request
 carries no `Authorization` and no identity header. Under the sandbox only the
 first works. On a server whose store signs
 URLs -- S3 -- both go straight to the bucket, by a URL the server hands out,

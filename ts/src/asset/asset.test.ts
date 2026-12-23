@@ -99,11 +99,11 @@ describe('upload', () => {
 		const a = await c.upload(file)
 
 		expect(f.sent).toHaveLength(2)
-		expect(f.sent[0]?.url).toBe('http://localhost:8080/assets/')
+		expect(f.sent[0]?.url).toBe('http://localhost:8080/files/')
 		expect(f.sent[0]?.method).toBe('POST')
 		expect(JSON.parse(f.sent[0]?.body as string)).toEqual({ ref: { digest: hello, size: '5' } })
 		expect(f.sent[0]?.headers).toEqual({ authorization: 'Bearer t', 'content-type': 'application/json' })
-		expect(f.sent[1]?.url).toBe('http://localhost:8080/assets/')
+		expect(f.sent[1]?.url).toBe('http://localhost:8080/files/')
 		expect(f.sent[1]?.method).toBe('POST')
 		expect(f.sent[1]?.body).toBe(file)
 		// The page's credential, and the one type the server takes, whatever
@@ -135,7 +135,7 @@ describe('upload', () => {
 		const c = new AssetClient({ baseUrl: 'http://h', fetch: fake(server(() => answer(201, '{"ref":{}}'))).fetch })
 		expect((await caught(c.upload(new Uint8Array([1])))).code).toBe(Code.Internal)
 
-		for (const body of ['{}', '{"asset":{},"upload":{}}', '{"upload":{"url":"/assets/"}}', 'nope']) {
+		for (const body of ['{}', '{"asset":{},"upload":{}}', '{"upload":{"url":"/files/"}}', 'nope']) {
 			const c = new AssetClient({ baseUrl: 'http://h', fetch: fake(() => answer(200, body)).fetch })
 			expect((await caught(c.upload(new Uint8Array([1])))).code, body).toBe(Code.Internal)
 		}
@@ -160,38 +160,39 @@ describe('upload', () => {
 		const signed = {
 			method: 'PUT',
 			url: 'https://bucket.example/blob/sha256:2cf2?X-Amz-Signature=secret',
-			headers: { 'content-length': '5', 'content-type': 'application/octet-stream', 'if-none-match': '*', 'x-amz-checksum-sha256': 'LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=' },
+			headers: { 'content-length': '5', 'content-type': 'application/octet-stream', 'x-amz-checksum-sha256': 'LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=' },
 			expires: '2026-12-11T10:05:00Z',
 		}
 		const page = fake(() => answer(200, JSON.stringify({ upload: signed })))
-		for (const status of [200, 412]) {
-			const bucket: { url: string; init: Record<string, unknown> }[] = []
-			const c = new AssetClient({
-				baseUrl: 'http://h',
-				fetch: page.fetch,
-				headers: { authorization: 'Bearer t', 'payday-identity': 'store-1' },
-				directFetch: async (url, init) => {
-					bucket.push({ url, init })
-					return answer(status, '')
-				},
-			})
-			const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
+		const bucket: { url: string; init: Record<string, unknown> }[] = []
+		const c = new AssetClient({
+			baseUrl: 'http://h',
+			fetch: page.fetch,
+			headers: { authorization: 'Bearer t', 'payday-identity': 'store-1' },
+			directFetch: async (url, init) => {
+				bucket.push({ url, init })
+				return answer(200, '')
+			},
+		})
+		const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
 
-			const a = await c.upload(file)
-			expect(a.body.case === 'ref' && a.body.value.digest, String(status)).toBe(hello)
-			expect(a.body.case === 'ref' && a.body.value.size).toBe(5n)
-			expect(a.name).toBe('hello.txt')
-			expect(bucket).toHaveLength(1)
-			expect(bucket[0]?.url).toBe(signed.url)
-			expect(bucket[0]?.init).toEqual({
-				method: 'PUT',
-				// Exactly what was signed, but the length, which is the body's.
-				headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*', 'x-amz-checksum-sha256': signed.headers['x-amz-checksum-sha256'] },
-				body: file,
-				signal: undefined,
-				credentials: 'omit',
-			})
-		}
+		const a = await c.upload(file)
+		expect(a.body.case === 'ref' && a.body.value.digest).toBe(hello)
+		expect(a.body.case === 'ref' && a.body.value.size).toBe(5n)
+		expect(a.name).toBe('hello.txt')
+		expect(bucket).toHaveLength(1)
+		expect(bucket[0]?.url).toBe(signed.url)
+		expect(bucket[0]?.init).toEqual({
+			method: 'PUT',
+			// Exactly what was signed, but the length, which is the body's.
+			headers: { 'content-type': 'application/octet-stream', 'x-amz-checksum-sha256': signed.headers['x-amz-checksum-sha256'] },
+			body: file,
+			signal: undefined,
+			credentials: 'omit',
+		})
+
+		const unmet = new AssetClient({ baseUrl: 'http://h', fetch: page.fetch, directFetch: async () => answer(412, '') })
+		await caught(unmet.upload(new File(['hello'], 'hello.txt')))
 
 		const refused = new AssetClient({ baseUrl: 'http://h', fetch: page.fetch, directFetch: async () => answer(403, '<Error/>', 'application/xml') })
 		const err = await caught(refused.upload(new File(['hello'], 'hello.txt')))
@@ -256,7 +257,7 @@ describe('the fetch', () => {
 		return function (this: unknown, _url: string, init?: { headers: Record<string, string> }) {
 			if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
 			calls.n++
-			return Promise.resolve(init?.headers['content-type'] === 'application/json' ? answer(200, JSON.stringify({ upload: { method: 'POST', url: '/assets/' } })) : answer(201, uploaded))
+			return Promise.resolve(init?.headers['content-type'] === 'application/json' ? answer(200, JSON.stringify({ upload: { method: 'POST', url: '/files/' } })) : answer(201, uploaded))
 		} as Fetch
 	}
 
@@ -396,17 +397,17 @@ describe('download', () => {
 	it('fetches a ref by its URL on the address, typed as the row says', async () => {
 		const f = fake(() => answer(200, 'the bytes', 'application/octet-stream'))
 		const c = new AssetClient({ baseUrl: 'http://h/acme', fetch: f.fetch, headers: { authorization: 'Bearer t' } })
-		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } }, mediaType: 'image/png' })
+		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/files/t/${digest}` } }, mediaType: 'image/png' })
 
 		const b = await c.download(a)
-		expect(f.sent[0]?.url).toBe(`http://h/acme/assets/t/${digest}`)
+		expect(f.sent[0]?.url).toBe(`http://h/acme/files/t/${digest}`)
 		expect(f.sent[0]?.method).toBe('GET')
 		// Asking where the file is, which a server that keeps it answers
 		// with the bytes.
 		expect(f.sent[0]?.headers).toEqual({ authorization: 'Bearer t', accept: 'application/json' })
 		expect(b.type).toBe('image/png')
 		expect(b.size).toBe('the bytes'.length)
-		expect(c.url(a)).toBe(`http://h/acme/assets/t/${digest}`)
+		expect(c.url(a)).toBe(`http://h/acme/files/t/${digest}`)
 	})
 
 	it('fetches from where the server says, with nothing of the page\'s', async () => {
@@ -422,7 +423,7 @@ describe('download', () => {
 				return answer(200, 'from the bucket', 'binary/octet-stream')
 			},
 		})
-		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } }, mediaType: 'image/png' })
+		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/files/t/${digest}` } }, mediaType: 'image/png' })
 
 		const b = await c.download(a)
 		expect(f.sent).toHaveLength(1)
@@ -435,7 +436,7 @@ describe('download', () => {
 		expect(err.code).toBe(Code.PermissionDenied)
 		expect(err.rawMessage).not.toContain('secret')
 
-		for (const body of ['{}', '{"url":"/assets/elsewhere"}', '{"url":"file:///etc/passwd"}']) {
+		for (const body of ['{}', '{"url":"/files/elsewhere"}', '{"url":"file:///etc/passwd"}']) {
 			const c = new AssetClient({ baseUrl: 'http://h', fetch: fake(() => answer(200, body)).fetch, directFetch: async () => answer(200, 'x') })
 			expect((await caught(c.download(a))).code, body).toBe(Code.Internal)
 		}
@@ -444,7 +445,7 @@ describe('download', () => {
 	it('follows no URL that is not a path on the server', async () => {
 		const f = fake(() => answer(200, 'theirs'))
 		const c = new AssetClient({ baseUrl: 'http://h', fetch: f.fetch })
-		for (const url of ['https://elsewhere.example/x', '//elsewhere.example/x', 'assets/x', '/assets/x?y']) {
+		for (const url of ['https://elsewhere.example/x', '//elsewhere.example/x', 'assets/x', '/files/x?y']) {
 			const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url } } })
 			expect((await caught(c.download(a))).code, url).toBe(Code.InvalidArgument)
 			expect(() => c.url(a)).toThrow(ConnectError)
@@ -466,7 +467,7 @@ describe('with no address -- the sandbox', () => {
 		expect(up.code).toBe(Code.Unimplemented)
 		expect(up.rawMessage).toContain('box.assets')
 
-		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } } })
+		const a = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/files/t/${digest}` } } })
 		expect((await caught(c.download(a))).code).toBe(Code.Unimplemented)
 		expect(f.sent).toHaveLength(0)
 	})
@@ -492,7 +493,7 @@ describe('src', () => {
 	}
 	afterEach(() => void vi.restoreAllMocks())
 
-	const png = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } }, mediaType: 'image/png' })
+	const png = create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/files/t/${digest}` } }, mediaType: 'image/png' })
 
 	it('against a server is the file\'s URL, and fetches nothing', async () => {
 		platform()
@@ -500,7 +501,7 @@ describe('src', () => {
 		const c = new AssetClient({ baseUrl: 'http://h/acme', fetch: f.fetch, directFetch: f.fetch, headers: { authorization: 'Bearer t' } })
 
 		const s = await c.src(png)
-		expect(s.url).toBe(`http://h/acme/assets/t/${digest}`)
+		expect(s.url).toBe(`http://h/acme/files/t/${digest}`)
 		expect(s.digest).toBe(digest)
 		s.revoke()
 		s.revoke()
@@ -515,7 +516,7 @@ describe('src', () => {
 		const c = new AssetClient({ baseUrl: 'payday-sandbox:', fetch: f.fetch, inPage: true })
 
 		const s = await c.src(png)
-		expect(f.sent.map((v) => `${v.method} ${v.url}`)).toEqual([`GET payday-sandbox:/assets/t/${digest}`])
+		expect(f.sent.map((v) => `${v.method} ${v.url}`)).toEqual([`GET payday-sandbox:/files/t/${digest}`])
 		expect(s.url).toBe('blob:http://page/0')
 		expect(s.digest).toBe(digest)
 		expect(made[0]?.blob.type).toBe('image/png')
@@ -549,7 +550,7 @@ describe('src', () => {
 		expect(f.sent).toHaveLength(1)
 
 		const plain = await c.src(png, { blob: false })
-		expect(plain.url).toBe(`http://h/assets/t/${digest}`)
+		expect(plain.url).toBe(`http://h/files/t/${digest}`)
 		expect(f.sent).toHaveLength(1)
 		expect(made).toHaveLength(1)
 	})

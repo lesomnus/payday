@@ -432,7 +432,7 @@ describe('useAssetSrc', () => {
 
 	const file = (n: number, mediaType = 'image/png'): Asset => {
 		const digest = `sha256:${String(n).repeat(64).slice(0, 64)}`
-		return create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/assets/t/${digest}` } }, mediaType })
+		return create(AssetSchema, { body: { case: 'ref', value: { digest, url: `/files/t/${digest}` } }, mediaType })
 	}
 	const urlOf = (a: Asset): string => (a.body.case === 'ref' ? a.body.value.url : '')
 

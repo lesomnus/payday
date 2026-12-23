@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/lesomnus/flob"
-	"github.com/lesomnus/otx/log"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -77,26 +75,26 @@ func TestAnAskOfAStoreThatSignsNothing(t *testing.T) {
 		srv := serve(t, s, as(mine, mine))
 		content := []byte("asked about")
 
-		for _, p := range []string{"/assets/", "/assets", "/assets/_", "/assets/" + mine.String()} {
+		for _, p := range []string{"/files/", "/files", "/files/_", "/files/" + mine.String()} {
 			res, a, b := ask(t, srv.URL, p, askBody(content))
 			x.Equal(http.StatusOK, res.StatusCode, "%s: %s", p, b)
 			x.NotNil(a.Upload, p)
 			x.Equal(http.MethodPost, a.Upload.Method)
-			x.Equal("/assets/"+mine.String(), a.Upload.URL, "the identifier, whatever the path said")
+			x.Equal("/files/"+mine.String(), a.Upload.URL, "the identifier, whatever the path said")
 			x.Empty(a.Upload.Headers)
 			x.Empty(a.Upload.Expires)
 			x.Equal("no-store", res.Header.Get("Cache-Control"))
 		}
 
 		// Sent where it was told, as the bytes always were.
-		res, b := do(t, http.MethodPost, srv.URL+"/assets/"+mine.String(), bytes.NewReader(content))
+		res, b := do(t, http.MethodPost, srv.URL+"/files/"+mine.String(), bytes.NewReader(content))
 		x.Equal(http.StatusCreated, res.StatusCode, string(b))
 
-		res, _, b = ask(t, srv.URL, "/assets/", askBody(content))
+		res, _, b = ask(t, srv.URL, "/files/", askBody(content))
 		x.Equal(http.StatusOK, res.StatusCode, string(b))
 		x.JSONEq(`{"asset":{"ref":{"digest":"`+string(flob.DigestFromBytes(content))+`","size":"11"}}}`, string(b), "nothing to send")
 
-		res, _, b = ask(t, srv.URL, "/assets/", askOf(string(flob.DigestFromBytes(content)), 12))
+		res, _, b = ask(t, srv.URL, "/files/", askOf(string(flob.DigestFromBytes(content)), 12))
 		x.Equal(http.StatusBadRequest, res.StatusCode, string(b))
 		code, msg := refusal(t, b)
 		x.Equal("invalid_argument", code)
@@ -106,9 +104,9 @@ func TestAnAskOfAStoreThatSignsNothing(t *testing.T) {
 		// sent, as though nobody held it, and nothing taken into this one.
 		theirs := []byte("theirs, asked about")
 		d := upload(t, s, other, theirs)
-		res, _, b = ask(t, srv.URL, "/assets/", askBody(theirs))
+		res, _, b = ask(t, srv.URL, "/files/", askBody(theirs))
 		x.Equal(http.StatusOK, res.StatusCode, string(b))
-		x.JSONEq(`{"upload":{"method":"POST","url":"/assets/`+mine.String()+`"}}`, string(b))
+		x.JSONEq(`{"upload":{"method":"POST","url":"/files/`+mine.String()+`"}}`, string(b))
 		_, err := read(t, s, mine, d)
 		x.Equal(codes.NotFound, status.Code(err), "nothing taken in")
 	})
@@ -129,14 +127,14 @@ func TestAnAskIsHeldToTheLimit(t *testing.T) {
 	}
 	srv := serve(t, s, chain(count, as(tenant, tenant)))
 
-	res, _, b := ask(t, srv.URL, "/assets/", askOf(string(flob.DigestFromBytes([]byte("nine byte"))), 9))
+	res, _, b := ask(t, srv.URL, "/files/", askOf(string(flob.DigestFromBytes([]byte("nine byte"))), 9))
 	x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, string(b))
 	code, msg := refusal(t, b)
 	x.Equal("resource_exhausted", code)
 	x.Contains(msg, "8 bytes")
 	x.Zero(called, "refused before the chain")
 
-	res, a, b := ask(t, srv.URL, "/assets/", askOf(string(flob.DigestFromBytes([]byte("eight by"))), 8))
+	res, a, b := ask(t, srv.URL, "/files/", askOf(string(flob.DigestFromBytes([]byte("eight by"))), 8))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.Equal(http.MethodPut, a.Upload.Method, "exactly the limit is signed")
 	x.Equal(1, called)
@@ -151,7 +149,7 @@ func TestAnAskIsHeldToTheLimit(t *testing.T) {
 		`{"ref": {"digest": "` + string(flob.DigestFromBytes([]byte("x"))) + `", "size": "1"}, "mystery": 1}`,
 		`{"ref": ` + strings.Repeat(" ", maxAsk) + `{}}`,
 	} {
-		res, _, b := ask(t, srv.URL, "/assets/", body)
+		res, _, b := ask(t, srv.URL, "/files/", body)
 		x.Equal(http.StatusBadRequest, res.StatusCode, "%s: %s", body, b)
 		code, _ := refusal(t, b)
 		x.Equal("invalid_argument", code, body)
@@ -162,10 +160,8 @@ func TestAnAskIsHeldToTheLimit(t *testing.T) {
 
 // TestAnAskOfAStoreThatSignsUploads: a file the namespace does not hold is
 // sent straight to the store, by the request it signed for the namespace,
-// good for UploadTTL -- whether another tenant holds it or not; one the
-// namespace holds is nothing to send and signs nothing; and a store that will
-// not sign, or failed to, sends the client to this server's own upload path
-// -- the second logged.
+// good for UploadTTL -- whether another tenant holds it or not; and one the
+// namespace holds is nothing to send and signs nothing.
 func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	x := require.New(t)
 	stores := newBucketStores(t)
@@ -176,7 +172,7 @@ func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	digest := string(flob.DigestFromBytes(content))
 
 	before := time.Now()
-	res, a, b := ask(t, srv.URL, "/assets/_", askBody(content))
+	res, a, b := ask(t, srv.URL, "/files/_", askBody(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.Equal(http.MethodPut, a.Upload.Method)
 	x.Equal(stores.srv.URL+"/up/"+NamespaceOf(tenant)+"/"+digest+"?ttl=40s", a.Upload.URL, "the tenant's own upload place")
@@ -195,7 +191,7 @@ func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	// In the pool, by another tenant's upload: signed all the same.
 	upload(t, s, other, content)
 	stores.signed = 0
-	res, a, b = ask(t, srv.URL, "/assets/", askBody(content))
+	res, a, b = ask(t, srv.URL, "/files/", askBody(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.NotNil(a.Upload, string(b))
 	x.Equal(1, stores.signed)
@@ -203,32 +199,10 @@ func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	// In the namespace: nothing to send, and nothing signed.
 	upload(t, s, tenant, content)
 	stores.signed = 0
-	res, a, b = ask(t, srv.URL, "/assets/", askBody(content))
+	res, a, b = ask(t, srv.URL, "/files/", askBody(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.NotNil(a.Asset, string(b))
 	x.Zero(stores.signed)
-
-	more := []byte("not signed")
-	stores.unavailable = true
-	res, a, b = ask(t, srv.URL, "/assets/", askBody(more))
-	x.Equal(http.StatusOK, res.StatusCode, string(b))
-	x.Equal(http.MethodPost, a.Upload.Method)
-	x.Equal("/assets/"+tenant.String(), a.Upload.URL)
-
-	var logged bytes.Buffer
-	ctx := log.Into(context.Background(), slog.New(slog.NewTextHandler(&logged, nil)))
-	stores.unavailable, stores.fail = false, true
-	mux := http.NewServeMux()
-	NewHandler(ctx, s, as(tenant, tenant)).Mount(mux)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/assets/", strings.NewReader(askBody(more)))
-	x.NoError(err)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-	x.Equal(http.StatusOK, w.Code, w.Body.String())
-	x.Contains(w.Body.String(), `"url":"/assets/`+tenant.String()+`"`)
-	x.Contains(logged.String(), "did not sign an upload")
-	x.NotContains(w.Body.String(), "away")
 }
 
 // TestADownloadToldWhereTheFileIs: a GET that accepts JSON alone is answered
@@ -260,7 +234,7 @@ func TestADownloadToldWhereTheFileIs(t *testing.T) {
 	}
 
 	before := time.Now()
-	res, b := get(srv.URL+"/assets/"+tenant.String()+"/"+digest, "Accept", "application/json")
+	res, b := get(srv.URL+"/files/"+tenant.String()+"/"+digest, "Accept", "application/json")
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.Equal("application/json", res.Header.Get("Content-Type"))
 	x.Equal("no-store", res.Header.Get("Cache-Control"))
@@ -282,21 +256,21 @@ func TestADownloadToldWhereTheFileIs(t *testing.T) {
 		{"Accept", "application/json", "Accept", "image/*"},
 		{"Accept", "image/avif,image/webp,*/*"},
 	} {
-		res, _ := get(srv.URL+"/assets/"+tenant.String()+"/"+digest, accept...)
+		res, _ := get(srv.URL+"/files/"+tenant.String()+"/"+digest, accept...)
 		x.Equal(http.StatusTemporaryRedirect, res.StatusCode, "%v", accept)
 	}
 
 	// A store that signs nothing: the bytes, which the client tells from a
 	// location by their type.
 	plainSrv := serve(t, newStore(t, stores.MemStores, Options{}), as(tenant, tenant))
-	res, b = get(plainSrv.URL+"/assets/"+tenant.String()+"/"+digest, "Accept", "application/json")
+	res, b = get(plainSrv.URL+"/files/"+tenant.String()+"/"+digest, "Accept", "application/json")
 	x.Equal(http.StatusOK, res.StatusCode)
 	x.Equal("application/octet-stream", res.Header.Get("Content-Type"))
 	x.Equal(content, b)
 
 	// And one that failed to: the bytes too.
 	stores.fail = true
-	res, b = get(srv.URL+"/assets/"+tenant.String()+"/"+digest, "Accept", "application/json")
+	res, b = get(srv.URL+"/files/"+tenant.String()+"/"+digest, "Accept", "application/json")
 	x.Equal(http.StatusOK, res.StatusCode)
 	x.Equal("application/octet-stream", res.Header.Get("Content-Type"))
 	x.Equal(content, b)
@@ -358,61 +332,61 @@ func TestANameIsSpelledThreeWays(t *testing.T) {
 		}
 		return res, err
 	}
-	srv := serveWith(t, s, chain(refuse, as(mine, mine)), WithAliases(names.resolve))
+	srv := serveWith(t, s, chain(refuse, as(mine, mine)), WithAliases(names.resolve), WithTenantRule(AnyTenant))
 
 	content := []byte("by name")
 	digest := string(flob.DigestFromBytes(content))
 
 	// An upload to `@acme` lands in its tenant's namespace, and one to `_`
 	// in the caller's.
-	res, b := do(t, http.MethodPost, srv+"/assets/@acme", bytes.NewReader(content))
+	res, b := do(t, http.MethodPost, srv+"/files/@acme", bytes.NewReader(content))
 	x.Equal(http.StatusCreated, res.StatusCode, string(b))
 	_, err := read(t, s, theirs, digest)
 	x.NoError(err)
-	res, b = do(t, http.MethodPost, srv+"/assets/_", bytes.NewReader(content))
+	res, b = do(t, http.MethodPost, srv+"/files/_", bytes.NewReader(content))
 	x.Equal(http.StatusCreated, res.StatusCode, string(b))
 	_, err = read(t, s, mine, digest)
 	x.NoError(err)
 
 	// Downloaded by each.
 	for _, p := range []string{"@acme/" + digest, theirs.String() + "/" + digest, "_/" + digest, mine.String() + "/" + digest} {
-		res, b = do(t, http.MethodGet, srv+"/assets/"+p, nil)
+		res, b = do(t, http.MethodGet, srv+"/files/"+p, nil)
 		x.Equal(http.StatusOK, res.StatusCode, "%s: %s", p, b)
 		x.Equal(content, b)
 	}
 
 	// The chain saw the path as sent, and the answer with the identifier.
 	mu.Lock()
-	x.Contains(seen, "/assets/@acme/"+digest)
-	x.Contains(seen, "answered /assets/"+theirs.String()+"/"+digest)
-	x.Contains(seen, "answered /assets/"+mine.String()+"/"+digest)
+	x.Contains(seen, "/files/@acme/"+digest)
+	x.Contains(seen, "answered /files/"+theirs.String()+"/"+digest)
+	x.Contains(seen, "answered /files/"+mine.String()+"/"+digest)
 	for _, v := range seen {
-		x.NotContains(v, "answered /assets/@", "an alias in a URL the server wrote")
-		x.NotContains(v, "answered /assets/_", "`_` in a URL the server wrote")
+		x.NotContains(v, "answered /files/@", "an alias in a URL the server wrote")
+		x.NotContains(v, "answered /files/_", "`_` in a URL the server wrote")
 	}
 	mu.Unlock()
 
 	// An ask's answer names the identifier.
 	other := []byte("asked by alias")
-	res, a, b := ask(t, srv, "/assets/@acme", askBody(other))
+	res, a, b := ask(t, srv, "/files/@acme", askBody(other))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
-	x.Equal("/assets/"+theirs.String(), a.Upload.URL)
+	x.Equal("/files/"+theirs.String(), a.Upload.URL)
 
 	// An alias of nobody is a digest that is not there, in the same words.
 	missing := string(flob.DigestFromBytes([]byte("nowhere")))
-	none, noneBody := do(t, http.MethodGet, srv+"/assets/"+mine.String()+"/"+missing, nil)
-	nobody, nobodyBody := do(t, http.MethodGet, srv+"/assets/@nobody/"+digest, nil)
+	none, noneBody := do(t, http.MethodGet, srv+"/files/"+mine.String()+"/"+missing, nil)
+	nobody, nobodyBody := do(t, http.MethodGet, srv+"/files/@nobody/"+digest, nil)
 	x.Equal(http.StatusNotFound, nobody.StatusCode)
 	x.Equal(none.StatusCode, nobody.StatusCode)
 	x.Equal(string(noneBody), string(nobodyBody))
-	res, b = do(t, http.MethodPost, srv+"/assets/@nobody", bytes.NewReader(content))
+	res, b = do(t, http.MethodPost, srv+"/files/@nobody", bytes.NewReader(content))
 	x.Equal(http.StatusNotFound, res.StatusCode, string(b))
 
 	// Looked up only for a call the chain admitted.
 	names.asked = nil
-	res, _ = do(t, http.MethodGet, srv+"/assets/@acme/"+digest, nil, "X-Refuse", "1")
+	res, _ = do(t, http.MethodGet, srv+"/files/@acme/"+digest, nil, "X-Refuse", "1")
 	x.Equal(http.StatusForbidden, res.StatusCode)
-	res, _ = do(t, http.MethodPost, srv+"/assets/@acme", bytes.NewReader(content), "X-Refuse", "1")
+	res, _ = do(t, http.MethodPost, srv+"/files/@acme", bytes.NewReader(content), "X-Refuse", "1")
 	x.Equal(http.StatusForbidden, res.StatusCode)
 	x.Empty(names.asked, "an alias looked up for a call the chain refused")
 
@@ -420,7 +394,7 @@ func TestANameIsSpelledThreeWays(t *testing.T) {
 	// it is nobody's.
 	bare := serveWith(t, s, nil, WithAliases(names.resolve))
 	for _, m := range []string{http.MethodGet, http.MethodPost} {
-		p := "/assets/_"
+		p := "/files/_"
 		if m == http.MethodGet {
 			p += "/" + digest
 		}
@@ -429,12 +403,12 @@ func TestANameIsSpelledThreeWays(t *testing.T) {
 		code, _ := refusal(t, b)
 		x.Equal("failed_precondition", code)
 	}
-	res, _, b = ask(t, bare, "/assets/_", askBody(content))
+	res, _, b = ask(t, bare, "/files/_", askBody(content))
 	x.Equal(http.StatusBadRequest, res.StatusCode, string(b))
 
 	// And without a lookup, `@alias` is no route.
 	plain := serveWith(t, s, as(mine, mine))
-	res, b = do(t, http.MethodGet, plain+"/assets/@acme/"+digest, nil)
+	res, b = do(t, http.MethodGet, plain+"/files/@acme/"+digest, nil)
 	x.Equal(http.StatusNotFound, res.StatusCode)
 	code, _ := refusal(t, b)
 	x.Equal("unimplemented", code)

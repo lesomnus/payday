@@ -22,7 +22,7 @@ replace github.com/lesomnus/payday/relation/relationspicedb => ../../../relation
 replace github.com/lesomnus/payday/search/searchopensearch => ../../../search/searchopensearch
 
 require (
-	github.com/lesomnus/flob v0.0.0-20261221104251-d5d51e6ea411
+	github.com/lesomnus/flob v0.0.0-20261223155031-1de316a62b34
 	github.com/lesomnus/otx v0.0.0-20261206203043-a17d4e026b4a
 	github.com/lesomnus/payday v0.0.0-20261205203612-ab9964b4c9db
 	github.com/lesomnus/payday/internal/apptest v0.0.0-00010101000000-000000000000

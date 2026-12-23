@@ -16,7 +16,7 @@
  * The bytes go over HTTP and never through a call -- the server's `asset`
  * package says why -- so what a write carries is the digest an upload
  * answered, and what a read answers is the URL the server wrote. This is the
- * HTTP half, so that a page does not write `fetch` against `/assets/` itself.
+ * HTTP half, so that a page does not write `fetch` against `/files/` itself.
  *
  * # Where the bytes go
  *
@@ -177,7 +177,7 @@ export interface Options {
 
 	/**
 	 * Where the server serves its files: `assets.path` in its configuration,
-	 * and `/assets/` unless that says otherwise.
+	 * and `/files/` unless that says otherwise.
 	 */
 	readonly path?: string
 
@@ -212,7 +212,9 @@ export interface UploadOptions {
 	 * bytes: for a row of a tenant other than the caller's own, or a caller
 	 * of none. None is the caller's own. A row takes only a file uploaded for
 	 * its own tenant, so for a row of another, name the tenant of the row that
-	 * will refer to the file.
+	 * will refer to the file. A server takes one for the caller's own tenant
+	 * alone unless it was told otherwise (`asset.WithTenantRule`), and
+	 * answers `NotFound`.
 	 */
 	readonly tenant?: Uint8Array | string
 
@@ -283,7 +285,7 @@ function inertType(mediaType: string): string {
 }
 
 /** DEFAULT_PATH is where a server serves its files unless it says otherwise. */
-export const DEFAULT_PATH = '/assets/'
+export const DEFAULT_PATH = '/files/'
 
 /** AssetClient is the files of one server; see the note on the module. */
 export class AssetClient {
@@ -411,8 +413,6 @@ export class AssetClient {
 	/**
 	 * direct sends `body` by the request a store signed, with exactly the
 	 * headers the server said, no credential, and nothing else of the page's.
-	 * A 412 is the store holding the bytes already -- another upload of the
-	 * same file got there first -- which is what this was for.
 	 */
 	private async direct(to: UploadTo, body: BlobLike | Uint8Array, size: number, signal: SignalLike | undefined): Promise<void> {
 		if (!isStoreUrl(to.url) || (to.method !== 'PUT' && to.method !== 'POST')) {
@@ -438,7 +438,7 @@ export class AssetClient {
 			throw failed(err, signal)
 		}
 		await read(res, signal).catch(() => '')
-		if ((res.status >= 200 && res.status < 300) || res.status === 412) return
+		if (res.status >= 200 && res.status < 300) return
 
 		throw new ConnectError(`${to.method} ${redact(to.url)} answered ${res.status} ${res.statusText}`, codeOf(res.status))
 	}

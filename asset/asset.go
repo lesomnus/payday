@@ -14,8 +14,11 @@
 // with the digest and the size, which it computed, the handler answers that
 // the tenant's namespace holds the file already, or with a URL the store
 // signed for the bytes to be sent straight to it for that tenant (a bucket:
-// [flob.NamespaceUploader]), or with its own upload path, where the bytes are
-// sent to the server and the server computes the digest ([Store.Upload]). A
+// [flob.NamespaceUploader]), or, on a store that cannot sign, with its own
+// upload path, where the bytes are sent to the server and the server computes
+// the digest ([Store.Upload]). A store that can sign and does not is a
+// refusal, unless the deployment says it is not
+// ([Options.UploadThroughServer]). A
 // file sent straight to a bucket is kept under the tenant the URL was signed
 // for and is in no namespace until a claim of that tenant takes it in, and so
 // is downloaded once a row refers to it.
@@ -46,13 +49,12 @@
 // nobody holds, by the same requests to the store. That is the whole of what
 // this package decides.
 //
-// What it does not decide is who may name which tenant. The handler admits a
-// call by the app's chain and, on its own, does not compare the tenant in the
-// path with the caller's: whether a caller of one tenant may upload to, or
-// download from, another's namespace is the app's to say. It says it in one
-// option, [WithTenantRule], with a rule of this package's -- the caller's own
-// tenant only ([OwnTenant]), the tenants the wall lets it see ([InScope]), its
-// own question ([TenantsBy]), one for uploads and another for downloads
+// Who may name which tenant is the handler's to ask and the app's to change.
+// The handler admits a call by the app's chain, and then only to the caller's
+// own tenant ([OwnTenant]). An app whose callers reach another's files says so
+// in one option, [WithTenantRule], with a rule of this package's -- the tenants
+// the wall lets the call see ([InScope]), any ([AnyTenant]), the app's own
+// question ([TenantsBy]), one for uploads and another for downloads
 // ([ByMethod]) -- or of its own; a tenant a rule refuses is answered as one
 // that is not there ([ErrTenantRefused]). And a row's tenant is what the
 // layers in front say it is: a claim is asked for the row's tenant, not the
@@ -112,8 +114,8 @@
 // upload, one signed for the namespace the path names. It is
 // the one part of this package that knows who is calling, and it asks only
 // which tenant is the caller's own, for a path that names it as `_` or names
-// none -- and, given a [TenantRule], whether the caller may name the tenant
-// the path does.
+// none -- and whether the caller may name the tenant the path does
+// ([TenantRule]).
 //
 // # What it does not know
 //
@@ -142,7 +144,7 @@ import (
 const (
 	// DefaultPath is where the files are served, and so the start of every
 	// `ref.url`.
-	DefaultPath = "/assets/"
+	DefaultPath = "/files/"
 
 	// DefaultUploadLimit is the most one upload may be, in bytes: 64 MiB.
 	DefaultUploadLimit int64 = 64 << 20
@@ -187,6 +189,11 @@ type Options struct {
 	// on a store that signs them for a namespace ([flob.NamespaceUploader]);
 	// see [Handler].
 	UploadTTL time.Duration
+
+	// UploadThroughServer has an upload go through this server where the
+	// store can sign one and does not. False refuses it, and refuses to
+	// start on a store that will not ([Store.Check]).
+	UploadThroughServer bool
 }
 
 // Store is where the files of every tenant are kept, on a [flob.Stores].
@@ -199,6 +206,9 @@ type Store struct {
 	embedded int64
 	redirect time.Duration
 	signUp   time.Duration
+	through  bool
+
+	unsigned unsigned
 }
 
 // New answers with a Store on `stores`.
@@ -214,6 +224,7 @@ func New(stores flob.Stores, o Options) (*Store, error) {
 		embedded: o.EmbeddedLimit,
 		redirect: o.RedirectTTL,
 		signUp:   o.UploadTTL,
+		through:  o.UploadThroughServer,
 	}
 	if s.path == "" {
 		s.path = DefaultPath
@@ -271,13 +282,21 @@ func (s *Store) Init(ctx context.Context) error {
 }
 
 // Check is [Store.Init] asked rather than done: whether what the files are
-// kept in has been made, and is of the layout this build knows. It writes
-// nothing and takes no lock, so a process that may not create a table can ask
-// it as it starts, and refuse to serve rather than fail at the first upload.
-// A store that needs nothing made -- a directory, a bucket, memory -- is asked
-// nothing and answers nil, and so does a nil store, an app's that keeps no
+// kept in has been made, and is of the layout this build knows -- and, of a
+// store that can take an upload straight from a client, whether it does. A
+// process asks it as it starts, whether or not it made anything itself, and
+// refuses to serve rather than fail at the first upload. It makes no table and
+// takes no lock; a bucket is asked with a write of one small object
+// (`probe/checksum`, flob's). A store with neither question -- a directory,
+// memory -- answers nil, and so does a nil store, an app's that keeps no
 // files: the check sits in a chain of the app's own, where an `if` around it
 // would be the one link that reads differently.
+//
+// A bucket that will not sign an upload is refused with what it said, or, with
+// [Options.UploadThroughServer], logged. One that gave no answer is logged and
+// is no refusal: an ask is Unavailable until it answers. Only stores that say
+// they can be asked are ([flob.PresignChecker]); of others, an app's that
+// route by namespace without an `Unwrap` among them, an ask is what finds out.
 //
 // Tables that are not there, or not this build's, are an error that is
 // [flob.ErrSqlNotInitialized] and says what makes them: the app's own
@@ -290,13 +309,13 @@ func (s *Store) Check(ctx context.Context) error {
 
 	v, ok := s.stores.(interface{ Check(context.Context) error })
 	if !ok {
-		return nil
+		return s.checkDirect(ctx)
 	}
 
 	err := v.Check(ctx)
 	switch {
 	case err == nil:
-		return nil
+		return s.checkDirect(ctx)
 	case errors.Is(err, flob.ErrSqlNotInitialized):
 		return fmt.Errorf("assets: the files' tables are not this build's (%w); the app's own migration makes them: `init`, or `serve` with `db.migrate: true`", err)
 	default:
