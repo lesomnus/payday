@@ -396,7 +396,23 @@ message Entity {
   // It is written out rather than left unsaid so that it is a decision somebody
   // made, and so that a reader of the schema can tell "this is shared" from
   // "somebody forgot".
-  message Global {}
+  message Global {
+    // Writes says the generated writes of this entity are for callers: every
+    // one its `rpc` has, for a caller of any tenant.
+    //
+    //	global: {writes: {}}
+    //
+    // The wall narrows what a caller changes to the rows it may see, and a row
+    // in no tenant is one everybody may see. So nothing payday knows says whose
+    // it is to write, and this is the schema saying it is anybody's whom the
+    // app's policy does not refuse.
+    //
+    // A message and not a bool, as `erase: {hard: {}}` is, so that a narrower
+    // answer has somewhere to be written.
+    Writes writes = 1;
+
+    message Writes {}
+  }
 
   // Erase says the row goes. See [Entity.erase].
   message Erase {
