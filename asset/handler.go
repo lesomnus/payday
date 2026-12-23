@@ -126,7 +126,7 @@ const (
 //
 //	{"asset": {"ref": {"digest": "sha256:…", "size": "12"}}}
 //	{"upload": {"method": "PUT", "url": "https://bucket.example/…", "headers": {…}, "expires": "2026-12-11T10:05:00Z"}}
-//	{"upload": {"method": "POST", "url": "/assets/<tenant>"}}
+//	{"upload": {"method": "POST", "url": "/files/<tenant>"}}
 //
 // The first is that the namespace the path names holds the file, and nothing
 // is to be sent: the answer is what the bytes would have been answered with.
@@ -248,8 +248,8 @@ func NewHandler(ctx context.Context, s *Store, chain grpc.UnaryServerInterceptor
 // last slash, for an upload to the caller's own tenant's namespace written
 // either way.
 //
-// Both, because a mux given only the first answers `POST /assets` with a
-// redirect to `/assets/`, and a client that follows a 301 to a POST follows it
+// Both, because a mux given only the first answers `POST /files` with a
+// redirect to `/files/`, and a client that follows a 301 to a POST follows it
 // with a GET: the upload is lost and a 405 is all that is said about it.
 func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.Handle(h.store.path, h)

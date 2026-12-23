@@ -416,7 +416,7 @@ func TestADigestAloneReachesNothing(t *testing.T) {
 			if direct {
 				x.Equal(http.MethodPut, theirs.method, "signed, size %d", size)
 			} else {
-				x.Equal("/assets/"+b.String(), theirs.url)
+				x.Equal("/files/"+b.String(), theirs.url)
 			}
 
 			_, claimed := s.Claim(ctx, b, ref(d, size))
@@ -504,7 +504,7 @@ func TestADigestAloneReachesNothingOverHTTP(t *testing.T) {
 			return shape(tk, d)
 		}
 		for _, size := range []int64{0, int64(len(content)), int64(len(content)) + 1} {
-			for _, p := range []string{"/assets/", "/assets/_", "/assets/" + b.String()} {
+			for _, p := range []string{"/files/", "/files/_", "/files/" + b.String()} {
 				res, theirs, theirBody := ask(t, srv.URL, p, askOf(d, size))
 				x.Equal(http.StatusOK, res.StatusCode, string(theirBody))
 				res, none, noneBody := ask(t, srv.URL, p, askOf(nobody, size))
@@ -516,15 +516,15 @@ func TestADigestAloneReachesNothingOverHTTP(t *testing.T) {
 			}
 		}
 
-		theirs, theirBody := do(t, http.MethodGet, srv.URL+"/assets/"+b.String()+"/"+d, nil)
-		none, noneBody := do(t, http.MethodGet, srv.URL+"/assets/"+b.String()+"/"+nobody, nil)
+		theirs, theirBody := do(t, http.MethodGet, srv.URL+"/files/"+b.String()+"/"+d, nil)
+		none, noneBody := do(t, http.MethodGet, srv.URL+"/files/"+b.String()+"/"+nobody, nil)
 		x.Equal(http.StatusNotFound, theirs.StatusCode)
 		x.Equal(none.StatusCode, theirs.StatusCode)
 		x.Equal(string(noneBody), string(theirBody))
 
 		// And within one tenant, an ask of a file it holds is the file.
 		mine := serve(t, s, as(a, a))
-		res, an, body := ask(t, mine.URL, "/assets/_", askOf(d, int64(len(content))))
+		res, an, body := ask(t, mine.URL, "/files/_", askOf(d, int64(len(content))))
 		x.Equal(http.StatusOK, res.StatusCode, string(body))
 		x.JSONEq(`{"asset":{"ref":{"digest":"`+d+`","size":"`+fmt.Sprint(len(content))+`"}}}`, string(body))
 		x.NotNil(an.Asset)
@@ -640,7 +640,7 @@ func TestTheDirectUploadThroughTheHandler(t *testing.T) {
 		content := []byte("B's, through the handler")
 		d := string(flob.DigestFromBytes(content))
 
-		res, an, body := ask(t, srv.URL, "/assets/"+b.String(), askBody(content))
+		res, an, body := ask(t, srv.URL, "/files/"+b.String(), askBody(content))
 		x.Equal(http.StatusOK, res.StatusCode, string(body))
 		x.NotNil(an.Upload, string(body))
 		x.Equal(http.MethodPut, an.Upload.Method)
@@ -656,7 +656,7 @@ func TestTheDirectUploadThroughTheHandler(t *testing.T) {
 		_, err = s.Claim(t.Context(), b, ref(d, 0))
 		x.NoError(err)
 
-		res, got := do(t, http.MethodGet, srv.URL+"/assets/"+b.String()+"/"+d, nil)
+		res, got := do(t, http.MethodGet, srv.URL+"/files/"+b.String()+"/"+d, nil)
 		if res.StatusCode == http.StatusTemporaryRedirect {
 			// S3's: the bytes are the bucket's to serve.
 			x.NotEmpty(res.Header.Get("Location"))
@@ -664,7 +664,7 @@ func TestTheDirectUploadThroughTheHandler(t *testing.T) {
 			x.Equal(http.StatusOK, res.StatusCode, string(got))
 			x.Equal(content, got)
 		}
-		res, _ = do(t, http.MethodGet, srv.URL+"/assets/"+c.String()+"/"+d, nil)
+		res, _ = do(t, http.MethodGet, srv.URL+"/files/"+c.String()+"/"+d, nil)
 		x.Equal(http.StatusNotFound, res.StatusCode)
 	})
 }

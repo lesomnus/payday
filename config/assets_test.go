@@ -75,7 +75,7 @@ func TestAssetsAreADirectory(t *testing.T) {
 
 	s, err = config.AssetsConfig{Dir: t.TempDir()}.Store()
 	x.NoError(err)
-	x.Equal("/assets/", s.Path())
+	x.Equal("/files/", s.Path())
 	x.EqualValues(64<<20, s.UploadLimit())
 }
 

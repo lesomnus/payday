@@ -177,7 +177,7 @@ describe('a refusal of a file is a ConnectError', () => {
 		if (row.body.case !== 'ref') throw new Error('the row holds no ref')
 		const missing = 'sha256:' + '0'.repeat(64)
 		const here = { ...row, body: { case: 'ref' as const, value: { ...row.body.value, url: row.body.value.url.replace(/sha256:[0-9a-f]{64}$/, missing) } } }
-		const elsewhere = { ...row, body: { case: 'ref' as const, value: { ...row.body.value, url: `/assets/${pdid.newId(TenantDomain).toString()}/${missing}` } } }
+		const elsewhere = { ...row, body: { case: 'ref' as const, value: { ...row.body.value, url: `/files/${pdid.newId(TenantDomain).toString()}/${missing}` } } }
 
 		const a = await caught(files(admin).download(here))
 		const b = await caught(files(admin).download(elsewhere))

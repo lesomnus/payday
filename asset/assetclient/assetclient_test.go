@@ -270,7 +270,7 @@ func TestAURLOfAnotherHostIsNotFollowed(t *testing.T) {
 
 	s := serve(t, asset.Options{}, believing())
 	c := s.client(t)
-	for _, u := range []string{elsewhere.URL + "/assets/x", "//" + strings.TrimPrefix(elsewhere.URL, "http://") + "/assets/x", "assets/x"} {
+	for _, u := range []string{elsewhere.URL + "/files/x", "//" + strings.TrimPrefix(elsewhere.URL, "http://") + "/files/x", "assets/x"} {
 		a := pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Url: u}.Build()}.Build()
 		_, err := c.Download(t.Context(), a)
 		require.Equal(t, codes.InvalidArgument, status.Code(err), u)
@@ -323,7 +323,7 @@ func TestALengthKnownIsSaid(t *testing.T) {
 		if r.Header.Get("Content-Type") != "application/octet-stream" {
 			// The ask, answered with the server's own upload path.
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"upload":{"method":"POST","url":"/assets/"}}`)
+			_, _ = io.WriteString(w, `{"upload":{"method":"POST","url":"/files/"}}`)
 			return
 		}
 		length.Store(r.ContentLength)

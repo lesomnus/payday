@@ -212,7 +212,7 @@ the mux: each is a second door the chain, the limit and the gate's claim are
 not on. payday's `docs/guide/files.md` sections 10 to 13 say why for each.
 
 No `bytes` field on a request for a file, and no RPC that takes one. A client
-hashes the file and asks `assets.path` (`/assets/`) where to send it, with a
+hashes the file and asks `assets.path` (`/files/`) where to send it, with a
 JSON `POST` of its digest and size; the answer is that the store holds it
 already, a URL a bucket signed (on S3) or the server's own path, where the
 bytes are `POST`ed. The clients above do all of it. The row is written with

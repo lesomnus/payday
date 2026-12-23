@@ -76,7 +76,7 @@ import (
 // DefaultPath is where a server serves its files unless its `assets.path`
 // says otherwise: `asset.DefaultPath`, held equal to it by a test rather than
 // imported, for the reason the package comment gives.
-const DefaultPath = "/assets/"
+const DefaultPath = "/files/"
 
 // contentType is the one type the handler takes an upload as. Any other is
 // refused 415: a form on another origin can post three others with no

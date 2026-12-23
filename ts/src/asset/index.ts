@@ -16,7 +16,7 @@
  * The bytes go over HTTP and never through a call -- the server's `asset`
  * package says why -- so what a write carries is the digest an upload
  * answered, and what a read answers is the URL the server wrote. This is the
- * HTTP half, so that a page does not write `fetch` against `/assets/` itself.
+ * HTTP half, so that a page does not write `fetch` against `/files/` itself.
  *
  * # Where the bytes go
  *
@@ -177,7 +177,7 @@ export interface Options {
 
 	/**
 	 * Where the server serves its files: `assets.path` in its configuration,
-	 * and `/assets/` unless that says otherwise.
+	 * and `/files/` unless that says otherwise.
 	 */
 	readonly path?: string
 
@@ -283,7 +283,7 @@ function inertType(mediaType: string): string {
 }
 
 /** DEFAULT_PATH is where a server serves its files unless it says otherwise. */
-export const DEFAULT_PATH = '/assets/'
+export const DEFAULT_PATH = '/files/'
 
 /** AssetClient is the files of one server; see the note on the module. */
 export class AssetClient {

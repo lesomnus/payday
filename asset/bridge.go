@@ -29,7 +29,7 @@ import (
 //
 // On the wire, every message each way is a `google.protobuf.BytesValue`:
 //
-//	page -> server   {"method": "POST", "path": "/assets/…", "headers": {"k": ["v"]}, "length": 12}
+//	page -> server   {"method": "POST", "path": "/files/…", "headers": {"k": ["v"]}, "length": 12}
 //	                 the body, a chunk a message, then the half-close
 //	server -> page   {"status": 201, "headers": {"k": ["v"]}}
 //	                 the body, a chunk a message, then the stream's status

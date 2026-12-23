@@ -140,14 +140,14 @@ func TestAFileGoesUpIsToldAndComesDown(t *testing.T) {
 	srv := b.serving(t)
 
 	content := []byte("a file a row refers to")
-	res, body := send(t, srv, http.MethodPost, "/assets/", bytes.NewReader(content), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/", bytes.NewReader(content), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	a := uploaded(t, body)
 	x.Equal(`"`+a.GetRef().GetDigest()+`"`, res.Header.Get("ETag"))
 
 	// Before a row has it, too: the tenant and the digest are all a
 	// download names.
-	path := "/assets/" + b.Tenant.String() + "/" + a.GetRef().GetDigest()
+	path := "/files/" + b.Tenant.String() + "/" + a.GetRef().GetDigest()
 	res, body = send(t, srv, http.MethodGet, path, nil, "@acme/admin")
 	x.Equal(http.StatusOK, res.StatusCode, body)
 	x.Equal(string(content), body)
@@ -198,12 +198,12 @@ func TestAFileIsForWhoeverKnowsItsDigest(t *testing.T) {
 	x.NoError(err)
 
 	srv := b.serving(t)
-	res, body := send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("acme's"), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/"+b.Tenant.String(), strings.NewReader("acme's"), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
 	x.NoError(err)
 
-	res, _ = send(t, srv, http.MethodPost, "/assets/", strings.NewReader("anybody's"), "")
+	res, _ = send(t, srv, http.MethodPost, "/files/", strings.NewReader("anybody's"), "")
 	x.Equal(http.StatusUnauthorized, res.StatusCode)
 	res, _ = send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "")
 	x.Equal(http.StatusUnauthorized, res.StatusCode)
@@ -213,13 +213,13 @@ func TestAFileIsForWhoeverKnowsItsDigest(t *testing.T) {
 	x.Equal("acme's", body)
 
 	missing := string(flob.DigestFromBytes([]byte("never uploaded")))
-	theirs, theirsBody := send(t, srv, http.MethodGet, "/assets/"+b.Tenant.String()+"/"+missing, nil, "@other/admin")
-	none, noneBody := send(t, srv, http.MethodGet, "/assets/"+ot.String()+"/"+missing, nil, "@other/admin")
+	theirs, theirsBody := send(t, srv, http.MethodGet, "/files/"+b.Tenant.String()+"/"+missing, nil, "@other/admin")
+	none, noneBody := send(t, srv, http.MethodGet, "/files/"+ot.String()+"/"+missing, nil, "@other/admin")
 	x.Equal(http.StatusNotFound, theirs.StatusCode, theirsBody)
 	x.Equal(none.StatusCode, theirs.StatusCode)
 	x.Equal(noneBody, theirsBody)
 
-	res, body = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	res, body = send(t, srv, http.MethodPost, "/files/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	_, err = b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
 	x.NoError(err, "put in the namespace the path named")
@@ -260,32 +260,32 @@ func TestAFileIsHeldToTheTenantsTheAppSays(t *testing.T) {
 	b.FileTenants = asset.ByMethod(asset.OwnTenant, asset.InScope)
 	srv := b.serving(t)
 
-	res, body := send(t, srv, http.MethodPost, "/assets/@acme", strings.NewReader("acme's"), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/@acme", strings.NewReader("acme's"), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
 	x.NoError(err)
 	digest := kept.GetRef().GetDigest()
 
 	missing := string(flob.DigestFromBytes([]byte("never uploaded")))
-	_, notHeld := send(t, srv, http.MethodGet, "/assets/"+ot.String()+"/"+missing, nil, "@other/admin")
-	for _, p := range []string{kept.GetRef().GetUrl(), "/assets/@acme/" + digest, "/assets/" + b.Tenant.String() + "/" + missing} {
+	_, notHeld := send(t, srv, http.MethodGet, "/files/"+ot.String()+"/"+missing, nil, "@other/admin")
+	for _, p := range []string{kept.GetRef().GetUrl(), "/files/@acme/" + digest, "/files/" + b.Tenant.String() + "/" + missing} {
 		res, body = send(t, srv, http.MethodGet, p, nil, "@other/admin")
 		x.Equal(http.StatusNotFound, res.StatusCode, "%s: %s", p, body)
 		x.Equal(notHeld, body, "%s: as a file that is not there", p)
 	}
 
-	_, noTenant := send(t, srv, http.MethodPost, "/assets/@nobody", strings.NewReader("x"), "@other/admin")
-	res, body = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	_, noTenant := send(t, srv, http.MethodPost, "/files/@nobody", strings.NewReader("x"), "@other/admin")
+	res, body = send(t, srv, http.MethodPost, "/files/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
 	x.Equal(http.StatusNotFound, res.StatusCode, body)
 	x.Equal(noTenant, body)
 	_, err = b.Assets.Claim(ctx, b.Tenant, uploaded(t, `{"ref":{"digest":"`+string(flob.DigestFromBytes([]byte("other's")))+`"}}`))
 	x.Equal(codes.FailedPrecondition, status.Code(err), "nothing came into acme's namespace")
 
-	for _, p := range []string{"/assets/_", "/assets/@other", "/assets/" + ot.String()} {
+	for _, p := range []string{"/files/_", "/files/@other", "/files/" + ot.String()} {
 		res, body = send(t, srv, http.MethodPost, p, strings.NewReader("other's own"), "@other/admin")
 		x.Contains([]int{http.StatusCreated, http.StatusOK}, res.StatusCode, "%s: %s", p, body)
 	}
-	res, body = send(t, srv, http.MethodGet, "/assets/_/"+string(flob.DigestFromBytes([]byte("other's own"))), nil, "@other/admin")
+	res, body = send(t, srv, http.MethodGet, "/files/_/"+string(flob.DigestFromBytes([]byte("other's own"))), nil, "@other/admin")
 	x.Equal(http.StatusOK, res.StatusCode, body)
 
 	// The wall's answer for the method, which is the policy's: the files
@@ -295,7 +295,7 @@ func TestAFileIsHeldToTheTenantsTheAppSays(t *testing.T) {
 	res, body = send(t, srv, http.MethodGet, kept.GetRef().GetUrl(), nil, "@other/admin")
 	x.Equal(http.StatusOK, res.StatusCode, body)
 	x.Equal("acme's", body)
-	res, body = send(t, srv, http.MethodPost, "/assets/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	res, body = send(t, srv, http.MethodPost, "/files/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
 	x.Equal(http.StatusNotFound, res.StatusCode, "an upload is its own tenant's: %s", body)
 }
 
@@ -336,13 +336,13 @@ func TestAPolicyDecidesTheFileMethods(t *testing.T) {
 	b.Policy = p
 	srv := b.serving(t)
 
-	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/", strings.NewReader("x"), "@acme/admin")
 	x.Equal(http.StatusForbidden, res.StatusCode, body)
 	x.Equal("permission_denied", codeOf(t, body))
 
 	// And the other is allowed, which is what this app's own policy -- none
 	// -- does for both.
-	res, body = send(t, srv, http.MethodGet, "/assets/"+b.Tenant.String()+"/"+digest, nil, "@acme/admin")
+	res, body = send(t, srv, http.MethodGet, "/files/"+b.Tenant.String()+"/"+digest, nil, "@acme/admin")
 	x.Equal(http.StatusOK, res.StatusCode, body)
 
 	x.Equal([]string{asset.MethodUpload, asset.MethodDownload}, p.asked)
@@ -374,13 +374,13 @@ func TestTheFileMethodsDrawOnTheCallersBucket(t *testing.T) {
 
 	code, body := call(t, srv, "/app.RobotService/List", `{}`, "@acme/admin")
 	x.Equal(http.StatusOK, code, body)
-	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/", strings.NewReader("x"), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 
 	// Two of two: the upload took the second, so the RPC has none.
 	code, body = call(t, srv, "/app.RobotService/List", `{}`, "@acme/admin")
 	x.Equal(http.StatusTooManyRequests, code, body)
-	res, body = send(t, srv, http.MethodGet, "/assets/"+b.Tenant.String()+"/"+digest, nil, "@acme/admin")
+	res, body = send(t, srv, http.MethodGet, "/files/"+b.Tenant.String()+"/"+digest, nil, "@acme/admin")
 	x.Equal(http.StatusTooManyRequests, res.StatusCode, body)
 	x.Equal("resource_exhausted", codeOf(t, body))
 }
@@ -392,12 +392,12 @@ func TestAFileTooLargeOrOfAnotherTypeIsNotKept(t *testing.T) {
 	srv := b.serving(t)
 
 	content := "nine byte"
-	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader(content), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/", strings.NewReader(content), "@acme/admin")
 	x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, body)
 	x.Equal("resource_exhausted", codeOf(t, body))
 
 	// Streamed, with no length to refuse it by: found out by reading.
-	res, body = send(t, srv, http.MethodPost, "/assets/", io.MultiReader(strings.NewReader(content)), "@acme/admin")
+	res, body = send(t, srv, http.MethodPost, "/files/", io.MultiReader(strings.NewReader(content)), "@acme/admin")
 	x.Equal(http.StatusRequestEntityTooLarge, res.StatusCode, body)
 
 	_, err := b.Assets.Claim(ctx, b.Tenant, pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{
@@ -405,7 +405,7 @@ func TestAFileTooLargeOrOfAnotherTypeIsNotKept(t *testing.T) {
 	}.Build()}.Build())
 	x.Equal(codes.FailedPrecondition, status.Code(err), "nothing of it was kept")
 
-	res, body = send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin", "Content-Type", "multipart/form-data; boundary=x")
+	res, body = send(t, srv, http.MethodPost, "/files/", strings.NewReader("x"), "@acme/admin", "Content-Type", "multipart/form-data; boundary=x")
 	x.Equal(http.StatusUnsupportedMediaType, res.StatusCode, body)
 }
 
@@ -425,7 +425,7 @@ func TestAnUploadOutlastsTheCallTimeout(t *testing.T) {
 		w.Close()
 	}()
 
-	res, body := send(t, srv, http.MethodPost, "/assets/", r, "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/", r, "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 
 	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
@@ -442,7 +442,7 @@ func TestASessionCookieIsAnsweredOnAFileRequest(t *testing.T) {
 	srv, c := b.browsing(t)
 
 	x.Equal(http.StatusNoContent, signedIn(t, c, srv, b.Holder.String()))
-	res, body := sendBy(t, c, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "")
+	res, body := sendBy(t, c, srv, http.MethodPost, "/files/", strings.NewReader("x"), "")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 
 	// Signed out by somebody else holding the same cookie, so that this
@@ -458,7 +458,7 @@ func TestASessionCookieIsAnsweredOnAFileRequest(t *testing.T) {
 	x.NoError(err)
 	out.Body.Close()
 
-	res, body = sendBy(t, c, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "")
+	res, body = sendBy(t, c, srv, http.MethodPost, "/files/", strings.NewReader("x"), "")
 	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
 	x.Contains(res.Header.Get("Set-Cookie"), cookies[0].Name+"=")
 	x.Empty(c.Jar.Cookies(u), "the browser was told to drop it")
@@ -471,7 +471,7 @@ func TestAPageOnAnotherOriginReadsTheDigest(t *testing.T) {
 	b, _ := filing(t)
 	srv := b.serving(t)
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, srv.URL+"/assets/", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, srv.URL+"/files/", nil)
 	x.NoError(err)
 	req.Header.Set("Origin", "http://localhost:5173")
 	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
@@ -484,7 +484,7 @@ func TestAPageOnAnotherOriginReadsTheDigest(t *testing.T) {
 	x.Contains(allowed, "range")
 	x.Contains(allowed, "if-none-match")
 
-	res, body := send(t, srv, http.MethodPost, "/assets/", strings.NewReader("x"), "@acme/admin", "Origin", "http://localhost:5173")
+	res, body := send(t, srv, http.MethodPost, "/files/", strings.NewReader("x"), "@acme/admin", "Origin", "http://localhost:5173")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	x.Equal("http://localhost:5173", res.Header.Get("Access-Control-Allow-Origin"))
 	exposed := strings.Split(res.Header.Get("Access-Control-Expose-Headers"), ", ")
@@ -555,7 +555,7 @@ func TestAFileInTheDatabaseIsInItsTablesForTheNextProcess(t *testing.T) {
 	srv := b.serving(t)
 
 	content := []byte("a file kept beside the rows")
-	res, body := send(t, srv, http.MethodPost, "/assets/", bytes.NewReader(content), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/", bytes.NewReader(content), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
 	x.NoError(err)
@@ -582,28 +582,28 @@ func TestAFileIsNamedByAliasOrAsTheCallersOwn(t *testing.T) {
 	content := "named by alias"
 	digest := string(flob.DigestFromBytes([]byte(content)))
 
-	res, body := send(t, srv, http.MethodPost, "/assets/@acme", strings.NewReader(content), "@acme/admin")
+	res, body := send(t, srv, http.MethodPost, "/files/@acme", strings.NewReader(content), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	_, _, _, err := b.Assets.Open(ctx, b.Tenant, digest)
 	x.NoError(err, "in acme's namespace")
 
-	for _, p := range []string{"/assets/@acme/" + digest, "/assets/_/" + digest, b.Assets.URL(b.Tenant, digest)} {
+	for _, p := range []string{"/files/@acme/" + digest, "/files/_/" + digest, b.Assets.URL(b.Tenant, digest)} {
 		res, body = send(t, srv, http.MethodGet, p, nil, "@acme/admin")
 		x.Equal(http.StatusOK, res.StatusCode, "%s: %s", p, body)
 		x.Equal(content, body)
 	}
 
-	res, body = send(t, srv, http.MethodPost, "/assets/@acme", strings.NewReader(`{"ref": {"digest": "`+string(flob.DigestFromBytes([]byte("asked")))+`", "size": "5"}}`), "@acme/admin", "Content-Type", "application/json")
+	res, body = send(t, srv, http.MethodPost, "/files/@acme", strings.NewReader(`{"ref": {"digest": "`+string(flob.DigestFromBytes([]byte("asked")))+`", "size": "5"}}`), "@acme/admin", "Content-Type", "application/json")
 	x.Equal(http.StatusOK, res.StatusCode, body)
-	x.JSONEq(`{"upload": {"method": "POST", "url": "/assets/`+b.Tenant.String()+`"}}`, body)
+	x.JSONEq(`{"upload": {"method": "POST", "url": "/files/`+b.Tenant.String()+`"}}`, body)
 
 	missing := string(flob.DigestFromBytes([]byte("nowhere")))
 	none, noneBody := send(t, srv, http.MethodGet, b.Assets.URL(b.Tenant, missing), nil, "@acme/admin")
-	nobody, nobodyBody := send(t, srv, http.MethodGet, "/assets/@nobody/"+digest, nil, "@acme/admin")
+	nobody, nobodyBody := send(t, srv, http.MethodGet, "/files/@nobody/"+digest, nil, "@acme/admin")
 	x.Equal(http.StatusNotFound, nobody.StatusCode, nobodyBody)
 	x.Equal(none.StatusCode, nobody.StatusCode)
 	x.Equal(noneBody, nobodyBody)
 
-	res, body = send(t, srv, http.MethodGet, "/assets/@acme/"+digest, nil, "")
+	res, body = send(t, srv, http.MethodGet, "/files/@acme/"+digest, nil, "")
 	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
 }

@@ -142,7 +142,7 @@ import (
 const (
 	// DefaultPath is where the files are served, and so the start of every
 	// `ref.url`.
-	DefaultPath = "/assets/"
+	DefaultPath = "/files/"
 
 	// DefaultUploadLimit is the most one upload may be, in bytes: 64 MiB.
 	DefaultUploadLimit int64 = 64 << 20

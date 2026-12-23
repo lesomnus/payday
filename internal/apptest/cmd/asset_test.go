@@ -40,7 +40,7 @@ import (
 func fileOf(t *testing.T, b *built, content string, to string) *pdpb.Asset {
 	t.Helper()
 
-	res, body := send(t, b.serving(t), http.MethodPost, "/assets/"+to, strings.NewReader(content), "@acme/admin")
+	res, body := send(t, b.serving(t), http.MethodPost, "/files/"+to, strings.NewReader(content), "@acme/admin")
 	require.Contains(t, []int{http.StatusCreated, http.StatusOK}, res.StatusCode, body)
 
 	return uploaded(t, body)

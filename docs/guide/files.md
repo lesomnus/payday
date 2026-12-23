@@ -76,7 +76,7 @@ it has the field to add:
 ```yaml
 assets:
   dir: /var/lib/acme/assets     # empty: no files, and no route
-  path: /assets/                # on server.http
+  path: /files/                # on server.http
   max_upload_size: 67108864     # 64 MiB
   max_embedded_size: 65536      # 64 KiB
   redirect_ttl: 5m              # a download URL a bucket signed is good for
@@ -232,7 +232,7 @@ go -- the path, for the caller's own tenant's namespace, or the path and a
 tenant:
 
 ```sh
-curl -X POST http://localhost:8080/assets/ \
+curl -X POST http://localhost:8080/files/ \
   -H 'Authorization: Bearer …' \
   -H 'Content-Type: application/json' \
   -d '{"ref": {"digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "size": "20481"}}'
@@ -243,7 +243,7 @@ It is answered 200 with one of three:
 ```json
 {"asset": {"ref": {"digest": "sha256:9f86…", "size": "20481"}}}
 {"upload": {"method": "PUT", "url": "https://bucket.example/up/asset-01a257fa-…/sha256/9f86…?X-Amz-…", "headers": {"content-length": "20481", "content-type": "application/octet-stream", "x-amz-checksum-sha256": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="}, "expires": "2026-12-11T10:05:00Z"}}
-{"upload": {"method": "POST", "url": "/assets/01a257fa-…"}}
+{"upload": {"method": "POST", "url": "/files/01a257fa-…"}}
 ```
 
 - **`asset`**: the tenant's namespace holds the file, and there is nothing to
@@ -272,7 +272,7 @@ path -- the caller's own tenant's namespace -- or to the path and a tenant,
 whatever the store:
 
 ```sh
-curl -X POST http://localhost:8080/assets/ \
+curl -X POST http://localhost:8080/files/ \
   -H 'Authorization: Bearer …' \
   -H 'Content-Type: application/octet-stream' \
   --data-binary @report.pdf
@@ -288,7 +288,7 @@ digest; there is no URL in the answer, since a URL is what a row holds. It is
 that tenant's: a row of another tenant does not find it (section 4), so a
 file is uploaded for the tenant of the row that will refer to it. A caller of
 no tenant -- an account calling as itself -- names the tenant: `POST
-/assets/<tenant>`, and so does a caller writing a row of a tenant not their
+/files/<tenant>`, and so does a caller writing a row of a tenant not their
 own.
 
 **The tenant in a path** is written one of three ways, in an upload, an ask
@@ -319,7 +319,7 @@ the bytes.
 the server -- never one a request sent:
 
 ```json
-{"ref": {"digest": "sha256:9f86…", "size": "20481", "url": "/assets/01a257fa-…/sha256:9f86…"}, "name": "report.pdf", "media_type": "application/pdf"}
+{"ref": {"digest": "sha256:9f86…", "size": "20481", "url": "/files/01a257fa-…/sha256:9f86…"}, "name": "report.pdf", "media_type": "application/pdf"}
 ```
 
 The URL is relative to the server's HTTP address, which the server does not
@@ -328,7 +328,7 @@ know; a client resolves it against the address it reached the server by.
 **Down.**
 
 ```sh
-curl http://localhost:8080/assets/01a257fa-…/sha256:9f86… \
+curl http://localhost:8080/files/01a257fa-…/sha256:9f86… \
   -H 'Authorization: Bearer …' -o report.pdf
 ```
 
@@ -864,7 +864,7 @@ a download. A panic while the bytes move is logged as a call's is and answered
 ## 8. The limits, which are decisions
 
 - **Who can read a file is whoever names a tenant whose namespace holds it,
-  and its digest** -- its URL, `/assets/<tenant>/<digest>`, which every row
+  and its digest** -- its URL, `/files/<tenant>/<digest>`, which every row
   that refers to it holds -- and may call `asset.MethodDownload`. A digest
   alone is nothing: a file is not found in a namespace it was not sent to,
   whoever else holds the same bytes. payday does not hold the tenant in the
@@ -1007,7 +1007,7 @@ which serves the calls and the files both -- and a file's path is appended to
 it as a method's is, so an app behind a proxy at a prefix is one address for
 both. `fetch` is the platform's when none is given. `headers` is a record or a
 function asked on every request to the server; `path` is `assets.path` when it
-is not `/assets/`. `directFetch` is what a request to the bucket is sent with:
+is not `/files/`. `directFetch` is what a request to the bucket is sent with:
 the platform's `fetch` unless given, and never the page's `fetch` -- the one a
 page has add its credential -- with `credentials: 'omit'` and only the headers
 the server said.
@@ -1189,7 +1189,7 @@ interceptors). A server without them refuses the client `unimplemented`,
 saying so. A client made with no `baseUrl` at all -- `new AssetClient()` -- reaches nothing, and
 refuses `upload` and the `download` of a `ref` with a sentence that says to
 give it `box.assets`, rather than failing a `fetch` at a relative URL.
-`AssetClient.url` under the sandbox is `payday-sandbox:/assets/...`, which no
+`AssetClient.url` under the sandbox is `payday-sandbox:/files/...`, which no
 browser opens; show a file by a `blob:` URL, as above.
 
 ## 11. From Go
