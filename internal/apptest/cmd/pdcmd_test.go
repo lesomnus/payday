@@ -534,6 +534,84 @@ func TestAnAppCanAddAFormat(t *testing.T) {
 	x.Equal("ADMIN", strings.TrimSpace(got.Stdout))
 }
 
+// TestAFormatAnAppAddedIsInTheHelp: `-o`'s help is where somebody looks for what
+// it takes, and a format they are not told of is one nobody uses. A refusal
+// lists the same names.
+func TestAFormatAnAppAddedIsInTheHelp(t *testing.T) {
+	b, ctx := build(t)
+	conn := b.dialed(t, ctx)
+	none := pdcmd.PrinterFunc(func(io.Writer, proto.Message) error { return nil })
+	opts := pdcmd.Options{Default: "shout", Printers: map[string]pdcmd.Printer{"shout": none, "csv": none, "table": none}}
+	const all = "pretty, json, prototext, protojson, name, table, wide, csv, shout, template=..."
+
+	for _, args := range [][]string{{"holder", "get"}, {"holder", "list"}, {"holder", "add"}, {"search"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			x := require.New(t)
+
+			got := xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: ctx}.Run(t, append(args, "--help")...)
+			x.NoError(got.Err)
+			x.Contains(got.Stdout, "one of: "+all+" (default shout)")
+		})
+	}
+
+	x := require.New(t)
+	got := xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.
+		Run(t, "holder", "get", "-o", "yaml", "@acme/admin")
+	x.ErrorContains(got.Err, "-o yaml: not a format; one of "+all)
+}
+
+// TestWhatAScriptReadsIsNotReplaced: `-o json` is the same document in every
+// app, so an app that gives the name another meaning is refused as the tree is
+// built -- and so is one whose default is no format, which printed prototext
+// and said nothing.
+func TestWhatAScriptReadsIsNotReplaced(t *testing.T) {
+	to := pdcmd.Static(nil)
+	said := func(v string) pdcmd.Printer {
+		return pdcmd.PrinterFunc(func(w io.Writer, m proto.Message) error {
+			_, err := io.WriteString(w, v)
+			return err
+		})
+	}
+	refused := func(o pdcmd.Options) []error {
+		_, a := pdcmd.New(to, o)
+		_, b := pdcmd.NewIn(to, "app", o)
+
+		return []error{a, b}
+	}
+
+	for _, name := range []string{"json", "protojson", "prototext", "name"} {
+		t.Run(name, func(t *testing.T) {
+			for _, err := range refused(pdcmd.Options{Printers: map[string]pdcmd.Printer{name: said("mine")}}) {
+				require.ErrorContains(t, err, fmt.Sprintf("Options.Printers replaces %q, which means the same in every app", name))
+			}
+		})
+	}
+	t.Run("a default that is no format", func(t *testing.T) {
+		for _, err := range refused(pdcmd.Options{Default: "tabel"}) {
+			require.ErrorContains(t, err, "Options.Default: -o tabel: not a format; one of pretty, json,")
+		}
+	})
+	t.Run("a default that is a built-in, a template or the app's own", func(t *testing.T) {
+		for _, name := range []string{"", "json", "template={{.id}}", "csv"} {
+			for _, err := range refused(pdcmd.Options{Default: name, Printers: map[string]pdcmd.Printer{"csv": said("mine")}}) {
+				require.NoError(t, err, "%q", name)
+			}
+		}
+	})
+	t.Run("what a person reads is the app's to replace, asked for or not", func(t *testing.T) {
+		x := require.New(t)
+		b, ctx := build(t)
+		conn := b.dialed(t, ctx)
+		opts := pdcmd.Options{Printers: map[string]pdcmd.Printer{"pretty": said("mine")}}
+
+		for _, args := range [][]string{{"holder", "get", "@acme/admin"}, {"holder", "get", "-o", "pretty", "@acme/admin"}} {
+			got := xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: b.travels(ctx)}.Run(t, args...)
+			x.NoError(got.Err)
+			x.Equal("mine", got.Stdout)
+		}
+	})
+}
+
 // TestAnEntitysItemsAreItsOwn: a message is a list because it is what a List
 // answers with, and not because it has a field called `items`. A Job has one,
 // so a Job was printed as its items: no identifier for `-o name`, and none of
@@ -972,7 +1050,8 @@ func TestWhichAppThisConnectionSpeaksTo(t *testing.T) {
 	x.NoError(err)
 	x.NotNil(guessed.Command("holder/get"))
 
-	tree := pdcmd.NewIn(pdcmd.Static(conn), "app")
+	tree, err := pdcmd.NewIn(pdcmd.Static(conn), "app")
+	x.NoError(err)
 	x.NotNil(tree.Command("holder/get"))
 
 	got := xlitest.Harness{
@@ -984,7 +1063,9 @@ func TestWhichAppThisConnectionSpeaksTo(t *testing.T) {
 
 	// A package with no entities builds an empty tree rather than failing, so
 	// that a caller naming the wrong one finds out from the tree it got.
-	x.Empty(pdcmd.NewIn(pdcmd.Static(conn), "payday").Commands())
+	none, err := pdcmd.NewIn(pdcmd.Static(conn), "payday")
+	x.NoError(err)
+	x.Empty(none.Commands())
 }
 
 // TestSharedThingIsServedLikeAnyOtherEntity is the "serves" of the claim in
@@ -1006,7 +1087,10 @@ func TestSharedThingIsServedLikeAnyOtherEntity(t *testing.T) {
 	// Fresh per run, for the reason on [rooted]: a command holds the values
 	// parsed into it.
 	sharedRoot := func() *xli.Command {
-		return &xli.Command{Name: "app", Commands: pdcmd.NewIn(pdcmd.Static(conn), "shared").Commands()}
+		tree, err := pdcmd.NewIn(pdcmd.Static(conn), "shared")
+		x.NoError(err)
+
+		return &xli.Command{Name: "app", Commands: tree.Commands()}
 	}
 
 	// `-o name` because the answer this test needs is the identifier: `Thing`

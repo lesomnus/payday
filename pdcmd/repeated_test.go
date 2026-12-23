@@ -118,7 +118,7 @@ func TestAListOfIdentifiersIsPrintedAsIdentifiers(t *testing.T) {
 	x.NotContains(out, "[", "Go's rendering of a slice")
 
 	for _, name := range []string{"table", "wide"} {
-		p, err := builtinAs(name, true)
+		p, err := builtinAs(name, true, "")
 		x.NoError(err)
 		var w bytes.Buffer
 		x.NoError(p.Print(&w, m.Interface()))
