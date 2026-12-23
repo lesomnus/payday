@@ -287,6 +287,7 @@ func TestARowKeepsThePathItWasWrittenAt(t *testing.T) {
 	s, err := cmd.Build(ctx, cmd.Config{Db: db, Watch: config.WatchConfig{Broker: config.BrokerMemory}, Assets: config.AssetsConfig{Dir: dir}})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
+	s.Auth = auth.Plain()
 	b.Server = s
 	srv := b.serving(t)
 	res, body = send(t, srv, http.MethodGet, old, nil, "@acme/admin")

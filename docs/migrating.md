@@ -24,6 +24,110 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## An app that names no authenticator does not start
+
+**It applies to you** if `cmd/serve.go` has `if h == nil { h = auth.Plain() }`,
+which `pd new` wrote, or if anything of yours -- a test's helper among it --
+builds a server with `Server.Auth` left unset. An app keeps the copy it was made
+with, so nothing fails and nothing changes until you take the fallback out;
+`pd doctor` names the line. Until then an app that never set `Server.Auth`, or
+lost the line that did, believes whatever a caller writes about themselves.
+
+In `Server.Grpc`:
+
+```go
+h := s.Auth
+if h == nil {
+	return nil, auth.ErrNoHandler
+}
+```
+
+and in `cli/serve.go`, after `cmd.Build`, what the app reads -- or, for
+development alone, `s.Auth = auth.Plain()`. A test that calls `Grpc` sets it as
+well. `auth.InterceptorUnary`, `InterceptorStream` and `Interceptor` panic with
+the same error, as the chain is built, when they are given a nil handler.
+
+`pd new` also writes `server.addr` and `server.http.addr` on `127.0.0.1`. Your
+configuration is yours and is not changed; one that reads `Plain` belongs there
+too.
+
+## Signing in is refused from a page on an origin nobody named
+
+**It applies to you** if a browser posts to `authsession.Sessions.Serve` from
+another origin than the one that serves it, and `Serve` is not behind `web.Cors`
+with that origin allowed. The sign-in answers `403`, *a sign-in is posted from
+this app's own pages*, before your `Verify` is asked.
+
+Name the origin in `server.http.origins`, which a page on it needed already to
+read an answer or send its cookie, and mount `Serve` on the mux `web.New` made,
+or put `web.Cors` in front of it. An app whose page and server are one origin has
+nothing to do, unless a proxy rewrites `Host` in front of a plain-HTTP server:
+then the public origin is one to name. A client that is no browser sends no
+`Origin` and is served as before.
+
+## Authentication refuses in sentences of its own
+
+**It applies to you** if a client, a page or a test reads the *message* of an
+`Unauthenticated` or an `Unavailable` that authentication answers; if an
+`auth.Handler` or an `auth.Resolver` of yours puts what the caller should do in
+the text of an error; or if code of yours compares an error with `io.EOF` to ask
+whether a request carried a credential. Nothing fails to compile.
+
+- **The caller is told a fixed sentence** and the log the error: *this
+  credential is not good here* where a handler's own words were, *cannot say just
+  now whether this credential is good; try again* for `auth.ErrUnavailable`. The
+  codes and the reasons are what they were. For a sentence of your own, wrap an
+  `auth.Refusal`, or return a gRPC status that refuses the caller
+  ([permissions](guide/permissions.md#4-who-is-asking)). A status that says a
+  server failed (`Unavailable`, `Internal`, `Unknown`, `Unimplemented`,
+  `DataLoss`) keeps its code and not its words.
+- **`auth.ErrNoCredential` is not `io.EOF`.** A handler that answered `io.EOF`,
+  or wrapped one, for "nothing here to read" now refuses the call: answer
+  `auth.ErrNoCredential`. A resolver that did is `Internal`.
+- **An identity whose `DateExpired` has passed is refused** on a call, as it was
+  on a stream, whichever handler answered it; and an `authoidc.Claims` cannot
+  answer one later than the token's own expiry. A token store that hands out
+  rows past their expiry, on purpose, says so with a later one.
+- **`authoidc.New` answers `Unavailable` where the issuer's signing keys could
+  not be fetched**, which was `Unauthenticated`. On a public method that is
+  `Unavailable` too, where the caller was served as nobody.
+- **An operator** finds the cause in the log, as `could not say whether a
+  credential is good`, `a credential was refused` or `could not resolve who is
+  calling`, under `error`.
+
+## A session store renews a session with a method of its own
+
+**It applies to you** if your app has an `authsession.Store` of its own: a table
+or a cache of sessions. It stops compiling: `missing method Renew`.
+
+`Put` is asked only for a new session now. The idle deadline is moved with
+
+```go
+Renew(ctx context.Context, key string, idle time.Time) error
+```
+
+which sets `Session.Idle` of the row `key` names and nothing else of it, and
+answers `authsession.ErrNoSession` when there is no such row. It must not make
+one, and must not read and then write: the row may have been deleted by a
+sign-out in between, and writing it again is the session coming back.
+
+```go
+func (s store) Renew(ctx context.Context, key string, idle time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE session SET idle = $2 WHERE key = $1`, digest(key), idle)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+
+	return authsession.ErrNoSession
+}
+```
+
+Whatever your `Put` did to keep a renewal from bringing a session back -- a
+look for the row first, a mark on a deleted one -- goes, and `Put` is an insert.
+
 ## An outbox with no broker is refused, and a subscriber's backlog is counted in changes
 
 **It applies to you** if a deployment's configuration has `watch.outbox: true`

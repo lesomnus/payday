@@ -85,7 +85,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"io"
 	"time"
 
 	"github.com/lesomnus/payday/frame"
@@ -97,7 +96,13 @@ import (
 //
 // A credential that is there but wrong is a different thing entirely, and must
 // be reported as itself so that it is not read as "nobody asked".
-var ErrNoCredential = io.EOF
+//
+// It is a value of its own and no other package's: whatever a store, a driver
+// or a connection fails with may be wrapped in what a handler answers, and none
+// of them can fail with this. And it says nothing beside [ErrUnavailable],
+// which is looked for first wherever either is read: an error that is both is a
+// handler that could not answer, whoever the request turns out to be from.
+var ErrNoCredential = errors.New("auth: the request carries no credential")
 
 // ErrUnavailable is what a handler reports when it could not find out whether
 // the credential is good -- the store it would have asked is not answering.
@@ -194,12 +199,14 @@ type Identity struct {
 	// one that does not. Only a [TokenStore] fills it: a header and a
 	// certificate have nowhere to carry an expiry.
 	//
-	// It is here rather than being the store's private business because a
-	// **stream** needs it. A unary call carries its credential every time and
-	// is refused at the next one; a stream reads it once, at the handshake, and
-	// without this would go on being served for as long as it stays open --
-	// which for a Watch is until somebody hangs up. See [Identity.Valid] and
-	// the note on cutting a stream in [InterceptorStream].
+	// It is here rather than being the store's private business because the
+	// interceptor holds a caller to it, whether or not the store did: a call
+	// or a stream whose credential has expired is refused as it begins, and a
+	// **stream** needs it besides. A unary call carries its credential every
+	// time and is refused at the next one; a stream reads it once, at the
+	// handshake, and without this would go on being served for as long as it
+	// stays open -- which for a Watch is until somebody hangs up. See
+	// [Identity.Valid] and the note on cutting a stream in [InterceptorStream].
 	DateExpired time.Time
 
 	// Scope is the app's own word about this token, given when it was minted
@@ -248,9 +255,9 @@ func (v Identity) Authentication() frame.Authentication {
 // certificate are: neither has anywhere to carry one, and a certificate's own
 // expiry is the transport's business rather than this package's.
 //
-// What needs it is a **stream**. A call carries its credential every time and
-// finds out at the next one; a stream carries it once at the handshake and
-// would otherwise go on being served forever. See [InterceptorStream].
+// The interceptor asks it of every call and every stream as it begins. A stream
+// carries its credential once, at the handshake, and is cut when it stops being
+// good; see [InterceptorStream].
 func (v Identity) Valid(at time.Time) bool {
 	return v.DateExpired.IsZero() || at.Before(v.DateExpired)
 }
@@ -265,6 +272,12 @@ func (v Identity) NamesNobody() bool { return v.Id == "" && v.Alias == "" }
 type Handler interface {
 	// Handle returns who the caller claims to be. It wraps
 	// [ErrNoCredential] if the request carries nothing it can read.
+	//
+	// Any other error is a refusal, and its words are for the log. What the
+	// caller is told is the [Refusal] it wraps, or one sentence of the
+	// interceptor's when it wraps none; and a gRPC status that refuses the
+	// caller, which is an answer to them already and is given as it is. So a
+	// status another server answered with is not one to return.
 	Handle(ctx context.Context) (Identity, error)
 }
 
@@ -290,13 +303,21 @@ func Seq(hs ...Handler) Handler {
 			if err == nil {
 				return v, nil
 			}
-			if !errors.Is(err, ErrNoCredential) {
+			if !saidNothing(err) {
 				return Identity{}, err
 			}
 		}
 
 		return Identity{}, ErrNoCredential
 	})
+}
+
+// saidNothing reports whether an error means that nobody was named, which is
+// the one failure anything after it may go on from: the next handler is asked,
+// or a public method is served. [ErrUnavailable] is asked for first, since
+// "could not find out" is never "nobody asked", whatever else the error wraps.
+func saidNothing(err error) bool {
+	return !errors.Is(err, ErrUnavailable) && errors.Is(err, ErrNoCredential)
 }
 
 // Resolver turns a claim into the frame the request is served in. **The app
@@ -335,6 +356,10 @@ type Resolver interface {
 	// A store that could not be reached wraps [ErrUnavailable], for the reason
 	// written there: it is not the caller's fault and they must not be sent to
 	// fetch a new credential over it.
+	//
+	// A gRPC status that refuses the caller is given to them as it is. Of any
+	// other error the caller is told that this server could not say who they
+	// are, and the log is told the error.
 	Resolve(ctx context.Context, id Identity) (*frame.Frame, error)
 }
 

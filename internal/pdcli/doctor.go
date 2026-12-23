@@ -138,6 +138,7 @@ func Doctor(ctx context.Context, l Layout) []Finding {
 	vs = append(vs, doctorLayers(l)...)
 	vs = append(vs, doctorAccess(l)...)
 	vs = append(vs, doctorServe(l)...)
+	vs = append(vs, doctorAuth(l)...)
 	vs = append(vs, doctorSearchQueue(l)...)
 	vs = append(vs, doctorSandbox(ctx, l)...)
 	vs = append(vs, doctorPage(l)...)

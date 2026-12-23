@@ -289,7 +289,7 @@ listener in it:
 ```yaml
 server:
   http:
-    addr: ":8080"
+    addr: "127.0.0.1:8080"
     allow_web: true
     origins: ["http://localhost:5173"]
 ```
@@ -320,9 +320,12 @@ h.Handle("POST /session", sessions.Serve(login))
 h.Handle("DELETE /session", sessions.Serve(login))
 ```
 
-That is where signing a browser in lands, and the page needs it: `auth.Plain`
-takes the caller's word for who they are, which is right for a sandbox and for
-tests and is not something to serve where anyone can reach it.
+That is where signing a browser in lands, and the page needs it: `auth.Plain`,
+which `cli/serve.go` names, takes the caller's word for who they are. That is
+right for a sandbox and for tests and is not something to serve where anyone can
+reach it, so both listeners are on `127.0.0.1` in `{{.Name}}.yaml` until you
+replace it and name the address you serve on. With `Server.Auth` left unset the
+server refuses to start.
 `auth/authsession` is the rest of it — the endpoint, the cookie and its
 attributes, the expiry and the store — and what it asks of this app is a
 `Verify`, since the people are in this app's schema and their secrets are

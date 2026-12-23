@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -122,7 +121,10 @@ func PlainInProcess() Handler {
 // It is a bad credential and not a missing one: somebody said who they are,
 // over a connection where saying it proves nothing, and a [Seq] stops here
 // rather than asking the next handler what to make of them.
-var ErrFromOutside = errors.New("a name is believed only from inside this process")
+var ErrFromOutside error = Refusal("a name is believed only from inside this process")
+
+// errNoName is a header that says something, and not a name [ParseName] reads.
+var errNoName = Refusal(`this is not a name; one is written "@tenant/alias", or as an identifier`)
 
 // inProcessNetwork is what the peer of a call says its connection is when this
 // process made it to itself: grpc's `bufconn`. A call that came in over the
@@ -173,7 +175,7 @@ func plain() Handler {
 			if err != nil {
 				// Something was said, and it was not a name; that is not the
 				// same as saying nothing.
-				return Identity{}, fmt.Errorf("%s: %w", PlainScheme, err)
+				return Identity{}, fmt.Errorf("%s: %w: %w", PlainScheme, errNoName, err)
 			}
 
 			// A header has nowhere to carry an attenuation, so it narrows

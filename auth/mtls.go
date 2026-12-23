@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"crypto/x509"
-	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -112,7 +111,7 @@ func peerCert(ctx context.Context) (*x509.Certificate, error) {
 // It is its own error because it is the one failure here that is not about a
 // caller doing something wrong: such a certificate is one somebody issued, and
 // what has to change is the issuing.
-var ErrAmbiguous = errors.New("cannot say who this certificate is for")
+var ErrAmbiguous error = Refusal("cannot say who this certificate is for")
 
 // certIdentity is who a certificate names, out of every name it carries.
 //
