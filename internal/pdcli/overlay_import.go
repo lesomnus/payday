@@ -29,7 +29,7 @@ func (g Gen) contractImportHints(cause error) error {
 	types := map[string][]string{}
 	// Read the final contracts: a type can come from another app overlay,
 	// not just from the entity generator's first pass.
-	err := contractsIn(g.Out, func(p string) error {
+	err := contractsIn(g.Layout.Root, func(p string) error {
 		b, err := os.ReadFile(p)
 		if err != nil {
 			return err
@@ -43,7 +43,7 @@ func (g Gen) contractImportHints(cause error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(filepath.Join(g.Out, DirProto), p)
+		rel, err := filepath.Rel(filepath.Join(g.Layout.Root, DirProto), p)
 		if err != nil {
 			return err
 		}
