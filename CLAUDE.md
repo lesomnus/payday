@@ -6,8 +6,8 @@ proving it against `internal/apptest`, which is a real app.
 
 ## Two modules
 
-`internal/apptest` is a module of its own — it owns the `ent` dependency payday
-does not. **`go test ./...` at the root does not reach it**, and it is where
+`internal/apptest` is a module of its own — it is an app, with the generated
+`ent` client and servers payday itself does not have. **`go test ./...` at the root does not reach it**, and it is where
 nearly every claim payday makes is actually demonstrated.
 
 ## Checking your work
