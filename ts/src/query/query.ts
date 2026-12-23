@@ -67,7 +67,7 @@ import {
 } from '@bufbuild/protobuf'
 import { Code, ConnectError, createClient, encodeBinaryHeader, type CallOptions, type Transport } from '@connectrpc/connect'
 
-import { retryAfter } from '../pderr/index.js'
+import { Reason, reasonOf as refusedFor, retryAfter } from '../pderr/index.js'
 import { random } from '../random.js'
 import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
 
@@ -108,6 +108,25 @@ const PATCH = 'patch.Patch'
 /** MAX_WAIT is the longest a timer takes; one asked for more fires at once. */
 const MAX_WAIT = 2 ** 31 - 1
 
+/**
+ * How long a query that lost its stream waits before it asks again: `LEAST`
+ * the first time, twice that each time after, and never more than `MOST`. The
+ * numbers are `watch --retry`'s (`pdcmd/verb.go`), so a page and a terminal
+ * come back to a restarted server alike.
+ *
+ * Unlike the terminal, of which there is one, a page takes a random part of the
+ * upper half of it: a deploy ends every stream of every page at once, and they
+ * would otherwise all come back at once, and again after each wait.
+ */
+const LEAST = 250
+const MOST = 8_000
+
+/**
+ * STEADY is how long a stream stays open before it counts as one that worked,
+ * whether or not it had anything to say; see [Queries.watch].
+ */
+const STEADY = 5_000
+
 // Declared rather than putting `DOM` in `lib`: these are in a page, a
 // worker and Node, and they are all this module needs from outside the
 // language. See `store/identity.ts` for the same reasoning.
@@ -119,7 +138,9 @@ declare const AbortController: { new (): Aborter }
 
 // Web Locks, which is what makes "one page sends a store's writes" true across
 // tabs. In a page, a worker and Node; absent is a realm of one, see [exclusive].
-declare const navigator: { readonly locks?: Locks } | undefined
+// `onLine` is a page's and a worker's; Node has none, and is never offline.
+declare const navigator: { readonly locks?: Locks; readonly onLine?: boolean } | undefined
+type Page = Record<'addEventListener' | 'removeEventListener', (type: 'online', cb: () => void) => void>
 type Locks = { request<T>(name: string, f: () => Promise<T>): Promise<T> }
 
 /** State is where a query has got to. */
@@ -138,6 +159,20 @@ export interface Entry<O extends Message = Message> {
 	readonly data: O | undefined
 
 	readonly error: unknown
+
+	/**
+	 * Whether other people's writes are reaching this answer now.
+	 *
+	 *   - `true`: its `Watch` is open and has answered.
+	 *   - `false`: it is meant to be, and is not. The stream ended, and is being
+	 *     opened again or was refused; `data` is as of when it was last read.
+	 *   - `undefined`: nothing is wrong and nothing is watched. A filterless
+	 *     list, one over anything but rows, `{ watch: false }`, a deployment that
+	 *     publishes no changes -- or a stream that has not answered yet.
+	 *
+	 * So what a page draws a warning for is `live === false`, not `!live`.
+	 */
+	readonly live?: boolean | undefined
 
 	/** How many times this answer has changed, for whoever caches on it. */
 	readonly rev: number
@@ -163,8 +198,27 @@ interface Live<O extends Message = Message> {
 	/** Nobody is drawing this; see [Queries.rest]. */
 	idle: boolean
 
-	/** Its watch has been reopened once already; see [Queries.watch]. */
-	retried: boolean
+	/** How long the next wait to open its stream again is; see [LEAST]. */
+	wait: number
+
+	/** Calls off what will ask again -- a timer, or the browser's `online` -- while something will. */
+	waiting: (() => void) | undefined
+
+	/**
+	 * Asks again when any other call is answered, rather than after a time: it
+	 * was refused for its credential, or the browser is offline. See
+	 * [Queries.answered].
+	 */
+	parked: boolean
+
+	/** The timer of a stream that is open and not yet [STEADY]. */
+	settling: unknown
+
+	/** What has been tried once since a stream was last [STEADY]; see [Queries.lost]. */
+	tried: { credential: boolean; atOnce: boolean }
+
+	/** Its `Watch` was refused in a way asking again does not change; see [fateOf]. */
+	over: 'refused' | 'absent' | undefined
 
 	/** Which read is the current one; see [Queries.run]. */
 	gen: number
@@ -275,11 +329,13 @@ export interface QueryOpts {
 	 * Open the sibling `Watch` for as long as anybody is asking this, so the
 	 * rows it answered with stay current without anybody polling.
 	 *
-	 * On by default when the service has one and this query names at least
-	 * one filter, because the alternative is a screen that is quietly wrong
-	 * and a timer somebody has to tune. A filterless list is left unwatched:
-	 * the server refuses a watch over the whole table, so a page that wants
-	 * liveness says which rows it is about. `true` insists either way.
+	 * On by default when the service has one, this query names at least one
+	 * filter, and every filter is a `ref` and nothing beside it, because the
+	 * alternative is a screen that is quietly wrong and a timer somebody has to
+	 * tune. Any other list is left unwatched: the server refuses a watch over
+	 * the whole table, and one over anything but the rows it names, so a page
+	 * that wants liveness says which rows it is about. `true` insists either
+	 * way. Whether it is live now is [Entry.live].
 	 */
 	readonly watch?: boolean
 }
@@ -335,6 +391,7 @@ export class Queries {
 		for (const v of this.live.values()) {
 			v.gen++
 			v.stop?.abort()
+			this.still(v)
 			v.off?.()
 			v.listeners.clear()
 		}
@@ -390,7 +447,12 @@ export class Queries {
 				listeners: new Set(),
 				off: undefined,
 				idle: false,
-				retried: false,
+				wait: LEAST,
+				waiting: undefined,
+				parked: false,
+				settling: undefined,
+				tried: { credential: false, atOnce: false },
+				over: undefined,
 				gen: 0,
 				stop: undefined,
 				cache: undefined,
@@ -452,6 +514,7 @@ export class Queries {
 		if (this.closed || this.store.writes.closed) throw new ConnectError('query: this operator is done', Code.Canceled)
 		const touched = this.landed(method as DescMethod, req, res)
 		if (opts.revalidate !== false) this.revalidate(touched)
+		this.answered()
 		this.resume()
 
 		return res as MessageShape<O>
@@ -652,6 +715,10 @@ export class Queries {
 	 * Rarely what is wanted. A row on screen and watched is not stale -- the
 	 * server says when it changes -- so this is for the ones nothing is
 	 * watching, and for "I have a reason to believe the world moved".
+	 *
+	 * It asks for the stream again too, where the server refused one: a page
+	 * that signed in again, or was granted something, and makes no other call
+	 * says so with this.
 	 */
 	forget(method?: DescMethod, input?: Message): void {
 		for (const w of [...this.live.values()]) {
@@ -659,6 +726,7 @@ export class Queries {
 			if (input !== undefined && method !== undefined && w.key !== keyOf(method, input)) continue
 
 			w.cache = undefined
+			if (w.over === 'refused') w.over = undefined
 			this.store.setBlob(w.key, undefined)
 			void this.run(w)
 		}
@@ -673,11 +741,22 @@ export class Queries {
 	 * either way, since the store orders them by version; the **membership** is
 	 * not, so the older read stands down rather than settling an answer that
 	 * has already been superseded.
+	 *
+	 * `again` is a read this layer makes by itself to open a stream again. It
+	 * is a query's own business and no evidence for the others; see
+	 * [Queries.answered].
 	 */
-	private async run(v: Live): Promise<void> {
+	private async run(v: Live, again = false): Promise<void> {
 		const gen = ++v.gen
+
+		// This read is the asking it was parked for.
+		if (v.parked) this.still(v)
+
+		let answered = false
 		try {
 			const res = (await this.invoke(v.method, v.input)) as Message
+			answered = true
+			if (!again) this.answered(v)
 			this.resume()
 			if (gen !== v.gen) return
 
@@ -691,7 +770,17 @@ export class Queries {
 		} catch (err) {
 			if (gen !== v.gen) return
 
-			this.settle(v, 'error', err)
+			// Only a read nothing is open behind, and only the server's failure:
+			// a stream that is still open says when it ends, and an answer this
+			// side could not take is the same answer next time.
+			const mine = !answered && v.stop === undefined && this.watched(v) !== undefined
+
+			// The answer of a query that was live stays on screen through a
+			// server that is restarting, and says it is not live. Replacing it
+			// with an error for each read a deploy refuses would blank a page
+			// every time one goes out.
+			if (!(mine && v.entry.live === false && fateOf(err) === 'wait')) this.settle(v, 'error', err)
+			if (mine) this.lost(v, err, true)
 		}
 	}
 
@@ -748,6 +837,7 @@ export class Queries {
 		await q.reload()
 
 		const touched = new Set<string>()
+		let sent = false
 		try {
 			for (const w of q.all()) {
 				if (w.refused !== undefined) continue
@@ -787,6 +877,8 @@ export class Queries {
 					continue
 				}
 
+				sent = true
+
 				// Let go before it lands, so that a page closed in between
 				// sends it again -- which an `Add` with its own identifier
 				// survives -- rather than keeping a write that happened.
@@ -798,6 +890,7 @@ export class Queries {
 			}
 		} finally {
 			this.revalidate(touched)
+			if (sent) this.answered()
 		}
 	}
 
@@ -1197,21 +1290,30 @@ export class Queries {
 			this.store.setBlob(v.key, toBinary(v.method.output, v.res))
 		}
 
-		v.entry = {
-			key: v.key,
-			state,
-			error,
-			rev: v.entry.rev + 1,
-			get data() {
-				return undefined
-			},
-		}
+		this.renew(v, { state, error, rev: v.entry.rev + 1 })
+	}
 
-		// Defined as a getter over the live entry so that reading it re-reads
-		// the store, and cached on `rev` inside.
-		Object.defineProperty(v.entry, 'data', { get: () => this.materialize(v), enumerable: true })
+	/**
+	 * renew is a new entry with what changed in it, told to whoever is drawing
+	 * it. A new one each time, because that is how a framework sees a change.
+	 *
+	 * `data` is a getter over the live entry, so that reading it re-reads the
+	 * store, and is cached on `rev` inside -- so an entry only [Entry.live]
+	 * changed in answers with the same object it did.
+	 */
+	private renew(v: Live, change: Partial<Pick<Entry, 'state' | 'error' | 'live' | 'rev'>>): void {
+		const { key, state, error, live, rev } = v.entry
+		v.entry = Object.defineProperty({ key, state, error, live, rev, ...change }, 'data', {
+			get: () => this.materialize(v),
+			enumerable: true,
+		}) as Entry
 
 		for (const cb of [...v.listeners]) cb()
+	}
+
+	/** show says whether the answer is live, when that changed. */
+	private show(v: Live, live: boolean | undefined): void {
+		if (v.entry.live !== live) this.renew(v, { live })
 	}
 
 	/**
@@ -1225,16 +1327,12 @@ export class Queries {
 		v.off?.()
 
 		const keys: Key[] = v.refs.map((r) => this.store.rowKey(r.typeName, r.id))
-		v.off = this.store.subscribe(keys, () => {
-			v.entry = { ...v.entry, rev: v.entry.rev + 1 }
-			Object.defineProperty(v.entry, 'data', { get: () => this.materialize(v), enumerable: true })
-
-			for (const cb of [...v.listeners]) cb()
-		})
+		v.off = this.store.subscribe(keys, () => this.renew(v, { rev: v.entry.rev + 1 }))
 	}
 
 	/**
-	 * watch opens the sibling `Watch` for as long as anybody is asking this.
+	 * watched is the sibling `Watch` this query is kept current by, and nothing
+	 * for one that is not.
 	 *
 	 * The sibling is found rather than named: a service that answers a `List`
 	 * over filters answers a `Watch` over filters of the same type, so the
@@ -1244,38 +1342,60 @@ export class Queries {
 	 * Only over filters that each name a row by `ref`, which is what a
 	 * generated `Watch` takes: it is about the rows its filters name, resolved
 	 * when it opens, and it refuses a filter that names none -- a tenant, an
-	 * edge, a field -- though the `List` beside it takes it. Opened over one,
-	 * the stream was refused at once, the refusal landed in the reopen path
-	 * below, and the list was read a second time to be refused again: a query
-	 * that was never live, for two calls more. So such a list is not watched,
-	 * as a filterless one is not, and is current by the re-reads a write of
-	 * this client's makes. So is one whose filter bounds a range, beside its
-	 * `ref` or not, which the `Watch` refuses as well.
+	 * edge, a field -- though the `List` beside it takes it. Opened over one, it
+	 * is a call made to be refused, and a query that says it is not live when
+	 * nothing is wrong with it. So such a list is not watched, as a filterless
+	 * one is not, and is current by the re-reads a write of this client's makes.
+	 * So is one whose filter bounds a range, beside its `ref` or not, which the
+	 * `Watch` refuses as well.
 	 */
-	private watch(v: Live): void {
-		if (v.stop !== undefined) return
+	private watched(v: Live): DescMethod | undefined {
+		if (v.opts.watch === false || v.over !== undefined) return undefined
 
 		const m = siblingWatch(v.method)
-		if (m === undefined) return
-		if (v.opts.watch === false) return
+		if (m === undefined || v.opts.watch === true) return m
 
 		// `[]` counts as no filters, and it is the shape that actually
 		// arrives: protobuf-es materializes the repeated field, so a
 		// filterless list carries `filters: []` and never leaves it out. The
 		// server refuses the watch either way -- a watch says which rows it
 		// is about, and one that says nothing is the whole table, for as long
-		// as it is open -- and the refusal would land in the reopen path
-		// below, which swallows it: a stream spent, the one retry spent
-		// re-reading, and a screen that is quietly not live anyway. A page
-		// that wants other people's writes live names a filter; `watch: true`
-		// still insists, for a server whose `Watch` takes the whole table.
-		const filters = (v.input as unknown as Record<string, unknown>)['filters']
-		const filterless = filters === undefined || (Array.isArray(filters) && filters.length === 0)
-		if (filterless && v.opts.watch !== true) return
-		if (!namesRows(filters, filterOf(m)) && v.opts.watch !== true) return
+		// as it is open. A page that wants other people's writes live names a
+		// filter; `watch: true` still insists, for a server whose `Watch`
+		// takes the whole table.
+		return namesRows(filtersOf(v), filterOf(m)) ? m : undefined
+	}
+
+	/**
+	 * watch opens the sibling `Watch` for as long as anybody is asking this;
+	 * see [Queries.watched] for which queries have one, and [Queries.lost] for
+	 * what happens when it ends.
+	 */
+	private watch(v: Live): void {
+		// At rest there is nobody to keep it current for: the last listener left
+		// while the read was on its way.
+		if (v.stop !== undefined || v.idle) return
+
+		// It lost its stream a moment ago and asks again when its wait is over,
+		// which a read made in between for another reason does not shorten.
+		if (v.waiting !== undefined) return
+
+		const m = this.watched(v)
+		if (m === undefined) return
 
 		const stop = new AbortController()
 		v.stop = stop
+
+		// Open and quiet is a stream that works, once the server has answered
+		// it. One it has not answered is a call that is hanging, and is not
+		// called live however long it hangs.
+		let opened = false
+		v.settling = setTimeout(() => {
+			v.settling = undefined
+			v.wait = LEAST
+			v.tried = { credential: false, atOnce: false }
+			if (opened) this.show(v, true)
+		}, STEADY)
 
 		void (async () => {
 			let failed: unknown
@@ -1283,7 +1403,7 @@ export class Queries {
 				const client = createClient(m.parent, this.transport) as unknown as Record<string, unknown>
 				const f = client[m.localName] as (
 					v: Message,
-					o: { signal: AbortSignal; headers: Record<string, string> },
+					o: { signal: AbortSignal; headers: Record<string, string>; onHeader: () => void },
 				) => AsyncIterable<Message>
 
 				// **Not** `skipSnapshot`. The list answered a moment ago and the
@@ -1296,15 +1416,29 @@ export class Queries {
 				// The snapshot re-sends rows the list just sent. That costs a
 				// message and nothing else: the store reconciles by version, so
 				// an answer it already has changes nothing and tells nobody.
-				const req = create(m.input, { filters } as never)
-				for await (const res of f(req, { signal: stop.signal, headers: this.said() })) {
+				const req = create(m.input, { filters: filtersOf(v) } as never)
+				for await (const res of f(req, {
+					signal: stop.signal,
+					headers: this.said(),
+					onHeader: () => {
+						opened = true
+						if (v.settling === undefined && !stop.signal.aborted) this.show(v, true)
+					},
+				})) {
 					if (this.closed || this.store.writes.closed || stop.signal.aborted) return
+
+					// It answered, so the next loss starts over rather than
+					// carrying on from a wait that failures before it wound up.
+					v.wait = LEAST
+
 					const items = (res as unknown as Record<string, unknown>)['items'] as
 						| { id: Uint8Array; value?: Message }[]
 						| undefined
-					if (items === undefined) continue
+					if (items !== undefined) this.store.apply(entityOf(m), items)
 
-					this.store.apply(entityOf(m), items)
+					// After what it brought is in the store, and unless drawing
+					// that is what made the last listener leave.
+					if (!stop.signal.aborted) this.show(v, true)
 				}
 			} catch (err) {
 				// Fall through to the same place a stream that simply ended
@@ -1312,36 +1446,137 @@ export class Queries {
 				failed = err
 			}
 
-			// The stream is over, and if nobody asked for that then this query
-			// has quietly stopped being current -- which is the one failure the
-			// whole layer exists to prevent. So: open it again, once, by
-			// running the query again. That re-reads and re-establishes, and
-			// the snapshot closes whatever was missed while it was down.
-			//
-			// **Once.** A stream that fails the same way twice is a server or a
-			// network saying no, and a client that reopened forever would be a
-			// page hammering it. What is left then is a store that stops
-			// changing, which is visible to a person looking at it -- and the
-			// next mount asks again.
-			if (stop.signal.aborted || v.retried) return
+			if (stop.signal.aborted) return
 
-			// Not at all, where the answer is that nothing is published here:
-			// that is the deployment, and the list is as current as it gets.
-			// `stop` stays, so reading the list again does not ask again either.
-			if (failed instanceof ConnectError && failed.code === Code.Unimplemented) return
+			clearTimeout(v.settling)
+			v.settling = undefined
+			v.stop = undefined
+			this.lost(v, failed, false)
+		})()
+	}
 
-			// Not yet, where the server said when. Reading the list again is a
-			// call as well, and would be refused in front of whoever is looking.
-			const wait = retryAfter(failed)
-			if (wait !== undefined) {
-				await new Promise<void>((r) => { setTimeout(r, Math.min(wait, MAX_WAIT)) })
-				if (stop.signal.aborted) return
+	/**
+	 * lost is what a watched query does when nothing is keeping it current: its
+	 * stream ended, or the read that would have opened one failed. `err` is
+	 * undefined for a stream the server simply closed.
+	 *
+	 * It asks again, by running the query again, for as long as somebody is
+	 * drawing it. That re-reads and re-establishes, so whatever changed while it
+	 * was down is seen: the read says which rows are in the answer, and the
+	 * snapshot what happened between the read and the stream.
+	 *
+	 * How soon is by the rule `watch --retry` has; see [fateOf] and [LEAST]. Two
+	 * endings are asked about once without it, and once only until a stream has
+	 * been [STEADY] again, since either could follow every stream there is:
+	 *
+	 *   - A stream that fell behind lost its place and not its server, so it is
+	 *     opened again at once. One that falls behind every time is a page that
+	 *     cannot keep up, and hurrying it is the wrong help.
+	 *   - A stream ended for its credential may have outlived a token the
+	 *     transport has since replaced, and the read is what finds out. Refused,
+	 *     that is also what tells the page, which sees no error from a stream:
+	 *     `session.tsx` asks who is signed in when a call is refused so.
+	 *
+	 * After that a credential is waited for; see [Queries.answered].
+	 */
+	private lost(v: Live, err: unknown, read: boolean): void {
+		if (this.closed || this.store.writes.closed || v.idle) return
+
+		// Asked for and never drawn, by a render that was thrown away. Nobody
+		// is asking, and the first who does starts it again.
+		if (v.listeners.size === 0) {
+			this.rest(v)
+			return
+		}
+
+		const fate = fateOf(err)
+
+		// A refused read says nothing about the stream: the next read that is
+		// answered opens it.
+		if (!read) {
+			if (fate === 'refused' || fate === 'absent') v.over = fate
+			this.show(v, fate === 'absent' ? undefined : false)
+
+			// Whoever was told may have stopped drawing it.
+			if (v.idle) return
+		}
+		if (v.waiting !== undefined) return
+
+		if (fate === 'signin') {
+			if (read || v.tried.credential) {
+				v.parked = true
+				return
+			}
+			v.tried.credential = true
+		} else if (fate !== 'wait') return
+
+		if (refusedFor(err) === Reason.FellBehind && !v.tried.atOnce) {
+			v.tried.atOnce = true
+			this.after(v, 0)
+			return
+		}
+
+		// On top of what the server asked for and not instead of it: every page
+		// it refused was told the same number.
+		const ms = v.wait * (0.5 + Math.random() / 2)
+		v.wait = Math.min(v.wait * 2, MOST)
+		this.after(v, (retryAfter(err) ?? 0) + ms)
+	}
+
+	/**
+	 * after asks for the query again in `ms`, or once the browser is online if
+	 * it says it is not by then.
+	 *
+	 * A browser can say so and be wrong -- a server on this machine, or in this
+	 * page, is reachable with the network gone -- so another call that is
+	 * answered is believed over it.
+	 */
+	private after(v: Live, ms: number): void {
+		const id = setTimeout(() => {
+			v.waiting = undefined
+			if (this.store.writes.closed) return
+
+			const page = globalThis as unknown as Partial<Page>
+			if (typeof navigator === 'undefined' || navigator.onLine !== false || page.addEventListener === undefined) {
+				void this.run(v, true)
+				return
 			}
 
-			v.retried = true
-			v.stop = undefined
-			void this.run(v)
-		})()
+			const online = () => {
+				v.wait = LEAST
+				void this.run(v, true)
+			}
+			page.addEventListener('online', online)
+			v.waiting = () => page.removeEventListener?.('online', online)
+			v.parked = true
+		}, Math.min(ms, MAX_WAIT))
+		v.waiting = () => clearTimeout(id)
+	}
+
+	/** still calls off everything a query has pending but its stream. */
+	private still(v: Live): void {
+		v.waiting?.()
+		v.waiting = undefined
+		v.parked = false
+		clearTimeout(v.settling)
+		v.settling = undefined
+	}
+
+	/**
+	 * answered asks again for every query waiting on a credential, or on a
+	 * browser that says it is offline, because a call has just been answered.
+	 *
+	 * Nothing tells this layer that somebody signed in: the credential is the
+	 * transport's, or the browser's own cookie, and neither says when it
+	 * changes. What it sees is that a call was served, which is what a new
+	 * credential looks like from here.
+	 *
+	 * Only a call somebody made. A read this layer made to open a stream again
+	 * does not count, or two queries whose reads are served and whose streams
+	 * are not would each keep starting the other for ever.
+	 */
+	private answered(by?: Live): void {
+		for (const v of [...this.live.values()]) if (v.parked && v !== by) void this.run(v, true)
 	}
 
 	/**
@@ -1474,7 +1709,14 @@ export class Queries {
 		v.off = undefined
 		v.stop?.abort()
 		v.stop = undefined
+		this.still(v)
 		v.idle = true
+
+		// Whoever draws it next is asking for the first time.
+		v.wait = LEAST
+		v.tried = { credential: false, atOnce: false }
+		v.over = undefined
+		this.show(v, undefined)
 	}
 
 	/**
@@ -1589,6 +1831,40 @@ function unjudged(err: unknown): boolean {
 			return err.cause !== undefined && !(err.cause instanceof ConnectError)
 		default:
 			return false
+	}
+}
+
+/**
+ * fateOf is what a watched query does about the way its stream ended, or about
+ * a read of it that failed.
+ *
+ * It is `worthRetrying` of `pdcmd/verb.go`, which says why: a status the
+ * request itself caused is not fixed by asking again with the same words, and
+ * everything else is about the server or the way to it, which come back. A
+ * stream that ended with no error is the server closing it, and comes back.
+ *
+ * Two are told apart that a command does not have to, since it exits:
+ *
+ *   - `signin`, for `Unauthenticated`: not asked again on a timer, and asked
+ *     again once there is another credential.
+ *   - `absent`, for `Unimplemented`: this deployment publishes nothing, so the
+ *     query is not one that lost its stream but one that has none.
+ */
+function fateOf(err: unknown): 'wait' | 'signin' | 'refused' | 'absent' {
+	if (!(err instanceof ConnectError)) return 'wait'
+
+	switch (err.code) {
+		case Code.Unauthenticated:
+			return 'signin'
+		case Code.Unimplemented:
+			return 'absent'
+		case Code.InvalidArgument:
+		case Code.NotFound:
+		case Code.PermissionDenied:
+		case Code.FailedPrecondition:
+			return 'refused'
+		default:
+			return 'wait'
 	}
 }
 
@@ -1743,6 +2019,11 @@ function namesRows(filters: unknown, desc: DescMessage | undefined): boolean {
 
 		return desc.fields.every((d) => isFieldSet(v as never, d) === (d.localName === 'ref'))
 	})
+}
+
+/** filtersOf is the filters a query was asked with, as they were given. */
+function filtersOf(v: Live): unknown {
+	return (v.input as unknown as Record<string, unknown>)['filters']
 }
 
 /** filterOf is the message of the filters a `Watch` takes, if it takes any. */

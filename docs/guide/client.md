@@ -111,7 +111,7 @@ and a subscription, and that is all of it.
 ## 3. Reading
 
 ```tsx
-const { state, data, error } = useQuery(ThingService.method.list, { filters: [] })
+const { state, data, error, live } = useQuery(ThingService.method.list, { filters: [] })
 
 if (state === 'error') return <p>{String(error)}</p>
 if (data === undefined) return <p>...</p>
@@ -119,7 +119,9 @@ if (data === undefined) return <p>...</p>
 
 `state` is `'pending' | 'ok' | 'error'`, and `data` is the answer with **every
 row in it read from the store** rather than from what arrived. That last part is
-what makes one row shown in six places six views of one thing.
+what makes one row shown in six places six views of one thing. `live` says
+whether other people's writes are reaching it, and is
+[below](#when-the-stream-ends).
 
 Two components asking the same question share one call, one entry and one
 stream. The key is the method and the request, so a request object rebuilt on
@@ -145,12 +147,8 @@ the server refuses it:
 filters: a watch says which rows it is about; one that says nothing is the whole table, for as long as it is open
 ```
 
-Opening it anyway would spend a stream on a refusal nobody ever reads — a failed
-stream looks like one that ended, and what follows an ended stream is one reopen
-— so the client does not open it. (Two failures are told apart: a server that
-says when to come back is asked again then, and one that answers
-`Unimplemented`, as a deployment with no broker does, is not asked again.) `{
-filters: [] }` is the first page plus a re-read after every write **this**
+Opening it anyway would spend a call on a refusal nobody ever reads, so the
+client does not open it. `{ filters: [] }` is the first page plus a re-read after every write **this**
 client makes, which is what a page that shows only what it is itself changing
 needs. A page that wants *other people's* writes live says which rows it is
 about.
@@ -192,6 +190,54 @@ filter. What the stream says of a row is in the schema guide, under
 change while it is open is the deployment's to say: without an outbox it can, and
 the page holds the old row until something reads it again
 ([what an open stream is promised](../watch-routing.md#what-an-open-stream-is-promised)).
+
+### When the stream ends
+
+Streams end: a deploy, a broker restarting, a proxy that closes what is idle. A
+watched query then asks again for as long as anybody is drawing it, by running
+the query again: the list is read and the `Watch` is opened, with its snapshot,
+so whatever changed while it was closed is on the screen too. The answer it had
+stays there meanwhile.
+
+How soon is the rule of [`watch --retry`](commands.md#watch-and-what-an-ending-means): a quarter of a
+second, then twice as long each time and at most eight seconds, less a random
+part of up to half of it so that every page does not come back at once. It
+starts over once a stream delivers something or stays open for five seconds.
+
+| the stream ended with | |
+| --- | --- |
+| nothing, or any code not below | it is asked for again |
+| a refusal that [says how long to wait](errors.md#5-why-when-the-code-is-not-enough) | again, that much later |
+| `FELL_BEHIND` | again at once; when it happens a second time in a row, by the waits above |
+| `Unauthenticated` | again once, since the transport may have a newer credential by now, and then when another call through the same `Queries` is answered |
+| `InvalidArgument`, `NotFound`, `PermissionDenied`, `FailedPrecondition` | not again, until the query is drawn anew or `queries.forget()` is called: the same words get the same refusal |
+| `Unimplemented`, which is a deployment with no broker | not again, until the query is drawn anew |
+
+A read of a watched query that fails is asked again by the same rule, the first
+one included; `state` is `error` until it is answered, unless the query was live
+and the server is only away, when `state` stays as it was. A browser that says it
+is offline is not asked on a timer: the query waits for `online`, or for another
+call to be answered.
+
+**Nothing tells the client that somebody signed in.** The credential is the
+transport's, or the browser's cookie. A page that signs in again for the same
+store and makes no call through `queries` afterwards says so with
+`queries.forget()`, which reads everything again; one that opens a new store, as
+`pd new`'s `session.tsx` does, has nothing to do.
+
+`live` is what to draw from:
+
+| `live` | |
+| --- | --- |
+| `true` | the stream is open, and the server has answered on it |
+| `false` | it should be, and is not: `data` is as of when it was last read |
+| `undefined` | nothing is wrong. The query is not watched — a filterless list, one over anything but rows, `{ watch: false }`, no broker — or its first stream has not answered yet |
+
+```tsx
+{live === false && <p>Not up to date. Reconnecting…</p>}
+```
+
+So compare with `false`; `!live` is also true of a list that was never watched.
 
 ### Reading a row somebody else fetched
 
@@ -523,11 +569,12 @@ box.reachable = true
 ```
 
 The transport object stays the same, so clients already created from it see the
-switch too. An interrupted stream must be opened again after reconnection;
+switch too. An interrupted stream must be opened again after reconnection, which
+a watched query does by itself and a stream the page opened does not;
 setting `reachable` does not replay calls. For a shop-floor workflow, turn it
 off, capture records into the application's offline queue, then turn it on and
-exercise the normal queue retry path. For a live screen, watch the current
-stream fail and the application's reconnect logic open a new one. An in-flight
+exercise the normal queue retry path. For a live screen, watch `live` turn
+`false` and, [a wait later](#when-the-stream-ends), `true` again. An in-flight
 write has the same uncertain outcome as a real disconnect: the server may have
 committed before its answer was lost.
 
