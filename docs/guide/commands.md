@@ -892,6 +892,11 @@ Commands: []*xli.Command{version, cfg.NewCmdConfig(l), NewCmdServe(c), NewCmdSea
 each building the server from the deployment's configuration and calling one
 function; see [the search guide](search.md#commands).
 
+`pdcmd.NewCmdLogin` and `pdcmd.NewCmdLogout` are two of those: a person at the
+terminal signs in through the app's issuer, and the tree's connection carries it.
+The app hands over the `authoidc.Terminal`; see
+[signing a terminal in](signing-in.md#signing-a-terminal-in-through-the-issuer).
+
 ### Another word for a command
 
 A command is called what the schema calls it. An alias is another word that
