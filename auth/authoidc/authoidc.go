@@ -74,7 +74,9 @@ const Method = "oidc"
 // together.
 //
 // Verifier fills Method and DateAuthenticated from the verified token; a Claims
-// callback cannot replace auth_time with issuance or the current clock.
+// callback cannot replace auth_time with issuance or the current clock. The
+// identity ends when the token does: DateExpired is the token's when the
+// callback leaves it out or answers a later one, and an earlier one is kept.
 //
 // What it must not do is decide anything. A claim saying "admin" is a claim,
 // and what an admin may do is `gate.Policy`'s to say against a row that was
@@ -294,7 +296,10 @@ func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string, unt
 			// the answer's to give.
 			id.Method = Method
 			id.DateAuthenticated = date
-			if id.DateExpired.IsZero() && !t.Expiry.IsZero() {
+
+			// And an identity is good for no longer than its token: a hook
+			// may answer an earlier end, and a later one is the token's.
+			if !t.Expiry.IsZero() && (id.DateExpired.IsZero() || id.DateExpired.After(t.Expiry)) {
 				id.DateExpired = t.Expiry
 			}
 

@@ -199,12 +199,14 @@ type Identity struct {
 	// one that does not. Only a [TokenStore] fills it: a header and a
 	// certificate have nowhere to carry an expiry.
 	//
-	// It is here rather than being the store's private business because a
-	// **stream** needs it. A unary call carries its credential every time and
-	// is refused at the next one; a stream reads it once, at the handshake, and
-	// without this would go on being served for as long as it stays open --
-	// which for a Watch is until somebody hangs up. See [Identity.Valid] and
-	// the note on cutting a stream in [InterceptorStream].
+	// It is here rather than being the store's private business because the
+	// interceptor holds a caller to it, whether or not the store did: a call
+	// or a stream whose credential has expired is refused as it begins, and a
+	// **stream** needs it besides. A unary call carries its credential every
+	// time and is refused at the next one; a stream reads it once, at the
+	// handshake, and without this would go on being served for as long as it
+	// stays open -- which for a Watch is until somebody hangs up. See
+	// [Identity.Valid] and the note on cutting a stream in [InterceptorStream].
 	DateExpired time.Time
 
 	// Scope is the app's own word about this token, given when it was minted
@@ -253,9 +255,9 @@ func (v Identity) Authentication() frame.Authentication {
 // certificate are: neither has anywhere to carry one, and a certificate's own
 // expiry is the transport's business rather than this package's.
 //
-// What needs it is a **stream**. A call carries its credential every time and
-// finds out at the next one; a stream carries it once at the handshake and
-// would otherwise go on being served forever. See [InterceptorStream].
+// The interceptor asks it of every call and every stream as it begins. A stream
+// carries its credential once, at the handshake, and is cut when it stops being
+// good; see [InterceptorStream].
 func (v Identity) Valid(at time.Time) bool {
 	return v.DateExpired.IsZero() || at.Before(v.DateExpired)
 }

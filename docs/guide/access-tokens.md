@@ -48,6 +48,9 @@ writes; any other form of either is refused. Its meaning remains yours. An
 unrecognized scope in the example grants no operation. The holder's policy and
 tenant wall still apply even to an operation the token permits.
 
+The identity ends when the token does. A mapper may answer an earlier
+`DateExpired`, and a later one is read as the token's.
+
 For a static or custom key set, use
 `authoidc.AccessVerifier(verifier, resource, mapper)`. The supplied verifier must
 check issuer, signature and expiry; the wrapper also requires the resource

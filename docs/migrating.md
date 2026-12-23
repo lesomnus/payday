@@ -43,6 +43,10 @@ whether a request carried a credential. Nothing fails to compile.
 - **`auth.ErrNoCredential` is not `io.EOF`.** A handler that answered `io.EOF`,
   or wrapped one, for "nothing here to read" now refuses the call: answer
   `auth.ErrNoCredential`. A resolver that did is `Internal`.
+- **An identity whose `DateExpired` has passed is refused** on a call, as it was
+  on a stream, whichever handler answered it; and an `authoidc.Claims` cannot
+  answer one later than the token's own expiry. A token store that hands out
+  rows past their expiry, on purpose, says so with a later one.
 - **An operator** finds the cause in the log, as `could not say whether a
   credential is good`, `a credential was refused` or `could not resolve who is
   calling`, under `error`.

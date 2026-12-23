@@ -70,15 +70,13 @@ func Interceptor(app string, h Handler, r Resolver, public Public) []grpc.Server
 
 // InterceptorUnary is [Interceptor] for a call.
 func InterceptorUnary(app string, h Handler, r Resolver, public Public) grpc.UnaryServerInterceptor {
-	of := authenticate(app, h, r, public)
+	of := authenticate(app, h, r, public, status.Error(codes.Unauthenticated, "this credential has expired"))
 
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		message, _ := req.(proto.Message)
 		ctx = context.WithValue(ctx, authenticationCallKey{}, authenticationCall{method: info.FullMethod, request: message})
-		// A credential's expiry needs nothing here. Every call carries one and
-		// is read again, so an expired one is refused by whatever answers
-		// [TokenStore.Lookup] -- which is where an expiry is known and where
-		// revocation is too.
+		// Every call carries its credential and is read again, so an expiry
+		// needs no clock here: one that has passed is refused as it is read.
 		ctx, _, err := of(ctx, info.FullMethod)
 		if err != nil {
 			return nil, err
@@ -122,7 +120,7 @@ var ErrChanged = errors.New("the credential or its authorization changed; reconn
 // was cut off reconnects and is sent what matches now, so an expiry travels a
 // road that exists. Re-checking would be a second road to the same place.
 func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.StreamServerInterceptor {
-	of := authenticate(app, h, r, public)
+	of := authenticate(app, h, r, public, pderr.Refusef(pderr.CredentialExpired, "%s", ErrExpired))
 
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		ctx := context.WithValue(ss.Context(), authenticationCallKey{}, authenticationCall{method: info.FullMethod})
@@ -195,7 +193,14 @@ func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.St
 // metadata of the request that app was serving -- is not a call to this one.
 // So its frame is taken off and nothing is read in its place: a public method
 // is served to it as nobody, and any other is refused.
-func authenticate(app string, h Handler, r Resolver, public Public) func(ctx context.Context, method string) (context.Context, Identity, error) {
+//
+// `expired` is what a caller is told of a credential whose expiry has passed,
+// which is the one thing the two shapes say differently: a stream is told what
+// it is told when its credential runs out while it is open. A handler is not
+// trusted to have looked -- a store that answers a row with its expiry and
+// serves it all the same is an ordinary mistake, and [Identity.DateExpired] is
+// in hand here whichever handler it was.
+func authenticate(app string, h Handler, r Resolver, public Public, expired error) func(ctx context.Context, method string) (context.Context, Identity, error) {
 	if app == "" {
 		panic("auth: an interceptor serves one app, and was told none: give it the app's proto package, `pd.App`")
 	}
@@ -226,6 +231,9 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 			// handler answers then is the context's error and not its store's.
 			// See [left].
 			return nil, Identity{}, left(ctx)
+		}
+		if err == nil && !id.Valid(time.Now()) {
+			err = expired
 		}
 		if err == nil {
 			select {
