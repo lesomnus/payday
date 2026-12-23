@@ -17,9 +17,9 @@ An app with accounts may add a namespace an account reads as itself,
 `NotificationAccountService` and `pd.AccountNotifications`
 ([below](#an-accounts-own-notifications)).
 
-The [adoption contract](notify-adoption-contract.md) covers global apps,
-filtered reader queries, source counts and atomic batch marking, including
-the boundary between notification receipts and an application read cursor.
+The messages and RPCs are in the
+[public contract](contracts/notify/notification.proto), which CI holds equal to
+what an app is given.
 
 ## Topics and readers
 
@@ -51,6 +51,11 @@ are empty. Get derives the namespace from the authorized record. Generated
 servers fix the mode from the app declaration; a request cannot switch it.
 Changing an existing store's mode requires an explicit migration.
 
+The declaration is a `oneof tenancy` of the `Entity.Global` and
+`Entity.Tenanted` every entity uses: `global: {}`, or
+`tenanted: {field: "tenant_id"}`, which is what saying neither means. Another
+field name is refused, since the copied records have no other.
+
 The resource form needs no `job/` or `tenant/` prefix: `pdid` already carries a
 domain. Its shape does not establish that a resource exists or grant permission
 to it. The app defines those rules. In particular, a Tenant Topic does not mean
@@ -66,7 +71,15 @@ recorded. It can identify a Holder, a Robot, or another app resource. The server
 resolves it from authenticated context and the app's delegation policy. The RPCs
 contain no caller-selected receipt owner. An owner reading as themselves and an
 owner authorized to act as their Robot can therefore have different receipts;
-the app must make that delegation explicit.
+the app must make that delegation explicit. `Read`, `Count`, `Mark` and
+`Listen`'s `ready` answer with the resolved reader, so that a client keeps what
+it cached for one reader apart from another's.
+
+A receipt says a notification was read, and is no cursor into what the
+notification is about. An app that shows a transcript keeps how far a person has
+read of it itself, and passes to `Mark` the notifications whose source was
+actually read. In the same way, reading a notification of a question does not
+answer the question.
 
 ## The app's policy contract
 
@@ -89,6 +102,9 @@ a persistent resolved reader; an authenticated frame alone is insufficient.
 A publisher may instead be an authenticated service principal: its
 producer key need not be a Holder ID and must stay stable across retries and app
 replicas. Producer keys contain 1 to 256 UTF-8 bytes without NUL.
+`Publisher` is asked twice for one `Add` -- before the write, and again inside
+its transaction, where the answer has to be the same producer -- so it decides
+and changes nothing.
 
 Policies that query the app database also implement `notify.PolicyBinder`.
 Its `WithDriver(dialect.Driver) (notify.Policy, error)` method rebuilds the
@@ -421,7 +437,9 @@ without making reverse membership lookup a requirement of the feature.
 List and Read use `(date_created, id)` in descending order. Size zero selects
 50, positive sizes above 100 are capped at 100, and negative sizes are invalid.
 The request's `cursor` carries the previous response's `next`.
-Their cursors are authenticated, opaque, and bound to the tenant,
+Their cursors are authenticated with `notify.Options.CursorKey` -- 32 bytes at
+least, the same in every replica, or the service is not built -- opaque, and
+bound to the tenant,
 authenticated identity, resolved reader, RPC, normalized Topic set, normalized reader filters, app namespace, scope mode,
 and order. Topic order in a request does not change its selection. Reusing a
 cursor for a different scope is `InvalidArgument`.
@@ -458,7 +476,9 @@ Payload equality means the same `Any.type_url` and encoded `Any.value` bytes;
 retrying callers retain that encoding rather than relying on semantic equality
 between differently encoded messages. Absent Payload and a Payload whose
 message is empty are distinct. Keys are compared exactly without trimming or case folding.
-Current publication policy is checked even on a retry. The key is kept with its
+Current publication policy is checked even on a retry. Make the key from the
+occurrence and not from the attempt: retries of one transition carry one key,
+and the same transition happening again later carries another. The key is kept with its
 notification, for `notify.keep` from the publication: a retry within that
 returns the same Notification, and one after it publishes again, because both
 are gone. So a producer retries one publication for no longer than the app
