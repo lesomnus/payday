@@ -508,6 +508,10 @@ the easy answer and would have broken the round trip.
 payday identifier is a `bytes` field, and prototext prints bytes as an escaped
 string. The exact format was also the one nobody could use.
 
+**An entity's own `items` are its own.** What makes an answer a list is that it is
+a list response and not the word: an entity with a repeated field called `items`
+is one row, in every format, and its items are a field of it.
+
 `Struct`, `Value`, `ListValue`, `Any`, and wrapper messages retain their protobuf
 JSON representation in both `json` and `pretty`, including when nested in lists
 or maps. An `Any` payload keeps its canonical protojson representation, including

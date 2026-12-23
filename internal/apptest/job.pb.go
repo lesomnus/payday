@@ -33,6 +33,7 @@ type Job struct {
 	xxx_hidden_RobotId     []byte                 `protobuf:"bytes,8,opt,name=robot_id,json=robotId"`
 	xxx_hidden_IssuerId    []byte                 `protobuf:"bytes,9,opt,name=issuer_id,json=issuerId"`
 	xxx_hidden_Completed   bool                   `protobuf:"varint,10,opt,name=completed"`
+	xxx_hidden_Items       *[]*Job_Item           `protobuf:"bytes,11,rep,name=items"`
 	xxx_hidden_DateUpdated *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	unknownFields          protoimpl.UnknownFields
@@ -99,6 +100,15 @@ func (x *Job) GetCompleted() bool {
 	return false
 }
 
+func (x *Job) GetItems() []*Job_Item {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
 func (x *Job) GetDateUpdated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -140,6 +150,10 @@ func (x *Job) SetIssuerId(v []byte) {
 
 func (x *Job) SetCompleted(v bool) {
 	x.xxx_hidden_Completed = v
+}
+
+func (x *Job) SetItems(v []*Job_Item) {
+	x.xxx_hidden_Items = &v
 }
 
 func (x *Job) SetDateUpdated(v *timestamppb.Timestamp) {
@@ -186,11 +200,15 @@ func (x *Job) ClearDateCreated() {
 type Job_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Id          []byte
-	Tenant      *Tenant
-	RobotId     []byte
-	IssuerId    []byte
-	Completed   bool
+	Id        []byte
+	Tenant    *Tenant
+	RobotId   []byte
+	IssuerId  []byte
+	Completed bool
+	// What there is to do, and a list of the row's own under the word a list
+	// response keeps its rows in: a command prints the Job, with its items a
+	// field of it.
+	Items       []*Job_Item
 	DateUpdated *timestamppb.Timestamp
 	DateCreated *timestamppb.Timestamp
 }
@@ -204,6 +222,7 @@ func (b0 Job_builder) Build() *Job {
 	x.xxx_hidden_RobotId = b.RobotId
 	x.xxx_hidden_IssuerId = b.IssuerId
 	x.xxx_hidden_Completed = b.Completed
+	x.xxx_hidden_Items = &b.Items
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	x.xxx_hidden_DateCreated = b.DateCreated
 	return m0
@@ -304,42 +323,120 @@ func (b0 JobDone_builder) Build() *JobDone {
 	return m0
 }
 
+// One thing to do, and how many times.
+type Job_Item struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_What  string                 `protobuf:"bytes,1,opt,name=what"`
+	xxx_hidden_Count uint32                 `protobuf:"varint,2,opt,name=count"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Job_Item) Reset() {
+	*x = Job_Item{}
+	mi := &file_app_job_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Job_Item) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Job_Item) ProtoMessage() {}
+
+func (x *Job_Item) ProtoReflect() protoreflect.Message {
+	mi := &file_app_job_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *Job_Item) GetWhat() string {
+	if x != nil {
+		return x.xxx_hidden_What
+	}
+	return ""
+}
+
+func (x *Job_Item) GetCount() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Count
+	}
+	return 0
+}
+
+func (x *Job_Item) SetWhat(v string) {
+	x.xxx_hidden_What = v
+}
+
+func (x *Job_Item) SetCount(v uint32) {
+	x.xxx_hidden_Count = v
+}
+
+type Job_Item_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	What  string
+	Count uint32
+}
+
+func (b0 Job_Item_builder) Build() *Job_Item {
+	m0 := &Job_Item{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_What = b.What
+	x.xxx_hidden_Count = b.Count
+	return m0
+}
+
 var File_app_job_proto protoreflect.FileDescriptor
 
 const file_app_job_proto_rawDesc = "" +
 	"\n" +
-	"\rapp/job.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\xe5\x02\n" +
+	"\rapp/job.proto\x12\x03app\x1a\x17app/payday/tenant.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\x1a\fpayday.proto\"\xc4\x03\n" +
 	"\x03Job\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\fB\v\xea\x82\x16\a\x10@(\x01\x82\x01\x00R\x02id\x12+\n" +
 	"\x06tenant\x18\x02 \x01(\v2\v.app.TenantB\x06\xf2\x82\x16\x02@\x01R\x06tenant\x12!\n" +
 	"\brobot_id\x18\b \x01(\fB\x06\xea\x82\x16\x02\x10@R\arobotId\x12#\n" +
 	"\tissuer_id\x18\t \x01(\fB\x06\xea\x82\x16\x02\x10@R\bissuerId\x12\x1c\n" +
 	"\tcompleted\x18\n" +
-	" \x01(\bR\tcompleted\x12F\n" +
+	" \x01(\bR\tcompleted\x12+\n" +
+	"\x05items\x18\v \x03(\v2\r.app.Job.ItemB\x06\xaa\xc1\x16\x02\x18\x00R\x05items\x12F\n" +
 	"\fdate_updated\x18\r \x01(\v2\x1a.google.protobuf.TimestampB\a\xea\x82\x16\x03\x8a\x01\x00R\vdateUpdated\x12H\n" +
-	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated:\x1c\xca\xfc\x15\x0e\x12\f\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x00\x8a\xbb\x16\x06\b*B\x02\n" +
+	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampB\t\xea\x82\x16\x05@\x01\x82\x01\x00R\vdateCreated\x1a0\n" +
+	"\x04Item\x12\x12\n" +
+	"\x04what\x18\x01 \x01(\tR\x04what\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\rR\x05count:\x1c\xca\xfc\x15\x0e\x12\f\x82\x01\x00\x8a\x01\x00\x92\x01\x00\x9a\x01\x00\x8a\xbb\x16\x06\b*B\x02\n" +
 	"\x00\"Y\n" +
 	"\aJobDone\x12\x10\n" +
 	"\x03job\x18\x01 \x01(\fR\x03job\x12\x14\n" +
 	"\x05robot\x18\x02 \x01(\fR\x05robot\x12 \n" +
 	"\aoutcome\x18\x03 \x01(\tB\x06\xaa\xc1\x16\x02\x18\x00R\aoutcome:\x04\x9a\xbb\x16\x00B2Z+github.com/lesomnus/payday/internal/apptest\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
-var file_app_job_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_app_job_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_app_job_proto_goTypes = []any{
 	(*Job)(nil),                   // 0: app.Job
 	(*JobDone)(nil),               // 1: app.JobDone
-	(*Tenant)(nil),                // 2: app.Tenant
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
+	(*Job_Item)(nil),              // 2: app.Job.Item
+	(*Tenant)(nil),                // 3: app.Tenant
+	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
 }
 var file_app_job_proto_depIdxs = []int32{
-	2, // 0: app.Job.tenant:type_name -> app.Tenant
-	3, // 1: app.Job.date_updated:type_name -> google.protobuf.Timestamp
-	3, // 2: app.Job.date_created:type_name -> google.protobuf.Timestamp
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	3, // 0: app.Job.tenant:type_name -> app.Tenant
+	2, // 1: app.Job.items:type_name -> app.Job.Item
+	4, // 2: app.Job.date_updated:type_name -> google.protobuf.Timestamp
+	4, // 3: app.Job.date_created:type_name -> google.protobuf.Timestamp
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_app_job_proto_init() }
@@ -354,7 +451,7 @@ func file_app_job_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_job_proto_rawDesc), len(file_app_job_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -534,6 +534,84 @@ func TestAnAppCanAddAFormat(t *testing.T) {
 	x.Equal("ADMIN", strings.TrimSpace(got.Stdout))
 }
 
+// TestAnEntitysItemsAreItsOwn: a message is a list because it is what a List
+// answers with, and not because it has a field called `items`. A Job has one,
+// so a Job was printed as its items: no identifier for `-o name`, and none of
+// what the Job itself holds in a table or for a person.
+func TestAnEntitysItemsAreItsOwn(t *testing.T) {
+	b, ctx := build(t)
+	conn := b.dialed(t, ctx)
+
+	add := func(t *testing.T, items ...*app.Job_Item) *app.Job {
+		v, err := b.Ungated.Job().Add(b.as(ctx), app.JobAddRequest_builder{
+			Tenant:   app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
+			RobotId:  b.Holder.Bytes(),
+			IssuerId: b.Holder.Bytes(),
+			Items:    items,
+		}.Build())
+		require.NoError(t, err)
+
+		return v
+	}
+	run := func(t *testing.T, v *app.Job, format string) string {
+		id, err := pdid.From(v.GetId())
+		require.NoError(t, err)
+
+		args := []string{"job", "get", id.String()}
+		if format != "" {
+			args = []string{"job", "get", "-o", format, id.String()}
+		}
+		got := xlitest.Harness{Cmd: rooted(t, conn), Ctx: b.travels(ctx)}.Run(t, args...)
+		require.NoError(t, got.Err)
+
+		return got.Stdout
+	}
+
+	full := add(t,
+		app.Job_Item_builder{What: "weld", Count: 3}.Build(),
+		app.Job_Item_builder{What: "paint", Count: 1}.Build(),
+	)
+	id, err := pdid.From(full.GetId())
+	require.NoError(t, err)
+
+	t.Run("Rows", func(t *testing.T) {
+		x := require.New(t)
+		vs := pdcmd.Rows(full)
+		x.Len(vs, 1)
+		x.Equal(protoreflect.FullName("app.Job"), vs[0].Descriptor().FullName())
+		x.Empty(pdcmd.Rows(&app.RobotListResponse{}), "and a list with nothing in it has no rows")
+	})
+	t.Run("name", func(t *testing.T) {
+		require.Equal(t, id.String()+"\n", run(t, full, "name"))
+	})
+	t.Run("pretty", func(t *testing.T) {
+		x := require.New(t)
+		got := run(t, full, "")
+		x.Contains(got, id.String())
+		x.Contains(got, "robot_id")
+		x.Regexp(`(?m)^items +\(2\)$`, got)
+		x.Contains(got, "weld")
+	})
+	t.Run("table", func(t *testing.T) {
+		x := require.New(t)
+		got := run(t, full, "table")
+		x.NotContains(got, "WHAT")
+		x.NotContains(got, "weld")
+		x.Len(strings.Split(strings.TrimSpace(got), "\n"), 2, "a header and the Job:\n%s", got)
+	})
+
+	// And one with none is not a list with nothing in it.
+	bare := add(t)
+	for _, format := range []string{"json", "protojson", "prototext"} {
+		t.Run("no items, "+format, func(t *testing.T) {
+			require.NotContains(t, run(t, bare, format), "items")
+		})
+	}
+	t.Run("no items, table", func(t *testing.T) {
+		require.NotContains(t, run(t, bare, "table"), "(none)")
+	})
+}
+
 // TestOneCommandCanBeReplaced is the reason this is a library rather than a
 // generator.
 //

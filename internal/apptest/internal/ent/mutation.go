@@ -3134,6 +3134,23 @@ func (m *JobMutation) OldCompleted(ctx context.Context) (v bool, err error) {
 	return oldValue.Completed, nil
 }
 
+// OldItems returns the old "items" field's value of the Job entity.
+// If the Job object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JobMutation) OldItems(ctx context.Context) (v []*apptest.Job_Item, err error) {
+	if !m.Op().Is(OpUpdateOne) {
+		return v, errors.New("OldItems is only allowed on UpdateOne operations")
+	}
+	if _, exists := m.Id(); !exists || m.oldValue == nil {
+		return v, errors.New("OldItems requires an Id field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldItems: %w", err)
+	}
+	return oldValue.Items, nil
+}
+
 // OldDateUpdated returns the old "date_updated" field's value of the Job entity.
 // If the Job object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
@@ -3196,6 +3213,8 @@ func (m *JobMutation) OldField(ctx context.Context, name string) (ent.Value, err
 		return m.OldIssuerId(ctx)
 	case entjob.FieldCompleted:
 		return m.OldCompleted(ctx)
+	case entjob.FieldItems:
+		return m.OldItems(ctx)
 	case entjob.FieldDateUpdated:
 		return m.OldDateUpdated(ctx)
 	case entjob.FieldDateCreated:

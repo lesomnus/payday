@@ -22,6 +22,7 @@ func (e *Job) Proto() *apptest.Job {
 	x.SetRobotId(e.RobotId[:])
 	x.SetIssuerId(e.IssuerId[:])
 	x.SetCompleted(e.Completed)
+	x.SetItems(e.Items)
 	x.SetDateUpdated(timestamppb.New(e.DateUpdated))
 	x.SetDateCreated(timestamppb.New(e.DateCreated))
 	return x
