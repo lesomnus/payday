@@ -1022,7 +1022,7 @@ that keeps nothing beneath it, logs nothing here.
 
 A route of yours answers by the same rules, all of the above:
 `webcall.Refuse` (and `webcall.StatusOf`) gives an error the status the chain
-gives it (`grpcx.Answered` is both), and logs its cause once -- not again when
+gives it (`grpcx.Answered`, for both), and logs its cause once -- not again when
 the chain `webcall.Call` ran it through already said it -- and a file route's
 store failure is said the same way.
 
