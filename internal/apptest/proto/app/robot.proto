@@ -238,7 +238,8 @@ message Pallet {
   };
   option (payday.entity) = {
     domain: 24
-    global: {}
+    // Open, because that edge is asked about at a write a caller makes.
+    global: {writes: {}}
     erase: {hard: {}}
   };
 }
@@ -634,9 +635,21 @@ message Fleet {
   // trail can still say what it held.
   google.protobuf.Timestamp date_erased = 14 [(orm.field) = {erased: {}}];
 
-  option (orm.message) = {rpc: {add: {}, get: {}, patch: {}, erase: {}}};
+  // Every write there is to generate, each refused to a caller: see `global`.
+  option (orm.message) = {
+    rpc: {
+      add: {many: {}}
+      get: {}
+      patch: {}
+      apply: {}
+      erase: {}
+    }
+  };
   option (payday.entity) = {
     domain: 9
+    // And its writes are not open: a caller of any tenant reads a fleet, and
+    // whoever runs the deployment writes one through the server the gate is not
+    // in front of.
     global: {}
   };
 }

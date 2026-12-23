@@ -1728,6 +1728,12 @@ func (b0 Entity_Former_builder) Build() *Entity_Former {
 // It is written out rather than left unsaid so that it is a decision somebody
 // made, and so that a reader of the schema can tell "this is shared" from
 // "somebody forgot".
+//
+// Its rows are read by callers of every tenant and written by none: the gate
+// refuses each generated write of it with PermissionDenied, whoever asks and
+// whatever the app's policy says, until [Global.writes] opens them. What the
+// app writes itself -- through a server the gate is not in front of, or
+// beneath the gate in a layer -- is not a caller's write and is not refused.
 type Entity_Global struct {
 	state             protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Writes *Entity_Global_Writes  `protobuf:"bytes,1,opt,name=writes"`

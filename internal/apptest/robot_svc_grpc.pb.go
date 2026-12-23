@@ -1879,10 +1879,12 @@ var JointService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	FleetService_Add_FullMethodName   = "/app.FleetService/Add"
-	FleetService_Get_FullMethodName   = "/app.FleetService/Get"
-	FleetService_Patch_FullMethodName = "/app.FleetService/Patch"
-	FleetService_Erase_FullMethodName = "/app.FleetService/Erase"
+	FleetService_Add_FullMethodName     = "/app.FleetService/Add"
+	FleetService_AddMany_FullMethodName = "/app.FleetService/AddMany"
+	FleetService_Get_FullMethodName     = "/app.FleetService/Get"
+	FleetService_Patch_FullMethodName   = "/app.FleetService/Patch"
+	FleetService_Apply_FullMethodName   = "/app.FleetService/Apply"
+	FleetService_Erase_FullMethodName   = "/app.FleetService/Erase"
 )
 
 // FleetServiceClient is the client API for FleetService service.
@@ -1891,10 +1893,14 @@ const (
 type FleetServiceClient interface {
 	// Add creates a new Fleet
 	Add(ctx context.Context, in *FleetAddRequest, opts ...grpc.CallOption) (*Fleet, error)
+	// AddMany creates up to 1000 new Fleet rows in one call, all of them or none
+	AddMany(ctx context.Context, in *FleetAddManyRequest, opts ...grpc.CallOption) (*FleetAddManyResponse, error)
 	// Get retrieves a Fleet
 	Get(ctx context.Context, in *FleetGetRequest, opts ...grpc.CallOption) (*Fleet, error)
 	// Patch updates an existing Fleet
 	Patch(ctx context.Context, in *FleetPatchRequest, opts ...grpc.CallOption) (*Fleet, error)
+	// Apply applies a patch document to an existing Fleet
+	Apply(ctx context.Context, in *FleetApplyRequest, opts ...grpc.CallOption) (*Fleet, error)
 	// Erase deletes a Fleet
 	Erase(ctx context.Context, in *FleetRef, opts ...grpc.CallOption) (*FleetEraseResponse, error)
 }
@@ -1911,6 +1917,16 @@ func (c *fleetServiceClient) Add(ctx context.Context, in *FleetAddRequest, opts 
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Fleet)
 	err := c.cc.Invoke(ctx, FleetService_Add_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *fleetServiceClient) AddMany(ctx context.Context, in *FleetAddManyRequest, opts ...grpc.CallOption) (*FleetAddManyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FleetAddManyResponse)
+	err := c.cc.Invoke(ctx, FleetService_AddMany_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1937,6 +1953,16 @@ func (c *fleetServiceClient) Patch(ctx context.Context, in *FleetPatchRequest, o
 	return out, nil
 }
 
+func (c *fleetServiceClient) Apply(ctx context.Context, in *FleetApplyRequest, opts ...grpc.CallOption) (*Fleet, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Fleet)
+	err := c.cc.Invoke(ctx, FleetService_Apply_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *fleetServiceClient) Erase(ctx context.Context, in *FleetRef, opts ...grpc.CallOption) (*FleetEraseResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(FleetEraseResponse)
@@ -1953,10 +1979,14 @@ func (c *fleetServiceClient) Erase(ctx context.Context, in *FleetRef, opts ...gr
 type FleetServiceServer interface {
 	// Add creates a new Fleet
 	Add(context.Context, *FleetAddRequest) (*Fleet, error)
+	// AddMany creates up to 1000 new Fleet rows in one call, all of them or none
+	AddMany(context.Context, *FleetAddManyRequest) (*FleetAddManyResponse, error)
 	// Get retrieves a Fleet
 	Get(context.Context, *FleetGetRequest) (*Fleet, error)
 	// Patch updates an existing Fleet
 	Patch(context.Context, *FleetPatchRequest) (*Fleet, error)
+	// Apply applies a patch document to an existing Fleet
+	Apply(context.Context, *FleetApplyRequest) (*Fleet, error)
 	// Erase deletes a Fleet
 	Erase(context.Context, *FleetRef) (*FleetEraseResponse, error)
 	mustEmbedUnimplementedFleetServiceServer()
@@ -1972,11 +2002,17 @@ type UnimplementedFleetServiceServer struct{}
 func (UnimplementedFleetServiceServer) Add(context.Context, *FleetAddRequest) (*Fleet, error) {
 	return nil, status.Error(codes.Unimplemented, "method Add not implemented")
 }
+func (UnimplementedFleetServiceServer) AddMany(context.Context, *FleetAddManyRequest) (*FleetAddManyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AddMany not implemented")
+}
 func (UnimplementedFleetServiceServer) Get(context.Context, *FleetGetRequest) (*Fleet, error) {
 	return nil, status.Error(codes.Unimplemented, "method Get not implemented")
 }
 func (UnimplementedFleetServiceServer) Patch(context.Context, *FleetPatchRequest) (*Fleet, error) {
 	return nil, status.Error(codes.Unimplemented, "method Patch not implemented")
+}
+func (UnimplementedFleetServiceServer) Apply(context.Context, *FleetApplyRequest) (*Fleet, error) {
+	return nil, status.Error(codes.Unimplemented, "method Apply not implemented")
 }
 func (UnimplementedFleetServiceServer) Erase(context.Context, *FleetRef) (*FleetEraseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Erase not implemented")
@@ -2020,6 +2056,24 @@ func _FleetService_Add_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetService_AddMany_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FleetAddManyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetServiceServer).AddMany(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetService_AddMany_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetServiceServer).AddMany(ctx, req.(*FleetAddManyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _FleetService_Get_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(FleetGetRequest)
 	if err := dec(in); err != nil {
@@ -2056,6 +2110,24 @@ func _FleetService_Patch_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetService_Apply_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FleetApplyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetServiceServer).Apply(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetService_Apply_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetServiceServer).Apply(ctx, req.(*FleetApplyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _FleetService_Erase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(FleetRef)
 	if err := dec(in); err != nil {
@@ -2086,12 +2158,20 @@ var FleetService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _FleetService_Add_Handler,
 		},
 		{
+			MethodName: "AddMany",
+			Handler:    _FleetService_AddMany_Handler,
+		},
+		{
 			MethodName: "Get",
 			Handler:    _FleetService_Get_Handler,
 		},
 		{
 			MethodName: "Patch",
 			Handler:    _FleetService_Patch_Handler,
+		},
+		{
+			MethodName: "Apply",
+			Handler:    _FleetService_Apply_Handler,
 		},
 		{
 			MethodName: "Erase",

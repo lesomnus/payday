@@ -24,6 +24,37 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A global entity's generated writes are refused to callers
+
+**It applies to you** if your schema has an entity that says `global: {}` and
+anything calls its generated `Add`, `AddMany`, `Patch`, `Apply` or `Erase`
+through the gate: a page or another client, the command line (`app fleet add`),
+or Go of yours that holds `Server.Walled`. **An app whose policy already says who
+may write the entity is one of them**: a policy refuses and does not open, so
+allowing the method is no longer enough. Nothing fails to compile or to
+generate. The call answers `PermissionDenied`, *this entity is global, its rows
+in no tenant, and its writes are not open to callers*.
+
+Until this change such a write was served to a holder of any tenant the policy
+did not refuse, and with no policy that was everybody.
+
+For each `global: {}` entity, one of two:
+
+- **Callers write it.** Say so, and the writes are what they were. Your policy is
+  asked as before; with none, any holder of any tenant writes it.
+
+  ```proto
+  global: {writes: {}}
+  ```
+
+- **Only the app writes it.** Leave `global: {}`. A layer, `Server.Ungated`, the ent
+  client, a migration and a seed are not refused. A service of its own that wrote
+  through `Server.Walled` writes through `Server.Ungated`, having decided who may.
+
+Reads are not affected. An entity with no generated write needs nothing, and
+`pd gen` refuses `writes` on one. A test that walks your RPCs with
+`pdtest.Covered` fails at each write left closed, until its `Except` names it.
+
 ## A configuration that says what nothing does is refused
 
 **It applies to you** if a deployment's configuration, or a `config.*Config` your

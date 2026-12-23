@@ -59,6 +59,8 @@ message Seal {
   option (orm.message) = {rpc: {add: {}, get: {}, patch: {}, erase: {}}};
   option (payday.entity) = {
     domain: 14
-    global: {}
+    // Open, because what clears a secret off an answer is tried on a write a
+    // caller makes.
+    global: {writes: {}}
   };
 }

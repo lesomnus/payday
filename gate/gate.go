@@ -12,7 +12,8 @@
 // here. What is left in a gate layer is what is genuinely not a predicate:
 // whether a tenant may be put up or taken down, and which tenant a holder may
 // be added to. Both are about a row that does not exist yet, so there is
-// nothing to narrow.
+// nothing to narrow. And whether a row in no tenant may be written by a caller
+// at all, where there is no tenant to narrow by ([ErrGlobal]).
 //
 // # What is here and what is generated
 //
@@ -64,6 +65,28 @@ func ErrDeployment(what string) error {
 	return status.Errorf(codes.Unimplemented,
 		"a tenant is %s by whoever runs this deployment, "+
 			"which is not something asked for from inside one", what)
+}
+
+// ErrGlobal is the answer to a generated write of an entity that is `global`,
+// where the schema does not say its writes are for callers
+// (`global: {writes: {}}`).
+//
+// The wall narrows a write to the rows a caller may see, and a row in no tenant
+// is one everybody may see: there is nothing left to narrow by, and a holder of
+// any tenant would change what every other reads. So it is refused to everybody
+// and before anything is read, as [ErrDeployment] is.
+//
+// The schema opens it and a policy does not. One answer in one place is what a
+// reader of the schema can check; a policy admits methods by name or by role,
+// and one that admits everything would open these without anybody having meant
+// it. What a policy does with an open one is refuse it, as of any method.
+//
+// PermissionDenied and not Unimplemented, which is what a tenant's own two
+// answer: the method is served to a deployment that opens it, and a client
+// reads the one as an app that has no such write.
+func ErrGlobal(method string) error {
+	return status.Errorf(codes.PermissionDenied,
+		"%s: this entity is global, its rows in no tenant, and its writes are not open to callers", method)
 }
 
 // Actor is who the request is from.

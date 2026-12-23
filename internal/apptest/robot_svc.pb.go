@@ -7411,6 +7411,124 @@ func (b0 FleetAddRequest_builder) Build() *FleetAddRequest {
 	return m0
 }
 
+type FleetAddManyRequest struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Items *[]*FleetAddRequest    `protobuf:"bytes,1,rep,name=items"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *FleetAddManyRequest) Reset() {
+	*x = FleetAddManyRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FleetAddManyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FleetAddManyRequest) ProtoMessage() {}
+
+func (x *FleetAddManyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *FleetAddManyRequest) GetItems() []*FleetAddRequest {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
+func (x *FleetAddManyRequest) SetItems(v []*FleetAddRequest) {
+	x.xxx_hidden_Items = &v
+}
+
+type FleetAddManyRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Items []*FleetAddRequest
+}
+
+func (b0 FleetAddManyRequest_builder) Build() *FleetAddManyRequest {
+	m0 := &FleetAddManyRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Items = &b.Items
+	return m0
+}
+
+type FleetAddManyResponse struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Items *[]*Fleet              `protobuf:"bytes,1,rep,name=items"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *FleetAddManyResponse) Reset() {
+	*x = FleetAddManyResponse{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FleetAddManyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FleetAddManyResponse) ProtoMessage() {}
+
+func (x *FleetAddManyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *FleetAddManyResponse) GetItems() []*Fleet {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
+func (x *FleetAddManyResponse) SetItems(v []*Fleet) {
+	x.xxx_hidden_Items = &v
+}
+
+type FleetAddManyResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Items []*Fleet
+}
+
+func (b0 FleetAddManyResponse_builder) Build() *FleetAddManyResponse {
+	m0 := &FleetAddManyResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Items = &b.Items
+	return m0
+}
+
 type FleetGetRequest struct {
 	state             protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Ref    *FleetRef              `protobuf:"bytes,1,opt,name=ref"`
@@ -7421,7 +7539,7 @@ type FleetGetRequest struct {
 
 func (x *FleetGetRequest) Reset() {
 	*x = FleetGetRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[52]
+	mi := &file_app_robot_svc_g_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7433,7 +7551,7 @@ func (x *FleetGetRequest) String() string {
 func (*FleetGetRequest) ProtoMessage() {}
 
 func (x *FleetGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[52]
+	mi := &file_app_robot_svc_g_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7513,7 +7631,7 @@ type FleetRef struct {
 
 func (x *FleetRef) Reset() {
 	*x = FleetRef{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[53]
+	mi := &file_app_robot_svc_g_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7525,7 +7643,7 @@ func (x *FleetRef) String() string {
 func (*FleetRef) ProtoMessage() {}
 
 func (x *FleetRef) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[53]
+	mi := &file_app_robot_svc_g_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7647,7 +7765,7 @@ func (b0 FleetRef_builder) Build() *FleetRef {
 type case_FleetRef_Key protoreflect.FieldNumber
 
 func (x case_FleetRef_Key) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[53].Descriptor()
+	md := file_app_robot_svc_g_proto_msgTypes[55].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -7683,7 +7801,7 @@ type FleetSelect struct {
 
 func (x *FleetSelect) Reset() {
 	*x = FleetSelect{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[54]
+	mi := &file_app_robot_svc_g_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7695,7 +7813,7 @@ func (x *FleetSelect) String() string {
 func (*FleetSelect) ProtoMessage() {}
 
 func (x *FleetSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[54]
+	mi := &file_app_robot_svc_g_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7817,7 +7935,7 @@ type FleetPatchRequest struct {
 
 func (x *FleetPatchRequest) Reset() {
 	*x = FleetPatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[55]
+	mi := &file_app_robot_svc_g_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7829,7 +7947,7 @@ func (x *FleetPatchRequest) String() string {
 func (*FleetPatchRequest) ProtoMessage() {}
 
 func (x *FleetPatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[55]
+	mi := &file_app_robot_svc_g_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7908,6 +8026,99 @@ func (b0 FleetPatchRequest_builder) Build() *FleetPatchRequest {
 	return m0
 }
 
+type FleetApplyRequest struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Ref   *FleetRef              `protobuf:"bytes,1,opt,name=ref"`
+	xxx_hidden_Patch *patchpb.Patch         `protobuf:"bytes,2,opt,name=patch"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *FleetApplyRequest) Reset() {
+	*x = FleetApplyRequest{}
+	mi := &file_app_robot_svc_g_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FleetApplyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FleetApplyRequest) ProtoMessage() {}
+
+func (x *FleetApplyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_robot_svc_g_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *FleetApplyRequest) GetRef() *FleetRef {
+	if x != nil {
+		return x.xxx_hidden_Ref
+	}
+	return nil
+}
+
+func (x *FleetApplyRequest) GetPatch() *patchpb.Patch {
+	if x != nil {
+		return x.xxx_hidden_Patch
+	}
+	return nil
+}
+
+func (x *FleetApplyRequest) SetRef(v *FleetRef) {
+	x.xxx_hidden_Ref = v
+}
+
+func (x *FleetApplyRequest) SetPatch(v *patchpb.Patch) {
+	x.xxx_hidden_Patch = v
+}
+
+func (x *FleetApplyRequest) HasRef() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Ref != nil
+}
+
+func (x *FleetApplyRequest) HasPatch() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Patch != nil
+}
+
+func (x *FleetApplyRequest) ClearRef() {
+	x.xxx_hidden_Ref = nil
+}
+
+func (x *FleetApplyRequest) ClearPatch() {
+	x.xxx_hidden_Patch = nil
+}
+
+type FleetApplyRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Ref   *FleetRef
+	Patch *patchpb.Patch
+}
+
+func (b0 FleetApplyRequest_builder) Build() *FleetApplyRequest {
+	m0 := &FleetApplyRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Ref = b.Ref
+	x.xxx_hidden_Patch = b.Patch
+	return m0
+}
+
 type FleetEraseResponse struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Erased      bool                   `protobuf:"varint,1,opt,name=erased"`
@@ -7919,7 +8130,7 @@ type FleetEraseResponse struct {
 
 func (x *FleetEraseResponse) Reset() {
 	*x = FleetEraseResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[56]
+	mi := &file_app_robot_svc_g_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7931,7 +8142,7 @@ func (x *FleetEraseResponse) String() string {
 func (*FleetEraseResponse) ProtoMessage() {}
 
 func (x *FleetEraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[56]
+	mi := &file_app_robot_svc_g_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8003,7 +8214,7 @@ type ReadingAddRequest struct {
 
 func (x *ReadingAddRequest) Reset() {
 	*x = ReadingAddRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[57]
+	mi := &file_app_robot_svc_g_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8015,7 +8226,7 @@ func (x *ReadingAddRequest) String() string {
 func (*ReadingAddRequest) ProtoMessage() {}
 
 func (x *ReadingAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[57]
+	mi := &file_app_robot_svc_g_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8156,7 +8367,7 @@ type ReadingAddManyRequest struct {
 
 func (x *ReadingAddManyRequest) Reset() {
 	*x = ReadingAddManyRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[58]
+	mi := &file_app_robot_svc_g_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8168,7 +8379,7 @@ func (x *ReadingAddManyRequest) String() string {
 func (*ReadingAddManyRequest) ProtoMessage() {}
 
 func (x *ReadingAddManyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[58]
+	mi := &file_app_robot_svc_g_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8215,7 +8426,7 @@ type ReadingAddManyResponse struct {
 
 func (x *ReadingAddManyResponse) Reset() {
 	*x = ReadingAddManyResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[59]
+	mi := &file_app_robot_svc_g_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8227,7 +8438,7 @@ func (x *ReadingAddManyResponse) String() string {
 func (*ReadingAddManyResponse) ProtoMessage() {}
 
 func (x *ReadingAddManyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[59]
+	mi := &file_app_robot_svc_g_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8275,7 +8486,7 @@ type ReadingGetRequest struct {
 
 func (x *ReadingGetRequest) Reset() {
 	*x = ReadingGetRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[60]
+	mi := &file_app_robot_svc_g_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8287,7 +8498,7 @@ func (x *ReadingGetRequest) String() string {
 func (*ReadingGetRequest) ProtoMessage() {}
 
 func (x *ReadingGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[60]
+	mi := &file_app_robot_svc_g_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8367,7 +8578,7 @@ type ReadingRef struct {
 
 func (x *ReadingRef) Reset() {
 	*x = ReadingRef{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[61]
+	mi := &file_app_robot_svc_g_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8379,7 +8590,7 @@ func (x *ReadingRef) String() string {
 func (*ReadingRef) ProtoMessage() {}
 
 func (x *ReadingRef) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[61]
+	mi := &file_app_robot_svc_g_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8467,7 +8678,7 @@ func (b0 ReadingRef_builder) Build() *ReadingRef {
 type case_ReadingRef_Key protoreflect.FieldNumber
 
 func (x case_ReadingRef_Key) String() string {
-	md := file_app_robot_svc_g_proto_msgTypes[61].Descriptor()
+	md := file_app_robot_svc_g_proto_msgTypes[64].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -8499,7 +8710,7 @@ type ReadingSelect struct {
 
 func (x *ReadingSelect) Reset() {
 	*x = ReadingSelect{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[62]
+	mi := &file_app_robot_svc_g_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8511,7 +8722,7 @@ func (x *ReadingSelect) String() string {
 func (*ReadingSelect) ProtoMessage() {}
 
 func (x *ReadingSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[62]
+	mi := &file_app_robot_svc_g_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8687,7 +8898,7 @@ type ReadingPatchRequest struct {
 
 func (x *ReadingPatchRequest) Reset() {
 	*x = ReadingPatchRequest{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[63]
+	mi := &file_app_robot_svc_g_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8699,7 +8910,7 @@ func (x *ReadingPatchRequest) String() string {
 func (*ReadingPatchRequest) ProtoMessage() {}
 
 func (x *ReadingPatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[63]
+	mi := &file_app_robot_svc_g_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8818,7 +9029,7 @@ type ReadingEraseResponse struct {
 
 func (x *ReadingEraseResponse) Reset() {
 	*x = ReadingEraseResponse{}
-	mi := &file_app_robot_svc_g_proto_msgTypes[64]
+	mi := &file_app_robot_svc_g_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8830,7 +9041,7 @@ func (x *ReadingEraseResponse) String() string {
 func (*ReadingEraseResponse) ProtoMessage() {}
 
 func (x *ReadingEraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_app_robot_svc_g_proto_msgTypes[64]
+	mi := &file_app_robot_svc_g_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9149,7 +9360,12 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x06erased\x18\x01 \x01(\bR\x06erased\"F\n" +
 	"\x0fFleetAddRequest\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\x02id\x12\x1b\n" +
-	"\x05alias\x18\x04 \x01(\tB\x05\xaa\x01\x02\b\x02R\x05alias\"\\\n" +
+	"\x05alias\x18\x04 \x01(\tB\x05\xaa\x01\x02\b\x02R\x05alias\"A\n" +
+	"\x13FleetAddManyRequest\x12*\n" +
+	"\x05items\x18\x01 \x03(\v2\x14.app.FleetAddRequestR\x05items\"8\n" +
+	"\x14FleetAddManyResponse\x12 \n" +
+	"\x05items\x18\x01 \x03(\v2\n" +
+	".app.FleetR\x05items\"\\\n" +
 	"\x0fFleetGetRequest\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.FleetRefR\x03ref\x12(\n" +
 	"\x06select\x18\x02 \x01(\v2\x10.app.FleetSelectR\x06select\"C\n" +
@@ -9164,7 +9380,10 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"dateErased\"J\n" +
 	"\x11FleetPatchRequest\x12\x1f\n" +
 	"\x03ref\x18\x01 \x01(\v2\r.app.FleetRefR\x03ref\x12\x14\n" +
-	"\x05alias\x18\b \x01(\tR\x05alias\",\n" +
+	"\x05alias\x18\b \x01(\tR\x05alias\"X\n" +
+	"\x11FleetApplyRequest\x12\x1f\n" +
+	"\x03ref\x18\x01 \x01(\v2\r.app.FleetRefR\x03ref\x12\"\n" +
+	"\x05patch\x18\x02 \x01(\v2\f.patch.PatchR\x05patch\",\n" +
 	"\x12FleetEraseResponse\x12\x16\n" +
 	"\x06erased\x18\x01 \x01(\bR\x06erased\"\xda\x01\n" +
 	"\x11ReadingAddRequest\x12\x16\n" +
@@ -9254,13 +9473,16 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	".app.Joint\x12+\n" +
 	"\x05Patch\x12\x16.app.JointPatchRequest\x1a\n" +
 	".app.Joint\x12/\n" +
-	"\x05Erase\x12\r.app.JointRef\x1a\x17.app.JointEraseResponse2\xbe\x01\n" +
+	"\x05Erase\x12\r.app.JointRef\x1a\x17.app.JointEraseResponse2\xab\x02\n" +
 	"\fFleetService\x12'\n" +
 	"\x03Add\x12\x14.app.FleetAddRequest\x1a\n" +
-	".app.Fleet\x12'\n" +
+	".app.Fleet\x12>\n" +
+	"\aAddMany\x12\x18.app.FleetAddManyRequest\x1a\x19.app.FleetAddManyResponse\x12'\n" +
 	"\x03Get\x12\x14.app.FleetGetRequest\x1a\n" +
 	".app.Fleet\x12+\n" +
 	"\x05Patch\x12\x16.app.FleetPatchRequest\x1a\n" +
+	".app.Fleet\x12+\n" +
+	"\x05Apply\x12\x16.app.FleetApplyRequest\x1a\n" +
 	".app.Fleet\x12/\n" +
 	"\x05Erase\x12\r.app.FleetRef\x1a\x17.app.FleetEraseResponse2\x94\x02\n" +
 	"\x0eReadingService\x12+\n" +
@@ -9271,7 +9493,7 @@ const file_app_robot_svc_g_proto_rawDesc = "" +
 	"\x05Erase\x12\x0f.app.ReadingRef\x1a\x19.app.ReadingEraseResponseB-Z+github.com/lesomnus/payday/internal/apptestb\beditionsp\xe8\a"
 
 var file_app_robot_svc_g_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_app_robot_svc_g_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
+var file_app_robot_svc_g_proto_msgTypes = make([]protoimpl.MessageInfo, 71)
 var file_app_robot_svc_g_proto_goTypes = []any{
 	(RobotListOrder)(0),            // 0: app.RobotListOrder
 	(*CellAddRequest)(nil),         // 1: app.CellAddRequest
@@ -9326,241 +9548,252 @@ var file_app_robot_svc_g_proto_goTypes = []any{
 	(*JointPatchRequest)(nil),      // 50: app.JointPatchRequest
 	(*JointEraseResponse)(nil),     // 51: app.JointEraseResponse
 	(*FleetAddRequest)(nil),        // 52: app.FleetAddRequest
-	(*FleetGetRequest)(nil),        // 53: app.FleetGetRequest
-	(*FleetRef)(nil),               // 54: app.FleetRef
-	(*FleetSelect)(nil),            // 55: app.FleetSelect
-	(*FleetPatchRequest)(nil),      // 56: app.FleetPatchRequest
-	(*FleetEraseResponse)(nil),     // 57: app.FleetEraseResponse
-	(*ReadingAddRequest)(nil),      // 58: app.ReadingAddRequest
-	(*ReadingAddManyRequest)(nil),  // 59: app.ReadingAddManyRequest
-	(*ReadingAddManyResponse)(nil), // 60: app.ReadingAddManyResponse
-	(*ReadingGetRequest)(nil),      // 61: app.ReadingGetRequest
-	(*ReadingRef)(nil),             // 62: app.ReadingRef
-	(*ReadingSelect)(nil),          // 63: app.ReadingSelect
-	(*ReadingPatchRequest)(nil),    // 64: app.ReadingPatchRequest
-	(*ReadingEraseResponse)(nil),   // 65: app.ReadingEraseResponse
-	nil,                            // 66: app.RobotAddRequest.SheetsEntry
-	nil,                            // 67: app.RobotPatchRequest.SheetsEntry
-	nil,                            // 68: app.RobotSurvey.ByAliasEntry
-	(*TenantRef)(nil),              // 69: app.TenantRef
-	(*TenantSelect)(nil),           // 70: app.TenantSelect
-	(*patchpb.Patch)(nil),          // 71: patch.Patch
-	(*ThingSelect)(nil),            // 72: shared.ThingSelect
-	(*Pallet)(nil),                 // 73: app.Pallet
-	(*ThingRef)(nil),               // 74: shared.ThingRef
-	(*timestamppb.Timestamp)(nil),  // 75: google.protobuf.Timestamp
-	(*pdpb.Asset)(nil),             // 76: payday.Asset
-	(*Picture)(nil),                // 77: app.Picture
-	(*pdpb.EditableImage)(nil),     // 78: payday.EditableImage
-	(*Robot)(nil),                  // 79: app.Robot
-	(*Reading)(nil),                // 80: app.Reading
-	(*emptypb.Empty)(nil),          // 81: google.protobuf.Empty
-	(*Cell)(nil),                   // 82: app.Cell
-	(*Plate)(nil),                  // 83: app.Plate
-	(*Pairing)(nil),                // 84: app.Pairing
-	(*Joint)(nil),                  // 85: app.Joint
-	(*Fleet)(nil),                  // 86: app.Fleet
+	(*FleetAddManyRequest)(nil),    // 53: app.FleetAddManyRequest
+	(*FleetAddManyResponse)(nil),   // 54: app.FleetAddManyResponse
+	(*FleetGetRequest)(nil),        // 55: app.FleetGetRequest
+	(*FleetRef)(nil),               // 56: app.FleetRef
+	(*FleetSelect)(nil),            // 57: app.FleetSelect
+	(*FleetPatchRequest)(nil),      // 58: app.FleetPatchRequest
+	(*FleetApplyRequest)(nil),      // 59: app.FleetApplyRequest
+	(*FleetEraseResponse)(nil),     // 60: app.FleetEraseResponse
+	(*ReadingAddRequest)(nil),      // 61: app.ReadingAddRequest
+	(*ReadingAddManyRequest)(nil),  // 62: app.ReadingAddManyRequest
+	(*ReadingAddManyResponse)(nil), // 63: app.ReadingAddManyResponse
+	(*ReadingGetRequest)(nil),      // 64: app.ReadingGetRequest
+	(*ReadingRef)(nil),             // 65: app.ReadingRef
+	(*ReadingSelect)(nil),          // 66: app.ReadingSelect
+	(*ReadingPatchRequest)(nil),    // 67: app.ReadingPatchRequest
+	(*ReadingEraseResponse)(nil),   // 68: app.ReadingEraseResponse
+	nil,                            // 69: app.RobotAddRequest.SheetsEntry
+	nil,                            // 70: app.RobotPatchRequest.SheetsEntry
+	nil,                            // 71: app.RobotSurvey.ByAliasEntry
+	(*TenantRef)(nil),              // 72: app.TenantRef
+	(*TenantSelect)(nil),           // 73: app.TenantSelect
+	(*patchpb.Patch)(nil),          // 74: patch.Patch
+	(*ThingSelect)(nil),            // 75: shared.ThingSelect
+	(*Pallet)(nil),                 // 76: app.Pallet
+	(*ThingRef)(nil),               // 77: shared.ThingRef
+	(*timestamppb.Timestamp)(nil),  // 78: google.protobuf.Timestamp
+	(*pdpb.Asset)(nil),             // 79: payday.Asset
+	(*Picture)(nil),                // 80: app.Picture
+	(*pdpb.EditableImage)(nil),     // 81: payday.EditableImage
+	(*Robot)(nil),                  // 82: app.Robot
+	(*Fleet)(nil),                  // 83: app.Fleet
+	(*Reading)(nil),                // 84: app.Reading
+	(*emptypb.Empty)(nil),          // 85: google.protobuf.Empty
+	(*Cell)(nil),                   // 86: app.Cell
+	(*Plate)(nil),                  // 87: app.Plate
+	(*Pairing)(nil),                // 88: app.Pairing
+	(*Joint)(nil),                  // 89: app.Joint
 }
 var file_app_robot_svc_g_proto_depIdxs = []int32{
-	69,  // 0: app.CellAddRequest.tenant:type_name -> app.TenantRef
+	72,  // 0: app.CellAddRequest.tenant:type_name -> app.TenantRef
 	2,   // 1: app.CellAddRequest.within:type_name -> app.CellRef
 	2,   // 2: app.CellGetRequest.ref:type_name -> app.CellRef
 	4,   // 3: app.CellGetRequest.select:type_name -> app.CellSelect
-	70,  // 4: app.CellSelect.tenant:type_name -> app.TenantSelect
+	73,  // 4: app.CellSelect.tenant:type_name -> app.TenantSelect
 	4,   // 5: app.CellSelect.within:type_name -> app.CellSelect
 	2,   // 6: app.CellApplyRequest.ref:type_name -> app.CellRef
-	71,  // 7: app.CellApplyRequest.patch:type_name -> patch.Patch
+	74,  // 7: app.CellApplyRequest.patch:type_name -> patch.Patch
 	8,   // 8: app.PlateGetRequest.ref:type_name -> app.PlateRef
 	10,  // 9: app.PlateGetRequest.select:type_name -> app.PlateSelect
 	9,   // 10: app.PlateRef.slug:type_name -> app.PlateRefBySlug
-	69,  // 11: app.PlateRefBySlug.tenant:type_name -> app.TenantRef
-	70,  // 12: app.PlateSelect.tenant:type_name -> app.TenantSelect
+	72,  // 11: app.PlateRefBySlug.tenant:type_name -> app.TenantRef
+	73,  // 12: app.PlateSelect.tenant:type_name -> app.TenantSelect
 	11,  // 13: app.PlateSelect.robot:type_name -> app.RobotSelect
-	70,  // 14: app.RobotSelect.tenant:type_name -> app.TenantSelect
-	72,  // 15: app.RobotSelect.thing:type_name -> shared.ThingSelect
+	73,  // 14: app.RobotSelect.tenant:type_name -> app.TenantSelect
+	75,  // 15: app.RobotSelect.thing:type_name -> shared.ThingSelect
 	4,   // 16: app.RobotSelect.cell:type_name -> app.CellSelect
 	8,   // 17: app.PlatePatchRequest.ref:type_name -> app.PlateRef
 	13,  // 18: app.PlatePatchRequest.robot:type_name -> app.RobotRef
 	14,  // 19: app.RobotRef.slug:type_name -> app.RobotRefBySlug
-	69,  // 20: app.RobotRefBySlug.tenant:type_name -> app.TenantRef
+	72,  // 20: app.RobotRefBySlug.tenant:type_name -> app.TenantRef
 	8,   // 21: app.PlateApplyRequest.ref:type_name -> app.PlateRef
-	71,  // 22: app.PlateApplyRequest.patch:type_name -> patch.Patch
+	74,  // 22: app.PlateApplyRequest.patch:type_name -> patch.Patch
 	13,  // 23: app.PalletAddRequest.robot:type_name -> app.RobotRef
 	16,  // 24: app.PalletAddManyRequest.items:type_name -> app.PalletAddRequest
-	73,  // 25: app.PalletAddManyResponse.items:type_name -> app.Pallet
+	76,  // 25: app.PalletAddManyResponse.items:type_name -> app.Pallet
 	20,  // 26: app.PalletGetRequest.ref:type_name -> app.PalletRef
 	21,  // 27: app.PalletGetRequest.select:type_name -> app.PalletSelect
 	11,  // 28: app.PalletSelect.robot:type_name -> app.RobotSelect
-	69,  // 29: app.RobotAddRequest.tenant:type_name -> app.TenantRef
-	74,  // 30: app.RobotAddRequest.thing:type_name -> shared.ThingRef
+	72,  // 29: app.RobotAddRequest.tenant:type_name -> app.TenantRef
+	77,  // 30: app.RobotAddRequest.thing:type_name -> shared.ThingRef
 	2,   // 31: app.RobotAddRequest.cell:type_name -> app.CellRef
-	75,  // 32: app.RobotAddRequest.date_attested:type_name -> google.protobuf.Timestamp
-	76,  // 33: app.RobotAddRequest.manual:type_name -> payday.Asset
-	77,  // 34: app.RobotAddRequest.picture:type_name -> app.Picture
-	76,  // 35: app.RobotAddRequest.photos:type_name -> payday.Asset
-	66,  // 36: app.RobotAddRequest.sheets:type_name -> app.RobotAddRequest.SheetsEntry
-	78,  // 37: app.RobotAddRequest.portrait:type_name -> payday.EditableImage
-	75,  // 38: app.RobotAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	78,  // 32: app.RobotAddRequest.date_attested:type_name -> google.protobuf.Timestamp
+	79,  // 33: app.RobotAddRequest.manual:type_name -> payday.Asset
+	80,  // 34: app.RobotAddRequest.picture:type_name -> app.Picture
+	79,  // 35: app.RobotAddRequest.photos:type_name -> payday.Asset
+	69,  // 36: app.RobotAddRequest.sheets:type_name -> app.RobotAddRequest.SheetsEntry
+	81,  // 37: app.RobotAddRequest.portrait:type_name -> payday.EditableImage
+	78,  // 38: app.RobotAddRequest.date_created:type_name -> google.protobuf.Timestamp
 	22,  // 39: app.RobotAddManyRequest.items:type_name -> app.RobotAddRequest
-	79,  // 40: app.RobotAddManyResponse.items:type_name -> app.Robot
+	82,  // 40: app.RobotAddManyResponse.items:type_name -> app.Robot
 	13,  // 41: app.RobotGetRequest.ref:type_name -> app.RobotRef
 	11,  // 42: app.RobotGetRequest.select:type_name -> app.RobotSelect
 	13,  // 43: app.RobotPatchRequest.ref:type_name -> app.RobotRef
-	74,  // 44: app.RobotPatchRequest.thing:type_name -> shared.ThingRef
+	77,  // 44: app.RobotPatchRequest.thing:type_name -> shared.ThingRef
 	2,   // 45: app.RobotPatchRequest.cell:type_name -> app.CellRef
-	75,  // 46: app.RobotPatchRequest.date_attested:type_name -> google.protobuf.Timestamp
-	76,  // 47: app.RobotPatchRequest.manual:type_name -> payday.Asset
-	77,  // 48: app.RobotPatchRequest.picture:type_name -> app.Picture
-	76,  // 49: app.RobotPatchRequest.photos:type_name -> payday.Asset
-	67,  // 50: app.RobotPatchRequest.sheets:type_name -> app.RobotPatchRequest.SheetsEntry
-	78,  // 51: app.RobotPatchRequest.portrait:type_name -> payday.EditableImage
-	75,  // 52: app.RobotPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
+	78,  // 46: app.RobotPatchRequest.date_attested:type_name -> google.protobuf.Timestamp
+	79,  // 47: app.RobotPatchRequest.manual:type_name -> payday.Asset
+	80,  // 48: app.RobotPatchRequest.picture:type_name -> app.Picture
+	79,  // 49: app.RobotPatchRequest.photos:type_name -> payday.Asset
+	70,  // 50: app.RobotPatchRequest.sheets:type_name -> app.RobotPatchRequest.SheetsEntry
+	81,  // 51: app.RobotPatchRequest.portrait:type_name -> payday.EditableImage
+	78,  // 52: app.RobotPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
 	13,  // 53: app.RobotApplyRequest.ref:type_name -> app.RobotRef
-	71,  // 54: app.RobotApplyRequest.patch:type_name -> patch.Patch
+	74,  // 54: app.RobotApplyRequest.patch:type_name -> patch.Patch
 	31,  // 55: app.RobotListRequest.filters:type_name -> app.RobotFilter
 	0,   // 56: app.RobotListRequest.order:type_name -> app.RobotListOrder
 	11,  // 57: app.RobotListRequest.select:type_name -> app.RobotSelect
-	79,  // 58: app.RobotListResponse.items:type_name -> app.Robot
+	82,  // 58: app.RobotListResponse.items:type_name -> app.Robot
 	13,  // 59: app.RobotFilter.ref:type_name -> app.RobotRef
-	69,  // 60: app.RobotFilter.tenant:type_name -> app.TenantRef
-	74,  // 61: app.RobotFilter.thing:type_name -> shared.ThingRef
-	75,  // 62: app.RobotFilter.date_created_from:type_name -> google.protobuf.Timestamp
-	75,  // 63: app.RobotFilter.date_created_until:type_name -> google.protobuf.Timestamp
-	75,  // 64: app.RobotFilter.date_attested_from:type_name -> google.protobuf.Timestamp
-	75,  // 65: app.RobotFilter.date_attested_until:type_name -> google.protobuf.Timestamp
+	72,  // 60: app.RobotFilter.tenant:type_name -> app.TenantRef
+	77,  // 61: app.RobotFilter.thing:type_name -> shared.ThingRef
+	78,  // 62: app.RobotFilter.date_created_from:type_name -> google.protobuf.Timestamp
+	78,  // 63: app.RobotFilter.date_created_until:type_name -> google.protobuf.Timestamp
+	78,  // 64: app.RobotFilter.date_attested_from:type_name -> google.protobuf.Timestamp
+	78,  // 65: app.RobotFilter.date_attested_until:type_name -> google.protobuf.Timestamp
 	31,  // 66: app.RobotWatchRequest.filters:type_name -> app.RobotFilter
 	34,  // 67: app.RobotWatchResponse.items:type_name -> app.RobotWatchItem
-	79,  // 68: app.RobotWatchItem.value:type_name -> app.Robot
+	82,  // 68: app.RobotWatchItem.value:type_name -> app.Robot
 	13,  // 69: app.RobotMoveRequest.ref:type_name -> app.RobotRef
 	2,   // 70: app.RobotMoveRequest.to:type_name -> app.CellRef
-	79,  // 71: app.RobotJobResponse.items:type_name -> app.Robot
+	82,  // 71: app.RobotJobResponse.items:type_name -> app.Robot
 	38,  // 72: app.RobotSurvey.cell:type_name -> app.RobotSurveyCell
 	38,  // 73: app.RobotSurvey.cells:type_name -> app.RobotSurveyCell
-	68,  // 74: app.RobotSurvey.by_alias:type_name -> app.RobotSurvey.ByAliasEntry
+	71,  // 74: app.RobotSurvey.by_alias:type_name -> app.RobotSurvey.ByAliasEntry
 	38,  // 75: app.RobotSurvey.first:type_name -> app.RobotSurveyCell
-	79,  // 76: app.RobotSurveyCell.robot:type_name -> app.Robot
-	79,  // 77: app.RobotSurveyCell.robots:type_name -> app.Robot
+	82,  // 76: app.RobotSurveyCell.robot:type_name -> app.Robot
+	82,  // 77: app.RobotSurveyCell.robots:type_name -> app.Robot
 	38,  // 78: app.RobotSurveyCell.within:type_name -> app.RobotSurveyCell
 	13,  // 79: app.PairingAddRequest.lead:type_name -> app.RobotRef
 	13,  // 80: app.PairingAddRequest.follow:type_name -> app.RobotRef
-	76,  // 81: app.PairingAddRequest.plan:type_name -> payday.Asset
-	75,  // 82: app.PairingAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	79,  // 81: app.PairingAddRequest.plan:type_name -> payday.Asset
+	78,  // 82: app.PairingAddRequest.date_created:type_name -> google.protobuf.Timestamp
 	42,  // 83: app.PairingGetRequest.ref:type_name -> app.PairingRef
 	43,  // 84: app.PairingGetRequest.select:type_name -> app.PairingSelect
 	11,  // 85: app.PairingSelect.lead:type_name -> app.RobotSelect
 	11,  // 86: app.PairingSelect.follow:type_name -> app.RobotSelect
 	42,  // 87: app.PairingPatchRequest.ref:type_name -> app.PairingRef
-	76,  // 88: app.PairingPatchRequest.plan:type_name -> payday.Asset
+	79,  // 88: app.PairingPatchRequest.plan:type_name -> payday.Asset
 	13,  // 89: app.JointAddRequest.robot:type_name -> app.RobotRef
 	48,  // 90: app.JointGetRequest.ref:type_name -> app.JointRef
 	49,  // 91: app.JointGetRequest.select:type_name -> app.JointSelect
 	11,  // 92: app.JointSelect.robot:type_name -> app.RobotSelect
 	48,  // 93: app.JointPatchRequest.ref:type_name -> app.JointRef
-	54,  // 94: app.FleetGetRequest.ref:type_name -> app.FleetRef
-	55,  // 95: app.FleetGetRequest.select:type_name -> app.FleetSelect
-	54,  // 96: app.FleetPatchRequest.ref:type_name -> app.FleetRef
-	13,  // 97: app.ReadingAddRequest.robot:type_name -> app.RobotRef
-	75,  // 98: app.ReadingAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	58,  // 99: app.ReadingAddManyRequest.items:type_name -> app.ReadingAddRequest
-	80,  // 100: app.ReadingAddManyResponse.items:type_name -> app.Reading
-	62,  // 101: app.ReadingGetRequest.ref:type_name -> app.ReadingRef
-	63,  // 102: app.ReadingGetRequest.select:type_name -> app.ReadingSelect
-	11,  // 103: app.ReadingSelect.robot:type_name -> app.RobotSelect
-	62,  // 104: app.ReadingPatchRequest.ref:type_name -> app.ReadingRef
-	76,  // 105: app.RobotAddRequest.SheetsEntry.value:type_name -> payday.Asset
-	76,  // 106: app.RobotPatchRequest.SheetsEntry.value:type_name -> payday.Asset
-	38,  // 107: app.RobotSurvey.ByAliasEntry.value:type_name -> app.RobotSurveyCell
-	1,   // 108: app.CellService.Add:input_type -> app.CellAddRequest
-	3,   // 109: app.CellService.Get:input_type -> app.CellGetRequest
-	5,   // 110: app.CellService.Apply:input_type -> app.CellApplyRequest
-	2,   // 111: app.CellService.Erase:input_type -> app.CellRef
-	7,   // 112: app.PlateService.Get:input_type -> app.PlateGetRequest
-	12,  // 113: app.PlateService.Patch:input_type -> app.PlatePatchRequest
-	15,  // 114: app.PlateService.Apply:input_type -> app.PlateApplyRequest
-	16,  // 115: app.PalletService.Add:input_type -> app.PalletAddRequest
-	17,  // 116: app.PalletService.AddMany:input_type -> app.PalletAddManyRequest
-	19,  // 117: app.PalletService.Get:input_type -> app.PalletGetRequest
-	22,  // 118: app.RobotService.Add:input_type -> app.RobotAddRequest
-	23,  // 119: app.RobotService.AddMany:input_type -> app.RobotAddManyRequest
-	25,  // 120: app.RobotService.Get:input_type -> app.RobotGetRequest
-	26,  // 121: app.RobotService.Patch:input_type -> app.RobotPatchRequest
-	27,  // 122: app.RobotService.Apply:input_type -> app.RobotApplyRequest
-	13,  // 123: app.RobotService.Erase:input_type -> app.RobotRef
-	29,  // 124: app.RobotService.List:input_type -> app.RobotListRequest
-	32,  // 125: app.RobotService.Watch:input_type -> app.RobotWatchRequest
-	35,  // 126: app.RobotService.Move:input_type -> app.RobotMoveRequest
-	13,  // 127: app.RobotService.Seal:input_type -> app.RobotRef
-	13,  // 128: app.RobotService.Reading:input_type -> app.RobotRef
-	13,  // 129: app.RobotService.Job:input_type -> app.RobotRef
-	13,  // 130: app.RobotService.Joint:input_type -> app.RobotRef
-	13,  // 131: app.RobotService.Survey:input_type -> app.RobotRef
-	13,  // 132: app.RobotService.TokenScope:input_type -> app.RobotRef
-	81,  // 133: app.RobotService.Stamp:input_type -> google.protobuf.Empty
-	40,  // 134: app.PairingService.Add:input_type -> app.PairingAddRequest
-	41,  // 135: app.PairingService.Get:input_type -> app.PairingGetRequest
-	44,  // 136: app.PairingService.Patch:input_type -> app.PairingPatchRequest
-	42,  // 137: app.PairingService.Erase:input_type -> app.PairingRef
-	46,  // 138: app.JointService.Add:input_type -> app.JointAddRequest
-	47,  // 139: app.JointService.Get:input_type -> app.JointGetRequest
-	50,  // 140: app.JointService.Patch:input_type -> app.JointPatchRequest
-	48,  // 141: app.JointService.Erase:input_type -> app.JointRef
-	52,  // 142: app.FleetService.Add:input_type -> app.FleetAddRequest
-	53,  // 143: app.FleetService.Get:input_type -> app.FleetGetRequest
-	56,  // 144: app.FleetService.Patch:input_type -> app.FleetPatchRequest
-	54,  // 145: app.FleetService.Erase:input_type -> app.FleetRef
-	58,  // 146: app.ReadingService.Add:input_type -> app.ReadingAddRequest
-	59,  // 147: app.ReadingService.AddMany:input_type -> app.ReadingAddManyRequest
-	61,  // 148: app.ReadingService.Get:input_type -> app.ReadingGetRequest
-	64,  // 149: app.ReadingService.Patch:input_type -> app.ReadingPatchRequest
-	62,  // 150: app.ReadingService.Erase:input_type -> app.ReadingRef
-	82,  // 151: app.CellService.Add:output_type -> app.Cell
-	82,  // 152: app.CellService.Get:output_type -> app.Cell
-	82,  // 153: app.CellService.Apply:output_type -> app.Cell
-	6,   // 154: app.CellService.Erase:output_type -> app.CellEraseResponse
-	83,  // 155: app.PlateService.Get:output_type -> app.Plate
-	83,  // 156: app.PlateService.Patch:output_type -> app.Plate
-	83,  // 157: app.PlateService.Apply:output_type -> app.Plate
-	73,  // 158: app.PalletService.Add:output_type -> app.Pallet
-	18,  // 159: app.PalletService.AddMany:output_type -> app.PalletAddManyResponse
-	73,  // 160: app.PalletService.Get:output_type -> app.Pallet
-	79,  // 161: app.RobotService.Add:output_type -> app.Robot
-	24,  // 162: app.RobotService.AddMany:output_type -> app.RobotAddManyResponse
-	79,  // 163: app.RobotService.Get:output_type -> app.Robot
-	79,  // 164: app.RobotService.Patch:output_type -> app.Robot
-	79,  // 165: app.RobotService.Apply:output_type -> app.Robot
-	28,  // 166: app.RobotService.Erase:output_type -> app.RobotEraseResponse
-	30,  // 167: app.RobotService.List:output_type -> app.RobotListResponse
-	33,  // 168: app.RobotService.Watch:output_type -> app.RobotWatchResponse
-	79,  // 169: app.RobotService.Move:output_type -> app.Robot
-	79,  // 170: app.RobotService.Seal:output_type -> app.Robot
-	79,  // 171: app.RobotService.Reading:output_type -> app.Robot
-	36,  // 172: app.RobotService.Job:output_type -> app.RobotJobResponse
-	79,  // 173: app.RobotService.Joint:output_type -> app.Robot
-	37,  // 174: app.RobotService.Survey:output_type -> app.RobotSurvey
-	39,  // 175: app.RobotService.TokenScope:output_type -> app.RobotTokenScope
-	75,  // 176: app.RobotService.Stamp:output_type -> google.protobuf.Timestamp
-	84,  // 177: app.PairingService.Add:output_type -> app.Pairing
-	84,  // 178: app.PairingService.Get:output_type -> app.Pairing
-	84,  // 179: app.PairingService.Patch:output_type -> app.Pairing
-	45,  // 180: app.PairingService.Erase:output_type -> app.PairingEraseResponse
-	85,  // 181: app.JointService.Add:output_type -> app.Joint
-	85,  // 182: app.JointService.Get:output_type -> app.Joint
-	85,  // 183: app.JointService.Patch:output_type -> app.Joint
-	51,  // 184: app.JointService.Erase:output_type -> app.JointEraseResponse
-	86,  // 185: app.FleetService.Add:output_type -> app.Fleet
-	86,  // 186: app.FleetService.Get:output_type -> app.Fleet
-	86,  // 187: app.FleetService.Patch:output_type -> app.Fleet
-	57,  // 188: app.FleetService.Erase:output_type -> app.FleetEraseResponse
-	80,  // 189: app.ReadingService.Add:output_type -> app.Reading
-	60,  // 190: app.ReadingService.AddMany:output_type -> app.ReadingAddManyResponse
-	80,  // 191: app.ReadingService.Get:output_type -> app.Reading
-	80,  // 192: app.ReadingService.Patch:output_type -> app.Reading
-	65,  // 193: app.ReadingService.Erase:output_type -> app.ReadingEraseResponse
-	151, // [151:194] is the sub-list for method output_type
-	108, // [108:151] is the sub-list for method input_type
-	108, // [108:108] is the sub-list for extension type_name
-	108, // [108:108] is the sub-list for extension extendee
-	0,   // [0:108] is the sub-list for field type_name
+	52,  // 94: app.FleetAddManyRequest.items:type_name -> app.FleetAddRequest
+	83,  // 95: app.FleetAddManyResponse.items:type_name -> app.Fleet
+	56,  // 96: app.FleetGetRequest.ref:type_name -> app.FleetRef
+	57,  // 97: app.FleetGetRequest.select:type_name -> app.FleetSelect
+	56,  // 98: app.FleetPatchRequest.ref:type_name -> app.FleetRef
+	56,  // 99: app.FleetApplyRequest.ref:type_name -> app.FleetRef
+	74,  // 100: app.FleetApplyRequest.patch:type_name -> patch.Patch
+	13,  // 101: app.ReadingAddRequest.robot:type_name -> app.RobotRef
+	78,  // 102: app.ReadingAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	61,  // 103: app.ReadingAddManyRequest.items:type_name -> app.ReadingAddRequest
+	84,  // 104: app.ReadingAddManyResponse.items:type_name -> app.Reading
+	65,  // 105: app.ReadingGetRequest.ref:type_name -> app.ReadingRef
+	66,  // 106: app.ReadingGetRequest.select:type_name -> app.ReadingSelect
+	11,  // 107: app.ReadingSelect.robot:type_name -> app.RobotSelect
+	65,  // 108: app.ReadingPatchRequest.ref:type_name -> app.ReadingRef
+	79,  // 109: app.RobotAddRequest.SheetsEntry.value:type_name -> payday.Asset
+	79,  // 110: app.RobotPatchRequest.SheetsEntry.value:type_name -> payday.Asset
+	38,  // 111: app.RobotSurvey.ByAliasEntry.value:type_name -> app.RobotSurveyCell
+	1,   // 112: app.CellService.Add:input_type -> app.CellAddRequest
+	3,   // 113: app.CellService.Get:input_type -> app.CellGetRequest
+	5,   // 114: app.CellService.Apply:input_type -> app.CellApplyRequest
+	2,   // 115: app.CellService.Erase:input_type -> app.CellRef
+	7,   // 116: app.PlateService.Get:input_type -> app.PlateGetRequest
+	12,  // 117: app.PlateService.Patch:input_type -> app.PlatePatchRequest
+	15,  // 118: app.PlateService.Apply:input_type -> app.PlateApplyRequest
+	16,  // 119: app.PalletService.Add:input_type -> app.PalletAddRequest
+	17,  // 120: app.PalletService.AddMany:input_type -> app.PalletAddManyRequest
+	19,  // 121: app.PalletService.Get:input_type -> app.PalletGetRequest
+	22,  // 122: app.RobotService.Add:input_type -> app.RobotAddRequest
+	23,  // 123: app.RobotService.AddMany:input_type -> app.RobotAddManyRequest
+	25,  // 124: app.RobotService.Get:input_type -> app.RobotGetRequest
+	26,  // 125: app.RobotService.Patch:input_type -> app.RobotPatchRequest
+	27,  // 126: app.RobotService.Apply:input_type -> app.RobotApplyRequest
+	13,  // 127: app.RobotService.Erase:input_type -> app.RobotRef
+	29,  // 128: app.RobotService.List:input_type -> app.RobotListRequest
+	32,  // 129: app.RobotService.Watch:input_type -> app.RobotWatchRequest
+	35,  // 130: app.RobotService.Move:input_type -> app.RobotMoveRequest
+	13,  // 131: app.RobotService.Seal:input_type -> app.RobotRef
+	13,  // 132: app.RobotService.Reading:input_type -> app.RobotRef
+	13,  // 133: app.RobotService.Job:input_type -> app.RobotRef
+	13,  // 134: app.RobotService.Joint:input_type -> app.RobotRef
+	13,  // 135: app.RobotService.Survey:input_type -> app.RobotRef
+	13,  // 136: app.RobotService.TokenScope:input_type -> app.RobotRef
+	85,  // 137: app.RobotService.Stamp:input_type -> google.protobuf.Empty
+	40,  // 138: app.PairingService.Add:input_type -> app.PairingAddRequest
+	41,  // 139: app.PairingService.Get:input_type -> app.PairingGetRequest
+	44,  // 140: app.PairingService.Patch:input_type -> app.PairingPatchRequest
+	42,  // 141: app.PairingService.Erase:input_type -> app.PairingRef
+	46,  // 142: app.JointService.Add:input_type -> app.JointAddRequest
+	47,  // 143: app.JointService.Get:input_type -> app.JointGetRequest
+	50,  // 144: app.JointService.Patch:input_type -> app.JointPatchRequest
+	48,  // 145: app.JointService.Erase:input_type -> app.JointRef
+	52,  // 146: app.FleetService.Add:input_type -> app.FleetAddRequest
+	53,  // 147: app.FleetService.AddMany:input_type -> app.FleetAddManyRequest
+	55,  // 148: app.FleetService.Get:input_type -> app.FleetGetRequest
+	58,  // 149: app.FleetService.Patch:input_type -> app.FleetPatchRequest
+	59,  // 150: app.FleetService.Apply:input_type -> app.FleetApplyRequest
+	56,  // 151: app.FleetService.Erase:input_type -> app.FleetRef
+	61,  // 152: app.ReadingService.Add:input_type -> app.ReadingAddRequest
+	62,  // 153: app.ReadingService.AddMany:input_type -> app.ReadingAddManyRequest
+	64,  // 154: app.ReadingService.Get:input_type -> app.ReadingGetRequest
+	67,  // 155: app.ReadingService.Patch:input_type -> app.ReadingPatchRequest
+	65,  // 156: app.ReadingService.Erase:input_type -> app.ReadingRef
+	86,  // 157: app.CellService.Add:output_type -> app.Cell
+	86,  // 158: app.CellService.Get:output_type -> app.Cell
+	86,  // 159: app.CellService.Apply:output_type -> app.Cell
+	6,   // 160: app.CellService.Erase:output_type -> app.CellEraseResponse
+	87,  // 161: app.PlateService.Get:output_type -> app.Plate
+	87,  // 162: app.PlateService.Patch:output_type -> app.Plate
+	87,  // 163: app.PlateService.Apply:output_type -> app.Plate
+	76,  // 164: app.PalletService.Add:output_type -> app.Pallet
+	18,  // 165: app.PalletService.AddMany:output_type -> app.PalletAddManyResponse
+	76,  // 166: app.PalletService.Get:output_type -> app.Pallet
+	82,  // 167: app.RobotService.Add:output_type -> app.Robot
+	24,  // 168: app.RobotService.AddMany:output_type -> app.RobotAddManyResponse
+	82,  // 169: app.RobotService.Get:output_type -> app.Robot
+	82,  // 170: app.RobotService.Patch:output_type -> app.Robot
+	82,  // 171: app.RobotService.Apply:output_type -> app.Robot
+	28,  // 172: app.RobotService.Erase:output_type -> app.RobotEraseResponse
+	30,  // 173: app.RobotService.List:output_type -> app.RobotListResponse
+	33,  // 174: app.RobotService.Watch:output_type -> app.RobotWatchResponse
+	82,  // 175: app.RobotService.Move:output_type -> app.Robot
+	82,  // 176: app.RobotService.Seal:output_type -> app.Robot
+	82,  // 177: app.RobotService.Reading:output_type -> app.Robot
+	36,  // 178: app.RobotService.Job:output_type -> app.RobotJobResponse
+	82,  // 179: app.RobotService.Joint:output_type -> app.Robot
+	37,  // 180: app.RobotService.Survey:output_type -> app.RobotSurvey
+	39,  // 181: app.RobotService.TokenScope:output_type -> app.RobotTokenScope
+	78,  // 182: app.RobotService.Stamp:output_type -> google.protobuf.Timestamp
+	88,  // 183: app.PairingService.Add:output_type -> app.Pairing
+	88,  // 184: app.PairingService.Get:output_type -> app.Pairing
+	88,  // 185: app.PairingService.Patch:output_type -> app.Pairing
+	45,  // 186: app.PairingService.Erase:output_type -> app.PairingEraseResponse
+	89,  // 187: app.JointService.Add:output_type -> app.Joint
+	89,  // 188: app.JointService.Get:output_type -> app.Joint
+	89,  // 189: app.JointService.Patch:output_type -> app.Joint
+	51,  // 190: app.JointService.Erase:output_type -> app.JointEraseResponse
+	83,  // 191: app.FleetService.Add:output_type -> app.Fleet
+	54,  // 192: app.FleetService.AddMany:output_type -> app.FleetAddManyResponse
+	83,  // 193: app.FleetService.Get:output_type -> app.Fleet
+	83,  // 194: app.FleetService.Patch:output_type -> app.Fleet
+	83,  // 195: app.FleetService.Apply:output_type -> app.Fleet
+	60,  // 196: app.FleetService.Erase:output_type -> app.FleetEraseResponse
+	84,  // 197: app.ReadingService.Add:output_type -> app.Reading
+	63,  // 198: app.ReadingService.AddMany:output_type -> app.ReadingAddManyResponse
+	84,  // 199: app.ReadingService.Get:output_type -> app.Reading
+	84,  // 200: app.ReadingService.Patch:output_type -> app.Reading
+	68,  // 201: app.ReadingService.Erase:output_type -> app.ReadingEraseResponse
+	157, // [157:202] is the sub-list for method output_type
+	112, // [112:157] is the sub-list for method input_type
+	112, // [112:112] is the sub-list for extension type_name
+	112, // [112:112] is the sub-list for extension extendee
+	0,   // [0:112] is the sub-list for field type_name
 }
 
 func init() { file_app_robot_svc_g_proto_init() }
@@ -9595,11 +9828,11 @@ func file_app_robot_svc_g_proto_init() {
 	file_app_robot_svc_g_proto_msgTypes[47].OneofWrappers = []any{
 		(*jointRef_Id)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[53].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[55].OneofWrappers = []any{
 		(*fleetRef_Id)(nil),
 		(*fleetRef_Alias)(nil),
 	}
-	file_app_robot_svc_g_proto_msgTypes[61].OneofWrappers = []any{
+	file_app_robot_svc_g_proto_msgTypes[64].OneofWrappers = []any{
 		(*readingRef_Id)(nil),
 	}
 	type x struct{}
@@ -9608,7 +9841,7 @@ func file_app_robot_svc_g_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_robot_svc_g_proto_rawDesc), len(file_app_robot_svc_g_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   68,
+			NumMessages:   71,
 			NumExtensions: 0,
 			NumServices:   8,
 		},

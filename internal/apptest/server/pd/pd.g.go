@@ -2921,6 +2921,11 @@ func (s writtenFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest)
 	return v, pderr.Written(err)
 }
 
+func (s writtenFleet) Apply(ctx context.Context, req *apptest.FleetApplyRequest) (*apptest.Fleet, error) {
+	v, err := s.FleetServiceServer.Apply(ctx, req)
+	return v, pderr.Written(err)
+}
+
 func (s writtenFleet) Erase(ctx context.Context, req *apptest.FleetRef) (*apptest.FleetEraseResponse, error) {
 	v, err := s.FleetServiceServer.Erase(ctx, req)
 	return v, pderr.Written(err)
@@ -2965,6 +2970,55 @@ func (s sinkFleet) Add(ctx context.Context, req *apptest.FleetAddRequest) (*appt
 			// it into "no free name" would assert the one thing this cannot
 			// know -- a duplicate key is the same code -- and would say it
 			// loudest exactly when it is wrong.
+			return res, err
+		}
+	}
+}
+
+// AddMany tries again, as Add does, when it made up the name of an item and
+// the call was refused AlreadyExists -- the whole call, with every name it
+// made up made up again, since a refusal of a statement does not say which
+// of its rows it was about. A name an item was given is the same each time.
+//
+// Every name made up is a chance to collide, so a call of many is refused
+// more often than an Add of one; `slug.Tries` says how much more.
+//
+// With relations, they are asked once, in one Check for every item,
+// before the first try; see [sinkFleet.adds].
+func (s sinkFleet) AddMany(ctx context.Context, req *apptest.FleetAddManyRequest) (*apptest.FleetAddManyResponse, error) {
+	if s.relations != nil && len(req.GetItems()) <= bare.FleetAddManyMax {
+		ctx = pdDecide(ctx)
+		named, nf, at, err := s.adds(ctx, apptest.FleetService_AddMany_FullMethodName, req.GetItems()...)
+		if err != nil {
+			if at >= 0 {
+				// Named as the add rule names an item it refuses.
+				err = bare.ItemError(at, err)
+			}
+			return nil, err
+		}
+		req = proto.CloneOf(req)
+		req.SetItems(named)
+		pdDecisionOf(ctx).unfound(nf)
+	}
+
+	// More than one try only when some item was named by nobody, and only
+	// in a transaction of its own; see Add.
+	tries := 1
+	if !s.joined {
+		for _, v := range req.GetItems() {
+			if v.GetAlias() == "" {
+				tries = slug.Tries
+				break
+			}
+		}
+	}
+
+	for try := 0; ; try++ {
+		res, err := s.FleetServiceServer.AddMany(ctx, req)
+		if s.relations != nil {
+			err = pdAddAnswered(ctx, true, err)
+		}
+		if err == nil || try+1 >= tries || status.Code(err) != codes.AlreadyExists {
 			return res, err
 		}
 	}
@@ -3028,6 +3082,76 @@ func (s sinkFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*
 	}
 	return s.FleetServiceServer.Patch(ctx, req)
 }
+
+// Apply refuses a document that writes an alias in any form but the one it
+// is kept in, which is what a Patch folds the alias it is given into: so the
+// alias kept is the same whichever wrote it.
+//
+// And it forgets what the transaction was told about the row, before it
+// is written: a document may move it to a set the caller cannot see. See
+// [seen.Forget].
+func (s sinkFleet) Apply(ctx context.Context, req *apptest.FleetApplyRequest) (*apptest.Fleet, error) {
+	if s.relations != nil {
+		ctx = pdDecide(ctx)
+		named, err := pdNamed(ctx, s.store, s.relations, apptest.FleetService_Apply_FullMethodName, "ref", req)
+		if err != nil {
+			return nil, err
+		}
+		var edges []relation.Link
+		if plan, err := ormpatch.Compile(sinkFleetEntity, named.GetPatch()); err == nil {
+			edges, _ = pdApplied(s.relations, "app.Fleet", plan)
+		}
+		refs, err := s.own(ctx, apptest.FleetService_Apply_FullMethodName, pdDeny, pdWrite{action: relation.Patch, edges: edges}, named.GetRef())
+		if err != nil {
+			return nil, err
+		}
+		named.SetRef(refs[0])
+		req = named
+	}
+
+	seen.Forget(s.store.Db.Driver(), "Fleet", req.GetRef())
+
+	if !req.HasPatch() {
+		if s.relations != nil {
+			out, err := s.FleetServiceServer.Apply(ctx, req)
+			return out, pdAnswered(ctx, "app.Fleet", "Fleet not found", err)
+		}
+		return s.FleetServiceServer.Apply(ctx, req)
+	}
+
+	plan, err := ormpatch.Compile(sinkFleetEntity, req.GetPatch())
+	if err != nil {
+		// The server behind refuses it, in its own words.
+		if s.relations != nil {
+			out, err := s.FleetServiceServer.Apply(ctx, req)
+			return out, pdAnswered(ctx, "app.Fleet", "Fleet not found", err)
+		}
+		return s.FleetServiceServer.Apply(ctx, req)
+	}
+	if w, ok := plan.WriteTo(4); ok {
+		given := ""
+		if c, ok := w.Op.(ormpatch.SetColumn); ok {
+			given = c.Value.String()
+		}
+		v, err := slug.ParseAlias(given)
+		if err != nil {
+			return nil, pderr.At("alias", err)
+		}
+		if v != given {
+			return nil, pderr.Invalidf("alias", "is kept as %q; a document writes it in that form, folded and without surrounding spaces", v)
+		}
+	}
+
+	if s.relations != nil {
+		out, err := s.FleetServiceServer.Apply(ctx, req)
+		return out, pdAnswered(ctx, "app.Fleet", "Fleet not found", err)
+	}
+	return s.FleetServiceServer.Apply(ctx, req)
+}
+
+// sinkFleetEntity is what a Fleet document is compiled against: the entity
+// parsed from the file that declares it, as the server behind parses it.
+var sinkFleetEntity = ormpatch.MustEntityOf((*apptest.Fleet)(nil).ProtoReflect().Descriptor().ParentFile(), "Fleet")
 
 // Erase forgets what the transaction was told about the row, before it is
 // erased: whether a frame may see it, and where a walk from it arrives.
@@ -11961,7 +12085,8 @@ func pdNamed[T proto.Message](ctx context.Context, st bare.Store, g *relation.Gu
 // of what it stands for is not enforced here at all: the wall is a
 // predicate and predicates belong in the query, so [Wall] is installed on
 // the innermost server. What is left is the two rules that are about a
-// row which does not exist yet.
+// row which does not exist yet, and that a `global` entity's generated
+// writes are refused to every caller until the schema opens them.
 //
 //	s, err := app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild())
 type Gate struct {
@@ -14156,14 +14281,11 @@ func (s Gate) Fleet() apptest.FleetServiceServer {
 type guardedFleet struct{ apptest.FleetServiceServer }
 
 func (s guardedFleet) Add(ctx context.Context, req *apptest.FleetAddRequest) (*apptest.Fleet, error) {
-	if err := gate.Direct(ctx, apptest.FleetService_Add_FullMethodName); err != nil {
-		return nil, err
-	}
-	if err := gate.AsAccount(ctx, apptest.FleetService_Add_FullMethodName, AccountMethod); err != nil {
-		return nil, err
-	}
+	return nil, gate.ErrGlobal(apptest.FleetService_Add_FullMethodName)
+}
 
-	return s.FleetServiceServer.Add(ctx, req)
+func (s guardedFleet) AddMany(ctx context.Context, req *apptest.FleetAddManyRequest) (*apptest.FleetAddManyResponse, error) {
+	return nil, gate.ErrGlobal(apptest.FleetService_AddMany_FullMethodName)
 }
 
 func (s guardedFleet) Get(ctx context.Context, req *apptest.FleetGetRequest) (*apptest.Fleet, error) {
@@ -14178,25 +14300,15 @@ func (s guardedFleet) Get(ctx context.Context, req *apptest.FleetGetRequest) (*a
 }
 
 func (s guardedFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*apptest.Fleet, error) {
-	if err := gate.Direct(ctx, apptest.FleetService_Patch_FullMethodName); err != nil {
-		return nil, err
-	}
-	if err := gate.AsAccount(ctx, apptest.FleetService_Patch_FullMethodName, AccountMethod); err != nil {
-		return nil, err
-	}
+	return nil, gate.ErrGlobal(apptest.FleetService_Patch_FullMethodName)
+}
 
-	return s.FleetServiceServer.Patch(ctx, req)
+func (s guardedFleet) Apply(ctx context.Context, req *apptest.FleetApplyRequest) (*apptest.Fleet, error) {
+	return nil, gate.ErrGlobal(apptest.FleetService_Apply_FullMethodName)
 }
 
 func (s guardedFleet) Erase(ctx context.Context, req *apptest.FleetRef) (*apptest.FleetEraseResponse, error) {
-	if err := gate.Direct(ctx, apptest.FleetService_Erase_FullMethodName); err != nil {
-		return nil, err
-	}
-	if err := gate.AsAccount(ctx, apptest.FleetService_Erase_FullMethodName, AccountMethod); err != nil {
-		return nil, err
-	}
-
-	return s.FleetServiceServer.Erase(ctx, req)
+	return nil, gate.ErrGlobal(apptest.FleetService_Erase_FullMethodName)
 }
 
 // guardedReading enforces method declarations on in-process calls too.
@@ -15676,6 +15788,7 @@ func added(by string) bool {
 		apptest.FactService_Add_FullMethodName,
 		apptest.FactService_AddMany_FullMethodName,
 		apptest.FleetService_Add_FullMethodName,
+		apptest.FleetService_AddMany_FullMethodName,
 		apptest.HolderService_Add_FullMethodName,
 		apptest.JobService_Add_FullMethodName,
 		apptest.JointService_Add_FullMethodName,
@@ -19845,6 +19958,11 @@ func (s interceptFleet) Add(ctx context.Context, req *apptest.FleetAddRequest) (
 		apptest.FleetService_Add_FullMethodName, req, s.FleetServiceServer.Add)
 }
 
+func (s interceptFleet) AddMany(ctx context.Context, req *apptest.FleetAddManyRequest) (*apptest.FleetAddManyResponse, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.FleetServiceServer,
+		apptest.FleetService_AddMany_FullMethodName, req, s.FleetServiceServer.AddMany)
+}
+
 func (s interceptFleet) Get(ctx context.Context, req *apptest.FleetGetRequest) (*apptest.Fleet, error) {
 	return grpcx.RunUnary(ctx, s.unary, s.FleetServiceServer,
 		apptest.FleetService_Get_FullMethodName, req, s.FleetServiceServer.Get)
@@ -19853,6 +19971,11 @@ func (s interceptFleet) Get(ctx context.Context, req *apptest.FleetGetRequest) (
 func (s interceptFleet) Patch(ctx context.Context, req *apptest.FleetPatchRequest) (*apptest.Fleet, error) {
 	return grpcx.RunUnary(ctx, s.unary, s.FleetServiceServer,
 		apptest.FleetService_Patch_FullMethodName, req, s.FleetServiceServer.Patch)
+}
+
+func (s interceptFleet) Apply(ctx context.Context, req *apptest.FleetApplyRequest) (*apptest.Fleet, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.FleetServiceServer,
+		apptest.FleetService_Apply_FullMethodName, req, s.FleetServiceServer.Apply)
 }
 
 func (s interceptFleet) Erase(ctx context.Context, req *apptest.FleetRef) (*apptest.FleetEraseResponse, error) {
@@ -23911,6 +24034,10 @@ func Cost(method string, req any) int {
 		if v, ok := req.(*apptest.FactAddManyRequest); ok {
 			return max(len(v.GetItems()), 1)
 		}
+	case apptest.FleetService_AddMany_FullMethodName:
+		if v, ok := req.(*apptest.FleetAddManyRequest); ok {
+			return max(len(v.GetItems()), 1)
+		}
 	case apptest.PalletService_AddMany_FullMethodName:
 		if v, ok := req.(*apptest.PalletAddManyRequest); ok {
 			return max(len(v.GetItems()), 1)
@@ -24896,7 +25023,11 @@ func resourceChangeKind(method string) pdpb.ChangeKind {
 		return pdpb.ChangeKind_CHANGE_KIND_UPDATED
 	case apptest.FleetService_Add_FullMethodName:
 		return pdpb.ChangeKind_CHANGE_KIND_CREATED
+	case apptest.FleetService_AddMany_FullMethodName:
+		return pdpb.ChangeKind_CHANGE_KIND_CREATED
 	case apptest.FleetService_Patch_FullMethodName:
+		return pdpb.ChangeKind_CHANGE_KIND_UPDATED
+	case apptest.FleetService_Apply_FullMethodName:
 		return pdpb.ChangeKind_CHANGE_KIND_UPDATED
 	case apptest.FleetService_Erase_FullMethodName:
 		return pdpb.ChangeKind_CHANGE_KIND_DELETED

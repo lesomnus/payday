@@ -41,6 +41,10 @@ func TestNoGeneratedPathGetsRoundTheRelations(t *testing.T) {
 	})
 }
 
+// fleetClosed is why no write of a Fleet is walked.
+const fleetClosed = "the gate refuses it PermissionDenied to everybody: a Fleet is global and its writes are not open " +
+	"(TestAGlobalEntitysWritesAreClosedUntilTheSchemaOpensThem)"
+
 // unwalked is every RPC this app serves that the walk does not call, and why.
 // It is the only place in the walk a name is written.
 var unwalked = map[string]string{
@@ -56,7 +60,12 @@ var unwalked = map[string]string{
 
 	// A generated operation of a decided entity that the gate refuses to
 	// every caller, before the relations are asked.
-	"/app.TenantService/Add": "the gate refuses it Unimplemented to everybody: a tenant is put up by the deployment (TestTenantIsNotPutUpFromInsideOne)",
+	"/app.TenantService/Add":    "the gate refuses it Unimplemented to everybody: a tenant is put up by the deployment (TestTenantIsNotPutUpFromInsideOne)",
+	"/app.FleetService/Add":     fleetClosed,
+	"/app.FleetService/AddMany": fleetClosed,
+	"/app.FleetService/Patch":   fleetClosed,
+	"/app.FleetService/Apply":   fleetClosed,
+	"/app.FleetService/Erase":   fleetClosed,
 
 	// RPCs of this app's own (server/core). What they read and write is their
 	// code's; these read through the next server's Get -- the walled sink's,

@@ -52,7 +52,9 @@ message Thing {
   };
   option (payday.entity) = {
     domain: 13
-    global: {}
+    // Its writes are open, so a caller of any tenant adds one, changes one and
+    // erases one: the page's write queue is tried against it.
+    global: {writes: {}}
     // Found by its alias, its description and its identifier. Global, so
     // its documents are in no tenant (payday#376). The identifier is here
     // because this is a type with a List that a search with no engine reads,
