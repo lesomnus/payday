@@ -71,7 +71,12 @@ type Server struct {
 	Walled  app.Server
 	Ungated app.Server
 
-	// Auth is how a credential is read, and nothing here is [auth.Plain].
+	// Auth is how a credential is read. [Server.Grpc] refuses to build without
+	// one; `cli.NewCmdServe` sets it to [auth.Plain], and so do the tests.
+	//
+	// A field rather than a configuration setting, for the reason payday
+	// suggests two deployments rather than a flag: a mistake in a YAML file
+	// must not be able to turn authentication off.
 	//
 	// It is set after [Build] rather than being one of its arguments, because
 	// what reads a credential is often built from what [Build] made -- a
@@ -511,18 +516,13 @@ func (loggedReadings) Send(ctx context.Context, rs []meter.Reading) error {
 // It is separate from [Server.Serve] so that a test can travel exactly this
 // and answer on a listener that is a channel; see pdtest.
 func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) (*grpc.Server, error) {
-	// Who is calling comes first, since everything after it reads the frame.
-	// `Plain` believes what the caller writes, which is right for a sandbox
-	// and for tests and is not something to serve where anyone can reach it.
-	//
-	// [Server.Auth] replaces it, which is how a deployment reads something
-	// else -- a certificate, a token, a session cookie. It is a field rather
-	// than a configuration setting for the reason payday suggests two
-	// deployments rather than a flag: a mistake in a YAML file must not be able
-	// to turn authentication off.
+	// Who is calling comes first, since everything after it reads the frame,
+	// and what reads it is [Server.Auth]. An app that named none is refused
+	// rather than given one: a fallback here would be served to whoever can
+	// reach this the day the line that replaces it is lost.
 	h := s.Auth
 	if h == nil {
-		h = auth.Plain()
+		return nil, auth.ErrNoHandler
 	}
 
 	//

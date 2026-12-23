@@ -24,6 +24,33 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## An app that names no authenticator does not start
+
+**It applies to you** if `cmd/serve.go` has `if h == nil { h = auth.Plain() }`,
+which `pd new` wrote, or if anything of yours -- a test's helper among it --
+builds a server with `Server.Auth` left unset. An app keeps the copy it was made
+with, so nothing fails and nothing changes until you take the fallback out;
+`pd doctor` names the line. Until then an app that never set `Server.Auth`, or
+lost the line that did, believes whatever a caller writes about themselves.
+
+In `Server.Grpc`:
+
+```go
+h := s.Auth
+if h == nil {
+	return nil, auth.ErrNoHandler
+}
+```
+
+and in `cli/serve.go`, after `cmd.Build`, what the app reads -- or, for
+development alone, `s.Auth = auth.Plain()`. A test that calls `Grpc` sets it as
+well. `auth.InterceptorUnary`, `InterceptorStream` and `Interceptor` panic with
+the same error, as the chain is built, when they are given a nil handler.
+
+`pd new` also writes `server.addr` and `server.http.addr` on `127.0.0.1`. Your
+configuration is yours and is not changed; one that reads `Plain` belongs there
+too.
+
 ## Signing in is refused from a page on an origin nobody named
 
 **It applies to you** if a browser posts to `authsession.Sessions.Serve` from

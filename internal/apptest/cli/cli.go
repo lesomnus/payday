@@ -36,6 +36,7 @@ import (
 	"github.com/lesomnus/xli/flg"
 	entschema "github.com/protobuf-orm/ent/dialect/sql/schema"
 
+	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/pdcmd"
 	"github.com/lesomnus/payday/rename"
@@ -111,6 +112,9 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				return err
 			}
 			defer cmd.Stop.Close(ctx, s.Close)
+
+			// This app is only ever tried: whoever a caller says they are.
+			s.Auth = auth.Plain()
 
 			// The database, before anything is served on it.
 			//

@@ -902,8 +902,8 @@ chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 	WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
 ```
 
-`h` is `s.Auth` or `auth.Plain()` when there is none, and `s.Policy` is nil
-until a deployment sets one. Both are **fields on the server** rather than
+`h` is `s.Auth`, without which `Grpc` answers `auth.ErrNoHandler` and nothing is
+served, and `s.Policy` is nil until a deployment sets one. Both are **fields on the server** rather than
 settings, for the same reason: a mistake in a YAML file must not be able to turn
 authentication off or widen what a caller sees. `s.Policy` also goes to
 `c.Server.Guard` further down, which is what applies it to each row a
@@ -1107,10 +1107,17 @@ c := access.Config{
 ### `auth.Plain` is not for production
 
 `Plain` believes what the caller writes. It is right for a sandbox and for
-tests, and it is what `pd new` wires because the alternative is an app that
-cannot be run until you have a certificate authority.
+tests, and it is what `pd new` writes because the alternative is an app that
+cannot be run until you have a certificate authority. It is a line of the app's
+own, `s.Auth = auth.Plain()` in `cli/serve.go`, and nothing stands in for it: an
+app that names no handler refuses to start.
 
-`auth` also has `MTLS()` and `Bearer(store)`, and `Seq(hs...)` to try several in
+Who can reach a server that reads `Plain` can be anybody in it, so `pd new`
+writes `127.0.0.1:50051` and `127.0.0.1:8080` in the app's configuration. Replace
+the line first, and then name the address to serve on -- in a container that is
+not loopback, which is the container's own.
+
+`auth` also has `MTls()` and `Bearer(store)`, and `Seq(hs...)` to try several in
 turn.
 
 For an external identity provider — Hydra, Entra, a customer's own — there is

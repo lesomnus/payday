@@ -19,6 +19,15 @@ import (
 	"github.com/lesomnus/payday/pderr"
 )
 
+// ErrNoHandler is a server nobody told how a credential is read, and it does not
+// start.
+//
+// There is nothing to fall back on. [Plain] in its place would be a server that
+// believes whoever calls it, serving, with one line of its log saying so -- and
+// an app that replaced it and lost the line that does would be that server too.
+// So the choice is written in the app, where a reader finds it, whichever it is.
+var ErrNoHandler = errors.New("auth: nothing says how a credential is read, so nothing is served: set `Server.Auth` before the server is built -- `s.Auth = auth.Plain()` in `cli/serve.go` believes whatever a caller writes and is for development alone; what faces anybody else is `authsession`, `authoidc`, `auth.Bearer` or `auth.MTls()`")
+
 // Public reports whether a method is served without asking who is calling.
 //
 // Without asking, and not without knowing: a caller who carried a credential
@@ -60,7 +69,7 @@ func PublicDefault(method string) bool {
 // It is an argument and not an option because there is nothing safe for it
 // to default to: a chain that recorded no app would make frames every app
 // reads as its own, which is the thing it is for. An empty one panics as the
-// chain is built.
+// chain is built, and so does a nil `h`, with [ErrNoHandler].
 func Interceptor(app string, h Handler, r Resolver, public Public) []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(InterceptorUnary(app, h, r, public)),
@@ -203,6 +212,9 @@ func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.St
 func authenticate(app string, h Handler, r Resolver, public Public, expired error) func(ctx context.Context, method string) (context.Context, Identity, error) {
 	if app == "" {
 		panic("auth: an interceptor serves one app, and was told none: give it the app's proto package, `pd.App`")
+	}
+	if h == nil {
+		panic(ErrNoHandler)
 	}
 	if public == nil {
 		public = func(string) bool { return false }
