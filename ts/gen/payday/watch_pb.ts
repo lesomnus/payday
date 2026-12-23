@@ -70,8 +70,10 @@ export type WatchEvent = Message<"payday.WatchEvent"> & {
   kind: ChangeKind;
 
   /**
-   * Outermost operation: what a custom transaction was named, and otherwise
-   * the same as method.
+   * Outermost operation. For a write made while a unary RPC is served it is
+   * that RPC, whatever a transaction inside it is named. For one made outside a
+   * call -- a worker's -- it is what the custom transaction was named, and
+   * otherwise the same as method.
    *
    * @generated from field: string call_method = 7;
    */

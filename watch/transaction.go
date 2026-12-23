@@ -4,8 +4,9 @@ import "context"
 
 type callKey struct{}
 
-// CallMethod identifies the outer call: the method a [Watch.Transaction] was
-// named with, and fallback -- the writer's own -- where none names one.
+// CallMethod identifies the outer call: the unary RPC being served, set by
+// [Watch.Unary]; outside one, the method the outermost [Watch.Transaction] was
+// named with; and fallback -- the writer's own -- where there is neither.
 func CallMethod(ctx context.Context, fallback string) string {
 	if m, ok := ctx.Value(callKey{}).(string); ok && m != "" {
 		return m
