@@ -18,7 +18,7 @@ import (
 // exists and what it records.
 //
 // Beside the copies, because what it is about is payday's Event, and because
-// `pd gen --check` hashes that directory already: a lock left behind a schema
+// `pd gen --check` reads that directory already: a lock left behind a schema
 // is a file not in step like any other.
 const LockFile = "past.lock"
 
@@ -60,7 +60,7 @@ func (r run) lock(ctx context.Context) error {
 		return nil
 	}
 
-	at := filepath.Join(r.Out, r.Layout.DirPd(), LockFile)
+	at := filepath.Join(r.Layout.Root, r.Layout.DirPd(), LockFile)
 	name := r.Layout.rel(filepath.Join(r.Layout.Root, r.Layout.DirPd(), LockFile))
 
 	b, err := os.ReadFile(at)

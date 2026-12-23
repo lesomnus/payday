@@ -51,13 +51,13 @@ func Templates(l Layout, out string) []string {
 func tmplContracts(l Layout, svc string, pd string) string {
 	return fmt.Sprintf(`version: v2
 inputs:
-  - directory: %s
+  - directory: %[1]s
 plugins:
-  - local: [go, tool, github.com/protobuf-orm/protoc-gen-orm-service]
-    out: %s
+  - local: [%[4]s, github.com/protobuf-orm/protoc-gen-orm-service]
+    out: %[2]s
     strategy: all
-  - local: [go, tool, github.com/lesomnus/payday/cmd/protoc-gen-pd]
-    out: %s
+  - local: [%[4]s, github.com/lesomnus/payday/cmd/protoc-gen-pd]
+    out: %[3]s
     opt:
       - stage=proto
     strategy: all
@@ -65,6 +65,7 @@ plugins:
 		yamlPath(l.Rel(DirProto)),
 		yamlPath(rel(l.Work, svc)),
 		yamlPath(rel(l.Work, pd)),
+		goTool(l),
 	)
 }
 
@@ -72,27 +73,27 @@ plugins:
 func tmplCode(l Layout, out string) string {
 	return fmt.Sprintf(`version: v2
 inputs:
-  - directory: %s
+  - directory: %[1]s
 plugins:
-  - local: [go, tool, google.golang.org/protobuf/cmd/protoc-gen-go]
+  - local: [%[8]s, google.golang.org/protobuf/cmd/protoc-gen-go]
     out: %[2]s
     opt:
       - module=%[3]s
       - default_api_level=API_OPAQUE
     strategy: all
-  - local: [go, tool, google.golang.org/grpc/cmd/protoc-gen-go-grpc]
+  - local: [%[8]s, google.golang.org/grpc/cmd/protoc-gen-go-grpc]
     out: %[2]s
     opt:
       - module=%[3]s
     strategy: all
-  - local: [go, tool, github.com/protobuf-orm/protoc-gen-orm-go]
+  - local: [%[8]s, github.com/protobuf-orm/protoc-gen-orm-go]
     out: %[2]s
     opt:
       - module=%[3]s
       - query.namer={{ .Name }}.g.go
       - store.name=store.g.go
     strategy: all
-  - local: [go, tool, github.com/protobuf-orm/protoc-gen-orm-ent]
+  - local: [%[8]s, github.com/protobuf-orm/protoc-gen-orm-ent]
     out: %[2]s
     opt:
       - module=%[3]s
@@ -101,7 +102,7 @@ plugins:
       - server.namer=%[5]s/{{ .Name }}.g.go
       - store.name=%[5]s/store.g.go
     strategy: all
-  - local: [go, tool, github.com/lesomnus/payday/cmd/protoc-gen-pd]
+  - local: [%[8]s, github.com/lesomnus/payday/cmd/protoc-gen-pd]
     out: %[2]s
     opt:
       - module=%[3]s
@@ -116,6 +117,7 @@ plugins:
 		l.Module,
 		l.Up()+DirEnt, l.Up()+DirBare, l.Up()+DirPd_,
 		PaydayVersion(l),
+		goTool(l),
 	)
 }
 
@@ -157,7 +159,7 @@ plugins:
       - target=ts
       - import_extension=js
     strategy: all
-  - local: [go, tool, github.com/lesomnus/payday/cmd/protoc-gen-pd]
+  - local: [%[4]s, github.com/lesomnus/payday/cmd/protoc-gen-pd]
     out: %[3]s
     opt:
       - stage=ts
@@ -166,5 +168,6 @@ plugins:
 		yamlPath(l.Rel(DirProto)),
 		yamlPath(plugin),
 		yamlPath(rel(l.Work, filepath.Join(out, DirTsGen))),
+		goTool(l),
 	)
 }

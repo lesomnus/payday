@@ -59,7 +59,7 @@ func TestTheSweepEndsWhereTheModuleDoes(t *testing.T) {
 		x := require.New(t)
 
 		l := Layout{Root: root, Module: "github.com/acme/thing", Pkg: "github.com/acme/thing", ProtoPkg: ProtoPkgDefault}
-		vs, err := Gen{Layout: l, Out: root}.hashes()
+		vs, err := l.outputs(false)
 		x.NoError(err)
 
 		// The messages where they are, by the pattern the check has always

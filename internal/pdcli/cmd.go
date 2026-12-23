@@ -100,7 +100,7 @@ func NewCmdGen() *xli.Command {
 		Flags: flg.Flags{
 			&flg.Switch{
 				Name:  "check",
-				Brief: "answer with what was not already in step, and fail if anything was",
+				Brief: "write nothing: say what a generation would change, and fail if it would change anything",
 			},
 			&flg.Switch{
 				Name:  "ts",
@@ -138,21 +138,16 @@ func NewCmdGen() *xli.Command {
 			// Quiet, since the steps are not the answer here.
 			g.Log = nil
 
-			vs, err := g.Check(ctx)
+			// One answer for both halves, because what a caller wants to know
+			// is whether the tree is in step, not which half of it was not.
+			check, fix := g.Check, "go tool pd gen"
+			if ts {
+				check, fix = g.CheckTs, "go tool pd gen --ts"
+			}
+
+			vs, err := check(ctx)
 			if err != nil {
 				return err
-			}
-			if ts {
-				// The TypeScript is checked the same way and by the same run:
-				// generated, then compared. It is folded into one answer rather
-				// than reported apart, because what a caller wants to know is
-				// whether the tree is in step, not which half of it was not.
-				more, err := g.CheckTs(ctx)
-				if err != nil {
-					return err
-				}
-
-				vs = append(vs, more...)
 			}
 			if len(vs) == 0 {
 				cmd.Println("pd: the generated code is what the schema says")
@@ -163,9 +158,17 @@ func NewCmdGen() *xli.Command {
 				cmd.Printf("  %-14s %s\n", v.How, v.Path)
 			}
 
-			// It has been written, so this is a report rather than a warning of
-			// something still to do. What it fails is the build that asked.
-			return fmt.Errorf("%d files were not in step with the schema, and are now", len(vs))
+			// The tree is as it was, so this says what brings it in step, as
+			// it is typed from here.
+			if dir, _ := arg.Get[string](cmd, "DIR"); dir != "" {
+				fix += " " + dir
+			}
+			what := "files are"
+			if len(vs) == 1 {
+				what = "file is"
+			}
+
+			return fmt.Errorf("%d %s not in step with the schema; `%s` brings the tree in step", len(vs), what, fix)
 		}),
 	}
 }
