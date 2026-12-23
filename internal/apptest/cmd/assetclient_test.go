@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/asset/assetclient"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
@@ -304,6 +305,14 @@ func TestACommandUploadsForTheTenantItIsTold(t *testing.T) {
 
 	content := []byte("a manual for the other tenant's arm")
 	p := written(t, "manual.pdf", content)
+
+	// A server told nothing takes files for the caller's own tenant alone.
+	closed := xlitest.Harness{Cmd: rooted(t, b.dialed(t, ctx), pdcmd.Options{Files: pdcmd.StaticFiles(filesOf(t, b.serving(t), "@acme/admin"))}), Ctx: b.travels(ctx)}.
+		Run(t, "robot", "add", "--files-for", other.String(), "@other/arm-01", `{"manual": "@`+p+`"}`)
+	x.Equal(codes.NotFound, status.Code(closed.Err), closed.Err)
+	x.ErrorContains(closed.Err, "the server takes no file from this caller for tenant "+other.String())
+
+	b.FileTenants = asset.InScope
 	opts := pdcmd.Options{Files: pdcmd.StaticFiles(filesOf(t, b.serving(t), "@acme/admin"))}
 	conn := b.dialed(t, ctx)
 

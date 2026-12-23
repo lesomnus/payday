@@ -17,7 +17,7 @@ import (
 //
 //	assets:
 //	  dir: /var/lib/app/assets      # or `database: true`, and no `dir`
-//	  path: /assets/                # where they are served, on server.http
+//	  path: /files/                # where they are served, on server.http
 //	  max_upload_size: 67108864     # 64 MiB
 //	  max_embedded_size: 65536      # 64 KiB
 //	  redirect_ttl: 5m              # a download URL a bucket signed is good for
@@ -80,7 +80,7 @@ type AssetsConfig struct {
 
 	// Path is where the files are served on the second listener
 	// (`server.http`), and so the start of the URL of each: a path that
-	// begins and ends with `/`. Empty is [asset.DefaultPath], `/assets/`.
+	// begins and ends with `/`. Empty is [asset.DefaultPath], `/files/`.
 	Path string `yaml:"path"`
 
 	// MaxUploadSize is the most one upload may be, in bytes. Zero is

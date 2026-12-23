@@ -76,7 +76,7 @@ import (
 // DefaultPath is where a server serves its files unless its `assets.path`
 // says otherwise: `asset.DefaultPath`, held equal to it by a test rather than
 // imported, for the reason the package comment gives.
-const DefaultPath = "/assets/"
+const DefaultPath = "/files/"
 
 // contentType is the one type the handler takes an upload as. Any other is
 // refused 415: a form on another origin can post three others with no
@@ -157,7 +157,8 @@ type uploading struct {
 // calling as itself, which has no namespace an upload could mean. A row
 // takes only a file uploaded for its own tenant, on every store: a file for a
 // row of another tenant is uploaded for the tenant of the row that will refer
-// to it.
+// to it. A server takes one for the caller's own tenant alone unless it was
+// told otherwise (`asset.WithTenantRule`), and answers NotFound.
 func Tenant(id pdid.Id) UploadOption { return func(u *uploading) { u.tenant = id } }
 
 // Name is what the answer calls the file, `name` on the [pdpb.Asset].

@@ -455,14 +455,15 @@ An operator who may see several tenants is a `Where` that answers with several.
 An operator who may see all of them answers `frame.Everything`. Both are the
 deployment saying so, in code it wrote, rather than a row somebody found.
 
-**A file's namespace is not a row**, and the wall does not narrow it on its
-own: a file's URL names a tenant and a digest, and the handler serves whatever
-the chain admits. One option holds the tenant in that URL to this same answer
--- `asset.WithTenantRule(asset.InScope)`, so a caller reaches the files of the
-tenants whose rows it may read -- or to the caller's own tenant
-(`asset.OwnTenant`); a tenant refused there is answered as one that is not
+**A file's namespace is not a row**, and `Where` does not widen it on its own: a
+file's URL names a tenant and a digest, and the handler serves a caller its own
+tenant's (`asset.OwnTenant`), so an operator who reads the rows of several
+tenants sees none of the pictures on the others'. One option holds the tenant in
+that URL to this same answer instead -- `asset.WithTenantRule(asset.InScope)`,
+so a caller reaches the files of the tenants whose rows it may read; a tenant
+refused there is answered as one that is not
 there, as a row outside the wall is. See
-[files](files.md#holding-the-tenant-in-a-path-to-the-callers).
+[files](files.md#which-tenants-files-a-caller-reaches).
 
 "Headquarters, but acting as customer X right now" comes free: issue the session
 a `frame.Grant` narrowed to X (§6), and the wall does the rest. The audit trail

@@ -222,7 +222,7 @@ try {
 	} catch (e) {
 		say('over the limit:', code(e))
 	}
-	const sent = await sb.assets.fetch(`${sb.assets.baseUrl}/assets/`, {
+	const sent = await sb.assets.fetch(`${sb.assets.baseUrl}/files/`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/octet-stream', authorization: 'Plain @acme/admin' },
 		body: over,

@@ -196,7 +196,7 @@ describe.runIf(enabled)("the sandbox", () => {
       `upload: ref big.bin application/x-big ${3 << 20} application/x-big`,
     );
     expect(say).toContain("upload same bytes: true");
-    expect(say).toContain("upload url: /assets/<tenant>/sha256:<hex>");
+    expect(say).toContain("upload url: /files/<tenant>/sha256:<hex>");
 
     // A PNG shown in an <img> by the URL `AssetClient.src` made of it: a
     // `blob:` URL here, decoded to its 3x2 pixels, the file's digest beside

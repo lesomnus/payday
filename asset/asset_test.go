@@ -109,14 +109,14 @@ func namespaces(t *testing.T, stores flob.Stores) []string {
 func TestNew(t *testing.T) {
 	t.Run("defaults", func(t *testing.T) {
 		s := newStore(t, flob.NewMemStores(), Options{})
-		require.Equal(t, "/assets/", s.Path())
+		require.Equal(t, "/files/", s.Path())
 		require.EqualValues(t, 64<<20, s.UploadLimit())
 		require.EqualValues(t, 64<<10, s.embedded)
 		require.Equal(t, 5*time.Minute, s.redirect)
 		require.Equal(t, 5*time.Minute, s.signUp)
 	})
 	t.Run("a path that is not one directory of the root's", func(t *testing.T) {
-		for _, p := range []string{"assets/", "/assets", "assets"} {
+		for _, p := range []string{"assets/", "/files", "assets"} {
 			_, err := New(flob.NewMemStores(), Options{Path: p})
 			require.Error(t, err, p)
 		}
@@ -402,7 +402,7 @@ func TestClaim(t *testing.T) {
 
 			a, err := s.Claim(ctx, tenant, in)
 			require.NoError(t, err)
-			require.Equal(t, "/assets/"+tenant.String()+"/"+d, a.GetRef().GetUrl())
+			require.Equal(t, "/files/"+tenant.String()+"/"+d, a.GetRef().GetUrl())
 			require.EqualValues(t, len(b), a.GetRef().GetSize())
 			require.Equal(t, "x.bin", a.GetName())
 			require.True(t, proto.Equal(was, in), "the request was changed: %v", in)
