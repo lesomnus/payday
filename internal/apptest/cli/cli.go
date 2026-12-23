@@ -130,6 +130,11 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				if err := Migrate(ctx, s); err != nil {
 					return err
 				}
+				// Of what no migration makes: whether a bucket takes an
+				// upload straight from a client.
+				if err := s.Assets.Check(ctx); err != nil {
+					return err
+				}
 			} else if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
 				// What the store says of itself, before its shape: whose it is,
 				// and which payday migrated it. Of another app's database the
@@ -148,8 +153,10 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				// And the files' tables, where they are kept in this database
 				// (`assets.database`): made by the migration as this app's
 				// are, and asked after them, so that a database that is not
-				// this build's at all is told so first. Refused, as a missing
-				// column is: served, the first upload would be what found out.
+				// this build's at all is told so first. And where they are in
+				// a bucket, whether it takes an upload straight from a client.
+				// Refused, as a missing column is: served, the first upload
+				// would be what found out.
 				return err
 			} else if err := valid.Indexes(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
 				// An index PostgreSQL left invalid is said, and served over.
