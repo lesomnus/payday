@@ -237,7 +237,7 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 				// A resolver's read the context interrupted: answered as the
 				// context's, and recorded as [resolveFailed] records it only
 				// for a deadline that passed. See [left].
-				if errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(err, ErrNoCredential) {
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) && !saidNothing(err) {
 					unresolved(ctx, err)
 				}
 				return nil, Identity{}, left(ctx)
@@ -395,10 +395,10 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 
 			// Fall through: somebody said something and it did not name anyone
 			// who is here, which is a bad credential and not a missing one.
-			if !errors.Is(err, ErrNoCredential) {
+			if !saidNothing(err) {
 				return nil, Identity{}, resolveFailed(ctx, err)
 			}
-		} else if !errors.Is(err, ErrNoCredential) {
+		} else if !saidNothing(err) {
 			// Somebody said something and it was no good -- a token nothing
 			// holds, a session the store has forgotten -- and it is refused
 			// as itself, the way "names nobody who is here" is above. With

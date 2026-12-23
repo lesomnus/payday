@@ -85,7 +85,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"io"
 	"time"
 
 	"github.com/lesomnus/payday/frame"
@@ -97,7 +96,13 @@ import (
 //
 // A credential that is there but wrong is a different thing entirely, and must
 // be reported as itself so that it is not read as "nobody asked".
-var ErrNoCredential = io.EOF
+//
+// It is a value of its own and no other package's: whatever a store, a driver
+// or a connection fails with may be wrapped in what a handler answers, and none
+// of them can fail with this. And it says nothing beside [ErrUnavailable],
+// which is looked for first wherever either is read: an error that is both is a
+// handler that could not answer, whoever the request turns out to be from.
+var ErrNoCredential = errors.New("auth: the request carries no credential")
 
 // ErrUnavailable is what a handler reports when it could not find out whether
 // the credential is good -- the store it would have asked is not answering.
@@ -290,13 +295,21 @@ func Seq(hs ...Handler) Handler {
 			if err == nil {
 				return v, nil
 			}
-			if !errors.Is(err, ErrNoCredential) {
+			if !saidNothing(err) {
 				return Identity{}, err
 			}
 		}
 
 		return Identity{}, ErrNoCredential
 	})
+}
+
+// saidNothing reports whether an error means that nobody was named, which is
+// the one failure anything after it may go on from: the next handler is asked,
+// or a public method is served. [ErrUnavailable] is asked for first, since
+// "could not find out" is never "nobody asked", whatever else the error wraps.
+func saidNothing(err error) bool {
+	return !errors.Is(err, ErrUnavailable) && errors.Is(err, ErrNoCredential)
 }
 
 // Resolver turns a claim into the frame the request is served in. **The app
