@@ -29,7 +29,7 @@ import { Store } from '@lesomnus/payday/store'
 
 import { entities, Robot } from '../gen/entities.js'
 import { RobotSchema, type Robot as RobotMsg } from '../gen/app/robot_pb.js'
-import { RobotService, RobotListResponseSchema } from '../gen/app/robot_svc_pb.js'
+import { RobotListResponseSchema, RobotService, RobotWatchResponseSchema } from '../gen/app/robot_svc_pb.js'
 import { RobotDomain } from '../gen/domains.js'
 
 const id = pdid.newId(RobotDomain).bytes
@@ -182,6 +182,63 @@ describe('one row, two places, one change', () => {
 
 		expect(renders).toBe(was)
 		expect(screen.getByTestId('c').textContent).toBe('arm-01')
+	})
+})
+
+describe('a component is told whether its answer is live', () => {
+	it('while its stream is open, and once it is not, and closes it when it goes', async () => {
+		let end = (): void => {}
+		let open = 0
+		const { raw } = app.queries
+		const over = {
+			unary: raw.unary,
+			async stream(method: { name: string }, signal: AbortSignal) {
+				open++
+				signal.addEventListener('abort', () => open--)
+
+				return {
+					stream: true,
+					service: RobotService,
+					method,
+					header: new Headers(),
+					trailer: new Headers(),
+					message: (async function* () {
+						yield create(RobotWatchResponseSchema, { items: [{ id, value: answer }] })
+						await new Promise<void>((ok) => (end = ok))
+					})(),
+				}
+			},
+		} as never
+		const live = { store: app.store, queries: new Queries(app.store, over, entities) }
+
+		function Live(): React.ReactNode {
+			const { data, live } = useQuery(RobotService.method.list, { filters: [{ ref: { key: { case: 'id', value: id } } }] })
+
+			return <span data-testid="live">{`${data?.items[0]?.alias} ${live}`}</span>
+		}
+
+		// Strict, which mounts everything twice: what the first mount started
+		// must be gone with it.
+		const { unmount } = render(
+			<StrictMode>
+				<Provider app={live}>
+					<Live />
+				</Provider>
+			</StrictMode>,
+		)
+		await flush()
+		await flush()
+		expect(screen.getByTestId('live').textContent).toBe('arm-01 true')
+		expect(open).toBe(1)
+
+		await act(async () => end())
+		await flush()
+		expect(screen.getByTestId('live').textContent).toBe('arm-01 false')
+
+		const calls = asked.length
+		unmount()
+		await new Promise((ok) => setTimeout(ok, 400))
+		expect(asked.length).toBe(calls)
 	})
 })
 

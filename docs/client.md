@@ -817,11 +817,12 @@ round for it:
   reach every tab.
 
 That is this side's own writes. Somebody else's arrive over the sibling `Watch`,
-which a query holds open for as long as it is drawn — and only when it named at
-least one filter, because a watch that says nothing is the whole table for as
-long as it is open, and the server refuses it. So a filterless list is a
-snapshot that revalidates, and a page that wants other people's writes live says
-which rows it is about.
+which a query holds open for as long as it is drawn, opening it again when it
+ends ([the rule](guide/client.md#when-the-stream-ends)) — and only when every
+filter it named is a `ref` and nothing beside it, because a watch is about the
+rows it names, and the server refuses one that says nothing or anything else. So
+any other list is a snapshot that revalidates, and a page that wants other
+people's writes live says which rows it is about.
 
 ### And an expiry
 
