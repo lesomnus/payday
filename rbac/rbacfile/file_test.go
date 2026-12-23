@@ -51,3 +51,8 @@ func TestFileChangesAreAuthoritativeAndFailuresKeepLastPolicy(t *testing.T) {
 	require.NoError(t, os.Remove(p))
 	require.Error(t, f.Refresh())
 }
+
+func TestARefreshBelowZeroIsRefused(t *testing.T) {
+	_, err := rbacfile.Open(rbacfile.Config{File: filepath.Join(t.TempDir(), "policy.yaml"), Refresh: -1})
+	require.ErrorContains(t, err, "policy.refresh: -1ns is less than nothing; say zero, which is the default, 5s, or more")
+}

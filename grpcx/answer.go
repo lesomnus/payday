@@ -29,7 +29,7 @@ import (
 // clients already`), and an ORM's names a table. Neither is the caller's to
 // read, and `Unknown` does not tell a page the server failing from a refusal.
 // So the code says which of two it was and the words say nothing of it; the
-// error itself is on the log ([answered]).
+// error itself is on the log ([Answered]).
 var (
 	errUnreachable = status.Error(codes.Unavailable,
 		"the server could not reach what it stores in; try again")
@@ -38,7 +38,7 @@ var (
 )
 
 // answerUnary is the outermost interceptor of every server [Serving] builds:
-// an error that is not a status is answered as one. See [answered].
+// an error that is not a status is answered as one. See [Answered].
 //
 // Outermost, so that it reads what every other interceptor let through, and an
 // interceptor's own error that is not a status is answered the same as a
@@ -49,7 +49,7 @@ func answerUnary() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		v, err := handler(ctx, req)
 		if err != nil {
-			return v, answered(ctx, info.FullMethod, err)
+			return v, Answered(ctx, info.FullMethod, err)
 		}
 
 		return v, nil
@@ -61,14 +61,15 @@ func answerUnary() grpc.UnaryServerInterceptor {
 func answerStream() grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		if err := handler(srv, ss); err != nil {
-			return answered(ss.Context(), info.FullMethod, err)
+			return Answered(ss.Context(), info.FullMethod, err)
 		}
 
 		return nil
 	}
 }
 
-// answered is what a caller is told of `err`.
+// Answered is what a caller is told of `err`, an error that ended the call
+// `method` served on `ctx`.
 //
 //   - A status passes as it is, wrapped or not, as gRPC reads it: it is what a
 //     handler meant to say, and nothing here rewrites that. One that is
@@ -92,7 +93,11 @@ func answerStream() grpc.StreamServerInterceptor {
 // what the logger the call is served with already carries. The record of the
 // call that follows says the code and the sentence the caller was told, so
 // this is the one line that says why.
-func answered(ctx context.Context, method string, err error) error {
+//
+// Exported for what answers an error outside a gRPC server's chain, a route's
+// (`webcall.StatusOf`), so that an error is answered in one way wherever it
+// is.
+func Answered(ctx context.Context, method string, err error) error {
 	if _, ok := status.FromError(err); ok {
 		RecordCause(ctx, method, err)
 		return err
@@ -142,7 +147,7 @@ func answered(ctx context.Context, method string, err error) error {
 	return answer
 }
 
-// recordAnswered is [answered]'s record of `err`, answered with `answer`, at
+// recordAnswered is [Answered]'s record of `err`, answered with `answer`, at
 // ERROR.
 func recordAnswered(ctx context.Context, method string, answer, err error) {
 	// The method as [recovered] says it, beside what the logger the call is
@@ -161,7 +166,7 @@ func recordAnswered(ctx context.Context, method string, answer, err error) {
 }
 
 // RecordCause logs, once at ERROR, the cause beneath `err`'s status when the
-// status is `Internal`, as the chain's answer does of every call ([answered]): the error the status is read from (as gRPC reads it,
+// status is `Internal`, as the chain's answer does of every call ([Answered]): the error the status is read from (as gRPC reads it,
 // [status.FromError]) is one that wraps another, and that one is the cause.
 // A status that wraps nothing, or wraps only to be read through, has none,
 // and nothing is logged. Nor of any other code: a status that is not

@@ -113,13 +113,15 @@ func New(ctx context.Context, chain grpc.UnaryServerInterceptor) *Door {
 // Context is what a request of the door is served with before the chain: its
 // own context, and the app's values beneath. What a route says of a request
 // that never reached the chain -- a path that names nothing, a panic -- is
-// said on it.
+// said on it. The connection is its peer, as it is the call's, so that a record
+// made on either says whose request it was.
 func (d *Door) Context(r *http.Request) context.Context {
-	if d.app == nil {
-		return r.Context()
+	ctx := r.Context()
+	if d.app != nil {
+		ctx = served{Context: ctx, app: d.app}
 	}
 
-	return served{Context: r.Context(), app: d.app}
+	return peer.NewContext(ctx, peerOf(r))
 }
 
 // Call runs `next` as the call `method` of `req` through the door's chain, on
@@ -147,7 +149,6 @@ func Call[I, O any](d *Door, w http.ResponseWriter, r *http.Request, method stri
 	st := &stream{method: method}
 	ctx := d.Context(r)
 	ctx = metadata.NewIncomingContext(ctx, md)
-	ctx = peer.NewContext(ctx, peerOf(r))
 	ctx = grpc.NewContextWithServerTransportStream(ctx, st)
 	ctx, said := grpcx.TrackCauses(ctx)
 

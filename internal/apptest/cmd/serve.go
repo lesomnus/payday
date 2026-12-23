@@ -12,6 +12,7 @@ import (
 	"github.com/protobuf-orm/ent/dialect"
 	entsql "github.com/protobuf-orm/ent/dialect/sql"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/reflection"
 
 	"github.com/lesomnus/payday/access"
 	"github.com/lesomnus/payday/asset"
@@ -565,6 +566,12 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		return nil, err
 	}
 	pdpb.RegisterResourceServiceServer(g, resources)
+
+	// The schema, to whoever asks and with no credential ([Server.Public]):
+	// off unless the deployment says `server.allow_reflection`.
+	if c.Server.AllowReflection {
+		reflection.Register(g)
+	}
 
 	return g, nil
 }

@@ -50,7 +50,22 @@ type SpinConfig struct {
 	// Postgres lease is an advisory lock on the rows' own database. It is here
 	// for an address that reaches the database directly when the app's goes
 	// through a pooler that a session lock does not survive.
+	//
+	// It is refused beside [LeaseLocal], which connects to nothing and holds
+	// across no processes. Beside [LeaseNone] it is taken: that is one process
+	// of a deployment saying it runs no loops, over the file its others read.
 	Dsn string `yaml:"dsn"`
+}
+
+// Validate refuses what this block cannot do as it was told. Whether a lease
+// is named, and is one this binary has, is [SpinConfig.Build]'s to say.
+func (c SpinConfig) Validate() error {
+	if c.Lease == LeaseLocal && c.Dsn != "" {
+		// The address is not repeated: it may hold a password.
+		return fmt.Errorf("dsn: names where a lease is held, and lease: %s is held in this process alone; name the lease that is there, or leave it out", LeaseLocal)
+	}
+
+	return nil
 }
 
 // leases holds what each registered name builds.
@@ -92,6 +107,10 @@ func Leases() []string {
 // and runs no loop has nothing to name. `ctx` is the serve command's, carrying
 // the telemetry it built; see [RegisterLease].
 func (c SpinConfig) Build(ctx context.Context, db DbConfig) (spin.Lease, error) {
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("spin.%w", err)
+	}
+
 	switch c.Lease {
 	case LeaseLocal:
 		return spin.Local(), nil

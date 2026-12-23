@@ -579,6 +579,40 @@ func (c AuditConfig) Contents() (audit.Contents, error) {
 	return out, nil
 }
 
+// Validate refuses a clock below zero, which the policy would read as one
+// nobody wrote: a `retain` of `-2160h` would keep every row forever, over the
+// profile beside it, and a floor below zero would be no floor. What the block
+// names -- a regime, a kind, a key -- is [AuditConfig.Policy]'s to resolve.
+func (c AuditConfig) Validate() error {
+	clocks := func(at string, retain, destroy time.Duration, zero string) error {
+		return first(
+			negative(at+"retain", retain, zero),
+			negative(at+"destroy", destroy, zero),
+		)
+	}
+	const window, floor = "the profile's, or forever", "the profile's, or no floor"
+
+	if err := first(
+		clocks("", c.Retain, c.Destroy, window),
+		clocks("min.", c.Min.Retain, c.Min.Destroy, floor),
+		negative("every", c.Every, "the default, "+trail.Swept.String()),
+		negative("checkpoints.hear_within", c.Checkpoints.HearWithin, "twice audit.every"),
+	); err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.By)) {
+		k := c.By[name]
+		if err := first(
+			clocks("by."+name+".", k.Retain, k.Destroy, window),
+			clocks("by."+name+".min.", k.Min.Retain, k.Min.Destroy, floor),
+		); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // Policy is this block as the thing that applies it, resolved and checked.
 //
 // Both here rather than in a `Valid` somebody has to remember to call, which is
@@ -588,6 +622,10 @@ func (c AuditConfig) Contents() (audit.Contents, error) {
 // see [trail.Policy.Valid]. Read it where the process comes up rather than at
 // the first sweep a day later.
 func (c AuditConfig) Policy() (trail.Policy, error) {
+	if err := c.Validate(); err != nil {
+		return trail.Policy{}, fmt.Errorf("audit.%w", err)
+	}
+
 	keep, err := keepOf(c.Profile, trail.Keep{
 		Retain:  c.Retain,
 		Discard: c.Discard,

@@ -82,13 +82,13 @@ func ended(t *testing.T, how codes.Code) context.Context {
 	panic("no such end")
 }
 
-// written is what [answered] logged, through the logger a call is served with.
+// written is what [Answered] logged, through the logger a call is served with.
 func written(ctx context.Context) (context.Context, *bytes.Buffer) {
 	b := &bytes.Buffer{}
 	return log.Into(ctx, slog.New(slog.NewTextHandler(b, nil))), b
 }
 
-// recorded is what [answered] wrote for a call that ended `code`: nothing for
+// recorded is what [Answered] wrote for a call that ended `code`: nothing for
 // a caller who hung up, which is no fault of the server's, and for a deadline
 // that passed the record that says why, which names a store that was slow.
 func recorded(t *testing.T, code codes.Code, said string) {
