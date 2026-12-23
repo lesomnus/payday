@@ -272,8 +272,8 @@ func TestARowKeepsThePathItWasWrittenAt(t *testing.T) {
 			Assets: config.AssetsConfig{Dir: dir, Path: path},
 		})
 	}
-	b, ctx := at("/files/")
-	res, body := send(t, b.serving(t), http.MethodPost, "/files/", strings.NewReader("a manual"), "@acme/admin")
+	b, ctx := at("/assets/")
+	res, body := send(t, b.serving(t), http.MethodPost, "/assets/", strings.NewReader("a manual"), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 	v, err := b.Walled.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
 		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
@@ -282,7 +282,7 @@ func TestARowKeepsThePathItWasWrittenAt(t *testing.T) {
 	}.Build())
 	x.NoError(err)
 	old := v.GetManual().GetRef().GetUrl()
-	x.True(strings.HasPrefix(old, "/files/"), old)
+	x.True(strings.HasPrefix(old, "/assets/"), old)
 
 	s, err := cmd.Build(ctx, cmd.Config{Db: db, Watch: config.WatchConfig{Broker: config.BrokerMemory}, Assets: config.AssetsConfig{Dir: dir}})
 	x.NoError(err)
