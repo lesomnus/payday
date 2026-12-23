@@ -54,7 +54,8 @@ Changing an existing store's mode requires an explicit migration.
 The declaration is a `oneof tenancy` of the `Entity.Global` and
 `Entity.Tenanted` every entity uses: `global: {}`, or
 `tenanted: {field: "tenant_id"}`, which is what saying neither means. Another
-field name is refused, since the copied records have no other.
+field name is refused, since the copied records have no other, and so is
+`global: {writes: {}}`, since `NotificationService` is all that writes one.
 
 The resource form needs no `job/` or `tenant/` prefix: `pdid` already carries a
 domain. Its shape does not establish that a resource exists or grant permission
