@@ -176,6 +176,9 @@ func (st JobServiceServer) create(ctx context.Context, req *apptest.JobAddReques
 		q.SetIssuerId(v)
 	}
 	q.SetCompleted(req.GetCompleted())
+	if u := req.GetItems(); len(u) > 0 {
+		q.SetItems(u)
+	}
 	q.SetDateUpdated(st.now())
 	if req.HasDateCreated() {
 		q.SetDateCreated(written(req.GetDateCreated().AsTime()))
@@ -320,6 +323,9 @@ func JobSelectedFields(m *apptest.JobSelect) []string {
 	if m.GetCompleted() {
 		vs = append(vs, entJob.FieldCompleted)
 	}
+	if m.GetItems() {
+		vs = append(vs, entJob.FieldItems)
+	}
 	if m.GetDateUpdated() {
 		vs = append(vs, entJob.FieldDateUpdated)
 	}
@@ -416,7 +422,7 @@ func JobGetKey(ctx context.Context, db *ent.Client, ref *apptest.JobRef) (uuid.U
 var jobOrmEntity = ormpatch.MustEntityOf(apptest.File_app_job_proto, "Job")
 
 var jobPatchColumns = entpatch.Columns{
-	1: entJob.FieldId, 2: entJob.TenantColumn, 8: entJob.FieldRobotId, 9: entJob.FieldIssuerId, 10: entJob.FieldCompleted, 13: entJob.FieldDateUpdated, 15: entJob.FieldDateCreated}
+	1: entJob.FieldId, 2: entJob.TenantColumn, 8: entJob.FieldRobotId, 9: entJob.FieldIssuerId, 10: entJob.FieldCompleted, 11: entJob.FieldItems, 13: entJob.FieldDateUpdated, 15: entJob.FieldDateCreated}
 
 func (s JobServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.JobRef) (uuid.UUID, error) {
 	if ref.HasId() {

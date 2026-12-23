@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent"
 	"github.com/protobuf-orm/ent/dialect/sql"
@@ -20,6 +21,8 @@ type Mutation struct {
 	robot_id      *uuid.UUID
 	issuer_id     *uuid.UUID
 	completed     *bool
+	items         *[]*apptest.Job_Item
+	appenditems   []*apptest.Job_Item
 	date_updated  *time.Time
 	date_created  *time.Time
 	clearedFields map[string]struct{}
@@ -104,6 +107,58 @@ func (m *Mutation) Completed() (r bool, exists bool) {
 func (m *Mutation) ResetCompleted() {
 	m.completed = nil
 	delete(m.exprs, FieldCompleted)
+}
+
+// SetItems sets the "items" field.
+func (m *Mutation) SetItems(ai []*apptest.Job_Item) {
+	m.items = &ai
+	m.appenditems = nil
+	delete(m.clearedFields, FieldItems)
+	delete(m.exprs, FieldItems)
+}
+
+// Items returns the value of the "items" field in the mutation.
+func (m *Mutation) Items() (r []*apptest.Job_Item, exists bool) {
+	v := m.items
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// AppendItems adds ai to the "items" field.
+func (m *Mutation) AppendItems(ai []*apptest.Job_Item) {
+	m.appenditems = append(m.appenditems, ai...)
+}
+
+// AppendedItems returns the list of values that were appended to the "items" field in this mutation.
+func (m *Mutation) AppendedItems() ([]*apptest.Job_Item, bool) {
+	if len(m.appenditems) == 0 {
+		return nil, false
+	}
+	return m.appenditems, true
+}
+
+// ClearItems clears the value of the "items" field.
+func (m *Mutation) ClearItems() {
+	m.items = nil
+	m.appenditems = nil
+	delete(m.exprs, FieldItems)
+	m.clearedFields[FieldItems] = struct{}{}
+}
+
+// ItemsCleared returns if the "items" field was cleared in this mutation.
+func (m *Mutation) ItemsCleared() bool {
+	_, ok := m.clearedFields[FieldItems]
+	return ok
+}
+
+// ResetItems resets all changes to the "items" field.
+func (m *Mutation) ResetItems() {
+	m.items = nil
+	m.appenditems = nil
+	delete(m.clearedFields, FieldItems)
+	delete(m.exprs, FieldItems)
 }
 
 // SetDateUpdated sets the "date_updated" field.
@@ -240,7 +295,7 @@ func (m *Mutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *Mutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 7)
 	if m.robot_id != nil || m.exprs[FieldRobotId] != nil {
 		fields = append(fields, FieldRobotId)
 	}
@@ -249,6 +304,9 @@ func (m *Mutation) Fields() []string {
 	}
 	if m.completed != nil || m.exprs[FieldCompleted] != nil {
 		fields = append(fields, FieldCompleted)
+	}
+	if m.items != nil || m.exprs[FieldItems] != nil {
+		fields = append(fields, FieldItems)
 	}
 	if m.date_updated != nil || m.exprs[FieldDateUpdated] != nil {
 		fields = append(fields, FieldDateUpdated)
@@ -279,6 +337,8 @@ func (m *Mutation) Field(name string) (ent.Value, bool) {
 		return m.IssuerId()
 	case FieldCompleted:
 		return m.Completed()
+	case FieldItems:
+		return m.Items()
 	case FieldDateUpdated:
 		return m.DateUpdated()
 	case FieldDateCreated:
@@ -333,6 +393,16 @@ func (m *Mutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCompleted(v)
+		return nil
+	case FieldItems:
+		v, ok := value.([]*apptest.Job_Item)
+		if !ok {
+			if e, ok := value.(sql.Querier); ok {
+				return m.SetFieldExpr(name, e)
+			}
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetItems(v)
 		return nil
 	case FieldDateUpdated:
 		v, ok := value.(time.Time)
@@ -392,6 +462,8 @@ func (m *Mutation) SetFieldExpr(name string, expr sql.Querier) error {
 		m.ResetIssuerId()
 	case FieldCompleted:
 		m.ResetCompleted()
+	case FieldItems:
+		m.ResetItems()
 	case FieldDateUpdated:
 		m.ResetDateUpdated()
 	case FieldDateCreated:
@@ -428,6 +500,9 @@ func (m *Mutation) ExprFields() []string {
 	if _, ok := m.exprs[FieldCompleted]; ok {
 		fields = append(fields, FieldCompleted)
 	}
+	if _, ok := m.exprs[FieldItems]; ok {
+		fields = append(fields, FieldItems)
+	}
 	if _, ok := m.exprs[FieldDateUpdated]; ok {
 		fields = append(fields, FieldDateUpdated)
 	}
@@ -460,6 +535,9 @@ func (m *Mutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *Mutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(FieldItems) {
+		fields = append(fields, FieldItems)
+	}
 	if m.FieldCleared(FieldDateCreated) {
 		fields = append(fields, FieldDateCreated)
 	}
@@ -477,6 +555,9 @@ func (m *Mutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *Mutation) ClearField(name string) error {
 	switch name {
+	case FieldItems:
+		m.ClearItems()
+		return nil
 	case FieldDateCreated:
 		m.ClearDateCreated()
 		return nil
@@ -496,6 +577,9 @@ func (m *Mutation) ResetField(name string) error {
 		return nil
 	case FieldCompleted:
 		m.ResetCompleted()
+		return nil
+	case FieldItems:
+		m.ResetItems()
 		return nil
 	case FieldDateUpdated:
 		m.ResetDateUpdated()

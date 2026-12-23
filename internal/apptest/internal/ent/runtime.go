@@ -8,6 +8,7 @@ import (
 	entaudit "github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
 	entevent "github.com/lesomnus/payday/internal/apptest/internal/ent/event"
 	entholder "github.com/lesomnus/payday/internal/apptest/internal/ent/holder"
+	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 	entmachine "github.com/lesomnus/payday/internal/apptest/internal/ent/machine"
 	entpairing "github.com/lesomnus/payday/internal/apptest/internal/ent/pairing"
 	entrobot "github.com/lesomnus/payday/internal/apptest/internal/ent/robot"
@@ -50,6 +51,11 @@ func init() {
 	// holderDescPortrait is the schema descriptor for portrait field.
 	holderDescPortrait := holderFields[12].Descriptor()
 	entholder.ValueScanner.Portrait = holderDescPortrait.ValueScanner.(field.TypeValueScanner[*pdpb.Asset])
+	jobFields := schema.Job{}.Fields()
+	_ = jobFields
+	// jobDescItems is the schema descriptor for items field.
+	jobDescItems := jobFields[4].Descriptor()
+	entjob.ValueScanner.Items = jobDescItems.ValueScanner.(field.TypeValueScanner[[]*apptest.Job_Item])
 	machineFields := schema.Machine{}.Fields()
 	_ = machineFields
 	// machineDescSpec is the schema descriptor for spec field.

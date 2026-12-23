@@ -23,12 +23,6 @@ type Gen struct {
 
 	// Log is where the steps are said, and may be nil for a silent run.
 	Log io.Writer
-
-	// Out is where the generated Go lands, and is [Layout.Root] for a real
-	// generation. `--check` points it at a directory nobody is looking at, and
-	// that is the whole of how the check differs from the thing it checks --
-	// there is no second implementation to drift.
-	Out string
 }
 
 // Run generates everything an app has, in the order the pieces depend on one
@@ -41,10 +35,6 @@ type Gen struct {
 // contract, once to write the code -- and a generation that ran the second pass
 // without the first would produce a stack that compiles and has no List in it.
 func (g Gen) Run(ctx context.Context) error {
-	if g.Out == "" {
-		g.Out = g.Layout.Root
-	}
-
 	// The two halves of a contract before they are merged: what the service
 	// generator wrote, and what payday adds to it. Nothing but the merge reads
 	// either, so they are temporary -- the same way the generated Go is staged.
@@ -171,7 +161,7 @@ func (g Gen) entities(ctx context.Context) error {
 		return err
 	}
 
-	dst := filepath.Join(g.Out, g.Layout.DirPd())
+	dst := filepath.Join(g.Layout.Root, g.Layout.DirPd())
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
@@ -254,7 +244,7 @@ func (g Gen) copyEntity(ctx context.Context, v string, dst string, edit func([]b
 			defer os.Remove(at)
 		}
 
-		merged, err := g.run(ctx, "go", "tool", "protobuf-merge", at, ext)
+		merged, err := g.tool(ctx, "protobuf-merge", at, ext)
 		if err != nil {
 			return err
 		}
@@ -418,7 +408,7 @@ func (r run) contracts(ctx context.Context) error {
 	// that gives the holder an edge to an app's entity makes it import that
 	// entity's contract, which the line above had just removed. Every
 	// generation after the first then failed on a file nobody could find.
-	if err := contractsIn(r.Out, os.Remove); err != nil {
+	if err := contractsIn(r.Layout.Root, os.Remove); err != nil {
 		return err
 	}
 
@@ -429,7 +419,7 @@ func (r run) contracts(ctx context.Context) error {
 // `_svc.g.proto`, at any depth.
 //
 // It is the one list of them, because two things read it. [run.contracts]
-// removes every one before writing them again, and [Gen.Check] hashes every
+// removes every one before writing them again, and [Gen.Check] reads every
 // one, before and after -- so that a contract the generation took from a
 // directory a check did not look in is not a check that passes.
 func contractsIn(root string, fn func(p string) error) error {
@@ -538,7 +528,7 @@ func (r run) walk(ctx context.Context, used map[string]bool) error {
 		}
 
 		stem := strings.TrimSuffix(rel, "_svc.g.proto")
-		out := filepath.Join(r.Out, DirProto, rel)
+		out := filepath.Join(r.Layout.Root, DirProto, rel)
 
 		b, err := os.ReadFile(p)
 		if err != nil {
@@ -585,7 +575,7 @@ func (r run) walk(ctx context.Context, used map[string]bool) error {
 				return err
 			}
 
-			merged, err := r.run(ctx, "go", "tool", "protobuf-merge", tmp, overlay)
+			merged, err := r.tool(ctx, "protobuf-merge", tmp, overlay)
 			os.Remove(tmp)
 			if err != nil {
 				return err
@@ -808,11 +798,11 @@ func (g Gen) code(ctx context.Context) error {
 	// behind, and a stack that still compiles against a row that is gone is the
 	// kind of thing found at run time.
 	for _, d := range []string{DirBare, DirPd_, filepath.Join(DirEnt, "schema")} {
-		if err := os.RemoveAll(filepath.Join(g.Out, d)); err != nil {
+		if err := os.RemoveAll(filepath.Join(g.Layout.Root, d)); err != nil {
 			return err
 		}
 	}
-	vs, _ := filepath.Glob(filepath.Join(g.Out, DirEnt, "*.g.go"))
+	vs, _ := filepath.Glob(filepath.Join(g.Layout.Root, DirEnt, "*.g.go"))
 	for _, v := range vs {
 		if err := os.Remove(v); err != nil {
 			return err
@@ -822,7 +812,7 @@ func (g Gen) code(ctx context.Context) error {
 	// `module=` strips the prefix, so the staging tree is already rooted where
 	// the app is: `robot.pb.go` and `internal/ent/schema/robot.go` rather than
 	// the whole import path spelled out as directories.
-	wrote, err := copyTree(stage, g.Out, unsuffix)
+	wrote, err := copyTree(stage, g.Layout.Root, unsuffix)
 	if err != nil {
 		return err
 	}
@@ -832,7 +822,7 @@ func (g Gen) code(ctx context.Context) error {
 	// second copy of every message behind, and it **compiles** -- two packages
 	// of the same types, one of them stale, with nothing to say which the next
 	// reader is looking at.
-	return sweep(g.Out, wrote)
+	return sweep(g.Layout.Root, wrote)
 }
 
 // sweep removes generated Go under `root` that this run did not write, `wrote`
@@ -899,8 +889,8 @@ func sweep(root string, wrote map[string]bool) error {
 //
 // # And the check's
 //
-// [Gen.Check] hashes all of this before a generation and after it. A check
-// that hashed only the places a generation writes passed after a sweep had
+// [Gen.Check] reads all of this before a generation and after it. A check that
+// read only the places a generation writes passed after a sweep had
 // deleted a file anywhere else, which is what `pd gen --check` did to levyan's
 // API. So the two read one list: whatever the sweep takes, the check reports
 // as no longer generated.
@@ -1010,7 +1000,10 @@ func (g Gen) entRuntime(ctx context.Context) error {
 		"--feature", "sql/no-client-schema",
 
 		"./"+DirEnt+"/schema")
-	cmd.Dir = g.Out
+	cmd.Dir = g.Layout.Root
+	if v := g.Layout.stage; v != nil {
+		cmd.Env = append(cmd.Environ(), v.env...)
+	}
 	// A cancelled go tool can leave its child's stderr pipe open.
 	cmd.WaitDelay = 2 * time.Second
 
@@ -1036,7 +1029,8 @@ func (g Gen) entRuntime(ctx context.Context) error {
 // So `pd gen` owns it, the way it owns the buf template. Only when nothing is
 // pinned: a lock with entries in it is this app's pin and is not a thing a
 // generation may quietly move, which also means `pd gen --check` in CI never
-// reaches the network -- the lock is committed.
+// reaches the network -- the lock is committed. A check of a tree with no lock
+// does, and answers that the lock is not generated.
 func (r run) deps(ctx context.Context) error {
 	at := filepath.Join(r.Layout.Work, "buf.lock")
 
@@ -1054,7 +1048,7 @@ func (r run) deps(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.Gen.run(ctx, name, "dep", "update"); err != nil {
+	if _, err := output(ctx, r.Layout.Work, name, "dep", "update"); err != nil {
 		return err
 	}
 
@@ -1102,11 +1096,18 @@ func (g Gen) buf(ctx context.Context, template string, args ...string) error {
 	return nil
 }
 
-// run answers with what a command wrote to stdout, and with its stderr in the
-// error when it fails -- which is where every generator says what was wrong.
-func (g Gen) run(ctx context.Context, name string, args ...string) ([]byte, error) {
+// tool runs one of the app's tools, in the app: that is the module they are
+// tools of, wherever the generation is.
+func (g Gen) tool(ctx context.Context, args ...string) ([]byte, error) {
+	return output(ctx, g.Layout.app().Work, "go", append([]string{"tool"}, args...)...)
+}
+
+// output answers with what a command run in `dir` wrote to stdout, and with its
+// stderr in the error when it fails -- which is where every generator says what
+// was wrong.
+func output(ctx context.Context, dir string, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = g.Layout.Work
+	cmd.Dir = dir
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -1198,11 +1199,9 @@ func goList(args ...string) (string, error) {
 // service, and there is nothing to keep in step. That is the same discipline
 // §10.5 asks of the local store: generate the declaration, implement it once.
 func (g Gen) Ts(ctx context.Context) error {
-	if g.Out == "" {
-		g.Out = g.Layout.Root
-	}
-
-	plugin, err := TsPlugin(g.Layout)
+	// The app's, whose node_modules it is: a stage has none.
+	app := g.Layout.app()
+	plugin, err := TsPlugin(app)
 	if err != nil {
 		return err
 	}
@@ -1212,7 +1211,7 @@ func (g Gen) Ts(ctx context.Context) error {
 	// one writes code the rest of the page was not built with, and it is
 	// found out at somebody else's compile. The generator's version is the
 	// plugin's own, the one about to run.
-	if vs, err := Below(g.Layout, plugin); err != nil {
+	if vs, err := Below(app, plugin); err != nil {
 		return err
 	} else if len(vs) > 0 {
 		names := make([]string, 0, len(vs))
@@ -1228,7 +1227,7 @@ func (g Gen) Ts(ctx context.Context) error {
 	// Removed rather than written over: a message taken out of the schema
 	// leaves a file behind, and TypeScript that still imports it compiles until
 	// somebody calls it.
-	if err := os.RemoveAll(filepath.Join(g.Out, DirTsGen)); err != nil {
+	if err := os.RemoveAll(filepath.Join(g.Layout.Root, DirTsGen)); err != nil {
 		return err
 	}
 
@@ -1238,14 +1237,14 @@ func (g Gen) Ts(ctx context.Context) error {
 	// this does not generate is an import of a module that is not there. The
 	// well-known types are the exception and protobuf-es skips them itself --
 	// it ships them.
-	if err := g.buf(ctx, tmplTs(g.Layout, g.Out, plugin), "--include-imports"); err != nil {
+	if err := g.buf(ctx, tmplTs(g.Layout, g.Layout.Root, plugin), "--include-imports"); err != nil {
 		return err
 	}
 
 	// And [unsuffix] here as well, with the difference that a TypeScript file
 	// names the ones it imports: `robot_svc.g_pb.ts` is a name somebody types in
 	// `ts/src`, so the specifiers move with the files.
-	return renameTs(filepath.Join(g.Out, DirTsGen))
+	return renameTs(filepath.Join(g.Layout.Root, DirTsGen))
 }
 
 // tsImport is the `.g` inside a module specifier, which is the same substring

@@ -32,6 +32,7 @@ type JobAddRequest struct {
 	xxx_hidden_RobotId     []byte                 `protobuf:"bytes,8,opt,name=robot_id,json=robotId"`
 	xxx_hidden_IssuerId    []byte                 `protobuf:"bytes,9,opt,name=issuer_id,json=issuerId"`
 	xxx_hidden_Completed   bool                   `protobuf:"varint,10,opt,name=completed"`
+	xxx_hidden_Items       *[]*Job_Item           `protobuf:"bytes,11,rep,name=items"`
 	xxx_hidden_DateCreated *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=date_created,json=dateCreated"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
@@ -99,6 +100,15 @@ func (x *JobAddRequest) GetCompleted() bool {
 	return false
 }
 
+func (x *JobAddRequest) GetItems() []*Job_Item {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
 func (x *JobAddRequest) GetDateCreated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateCreated
@@ -111,7 +121,7 @@ func (x *JobAddRequest) SetId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_Id = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 6)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 7)
 }
 
 func (x *JobAddRequest) SetTenant(v *TenantRef) {
@@ -134,6 +144,10 @@ func (x *JobAddRequest) SetIssuerId(v []byte) {
 
 func (x *JobAddRequest) SetCompleted(v bool) {
 	x.xxx_hidden_Completed = v
+}
+
+func (x *JobAddRequest) SetItems(v []*Job_Item) {
+	x.xxx_hidden_Items = &v
 }
 
 func (x *JobAddRequest) SetDateCreated(v *timestamppb.Timestamp) {
@@ -182,6 +196,7 @@ type JobAddRequest_builder struct {
 	RobotId     []byte
 	IssuerId    []byte
 	Completed   bool
+	Items       []*Job_Item
 	DateCreated *timestamppb.Timestamp
 }
 
@@ -190,13 +205,14 @@ func (b0 JobAddRequest_builder) Build() *JobAddRequest {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Id != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 6)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 7)
 		x.xxx_hidden_Id = b.Id
 	}
 	x.xxx_hidden_Tenant = b.Tenant
 	x.xxx_hidden_RobotId = b.RobotId
 	x.xxx_hidden_IssuerId = b.IssuerId
 	x.xxx_hidden_Completed = b.Completed
+	x.xxx_hidden_Items = &b.Items
 	x.xxx_hidden_DateCreated = b.DateCreated
 	return m0
 }
@@ -334,6 +350,7 @@ type JobSelect struct {
 	xxx_hidden_RobotId     bool                   `protobuf:"varint,8,opt,name=robot_id,json=robotId"`
 	xxx_hidden_IssuerId    bool                   `protobuf:"varint,9,opt,name=issuer_id,json=issuerId"`
 	xxx_hidden_Completed   bool                   `protobuf:"varint,10,opt,name=completed"`
+	xxx_hidden_Items       bool                   `protobuf:"varint,11,opt,name=items"`
 	xxx_hidden_DateUpdated bool                   `protobuf:"varint,13,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateCreated bool                   `protobuf:"varint,15,opt,name=date_created,json=dateCreated"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
@@ -402,6 +419,13 @@ func (x *JobSelect) GetCompleted() bool {
 	return false
 }
 
+func (x *JobSelect) GetItems() bool {
+	if x != nil {
+		return x.xxx_hidden_Items
+	}
+	return false
+}
+
 func (x *JobSelect) GetDateUpdated() bool {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -418,7 +442,7 @@ func (x *JobSelect) GetDateCreated() bool {
 
 func (x *JobSelect) SetAll(v bool) {
 	x.xxx_hidden_All = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 7)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 8)
 }
 
 func (x *JobSelect) SetTenant(v *TenantSelect) {
@@ -427,27 +451,32 @@ func (x *JobSelect) SetTenant(v *TenantSelect) {
 
 func (x *JobSelect) SetRobotId(v bool) {
 	x.xxx_hidden_RobotId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 7)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 8)
 }
 
 func (x *JobSelect) SetIssuerId(v bool) {
 	x.xxx_hidden_IssuerId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 7)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 8)
 }
 
 func (x *JobSelect) SetCompleted(v bool) {
 	x.xxx_hidden_Completed = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 7)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 4, 8)
+}
+
+func (x *JobSelect) SetItems(v bool) {
+	x.xxx_hidden_Items = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 8)
 }
 
 func (x *JobSelect) SetDateUpdated(v bool) {
 	x.xxx_hidden_DateUpdated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 7)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 8)
 }
 
 func (x *JobSelect) SetDateCreated(v bool) {
 	x.xxx_hidden_DateCreated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 7)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 8)
 }
 
 func (x *JobSelect) HasAll() bool {
@@ -485,18 +514,25 @@ func (x *JobSelect) HasCompleted() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 4)
 }
 
-func (x *JobSelect) HasDateUpdated() bool {
+func (x *JobSelect) HasItems() bool {
 	if x == nil {
 		return false
 	}
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 5)
 }
 
-func (x *JobSelect) HasDateCreated() bool {
+func (x *JobSelect) HasDateUpdated() bool {
 	if x == nil {
 		return false
 	}
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 6)
+}
+
+func (x *JobSelect) HasDateCreated() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 7)
 }
 
 func (x *JobSelect) ClearAll() {
@@ -523,13 +559,18 @@ func (x *JobSelect) ClearCompleted() {
 	x.xxx_hidden_Completed = false
 }
 
-func (x *JobSelect) ClearDateUpdated() {
+func (x *JobSelect) ClearItems() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 5)
+	x.xxx_hidden_Items = false
+}
+
+func (x *JobSelect) ClearDateUpdated() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 6)
 	x.xxx_hidden_DateUpdated = false
 }
 
 func (x *JobSelect) ClearDateCreated() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 6)
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 7)
 	x.xxx_hidden_DateCreated = false
 }
 
@@ -541,6 +582,7 @@ type JobSelect_builder struct {
 	RobotId     *bool
 	IssuerId    *bool
 	Completed   *bool
+	Items       *bool
 	DateUpdated *bool
 	DateCreated *bool
 }
@@ -550,28 +592,32 @@ func (b0 JobSelect_builder) Build() *JobSelect {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.All != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 7)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 8)
 		x.xxx_hidden_All = *b.All
 	}
 	x.xxx_hidden_Tenant = b.Tenant
 	if b.RobotId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 7)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 8)
 		x.xxx_hidden_RobotId = *b.RobotId
 	}
 	if b.IssuerId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 7)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 8)
 		x.xxx_hidden_IssuerId = *b.IssuerId
 	}
 	if b.Completed != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 7)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 4, 8)
 		x.xxx_hidden_Completed = *b.Completed
 	}
+	if b.Items != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 8)
+		x.xxx_hidden_Items = *b.Items
+	}
 	if b.DateUpdated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 7)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 8)
 		x.xxx_hidden_DateUpdated = *b.DateUpdated
 	}
 	if b.DateCreated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 7)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 8)
 		x.xxx_hidden_DateCreated = *b.DateCreated
 	}
 	return m0
@@ -676,6 +722,7 @@ type JobPatchRequest struct {
 	xxx_hidden_RobotId          []byte                 `protobuf:"bytes,16,opt,name=robot_id,json=robotId"`
 	xxx_hidden_IssuerId         []byte                 `protobuf:"bytes,18,opt,name=issuer_id,json=issuerId"`
 	xxx_hidden_Completed        bool                   `protobuf:"varint,20,opt,name=completed"`
+	xxx_hidden_Items            *[]*Job_Item           `protobuf:"bytes,22,rep,name=items"`
 	xxx_hidden_DateUpdated      *timestamppb.Timestamp `protobuf:"bytes,26,opt,name=date_updated,json=dateUpdated"`
 	xxx_hidden_DateUpdatedForce bool                   `protobuf:"varint,27,opt,name=date_updated_force,json=dateUpdatedForce"`
 	XXX_raceDetectHookData      protoimpl.RaceDetectHookData
@@ -737,6 +784,15 @@ func (x *JobPatchRequest) GetCompleted() bool {
 	return false
 }
 
+func (x *JobPatchRequest) GetItems() []*Job_Item {
+	if x != nil {
+		if x.xxx_hidden_Items != nil {
+			return *x.xxx_hidden_Items
+		}
+	}
+	return nil
+}
+
 func (x *JobPatchRequest) GetDateUpdated() *timestamppb.Timestamp {
 	if x != nil {
 		return x.xxx_hidden_DateUpdated
@@ -760,7 +816,7 @@ func (x *JobPatchRequest) SetRobotId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_RobotId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 6)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 7)
 }
 
 func (x *JobPatchRequest) SetIssuerId(v []byte) {
@@ -768,12 +824,16 @@ func (x *JobPatchRequest) SetIssuerId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_IssuerId = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 6)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 7)
 }
 
 func (x *JobPatchRequest) SetCompleted(v bool) {
 	x.xxx_hidden_Completed = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 6)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 7)
+}
+
+func (x *JobPatchRequest) SetItems(v []*Job_Item) {
+	x.xxx_hidden_Items = &v
 }
 
 func (x *JobPatchRequest) SetDateUpdated(v *timestamppb.Timestamp) {
@@ -782,7 +842,7 @@ func (x *JobPatchRequest) SetDateUpdated(v *timestamppb.Timestamp) {
 
 func (x *JobPatchRequest) SetDateUpdatedForce(v bool) {
 	x.xxx_hidden_DateUpdatedForce = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 6)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 7)
 }
 
 func (x *JobPatchRequest) HasRef() bool {
@@ -824,7 +884,7 @@ func (x *JobPatchRequest) HasDateUpdatedForce() bool {
 	if x == nil {
 		return false
 	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 5)
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 6)
 }
 
 func (x *JobPatchRequest) ClearRef() {
@@ -851,7 +911,7 @@ func (x *JobPatchRequest) ClearDateUpdated() {
 }
 
 func (x *JobPatchRequest) ClearDateUpdatedForce() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 5)
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 6)
 	x.xxx_hidden_DateUpdatedForce = false
 }
 
@@ -862,6 +922,7 @@ type JobPatchRequest_builder struct {
 	RobotId   []byte
 	IssuerId  []byte
 	Completed *bool
+	Items     []*Job_Item
 	// The version this update requires the stored date_updated to be.
 	// It is a precondition, not a write: the update applies only if the row
 	// still holds this value, and the server stamps the new version itself.
@@ -884,20 +945,21 @@ func (b0 JobPatchRequest_builder) Build() *JobPatchRequest {
 	_, _ = b, x
 	x.xxx_hidden_Ref = b.Ref
 	if b.RobotId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 6)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 7)
 		x.xxx_hidden_RobotId = b.RobotId
 	}
 	if b.IssuerId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 6)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 7)
 		x.xxx_hidden_IssuerId = b.IssuerId
 	}
 	if b.Completed != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 6)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 7)
 		x.xxx_hidden_Completed = *b.Completed
 	}
+	x.xxx_hidden_Items = &b.Items
 	x.xxx_hidden_DateUpdated = b.DateUpdated
 	if b.DateUpdatedForce != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 6)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 7)
 		x.xxx_hidden_DateUpdatedForce = *b.DateUpdatedForce
 	}
 	return m0
@@ -987,35 +1049,38 @@ var File_app_job_svc_g_proto protoreflect.FileDescriptor
 
 const file_app_job_svc_g_proto_rawDesc = "" +
 	"\n" +
-	"\x13app/job_svc.g.proto\x12\x03app\x1a\rapp/job.proto\x1a\x1dapp/payday/tenant_svc.g.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\"\x85\x02\n" +
+	"\x13app/job_svc.g.proto\x12\x03app\x1a\rapp/job.proto\x1a\x1dapp/payday/tenant_svc.g.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\"\xaa\x02\n" +
 	"\rJobAddRequest\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@R\x02id\x12&\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x0e.app.TenantRefR\x06tenant\x12&\n" +
 	"\brobot_id\x18\b \x01(\fB\v\xea\x82\x16\x02\x10@\xaa\x01\x02\b\x02R\arobotId\x12(\n" +
 	"\tissuer_id\x18\t \x01(\fB\v\xea\x82\x16\x02\x10@\xaa\x01\x02\b\x02R\bissuerId\x12#\n" +
 	"\tcompleted\x18\n" +
-	" \x01(\bB\x05\xaa\x01\x02\b\x02R\tcompleted\x12=\n" +
+	" \x01(\bB\x05\xaa\x01\x02\b\x02R\tcompleted\x12#\n" +
+	"\x05items\x18\v \x03(\v2\r.app.Job.ItemR\x05items\x12=\n" +
 	"\fdate_created\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vdateCreated\")\n" +
 	"\x06JobRef\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\fB\x06\xea\x82\x16\x02\x10@H\x00R\x02idB\x05\n" +
-	"\x03key\"\xe4\x01\n" +
+	"\x03key\"\xfa\x01\n" +
 	"\tJobSelect\x12\x10\n" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12)\n" +
 	"\x06tenant\x18\x02 \x01(\v2\x11.app.TenantSelectR\x06tenant\x12\x19\n" +
 	"\brobot_id\x18\b \x01(\bR\arobotId\x12\x1b\n" +
 	"\tissuer_id\x18\t \x01(\bR\bissuerId\x12\x1c\n" +
 	"\tcompleted\x18\n" +
-	" \x01(\bR\tcompleted\x12!\n" +
+	" \x01(\bR\tcompleted\x12\x14\n" +
+	"\x05items\x18\v \x01(\bR\x05items\x12!\n" +
 	"\fdate_updated\x18\r \x01(\bR\vdateUpdated\x12!\n" +
 	"\fdate_created\x18\x0f \x01(\bR\vdateCreated\"V\n" +
 	"\rJobGetRequest\x12\x1d\n" +
 	"\x03ref\x18\x01 \x01(\v2\v.app.JobRefR\x03ref\x12&\n" +
-	"\x06select\x18\x02 \x01(\v2\x0e.app.JobSelectR\x06select\"\x83\x02\n" +
+	"\x06select\x18\x02 \x01(\v2\x0e.app.JobSelectR\x06select\"\xa8\x02\n" +
 	"\x0fJobPatchRequest\x12\x1d\n" +
 	"\x03ref\x18\x01 \x01(\v2\v.app.JobRefR\x03ref\x12!\n" +
 	"\brobot_id\x18\x10 \x01(\fB\x06\xea\x82\x16\x02\x10@R\arobotId\x12#\n" +
 	"\tissuer_id\x18\x12 \x01(\fB\x06\xea\x82\x16\x02\x10@R\bissuerId\x12\x1c\n" +
-	"\tcompleted\x18\x14 \x01(\bR\tcompleted\x12=\n" +
+	"\tcompleted\x18\x14 \x01(\bR\tcompleted\x12#\n" +
+	"\x05items\x18\x16 \x03(\v2\r.app.Job.ItemR\x05items\x12=\n" +
 	"\fdate_updated\x18\x1a \x01(\v2\x1a.google.protobuf.TimestampR\vdateUpdated\x12,\n" +
 	"\x12date_updated_force\x18\x1b \x01(\bR\x10dateUpdatedForce\"*\n" +
 	"\x10JobEraseResponse\x12\x16\n" +
@@ -1036,31 +1101,34 @@ var file_app_job_svc_g_proto_goTypes = []any{
 	(*JobPatchRequest)(nil),       // 4: app.JobPatchRequest
 	(*JobEraseResponse)(nil),      // 5: app.JobEraseResponse
 	(*TenantRef)(nil),             // 6: app.TenantRef
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
-	(*TenantSelect)(nil),          // 8: app.TenantSelect
-	(*Job)(nil),                   // 9: app.Job
+	(*Job_Item)(nil),              // 7: app.Job.Item
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(*TenantSelect)(nil),          // 9: app.TenantSelect
+	(*Job)(nil),                   // 10: app.Job
 }
 var file_app_job_svc_g_proto_depIdxs = []int32{
 	6,  // 0: app.JobAddRequest.tenant:type_name -> app.TenantRef
-	7,  // 1: app.JobAddRequest.date_created:type_name -> google.protobuf.Timestamp
-	8,  // 2: app.JobSelect.tenant:type_name -> app.TenantSelect
-	1,  // 3: app.JobGetRequest.ref:type_name -> app.JobRef
-	2,  // 4: app.JobGetRequest.select:type_name -> app.JobSelect
-	1,  // 5: app.JobPatchRequest.ref:type_name -> app.JobRef
-	7,  // 6: app.JobPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
-	0,  // 7: app.JobService.Add:input_type -> app.JobAddRequest
-	3,  // 8: app.JobService.Get:input_type -> app.JobGetRequest
-	4,  // 9: app.JobService.Patch:input_type -> app.JobPatchRequest
-	1,  // 10: app.JobService.Erase:input_type -> app.JobRef
-	9,  // 11: app.JobService.Add:output_type -> app.Job
-	9,  // 12: app.JobService.Get:output_type -> app.Job
-	9,  // 13: app.JobService.Patch:output_type -> app.Job
-	5,  // 14: app.JobService.Erase:output_type -> app.JobEraseResponse
-	11, // [11:15] is the sub-list for method output_type
-	7,  // [7:11] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	7,  // 1: app.JobAddRequest.items:type_name -> app.Job.Item
+	8,  // 2: app.JobAddRequest.date_created:type_name -> google.protobuf.Timestamp
+	9,  // 3: app.JobSelect.tenant:type_name -> app.TenantSelect
+	1,  // 4: app.JobGetRequest.ref:type_name -> app.JobRef
+	2,  // 5: app.JobGetRequest.select:type_name -> app.JobSelect
+	1,  // 6: app.JobPatchRequest.ref:type_name -> app.JobRef
+	7,  // 7: app.JobPatchRequest.items:type_name -> app.Job.Item
+	8,  // 8: app.JobPatchRequest.date_updated:type_name -> google.protobuf.Timestamp
+	0,  // 9: app.JobService.Add:input_type -> app.JobAddRequest
+	3,  // 10: app.JobService.Get:input_type -> app.JobGetRequest
+	4,  // 11: app.JobService.Patch:input_type -> app.JobPatchRequest
+	1,  // 12: app.JobService.Erase:input_type -> app.JobRef
+	10, // 13: app.JobService.Add:output_type -> app.Job
+	10, // 14: app.JobService.Get:output_type -> app.Job
+	10, // 15: app.JobService.Patch:output_type -> app.Job
+	5,  // 16: app.JobService.Erase:output_type -> app.JobEraseResponse
+	13, // [13:17] is the sub-list for method output_type
+	9,  // [9:13] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_app_job_svc_g_proto_init() }
