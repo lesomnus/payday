@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -176,6 +179,76 @@ func TestACauseBeneathAnInternalStatusIsLoggedOnce(t *testing.T) {
 			x.Contains(lines[0], "level=ERROR")
 			x.Contains(lines[0], "grpc.method="+method)
 			x.Contains(lines[0], "no space left on device")
+		})
+	}
+}
+
+// TestARouteAnswersAnErrorAsTheChainDoes: an error that carries no status,
+// answered by the chain it came through and by a route that met it after the
+// chain -- opening a file, say -- is one code and one sentence, neither of
+// them the error's own, and one record that says it.
+func TestARouteAnswersAnErrorAsTheChainDoes(t *testing.T) {
+	const method = "/app.GreetService/Greet"
+
+	for _, c := range []struct {
+		name string
+		err  error
+		code codes.Code
+		// logged is whether the error is on the log: not where the caller left.
+		logged bool
+	}{
+		{"anything", errors.New("robots: no such table hunter2"), codes.Internal, true},
+		{"a store not reached", fmt.Errorf("user=hunter2: %w", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}), codes.Unavailable, true},
+		{"a context cancelled", fmt.Errorf("read hunter2: %w", context.Canceled), codes.Canceled, false},
+		{"a context past its deadline", fmt.Errorf("read hunter2: %w", context.DeadlineExceeded), codes.DeadlineExceeded, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := require.New(t)
+
+			answer := func(through bool) (*httptest.ResponseRecorder, string) {
+				b := &bytes.Buffer{}
+				ctx := log.Into(context.Background(), slog.New(slog.NewJSONHandler(b, &slog.HandlerOptions{
+					ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+						if a.Key == slog.TimeKey {
+							return slog.Attr{}
+						}
+						return a
+					},
+				})))
+				door := webcall.New(ctx, grpcx.ChainUnary(grpcx.Serving(ctx).Unary))
+
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodGet, "/greet", nil)
+				err := c.err
+				if through {
+					_, err = webcall.Call(door, w, r, method, &asked{Name: "kim"}, func(context.Context, *asked) (*answered, error) {
+						return nil, c.err
+					})
+					x.Equal(c.code, status.Code(err), "the chain's own answer")
+				}
+				webcall.Refuse(door.Context(r), w, method, err)
+
+				return w, b.String()
+			}
+
+			chain, chained := answer(true)
+			route, routed := answer(false)
+
+			x.Equal(webcall.HTTPStatus(c.code), chain.Code)
+			x.Equal(chain.Code, route.Code)
+			x.Equal(chain.Body.String(), route.Body.String())
+			x.NotContains(route.Body.String(), "hunter2")
+
+			// The record is the same one too: the method, the code, the peer.
+			x.Equal(chained, routed)
+			if !c.logged {
+				x.Empty(routed)
+				return
+			}
+			x.Equal(1, strings.Count(routed, "\n"), routed)
+			x.Contains(routed, "hunter2")
+			x.Contains(routed, `"rpc.grpc.status":"`+c.code.String()+`"`)
+			x.Contains(routed, `"network.peer.address"`)
 		})
 	}
 }

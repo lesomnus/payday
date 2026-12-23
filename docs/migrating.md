@@ -25,6 +25,53 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A configuration that says what nothing does is refused
+
+**It applies to you** if a deployment's configuration, or a `config.*Config` your
+code makes, holds one of the values below, or if a client reads the code of an
+error that a route of yours answers with `webcall.Refuse`. Most are refused as
+the configuration is loaded, so by every command and not only by `serve`; run
+`<app> config` with each deployment's file and environment to see.
+
+- **`db.dev_dsn` is no key.** Nothing ever read it. A file that has it is
+  refused, `nothing reads this key`; delete it. Code that sets `DevDsn` does not
+  compile. In the environment it is a line on stderr and no more:
+  `<APP>_DB_DEV_DSN`.
+- **`server.allow_reflection: true` needs a line in your app**, and does nothing
+  until it is there; `pd new` writes it now. In `cmd/serve.go`, at the end of
+  `Server.Grpc`, with `google.golang.org/grpc/reflection` imported:
+
+  ```go
+  if c.Server.AllowReflection {
+  	reflection.Register(g)
+  }
+  ```
+
+  It shows the schema to anybody who can reach a listener, with no credential.
+  A deployment that had the key on and does not want that takes it out before
+  the line goes in. `pd doctor` says when a configuration file in the app turns
+  the key on and nothing registers the service.
+- **A value below zero** is refused where it was read as the default or as off:
+  the sizes, `limit` and `keepalive` of `server`; `db.max_open_conns` and
+  `db.max_idle_conns`; `watch.drain_every`; every duration of `audit`, where a
+  negative `retain` kept rows forever and a negative floor was no floor;
+  `refresh` of `rbacfile` and `timeout` of `searchopensearch`. Write zero, or
+  leave it out. `server.timeout` keeps its negative, which is no deadline.
+- **A setting that does nothing without another** is refused: `server.limit.burst`
+  with no `rate`, `server.keepalive.max_connection_age_grace` with no
+  `max_connection_age`, `watch.drain_every` with no `outbox`, `watch.dsn` and
+  `watch.namespace` beside `broker: memory` or `none`, `watch.namespace` beside
+  `postgres`, `spin.dsn` beside `lease: local`, and, as the server or the
+  connection is built, `client_cert_optional` with no `client_ca` and a
+  `DialConfig`'s `server_name` with no TLS. Leave it out. Where the environment
+  turns off what a file turns on -- `<APP>_SERVER_LIMIT_RATE=0` -- clear the other
+  too: `<APP>_SERVER_LIMIT_BURST=`.
+- **`db.dialect`** is `mysql`, `postgres`, `sqlite3` or one a registered driver
+  speaks; anything else is refused.
+- **`webcall.Refuse` and `webcall.StatusOf` give an error with no status the
+  chain's answer.** A store that was not reached is `Unavailable`, 503, and a
+  request its caller left is `Canceled`, 499, where each was `Internal`, 500.
+
 ## An app that names no authenticator does not start
 
 **It applies to you** if `cmd/serve.go` has `if h == nil { h = auth.Plain() }`,

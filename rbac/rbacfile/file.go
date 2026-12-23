@@ -19,6 +19,9 @@ type Config struct {
 	Refresh time.Duration `yaml:"refresh"`
 }
 
+// defaultRefresh is how often the file is looked at when nobody said.
+const defaultRefresh = 5 * time.Second
+
 type File struct {
 	*rbac.Store
 	file      *cfg.File[rbac.Rules]
@@ -35,6 +38,9 @@ func Open(c Config, checks ...func(rbac.Rules) error) (*File, error) {
 	if c.File == "" {
 		return nil, fmt.Errorf("policy.file: no file")
 	}
+	if c.Refresh < 0 {
+		return nil, fmt.Errorf("policy.refresh: %s is less than nothing; say zero, which is the default, %s, or more", c.Refresh, defaultRefresh)
+	}
 	f := cfg.NewFile[rbac.Rules](c.File)
 	v, err := f.Load()
 	if err != nil {
@@ -44,8 +50,8 @@ func Open(c Config, checks ...func(rbac.Rules) error) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.Refresh <= 0 {
-		c.Refresh = 5 * time.Second
+	if c.Refresh == 0 {
+		c.Refresh = defaultRefresh
 	}
 	return &File{Store: s, file: f, every: c.Refresh}, nil
 }

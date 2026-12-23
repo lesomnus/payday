@@ -1032,10 +1032,13 @@ its own words -- a recorder's failure, above, or one of yours that answers a
 `GRPCStatus()` and an `Unwrap()` -- has that error logged the same way, once,
 at `ERROR`, as `answered Internal over a cause its words do not say`, with the
 same attributes and the cause under `err`. A status of any other code, or one
-that keeps nothing beneath it, logs nothing here. A route of yours answers by
-the same rule: `webcall.Refuse` (and `webcall.StatusOf`) logs the cause of
-such a status once -- not again when the chain `webcall.Call` ran it through
-already said it -- and a file route's store failure is said the same way.
+that keeps nothing beneath it, logs nothing here.
+
+A route of yours answers by the same rules, all of the above:
+`webcall.Refuse` (and `webcall.StatusOf`) gives an error the status the chain
+gives it (`grpcx.Answered`, for both), and logs its cause once -- not again when
+the chain `webcall.Call` ran it through already said it -- and a file route's
+store failure is said the same way.
 
 Who is calling is worked out before any of this, and `auth` answers its own
 failures by the same rule: a fixed sentence to the caller, the cause to the log
@@ -1226,6 +1229,37 @@ its secrets.
 
 A key in the file that nothing reads is an error, with the line it is on: a
 misspelt key is otherwise a setting that silently is not there.
+
+So is a value a block cannot do as it was told, and it stops every command that
+reads the configuration, naming the block, the key and what to write instead:
+
+```
+server: limit.burst: 10 with no limit.rate limits nothing; ...
+```
+
+That is a size, a count or a duration below zero, which would otherwise be read
+as the default or as off, and a setting that does nothing without another that is
+missing: `limit.burst` with no `limit.rate`, `watch.drain_every` with no outbox,
+`watch.dsn` beside `broker: memory`. Zero is each key's default, and a deployment
+that turns a setting off in the environment clears what leans on it too. The one
+negative that means something is `server.timeout`'s, which is no deadline at all.
+
+### Letting a tool ask what is served
+
+`server.allow_reflection: true` serves gRPC's reflection service, so that
+`grpcurl` and the like need no `.proto` files. **It shows the schema to anybody
+who can reach a listener**: every service, message and field, with no credential
+asked, since `auth.PublicDefault` answers reflection to anyone. No row is in it.
+Off, which is the default, the service is not there and a call to it is
+`Unimplemented`.
+
+The app registers it, at the end of `Server.Grpc`:
+
+```go
+if c.Server.AllowReflection {
+	reflection.Register(g)
+}
+```
 
 ### The one setting with no default
 

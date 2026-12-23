@@ -49,6 +49,9 @@ type TlsConfig struct {
 	// a caller who has only a token is refused at the handshake, before the
 	// method they meant to use was ever read. Leave it off for a server where
 	// the certificate is the floor and everything else is said on top of it.
+	//
+	// It is refused with no ClientCA, where no certificate is asked for and
+	// none that came would be verified.
 	ClientCertOptional bool `yaml:"client_cert_optional"`
 }
 
@@ -83,6 +86,10 @@ func (c TlsConfig) Active() bool {
 // payday's that holds one calls it, and never what the key holds: one of them
 // is a private key, and an error is something a deployment logs.
 func (c TlsConfig) Server() (*tls.Config, error) {
+	if c.ClientCertOptional && c.ClientCA.IsZero() {
+		return nil, errors.New("tls.client_cert_optional: true with no tls.client_ca asks no client for a certificate; " +
+			"name the bundle one is verified against, or leave it out")
+	}
 	if !c.Active() {
 		return nil, nil
 	}
@@ -177,6 +184,8 @@ type DialConfig struct {
 	// for that: a client that does not check the certificate is a client that
 	// cannot tell the server from whoever answered, which is the whole of what
 	// TLS was for.
+	//
+	// It is refused on a connection that uses no TLS, which verifies nobody.
 	ServerName string `yaml:"server_name"`
 }
 
@@ -195,6 +204,11 @@ func (c DialConfig) Active() bool {
 // about it looks unusual -- it connects, it answers, the tests pass.
 func (c DialConfig) Credentials() (credentials.TransportCredentials, error) {
 	if !c.Active() {
+		if c.ServerName != "" {
+			return nil, fmt.Errorf("tls.server_name: %q is who the server has to prove it is, and this connection uses no TLS; "+
+				"say enabled: true or name a ca, or leave the name out", c.ServerName)
+		}
+
 		plainDialSaid.Do(func() {
 			slog.Warn("config: dialling without TLS; anything sent on this connection " +
 				"is readable by whatever is between here and there")

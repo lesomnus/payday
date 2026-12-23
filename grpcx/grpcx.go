@@ -47,7 +47,7 @@ func WithPolled(methods ...string) Option {
 // traced, measured, recorded, given a deadline if it brought none and, if it
 // panics, reported as an error rather than taken as a reason to end the
 // process; an error it ends with that is no status is answered as one, and
-// logged (see [answered]).
+// logged (see [Answered]).
 //
 // Nothing here checks a request. What a request must be is the servers' to say,
 // in Go, next to the rule it is part of; see the README, "What a request must
@@ -77,7 +77,7 @@ func Serving(ctx context.Context, opts ...Option) Chain {
 		// happened inside.
 		Stats: []stats.Handler{otxgrpc.NewServerHandler(otx.From(ctx)), logHandler(ctx, o.polled...)},
 		// What a call is answered with that is not a status is answered as
-		// one, outside everything, a panic recovered included. See [answered].
+		// one, outside everything, a panic recovered included. See [Answered].
 		Unary:  []grpc.UnaryServerInterceptor{answerUnary(), RecoverUnary()},
 		Stream: []grpc.StreamServerInterceptor{answerStream(), RecoverStream()},
 		parsed: true,
