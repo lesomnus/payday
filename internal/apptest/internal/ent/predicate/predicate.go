@@ -58,6 +58,17 @@ func HolderOrErr(p Holder, err error) Holder {
 // Job is the predicate function for job builders.
 type Job func(*sql.Selector)
 
+// JobOrErr calls the predicate only if the error is not nit.
+func JobOrErr(p Job, err error) Job {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
+
 // Joint is the predicate function for joint builders.
 type Joint func(*sql.Selector)
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -20,15 +21,22 @@ import (
 // Every field is optional, and the zero value is the tree payday would build on
 // its own.
 type Options struct {
-	// Default is the format when `-o` is not given. Empty means "pretty".
+	// Default is the format when `-o` is not given: a built-in one or a name of
+	// Printers. Empty means "pretty", and a name that is neither is refused by
+	// [New].
 	Default string
 
-	// Printers adds a format, or replaces one of the built-in names.
+	// Printers adds a format, or replaces one a person reads: `pretty`, `table`
+	// or `wide`.
 	//
 	// This is the general escape hatch for output: a name here is a name `-o`
-	// accepts, and what it does is entirely the app's. It is the same interface
-	// the built-in formats implement, so an app's format is not a lesser kind
-	// of format.
+	// accepts and its help lists, and what it does is entirely the app's. It is
+	// the same interface the built-in formats implement, so an app's format is
+	// not a lesser kind of format.
+	//
+	// The ones a script reads are not the app's to replace: [New] refuses
+	// `json`, `protojson`, `prototext` and `name` here. Each means the same in
+	// every app, for the reason Renderers does not touch them.
 	Printers map[string]Printer
 
 	// Renderers is a format for one message type, used only when the person did
@@ -53,6 +61,49 @@ func (o Options) def() string {
 	}
 
 	return o.Default
+}
+
+// serialised are the built-in formats a script reads, which no app replaces.
+var serialised = []string{"json", "protojson", "prototext", "name"}
+
+// check refuses options that name a format wrongly. It is asked as the tree is
+// built, so an app that got one wrong is refused the first time it runs and
+// whatever command was typed, rather than printing something else.
+func (o Options) check() error {
+	for _, v := range serialised {
+		if _, ok := o.Printers[v]; ok {
+			return fmt.Errorf("pdcmd: Options.Printers replaces %q, which means the same in every app, "+
+				"since a script reads it: give the format a name of its own", v)
+		}
+	}
+	if _, err := o.format(o.def(), true); err != nil {
+		return fmt.Errorf("pdcmd: Options.Default: %w", err)
+	}
+
+	return nil
+}
+
+// format is the printer a name means in this tree: the app's, or a built-in
+// one.
+func (o Options) format(name string, header bool, opts ...PrintOptions) (Printer, error) {
+	if p, ok := o.Printers[name]; ok {
+		return p, nil
+	}
+
+	return builtinAs(name, header, o.formats(), opts...)
+}
+
+// formats is the names `-o` takes, as its help and its refusal list them: the
+// built-in ones, then what the app added, then the one that is a prefix.
+func (o Options) formats() string {
+	vs := []string{"pretty", "json", "prototext", "protojson", "name", "table", "wide"}
+	for _, v := range slices.Sorted(maps.Keys(o.Printers)) {
+		if !slices.Contains(vs, v) {
+			vs = append(vs, v)
+		}
+	}
+
+	return strings.Join(append(vs, "template=..."), ", ")
 }
 
 // Tree is the entity commands built for one connection.
@@ -173,20 +224,27 @@ type Tree struct {
 // `to` is asked when a command runs rather than now; see [Connector]. An app
 // that already holds a connection -- a test, an embedded server over `bufconn`
 // -- passes [Static].
+//
+// It refuses [Options] that replace a format a script reads, or name a default
+// that is no format.
 func New(to Connector, opts ...Options) (*Tree, error) {
 	pkg, err := solePackage()
 	if err != nil {
 		return nil, err
 	}
 
-	return NewIn(to, pkg, opts...), nil
+	return NewIn(to, pkg, opts...)
 }
 
-// NewIn builds the tree for the app whose proto package is `pkg`.
-func NewIn(to Connector, pkg protoreflect.FullName, opts ...Options) *Tree {
+// NewIn builds the tree for the app whose proto package is `pkg`, and refuses
+// the [Options] that [New] does.
+func NewIn(to Connector, pkg protoreflect.FullName, opts ...Options) (*Tree, error) {
 	o := Options{}
 	if len(opts) > 0 {
 		o = opts[0]
+	}
+	if err := o.check(); err != nil {
+		return nil, err
 	}
 
 	r := &runner{conn: to, opts: o}
@@ -260,7 +318,7 @@ func NewIn(to Connector, pkg protoreflect.FullName, opts ...Options) *Tree {
 		t.top = append(t.top, t.unary(zoned(cmdSearch(t, md, a)), a))
 	}
 
-	return t
+	return t, nil
 }
 
 // WithConn opens the connection, puts it in the context and closes it when the
@@ -779,30 +837,22 @@ func (r *runner) printerOf(cmd *xli.Command, header bool) (Printer, error) {
 	opts := PrintOptions{Location: loc}
 	name, ok := flg.Find[string](cmd, "output")
 	if !ok || name == "" {
-		return r.byDefault(header, opts), nil
+		return r.byDefault(header, opts)
 	}
 
-	if p, ok := r.opts.Printers[name]; ok {
-		return p, nil
-	}
-
-	return builtinAs(name, header, opts)
+	return r.opts.format(name, header, opts)
 }
 
 // byDefault is the format when nothing was asked for, and the only place a
 // per-message renderer is consulted. See [Options.Renderers].
-func (r *runner) byDefault(header bool, opts ...PrintOptions) Printer {
-	p, err := builtinAs(r.opts.def(), header, opts...)
+func (r *runner) byDefault(header bool, opts ...PrintOptions) (Printer, error) {
+	p, err := r.opts.format(r.opts.def(), header, opts...)
 	if err != nil {
-		if v, ok := r.opts.Printers[r.opts.def()]; ok {
-			p = v
-		} else {
-			p = ProtoText
-		}
+		return nil, err
 	}
 
 	if len(r.opts.Renderers) == 0 {
-		return p
+		return p, nil
 	}
 
 	return PrinterFunc(func(w io.Writer, m proto.Message) error {
@@ -811,21 +861,20 @@ func (r *runner) byDefault(header bool, opts ...PrintOptions) Printer {
 		}
 
 		return p.Print(w, m)
-	})
+	}), nil
 }
 
 // PrinterNamed returns a built-in output format, including template=... .
 // Applications can reuse the same names their CLI accepts without copying its
 // format switch. Per-tree custom formats remain in Options.Printers.
 func PrinterNamed(name string, opts ...PrintOptions) (Printer, error) {
-	return builtinAs(name, true, opts...)
+	return builtinAs(name, true, Options{}.formats(), opts...)
 }
 
-func builtin(name string) (Printer, error) { return PrinterNamed(name) }
-
-// builtinAs is [builtin] told whether this is the first answer of several; only
-// the tables have anything to do with it.
-func builtinAs(name string, header bool, opts ...PrintOptions) (Printer, error) {
+// builtinAs is [PrinterNamed] told whether this is the first answer of several,
+// which only the tables have anything to do with, and what to list when `name`
+// is no format.
+func builtinAs(name string, header bool, formats string, opts ...PrintOptions) (Printer, error) {
 	switch {
 	case name == "pretty":
 		return prettyPrinter(printLocation(opts)), nil
@@ -849,5 +898,5 @@ func builtinAs(name string, header bool, opts ...PrintOptions) (Printer, error) 
 		return p, nil
 	}
 
-	return nil, fmt.Errorf("-o %s: not a format; one of pretty, json, prototext, protojson, name, table, wide, template=...", name)
+	return nil, fmt.Errorf("-o %s: not a format; one of %s", name, formats)
 }

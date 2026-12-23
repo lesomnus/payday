@@ -1695,7 +1695,7 @@ an app that put them at 240 has not used everything below it.
 
 ```sh
 $ pd gen .                 # everything the schema says
-$ pd gen --check .         # regenerate and fail if anything was not in step — this is CI
+$ pd gen --check .         # write nothing, and fail if anything is not in step — this is CI
 ```
 
 Two things do not follow automatically and will refuse to be forgotten:

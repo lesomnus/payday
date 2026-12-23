@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file app/job.proto.
  */
 export const file_app_job: GenFile = /*@__PURE__*/
-  fileDesc("Cg1hcHAvam9iLnByb3RvEgNhcHAioQIKA0pvYhIXCgJpZBgBIAEoDEIL6oIWBxBAKAGCAQASIwoGdGVuYW50GAIgASgLMgsuYXBwLlRlbmFudEIG8oIWAkABEhgKCHJvYm90X2lkGAggASgMQgbqghYCEEASGQoJaXNzdWVyX2lkGAkgASgMQgbqghYCEEASEQoJY29tcGxldGVkGAogASgIEjkKDGRhdGVfdXBkYXRlZBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCB+qCFgOKAQASOwoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIJ6oIWBUABggEAOhzK/BUOEgyCAQCKAQCSAQCaAQCKuxYGCCpCAgoAIkQKB0pvYkRvbmUSCwoDam9iGAEgASgMEg0KBXJvYm90GAIgASgMEhcKB291dGNvbWUYAyABKAlCBqrBFgIYADoEmrsWAEIyWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0kgMCCAJiCGVkaXRpb25zcOgH", [file_app_payday_tenant, file_google_protobuf_timestamp, file_orm, file_payday]);
+  fileDesc("Cg1hcHAvam9iLnByb3RvEgNhcHAi7AIKA0pvYhIXCgJpZBgBIAEoDEIL6oIWBxBAKAGCAQASIwoGdGVuYW50GAIgASgLMgsuYXBwLlRlbmFudEIG8oIWAkABEhgKCHJvYm90X2lkGAggASgMQgbqghYCEEASGQoJaXNzdWVyX2lkGAkgASgMQgbqghYCEEASEQoJY29tcGxldGVkGAogASgIEiQKBWl0ZW1zGAsgAygLMg0uYXBwLkpvYi5JdGVtQgaqwRYCGAASOQoMZGF0ZV91cGRhdGVkGA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIH6oIWA4oBABI7CgxkYXRlX2NyZWF0ZWQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgnqghYFQAGCAQAaIwoESXRlbRIMCgR3aGF0GAEgASgJEg0KBWNvdW50GAIgASgNOhzK/BUOEgyCAQCKAQCSAQCaAQCKuxYGCCpCAgoAIkQKB0pvYkRvbmUSCwoDam9iGAEgASgMEg0KBXJvYm90GAIgASgMEhcKB291dGNvbWUYAyABKAlCBqrBFgIYADoEmrsWAEIyWitnaXRodWIuY29tL2xlc29tbnVzL3BheWRheS9pbnRlcm5hbC9hcHB0ZXN0kgMCCAJiCGVkaXRpb25zcOgH", [file_app_payday_tenant, file_google_protobuf_timestamp, file_orm, file_payday]);
 
 /**
  * Job supplies a real application relationship for notification policy: its
@@ -53,6 +53,15 @@ export type Job = Message<"app.Job"> & {
   completed: boolean;
 
   /**
+   * What there is to do, and a list of the row's own under the word a list
+   * response keeps its rows in: a command prints the Job, with its items a
+   * field of it.
+   *
+   * @generated from field: repeated app.Job.Item items = 11;
+   */
+  items: Job_Item[];
+
+  /**
    * @generated from field: google.protobuf.Timestamp date_updated = 13;
    */
   dateUpdated?: Timestamp | undefined;
@@ -69,6 +78,30 @@ export type Job = Message<"app.Job"> & {
  */
 export const JobSchema: GenMessage<Job> = /*@__PURE__*/
   messageDesc(file_app_job, 0);
+
+/**
+ * One thing to do, and how many times.
+ *
+ * @generated from message app.Job.Item
+ */
+export type Job_Item = Message<"app.Job.Item"> & {
+  /**
+   * @generated from field: string what = 1;
+   */
+  what: string;
+
+  /**
+   * @generated from field: uint32 count = 2;
+   */
+  count: number;
+};
+
+/**
+ * Describes the message app.Job.Item.
+ * Use `create(Job_ItemSchema)` to create a new message.
+ */
+export const Job_ItemSchema: GenMessage<Job_Item> = /*@__PURE__*/
+  messageDesc(file_app_job, 0, 0);
 
 /**
  * JobDone is what a notification of a Job's completion carries (payday#193):

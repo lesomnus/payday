@@ -7,7 +7,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { JobSchema } from "./job_pb.js";
+import type { Job_Item, JobSchema } from "./job_pb.js";
 import { file_app_job } from "./job_pb.js";
 import type { TenantRef, TenantSelect } from "./payday/tenant_svc_pb.js";
 import { file_app_payday_tenant_svc_g } from "./payday/tenant_svc_pb.js";
@@ -20,7 +20,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file app/job_svc.g.proto.
  */
 export const file_app_job_svc_g: GenFile = /*@__PURE__*/
-  fileDesc("ChNhcHAvam9iX3N2Yy5nLnByb3RvEgNhcHAizgEKDUpvYkFkZFJlcXVlc3QSEgoCaWQYASABKAxCBuqCFgIQQBIeCgZ0ZW5hbnQYAiABKAsyDi5hcHAuVGVuYW50UmVmEh0KCHJvYm90X2lkGAggASgMQguqAQIIAuqCFgIQQBIeCglpc3N1ZXJfaWQYCSABKAxCC6oBAggC6oIWAhBAEhgKCWNvbXBsZXRlZBgKIAEoCEIFqgECCAISMAoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIlCgZKb2JSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSKfAQoJSm9iU2VsZWN0EgsKA2FsbBgBIAEoCBIhCgZ0ZW5hbnQYAiABKAsyES5hcHAuVGVuYW50U2VsZWN0EhAKCHJvYm90X2lkGAggASgIEhEKCWlzc3Vlcl9pZBgJIAEoCBIRCgljb21wbGV0ZWQYCiABKAgSFAoMZGF0ZV91cGRhdGVkGA0gASgIEhQKDGRhdGVfY3JlYXRlZBgPIAEoCCJJCg1Kb2JHZXRSZXF1ZXN0EhgKA3JlZhgBIAEoCzILLmFwcC5Kb2JSZWYSHgoGc2VsZWN0GAIgASgLMg4uYXBwLkpvYlNlbGVjdCLBAQoPSm9iUGF0Y2hSZXF1ZXN0EhgKA3JlZhgBIAEoCzILLmFwcC5Kb2JSZWYSGAoIcm9ib3RfaWQYECABKAxCBuqCFgIQQBIZCglpc3N1ZXJfaWQYEiABKAxCBuqCFgIQQBIRCgljb21wbGV0ZWQYFCABKAgSMAoMZGF0ZV91cGRhdGVkGBogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJkYXRlX3VwZGF0ZWRfZm9yY2UYGyABKAgiIgoQSm9iRXJhc2VSZXNwb25zZRIOCgZlcmFzZWQYASABKAgyrAEKCkpvYlNlcnZpY2USIwoDQWRkEhIuYXBwLkpvYkFkZFJlcXVlc3QaCC5hcHAuSm9iEiMKA0dldBISLmFwcC5Kb2JHZXRSZXF1ZXN0GgguYXBwLkpvYhInCgVQYXRjaBIULmFwcC5Kb2JQYXRjaFJlcXVlc3QaCC5hcHAuSm9iEisKBUVyYXNlEgsuYXBwLkpvYlJlZhoVLmFwcC5Kb2JFcmFzZVJlc3BvbnNlQi1aK2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L2ludGVybmFsL2FwcHRlc3RiCGVkaXRpb25zcOgH", [file_app_job, file_app_payday_tenant_svc_g, file_google_protobuf_timestamp, file_orm]);
+  fileDesc("ChNhcHAvam9iX3N2Yy5nLnByb3RvEgNhcHAi7AEKDUpvYkFkZFJlcXVlc3QSEgoCaWQYASABKAxCBuqCFgIQQBIeCgZ0ZW5hbnQYAiABKAsyDi5hcHAuVGVuYW50UmVmEh0KCHJvYm90X2lkGAggASgMQguqAQIIAuqCFgIQQBIeCglpc3N1ZXJfaWQYCSABKAxCC6oBAggC6oIWAhBAEhgKCWNvbXBsZXRlZBgKIAEoCEIFqgECCAISHAoFaXRlbXMYCyADKAsyDS5hcHAuSm9iLkl0ZW0SMAoMZGF0ZV9jcmVhdGVkGA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIlCgZKb2JSZWYSFAoCaWQYASABKAxCBuqCFgIQQEgAQgUKA2tleSKuAQoJSm9iU2VsZWN0EgsKA2FsbBgBIAEoCBIhCgZ0ZW5hbnQYAiABKAsyES5hcHAuVGVuYW50U2VsZWN0EhAKCHJvYm90X2lkGAggASgIEhEKCWlzc3Vlcl9pZBgJIAEoCBIRCgljb21wbGV0ZWQYCiABKAgSDQoFaXRlbXMYCyABKAgSFAoMZGF0ZV91cGRhdGVkGA0gASgIEhQKDGRhdGVfY3JlYXRlZBgPIAEoCCJJCg1Kb2JHZXRSZXF1ZXN0EhgKA3JlZhgBIAEoCzILLmFwcC5Kb2JSZWYSHgoGc2VsZWN0GAIgASgLMg4uYXBwLkpvYlNlbGVjdCLfAQoPSm9iUGF0Y2hSZXF1ZXN0EhgKA3JlZhgBIAEoCzILLmFwcC5Kb2JSZWYSGAoIcm9ib3RfaWQYECABKAxCBuqCFgIQQBIZCglpc3N1ZXJfaWQYEiABKAxCBuqCFgIQQBIRCgljb21wbGV0ZWQYFCABKAgSHAoFaXRlbXMYFiADKAsyDS5hcHAuSm9iLkl0ZW0SMAoMZGF0ZV91cGRhdGVkGBogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJkYXRlX3VwZGF0ZWRfZm9yY2UYGyABKAgiIgoQSm9iRXJhc2VSZXNwb25zZRIOCgZlcmFzZWQYASABKAgyrAEKCkpvYlNlcnZpY2USIwoDQWRkEhIuYXBwLkpvYkFkZFJlcXVlc3QaCC5hcHAuSm9iEiMKA0dldBISLmFwcC5Kb2JHZXRSZXF1ZXN0GgguYXBwLkpvYhInCgVQYXRjaBIULmFwcC5Kb2JQYXRjaFJlcXVlc3QaCC5hcHAuSm9iEisKBUVyYXNlEgsuYXBwLkpvYlJlZhoVLmFwcC5Kb2JFcmFzZVJlc3BvbnNlQi1aK2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L2ludGVybmFsL2FwcHRlc3RiCGVkaXRpb25zcOgH", [file_app_job, file_app_payday_tenant_svc_g, file_google_protobuf_timestamp, file_orm]);
 
 /**
  * @generated from message app.JobAddRequest
@@ -50,6 +50,11 @@ export type JobAddRequest = Message<"app.JobAddRequest"> & {
    * @generated from field: bool completed = 10 [features.field_presence = IMPLICIT];
    */
   completed: boolean;
+
+  /**
+   * @generated from field: repeated app.Job.Item items = 11;
+   */
+  items: Job_Item[];
 
   /**
    * @generated from field: google.protobuf.Timestamp date_created = 15;
@@ -117,6 +122,11 @@ export type JobSelect = Message<"app.JobSelect"> & {
   completed: boolean;
 
   /**
+   * @generated from field: bool items = 11;
+   */
+  items: boolean;
+
+  /**
    * @generated from field: bool date_updated = 13;
    */
   dateUpdated: boolean;
@@ -179,6 +189,11 @@ export type JobPatchRequest = Message<"app.JobPatchRequest"> & {
    * @generated from field: bool completed = 20;
    */
   completed: boolean;
+
+  /**
+   * @generated from field: repeated app.Job.Item items = 22;
+   */
+  items: Job_Item[];
 
   /**
    * The version this update requires the stored date_updated to be.

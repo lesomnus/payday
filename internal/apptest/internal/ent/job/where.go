@@ -176,6 +176,16 @@ func CompletedNEQ(v bool) predicate.Job {
 	return predicate.Job(sql.FieldNEQ(FieldCompleted, v))
 }
 
+// ItemsIsNil applies the IsNil predicate on the "items" field.
+func ItemsIsNil() predicate.Job {
+	return predicate.Job(sql.FieldIsNull(FieldItems))
+}
+
+// ItemsNotNil applies the NotNil predicate on the "items" field.
+func ItemsNotNil() predicate.Job {
+	return predicate.Job(sql.FieldNotNull(FieldItems))
+}
+
 // DateUpdatedEQ applies the EQ predicate on the "date_updated" field.
 func DateUpdatedEQ(v time.Time) predicate.Job {
 	return predicate.Job(sql.FieldEQ(FieldDateUpdated, v))

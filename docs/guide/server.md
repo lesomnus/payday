@@ -1632,7 +1632,7 @@ deployment.
 | --- | --- |
 | `pd new <module> [dir]` | writes an app: schema, server, config, and a React page |
 | `pd gen [dir]` | regenerates everything from the schema. `--ts` for the client half |
-| `pd gen --check` | regenerates and fails if anything moved. This is the CI step |
+| `pd gen --check` | generates in a copy, names each file a generation would change — `buf.lock` among them, when nothing has pinned it — and exits non-zero if there is one. It writes nothing in the app: `pd gen` is what brings the tree in step. `--ts` for the client half as well. This is the CI step |
 | `pd entity add <Name>` | a new entity, with a free domain number picked and the tenancy stated |
 | `pd sandbox init [dir]` | the second entry point and the page's half of it, so the app runs inside the page it serves — see [the whole app in a page](../client.md#2-the-whole-app-in-a-page) |
 | `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it |
