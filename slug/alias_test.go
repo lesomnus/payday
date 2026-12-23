@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/slug"
 )
@@ -16,84 +14,9 @@ import (
 // read off a screen and type somewhere else.
 const confusable = "il01o"
 
-func TestValidate(t *testing.T) {
-	t.Run("accepts", func(t *testing.T) {
-		for _, tc := range []struct {
-			v    string
-			what string
-		}{
-			{"a", "a single letter"},
-			{"ab", "letters"},
-			{"a1", "a digit after a letter"},
-			{"arm-01", "a hyphen"},
-			{"a-b-c", "several hyphens"},
-			{"acme-corp", "the ordinary case"},
-			{"z", "the last letter, which a generator once could not produce"},
-			{strings.Repeat("a", slug.AliasMaxLen), "exactly the limit"},
-
-			// The reason the "@" exists. This is a UUID and it breaks none of
-			// the rules, so nothing about the shape of a string says which of
-			// the two kinds of reference it is.
-			{"abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a", "a Uuid beginning with a hex letter"},
-		} {
-			t.Run(tc.what, func(t *testing.T) {
-				require.NoError(t, slug.Validate(tc.v))
-			})
-		}
-	})
-
-	t.Run("refuses", func(t *testing.T) {
-		for _, tc := range []struct {
-			v    string
-			what string
-		}{
-			{"", "nothing at all"},
-			{" ", "a space"},
-			{"1a", "a leading digit, which reads as a number"},
-			{"-a", "a leading hyphen"},
-			{"a-", "a trailing hyphen"},
-			{"a--b", "two hyphens together"},
-			{"-", "a hyphen alone"},
-
-			// The one rule taken from an earlier system rather than from
-			// the form this came from: an underscore is legal in neither a
-			// DNS label nor a subdomain, and allowing it here would spend a
-			// door that costs nothing to keep shut.
-			{"a_b", "an underscore"},
-			{"_a", "a leading underscore"},
-
-			{"Acme", "an uppercase letter, which ParseAlias would have folded"},
-			{"a b", "a space inside"},
-			{"a.b", "a dot"},
-			{"a/b", "a slash, which is the tenant separator"},
-			{"a#b", "a hash, which is the domain separator"},
-			{"@a", "the mark that is not part of the name"},
-			{"aä", "a letter that is not one of the twenty-six"},
-			{"a\n", "a newline at the end"},
-			{strings.Repeat("a", slug.AliasMaxLen+1), "one character past the limit"},
-		} {
-			t.Run(tc.what, func(t *testing.T) {
-				x := require.New(t)
-
-				err := slug.Validate(tc.v)
-				x.ErrorIs(err, slug.ErrAlias)
-				x.Equal(codes.InvalidArgument, status.Code(err))
-			})
-		}
-	})
-}
-
+// What is an alias, and what a string is read as, is in the vectors
+// (`internal/vectors`); here is what only Go is told or asked.
 func TestParseAlias(t *testing.T) {
-	t.Run("folds the ways of writing one name into one name", func(t *testing.T) {
-		x := require.New(t)
-
-		for _, v := range []string{"acme", "  acme ", "ACME", "  Acme ", "\tAcMe\n"} {
-			u, err := slug.ParseAlias(v)
-			x.NoError(err)
-			x.Equal("acme", u, "%q named something else", v)
-		}
-	})
-
 	t.Run("judges what it normalized, not what it was given", func(t *testing.T) {
 		x := require.New(t)
 
@@ -102,12 +25,12 @@ func TestParseAlias(t *testing.T) {
 		_, err := slug.ParseAlias("   ")
 		x.ErrorIs(err, slug.ErrAlias)
 		x.Contains(err.Error(), "empty")
+	})
 
-		// And folding happens first, so an uppercase name is accepted here and
-		// refused by Validate. Only one of the two is asked about typing.
-		_, err = slug.ParseAlias("ACME")
-		x.NoError(err)
-		x.Error(slug.Validate("ACME"))
+	t.Run("refuses what is not UTF-8", func(t *testing.T) {
+		// Which no JSON holds, so no vector does.
+		_, err := slug.ParseAlias("acme\xff")
+		require.ErrorIs(t, err, slug.ErrAlias)
 	})
 }
 

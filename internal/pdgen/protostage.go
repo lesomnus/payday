@@ -413,6 +413,13 @@ import { pdid } from '@lesomnus/payday'
 	for _, v := range s.Sorted() {
 		fmt.Fprintf(b, "pdid.register(%q, %sDomain, %q)\n", v.FullName(), v.GoName(), v.Name)
 	}
+	// What an earlier build called them, as [EmitDomains] registers them: a slug
+	// written then is read by the server, so it is read here.
+	for _, v := range s.Sorted() {
+		for _, f := range v.Formerly {
+			fmt.Fprintf(b, "pdid.formerly(%q, %sDomain, %q)\n", f.FullName, v.GoName(), f.Name)
+		}
+	}
 
 	return b.String()
 }

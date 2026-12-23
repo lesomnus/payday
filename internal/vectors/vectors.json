@@ -1,0 +1,519 @@
+{
+	"aliasMaxLen": 63,
+	"alphabet": "abcdefghjkmnpqrstuvwxyz",
+
+	"idBytes": [
+		{"why": "an identifier of domain 3", "in": "0199c3f42a108abc8a039f2e1c4d5b6a", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "the lowest variant digit, 8", "in": "0199c3f42a108abc80079f2e1c4d5b6a", "domain": 7, "out": "0199c3f4-2a10-8abc-8007-9f2e1c4d5b6a"},
+		{"why": "the variant digit 9", "in": "0199c3f42a108abc90079f2e1c4d5b6a", "domain": 7, "out": "0199c3f4-2a10-8abc-9007-9f2e1c4d5b6a"},
+		{"why": "the variant digit a", "in": "0199c3f42a108abca0079f2e1c4d5b6a", "domain": 7, "out": "0199c3f4-2a10-8abc-a007-9f2e1c4d5b6a"},
+		{"why": "the variant digit b, and the last domain a byte holds", "in": "0199c3f42a108abcbfff9f2e1c4d5b6a", "domain": 255, "out": "0199c3f4-2a10-8abc-bfff-9f2e1c4d5b6a"},
+		{"why": "a sequence that fills all twelve of its bits, which is not the version's", "in": "0199c3f42a108fff8a079f2e1c4d5b6a", "domain": 7, "out": "0199c3f4-2a10-8fff-8a07-9f2e1c4d5b6a"},
+		{"why": "domain 0, which is of our shape and names no kind", "in": "0199c3f42a108abc8a009f2e1c4d5b6a", "domain": 0, "out": "0199c3f4-2a10-8abc-8a00-9f2e1c4d5b6a"},
+		{"why": "the identifier of a domain that names no row", "in": "00000000000080008007000000000000", "domain": 7, "out": "00000000-0000-8000-8007-000000000000"},
+		{"why": "sixteen zeros, which name nobody", "in": "00000000000000000000000000000000", "refused": "not-ours"},
+		{"why": "sixteen bytes of ones", "in": "ffffffffffffffffffffffffffffffff", "refused": "not-ours"},
+		{"why": "version 0, with our variant", "in": "0199c3f42a100abc8a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 1, with our variant", "in": "0199c3f42a101abc8a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 4, with our variant", "in": "0199c3f42a104abc8a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 7, with our variant", "in": "0199c3f42a107abc8a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 9, with our variant", "in": "0199c3f42a109abc8a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 15, with our variant", "in": "0199c3f42a10fabc8a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 8, with the variant digit 0", "in": "0199c3f42a108abc0a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 8, with the variant digit 4", "in": "0199c3f42a108abc4a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 8, with the variant digit 7", "in": "0199c3f42a108abc7a039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 8, with the variant digit c", "in": "0199c3f42a108abcca039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 8, with the variant digit e", "in": "0199c3f42a108abcea039f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "no bytes", "in": "", "refused": "not-ours"},
+		{"why": "three bytes", "in": "010203", "refused": "not-ours"},
+		{"why": "fifteen bytes", "in": "0199c3f42a108abc8a039f2e1c4d5b", "refused": "not-ours"},
+		{"why": "seventeen bytes", "in": "0199c3f42a108abc8a039f2e1c4d5b6a00", "refused": "not-ours"}
+	],
+
+	"idText": [
+		{"why": "the plain form", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "in upper case", "in": "0199C3F4-2A10-8ABC-8A03-9F2E1C4D5B6A", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "in both cases", "in": "0199c3f4-2a10-8abc-8A03-9F2E1C4D5B6A", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "braced", "in": "{0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a}", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "braced, in upper case", "in": "{0199C3F4-2A10-8ABC-8A03-9F2E1C4D5B6A}", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "a URN", "in": "urn:uuid:0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "a URN whose digits are in upper case", "in": "urn:uuid:0199C3F4-2A10-8ABC-8A03-9F2E1C4D5B6A", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "no hyphens", "in": "0199c3f42a108abc8a039f2e1c4d5b6a", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "no hyphens, in upper case", "in": "0199C3F42A108ABC8A039F2E1C4D5B6A", "domain": 3, "out": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "nothing at all", "in": "", "refused": "not-a-uuid"},
+		{"why": "words", "in": "not a uuid", "refused": "not-a-uuid"},
+		{"why": "hyphens somewhere else, at the length of no form", "in": "0199-c3f42a10-8abc8a039f2e1c4d5b6a", "refused": "not-a-uuid"},
+		{"why": "hyphens somewhere else, at the length of the plain form", "in": "0199-c3f42a10-8abc-8a03-9f2e1c4d5b6a", "refused": "not-a-uuid"},
+		{"why": "a letter that is no digit", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5bZZ", "refused": "not-a-uuid"},
+		{"why": "a sign where a digit goes", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b+a", "refused": "not-a-uuid"},
+		{"why": "a space where a digit goes", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b a", "refused": "not-a-uuid"},
+		{"why": "a full-width digit", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6\uff11", "refused": "not-a-uuid"},
+		{"why": "no hyphens, and a letter that is no digit", "in": "0199c3f42a108abc8a039f2e1c4d5b6g", "refused": "not-a-uuid"},
+		{"why": "one digit short", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6", "refused": "not-a-uuid"},
+		{"why": "one digit over", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a0", "refused": "not-a-uuid"},
+		{"why": "a brace that does not close", "in": "{0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a", "refused": "not-a-uuid"},
+		{"why": "a brace that closes as something else", "in": "{0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a)", "refused": "not-a-uuid"},
+		{"why": "parentheses", "in": "(0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a)", "refused": "not-a-uuid"},
+		{"why": "braces around no hyphens", "in": "{0199c3f42a108abc8a039f2e1c4d5b6a}", "refused": "not-a-uuid"},
+		{"why": "a URN prefix in upper case, which Go's uuid.Parse does not take", "in": "URN:UUID:0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a", "refused": "not-a-uuid"},
+		{"why": "a URN prefix that is not one, at its length", "in": "urn:uuid-0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a", "refused": "not-a-uuid"},
+		{"why": "a URN of no hyphens", "in": "urn:uuid:0199c3f42a108abc8a039f2e1c4d5b6a", "refused": "not-a-uuid"},
+		{"why": "a space before, which is not taken off", "in": " 0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a", "refused": "not-a-uuid"},
+		{"why": "a newline after", "in": "0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a\n", "refused": "not-a-uuid"},
+		{"why": "a space on each side, at the length of the braced form", "in": " 0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a ", "refused": "not-a-uuid"},
+		{"why": "version 4", "in": "0199c3f4-2a10-4abc-8a03-9f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 7", "in": "0199c3f4-2a10-7abc-8a03-9f2e1c4d5b6a", "refused": "not-ours"},
+		{"why": "version 4, braced", "in": "{0199c3f4-2a10-4abc-8a03-9f2e1c4d5b6a}", "refused": "not-ours"},
+		{"why": "the UUID that names nobody", "in": "00000000-0000-0000-0000-000000000000", "refused": "not-ours"},
+		{"why": "the UUID of ones", "in": "ffffffff-ffff-ffff-ffff-ffffffffffff", "refused": "not-ours"},
+		{"why": "version 8 with another variant", "in": "00000000-0000-8000-0000-000000000000", "refused": "not-ours"}
+	],
+
+	"registry": [
+		{
+			"why": "nothing declared",
+			"steps": [],
+			"lookup": {"app.Robot": null},
+			"domainOf": {"robot": null},
+			"name": {"0": "unknown", "200": "domain(200)"},
+			"domains": {}
+		},
+		{
+			"why": "what a schema declares",
+			"steps": [
+				{"call": "register", "entity": "app.Robot", "domain": 7, "name": "robot"},
+				{"call": "register", "entity": "app.SshKey", "domain": 8, "name": "key"}
+			],
+			"lookup": {"app.Robot": 7, "app.SshKey": 8, "app.Nothing": null, "robot": null},
+			"domainOf": {"robot": 7, "key": 8, "ssh-key": null, "Robot": null},
+			"name": {"7": "robot", "8": "key", "9": "domain(9)"},
+			"domains": {"7": "robot", "8": "key"}
+		},
+		{
+			"why": "the same declaration twice",
+			"steps": [
+				{"call": "register", "entity": "app.Robot", "domain": 7, "name": "robot"},
+				{"call": "register", "entity": "app.Robot", "domain": 7, "name": "robot"}
+			],
+			"lookup": {"app.Robot": 7},
+			"domainOf": {"robot": 7},
+			"name": {"7": "robot"},
+			"domains": {"7": "robot"}
+		},
+		{
+			"why": "one number for two things, as two apps number their own: it has no name, and each full name and word still answers",
+			"steps": [
+				{"call": "register", "entity": "roster.Site", "domain": 7, "name": "site"},
+				{"call": "register", "entity": "shale.Node", "domain": 7, "name": "node"}
+			],
+			"lookup": {"roster.Site": 7, "shale.Node": 7},
+			"domainOf": {"site": 7, "node": 7},
+			"name": {"7": "domain(7)"},
+			"domains": {}
+		},
+		{
+			"why": "a number that lost its name does not get it back",
+			"steps": [
+				{"call": "register", "entity": "roster.Site", "domain": 7, "name": "site"},
+				{"call": "register", "entity": "shale.Node", "domain": 7, "name": "node"},
+				{"call": "register", "entity": "roster.Site", "domain": 7, "name": "site"}
+			],
+			"lookup": {"roster.Site": 7, "shale.Node": 7},
+			"domainOf": {"site": 7, "node": 7},
+			"name": {"7": "domain(7)"},
+			"domains": {}
+		},
+		{
+			"why": "one word for two things, as two apps name their own: the word answers nothing, and each full name still does",
+			"steps": [
+				{"call": "register", "entity": "one.Widget", "domain": 201, "name": "widget"},
+				{"call": "register", "entity": "two.Widget", "domain": 202, "name": "widget"}
+			],
+			"lookup": {"one.Widget": 201, "two.Widget": 202},
+			"domainOf": {"widget": null},
+			"name": {"201": "widget", "202": "widget"},
+			"domains": {"201": "widget", "202": "widget"}
+		},
+		{
+			"why": "a word that stopped answering does not start again",
+			"steps": [
+				{"call": "register", "entity": "one.Widget", "domain": 201, "name": "widget"},
+				{"call": "register", "entity": "two.Widget", "domain": 202, "name": "widget"},
+				{"call": "register", "entity": "one.Widget", "domain": 201, "name": "widget"}
+			],
+			"lookup": {"one.Widget": 201, "two.Widget": 202},
+			"domainOf": {"widget": null},
+			"name": {"201": "widget"},
+			"domains": {"201": "widget", "202": "widget"}
+		},
+		{
+			"why": "a word one app writes goes on answering beside one two apps write",
+			"steps": [
+				{"call": "register", "entity": "one.Widget", "domain": 201, "name": "widget"},
+				{"call": "register", "entity": "two.Widget", "domain": 202, "name": "widget"},
+				{"call": "register", "entity": "one.Gadget", "domain": 203, "name": "gadget"}
+			],
+			"lookup": {"one.Gadget": 203},
+			"domainOf": {"widget": null, "gadget": 203},
+			"name": {"203": "gadget"},
+			"domains": {"201": "widget", "202": "widget", "203": "gadget"}
+		},
+		{
+			"why": "one word for one number in two apps",
+			"steps": [
+				{"call": "register", "entity": "one.Tenant", "domain": 1, "name": "tenant"},
+				{"call": "register", "entity": "two.Tenant", "domain": 1, "name": "tenant"}
+			],
+			"lookup": {"one.Tenant": 1, "two.Tenant": 1},
+			"domainOf": {"tenant": 1},
+			"name": {"1": "tenant"},
+			"domains": {"1": "tenant"}
+		},
+		{
+			"why": "one full name for two numbers is refused, and what it was stays",
+			"steps": [
+				{"call": "register", "entity": "app.Robot", "domain": 7, "name": "robot"},
+				{"call": "register", "entity": "app.Robot", "domain": 9, "name": "robot", "refused": "schema"},
+				{"call": "register", "entity": "app.Robot", "domain": 9, "name": "arm", "refused": "schema"}
+			],
+			"lookup": {"app.Robot": 7},
+			"domainOf": {"robot": 7, "arm": null},
+			"name": {"7": "robot", "9": "domain(9)"},
+			"domains": {"7": "robot"}
+		},
+		{
+			"why": "domain 0, no full name, or no word is refused",
+			"steps": [
+				{"call": "register", "entity": "app.Zero", "domain": 0, "name": "zero", "refused": "schema"},
+				{"call": "register", "entity": "", "domain": 11, "name": "eleven", "refused": "schema"},
+				{"call": "register", "entity": "app.Eleven", "domain": 11, "name": "", "refused": "schema"}
+			],
+			"lookup": {"app.Zero": null, "app.Eleven": null, "": null},
+			"domainOf": {"zero": null, "eleven": null, "": null},
+			"name": {"11": "domain(11)"},
+			"domains": {}
+		},
+		{
+			"why": "a number no byte holds is refused",
+			"skip": {"go": "pdid.Domain is a uint8, so a call with such a number does not compile"},
+			"steps": [
+				{"call": "register", "entity": "app.Robot", "domain": 256, "name": "robot", "refused": "schema"},
+				{"call": "register", "entity": "app.Robot", "domain": -1, "name": "robot", "refused": "schema"},
+				{"call": "formerly", "entity": "app.Droid", "domain": 256, "name": "droid", "refused": "schema"}
+			],
+			"lookup": {"app.Robot": null, "app.Droid": null},
+			"domainOf": {"robot": null, "droid": null},
+			"name": {},
+			"domains": {}
+		},
+		{
+			"why": "a former name reads as the domain it was, and the domain is called what it is now",
+			"steps": [
+				{"call": "register", "entity": "app.Robot", "domain": 7, "name": "robot"},
+				{"call": "formerly", "entity": "app.Droid", "domain": 7, "name": "droid"}
+			],
+			"lookup": {"app.Robot": 7, "app.Droid": 7},
+			"domainOf": {"robot": 7, "droid": 7},
+			"name": {"7": "robot"},
+			"domains": {"7": "robot"}
+		},
+		{
+			"why": "a former name said before the one it has now, and twice",
+			"steps": [
+				{"call": "formerly", "entity": "app.Droid", "domain": 7, "name": "droid"},
+				{"call": "formerly", "entity": "app.Droid", "domain": 7, "name": "droid"},
+				{"call": "register", "entity": "app.Robot", "domain": 7, "name": "robot"}
+			],
+			"lookup": {"app.Droid": 7},
+			"domainOf": {"droid": 7},
+			"name": {"7": "robot"},
+			"domains": {"7": "robot"}
+		},
+		{
+			"why": "a former name gives a number no name",
+			"steps": [
+				{"call": "formerly", "entity": "app.Droid", "domain": 7, "name": "droid"}
+			],
+			"lookup": {"app.Droid": 7},
+			"domainOf": {"droid": 7},
+			"name": {"7": "domain(7)"},
+			"domains": {}
+		},
+		{
+			"why": "one former full name for two numbers is refused, and what it was stays",
+			"steps": [
+				{"call": "formerly", "entity": "app.Droid", "domain": 7, "name": "droid"},
+				{"call": "formerly", "entity": "app.Droid", "domain": 8, "name": "android", "refused": "schema"}
+			],
+			"lookup": {"app.Droid": 7},
+			"domainOf": {"droid": 7, "android": null},
+			"name": {},
+			"domains": {}
+		},
+		{
+			"why": "a former name of domain 0, of no full name, or of no word is refused",
+			"steps": [
+				{"call": "formerly", "entity": "app.Zero", "domain": 0, "name": "zero", "refused": "schema"},
+				{"call": "formerly", "entity": "", "domain": 7, "name": "droid", "refused": "schema"},
+				{"call": "formerly", "entity": "app.Droid", "domain": 7, "name": "", "refused": "schema"}
+			],
+			"lookup": {"app.Zero": null, "app.Droid": null},
+			"domainOf": {"zero": null, "droid": null},
+			"name": {},
+			"domains": {}
+		},
+		{
+			"why": "a word in use is not a former one's",
+			"steps": [
+				{"call": "register", "entity": "app.Sprocket", "domain": 12, "name": "sprocket"},
+				{"call": "formerly", "entity": "app.OldCog", "domain": 13, "name": "sprocket"}
+			],
+			"lookup": {"app.Sprocket": 12, "app.OldCog": 13},
+			"domainOf": {"sprocket": 12},
+			"name": {"12": "sprocket", "13": "domain(13)"},
+			"domains": {"12": "sprocket"}
+		},
+		{
+			"why": "nor is it when the former one was said first",
+			"steps": [
+				{"call": "formerly", "entity": "app.OldCog", "domain": 13, "name": "sprocket"},
+				{"call": "register", "entity": "app.Sprocket", "domain": 12, "name": "sprocket"}
+			],
+			"lookup": {},
+			"domainOf": {"sprocket": 12},
+			"name": {"12": "sprocket"},
+			"domains": {"12": "sprocket"}
+		},
+		{
+			"why": "a full name in use is not a former one's",
+			"steps": [
+				{"call": "formerly", "entity": "app.Cog", "domain": 13, "name": "old-cog"},
+				{"call": "register", "entity": "app.Cog", "domain": 12, "name": "cog"}
+			],
+			"lookup": {"app.Cog": 12},
+			"domainOf": {"cog": 12, "old-cog": 13},
+			"name": {"12": "cog"},
+			"domains": {"12": "cog"}
+		},
+		{
+			"why": "a former word two apps mean two things by answers nothing, and each full name still does",
+			"steps": [
+				{"call": "formerly", "entity": "one.Widget", "domain": 14, "name": "old-widget"},
+				{"call": "formerly", "entity": "two.Widget", "domain": 15, "name": "old-widget"},
+				{"call": "formerly", "entity": "one.Widget", "domain": 14, "name": "old-widget"}
+			],
+			"lookup": {"one.Widget": 14, "two.Widget": 15},
+			"domainOf": {"old-widget": null},
+			"name": {},
+			"domains": {}
+		},
+		{
+			"why": "a word two apps write now is not a former one's to answer",
+			"steps": [
+				{"call": "formerly", "entity": "app.Old", "domain": 9, "name": "site"},
+				{"call": "register", "entity": "one.Site", "domain": 7, "name": "site"},
+				{"call": "register", "entity": "two.Site", "domain": 8, "name": "site"}
+			],
+			"lookup": {"app.Old": 9},
+			"domainOf": {"site": null},
+			"name": {},
+			"domains": {"7": "site", "8": "site"}
+		}
+	],
+
+	"aliasGrammar": [
+		{"why": "a single letter", "in": "a", "valid": true, "out": "a"},
+		{"why": "letters", "in": "ab", "valid": true, "out": "ab"},
+		{"why": "a digit after a letter", "in": "a1", "valid": true, "out": "a1"},
+		{"why": "a hyphen", "in": "arm-01", "valid": true, "out": "arm-01"},
+		{"why": "several hyphens", "in": "a-b-c", "valid": true, "out": "a-b-c"},
+		{"why": "the ordinary case", "in": "acme-corp", "valid": true, "out": "acme-corp"},
+		{"why": "the last letter, which a generator once could not produce", "in": "z", "valid": true, "out": "z"},
+		{"why": "a group that begins with a digit", "in": "a-1", "valid": true, "out": "a-1"},
+		{"why": "a UUID that begins with a letter, which is why a slug has its mark", "in": "abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a", "valid": true, "out": "abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "exactly the limit, 63", "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": true, "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		{"why": "one past the limit", "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": false, "refused": "alias"},
+		{"why": "nothing at all", "in": "", "valid": false, "refused": "alias"},
+		{"why": "a leading digit, which reads as a number", "in": "1a", "valid": false, "refused": "alias"},
+		{"why": "a leading hyphen", "in": "-a", "valid": false, "refused": "alias"},
+		{"why": "a trailing hyphen", "in": "a-", "valid": false, "refused": "alias"},
+		{"why": "two hyphens together", "in": "a--b", "valid": false, "refused": "alias"},
+		{"why": "a hyphen alone", "in": "-", "valid": false, "refused": "alias"},
+		{"why": "an underscore, which no DNS label holds", "in": "a_b", "valid": false, "refused": "alias"},
+		{"why": "a leading underscore", "in": "_a", "valid": false, "refused": "alias"},
+		{"why": "a space inside", "in": "a b", "valid": false, "refused": "alias"},
+		{"why": "a newline inside", "in": "a\nb", "valid": false, "refused": "alias"},
+		{"why": "a dot", "in": "a.b", "valid": false, "refused": "alias"},
+		{"why": "a slash, which is the tenant separator", "in": "a/b", "valid": false, "refused": "alias"},
+		{"why": "a hash, which is the domain separator", "in": "a#b", "valid": false, "refused": "alias"},
+		{"why": "the mark that is not part of the name", "in": "@a", "valid": false, "refused": "alias"},
+		{"why": "a NUL", "in": "a\u0000", "valid": false, "refused": "alias"},
+		{"why": "a letter that is not one of the twenty-six", "in": "a\u00e4", "valid": false, "refused": "alias"}
+	],
+
+	"aliasTrim": [
+		{"why": "taken off both ends: tab", "in": "\tacme\t", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: line feed", "in": "\nacme\n", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: vertical tab", "in": "\u000bacme\u000b", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: form feed", "in": "\facme\f", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: carriage return", "in": "\racme\r", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: space", "in": " acme ", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: next line, which JavaScript's trim leaves", "in": "\u0085acme\u0085", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: no-break space", "in": "\u00a0acme\u00a0", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: ogham space mark", "in": "\u1680acme\u1680", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: en quad", "in": "\u2000acme\u2000", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: em quad", "in": "\u2001acme\u2001", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: en space", "in": "\u2002acme\u2002", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: em space", "in": "\u2003acme\u2003", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: three-per-em space", "in": "\u2004acme\u2004", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: four-per-em space", "in": "\u2005acme\u2005", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: six-per-em space", "in": "\u2006acme\u2006", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: figure space", "in": "\u2007acme\u2007", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: punctuation space", "in": "\u2008acme\u2008", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: thin space", "in": "\u2009acme\u2009", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: hair space", "in": "\u200aacme\u200a", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: line separator", "in": "\u2028acme\u2028", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: paragraph separator", "in": "\u2029acme\u2029", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: narrow no-break space", "in": "\u202facme\u202f", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: medium mathematical space", "in": "\u205facme\u205f", "valid": false, "out": "acme"},
+		{"why": "taken off both ends: ideographic space", "in": "\u3000acme\u3000", "valid": false, "out": "acme"},
+		{"why": "several kinds, on both sides", "in": "\t \u3000acme\u00a0\r\n", "valid": false, "out": "acme"},
+		{"why": "room beyond the limit, which is not counted", "in": "                                        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": false, "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		{"why": "only spaces", "in": "   ", "valid": false, "refused": "alias"},
+		{"why": "left on, and so refused: byte order mark, which JavaScript's trim takes off", "in": "\ufeffacme", "valid": false, "refused": "alias"},
+		{"why": "left on, and so refused: zero width space", "in": "\u200bacme", "valid": false, "refused": "alias"},
+		{"why": "left on, and so refused: mongolian vowel separator", "in": "\u180eacme", "valid": false, "refused": "alias"},
+		{"why": "left on, and so refused: word joiner", "in": "\u2060acme", "valid": false, "refused": "alias"},
+		{"why": "left on, and so refused: file separator", "in": "\u001cacme", "valid": false, "refused": "alias"},
+		{"why": "left on, and so refused: unit separator", "in": "\u001facme", "valid": false, "refused": "alias"},
+		{"why": "left on, and so refused: NUL", "in": "\u0000acme", "valid": false, "refused": "alias"},
+		{"why": "left on at the end: byte order mark, which JavaScript's trim takes off", "in": "acme\ufeff", "valid": false, "refused": "alias"}
+	],
+
+	"aliasFold": [
+		{"why": "every letter there is", "in": "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "valid": false, "out": "abcdefghijklmnopqrstuvwxyz"},
+		{"why": "a capital", "in": "Acme", "valid": false, "out": "acme"},
+		{"why": "capitals, and room around them", "in": "  ACME ", "valid": false, "out": "acme"},
+		{"why": "both cases, a tab and a newline", "in": "\tAcMe\n", "valid": false, "out": "acme"},
+		{"why": "capitals, digits and hyphens", "in": "ARM-01-B", "valid": false, "out": "arm-01-b"},
+		{"why": "capitals up to the limit", "in": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "valid": false, "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		{"why": "capitals past it", "in": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "valid": false, "refused": "alias"},
+		{"why": "U+0130 alone, which Go's own folding makes i", "in": "\u0130", "valid": false, "refused": "alias"},
+		{"why": "U+0130 before letters", "in": "\u0130stanbul", "valid": false, "refused": "alias"},
+		{"why": "U+0130 after a letter", "in": "a\u0130", "valid": false, "refused": "alias"},
+		{"why": "U+212A, the Kelvin sign, alone, which both languages' folding makes k", "in": "\u212a", "valid": false, "refused": "alias"},
+		{"why": "the Kelvin sign before letters", "in": "\u212aelvin", "valid": false, "refused": "alias"},
+		{"why": "the Kelvin sign after a letter", "in": "a\u212a", "valid": false, "refused": "alias"},
+		{"why": "what JavaScript's own folding makes of U+0130: i and a combining dot", "in": "i\u0307stanbul", "valid": false, "refused": "alias"},
+		{"why": "U+0131, dotless i, whose capital is I", "in": "\u0131stanbul", "valid": false, "refused": "alias"},
+		{"why": "U+017F, long s, whose capital is S", "in": "\u017fite", "valid": false, "refused": "alias"},
+		{"why": "U+212B, the angstrom sign, which folds to another letter", "in": "\u212bngstrom", "valid": false, "refused": "alias"},
+		{"why": "U+2126, the ohm sign", "in": "\u2126hm", "valid": false, "refused": "alias"},
+		{"why": "sharp s, whose capital is two letters", "in": "stra\u00dfe", "valid": false, "refused": "alias"},
+		{"why": "capital sharp s", "in": "STRA\u1e9eE", "valid": false, "refused": "alias"},
+		{"why": "a final sigma, whose folding depends on what is around it", "in": "A\u03a3", "valid": false, "refused": "alias"},
+		{"why": "a letter with an accent", "in": "\u00c9cole", "valid": false, "refused": "alias"},
+		{"why": "the same accent, as a mark of its own", "in": "E\u0301cole", "valid": false, "refused": "alias"},
+		{"why": "a ligature", "in": "\ufb01eld", "valid": false, "refused": "alias"},
+		{"why": "a full-width letter", "in": "\uff21cme", "valid": false, "refused": "alias"},
+		{"why": "a Cyrillic letter drawn as A", "in": "\u0410cme", "valid": false, "refused": "alias"},
+		{"why": "U+01C5, neither upper case nor lower", "in": "\u01c5a", "valid": false, "refused": "alias"},
+		{"why": "a Cherokee letter, whose small form came later", "in": "\u13a0a", "valid": false, "refused": "alias"},
+		{"why": "a letter outside the first plane, of a script with cases", "in": "\ud801\udc00a", "valid": false, "refused": "alias"},
+		{"why": "a mathematical letter outside the first plane", "in": "\ud835\udc00cme", "valid": false, "refused": "alias"},
+		{"why": "a digit of another script", "in": "a\u0663", "valid": false, "refused": "alias"},
+		{"why": "a letter that is not ASCII at the limit", "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u0130", "valid": false, "refused": "alias"}
+	],
+
+	"slugDomains": [
+		{"call": "register", "entity": "test.Tenant", "domain": 1, "name": "tenant"},
+		{"call": "register", "entity": "test.Holder", "domain": 2, "name": "holder"},
+		{"call": "register", "entity": "test.Robot", "domain": 7, "name": "robot"},
+		{"call": "formerly", "entity": "test.Droid", "domain": 7, "name": "droid"},
+		{"call": "register", "entity": "one.Site", "domain": 9, "name": "site"},
+		{"call": "register", "entity": "two.Site", "domain": 10, "name": "site"},
+		{"call": "register", "entity": "one.Thing", "domain": 11, "name": "thing"},
+		{"call": "register", "entity": "two.Other", "domain": 11, "name": "other"},
+		{"call": "register", "entity": "test.Season", "domain": 12, "name": "\u00e9t\u00e9"},
+		{"call": "register", "entity": "test.Key", "domain": 13, "name": "key"}
+	],
+
+	"slugParse": [
+		{"why": "all of it", "in": "@acme/arm-01#robot", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "no domain, which the reader knows", "in": "@acme/arm-01", "tenant": "acme", "alias": "arm-01", "domain": 0, "out": "@acme/arm-01"},
+		{"why": "a tenant, which nothing is above", "in": "@acme#tenant", "tenant": "", "alias": "acme", "domain": 1, "out": "@acme#tenant"},
+		{"why": "neither, which the caller's context knows", "in": "@arm-01", "tenant": "", "alias": "arm-01", "domain": 0, "out": "@arm-01"},
+		{"why": "not even the mark", "in": "arm-01", "tenant": "", "alias": "arm-01", "domain": 0, "out": "@arm-01"},
+		{"why": "all of it without the mark", "in": "acme/arm-01#robot", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "room around it", "in": "  @acme/arm-01#robot  ", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "capitals", "in": "@ACME/Arm-01#Robot", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "room around the separators", "in": "@acme / arm-01 # robot", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "room after the mark", "in": "@ acme/arm-01#robot", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "room JavaScript's trim leaves, around every part", "in": "\u0085@acme\u0085/\u0085arm-01\u0085#\u0085robot\u0085", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "a name that looks like an identifier", "in": "@abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a", "tenant": "", "alias": "abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a", "domain": 0, "out": "@abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a"},
+		{"why": "a word run into the alias, which is another name", "in": "acme/adminrobot", "tenant": "acme", "alias": "adminrobot", "domain": 0, "out": "@acme/adminrobot"},
+		{"why": "the word its kind had before, written back as the one it has now", "in": "@acme/arm-01#droid", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "that word in capitals", "in": "@acme/arm-01#DROID", "tenant": "acme", "alias": "arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "a word whose number two apps share, written back as the number", "in": "@acme/x#thing", "tenant": "acme", "alias": "x", "domain": 11, "out": "@acme/x#domain(11)"},
+		{"why": "the other word of that number", "in": "@acme/x#other", "tenant": "acme", "alias": "x", "domain": 11, "out": "@acme/x#domain(11)"},
+		{"why": "a word that is not ASCII, as the schema declares it", "in": "@acme/x#\u00e9t\u00e9", "tenant": "acme", "alias": "x", "domain": 12, "out": "@acme/x#\u00e9t\u00e9"},
+		{"why": "nothing at all", "in": "", "refused": "alias"},
+		{"why": "only spaces", "in": "  ", "refused": "alias"},
+		{"why": "the mark alone", "in": "@", "refused": "alias"},
+		{"why": "the mark twice", "in": "@@arm-01", "refused": "alias"},
+		{"why": "a tenant that is not there", "in": "/arm-01", "refused": "tenant"},
+		{"why": "a tenant that is not there, marked", "in": "@/arm-01", "refused": "tenant"},
+		{"why": "an alias that is not there", "in": "acme/", "refused": "alias"},
+		{"why": "a kind of thing and nothing it applies to", "in": "#robot", "refused": "alias"},
+		{"why": "a hash that promises a kind of thing", "in": "@acme/arm-01#", "refused": "no-such-domain"},
+		{"why": "a hash and room", "in": "@acme/arm-01# ", "refused": "no-such-domain"},
+		{"why": "a tenant of a tenant", "in": "@acme/robots/arm-01", "refused": "alias"},
+		{"why": "an alias that is not one", "in": "@acme/Arm_01", "refused": "alias"},
+		{"why": "an alias that begins with a hyphen", "in": "@acme/-arm", "refused": "alias"},
+		{"why": "a tenant that is not one", "in": "@1cme/arm-01", "refused": "tenant"},
+		{"why": "a word nothing registered", "in": "@acme/admin#robto", "refused": "no-such-domain"},
+		{"why": "the number a kind nobody knows prints as", "in": "@acme/arm-01#domain(200)", "refused": "no-such-domain"},
+		{"why": "a second hash", "in": "@acme/arm-01#robot#robot", "refused": "no-such-domain"},
+		{"why": "a word two apps mean two things by", "in": "@acme/x#site", "refused": "no-such-domain"},
+		{"why": "a tenant folded from U+0130", "in": "@\u0130nc/arm-01", "refused": "tenant"},
+		{"why": "an alias folded from the Kelvin sign", "in": "@acme/\u212a1", "refused": "alias"},
+		{"why": "a word folded from U+0130", "in": "@acme/x#th\u0130ng", "refused": "no-such-domain"},
+		{"why": "a word folded from the Kelvin sign", "in": "@acme/x#\u212aey", "refused": "no-such-domain"},
+		{"why": "a word that is not ASCII, in capitals", "in": "@acme/x#\u00c9T\u00c9", "refused": "no-such-domain"},
+		{"why": "a word, a tenant and an alias that are not ones: the word is said", "in": "@1cme/-arm#robto", "refused": "no-such-domain"},
+		{"why": "a tenant and an alias that are not ones: the tenant is said", "in": "@1cme/-arm#robot", "refused": "tenant"}
+	],
+
+	"slugNew": [
+		{"why": "parts as a person types them", "tenant": "  Acme ", "alias": "Arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "no tenant and no domain, which are left to the reader", "tenant": "", "alias": "arm-01", "domain": 0, "out": "@arm-01"},
+		{"why": "a domain nothing registered", "tenant": "acme", "alias": "arm-01", "domain": 200, "out": "@acme/arm-01#domain(200)"},
+		{"why": "no alias", "tenant": "acme", "alias": "", "domain": 7, "refused": "alias"},
+		{"why": "a tenant of two words", "tenant": "ACME CORP", "alias": "arm-01", "domain": 7, "refused": "tenant"},
+		{"why": "a tenant of spaces, which is not no tenant", "tenant": "  ", "alias": "arm-01", "domain": 7, "refused": "tenant"},
+		{"why": "a whole slug where the alias goes", "tenant": "", "alias": "acme/arm-01", "domain": 0, "refused": "alias"},
+		{"why": "a tenant that is not ASCII", "tenant": "\u0130nc", "alias": "arm-01", "domain": 0, "refused": "tenant"}
+	],
+
+	"slugExpect": [
+		{"why": "one that says nothing takes the domain from where it is read", "in": "@acme/arm-01", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "one that agrees is kept", "in": "@acme/arm-01#robot", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "one that agrees by the word its kind had before", "in": "@acme/arm-01#droid", "domain": 7, "out": "@acme/arm-01#robot"},
+		{"why": "one that says nothing, where nothing is expected", "in": "@acme/arm-01", "domain": 0, "out": "@acme/arm-01"},
+		{"why": "one that disagrees is refused, not obeyed", "in": "@acme/admin#holder", "domain": 7, "refused": "domain"},
+		{"why": "one that says something, where nothing is expected", "in": "@acme/admin#holder", "domain": 0, "refused": "domain"}
+	],
+
+	"slugIs": [
+		{"why": "a UUID that is an alias too", "in": "abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a", "out": false},
+		{"why": "the same, marked", "in": "@abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a", "out": true},
+		{"why": "a slug", "in": "@acme/arm-01", "out": true},
+		{"why": "room before the mark", "in": "  @acme/arm-01", "out": true},
+		{"why": "room JavaScript's trim leaves", "in": "\u0085@acme", "out": true},
+		{"why": "the byte order mark, which is not room", "in": "\ufeff@acme", "out": false},
+		{"why": "a slug with no mark", "in": "acme/arm-01", "out": false},
+		{"why": "a mark that is not first", "in": "acme@arm-01", "out": false},
+		{"why": "nothing at all", "in": "", "out": false},
+		{"why": "the mark alone", "in": "@", "out": true}
+	]
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DomainError as IdDomainError, Unknown, register } from "../pdid/domain.js";
+import { DomainError as IdDomainError, register } from "../pdid/domain.js";
 import { AliasError } from "./alias.js";
 import { DomainError, NoSuchDomainError, Slug, is, parse } from "./slug.js";
 
@@ -14,64 +14,9 @@ register("test.Tenant", Tenant, "tenant");
 register("test.Holder", Holder, "holder");
 register("test.Robot", Robot, "robot");
 
+// Which strings are slugs, and how each is written back, is in the vectors
+// (`src/vectors.test.ts`).
 describe("reading a slug", () => {
-	it("reads every shape the format has", () => {
-		for (const [v, what, tenant, alias, domain] of [
-			["@acme/arm-01#robot", "all of it", "acme", "arm-01", Robot],
-			["@acme/arm-01", "no domain, which the reader knows", "acme", "arm-01", Unknown],
-			["@acme#tenant", "a tenant, which nothing is above", "", "acme", Tenant],
-			["@arm-01", "neither, which the caller's context knows", "", "arm-01", Unknown],
-			["arm-01", "not even the mark", "", "arm-01", Unknown],
-			["acme/arm-01#robot", "all of it without the mark", "acme", "arm-01", Robot],
-		] as [string, string, string, string, number][]) {
-			const u = parse(v);
-
-			expect(u.tenant, what).toBe(tenant);
-			expect(u.alias, what).toBe(alias);
-			expect(u.domain, what).toBe(domain);
-			expect(u.hasTenant, what).toBe(tenant !== "");
-			expect(u.hasDomain, what).toBe(domain !== Unknown);
-		}
-	});
-
-	it("folds the ways of writing one name into one name", () => {
-		const want = parse("@acme/arm-01#robot");
-		for (const v of [
-			"@acme/arm-01#robot",
-			"  @acme/arm-01#robot  ",
-			"@ACME/Arm-01#Robot",
-			"acme/arm-01#robot",
-
-			// Room around the separators is the same untidiness as room around the
-			// whole thing, and normalizing is what makes two spellings one value.
-			"@acme / arm-01 # robot",
-		]) {
-			expect(want.equals(parse(v)), `${v} named something else`).toBe(true);
-		}
-	});
-
-	it("refuses a part that is missing rather than untidy", () => {
-		for (const [v, what] of [
-			["", "nothing at all"],
-			["@", "the mark alone"],
-			["/arm-01", "a tenant that is not there"],
-
-			// The form this came from built exactly this out of an empty tenant,
-			// and read it back as a slug with no tenant -- so one row had two names
-			// that were not the same string.
-			["@/arm-01", "the same, marked"],
-
-			["acme/", "an alias that is not there"],
-			["#robot", "a kind of thing and nothing it applies to"],
-			["@acme/arm-01#", "a hash that promises a kind of thing"],
-			["@acme/robots/arm-01", "a tenant of a tenant"],
-			["@acme/Arm_01", "an alias that is not one"],
-			["@1cme/arm-01", "a tenant that is not one"],
-		]) {
-			expect(() => parse(v), what).toThrow();
-		}
-	});
-
 	it("says which half was wrong", () => {
 		expect(() => parse("@1cme/arm-01")).toThrow(AliasError);
 		expect(() => parse("@1cme/arm-01")).toThrow(/^tenant:/);
@@ -79,30 +24,7 @@ describe("reading a slug", () => {
 	});
 });
 
-// Parsing dropping the "@" and printing never putting it back is the asymmetry
-// this came from: a slug that went through both came out as a different string
-// than it went in as, which shows up as a cache key that misses or a config file
-// that stops matching itself.
 describe("writing a slug back out", () => {
-	it("writes the mark that proves it is one", () => {
-		for (const v of ["@acme/arm-01#robot", "@acme/arm-01", "@acme#tenant", "@arm-01"]) {
-			const u = parse(v);
-
-			expect(u.toString()).toBe(v);
-			expect(is(u.toString()), `${u} would be taken for an identifier`).toBe(true);
-		}
-	});
-
-	it("and reading it back names the same row", () => {
-		for (const v of ["@acme/arm-01#robot", "  ACME/Arm-01  ", "acme#tenant", "arm-01"]) {
-			const u = parse(v);
-			const w = parse(u.toString());
-
-			expect(u.equals(w)).toBe(true);
-			expect(u.toString()).toBe(w.toString());
-		}
-	});
-
 	it("goes into a document as the text it prints as", () => {
 		// The alternative is three fields nothing reads back, carrying a domain
 		// number that means whatever the deployment reading it thinks it means.
@@ -112,52 +34,7 @@ describe("writing a slug back out", () => {
 	});
 });
 
-describe("the mark", () => {
-	it("is the only thing that says a name is not an identifier", () => {
-		// A UUID and an alias cannot be told apart by looking at them, so
-		// something has to say.
-		const id = "abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a";
-
-		expect(is(id)).toBe(false);
-		expect(is(`@${id}`), "a name that looks like an identifier is still a name").toBe(true);
-		expect(is("@acme/arm-01")).toBe(true);
-		expect(is("  @acme/arm-01")).toBe(true);
-		expect(is("acme/arm-01")).toBe(false);
-		expect(is("")).toBe(false);
-	});
-});
-
-describe("building a slug from its parts", () => {
-	it("takes the parts and normalizes them", () => {
-		expect(new Slug("  Acme ", "Arm-01", Robot).toString()).toBe("@acme/arm-01#robot");
-	});
-
-	it("takes an empty part as one left to the reader", () => {
-		const v = new Slug("", "arm-01");
-
-		expect(v.hasTenant).toBe(false);
-		expect(v.hasDomain).toBe(false);
-		expect(v.toString()).toBe("@arm-01");
-	});
-
-	it("refuses a part that cannot be a name", () => {
-		expect(() => new Slug("acme", "", Robot)).toThrow(AliasError);
-		expect(() => new Slug("ACME CORP", "arm-01", Robot)).toThrow(/^tenant:/);
-	});
-});
-
 describe("the domain a slug asserts", () => {
-	it("is taken from where the slug was read when it says nothing", () => {
-		const v = parse("@acme/arm-01").expect(Robot);
-
-		expect(v.domain).toBe(Robot);
-		expect(v.toString()).toBe("@acme/arm-01#robot");
-	});
-
-	it("is kept when it agrees", () => {
-		expect(parse("@acme/arm-01#robot").expect(Robot).domain).toBe(Robot);
-	});
-
 	it("is refused when it disagrees, rather than obeyed", () => {
 		let err: unknown;
 		try {
