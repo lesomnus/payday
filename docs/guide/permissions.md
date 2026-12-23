@@ -327,12 +327,12 @@ credential ──[ auth.Handler ]──> Identity ──[ auth.Resolver ]──>
 | | where the name comes from |
 | --- | --- |
 | `auth.Plain` | a header, believed as-is — **development and tests only** |
-| `auth.MTLS` | the certificate the connection was made with |
+| `auth.MTls` | the certificate the connection was made with |
 | `auth.Bearer` | a token, exchanged for a name via a `TokenStore` you supply |
 
 `auth.Seq(a, b)` takes the first claim any of them finds. A handler that finds
 *nothing* is passed over; one that finds something **wrong**, or that cannot
-tell, stops the search — so `Seq(Bearer(store), MTLS())` means "the token if
+tell, stops the search — so `Seq(Bearer(store), MTls())` means "the token if
 there is one, otherwise the certificate", and never "the token, and if anything
 goes wrong, the certificate".
 
@@ -524,7 +524,7 @@ Two rules hold everywhere:
   noticed by nobody.
 
 Only `Bearer` can carry one, because only a token has anywhere to put it. A
-header and a certificate name somebody and stop, so `Plain` and `MTLS` answer
+header and a certificate name somebody and stop, so `Plain` and `MTls` answer
 `frame.Whole()` and say so.
 
 **payday does not mint credentials.** Who may have one, and on what evidence,
@@ -873,7 +873,7 @@ stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild())
 own, err := app.Build(ungated.WithWatch(w), pd.AuditBuild())
 
 // Who is calling comes first: everything after it reads the frame.
-h := auth.Seq(auth.Bearer(sessions), auth.MTLS())
+h := auth.Seq(auth.Bearer(sessions), auth.MTls())
 chain := grpcx.Serving(ctx).
 	WithUnary(auth.InterceptorUnary(pd.App, h, resolver, auth.PublicDefault)).
 	WithStream(auth.InterceptorStream(pd.App, h, resolver, auth.PublicDefault)).

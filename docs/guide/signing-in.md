@@ -712,7 +712,7 @@ of your own (`WithCookie`) or `Insecure()`'s `pd_session` has no such guard.
 A deployment with a browser in front of it usually has services behind it:
 
 ```go
-auth.Seq(sessions.Handler(), auth.MTLS())
+auth.Seq(sessions.Handler(), auth.MTls())
 ```
 
 `Seq` takes the first handler that finds anything, and one that finds something
@@ -726,7 +726,7 @@ way never as whoever the certificate says.
 An app that also takes API tokens adds the third:
 
 ```go
-auth.Seq(sessions.Handler(), auth.Bearer(auth.Remote(client)), auth.MTLS())
+auth.Seq(sessions.Handler(), auth.Bearer(auth.Remote(client)), auth.MTls())
 ```
 
 Each reads a different place — a cookie, an `authorization` scheme, the peer's

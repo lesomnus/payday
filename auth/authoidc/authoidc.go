@@ -279,7 +279,7 @@ func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string, unt
 			}
 
 			// A presented token with no subject is malformed, even when a custom
-			// mapper could invent an identity. It must not fall through to MTLS.
+			// mapper could invent an identity. It must not fall through to [auth.MTls].
 			if t.Subject == "" {
 				return auth.Identity{}, fmt.Errorf("%s: the token names nobody", Method)
 			}
