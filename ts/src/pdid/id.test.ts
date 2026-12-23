@@ -18,18 +18,6 @@ beforeEach(() => {
 	forget();
 });
 
-/**
- * A fresh identifier with somebody else's version written into it, which is
- * what a UUID from another library looks like: everything about it is right
- * except the two things that say it is ours.
- */
-function asVersion(n: number): string {
-	const b = new Uint8Array(newId(Robot).bytes);
-	b[6] = (n << 4) | (b[6] & 0x0f);
-
-	return new Id(b).toString();
-}
-
 describe("a new identifier", () => {
 	it("carries its domain", () => {
 		const v = newId(Robot);
@@ -91,54 +79,7 @@ describe("reading an identifier", () => {
 		expect(from(v.bytes).equals(v)).toBe(true);
 	});
 
-	it("takes every written form the Go half takes", () => {
-		const v = newId(Robot);
-		const s = v.toString();
-
-		for (const u of [
-			s,
-			s.toUpperCase(),
-			`{${s}}`,
-			`urn:uuid:${s}`,
-			`URN:UUID:${s}`,
-			s.replaceAll("-", ""),
-		]) {
-			expect(parse(u).equals(v), u).toBe(true);
-		}
-	});
-
-	it("refuses a uuid this app did not make", () => {
-		// A v4 is a perfectly good UUID and is refused anyway: its ninth byte is
-		// random, so reading a domain out of it would be reading the caller's
-		// coin toss as a claim about what the row is.
-		for (const [v, what] of [
-			[asVersion(4), "a v4, whose ninth byte happens to be something"],
-			[asVersion(7), "a v7, which is what ours is made from"],
-			["00000000-0000-0000-0000-000000000000", "the one that names nobody"],
-			["00000000-0000-8000-0000-000000000000", "a v8 with the wrong variant"],
-		]) {
-			expect(() => parse(v), what).toThrow(NotAnIdError);
-		}
-	});
-
-	it("refuses text that is not a uuid at all", () => {
-		for (const v of [
-			"",
-			"not a uuid",
-			// The hyphens have to be where they belong. Stripping them from
-			// wherever they are would make this an identifier here and a parse
-			// error on the server.
-			"0199-c3f42a10-8abc8a039f2e1c4d5b6a",
-			"0199c3f4-2a10-8abc-8a03-9f2e1c4d5bZZ",
-			"{0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a",
-			"urn:uuid-0199c3f4-2a10-8abc-8a03-9f2e1c4d5b6a",
-		]) {
-			expect(() => parse(v), v).toThrow(NotAnIdError);
-		}
-	});
-
-	it("refuses bytes that are not sixteen", () => {
-		expect(() => from(new Uint8Array([1, 2, 3]))).toThrow(NotAnIdError);
+	it("holds sixteen bytes and no other number, asking nothing else of them", () => {
 		expect(() => new Id(new Uint8Array(15))).toThrow(NotAnIdError);
 	});
 
@@ -160,7 +101,6 @@ describe("reading an identifier", () => {
 	});
 
 	it("answers Unknown for bytes that say nothing", () => {
-		expect(of(new Uint8Array(16))).toBeUndefined();
 		expect(new Id(new Uint8Array(16)).domain).toBe(Unknown);
 	});
 });

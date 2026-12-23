@@ -57,6 +57,12 @@ func TestAFormerNameIsWhatIsGenerated(t *testing.T) {
 	x.Contains(out, `pdid.Formerly("test.TenantDomain", DomainDomain, "tenant-domain")`)
 	x.Contains(out, `pdid.Formerly("test.DOMAIN", DomainDomain, "d-o-m-a-i-n")`)
 	x.Contains(out, `{From: "tenantdomain", To: "domain"},`)
+
+	// And in the page, which is handed the same slugs.
+	ts := pdgen.Ts(s)
+	x.Contains(ts, `pdid.register("test.Domain", DomainDomain, "domain")`)
+	x.Contains(ts, `pdid.formerly("test.TenantDomain", DomainDomain, "tenant-domain")`)
+	x.Contains(ts, `pdid.formerly("test.DOMAIN", DomainDomain, "d-o-m-a-i-n")`)
 	x.Equal(1, strings.Count(out, "{From: "), "a table of the same name moves nowhere")
 
 	x.Equal([]pdgen.TableRename{{From: "tenantdomain", To: "domain"}}, pdgen.TableRenames(s))
@@ -73,6 +79,7 @@ func TestAFormerNameIsWhatIsGenerated(t *testing.T) {
 		x.NoError(err)
 		x.Contains(string(b), "var TableRenames = []rename.Table{}")
 		x.NotContains(string(b), "pdid.Formerly")
+		x.NotContains(pdgen.Ts(s), "pdid.formerly")
 	})
 }
 

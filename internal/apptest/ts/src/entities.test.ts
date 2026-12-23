@@ -11,8 +11,10 @@
 import type { DescService } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
+import { pdid, slug } from '@lesomnus/payday'
 import type { EntityDesc } from '@lesomnus/payday/store'
 
+import { RobotDomain } from '../gen/domains.js'
 import { entities, Cell, Robot, Thing } from '../gen/entities.js'
 import { RobotService, CellService } from '../gen/app/robot_svc_pb.js'
 import { ThingService } from '../gen/shared/thing_svc_pb.js'
@@ -39,6 +41,16 @@ describe('an entity declaration', () => {
 	it('says which RPCs it has by having them', () => {
 		expect(RobotService.method.list).toBeDefined()
 		expect(CellService.method).not.toHaveProperty('list')
+	})
+})
+
+// `Robot` was called Droid (`formerly`), and the server reads a slug written
+// then. How a former name is read is in payday's vectors; this
+// is that the generated module says it.
+describe('the domains', () => {
+	it('are read by the word a kind had before, and written by the one it has', () => {
+		expect(pdid.lookup('app.Droid')).toBe(RobotDomain)
+		expect(slug.parse('@acme/arm-01#droid').toString()).toBe('@acme/arm-01#robot')
 	})
 })
 

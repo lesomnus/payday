@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"google.golang.org/grpc/status"
 
@@ -51,6 +52,9 @@ var ErrAlias = errors.New("not an alias")
 // [AliasMaxLen]'s reason, since no DNS label may hold one.
 var aliasPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
 
+// whyPattern is what a string that is not of [aliasPattern] is told.
+const whyPattern = `must begin with a lowercase letter and hold only lowercase letters, digits and single hyphens, such as "arm-01"`
+
 // Validate reports whether `v` is an alias, and which rule it broke if not.
 //
 // This is the bare grammar and nothing else: what a database column holds and
@@ -66,7 +70,7 @@ func validate(part string, v string) error {
 	case len(v) > AliasMaxLen:
 		return &AliasError{Part: part, Why: fmt.Sprintf("must be at most %d characters", AliasMaxLen)}
 	case !aliasPattern.MatchString(v):
-		return &AliasError{Part: part, Why: `must begin with a lowercase letter and hold only lowercase letters, digits and single hyphens, such as "arm-01"`}
+		return &AliasError{Part: part, Why: whyPattern}
 	}
 
 	return nil
@@ -79,6 +83,12 @@ func validate(part string, v string) error {
 // aliases with "=" -- both in Go and in the database, where the column is
 // whatever was stored -- and normalizing on the way in is the only place it can
 // be done once.
+//
+// What is folded is the twenty-six letters. Anything outside ASCII is refused
+// before it, though two characters there fold into a letter an alias may hold
+// -- "İ" into "i", and the Kelvin sign into "k" -- because which do is a table
+// of Unicode's that each language carries its own reading of: JavaScript folds
+// the first into two characters. A page would refuse a name this took.
 func ParseAlias(v string) (string, error) {
 	return parseAlias(partAlias, v)
 }
@@ -188,12 +198,27 @@ const (
 )
 
 func parseAlias(part string, v string) (string, error) {
-	v = strings.ToLower(strings.TrimSpace(v))
+	v = strings.TrimSpace(v)
+	if !isASCII(v) {
+		return "", &AliasError{Part: part, Why: whyPattern}
+	}
+
+	v = strings.ToLower(v)
 	if err := validate(part, v); err != nil {
 		return "", err
 	}
 
 	return v, nil
+}
+
+func isASCII(v string) bool {
+	for i := range len(v) {
+		if v[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+
+	return true
 }
 
 // AliasError is a string that cannot be an alias, and which rule it broke.
