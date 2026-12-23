@@ -157,8 +157,9 @@ kebab-case (`{message: "SshKey", name: "key"}`). `pd gen` writes
 `pd.TableRenames`, which your `Migrate` hands `rename.Tables` before anything
 else -- the table moves with its rows, its indexes and the foreign keys named
 after it -- and registers each old name with `pdid.Formerly`, so that the old
-word and the old full name read back as this domain. `pd doctor` says so when
-nothing moves the table.
+word and the old full name read back as this domain, and in the page's
+`ts/gen/domains.ts` with `pdid.formerly`, so that `@acme/x#<old word>` is read
+there as well. `pd doctor` says so when nothing moves the table.
 
 - Keep the domain number. It is what identifiers, the trail and the archive
   hold, and it is the one thing a rename must not change.
