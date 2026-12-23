@@ -56,6 +56,21 @@ type ServerConfig struct {
 	// answer.
 	Timeout time.Duration `yaml:"timeout"`
 
+	// AllowReflection serves gRPC's reflection service, which is what lets
+	// grpcurl and the like ask the server what it offers without holding the
+	// protobuf definitions.
+	//
+	// It **shows the schema to anybody who can reach a listener**: every
+	// service, message and field, to a caller with no credential, since
+	// `auth.PublicDefault` answers reflection to anyone. No row is in it. It
+	// is off unless it is turned on.
+	//
+	// The app is what registers it, in the `Server.Grpc` that `pd new` writes,
+	// because a service is registered on a server and nothing here is handed
+	// one. An app that does not has a key that does nothing, which `pd doctor`
+	// says of one whose configuration file turns it on.
+	AllowReflection bool `yaml:"allow_reflection"`
+
 	// AllowGeneralWrites serves `Patch` and `Apply`, the two RPCs every
 	// generated service has that can write anything the schema holds. It is
 	// **off** unless it is turned on, and turning it on is a decision about the

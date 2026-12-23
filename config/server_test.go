@@ -40,8 +40,10 @@ func TestServerConfig(t *testing.T) {
 		// be wrong.
 		x.Len(vs, 1)
 
-		// And the general writes are closed: an unwritten field is a
-		// deployment that did not ask.
+		// And what a caller may reach for is off: an unwritten field is a
+		// deployment that did not ask, and neither of these is served to
+		// somebody who did not.
+		x.False(c.AllowReflection)
 		x.NotNil(c.Closed())
 	})
 	t.Run("what is said is given", func(t *testing.T) {

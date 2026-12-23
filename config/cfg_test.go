@@ -98,14 +98,9 @@ audit:
 		x.Contains(b.String(), "postgres://app:<redacted>@db/app")
 	})
 	t.Run("a key payday does not have is refused by its name", func(t *testing.T) {
-		for _, c := range []struct{ block, key, value string }{
-			{"server", "allow_reflection", "true"},
-			{"db", "dev_dsn", "postgres://app@db/dev"},
-		} {
-			p := write(t, t.TempDir(), "acme.yaml", c.block+":\n  "+c.key+": "+c.value+"\n")
-			_, err := cfg.New("acme", &App{}).Load(p, nil)
-			require.ErrorContains(t, err, c.block+"."+c.key+": nothing reads this key")
-		}
+		p := write(t, t.TempDir(), "acme.yaml", "db:\n  dev_dsn: postgres://app@db/dev\n")
+		_, err := cfg.New("acme", &App{}).Load(p, nil)
+		require.ErrorContains(t, err, "db.dev_dsn: nothing reads this key")
 	})
 	t.Run("config leaves out a block nothing in it was said about", func(t *testing.T) {
 		x := require.New(t)

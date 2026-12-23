@@ -28,16 +28,28 @@ and how a rename is carried.
 
 **It applies to you** if a deployment's configuration, or a `config.*Config` your
 code makes, holds one of the values below, or if a client reads the code of an
-error that a route of yours answers with `webcall.Refuse`. The first two are
-refused as the configuration is loaded, so by every command and not only by
-`serve`; run `<app> config` with each deployment's file and environment to see.
+error that a route of yours answers with `webcall.Refuse`. Most are refused as
+the configuration is loaded, so by every command and not only by `serve`; run
+`<app> config` with each deployment's file and environment to see.
 
-- **`server.allow_reflection` and `db.dev_dsn` are no keys.** Nothing ever read
-  them. A file that has one is refused, `nothing reads this key`; delete it. Code
-  that sets `AllowReflection` or `DevDsn` does not compile. In the environment
-  either is a line on stderr and no more: `<APP>_SERVER_ALLOW_REFLECTION`,
-  `<APP>_DB_DEV_DSN`. An app that wants reflection registers it on the server
-  `Grpc` makes: `reflection.Register(g)`.
+- **`db.dev_dsn` is no key.** Nothing ever read it. A file that has it is
+  refused, `nothing reads this key`; delete it. Code that sets `DevDsn` does not
+  compile. In the environment it is a line on stderr and no more:
+  `<APP>_DB_DEV_DSN`.
+- **`server.allow_reflection: true` needs a line in your app**, and does nothing
+  until it is there; `pd new` writes it now. In `cmd/serve.go`, at the end of
+  `Server.Grpc`, with `google.golang.org/grpc/reflection` imported:
+
+  ```go
+  if c.Server.AllowReflection {
+  	reflection.Register(g)
+  }
+  ```
+
+  It shows the schema to anybody who can reach a listener, with no credential.
+  A deployment that had the key on and does not want that takes it out before
+  the line goes in. `pd doctor` says when a configuration file in the app turns
+  the key on and nothing registers the service.
 - **A value below zero** is refused where it was read as the default or as off:
   the sizes, `limit` and `keepalive` of `server`; `db.max_open_conns` and
   `db.max_idle_conns`; `watch.drain_every`; every duration of `audit`, where a

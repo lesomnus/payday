@@ -1230,6 +1230,23 @@ missing: `limit.burst` with no `limit.rate`, `watch.drain_every` with no outbox,
 that turns a setting off in the environment clears what leans on it too. The one
 negative that means something is `server.timeout`'s, which is no deadline at all.
 
+### Letting a tool ask what is served
+
+`server.allow_reflection: true` serves gRPC's reflection service, so that
+`grpcurl` and the like need no `.proto` files. **It shows the schema to anybody
+who can reach a listener**: every service, message and field, with no credential
+asked, since `auth.PublicDefault` answers reflection to anyone. No row is in it.
+Off, which is the default, the service is not there and a call to it is
+`Unimplemented`.
+
+The app registers it, at the end of `Server.Grpc`:
+
+```go
+if c.Server.AllowReflection {
+	reflection.Register(g)
+}
+```
+
 ### The one setting with no default
 
 ```yaml
