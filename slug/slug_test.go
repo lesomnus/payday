@@ -29,88 +29,9 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
+// TestParse: which strings are slugs, and how each is written back, is in the
+// vectors (`internal/vectors`).
 func TestParse(t *testing.T) {
-	t.Run("reads every shape the format has", func(t *testing.T) {
-		for _, tc := range []struct {
-			v      string
-			what   string
-			tenant string
-			alias  string
-			domain pdid.Domain
-		}{
-			{"@acme/arm-01#robot", "all of it", "acme", "arm-01", Robot},
-			{"@acme/arm-01", "no domain, which the reader knows", "acme", "arm-01", pdid.Unknown},
-			{"@acme#tenant", "a tenant, which nothing is above", "", "acme", Tenant},
-			{"@arm-01", "neither, which the caller's context knows", "", "arm-01", pdid.Unknown},
-			{"arm-01", "not even the mark", "", "arm-01", pdid.Unknown},
-			{"acme/arm-01#robot", "all of it without the mark", "acme", "arm-01", Robot},
-		} {
-			t.Run(tc.what, func(t *testing.T) {
-				x := require.New(t)
-
-				v, err := slug.Parse(tc.v)
-				x.NoError(err)
-				x.Equal(tc.tenant, v.Tenant())
-				x.Equal(tc.alias, v.Alias())
-				x.Equal(tc.domain, v.Domain())
-				x.Equal(tc.tenant != "", v.HasTenant())
-				x.Equal(tc.domain != pdid.Unknown, v.HasDomain())
-			})
-		}
-	})
-
-	t.Run("folds the ways of writing one name into one name", func(t *testing.T) {
-		x := require.New(t)
-
-		want := slug.MustParse("@acme/arm-01#robot")
-		for _, v := range []string{
-			"@acme/arm-01#robot",
-			"  @acme/arm-01#robot  ",
-			"@ACME/Arm-01#Robot",
-			"acme/arm-01#robot",
-
-			// Room around the separators is the same untidiness as room around
-			// the whole thing, and normalizing is what makes two spellings one
-			// value.
-			"@acme / arm-01 # robot",
-		} {
-			u, err := slug.Parse(v)
-			x.NoError(err, "%q", v)
-			x.Equal(want, u, "%q named something else", v)
-		}
-	})
-
-	t.Run("refuses a part that is missing rather than untidy", func(t *testing.T) {
-		for _, tc := range []struct {
-			v    string
-			what string
-		}{
-			{"", "nothing at all"},
-			{"@", "the mark alone"},
-			{"/arm-01", "a tenant that is not there"},
-
-			// The form this came from built exactly this out of an empty
-			// tenant, and read it back as a slug with no tenant -- so one row
-			// had two names that were not the same string.
-			{"@/arm-01", "the same, marked"},
-
-			{"acme/", "an alias that is not there"},
-			{"#robot", "a kind of thing and nothing it applies to"},
-			{"@acme/arm-01#", "a hash that promises a kind of thing"},
-			{"@acme/robots/arm-01", "a tenant of a tenant"},
-			{"@acme/Arm_01", "an alias that is not one"},
-			{"@1cme/arm-01", "a tenant that is not one"},
-		} {
-			t.Run(tc.what, func(t *testing.T) {
-				x := require.New(t)
-
-				_, err := slug.Parse(tc.v)
-				x.Error(err)
-				x.Equal(codes.InvalidArgument, status.Code(err))
-			})
-		}
-	})
-
 	t.Run("says which half was wrong", func(t *testing.T) {
 		x := require.New(t)
 
@@ -131,117 +52,17 @@ func TestParse(t *testing.T) {
 	})
 }
 
-// TestRoundTrip is the asymmetry this had: parsing dropped the "@" and printing
-// never put it back, so a slug that went through both came out as a different
-// string than it went in as.
-func TestRoundTrip(t *testing.T) {
-	t.Run("printing a slug writes the mark that proves it is one", func(t *testing.T) {
-		x := require.New(t)
-
-		for _, v := range []string{
-			"@acme/arm-01#robot",
-			"@acme/arm-01",
-			"@acme#tenant",
-			"@arm-01",
-		} {
-			u := slug.MustParse(v)
-			x.Equal(v, u.String())
-			x.True(slug.Is(u.String()), "%q would be taken for an identifier", u)
-		}
-	})
-
-	t.Run("and reading it back names the same row", func(t *testing.T) {
-		x := require.New(t)
-
-		for _, v := range []string{
-			"@acme/arm-01#robot",
-			"  ACME/Arm-01  ",
-			"acme#tenant",
-			"arm-01",
-		} {
-			u := slug.MustParse(v)
-			w, err := slug.Parse(u.String())
-			x.NoError(err)
-			x.Equal(u, w)
-			x.Equal(u.String(), w.String())
-		}
-	})
-
-	t.Run("a slug that names nothing prints as nothing", func(t *testing.T) {
-		x := require.New(t)
-
-		var z slug.Slug
-		x.True(z.IsZero())
-		x.Equal("", z.String())
-		x.False(slug.MustParse("@arm-01").IsZero())
-	})
-}
-
-func TestIs(t *testing.T) {
+// TestZero: a slug that names nothing, which only Go has.
+func TestZero(t *testing.T) {
 	x := require.New(t)
 
-	// The whole reason the mark exists: a UUID and an alias cannot be told
-	// apart by looking at them, so something has to say.
-	const id = "abcd1234-2a10-8abc-8a03-9f2e1c4d5b6a"
-	x.NoError(slug.Validate(id), "the overlap this guards is gone; re-read the package comment")
-
-	x.False(slug.Is(id))
-	x.True(slug.Is("@"+id), "a name that looks like an identifier is still a name")
-	x.True(slug.Is("@acme/arm-01"))
-	x.True(slug.Is("  @acme/arm-01"))
-	x.False(slug.Is("acme/arm-01"))
-	x.False(slug.Is(""))
-}
-
-func TestNew(t *testing.T) {
-	t.Run("takes the parts and normalizes them", func(t *testing.T) {
-		x := require.New(t)
-
-		v, err := slug.New("  Acme ", "Arm-01", Robot)
-		x.NoError(err)
-		x.Equal("@acme/arm-01#robot", v.String())
-	})
-
-	t.Run("an empty part is one left to the reader", func(t *testing.T) {
-		x := require.New(t)
-
-		v, err := slug.New("", "arm-01", pdid.Unknown)
-		x.NoError(err)
-		x.False(v.HasTenant())
-		x.False(v.HasDomain())
-		x.Equal("@arm-01", v.String())
-	})
-
-	t.Run("refuses a part that cannot be a name", func(t *testing.T) {
-		x := require.New(t)
-
-		_, err := slug.New("acme", "", Robot)
-		x.ErrorIs(err, slug.ErrAlias)
-
-		_, err = slug.New("ACME CORP", "arm-01", Robot)
-		x.ErrorIs(err, slug.ErrAlias)
-		x.Contains(err.Error(), "tenant")
-	})
+	var z slug.Slug
+	x.True(z.IsZero())
+	x.Equal("", z.String())
+	x.False(slug.MustParse("@arm-01").IsZero())
 }
 
 func TestDomain(t *testing.T) {
-	t.Run("one that was left out is taken from where it was read", func(t *testing.T) {
-		x := require.New(t)
-
-		v, err := slug.MustParse("@acme/arm-01").Expect(Robot)
-		x.NoError(err)
-		x.Equal(Robot, v.Domain())
-		x.Equal("@acme/arm-01#robot", v.String())
-	})
-
-	t.Run("one that agrees is kept", func(t *testing.T) {
-		x := require.New(t)
-
-		v, err := slug.MustParse("@acme/arm-01#robot").Expect(Robot)
-		x.NoError(err)
-		x.Equal(Robot, v.Domain())
-	})
-
 	t.Run("one that disagrees is refused, not obeyed", func(t *testing.T) {
 		x := require.New(t)
 

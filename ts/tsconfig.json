@@ -12,6 +12,9 @@
 		"noFallthroughCasesInSwitch": true,
 		"verbatimModuleSyntax": true,
 		"isolatedModules": true,
+
+		// For `src/vectors.test.ts`, which reads the file the Go tests read.
+		"resolveJsonModule": true,
 		"declaration": true,
 		"skipLibCheck": true,
 		"noEmit": true,
