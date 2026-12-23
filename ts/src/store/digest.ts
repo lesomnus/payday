@@ -9,7 +9,8 @@
 // page. These two are in all three, and they are the whole of what this module
 // needs from outside the language.
 declare const crypto: {
-	readonly subtle: { digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer> }
+	// Absent in a page that is not a secure context.
+	readonly subtle?: { digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer> }
 }
 
 declare const TextEncoder: { new (): { encode(v: string): Uint8Array } }
@@ -23,6 +24,11 @@ declare const TextEncoder: { new (): { encode(v: string): Uint8Array } }
  * of names one browser profile will ever hold.
  */
 export async function digest(v: string): Promise<string> {
+	if (crypto.subtle === undefined) {
+		throw new Error(
+			'payday: no crypto.subtle, which names the local store; a page has it only in a secure context: https:// or localhost',
+		)
+	}
 	const out = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))
 
 	let s = ''
