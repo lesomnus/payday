@@ -59,8 +59,9 @@ regretted it:
 - **A unary call has a deadline**, the server's call timeout for one that named
   none, and a large file on a slow connection is a call that times out.
 
-An upload over HTTP is streamed into the store, has a limit of its own, and is
-not a call's worth of time. What the row is written with is then a digest --
+An upload over HTTP is a body and not a message, has a limit of its own, and is
+not a call's worth of time. On a bucket it does not reach the server at all: the
+client sends it straight there ([section 2](#2-turning-it-on)). What the row is written with is then a digest --
 a few dozen bytes -- in an ordinary call that is held to everything a call is.
 
 The one exception is `embedded`, the other half of `payday.Asset`: a file small
@@ -81,6 +82,7 @@ assets:
   max_embedded_size: 65536      # 64 KiB
   redirect_ttl: 5m              # a download URL a bucket signed is good for
   upload_ttl: 5m                # an upload URL a bucket signed is good for
+  upload_through_server: false  # true: where a bucket signs no upload, take it here
 ```
 
 Only `dir` -- or `database`, below -- has to be written; the rest are the
@@ -176,9 +178,9 @@ be told about it.
   bucket to the one shared `blob/` where it has not got them, and the upload
   deleted), and a claim of any other tenant finds nothing there. flob signs
   one only where it has seen the bucket check the checksum
-  (`S3Config.DirectAdd`; see flob's `s3.md`); otherwise, and for a file over 5
-  GiB, the client is sent to the server's own upload path as on every other
-  store.
+  (`S3Config.DirectAdd`; see flob's `s3.md`), and what happens where it has not
+  is [below](#a-bucket-that-will-not-sign). A file over 5 GiB, more than one
+  `PUT` takes, is refused at the ask: 413, `TOO_LARGE`.
 - **Down.** An admitted `GET` of a file is answered `307` to a URL the bucket
   signed, good for `redirect_ttl`, and the bytes go from the bucket to the
   client. A client that asks where the file is instead
@@ -199,18 +201,69 @@ What the operator gives the bucket for this:
   credential (`credentials: 'omit'`), and `content-length` is the browser's
   own. No response header has to be exposed. For MinIO,
   `MINIO_API_CORS_ALLOW_ORIGIN=https://app.example`.
-- **The rights of the server's own credential over `up/`** as well as over
-  `blob/`, `refs/` and `trash/`: it reads an upload, copies it to `blob/` and
-  deletes it. A policy written for the keys a payday before this used names
-  `up/` too.
+- **The rights of the server's own credential**, under the store's prefix:
+  - `blob/`, `refs/` and `trash/`: read, write and delete.
+  - `up/`: read, write and delete. A claim reads an upload, copies it to
+    `blob/` and deletes it; an upload is signed with this credential, so the
+    client's `PUT` needs its right to write; and **erasing a file deletes the
+    tenant's upload of it**, so `s.Assets.Erase` fails without the right to
+    delete, whether or not there was an upload.
+  - `probe/`: write and delete. flob writes `probe/checksum` to see that the
+    bucket refuses bytes that are not their checksum's, before it signs an
+    upload. Without the right to write it, nothing is signed; without the right
+    to delete it, one small object stays.
+  - Listing the bucket, for `s.Assets.Empty` and a reclaim.
 - **A lifecycle rule, if it wants one**, knowing that an upload straight to
   the bucket is kept under `up/` until a row of its tenant claims it, and
   that flob's reclaim removes one older than its grace ([section 9](#9-when-a-file-goes)):
   a rule that expires `up/` after longer than that grace does the same. A rule
   on `blob/` is a rule on files rows hold.
 
+### A bucket that will not sign
+
+A bucket is chosen so that files do not pass through the server. So one that
+signs no upload is refused, and not worked around:
+
+| what the bucket says to the probe | `serve`, as it starts | an ask |
+| --- | --- | --- |
+| no: a credential without the right to `probe/`, a bucket that stores bytes that are not their checksum's, `S3DirectAddNever` | does not start, and says what the bucket answered | `FailedPrecondition`, `NO_DIRECT_UPLOAD` |
+| nothing: it cannot be reached, or answers 5xx or 429 | starts, and logs a warning | `Unavailable`, with a delay to ask again after |
+
+A client does nothing about the first: it does not ask again, nor send the bytes
+elsewhere, but says that files cannot be uploaded now. The cause is on the
+server's log, at `ERROR`, for the operator: once for each cause and again each
+hour it lasts, not once a request. After it is put right an ask finds out within
+a minute, with no restart.
+
+The start asks what the probe asks and no more. It **does not prove the right to
+write `up/`**: a URL signed by a credential without it is refused by the bucket
+as the client uses it, `403`, which no log of the server's has. Upload one file
+after changing a policy. Stores of your own that route a tenant to a bucket are
+asked at the start only if they have an `Unwrap() flob.Stores`, or answer
+`CheckPresign` themselves; an ask is refused alike without either.
+
+**`upload_through_server: true`** takes the uploads here instead, wherever the
+bucket signs none, for either reason, with a warning on the log in place of the
+error. Each upload is then written whole to the server's temporary directory
+(`S3Config.SpoolDir`, or `TMPDIR`) before it is sent to the bucket, since its
+digest comes first: room for `max_upload_size` times the uploads at once, which
+a container may not have. It is for a bucket that cannot be made to check a
+checksum. A bucket that signs is sent the uploads directly whether or not it is
+set, and a directory or a database, which cannot sign, has every upload through
+the server without it.
+
+That is what an ask answers. The server's own upload path takes a `POST` of bytes
+on every store ([section 3](#3-up-told-read-down)), and on a bucket it goes
+through the same temporary directory: it is what a client that cannot read its
+file twice uses.
+
+### How long a signed URL is good for
+
 Whoever holds a signed URL uses it until it expires -- downloads the file, or
-uploads those exact bytes -- so both are kept short; neither is taken back.
+uploads those exact bytes -- so both are kept short; neither is taken back,
+[by an erasure either](#9-when-a-file-goes).
+
+### In the sandbox
 
 The sandbox -- the server inside a page -- has no listener, and serves the
 page the same handler another way: each request a page's file client would
@@ -250,12 +303,16 @@ It is answered 200 with one of three:
   send. It is the answer an upload of the bytes would have had.
 - **`upload` to a URL**: the bucket's, signed for the tenant's namespace. Send
   the bytes as the whole body, with exactly those headers and nothing else --
-  no credential of the app's -- before `expires`. 2xx is done, and so is 412.
+  no credential of the app's -- before `expires`. 2xx is done, and anything else is a refusal.
   The file is then the tenant's upload and in no namespace yet: a row of that
   tenant claims it, and it downloads from then on. Sending the same bytes
   again is harmless, and an ask before the claim is signed again.
 - **`upload` to a path**: the server's own upload path, with the tenant's
-  identifier in it. Send the bytes there, as below.
+  identifier in it, on a store that cannot sign. Send the bytes there, as
+  below.
+
+A bucket that can sign and does not is a refusal, `NO_DIRECT_UPLOAD` or
+`Unavailable` ([section 2](#a-bucket-that-will-not-sign)).
 
 Only the tenant's namespace is asked. A digest another tenant holds -- which
 the store keeps once for every tenant, in its pool -- is answered as one
@@ -332,8 +389,10 @@ curl http://localhost:8080/assets/01a257fa-…/sha256:9f86… \
   -H 'Authorization: Bearer …' -o report.pdf
 ```
 
-`Range` is answered 206, an `If-None-Match` of the ETag 304, and `HEAD` with the
-length and no body. The headers are the handler's own; see
+From a store that signs nothing, `Range` is answered 206 and an `If-None-Match`
+of the ETag 304. On a store that signs URLs a `GET` is answered `307` to the
+bucket whatever it carries, and the bucket answers both. `HEAD` is the length
+and no body, on every store. The headers are the handler's own; see
 [section 8](#8-the-limits-which-are-decisions).
 
 **Where it is.** A `GET` with `Accept: application/json`, and no other type,
@@ -495,8 +554,9 @@ file to be in. A message that holds itself is accepted with the rest: what is
 walked is the value, which ends where the type need not.
 
 **A write that fails after the claim** -- refused behind the gate, or by the
-database -- leaves the file in the namespace with no row referring to it, as
-it was before the claim. Nothing takes it away
+database -- leaves the file in the namespace with no row referring to it. One uploaded
+straight to a bucket was in no namespace before the claim and is in the tenant's
+after it, so a reclaim no longer takes it. Nothing takes it away
 ([section 9](#9-when-a-file-goes)); the same digest written again finds it.
 
 ### An image, with its original and its sizes
@@ -894,7 +954,8 @@ a download. A panic while the bytes move is logged as a call's is and answered
   until it expires.
 - **Straight to the bucket only on S3**, and one `PUT` a file: at most 5 GiB,
   the limit of one, and never multipart, since a multipart object's checksum
-  is not of its bytes. The bucket has to be reachable by the clients, and its
+  is not of its bytes. A larger file is refused at the ask, 413, whatever
+  `max_upload_size` says. The bucket has to be reachable by the clients, and its
   CORS opened for a page (section 2). A URL signed for an upload sends those
   bytes and no others, for that tenant, by whoever holds it, until it expires.
 - **A file uploaded straight to the bucket is the tenant's upload, in no
@@ -958,11 +1019,20 @@ once. A digest you keep somewhere the schema's columns do not say -- a column
 of your own -- is not read: ask your own rows, and call `s.Assets.Erase(ctx,
 tenant, digests...)`, which asks no row. Not inside the transaction: a
 rollback brings rows back, and no file. A tenant that leaves is
-`s.Assets.Empty(ctx, tenant)`, everything its namespace holds, beside the
-trail's `PurgeTenant`. An erased file cannot be downloaded from the namespace from
-the moment the call returns, nor claimed while no other namespace holds the
-same bytes; its bytes go at once on a memory store, as a rule
-with the erase on a directory store, and otherwise at the store's reclaim.
+`s.Assets.Empty(ctx, tenant)`, everything its namespace holds and every upload
+of its own no row claimed, beside the trail's `PurgeTenant`.
+
+An erased file cannot be downloaded from the namespace from the moment the call
+returns, nor claimed for the tenant, though another tenant holds the same bytes
+and though the same bytes were sent straight to the bucket again: that upload is
+erased with it. Its bytes go at once on a memory store, as a rule with the erase
+on a directory store, and otherwise at the store's reclaim.
+
+**A URL signed earlier works until it expires.** Erasing asks the bucket to take
+none back: a download URL serves the bytes for the rest of its `redirect_ttl`,
+as long as the bucket has them, and an upload URL takes the same bytes again for
+the rest of its `upload_ttl`, after which a row of the tenant can claim them. To
+be sure of a file forgotten, let both pass, erase again, and reclaim.
 
 ## 10. From a page
 
@@ -1008,8 +1078,8 @@ it as a method's is, so an app behind a proxy at a prefix is one address for
 both. `fetch` is the platform's when none is given. `headers` is a record or a
 function asked on every request to the server; `path` is `assets.path` when it
 is not `/assets/`. `directFetch` is what a request to the bucket is sent with:
-the platform's `fetch` unless given, and never the page's `fetch` -- the one a
-page has add its credential -- with `credentials: 'omit'` and only the headers
+the platform's `fetch` unless given, and not the page's `fetch` -- the one a
+page has add its credential -- unless the platform has none, with `credentials: 'omit'` and only the headers
 the server said.
 
 **Up, and onto a row.**

@@ -140,6 +140,11 @@ spin:
 # `max_upload_size` and `max_embedded_size` are bytes; `redirect_ttl` and
 # `upload_ttl` are how long a download and an upload URL a bucket signed are
 # good for, on a store that signs them.
+#
+# On a store that signs them, nothing uploaded passes through this server, and
+# one that turns out not to sign is refused as `serve` starts.
+# `upload_through_server: true` takes the uploads here instead.
+#
 # A file nothing refers to is not removed. The store's own reclaim takes only
 # bytes no namespace holds (an upload straight to a bucket no row claimed);
 # a file in a tenant's namespace stays until the app erases it.
@@ -152,3 +157,4 @@ spin:
 #   max_embedded_size: 65536
 #   redirect_ttl: 5m
 #   upload_ttl: 5m
+#   upload_through_server: false

@@ -30,16 +30,16 @@ import (
 // assetName is the message a file is written as.
 var assetName = (&pdpb.Asset{}).ProtoReflect().Descriptor().FullName()
 
-// IsAsset is whether a value of `fd` is one `payday.Asset`: the column is the
+// isAssetField is whether a value of `fd` is one `payday.Asset`: the column is the
 // file, and not a document that holds files.
-func IsAsset(fd protoreflect.FieldDescriptor) bool {
+func isAssetField(fd protoreflect.FieldDescriptor) bool {
 	return !fd.IsList() && !fd.IsMap() && fd.Message() != nil && fd.Message().FullName() == assetName
 }
 
 // Holds is whether the value of `fd` in `m` holds a `payday.Asset` that is
 // set, at any depth: an asset message present, an element of a list of them,
 // a value of a map. What a write of the field would have [ClaimIn] claim.
-// A field that is one asset is not asked about here; see [IsAsset].
+// A field that is one asset is not asked about here; see [isAssetField].
 func Holds(m protoreflect.Message, fd protoreflect.FieldDescriptor) bool {
 	held := false
 	_ = walkField(m, fd, "", func(string, protoreflect.Message, func(*pdpb.Asset)) error {

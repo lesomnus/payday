@@ -128,6 +128,60 @@ func (s store) Renew(ctx context.Context, key string, idle time.Time) error {
 Whatever your `Put` did to keep a renewal from bringing a session back -- a
 look for the row first, a mark on a deleted one -- goes, and `Put` is an insert.
 
+## An upload to a bucket does not fall back to the server
+
+**It applies to you** if your app keeps its files in a store that signs uploads:
+flob's `S3Stores`, handed to `c.Assets.On`. A directory, a database and memory
+are as they were.
+
+An ask that the bucket would not sign was answered with the server's own upload
+path, and the bytes went through the server with nothing said. It is refused:
+
+- **`serve` does not start** on a bucket that refuses flob's probe, with
+
+  ```
+  assets: the file store can take an upload straight from a client and will not (presigned upload unavailable: s3 probe checksum: PUT probe/checksum: 403 Forbidden: ...); ...
+  ```
+
+  Most often the server's credential has no right to `probe/`: give it one to
+  write and delete there, beside `blob/`, `refs/`, `trash/` and `up/`
+  ([the list](guide/files.md#2-turning-it-on)). A bucket that does not answer is
+  logged and served.
+- **While it serves**, the ask is `FailedPrecondition` for the reason
+  `NO_DIRECT_UPLOAD`, with the cause on the log at `ERROR`; or `Unavailable`,
+  with a delay, where the bucket did not answer.
+- **To have the uploads through the server**, as they were, write
+  `assets.upload_through_server: true`. A server on
+  `S3Config{DirectAdd: flob.S3DirectAddNever}` needs it to start.
+
+A `serve` of yours asks this in `s.Assets.Check(ctx)`, which `pd new` wrote only
+where `db.migrate` is off. Call it after `Migrate` too:
+
+```go
+if c.Db.Migrate {
+	if err := Migrate(ctx, s); err != nil {
+		return err
+	}
+	if err := s.Assets.Check(ctx); err != nil {
+		return err
+	}
+}
+```
+
+Also of a bucket:
+
+- **Erasing a file deletes the tenant's unclaimed upload of it**, and
+  `s.Assets.Empty` all of the tenant's, so the credential needs the right to
+  delete under `up/`: without it `Erase` fails.
+- **A file over 5 GiB** is refused at the ask, `TOO_LARGE`.
+- **A 412 from the bucket** is a refusal in both file clients, not an upload done.
+  Nothing payday signs is answered so.
+- **Stores of your own** that implement `flob.NamespaceUploader` need its
+  `DropUploads`.
+
+`asset.IsAsset` is not exported. A generated gate does not call it; code of yours
+that did compares `fd.Message().FullName()` with `payday.Asset`.
+
 ## `pd gen --check` writes nothing, and `-o json` is not an app's to replace
 
 **It applies to you** if a script relies on `go tool pd gen --check` leaving the
