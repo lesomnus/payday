@@ -130,8 +130,7 @@ func registered() Language {
 // Guard is what a subscriber is held to before a row is projected for it, by
 // the method that reads a row of its kind (`<Entity>Service/Get`), as a call
 // to that method would be held to it on the way in. A search holds each type
-// it reads to the same, by the type's `List`. In the order the interceptors
-// apply them:
+// it reads to the same, by the type's `List`. The rules are:
 //
 //   - who is calling, as authentication decided it of the method gRPC
 //     dispatched and could not decide of this one: a caller with no frame is
@@ -143,6 +142,11 @@ func registered() Language {
 //   - and what the policy says -- whose answer is the scope the row is read
 //     in -- with a represented call that is not delegated asked of both its
 //     parties, as `gate.Decide` asks them.
+//
+// They are asked in that order, which is not the interceptors' own -- a server
+// asks what is closed last. Every one has to allow the read, so the order
+// decides only which refusal is answered, and the policy, which may read rows,
+// is asked only of a read the others let through.
 //
 // A row a subscriber is sent is a read the stream makes on its behalf, and
 // gRPC dispatched the stream and not the read, so none of the interceptors
@@ -176,8 +180,8 @@ type Guard struct {
 	Policy gate.Policy
 }
 
-// Allow holds the read of `method` to every rule, in the order the
-// interceptors apply them, and answers with the context it is made in.
+// Allow holds the read of `method` to every rule, in the order [Guard] names
+// them, and answers with the context it is made in.
 func (g Guard) Allow(ctx context.Context, method string) (context.Context, error) {
 	// Who is calling first, where the authentication interceptor stands. It
 	// decided this of the method gRPC dispatched alone, and is not asked
