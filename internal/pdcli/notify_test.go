@@ -43,6 +43,7 @@ func TestNotifyTenancyDeclarations(t *testing.T) {
 		{name: "missing tenant field", tenancy: "tenanted: {}", wantError: "notify.tenanted"},
 		{name: "tenant field", tenancy: `tenanted: {field: "tenant_id"}`},
 		{name: "global", tenancy: "global: {}", global: true},
+		{name: "global with open writes", tenancy: "global: {writes: {}}", wantError: "notify.global: writes"},
 		{name: "both", tenancy: "global: {} tenanted: {}", wantError: "oneof"},
 		{name: "old bool", tenancy: "global: true", wantError: "unexpected token"},
 		{name: "unknown edge", tenancy: `tenanted: {via: "owner.tenant"}`, wantError: "notify.tenanted"},
@@ -160,6 +161,8 @@ func TestGeneratedGlobalNotification(t *testing.T){
     add:=app.NotificationAddRequest_builder{Topic:topic,Kind:"done",IdempotencyKey:"one"}.Build()
     v,err:=service.Add(ctx,add);require.NoError(t,err);require.Empty(t,v.GetTenantId())
     retry,err:=service.Add(ctx,add);require.NoError(t,err);require.True(t,proto.Equal(v,retry))
+    // The service writes the record through the gate, and a caller does not.
+    _,err=server.Walled.NotificationRecord().Add(ctx,&app.NotificationRecordAddRequest{});require.Equal(t,codes.PermissionDenied,status.Code(err));require.ErrorContains(t,err,"written through NotificationService")
     var wg sync.WaitGroup
     failures:=make(chan error,6)
     for range 6{wg.Go(func(){got,err:=service.Add(ctx,add);if err==nil && !proto.Equal(v,got){err=status.Error(codes.Internal,"different publication")};failures<-err})};wg.Wait()

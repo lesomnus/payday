@@ -615,12 +615,15 @@ starts one and runs it.
 generated operations of an entity the relations do not decide. Anything else
 on such a service, added later, needs a line of its own. A method of an
 entity's service that the walk does not know is reported as such: either
-payday generates it and `pdtest` must learn it, or it is yours.
+payday generates it and `pdtest` must learn it, or it is yours. Each generated
+write of an entity whose schema says `global: {}` and not `writes` is excepted
+too: the gate refuses it before the relations are asked.
 
 ```go
 var except = map[string]string{
 	"app.AuditService":              "the trail: a recording entity, which no pattern selects",
 	"/app.TenantService/Add":        "the gate refuses it Unimplemented to everybody",
+	"/app.FleetService/Add":         "the gate refuses it PermissionDenied to everybody: its schema says `global: {}`",
 	"/app.RobotService/Move":        "this app's own: reads through the sink's Get and writes through its Patch",
 	"/payday.ResourceService/Watch": "the resource stream: held by a test of the projector",
 	// …

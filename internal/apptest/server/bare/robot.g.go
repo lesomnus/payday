@@ -3974,6 +3974,104 @@ func (s FleetServiceServer) Add(ctx context.Context, req *apptest.FleetAddReques
 	return v, nil
 }
 
+// FleetAddManyMax is the most items one AddMany of Fleet carries.
+const FleetAddManyMax = 1000
+
+// fleetAddManyRows is how many rows one INSERT of an AddMany
+// writes: as many as fit in what a statement binds on every engine, and
+// no more than a few hundred.
+const fleetAddManyRows = 500
+
+// AddMany adds every item as Add would add it, in one transaction: all of
+// the rows or none of them -- in a transaction this joined, by that one's
+// commit being refused when this fails partway. The rows come back in the
+// order of the items, each recorded as soon as its statement holds.
+//
+// An item that cannot be a row is refused naming the item, before anything
+// is written. A refusal by the database is the whole statement's, and does
+// not say which row it was about.
+func (s FleetServiceServer) AddMany(ctx context.Context, req *apptest.FleetAddManyRequest) (*apptest.FleetAddManyResponse, error) {
+	if s.admission != nil {
+		ctx = request(ctx, req)
+	}
+	items := req.GetItems()
+	if len(items) > FleetAddManyMax {
+		return nil, status.Errorf(codes.InvalidArgument, "items: at most %d in one call, and there are %d", FleetAddManyMax, len(items))
+	}
+	if len(items) == 0 {
+		return apptest.FleetAddManyResponse_builder{}.Build(), nil
+	}
+
+	tx, err := join(ctx, s.Db, true, s.admission != nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Close()
+
+	st := s
+	st.Db = tx.Db
+
+	images := s.images(apptest.FleetService_AddMany_FullMethodName).Value
+	qs := make([]*ent.FleetCreate, len(items))
+	dss := make([][]func(v *apptest.Fleet), len(items))
+	stored := make([]*ent.Fleet, len(items))
+	for i, item := range items {
+		q, ds, err := st.create(ctx, item)
+		if err != nil {
+			return nil, ItemError(i, err)
+		}
+		if images {
+			q.Stored(&stored[i])
+		}
+		qs[i], dss[i] = q, ds
+	}
+
+	tx.Writing()
+	out := make([]*apptest.Fleet, 0, len(qs))
+	for lo := 0; lo < len(qs); lo += fleetAddManyRows {
+		hi := min(lo+fleetAddManyRows, len(qs))
+		vs, err := st.Db.Fleet.CreateBulk(qs[lo:hi]...).Save(ctx)
+		if err != nil {
+			if err, ok := err.(*ent.ConstraintError); ok {
+				if sqlgraph.IsUniqueConstraintError(err) {
+					return nil, status.Error(codes.AlreadyExists, "Fleet already exists")
+				}
+				if sqlgraph.IsForeignKeyConstraintError(err) {
+					return nil, status.Error(codes.NotFound, "Fleet: referenced entity not found")
+				}
+			}
+			return nil, err
+		}
+
+		for j, u := range vs {
+			i := lo + j
+			v := u.Proto()
+			for _, d := range dss[i] {
+				d(v)
+			}
+			out = append(out, v)
+
+			var value *apptest.Fleet
+			if stored[i] != nil {
+				value = s.image(stored[i].Proto())
+			}
+			if err := record(ctx, s.Rec, s.admission, st.Db, Change{
+				Entity: "app.Fleet",
+				By:     apptest.FleetService_AddMany_FullMethodName,
+				Key:    u.Id,
+				Value:  value,
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return apptest.FleetAddManyResponse_builder{Items: out}.Build(), nil
+}
+
 // FleetAddRule is what a layer in front says about one row an Add of Fleet
 // would write: the request to write it with -- the one it was handed, or a
 // copy it changed -- or a refusal. Nil is the request it was handed.
@@ -4004,6 +4102,36 @@ func (s fleetAddRuled) Add(ctx context.Context, req *apptest.FleetAddRequest) (*
 		r = req
 	}
 	return s.FleetServiceServer.Add(ctx, r)
+}
+
+func (s fleetAddRuled) AddMany(ctx context.Context, req *apptest.FleetAddManyRequest) (*apptest.FleetAddManyResponse, error) {
+	items := req.GetItems()
+	if len(items) > FleetAddManyMax {
+		return nil, status.Errorf(codes.InvalidArgument, "items: at most %d in one call, and there are %d", FleetAddManyMax, len(items))
+	}
+
+	rs := make([]*apptest.FleetAddRequest, len(items))
+	for i, item := range items {
+		r, err := s.rule(ctx, item)
+		if err != nil {
+			return nil, ItemError(i, err)
+		}
+		if r == nil {
+			r = item
+		}
+		rs[i] = r
+	}
+	out := &apptest.FleetAddManyRequest{}
+	req.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Name() != "items" {
+			out.ProtoReflect().Set(fd, v)
+		}
+		return true
+	})
+	out.ProtoReflect().SetUnknown(req.ProtoReflect().GetUnknown())
+	out.SetItems(rs)
+
+	return s.FleetServiceServer.AddMany(ctx, out)
 }
 
 func (s FleetServiceServer) Get(ctx context.Context, req *apptest.FleetGetRequest) (*apptest.Fleet, error) {
@@ -4122,6 +4250,16 @@ var fleetOrmEntity = ormpatch.MustEntityOf(apptest.File_app_robot_proto, "Fleet"
 
 var fleetPatchColumns = entpatch.Columns{
 	1: entFleet.FieldId, 4: entFleet.FieldAlias, 14: entFleet.FieldDateErased}
+
+func (s FleetServiceServer) Apply(ctx context.Context, req *apptest.FleetApplyRequest) (*apptest.Fleet, error) {
+	if s.admission != nil {
+		ctx = request(ctx, req)
+	}
+	if !req.HasPatch() {
+		return nil, status.Errorf(codes.InvalidArgument, "%s", ormpatch.ErrNoPatch)
+	}
+	return s.apply(ctx, req.GetRef(), req.GetPatch(), apptest.FleetService_Apply_FullMethodName)
+}
 
 func (s FleetServiceServer) key(ctx context.Context, db *ent.Client, ref *apptest.FleetRef) (uuid.UUID, error) {
 	if ref.HasId() {

@@ -493,6 +493,8 @@ func (e Entity) message(domain int) string {
 		b.WriteString("    // answer and it has to be written, because that is the one that\n")
 		b.WriteString("    // shows every row to everybody when it is wrong.\n")
 	case e.Global:
+		b.WriteString("\n    // Read by a caller of any tenant, and its generated writes refused to\n")
+		b.WriteString("    // every one. `global: {writes: {}}` opens them, to any tenant too.\n")
 		b.WriteString("    global: {}\n")
 	}
 	if e.Watch {

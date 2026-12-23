@@ -65,6 +65,9 @@ func CheckNotify(n *pdpb.Notify, past *pdpb.Past, domains *pdpb.Domains) error {
 	if t := n.GetTenanted(); t != nil && (t.GetVia() != "" || t.GetStamp() != "" || len(t.GetField()) != 1 || t.GetField()[0] != "tenant_id") {
 		return fmt.Errorf("notify.tenanted: notification records use field: \"tenant_id\"; via, stamp and other fields do not exist on these records")
 	}
+	if n.GetGlobal().HasWrites() {
+		return fmt.Errorf("notify.global: writes: a notification is published through NotificationService and written by no caller any other way, so there is nothing to open. Say `global: {}`")
+	}
 	for _, v := range []struct {
 		name string
 		n    uint32

@@ -269,9 +269,11 @@ under its frame is on the trail as the account's write.
 
 Such a row has no wall of its own. Declared `global`, it is behind none for
 anybody: a membership's call reads it through its generated methods as readily
-as the account's own does. Keep those methods closed to every role in your
-policy, so that what reads and writes it is the account's own methods, which
-read what they declare.
+as the account's own does. Its generated writes are refused to every caller
+unless the schema says `global: {writes: {}}`, and the account's own method, a
+layer beneath the gate, writes it all the same. Its reads are open, so keep
+those methods closed to every role in your policy: what reads it is then the
+account's own methods, which read what they declare.
 
 What an account's answer makes **in a tenant** -- the membership an accepted
 invitation is -- is written there as the deployment, through the server it
@@ -338,6 +340,6 @@ has the setup.
 - **Accounts of two identity providers.** An account is one identifier of one
   directory: a `pdid`, which is what a directory built on payday issues.
 - **A wall of an account's own.** An entity whose rows are an account's rather
-  than a tenant's is declared `global`, and its generated methods are the
+  than a tenant's is declared `global`, and its generated reads are the
   policy's to close; there is no tenancy that narrows a membership's reads to
   its account's rows.

@@ -178,6 +178,10 @@ type Entity struct {
 	// thing the schema had to say out loud.
 	IsGlobal bool
 
+	// OpenWrites says the generated writes of a global entity are for callers:
+	// `global: {writes: {}}`. See [Entity.closed].
+	OpenWrites bool
+
 	// IsHard says `Erase` loses the row, which is the other thing the schema
 	// has to say out loud. Saying nothing is soft, and an entity that carries
 	// no field to be softly erased by is refused; see [Schema.checkErase].
@@ -843,6 +847,7 @@ func read(e graph.Entity, m *protogen.Message) (*Entity, error) {
 
 	case opts.HasGlobal():
 		v.IsGlobal = true
+		v.OpenWrites = opts.GetGlobal().HasWrites()
 
 	case opts.HasTenanted():
 		t := opts.GetTenanted()
@@ -1060,6 +1065,9 @@ func (s *Schema) check() error {
 		return err
 	}
 	if err := s.checkTrail(); err != nil {
+		return err
+	}
+	if err := s.checkGlobal(); err != nil {
 		return err
 	}
 
@@ -2657,6 +2665,59 @@ func (s *Schema) checkTrail() error {
 		case t.HasOff() && strings.TrimSpace(t.GetOff().GetWhy()) == "":
 			return fmt.Errorf("%s: trail: off: says no `why`, and it is the one place the schema says a kind is not checked", v.FullName())
 		}
+	}
+
+	return nil
+}
+
+// isWrite reports whether `rpc` is one of the writes `orm` generated for this
+// entity.
+//
+// Asked of what the entity's `rpc` has and not of the name alone: an overlay
+// may give an entity with no Patch an RPC of its own called that, and what an
+// RPC of the app's may do is the app's to say.
+func (v *Entity) isWrite(rpc string) bool {
+	r := v.Rpcs()
+	switch rpc {
+	case "Add":
+		return r.HasAdd()
+	case "AddMany":
+		return r.HasAddMany()
+	case "Patch":
+		return r.HasPatch()
+	case "Apply":
+		return r.HasApply()
+	case "Erase":
+		return r.HasErase()
+	}
+
+	return false
+}
+
+// closed reports whether `rpc` is a generated write the gate refuses to every
+// caller: one of a global entity that did not say `writes`.
+//
+// But for the notification record, which is global in an app that says
+// `notify: {global: {}}`. The notification service publishes through the served
+// stack, the gate included, so that a publication is recorded and announced as
+// any write is; and the Add it calls is sealed to that service already
+// ([emitAuditNotify]), which refuses a caller's. Closed here it would be closed
+// to the service too.
+func (v *Entity) closed(rpc string) bool {
+	return v.IsGlobal && !v.OpenWrites && v.Own != pdpb.Own_OWN_NOTIFICATION && v.isWrite(rpc)
+}
+
+// checkGlobal refuses `global: {writes: {}}` on an entity with no generated
+// write to open: a declaration that does nothing is one somebody relies on.
+func (s *Schema) checkGlobal() error {
+	for _, v := range s.Entities {
+		if !v.OpenWrites || slices.ContainsFunc([]string{"Add", "AddMany", "Patch", "Apply", "Erase"}, v.isWrite) {
+			continue
+		}
+
+		return fmt.Errorf(
+			"%s: global: writes: opens the generated writes to callers, and its `rpc` has none -- no Add, AddMany, "+
+				"Patch, Apply or Erase. Say `global: {}`; an RPC of the app's own is not one it would open", v.FullName())
 	}
 
 	return nil

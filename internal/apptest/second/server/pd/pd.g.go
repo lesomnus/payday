@@ -4026,7 +4026,8 @@ func pdNamed[T proto.Message](ctx context.Context, st bare.Store, g *relation.Gu
 // of what it stands for is not enforced here at all: the wall is a
 // predicate and predicates belong in the query, so [Wall] is installed on
 // the innermost server. What is left is the two rules that are about a
-// row which does not exist yet.
+// row which does not exist yet, and that a `global` entity's generated
+// writes are refused to every caller until the schema opens them.
 //
 //	s, err := app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild())
 type Gate struct {
