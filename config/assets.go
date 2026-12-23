@@ -156,8 +156,8 @@ func (c AssetsConfig) In(db *sql.DB, dialect string) (*asset.Store, error) {
 		return c.On(flob.NewOsStores(c.Dir))
 	}
 
-	if err := c.check(); err != nil {
-		return nil, err
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("assets.%w", err)
 	}
 
 	return nil, nil
@@ -170,8 +170,8 @@ func (c AssetsConfig) In(db *sql.DB, dialect string) (*asset.Store, error) {
 // other's files. Two apps on one PostgreSQL server
 // are two databases, or two schemas, and so two sets of tables already.
 func (c AssetsConfig) inDatabase(db *sql.DB, dialect string) (*asset.Store, error) {
-	if err := c.check(); err != nil {
-		return nil, err
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("assets.%w", err)
 	}
 	if db == nil {
 		return nil, errors.New("assets.database: the files are kept in the app's database, and the store was opened with none")
@@ -207,8 +207,8 @@ func (c AssetsConfig) inDatabase(db *sql.DB, dialect string) (*asset.Store, erro
 // are kept somewhere this block cannot name -- a bucket, or memory, for a page
 // that is the whole server.
 func (c AssetsConfig) On(stores flob.Stores) (*asset.Store, error) {
-	if err := c.check(); err != nil {
-		return nil, err
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("assets.%w", err)
 	}
 
 	s, err := asset.New(stores, asset.Options{
@@ -227,20 +227,14 @@ func (c AssetsConfig) On(stores flob.Stores) (*asset.Store, error) {
 	return s, nil
 }
 
-// check refuses what is below zero, which [asset.New] would read as its
+// Validate refuses what is below zero, which [asset.New] would read as its
 // default: a deployment that wrote `-1` meant something, and it was not 64
 // MiB.
-func (c AssetsConfig) check() error {
-	switch {
-	case c.MaxUploadSize < 0:
-		return fmt.Errorf("assets.max_upload_size: %d is less than nothing; zero is the default, %d", c.MaxUploadSize, asset.DefaultUploadLimit)
-	case c.MaxEmbeddedSize < 0:
-		return fmt.Errorf("assets.max_embedded_size: %d is less than nothing; zero is the default, %d", c.MaxEmbeddedSize, asset.DefaultEmbeddedLimit)
-	case c.RedirectTTL < 0:
-		return fmt.Errorf("assets.redirect_ttl: %s is less than nothing; zero is the default, %s", c.RedirectTTL, asset.DefaultRedirectTTL)
-	case c.UploadTTL < 0:
-		return fmt.Errorf("assets.upload_ttl: %s is less than nothing; zero is the default, %s", c.UploadTTL, asset.DefaultUploadTTL)
-	}
-
-	return nil
+func (c AssetsConfig) Validate() error {
+	return first(
+		negative("max_upload_size", c.MaxUploadSize, fmt.Sprintf("the default, %d", asset.DefaultUploadLimit)),
+		negative("max_embedded_size", c.MaxEmbeddedSize, fmt.Sprintf("the default, %d", asset.DefaultEmbeddedLimit)),
+		negative("redirect_ttl", c.RedirectTTL, "the default, "+asset.DefaultRedirectTTL.String()),
+		negative("upload_ttl", c.UploadTTL, "the default, "+asset.DefaultUploadTTL.String()),
+	)
 }

@@ -23,6 +23,7 @@ package brokerpg
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/watch"
@@ -34,6 +35,11 @@ const Name = "postgres"
 
 func init() {
 	config.RegisterBroker(Name, func(ctx context.Context, c config.WatchConfig, db config.DbConfig) (watch.Broker, error) {
+		if c.Namespace != "" {
+			return nil, fmt.Errorf("watch.namespace: %q separates deployments that share a broker, "+
+				"and PostgreSQL separates them by database; leave it out", c.Namespace)
+		}
+
 		dsn := c.Dsn
 		if dsn == "" {
 			// The rows' own database, which is the answer for this broker

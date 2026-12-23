@@ -5,10 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 
-	"github.com/lesomnus/otx/log"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -48,31 +46,24 @@ func Refuse(ctx context.Context, w http.ResponseWriter, method string, err error
 	Answer(w, code, st)
 }
 
-// StatusOf is the status `err` is answered with. An error that is not a status
-// at all -- nothing the chain or a generated server answers, so a bug -- is
-// answered as the chain answers one, `Internal` in words of its own, and is
-// said on the log under `method`: its own words are not the caller's to read.
+// StatusOf is the status `err` is answered with, which is the chain's answer
+// of it ([grpcx.Answered]). An error that is not a status at all -- a store's,
+// or a bug's -- is a status in the chain's words: `Unavailable` where what the
+// server leans on was not reached, the context's where the request has ended,
+// and `Internal` otherwise. It is said on the log under `method`, since its own
+// words are not the caller's to read.
 //
 // A status passes as it is, and one that is `Internal` over an error of its
 // own has that cause logged once at ERROR, as the chain logs it
 // ([grpcx.RecordCause]) -- unless the error is one [Call] answered whose
 // cause the chain said already.
 func StatusOf(ctx context.Context, method string, err error) *status.Status {
-	st, ok := status.FromError(err)
-	if ok {
-		var c *chained
-		if !errors.As(err, &c) {
-			grpcx.RecordCause(ctx, method, err)
-		}
-		return st
+	var c *chained
+	if errors.As(err, &c) {
+		return status.Convert(err)
 	}
 
-	log.From(ctx).ErrorContext(ctx, "answered an error that carries no status",
-		slog.String("grpc.method", method),
-		slog.Any("err", err),
-	)
-
-	return status.New(codes.Internal, "the server failed to answer this; it is on its log")
+	return status.Convert(grpcx.Answered(ctx, method, err))
 }
 
 // Answer writes `st` as a Connect error with the HTTP status `code`, which is

@@ -97,13 +97,19 @@ func TestAnErrorIsLoggedAsOneError(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	require.NoError(t, err)
 
-	// Each module from its own directory, so that this does not rest on
-	// go.work. apptest is where the generated code is, compiled with the
+	// Each module from its own directory, since `./...` at the root does not
+	// enter one. apptest is where the generated code is, compiled with the
 	// rest of an app.
+	modules := modulesOf(t, root)
+	require.Subset(t, modules, []string{".", "internal/apptest", "search/searchopensearch"})
 	var found []string
-	for _, dir := range []string{root, filepath.Join(root, "internal", "apptest")} {
-		vs, n := typed(t, dir)
-		require.NotZero(t, n, "%s writes no record at all, so this read nothing", dir)
+	for _, m := range modules {
+		vs, n := typed(t, root, m)
+		switch m {
+		case ".", "internal/apptest", "search/searchopensearch":
+			// The ones that are known to: an adapter may log nothing.
+			require.NotZero(t, n, "%s writes no record at all, so this read nothing", m)
+		}
 		found = append(found, vs...)
 	}
 	slices.Sort(found)
@@ -152,17 +158,47 @@ func TestWhatPdNewWritesLogsAnErrorAsOne(t *testing.T) {
 	x.Empty(found, "log an error as the error, and one to a record:\n%s", strings.Join(found, "\n"))
 }
 
-// typed reads every package of the module in dir, with its types, and answers
-// with what it found and how many records it read.
-func typed(t *testing.T, dir string) ([]string, int) {
+// modulesOf is the directory of every module of the repository, from its root:
+// found rather than listed, so that a new one is read without being added here.
+func modulesOf(t *testing.T, root string) []string {
+	t.Helper()
+
+	var out []string
+	require.NoError(t, filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if n := d.Name(); p != root && (n == "node_modules" || n == "testdata" || strings.HasPrefix(n, ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() == "go.mod" {
+			rel, err := filepath.Rel(root, filepath.Dir(p))
+			if err != nil {
+				return err
+			}
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	}))
+
+	return out
+}
+
+// typed reads every package of the module at `module` of the repository, with
+// its types, and answers with what it found and how many records it read.
+func typed(t *testing.T, root string, module string) ([]string, int) {
 	t.Helper()
 
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
-		Dir:  dir,
+		Dir:  filepath.Join(root, module),
 	}
 	pkgs, err := packages.Load(cfg, "./...")
 	require.NoError(t, err)
+	require.NotEmpty(t, pkgs, "%s has no package", module)
 
 	errorType := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
 	isError := func(info *types.Info, e ast.Expr) bool {
@@ -192,7 +228,7 @@ func typed(t *testing.T, dir string) ([]string, int) {
 				}
 				at := func(e ast.Expr) string {
 					pos := p.Fset.Position(e.Pos())
-					rel, err := filepath.Rel(dir, pos.Filename)
+					rel, err := filepath.Rel(root, pos.Filename)
 					if err != nil {
 						rel = pos.Filename
 					}

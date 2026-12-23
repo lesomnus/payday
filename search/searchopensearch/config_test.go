@@ -39,6 +39,7 @@ func TestADeploymentNamesIt(t *testing.T) {
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "ca": "not a certificate"}, "ca: holds no PEM certificate"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "password": "x"}, "username is not"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "timeout": "2m"}, "longer than the minute a write must land within"},
+		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app", "timeout": "-1s"}, "timeout: -1s is less than nothing"},
 		{map[string]any{"addrs": []any{"https://search-0:9200", "http://search-1:9200"}, "index": "app", "username": "app", "password": "hunter2"}, "http://search-1:9200 is plain http, and the password would cross the network in the clear"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app-"}, "not ending in `-` or `.`"},
 		{map[string]any{"addrs": []any{"http://127.0.0.1:1"}, "index": "app."}, "not ending in `-` or `.`"},

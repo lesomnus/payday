@@ -65,12 +65,14 @@ type WatchConfig struct {
 	// will name that is not a fallback but the answer: a Postgres broker is
 	// `LISTEN`/`NOTIFY` on the rows' own database, which is why it needs no
 	// address and no second piece of infrastructure. A broker that is a message
-	// bus is told where it is here.
+	// bus is told where it is here. It is refused beside [BrokerMemory] and
+	// [BrokerNone], which connect to nothing.
 	Dsn string `yaml:"dsn"`
 
 	// Namespace separates deployments sharing a message broker. NATS requires it;
 	// every replica of this deployment uses the same value. PostgreSQL is already
-	// separated by database and ignores it. It is not a tenant or topic name.
+	// separated by database, and [BrokerMemory] and [BrokerNone] share nothing:
+	// each refuses it. It is not a tenant or topic name.
 	Namespace string `yaml:"namespace"`
 
 	// Outbox writes every change as a row inside the transaction that made it,
@@ -90,9 +92,33 @@ type WatchConfig struct {
 	Outbox bool `yaml:"outbox"`
 
 	// DrainEvery is how often the outbox loop looks. Zero is
-	// [DefaultDrainEvery], and it means nothing when [WatchConfig.Outbox] is
-	// off.
+	// [DefaultDrainEvery]. It is refused when [WatchConfig.Outbox] is off,
+	// where there is no loop.
 	DrainEvery time.Duration `yaml:"drain_every"`
+}
+
+// Validate refuses what this block cannot do as it was told. Whether a broker
+// is named, and is one this binary has, is [WatchConfig.Build]'s to say, since
+// a command that serves nothing needs none.
+func (c WatchConfig) Validate() error {
+	if err := negative("drain_every", c.DrainEvery, "the default, "+DefaultDrainEvery.String()); err != nil {
+		return err
+	}
+	if c.DrainEvery > 0 && !c.Outbox {
+		return fmt.Errorf("drain_every: %s with no outbox drains nothing; say outbox: true, or leave it out", c.DrainEvery)
+	}
+
+	if c.Broker == BrokerMemory || c.Broker == BrokerNone {
+		// The address is not repeated: it may hold a password.
+		if c.Dsn != "" {
+			return fmt.Errorf("dsn: names where a broker connects, and broker: %s connects to nothing; name the broker that is there, or leave it out", c.Broker)
+		}
+		if c.Namespace != "" {
+			return fmt.Errorf("namespace: %q separates deployments that share a broker, and broker: %s shares nothing; name the broker they share, or leave it out", c.Namespace, c.Broker)
+		}
+	}
+
+	return nil
 }
 
 // brokers holds what each registered name builds.
@@ -185,6 +211,10 @@ func known() map[string]struct{} {
 // `ctx` is what a registered broker dials under and logs into; see
 // [RegisterBroker].
 func (c WatchConfig) Build(ctx context.Context, db DbConfig) (watch.Broker, error) {
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("watch.%w", err)
+	}
+
 	switch c.Broker {
 	case BrokerMemory:
 		return watch.Memory(), nil
