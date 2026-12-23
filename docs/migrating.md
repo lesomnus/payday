@@ -104,6 +104,32 @@ path, and count an old row's file as referred to.
 What else names the path: a proxy's rule for it, an access log's filter, a
 Content-Security-Policy, and a body limit set on it.
 
+## `pd gen --check` writes nothing, and `-o json` is not an app's to replace
+
+**It applies to you** if a script relies on `go tool pd gen --check` leaving the
+tree in step; or if your CLI calls `pdcmd.NewIn`, or gives `pdcmd.Options` a
+`Printers` or a `Default`.
+
+- **`pd gen --check` leaves the tree as it found it.** A script that ran it and
+  then committed or built what it had written finds nothing written: run `go
+  tool pd gen` (with `--ts` for a page) there, and keep `--check` where the
+  answer is all that is wanted. It fails every time until somebody generates,
+  not only the first, and it names `buf.lock` when a generation would write it.
+- **`pdcmd.NewIn` answers with an error too**, as `pdcmd.New` does, which the
+  compiler says: `t, err := pdcmd.NewIn(to, "app")`.
+- **`Printers` may not hold `json`, `protojson`, `prototext` or `name`.** `New`
+  and `NewIn` refuse it, so every command that needs the tree stops with the
+  sentence. Give the format a name of its own, and make it the `Default` if it
+  is what a person should see. A `pretty`, `table` or `wide` of yours is still
+  used, and now also where it is the default and nobody typed `-o`.
+- **A `Default` that is no format is refused** the same way, where it printed
+  `prototext`. Write one `-o` takes, or a name in `Printers`.
+
+An entity of yours with a repeated message field called `items` is printed as
+the entity by `pretty`, `table`, `wide` and `name`, and not as its items: a
+script that read the items of one there reads `.items` of `-o json`. That says
+no `items` for an entity that has none, as it does of any other empty list.
+
 ## A store says which payday migrated it, and a server asks before it serves
 
 **It applies to you** if your app has a database, which is every app. payday has

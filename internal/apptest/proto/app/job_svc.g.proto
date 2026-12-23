@@ -39,6 +39,7 @@ message JobAddRequest {
 	bool completed = 10 [
 		features.field_presence = IMPLICIT
 	];
+	repeated Job.Item items = 11;
 	google.protobuf.Timestamp date_created = 15;
 }
 
@@ -56,6 +57,7 @@ message JobSelect {
 	bool robot_id = 8;
 	bool issuer_id = 9;
 	bool completed = 10;
+	bool items = 11;
 	bool date_updated = 13;
 	bool date_created = 15;
 }
@@ -74,6 +76,7 @@ message JobPatchRequest {
 		(orm.field) = {type: TYPE_UUID}
 	];
 	bool completed = 20;
+	repeated Job.Item items = 22;
 	// The version this update requires the stored date_updated to be.
 	// It is a precondition, not a write: the update applies only if the row
 	// still holds this value, and the server stamps the new version itself.

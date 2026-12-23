@@ -167,12 +167,11 @@ func TestAnEditedCopyIsCaughtByCheck(t *testing.T) {
 		How:  pdcli.Stale,
 	})
 
-	// Check **writes** -- a tree that was out of step is in step afterwards --
-	// so the edit is not restored, it is overwritten: the file is what the
-	// generation says again, and the report is the only trace the edit leaves.
+	// And it is said, not undone: a check writes nothing, and it is the next
+	// generation the edit does not last until.
 	b, err = os.ReadFile(at)
 	x.NoError(err)
-	x.NotContains(string(b), edit)
+	x.Contains(string(b), edit)
 }
 
 // TestAnOverlayAddsAnIndexToPaydaysEntity.
@@ -515,10 +514,8 @@ func TestAGenerationRunsOnWhatTheLastOneWrote(t *testing.T) {
 // in its graph, and `pd gen` deleted that module's `.pb.go`: files another
 // generator wrote, in a module this generation does not write into.
 //
-// And `pd gen --check` deleted them too, and said the tree was in step. It
-// compared only what it hashed, which was the places a generation writes and
-// not every place the sweep removes from (payday#189). So a check that took a
-// file anywhere else passed.
+// And `pd gen --check` said such a tree was in step: it compared the places a
+// generation writes and not every place the sweep removes from (payday#189).
 func TestAModuleInsideTheAppIsNotSwept(t *testing.T) {
 	x := require.New(t)
 
@@ -584,9 +581,14 @@ func TestAModuleInsideTheAppIsNotSwept(t *testing.T) {
 		}, vs)
 
 		for _, p := range []string{moved, stray} {
-			_, err := os.Stat(p)
-			x.ErrorIs(err, fs.ErrNotExist, "%s is still there", p)
+			x.FileExists(p, "a check took it")
 		}
 		kept(x, "pd gen --check")
+
+		x.NoError(pdcli.Gen{Layout: l}.Run(t.Context()))
+		for _, p := range []string{moved, stray} {
+			x.NoFileExists(p)
+		}
+		kept(x, "pd gen")
 	})
 }

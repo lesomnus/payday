@@ -95,10 +95,7 @@ func cellText(s string) string {
 
 func tableRows(m proto.Message) []protoreflect.Message {
 	d := m.ProtoReflect().Descriptor()
-	if f := d.Fields().ByName("items"); f != nil && f.IsList() && f.Message() != nil {
-		return Rows(m)
-	}
-	if entityMessage(d) {
+	if entityMessage(d) || itemsOf(d) != nil {
 		return Rows(m)
 	}
 	var rows protoreflect.FieldDescriptor

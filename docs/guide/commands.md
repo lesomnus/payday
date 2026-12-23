@@ -511,6 +511,10 @@ the easy answer and would have broken the round trip.
 payday identifier is a `bytes` field, and prototext prints bytes as an escaped
 string. The exact format was also the one nobody could use.
 
+**An entity's own `items` are its own.** What makes an answer a list is that it is
+a list response and not the word: an entity with a repeated field called `items`
+is one row, in every format, and its items are a field of it.
+
 `Struct`, `Value`, `ListValue`, `Any`, and wrapper messages retain their protobuf
 JSON representation in both `json` and `pretty`, including when nested in lists
 or maps. An `Any` payload keeps its canonical protojson representation, including
@@ -621,7 +625,13 @@ t, err := pdcmd.New(to, pdcmd.Options{
 
 `pdcmd.Rows` is what makes a printer work for both a `get` and a `list`: a `Get`
 answers with the entity and a `List` with the response that holds them, and this
-hands back rows either way.
+hands back rows either way. An entity is one row, whatever it holds.
+
+A name here is listed in `-o`'s help, and `Options.Default` may be one. It may
+also be `pretty`, `table` or `wide`, which are for a person to read and so an
+app's to say differently. `json`, `protojson`, `prototext` and `name` are not:
+`-o json` means the same in every app, so `pdcmd.New` refuses `Printers` that
+hold one of the four. It refuses an `Options.Default` that names no format too.
 
 ### Rendering one message your own way
 
@@ -967,8 +977,9 @@ what says — an app may choose its own, which is
 it:
 
 ```go
-mine   := pdcmd.NewIn(local{c}, "fleet")
-theirs := pdcmd.NewIn(embedded{c}, "directory")
+mine, err := pdcmd.NewIn(local{c}, "fleet")
+// ...
+theirs, err := pdcmd.NewIn(embedded{c}, "directory")
 ```
 
 Which is the right shape anyway: a process with two servers wants two trees.

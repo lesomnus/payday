@@ -238,11 +238,11 @@ func (r *runner) input(md protoreflect.MethodDescriptor) (proto.Message, error) 
 	return newMessage(md.Input())
 }
 
-func flgOutput(def string) *flg.String {
+func flgOutput(o Options) *flg.String {
 	return &flg.String{
 		Name:  "output",
 		Alias: 'o',
-		Brief: fmt.Sprintf("one of: pretty, json, prototext, protojson, name, table, wide, template=... (default %s)", def),
+		Brief: fmt.Sprintf("one of: %s (default %s)", o.formats(), o.def()),
 	}
 }
 
@@ -284,7 +284,7 @@ func cmdGet(e Entity, md protoreflect.MethodDescriptor, r *runner, a *after) *xl
 	return &xli.Command{
 		Brief: fmt.Sprintf("get one %s", e.Message.Name()),
 
-		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput()},
+		Flags: flg.Flags{flgOutput(r.opts), flgZone(), flgInput()},
 		Args:  arg.Args{&ArgRef{Name: "REF"}, argRaw()},
 
 		Handler: xli.Chain(r.flagsFirst(), r.withConn(), xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
@@ -323,7 +323,7 @@ func cmdList(e Entity, md protoreflect.MethodDescriptor, r *runner, a *after) *x
 		Brief: fmt.Sprintf("list %s", e.Message.Name()),
 
 		Flags: flg.Flags{
-			flgOutput(r.opts.def()), flgZone(),
+			flgOutput(r.opts), flgZone(),
 			flgInput(),
 			&flg.Int{Name: "size", Alias: 'n', Brief: "how many to answer with"},
 			&flg.String{Name: "next", Brief: `carry on from the "next" of an earlier answer`},
@@ -450,7 +450,7 @@ func cmdWatch(e Entity, md protoreflect.MethodDescriptor, r *runner, _ *after) *
 		Brief: fmt.Sprintf("watch %s", e.Message.Name()),
 
 		Flags: flg.Flags{
-			flgOutput(r.opts.def()), flgZone(),
+			flgOutput(r.opts), flgZone(),
 			flgInput(),
 			&flg.Switch{
 				Name:  "retry",
@@ -507,7 +507,7 @@ func cmdAdd(e Entity, md protoreflect.MethodDescriptor, r *runner, a *after) *xl
 	return &xli.Command{
 		Brief: fmt.Sprintf("add a %s", e.Message.Name()),
 
-		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput(), flgFilesFor()},
+		Flags: flg.Flags{flgOutput(r.opts), flgZone(), flgInput(), flgFilesFor()},
 		Args:  arg.Args{&arg.String{Name: "NAME", Optional: true}, argRaw()},
 
 		Handler: xli.Chain(r.flagsFirst(), r.withConn(), xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
@@ -553,7 +553,7 @@ func cmdPatch(e Entity, md protoreflect.MethodDescriptor, r *runner, a *after) *
 	return &xli.Command{
 		Brief: fmt.Sprintf("change one %s", e.Message.Name()),
 
-		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput(), flgFilesFor()},
+		Flags: flg.Flags{flgOutput(r.opts), flgZone(), flgInput(), flgFilesFor()},
 		Args:  arg.Args{&ArgRef{Name: "REF"}, argRaw()},
 
 		Handler: xli.Chain(r.flagsFirst(), r.withConn(), xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
@@ -586,7 +586,7 @@ func cmdErase(e Entity, md protoreflect.MethodDescriptor, r *runner, a *after) *
 	return &xli.Command{
 		Brief: fmt.Sprintf("erase one %s", e.Message.Name()),
 
-		Flags: flg.Flags{flgOutput(r.opts.def()), flgZone(), flgInput()},
+		Flags: flg.Flags{flgOutput(r.opts), flgZone(), flgInput()},
 		Args:  arg.Args{&ArgRef{Name: "REF"}, argRaw()},
 
 		Handler: xli.Chain(r.flagsFirst(), r.withConn(), xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {

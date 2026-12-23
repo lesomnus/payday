@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent"
@@ -25,6 +26,8 @@ type Job struct {
 	IssuerId uuid.UUID `json:"issuer_id,omitempty"`
 	// Completed holds the value of the "completed" field.
 	Completed bool `json:"completed,omitempty"`
+	// Items holds the value of the "items" field.
+	Items []*apptest.Job_Item `json:"items,omitempty"`
 	// DateUpdated holds the value of the "date_updated" field.
 	DateUpdated time.Time `json:"date_updated,omitempty"`
 	// DateCreated holds the value of the "date_created" field.
@@ -68,6 +71,8 @@ func (*Job) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case entjob.FieldId, entjob.FieldRobotId, entjob.FieldIssuerId, entjob.FieldTenantId:
 			values[i] = new(uuid.UUID)
+		case entjob.FieldItems:
+			values[i] = entjob.ValueScanner.Items.ScanValue()
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -106,6 +111,12 @@ func (_m *Job) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field completed", values[i])
 			} else if value.Valid {
 				_m.Completed = value.Bool
+			}
+		case entjob.FieldItems:
+			if value, err := entjob.ValueScanner.Items.FromValue(values[i]); err != nil {
+				return err
+			} else {
+				_m.Items = value
 			}
 		case entjob.FieldDateUpdated:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -174,6 +185,9 @@ func (_m *Job) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("completed=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Completed))
+	builder.WriteString(", ")
+	builder.WriteString("items=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Items))
 	builder.WriteString(", ")
 	builder.WriteString("date_updated=")
 	builder.WriteString(_m.DateUpdated.Format(time.ANSIC))

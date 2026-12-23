@@ -9,6 +9,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 	enttenant "github.com/lesomnus/payday/internal/apptest/internal/ent/tenant"
 	"github.com/protobuf-orm/ent/dialect/sql"
@@ -39,6 +40,12 @@ func (_c *JobCreate) SetIssuerId(v uuid.UUID) *JobCreate {
 // SetCompleted sets the "completed" field.
 func (_c *JobCreate) SetCompleted(v bool) *JobCreate {
 	_c.mutation.SetCompleted(v)
+	return _c
+}
+
+// SetItems sets the "items" field.
+func (_c *JobCreate) SetItems(v []*apptest.Job_Item) *JobCreate {
+	_c.mutation.SetItems(v)
 	return _c
 }
 
@@ -141,7 +148,10 @@ func (_c *JobCreate) sqlSave(ctx context.Context) (*Job, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
-	_node, _spec := _c.createSpec()
+	_node, _spec, err := _c.createSpec()
+	if err != nil {
+		return nil, err
+	}
 	if err := sqlgraph.CreateNode(ctx, _c.driver, _spec); err != nil {
 		if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
@@ -164,7 +174,7 @@ func (_c *JobCreate) sqlSave(ctx context.Context) (*Job, error) {
 	return _node, nil
 }
 
-func (_c *JobCreate) createSpec() (*Job, *sqlgraph.CreateSpec) {
+func (_c *JobCreate) createSpec() (*Job, *sqlgraph.CreateSpec, error) {
 	var (
 		_node = &Job{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(entjob.Table, sqlgraph.NewFieldSpec(entjob.FieldId, field.TypeUuid))
@@ -197,6 +207,17 @@ func (_c *JobCreate) createSpec() (*Job, *sqlgraph.CreateSpec) {
 		_spec.SetField(entjob.FieldCompleted, field.TypeBool, value)
 		_node.Completed = value
 	}
+	if value, ok := _c.mutation.Items(); ok {
+		vv, err := entjob.ValueScanner.Items.Value(value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, nil, err
+		}
+		_spec.SetField(entjob.FieldItems, field.TypeJson, vv)
+		_node.Items = value
+	}
 	if value, ok := _c.mutation.DateUpdated(); ok {
 		_spec.SetField(entjob.FieldDateUpdated, field.TypeTime, value)
 		_node.DateUpdated = value
@@ -222,7 +243,7 @@ func (_c *JobCreate) createSpec() (*Job, *sqlgraph.CreateSpec) {
 		_node.TenantId = nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
-	return _node, _spec
+	return _node, _spec, nil
 }
 
 // Stored has Save read the Job back, into `v`, as the database stored
@@ -279,7 +300,10 @@ func (_c *JobCreateBulk) Save(ctx context.Context) ([]*Job, error) {
 				}
 				builder.mutation = mutation
 				var err error
-				nodes[i], specs[i] = builder.createSpec()
+				nodes[i], specs[i], err = builder.createSpec()
+				if err != nil {
+					return nil, err
+				}
 				if i < len(mutators)-1 {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {

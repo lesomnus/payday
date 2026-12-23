@@ -4,11 +4,13 @@
 package schema
 
 import (
+	apptest "github.com/lesomnus/payday/internal/apptest"
 	ent "github.com/protobuf-orm/ent"
 	entsql "github.com/protobuf-orm/ent/dialect/entsql"
 	schema "github.com/protobuf-orm/ent/schema"
 	edge "github.com/protobuf-orm/ent/schema/edge"
 	field "github.com/protobuf-orm/ent/schema/field"
+	entpb "github.com/protobuf-orm/protoc-gen-orm-ent/runtime/entpb"
 )
 
 type Job struct {
@@ -23,6 +25,8 @@ func (Job) Fields() []ent.Field {
 		field.Uuid("robot_id"),
 		field.Uuid("issuer_id"),
 		field.Bool("completed"),
+		field.Json("items", []*apptest.Job_Item{}).ValueScanner(entpb.ListValueScanner[*apptest.Job_Item]{}).
+			Optional(),
 		field.Time("date_updated"),
 		field.Time("date_created").
 			Immutable().

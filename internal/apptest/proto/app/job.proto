@@ -23,6 +23,18 @@ message Job {
   bytes robot_id = 8 [(orm.field) = {type: TYPE_UUID}];
   bytes issuer_id = 9 [(orm.field) = {type: TYPE_UUID}];
   bool completed = 10;
+
+  // What there is to do, and a list of the row's own under the word a list
+  // response keeps its rows in: a command prints the Job, with its items a
+  // field of it.
+  repeated Item items = 11 [(payday.field) = {personal: false}];
+
+  // One thing to do, and how many times.
+  message Item {
+    string what = 1;
+    uint32 count = 2;
+  }
+
   google.protobuf.Timestamp date_updated = 13 [(orm.field) = {
     version: {}
   }];

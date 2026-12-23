@@ -414,6 +414,7 @@ var (
 		{Name: "robot_id", Type: field.TypeUuid},
 		{Name: "issuer_id", Type: field.TypeUuid},
 		{Name: "completed", Type: field.TypeBool},
+		{Name: "items", Type: field.TypeJson, Nullable: true},
 		{Name: "date_updated", Type: field.TypeTime},
 		{Name: "date_created", Type: field.TypeTime, Nullable: true},
 		{Name: "tenant_id", Type: field.TypeUuid},
@@ -426,7 +427,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "job_tenant_tenant",
-				Columns:    []*schema.Column{JobColumns[6]},
+				Columns:    []*schema.Column{JobColumns[7]},
 				RefColumns: []*schema.Column{TenantColumns[0]},
 				OnDelete:   schema.NoAction,
 			},

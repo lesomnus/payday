@@ -11,7 +11,7 @@ then write the part no schema can state.
 ```sh
 go tool pd gen .          # messages, ent schema, servers, layers
 go tool pd gen --ts .     # and the TypeScript half
-go tool pd gen --check .  # what CI runs: fails if anything moved
+go tool pd gen --check .  # what CI runs: writes nothing, fails if anything is not in step
 ```
 
 A generated file that was not regenerated **compiles perfectly and is wrong**.
