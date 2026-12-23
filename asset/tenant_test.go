@@ -672,16 +672,16 @@ func TestTheDirectUploadThroughTheHandler(t *testing.T) {
 		_, err = s.Claim(t.Context(), b, ref(d, 0))
 		x.NoError(err)
 
-		res, got := do(t, http.MethodGet, srv.URL+"/assets/"+b.String()+"/"+d, nil)
+		res, got := sendTo(t, http.MethodGet, srv.URL+"/assets/"+b.String()+"/"+d, "", nil)
 		if _, signs := flob.AsPresigner(stores.Stores.Use(NamespaceOf(b))); signs {
-			x.Equal(http.StatusTemporaryRedirect, res.StatusCode, string(got))
-			x.NotContains(string(got), string(content))
+			x.Equal(http.StatusTemporaryRedirect, res.StatusCode, got)
+			x.NotContains(got, string(content))
 			at := res.Header.Get("Location")
 			x.NotContains(at, srv.URL)
-			res, got = do(t, http.MethodGet, at, nil)
+			res, got = sendTo(t, http.MethodGet, at, "", nil)
 		}
-		x.Equal(http.StatusOK, res.StatusCode, string(got))
-		x.Equal(content, got)
+		x.Equal(http.StatusOK, res.StatusCode, got)
+		x.Equal(string(content), got)
 		res, _ = do(t, http.MethodGet, srv.URL+"/assets/"+c.String()+"/"+d, nil)
 		x.Equal(http.StatusNotFound, res.StatusCode)
 	})
