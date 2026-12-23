@@ -981,8 +981,9 @@ the data is gone from the page either way.
 
 These are built and tested here, and payday's owner knows of no app that runs
 them. **Experimental** means that one may change, or go away, in a minor
-release: what payday promises from v1.0.0 on does not cover it. Nothing else is different -- none is
-behind a flag or a build tag. A feature leaves the list when an app has run it.
+release: what payday promises from v1.0.0 on does not cover it. Nothing else is
+different -- none is behind a flag or a build tag. A feature leaves the list
+when an app has run it.
 
 | | packages | guide |
 | --- | --- | --- |
