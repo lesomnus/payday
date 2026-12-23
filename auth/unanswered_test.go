@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -25,6 +26,7 @@ func (s cutStore) Get(context.Context, string) (authsession.Session, error) {
 	return authsession.Session{}, s.err
 }
 func (s cutStore) Put(context.Context, authsession.Session) error { return s.err }
+func (s cutStore) Renew(context.Context, string, time.Time) error { return s.err }
 func (s cutStore) Del(context.Context, string) error              { return s.err }
 
 // TestAnAuthenticatorThatCouldNotAnswerIsNotNobodyAsking is the line between

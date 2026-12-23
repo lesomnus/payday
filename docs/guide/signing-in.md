@@ -408,15 +408,28 @@ which one the load balancer picked, per request, with nothing in any log saying
 so. It is the same trap `watch`'s memory broker carries.
 
 A real store is a table with the key indexed, or a cache with one. Implement
-three methods:
+four methods:
 
 ```go
 type Store interface {
-	Put(ctx context.Context, v Session) error
-	Get(ctx context.Context, key string) (Session, error) // ErrNoSession if absent
+	Put(ctx context.Context, v Session) error                          // a new session
+	Renew(ctx context.Context, key string, idle time.Time) error       // ErrNoSession if absent
+	Get(ctx context.Context, key string) (Session, error)              // ErrNoSession if absent
 	Del(ctx context.Context, key string) error
 }
 ```
+
+**`Renew` never makes a row.** It moves `Session.Idle` of a session that is
+there and answers `ErrNoSession` for one that is not, in one step:
+
+```sql
+UPDATE session SET idle = $2 WHERE key = $1 -- no row changed is ErrNoSession
+```
+
+A request that read the session just before a sign-out deleted it goes on to
+move its idle deadline. Written as an upsert, that would put the session back,
+and a key that was signed out would work again. As an update it finds nothing,
+and the request is refused as the next one would be.
 
 A store may forget a session whenever it likes. Expiry is checked by the handler
 regardless, so a cache with a TTL is a legitimate store and a table you never

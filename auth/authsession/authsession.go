@@ -250,13 +250,35 @@ func (v Session) Until() time.Time {
 // Store is where sessions are kept.
 //
 // The methods take a context because a real one is a table or a cache and both
-// can be slow. Get answers [ErrNoSession] for a key it does not hold, and a
-// store may forget a session at any time -- expiry is checked here rather than
-// trusted to it. Put is given [Session.Held] and either keeps it or answers
-// [ErrCannotHold].
+// can be slow. A store may forget a session at any time -- expiry is checked
+// here rather than trusted to it.
+//
+// # Making one and renewing one are two operations
+//
+// A sign-out deletes the row, and that is the whole of what ends a session. A
+// request that read the row just before it was deleted is still being answered
+// and may be about to move its idle deadline, so a renewal that **wrote the
+// session** would put back what the sign-out took away: a key that is dead
+// everywhere would work again, for as long as somebody kept using it. So only
+// [Sessions.Mint] writes a row, and a renewal is an update that finds one or
+// does nothing.
 type Store interface {
+	// Put keeps a new session, under a key nothing has had. It is given
+	// [Session.Held] and either keeps it or answers [ErrCannotHold].
 	Put(ctx context.Context, v Session) error
+
+	// Renew sets [Session.Idle] of the session `key` names, and nothing else
+	// of it. One that is not there -- signed out since it was read, or
+	// forgotten -- is [ErrNoSession], and **is not made**: looking and writing
+	// are one step, a statement or a lock, and never a Get and then a Put.
+	//
+	//	UPDATE session SET idle = $2 WHERE key = $1  -- no row is ErrNoSession
+	Renew(ctx context.Context, key string, idle time.Time) error
+
+	// Get answers [ErrNoSession] for a key it does not hold.
 	Get(ctx context.Context, key string) (Session, error)
+
+	// Del ends a session. One that is not there is not an error.
 	Del(ctx context.Context, key string) error
 }
 
@@ -271,7 +293,7 @@ var ErrCannotHold = errors.New("authsession: this store cannot hold anything bes
 // differs is who makes the key. A store is handed a random one and remembers
 // what it names; a sealer is asked for one, and answers with the session
 // itself, encrypted, so that reading it back is opening it rather than looking
-// it up. Put and Del then have nothing to do.
+// it up. Put, Renew and Del then have nothing to do.
 //
 // A sealed session has one clock. The idle deadline moves by being written
 // back to a store, and a cookie already in a browser cannot be written back to
@@ -617,7 +639,7 @@ func (s *Sessions) read(ctx context.Context, key string, use bool) (Session, err
 	}
 
 	if use {
-		v = s.used(ctx, v, now)
+		return s.used(ctx, v, now)
 	}
 	return v, nil
 }
@@ -675,19 +697,23 @@ func moment(t time.Time) time.Time { return t.Truncate(time.Microsecond) }
 // most one write per half-window per session and an idle deadline that is
 // accurate to that half.
 //
-// A store that refuses is ignored. The session is valid, the request should be
-// served, and what is lost is the deadline moving -- so the worst a failing
-// store does is end a session at the idle timeout of somebody who was using it,
-// which is the safe direction.
+// A session that is gone by then -- [ErrNoSession] from [Store.Renew] -- was
+// ended while this request was on its way in, and the request is refused as the
+// next one would be. It is not made again; see [Store].
+//
+// A store that fails in any other way is ignored. The session is valid, the
+// request should be served, and what is lost is the deadline moving -- so the
+// worst a failing store does is end a session at the idle timeout of somebody
+// who was using it, which is the safe direction.
 //
 // It never moves past the absolute clock. That is what the pair is for: the
 // idle one is a convenience and the other one is the limit.
-func (s *Sessions) used(ctx context.Context, v Session, now time.Time) Session {
+func (s *Sessions) used(ctx context.Context, v Session, now time.Time) (Session, error) {
 	if s.idle <= 0 || v.Idle.IsZero() {
-		return v
+		return v, nil
 	}
 	if now.Before(v.Idle.Add(-s.idle / 2)) {
-		return v
+		return v, nil
 	}
 
 	u := v
@@ -696,11 +722,15 @@ func (s *Sessions) used(ctx context.Context, v Session, now time.Time) Session {
 		u.Idle = u.Expires
 	}
 
-	if err := s.store.Put(ctx, u); err != nil {
-		return v
+	if err := s.store.Renew(ctx, u.Key, u.Idle); err != nil {
+		if errors.Is(err, ErrNoSession) {
+			return Session{}, fmt.Errorf("%w", ErrNoSession)
+		}
+
+		return v, nil
 	}
 
-	return u
+	return u, nil
 }
 
 // Serve is the endpoint a sign-in form posts to.

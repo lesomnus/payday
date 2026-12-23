@@ -24,6 +24,39 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A session store renews a session with a method of its own
+
+**It applies to you** if your app has an `authsession.Store` of its own: a table
+or a cache of sessions. It stops compiling: `missing method Renew`.
+
+`Put` is asked only for a new session now. The idle deadline is moved with
+
+```go
+Renew(ctx context.Context, key string, idle time.Time) error
+```
+
+which sets `Session.Idle` of the row `key` names and nothing else of it, and
+answers `authsession.ErrNoSession` when there is no such row. It must not make
+one, and must not read and then write: the row may have been deleted by a
+sign-out in between, and writing it again is the session coming back.
+
+```go
+func (s store) Renew(ctx context.Context, key string, idle time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE session SET idle = $2 WHERE key = $1`, digest(key), idle)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+
+	return authsession.ErrNoSession
+}
+```
+
+Whatever your `Put` did to keep a renewal from bringing a session back -- a
+look for the row first, a mark on a deleted one -- goes, and `Put` is an insert.
+
 ## A store says which payday migrated it, and a server asks before it serves
 
 **It applies to you** if your app has a database, which is every app. payday has
