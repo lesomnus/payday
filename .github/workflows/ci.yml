@@ -194,7 +194,7 @@ jobs:
       # both file stores. The pdcli job runs the remaining root tests.
       - run: ./scripts/test.sh --ci-database
 
-      # The one test here that asks for the race detector, run with it
+      # The first of two places run with the race detector, on this one test
       # (payday#497). vanguard's forward closes a stream it may still be
       # sending on (connectrpc/vanguard-go#219), and `web` keeps the two apart
       # (`closedAfterSend`). The two meeting is a read and a write of one map:
@@ -206,14 +206,36 @@ jobs:
       # one in seven met nothing on four processors and one in two on two. Ten
       # together missed it in no process of twelve, and are a few seconds.
       # And this test, not the suite under the detector: that is several times
-      # the suite, for the one place where two goroutines of somebody else's
-      # are known to share a stream of ours. `-v` and the `grep` because a
-      # test renamed is a `-run` that matches nothing, which passes.
+      # the suite, for one place where two goroutines of somebody else's are
+      # known to share a stream of ours; what is ours is the step after. `-v`
+      # and the `grep` because a test renamed is a `-run` that matches nothing,
+      # which passes.
       - name: a page that leaves early, under the race detector
         shell: bash
         run: |
           go test -race -count=10 -run '^TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace$' -v ./web/ | tee "$RUNNER_TEMP/race.out"
           [ "$(grep -c -- '^--- PASS: TestAPageThatLeavesEarlyLeavesTheForwardNothingToRace (' "$RUNNER_TEMP/race.out")" = 10 ]
+
+      # And what waits for a subscriber (`watch/backlog.go`): a queue written by
+      # hand, that a publisher, the subscriber and a goroutine of its own meet in
+      # for every event a server fans out. The tests that use it from every side
+      # at once, and those that hold its edges, many times over because which of
+      # them meet is the scheduler's. The names are counted for the reason above.
+      - name: a subscriber's backlog, under the race detector
+        shell: bash
+        run: |
+          tests=(
+            TestAFanoutInUseFromEverySide
+            TestASubscriberAtItsLimitIsNotCut
+            TestABacklogIsCountedInChanges
+            TestWhatWaitsIsTakenInOrder
+            TestClosingWhileMoreWaitsThanFits
+            TestAPacedCatchUpDoesNotCutWhoTakesAtItsRate
+          )
+          go test -race -count=20 -run "^($(IFS='|'; echo "${tests[*]}"))$" -v ./watch/ | tee "$RUNNER_TEMP/backlog.out" | grep -v '^=== \|^ *--- PASS'
+          for name in "${tests[@]}"; do
+            [ "$(grep -c -- "^--- PASS: $name (" "$RUNNER_TEMP/backlog.out")" = 20 ] || { echo "$name did not pass 20 times" >&2; exit 1; }
+          done
 
       # And that payday still builds for the browser, which is a promise about
       # the runtime -- no file system, no listener, no network assumed -- that

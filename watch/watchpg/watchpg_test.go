@@ -215,8 +215,12 @@ func TestASubscriberThatFallsBehindIsCutOff(t *testing.T) {
 	// Slowly enough that the publisher keeps up, so what fills is the
 	// **subscriber's** channel and not the queue to the database -- which is a
 	// different failure with a different answer.
-	for range watch.Backlog * 2 {
-		a.Publish(t.Context(), an("/app.RobotService/Add", row("/app.RobotService/Add")))
+	rows := make([]watch.Change, 32)
+	for i := range rows {
+		rows[i] = row("/app.RobotService/Add")
+	}
+	for range 2 * watch.Backlog / len(rows) {
+		a.Publish(t.Context(), an("/app.RobotService/Add", rows...))
 		time.Sleep(2 * time.Millisecond)
 	}
 

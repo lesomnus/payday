@@ -9,12 +9,12 @@ import (
 
 // Fanout dispatches one transport event to interested local listeners. Its zero
 // value is ready. It shares interpretation, never merges distinct mutations,
-// and cuts only the local listener whose buffer overflows. Close cuts all
+// and cuts only the local listener with too much waiting ([Backlog]). Close cuts all
 // listeners permanently; a reconnected transport must use a fresh Fanout.
 type Fanout struct {
 	mu     sync.Mutex
 	closed bool
-	to     map[chan Event]Interest
+	to     map[*backlog]Interest
 }
 
 func (f *Fanout) Open(ctx context.Context, interest Interest) (*Subscription, error) {
@@ -27,17 +27,15 @@ func (f *Fanout) Open(ctx context.Context, interest Interest) (*Subscription, er
 		return nil, ErrBehind
 	}
 	if f.to == nil {
-		f.to = make(map[chan Event]Interest)
+		f.to = make(map[*backlog]Interest)
 	}
-	c := make(chan Event, Backlog)
-	f.to[c] = interest.clone()
-	return NewSubscription(c, func() {
+	b := newBacklog()
+	f.to[b] = interest.clone()
+	return NewSubscription(b.c, func() {
 		f.mu.Lock()
-		defer f.mu.Unlock()
-		if _, ok := f.to[c]; ok {
-			delete(f.to, c)
-			close(c)
-		}
+		delete(f.to, b)
+		f.mu.Unlock()
+		b.end()
 	}), nil
 }
 
@@ -47,15 +45,17 @@ func (f *Fanout) Publish(v Event) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for c, interest := range f.to {
+	var w weight
+	for b, interest := range f.to {
 		if !interest.Matches(v) {
 			continue
 		}
-		select {
-		case c <- v:
-		default:
-			delete(f.to, c)
-			close(c)
+		// Once for all of them, and not at all for an event nobody asked for.
+		if w.changes == 0 {
+			w = weigh(v)
+		}
+		if !b.put(v, w) {
+			delete(f.to, b)
 		}
 	}
 }
@@ -64,8 +64,8 @@ func (f *Fanout) Close() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = true
-	for c := range f.to {
-		delete(f.to, c)
-		close(c)
+	for b := range f.to {
+		delete(f.to, b)
+		b.end()
 	}
 }

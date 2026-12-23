@@ -141,7 +141,7 @@ func New(ctx context.Context, dsn string) (watch.Broker, error) {
 	// is [broker.Close] now and not the process's.
 	ctx, stop := context.WithCancel(context.WithoutCancel(ctx))
 
-	b := &broker{dsn: dsn, ctx: ctx, stop: stop, to: map[chan watch.Event]struct{}{}, out: make(chan []string, Queue), ready: true}
+	b := &broker{dsn: dsn, ctx: ctx, stop: stop, hub: &watch.Fanout{}, out: make(chan []string, Queue), ready: true}
 
 	b.running.Add(2)
 	go func() {
@@ -165,8 +165,9 @@ type broker struct {
 	stop    context.CancelFunc
 	running sync.WaitGroup
 
-	mu     sync.Mutex
-	to     map[chan watch.Event]struct{}
+	mu sync.Mutex
+	// hub is this connection's subscribers. Cutting them replaces it.
+	hub    *watch.Fanout
 	ready  bool
 	closed bool
 
@@ -191,29 +192,19 @@ type broker struct {
 }
 
 func (b *broker) Subscribe() (<-chan watch.Event, func()) {
-	c := make(chan watch.Event, watch.Backlog)
-
 	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	if b.ready && !b.closed {
-		b.to[c] = struct{}{}
-	} else {
-		close(c)
+		if s, err := b.hub.Open(context.Background(), watch.Interest{}); err == nil {
+			return s.Events, s.Close
+		}
 	}
-	b.mu.Unlock()
 
-	var once sync.Once
+	c := make(chan watch.Event)
+	close(c)
 
-	return c, func() {
-		once.Do(func() {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-
-			if _, ok := b.to[c]; ok {
-				delete(b.to, c)
-				close(c)
-			}
-		})
-	}
+	return c, func() {}
 }
 
 // Publish sends the event to every replica, this one included.
@@ -483,27 +474,20 @@ func (b *broker) once(ctx context.Context, c *pgx.Conn) error {
 // with it, and skipping in silence leaves one believing it has seen everything.
 func (b *broker) fan(v watch.Event) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	hub := b.hub
+	b.mu.Unlock()
 
-	for c := range b.to {
-		select {
-		case c <- v:
-		default:
-			delete(b.to, c)
-			close(c)
-		}
-	}
+	hub.Publish(v)
 }
 
 // cut ends every subscription, so that each one starts again from a snapshot.
 func (b *broker) cut() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	hub := b.hub
+	b.hub = &watch.Fanout{}
+	b.mu.Unlock()
 
-	for c := range b.to {
-		delete(b.to, c)
-		close(c)
-	}
+	hub.Close()
 }
 
 func (b *broker) wait(ctx context.Context) {

@@ -24,7 +24,7 @@
 // silence leaves a watcher believing it has seen everything, which is worse
 // than being cut off. Being disconnected is a thing a client can notice and act
 // on: it reconnects, and the first message of a fresh stream is everything that
-// matches now.
+// matches now. Too far is [Backlog] changes, however they were published.
 //
 // # It is not an outbox
 //
@@ -127,17 +127,10 @@ type Broker interface {
 
 	// Subscribe answers with a channel of events and a function that stops it.
 	// The channel is **closed** if this subscriber falls too far behind, which
-	// is how a stream finds out it has to start again.
+	// is how a stream finds out it has to start again. [Fanout] is how a broker
+	// does both and counts what waits as every other one does ([Backlog]).
 	Subscribe() (<-chan Event, func())
 }
-
-// Backlog is how many events a subscriber may fall behind by before the memory
-// broker cuts it off.
-//
-// Generous, because falling behind costs a client its stream and it should take
-// more than a moment of slowness. Not unbounded, because the whole point is
-// that somebody eventually pays and it is not the write path.
-const Backlog = 64
 
 // Memory is a [Broker] that publishes inside this process.
 //

@@ -45,6 +45,15 @@ func robots(tenant pdid.Id, aliases ...string) *app.RobotAddManyRequest {
 	return app.RobotAddManyRequest_builder{Items: items}.Build()
 }
 
+// many is an AddMany of `n` robots of the tenant.
+func many(b *built, prefix string, n int) *app.RobotAddManyRequest {
+	aliases := make([]string, n)
+	for i := range aliases {
+		aliases[i] = fmt.Sprintf("%s-%04d", prefix, i)
+	}
+	return robots(b.Tenant, aliases...)
+}
+
 // idOf is the identifier a row was answered with.
 func idOf(t *testing.T, v []byte) pdid.Id {
 	t.Helper()

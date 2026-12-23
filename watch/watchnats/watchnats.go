@@ -39,6 +39,12 @@ import (
 const timeout = 5 * time.Second
 const queueSize = 256
 
+// incoming is how many messages may wait to be read here. A message that finds
+// no room is a gap, which cuts every stream of the replica and not the slow one,
+// so there is room for as many as one subscriber may have waiting -- a row is a
+// message, or several for a large one.
+const incoming = watch.Backlog
+
 type binding struct {
 	sub     *nats.Subscription
 	readers int
@@ -185,7 +191,7 @@ func (b *Broker) install(ctx context.Context, interest watch.Interest, patterns 
 	}
 	e := b.current
 	if e == nil {
-		e = &epoch{bindings: make(map[string]*binding), in: make(chan *nats.Msg, queueSize), done: make(chan struct{})}
+		e = &epoch{bindings: make(map[string]*binding), in: make(chan *nats.Msg, incoming), done: make(chan struct{})}
 		b.current = e
 		go b.receive(e)
 	}

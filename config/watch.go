@@ -84,6 +84,9 @@ type WatchConfig struct {
 	// down in `payday/watch` rather than being a surprise, and the cost of the
 	// other answer is a row and a delete for every write in every app that
 	// never had a subscriber.
+	//
+	// It is refused beside [BrokerNone], which has nothing to publish to: the
+	// rows would be written and nothing would ever take them away.
 	Outbox bool `yaml:"outbox"`
 
 	// DrainEvery is how often the outbox loop looks. Zero is
@@ -174,6 +177,11 @@ func known() map[string]struct{} {
 // before it did, `none` was the quietest setting available instead of the
 // loudest.
 //
+// It refuses [WatchConfig.Outbox] with [BrokerNone], since nothing would drain
+// what is queued. A deployment where every process says `spin.lease: none` has
+// the same queue and is not refused, because no one of them can see it: there
+// the drain warns that nothing takes its rows ([watch.WarnLate]).
+//
 // `ctx` is what a registered broker dials under and logs into; see
 // [RegisterBroker].
 func (c WatchConfig) Build(ctx context.Context, db DbConfig) (watch.Broker, error) {
@@ -182,6 +190,13 @@ func (c WatchConfig) Build(ctx context.Context, db DbConfig) (watch.Broker, erro
 		return watch.Memory(), nil
 
 	case BrokerNone:
+		if c.Outbox {
+			return nil, fmt.Errorf(
+				"watch.outbox: true with watch.broker: %s queues every change for a broker there "+
+					"is not, so the rows would be written and never drained, and the table would only grow. "+
+					"Name a broker, or leave the outbox off", BrokerNone)
+		}
+
 		return nil, nil
 
 	case "":

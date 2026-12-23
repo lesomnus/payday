@@ -24,6 +24,25 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## An outbox with no broker is refused, and a subscriber's backlog is counted in changes
+
+**It applies to you** if a deployment's configuration has `watch.outbox: true`
+with `watch.broker: none`, or if code of yours uses `watch.Backlog`.
+
+- **`outbox: true` with `broker: none`** stops the server as it is built:
+  `watch.outbox: true with watch.broker: none queues every change for a broker
+  there is not ...`. Name a broker, or take `outbox` out. Rows such a deployment
+  already queued are still in its `outbox` table: with a broker named they are
+  published, oldest first, and otherwise delete them.
+- **`watch.Backlog` is 4096 changes** and was 64 publications. A subscriber is
+  cut once that many changes wait for it, or 32 MiB of them, on every broker. A
+  test that publishes `watch.Backlog + 1` events to see one cut does as before,
+  with more of them. A broker of your own that made its subscribers a
+  `make(chan watch.Event, watch.Backlog)` compiles, counts publications still, and
+  allocates 64 times as much for each: use `watch.Fanout`.
+- **The outbox's drain publishes 2000 changes a second** at most. A test that
+  waits for a long queue to empty waits that long.
+
 ## An alias is ASCII before its case is folded, and the page reads what the server reads
 
 **It applies to you** if somebody writes an alias or a slug with a letter outside

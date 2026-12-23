@@ -31,3 +31,21 @@ func TestAnUnnamedBrokerIsRefused(t *testing.T) {
 	// what goes wrong, which is the sentence the guide leans on.
 	x.ErrorContains(err, "one replica")
 }
+
+// TestAnOutboxNothingDrainsIsRefused: with no broker there is no drain, so the
+// queue would only grow. Off, `none` is what it always is.
+func TestAnOutboxNothingDrainsIsRefused(t *testing.T) {
+	x := require.New(t)
+
+	_, err := config.WatchConfig{Broker: config.BrokerNone, Outbox: true}.Build(t.Context(), config.DbConfig{})
+	x.ErrorContains(err, "watch.outbox")
+	x.ErrorContains(err, "never drained")
+
+	b, err := config.WatchConfig{Broker: config.BrokerNone}.Build(t.Context(), config.DbConfig{})
+	x.NoError(err)
+	x.Nil(b)
+
+	b, err = config.WatchConfig{Broker: config.BrokerMemory, Outbox: true}.Build(t.Context(), config.DbConfig{})
+	x.NoError(err)
+	x.NotNil(b)
+}
