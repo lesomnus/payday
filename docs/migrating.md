@@ -24,6 +24,20 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## Signing in is refused from a page on an origin nobody named
+
+**It applies to you** if a browser posts to `authsession.Sessions.Serve` from
+another origin than the one that serves it, and `Serve` is not behind `web.Cors`
+with that origin allowed. The sign-in answers `403`, *a sign-in is posted from
+this app's own pages*, before your `Verify` is asked.
+
+Name the origin in `server.http.origins`, which a page on it needed already to
+read an answer or send its cookie, and mount `Serve` on the mux `web.New` made,
+or put `web.Cors` in front of it. An app whose page and server are one origin has
+nothing to do, unless a proxy rewrites `Host` in front of a plain-HTTP server:
+then the public origin is one to name. A client that is no browser sends no
+`Origin` and is served as before.
+
 ## Authentication refuses in sentences of its own
 
 **It applies to you** if a client, a page or a test reads the *message* of an

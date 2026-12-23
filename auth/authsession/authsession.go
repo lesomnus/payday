@@ -363,14 +363,18 @@ func WithPath(p string) Option { return func(s *Sessions) { s.path = p } }
 
 // WithSameSite overrides the cross-site rule, which is `Lax` by default.
 //
-// `Lax` is what makes this resistant to CSRF without a token: every RPC payday
-// serves is a POST, and a cross-site POST carries no `Lax` cookie. What `Lax`
-// still allows is a top-level GET navigation, which is what keeps a link in an
-// email from landing the user signed out.
+// A cross-site POST carries no `Lax` cookie, and a top-level GET navigation
+// does, which is what keeps a link in an email from landing the user signed
+// out. `Strict` gives that up and buys little here, since there is no GET to
+// protect.
 //
-// `Strict` gives that up and buys little here, since there is no GET to
-// protect. `None` gives up the CSRF defence entirely and needs a token instead;
-// it is for an app deliberately embedded cross-site.
+// It is not what an RPC rests on. A site is wider than an origin -- another
+// host of the same domain sends a `Lax` cookie with whatever it posts -- and
+// `web` serves a call only when it says it is one in a header or a content type
+// that a page on another origin may send after a preflight and never before;
+// see [web.Rpc]. It **is** what a route of the app's own rests on, unless that
+// route asks for as much. So `None`, for an app deliberately embedded
+// cross-site, leaves RPCs as they were and those routes with nothing.
 func WithSameSite(v http.SameSite) Option { return func(s *Sessions) { s.sameSite = v } }
 
 // Insecure serves the cookie without `Secure`, for a checkout over plain HTTP.
@@ -745,6 +749,17 @@ func (s *Sessions) used(ctx context.Context, v Session, now time.Time) (Session,
 //	POST    mints a session and sets the cookie
 //	DELETE  ends it and clears the cookie
 //
+// A POST from another site's page is refused, 403, before `verify` is asked.
+// No cookie is needed to sign in, so the cookie's attributes are no defence of
+// it: what such a page could do is sign its visitor in as somebody of its own
+// choosing, whose account then keeps what the visitor does there. A page is
+// this app's when the browser says the request is from the same origin, and
+// otherwise when the app allowed its origin: the answer under way already lets
+// that origin read it with credentials, which is what [web.Cors] writes for one
+// named in `server.http.origins`. So there is one list, and it is that one. A
+// request with no `Origin` and no `Sec-Fetch-Site` is not a browser's, and is
+// served.
+//
 // All on one handler because they are one resource, and a mux routes by method:
 //
 //	mux.Handle("GET /session", sessions.Serve(login))
@@ -996,7 +1011,30 @@ func (s *Sessions) cleared() *http.Cookie {
 	}
 }
 
+// ours is whether a request comes from a page of this app's, or from no page at
+// all; see [Sessions.Serve].
+//
+// The one the app allowed is asked for first, since the browser says of it that
+// it is from another origin, and it is. What allows it is read off the answer
+// rather than configured here, so that a page that may read what this answers
+// and one that may sign in are never two lists.
+func ours(w http.ResponseWriter, r *http.Request) bool {
+	h := w.Header()
+	if o := r.Header.Get("Origin"); o != "" &&
+		h.Get("Access-Control-Allow-Origin") == o && h.Get("Access-Control-Allow-Credentials") == "true" {
+		return true
+	}
+
+	return http.NewCrossOriginProtection().Check(r) == nil
+}
+
 func (s *Sessions) mint(w http.ResponseWriter, r *http.Request, verify Verify) {
+	if !ours(w, r) {
+		http.Error(w, "a sign-in is posted from this app's own pages", http.StatusForbidden)
+
+		return
+	}
+
 	ctx := r.Context()
 
 	v, err := verify(ctx, r)
