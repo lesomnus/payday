@@ -320,7 +320,7 @@ func (f *fill) Swap(ctx context.Context) error {
 	s, err = e.list(ctx)
 	if err != nil {
 		e.log.WarnContext(ctx, "searchopensearch: a new index was swapped in, and the one it replaced could not be listed to be removed; the next search status, Begin or Swap removes it",
-			slog.String("index", e.prefix), slog.String("error", err.Error()))
+			slog.String("index", e.prefix), slog.Any("err", err))
 		return nil
 	}
 	_ = e.heal(ctx, s)
@@ -363,7 +363,7 @@ func (e *Engine) sweep(ctx context.Context, s state, keep string) state {
 	}
 	if err := e.drop(ctx, names); err != nil {
 		e.log.WarnContext(ctx, "searchopensearch: indexes that neither answer nor are being filled were left behind, with what they hold; the next search status, Begin or Swap removes them",
-			slog.Any("indexes", names), slog.String("error", err.Error()))
+			slog.Any("indexes", names), slog.Any("err", err))
 		return s
 	}
 	return kept
