@@ -188,10 +188,14 @@ service JointService {
 service FleetService {
   // Add creates a new Fleet
   rpc Add(FleetAddRequest) returns (Fleet);
+  // AddMany creates up to 1000 new Fleet rows in one call, all of them or none
+  rpc AddMany(FleetAddManyRequest) returns (FleetAddManyResponse);
   // Get retrieves a Fleet
   rpc Get(FleetGetRequest) returns (Fleet);
   // Patch updates an existing Fleet
   rpc Patch(FleetPatchRequest) returns (Fleet);
+  // Apply applies a patch document to an existing Fleet
+  rpc Apply(FleetApplyRequest) returns (Fleet);
   // Erase deletes a Fleet
   rpc Erase(FleetRef) returns (FleetEraseResponse);
 }
@@ -733,6 +737,14 @@ message FleetAddRequest {
   string alias = 4 [features.field_presence = IMPLICIT];
 }
 
+message FleetAddManyRequest {
+  repeated FleetAddRequest items = 1;
+}
+
+message FleetAddManyResponse {
+  repeated Fleet items = 1;
+}
+
 message FleetGetRequest {
   FleetRef ref = 1;
   FleetSelect select = 2;
@@ -754,6 +766,11 @@ message FleetSelect {
 message FleetPatchRequest {
   FleetRef ref = 1;
   string alias = 8;
+}
+
+message FleetApplyRequest {
+  FleetRef ref = 1;
+  patch.Patch patch = 2;
 }
 
 message FleetEraseResponse {

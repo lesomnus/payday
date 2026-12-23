@@ -267,6 +267,28 @@ by a caller reading another tenant's rows. The whole of that argument is
 that declares nothing gets for it is
 [permissions §1](permissions.md#1-what-you-get-by-saying-nothing).
 
+#### `global: {writes: {}}` — when any caller may write it
+
+A `global` entity's rows are in no tenant, so every caller reads them, and the
+wall has nothing to narrow a write by. So its generated writes -- `Add`,
+`AddMany`, `Patch`, `Apply` and `Erase` -- are refused to every caller with
+`PermissionDenied`, until the schema opens them:
+
+```proto
+option (payday.entity) = {
+  domain: 13
+  global: {writes: {}}
+};
+```
+
+That opens every write the entity's `rpc` has, to a caller of any tenant; a verb
+nobody should call is left out of `rpc`. Which callers is then your policy's to
+say. A policy only refuses: one that allows a method the schema has not opened
+opens nothing. `pd gen` refuses `writes` on an entity with no generated write.
+
+Left closed, it is still written by your own code: see
+[who writes a global entity](permissions.md#who-writes-a-global-entity).
+
 #### `stamp:` — when the path is long and the table is hot
 
 A `via` of more than one step is a subquery in the wall, on **every read**:

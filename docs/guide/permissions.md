@@ -69,7 +69,8 @@ option (payday.entity) = {
   //   tenanted: {via: "robot.tenant"}   behind it, reached through another row
   //   tenanted: {field: "tenant_id"}    behind it, by a column
   //   tenant: {}                    it *is* the tenant
-  //   global: {}                    not behind it at all
+  //   global: {}                    not behind it at all, and written by no caller
+  //   global: {writes: {}}          not behind it, and written by callers too
 };
 ```
 
@@ -79,7 +80,8 @@ option (payday.entity) = {
 | `tenanted: {via: …}` | walk edges to reach the tenant | a child row — `Joint` reaching its tenant through `Robot` |
 | `tenanted: {field: …}` | a **column**, not an edge | the row has to outlive the tenant it names; see §8 |
 | `tenant: {}` | this entity is the wall | the `Tenant` payday ships, and nothing else |
-| `global: {}` | outside the wall | shared reference data with no owner |
+| `global: {}` | outside the wall: read from every tenant, its generated writes refused to every caller | shared reference data with no owner |
+| `global: {writes: {}}` | the same, with those writes served to a caller of any tenant | a table your policy says who writes |
 
 `tenanted: {field: …}` may name several columns, and then they are **OR**ed: the
 row is behind the wall of *any* tenant it names. That exists for exactly one
@@ -240,6 +242,40 @@ a foot in each, and the deployment writing through the server with no wall is
 not asked at all. A row with a **second** path to a tenant that must reach the
 same one says so with `agrees:`, which is written up in
 [the schema guide](schema.md#agrees--when-a-second-edge-also-reaches-a-tenant).
+
+### Who writes a global entity
+
+A row in no tenant is one every caller may see, so the wall does not narrow a
+write of it: without another rule, a holder of any tenant could change or erase
+what every other reads. The gate is that rule. It refuses each generated
+write of a `global` entity -- `Add`, `AddMany`, `Patch`, `Apply`, `Erase` -- with
+`PermissionDenied`, whoever asks:
+
+> `/app.FleetService/Erase`: this entity is global, its rows in no tenant, and
+> its writes are not open to callers
+
+Reads are not affected. There are two ways to write one.
+
+**Your own code writes it.** The gate is outermost, so what is not in front of
+the gate, or is behind it, is not refused: `Ungated`, the ent client, a
+migration, a seed, and a layer of yours, which calls the server beneath it. So
+an RPC of your own that decides who may write a fleet does it in a layer
+(`s.Next().Fleet().Add(...)`). A service of its own that holds `Walled` is in
+front of the gate, and is refused; give it `Ungated` for that write.
+
+**The schema opens it**, with `global: {writes: {}}`, and then it is served to a
+caller of any tenant whom your `gate.Policy` does not refuse. With no policy
+that is everybody.
+
+**A policy alone opens nothing.** It is asked, and may refuse, and an entity
+whose writes the schema has not opened is refused whatever it answers. So what
+callers may write is in the schema, where grepping for `writes:` finds it, and a
+policy that admits everything does not open it by accident.
+
+payday's own global tables are not touched by this. The outbox, the trail's
+archive and the store's mark have no generated write, and the record of a
+notification, in an app that says `notify: {global: {}}`, is written by
+`NotificationService` and by nothing else.
 
 ### What the wall tells anyway: a key or a name that is taken
 
@@ -907,7 +943,8 @@ Before a deployment is reachable by anyone:
 - [ ] `auth.Plain` is not wired, or is wired only where everyone who can reach it
       is already trusted to tell the truth. It believes whatever it is told.
 - [ ] Every entity that is **not** behind the wall says `global: {}`. Grep for
-      it and read the list.
+      it and read the list. One that says `global: {writes: {}}` is written by a
+      caller of any tenant whom your policy does not refuse.
 - [ ] The server a caller reaches was built with `bare.WithScope(pd.Wall())`,
       and the ungated one is not the one being served.
 - [ ] `gate.Interceptor` is installed **behind** `auth.Interceptor` — it reads

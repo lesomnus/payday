@@ -458,7 +458,8 @@ func emitNothing(g *protogen.GeneratedFile) {
 	g.P("")
 }
 
-// emitGateAccounts enforces direct-call and account declarations on every
+// emitGateAccounts enforces direct-call and account declarations, and that a
+// global entity's writes are closed until the schema opens them, on every
 // entity service, including calls made inside an overlay handler. Checking only
 // the outer transport method would let an allowed method call a restricted one.
 //
@@ -495,6 +496,16 @@ func emitGateAccounts(g *protogen.GeneratedFile, s *Schema, root protogen.GoImpo
 		g.P("")
 
 		for _, v := range by[name] {
+			if e := s.named(name); e != nil && e.closed(v.Rpc) {
+				// The whole of the method: it is refused to everybody, so who
+				// is asking and how is not asked.
+				g.P("func (s ", wrap, ") ", v.Rpc, "(ctx ", pkgCtx.Ident("Context"),
+					", req *", v.In, ") (*", v.Out, ", error) {")
+				g.P("	return nil, ", pkgGate.Ident("ErrGlobal"), "(", root.Ident(v.Const), ")")
+				g.P("}")
+				g.P("")
+				continue
+			}
 			if v.Client {
 				kind := "ClientStreamingServer"
 				if v.Stream {
@@ -540,6 +551,17 @@ func emitGateAccounts(g *protogen.GeneratedFile, s *Schema, root protogen.GoImpo
 			g.P("")
 		}
 	}
+}
+
+// named is the entity its service is generated under this name for.
+func (s *Schema) named(name string) *Entity {
+	for _, v := range s.Entities {
+		if v.GoName() == name {
+			return v
+		}
+	}
+
+	return nil
 }
 
 // accountRefused writes the gate's refusal of a holder write that says which

@@ -128,8 +128,9 @@ about why.
 It is a transpose. **The policy has never seen a row.** However clever it gets,
 it cannot say "this one is for everybody".
 
-`global: {}` is not it either: a global entity has no owner and **its writes are
-not narrowed**. A public catalogue entry has an owner, and only that owner may
+`global: {}` is not it either: a global entity has no owner, and there is **nothing
+to narrow its writes by**, so they are refused to every caller or, with
+`global: {writes: {}}`, open to every tenant's. A public catalogue entry has an owner, and only that owner may
 change it.
 
 ### The requirement points at its own answer
