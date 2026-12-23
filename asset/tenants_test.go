@@ -289,10 +289,12 @@ func TestARuleByMethod(t *testing.T) {
 	res, body = sendTo(t, http.MethodPost, url+"/files/_", octets, []byte("into A"))
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 
-	// Nil for a method is that method asked nothing.
-	_, url = ruled(t, s, as(a, a), ByMethod(OwnTenant, nil), a, b)
+	// Downloads open to whoever the chain admits, uploads not.
+	_, url = ruled(t, s, as(a, a), ByMethod(OwnTenant, AnyTenant), a, b)
 	res, body = sendTo(t, http.MethodGet, url+"/files/"+b.String()+"/"+d, "", nil)
 	x.Equal(http.StatusOK, res.StatusCode, body)
+	res, body = sendTo(t, http.MethodPost, url+"/files/"+b.String(), octets, []byte("into B"))
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
 
 	// The app's own question: B shares its files with whoever asks, and
 	// another tenant's question fails.
@@ -364,4 +366,50 @@ func TestTheBridgeHoldsTheRule(t *testing.T) {
 		Length:  lengthOf(6),
 	}, []byte("into A"), 4)
 	x.Equal(http.StatusCreated, mine.status, string(mine.body))
+}
+
+// TestAHandlerToldNothingHoldsTheOwnTenant: with no rule given, a caller of A
+// who may see B and knows a digest B holds is answered as [OwnTenant] answers
+// it, with no store asked, and reaches its own; and a call with nobody on it is
+// asked who it is.
+func TestAHandlerToldNothingHoldsTheOwnTenant(t *testing.T) {
+	x := require.New(t)
+	stores := &using{Stores: flob.NewMemStores()}
+	s := newStore(t, stores, Options{})
+	a, b := newTenant(), newTenant()
+	content := []byte("everybody's own")
+	d := upload(t, s, a, content)
+	upload(t, s, b, content)
+	stores.take()
+
+	srv := serve(t, s, as(a, a, b))
+	res, body := sendTo(t, http.MethodGet, srv.URL+"/files/"+b.String()+"/"+d, "", nil)
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	res, body = sendTo(t, http.MethodPost, srv.URL+"/files/"+b.String(), octets, []byte("into B"))
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	res, body = sendTo(t, http.MethodPost, srv.URL+"/files/"+b.String(), asJson, []byte(askOf(d, int64(len(content)))))
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	x.Zero(stores.take())
+
+	res, body = sendTo(t, http.MethodGet, srv.URL+"/files/_/"+d, "", nil)
+	x.Equal(http.StatusOK, res.StatusCode, body)
+
+	srv = serve(t, s, nil)
+	res, body = sendTo(t, http.MethodGet, srv.URL+"/files/"+a.String()+"/"+d, "", nil)
+	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
+}
+
+// TestNoRuleIsNotEveryTenant: a rule that is nil is a mistake said as the
+// handler is made, and never files open to every tenant.
+func TestNoRuleIsNotEveryTenant(t *testing.T) {
+	for name, f := range map[string]func(){
+		"option":    func() { WithTenantRule(nil) },
+		"uploads":   func() { ByMethod(nil, OwnTenant) },
+		"downloads": func() { ByMethod(OwnTenant, nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() { require.Contains(t, recover(), "asset.AnyTenant") }()
+			f()
+		})
+	}
 }

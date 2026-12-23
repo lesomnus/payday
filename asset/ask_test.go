@@ -358,7 +358,7 @@ func TestANameIsSpelledThreeWays(t *testing.T) {
 		}
 		return res, err
 	}
-	srv := serveWith(t, s, chain(refuse, as(mine, mine)), WithAliases(names.resolve))
+	srv := serveWith(t, s, chain(refuse, as(mine, mine)), WithAliases(names.resolve), WithTenantRule(AnyTenant))
 
 	content := []byte("by name")
 	digest := string(flob.DigestFromBytes(content))

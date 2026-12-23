@@ -404,7 +404,10 @@ server holds already is not sent again, and on a store that signs URLs -- S3
 An upload goes to the namespace of the caller's own tenant, and a row takes
 only a file uploaded for its own tenant. A caller who writes a row of another
 tenant, or who is of no tenant, says which tenant with `--files-for`, the
-tenant's identifier, on `add`, `patch` and an app's methods:
+tenant's identifier, on `add`, `patch` and an app's methods. The server admits
+that only where its [file rule](files.md#which-tenants-files-a-caller-reaches)
+does -- `asset.InScope`, for a caller who may read that tenant's rows -- and by
+default takes files for the caller's own tenant alone:
 
 ```sh
 $ app robot add --files-for 01a0011c-5078-8018-ad01-940b1f868ded @other/arm-01 '{"manual": "@./manual.pdf"}'

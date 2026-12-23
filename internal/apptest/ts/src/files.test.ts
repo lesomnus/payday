@@ -186,9 +186,9 @@ describe('a refusal of a file is a ConnectError', () => {
 		expect(b.rawMessage).toBe(a.rawMessage)
 	})
 
-	it('of no other tenant: an upload names the namespace it goes to', async () => {
-		const up = await files(admin).upload(new Uint8Array([5]), { tenant: pdid.newId(TenantDomain).bytes })
-		expect(up.body.case).toBe('ref')
+	it('for another tenant, which the server takes no file for from this caller', async () => {
+		const err = await caught(files(admin).upload(new Uint8Array([5]), { tenant: pdid.newId(TenantDomain).bytes }))
+		expect(err.code).toBe(Code.NotFound)
 	})
 
 	it('whose fields pderr reads, from the write the upload was for', async () => {

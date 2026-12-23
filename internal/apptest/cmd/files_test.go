@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lesomnus/flob"
+	"github.com/lesomnus/z"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -29,6 +30,7 @@ import (
 
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
+	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
 // Files, through the app as it is served (payday#411): uploaded over HTTP,
@@ -179,10 +181,10 @@ func TestAFileGoesUpIsToldAndComesDown(t *testing.T) {
 	x.EqualValues(len(content), res.ContentLength)
 }
 
-// TestAFileIsForWhoeverKnowsItsDigest: no credential is nobody, whom the
-// chain refuses; anybody it admits downloads a file by its digest, whichever
-// tenant's namespace the URL names, and puts a file in any namespace. What a
-// namespace does not hold is NotFound, in one set of words.
+// TestAFileIsForWhoeverKnowsItsDigest: with `asset.AnyTenant`. No credential is
+// nobody, whom the chain refuses; anybody it admits downloads a file by its
+// digest, whichever tenant's namespace the URL names, and puts a file in any
+// namespace. What a namespace does not hold is NotFound, in one set of words.
 func TestAFileIsForWhoeverKnowsItsDigest(t *testing.T) {
 	x := require.New(t)
 	b, ctx := filing(t)
@@ -197,6 +199,7 @@ func TestAFileIsForWhoeverKnowsItsDigest(t *testing.T) {
 	ot, err := pdid.From(other.GetId())
 	x.NoError(err)
 
+	b.FileTenants = asset.AnyTenant
 	srv := b.serving(t)
 	res, body := send(t, srv, http.MethodPost, "/files/"+b.Tenant.String(), strings.NewReader("acme's"), "@acme/admin")
 	x.Equal(http.StatusCreated, res.StatusCode, body)
@@ -225,6 +228,85 @@ func TestAFileIsForWhoeverKnowsItsDigest(t *testing.T) {
 	x.NoError(err, "put in the namespace the path named")
 }
 
+// TestAFileIsItsOwnTenantsToReach: the app's handler told nothing. A caller of
+// another tenant is refused acme's file by its URL and an upload to acme's
+// namespace, as what is not there, though its policy lets it read acme's rows;
+// acme's own caller reaches both.
+func TestAFileIsItsOwnTenantsToReach(t *testing.T) {
+	x := require.New(t)
+	b, ctx := filing(t)
+	other := b.another(t, ctx, "other")
+	_, err := b.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: other.Bytes()}.Build(),
+		Alias:  "admin",
+	}.Build())
+	x.NoError(err)
+	b.Policy = alsoSees{also: b.Tenant}
+
+	srv := b.serving(t)
+	res, body := send(t, srv, http.MethodPost, "/files/"+b.Tenant.String(), strings.NewReader("acme's"), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	kept, err := b.Assets.Claim(ctx, b.Tenant, uploaded(t, body))
+	x.NoError(err)
+	at := kept.GetRef().GetUrl()
+
+	res, body = send(t, srv, http.MethodGet, at, nil, "@acme/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	res, body = send(t, srv, http.MethodGet, at, nil, "@other/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	res, body = send(t, srv, http.MethodPost, "/files/"+b.Tenant.String(), strings.NewReader("other's"), "@other/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+}
+
+// TestARowKeepsThePathItWasWrittenAt: the path of `assets.path` is in each
+// row's URL, so one written under another is served by nothing here -- and its
+// file is held all the same -- until the row is written again with the file it
+// holds, which gives it the URL of now.
+func TestARowKeepsThePathItWasWrittenAt(t *testing.T) {
+	x := require.New(t)
+	db, dir := dbOf(t), t.TempDir()
+	at := func(path string) (*built, context.Context) {
+		return buildFrom(t, cmd.Config{
+			Db:     db,
+			Watch:  config.WatchConfig{Broker: config.BrokerMemory},
+			Assets: config.AssetsConfig{Dir: dir, Path: path},
+		})
+	}
+	b, ctx := at("/assets/")
+	res, body := send(t, b.serving(t), http.MethodPost, "/assets/", strings.NewReader("a manual"), "@acme/admin")
+	x.Equal(http.StatusCreated, res.StatusCode, body)
+	v, err := b.Walled.Robot().Add(b.as(ctx), app.RobotAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(),
+		Alias:  "arm-01",
+		Manual: uploaded(t, body),
+	}.Build())
+	x.NoError(err)
+	old := v.GetManual().GetRef().GetUrl()
+	x.True(strings.HasPrefix(old, "/assets/"), old)
+
+	s, err := cmd.Build(ctx, cmd.Config{Db: db, Watch: config.WatchConfig{Broker: config.BrokerMemory}, Assets: config.AssetsConfig{Dir: dir}})
+	x.NoError(err)
+	t.Cleanup(func() { s.Close() })
+	b.Server = s
+	srv := b.serving(t)
+	res, body = send(t, srv, http.MethodGet, old, nil, "@acme/admin")
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	_, kept, err := pd.AssetErase(ctx, b.Ent, b.Assets, b.Tenant, []string{v.GetManual().GetRef().GetDigest()})
+	x.NoError(err)
+	x.Len(kept, 1, "a row of the old path refers to its file")
+
+	v, err = b.Walled.Robot().Patch(b.as(ctx), app.RobotPatchRequest_builder{
+		Ref:              app.RobotRef_builder{Id: v.GetId()}.Build(),
+		Manual:           v.GetManual(),
+		DateUpdatedForce: z.Ptr(true),
+	}.Build())
+	x.NoError(err)
+	x.True(strings.HasPrefix(v.GetManual().GetRef().GetUrl(), "/files/"))
+	res, body = send(t, srv, http.MethodGet, v.GetManual().GetRef().GetUrl(), nil, "@acme/admin")
+	x.Equal(http.StatusOK, res.StatusCode, body)
+	x.Equal("a manual", body)
+}
+
 // alsoSees is a policy that allows every call and lets each caller see its
 // own tenant and `also`: an operator's, or a tenant shared with.
 type alsoSees struct{ also pdid.Id }
@@ -236,7 +318,7 @@ func (p alsoSees) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
 }
 
 // TestAFileIsHeldToTheTenantsTheAppSays: what
-// [TestAFileIsForWhoeverKnowsItsDigest] does, with the rule an app writes
+// [TestAFileIsForWhoeverKnowsItsDigest] does, with another rule an app writes
 // where it makes its handler -- an upload to the caller's own tenant, and a
 // download from any the wall lets it see. A caller of another tenant is
 // refused acme's file by its URL and by `@acme`, as a file that is not there,

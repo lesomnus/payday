@@ -212,7 +212,9 @@ export interface UploadOptions {
 	 * bytes: for a row of a tenant other than the caller's own, or a caller
 	 * of none. None is the caller's own. A row takes only a file uploaded for
 	 * its own tenant, so for a row of another, name the tenant of the row that
-	 * will refer to the file.
+	 * will refer to the file. A server takes one for the caller's own tenant
+	 * alone unless it was told otherwise (`asset.WithTenantRule`), and
+	 * answers `NotFound`.
 	 */
 	readonly tenant?: Uint8Array | string
 

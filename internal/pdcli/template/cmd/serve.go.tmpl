@@ -495,15 +495,13 @@ func (s *Server) Files(ctx context.Context, chain grpc.UnaryServerInterceptor) *
 		return nil
 	}
 
-	// A caller may name any tenant's namespace in a file's path, and the chain
-	// alone admits it: payday does not compare the tenant there with the
-	// caller's. Which tenants' files a caller may upload to and download from
-	// is held here, once the name is resolved -- the caller's own tenant, the
-	// tenants the wall lets it see, or one for uploads and another for
-	// downloads (`docs/guide/files.md`):
+	// A caller reaches the files of its own tenant and no other's, whatever
+	// tenant a path names. An app may want one of two things instead
+	// (`docs/guide/files.md`): the files of every tenant whose rows the caller
+	// may read, or of any tenant, to whoever knows the digest:
 	//
-	//	asset.WithTenantRule(asset.OwnTenant)
-	//	asset.WithTenantRule(asset.ByMethod(asset.OwnTenant, asset.InScope))
+	//	asset.WithTenantRule(asset.InScope)
+	//	asset.WithTenantRule(asset.AnyTenant)
 	return asset.NewHandler(ctx, s.Assets, chain, asset.WithAliases(tenantByAlias(s.Ungated)))
 }
 

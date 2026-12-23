@@ -235,9 +235,10 @@ the config and the two methods a policy is asked about.
 A file is reached by its tenant and its digest: a row takes only a file
 uploaded for its own tenant (or copied there by your code, `s.Assets.Copy`),
 and a digest another tenant holds is, to this tenant, a digest nobody holds.
-payday does not compare the tenant in a file's URL with the caller's; whether
-a caller of one tenant may upload to or download from another's is your
-policy's to say. A file that needs access decided file by file is yours to
+A caller reaches the files of its own tenant only, whatever
+its policy lets it read. Where one of yours reads rows of several tenants, the
+files on them are 404 until `Files` in `cmd/serve.go` says
+`asset.WithTenantRule(asset.InScope)`. A file that needs access decided file by file is yours to
 build. payday removes no file
 nothing refers to, and the store's own reclaim (flob's `Reclaim`, the
 operator's to run) takes only bytes no namespace holds -- an upload straight

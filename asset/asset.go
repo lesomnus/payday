@@ -46,13 +46,12 @@
 // nobody holds, by the same requests to the store. That is the whole of what
 // this package decides.
 //
-// What it does not decide is who may name which tenant. The handler admits a
-// call by the app's chain and, on its own, does not compare the tenant in the
-// path with the caller's: whether a caller of one tenant may upload to, or
-// download from, another's namespace is the app's to say. It says it in one
-// option, [WithTenantRule], with a rule of this package's -- the caller's own
-// tenant only ([OwnTenant]), the tenants the wall lets it see ([InScope]), its
-// own question ([TenantsBy]), one for uploads and another for downloads
+// Who may name which tenant is the handler's to ask and the app's to change.
+// The handler admits a call by the app's chain, and then only to the caller's
+// own tenant ([OwnTenant]). An app whose callers reach another's files says so
+// in one option, [WithTenantRule], with a rule of this package's -- the tenants
+// the wall lets the call see ([InScope]), any ([AnyTenant]), the app's own
+// question ([TenantsBy]), one for uploads and another for downloads
 // ([ByMethod]) -- or of its own; a tenant a rule refuses is answered as one
 // that is not there ([ErrTenantRefused]). And a row's tenant is what the
 // layers in front say it is: a claim is asked for the row's tenant, not the
@@ -112,8 +111,8 @@
 // upload, one signed for the namespace the path names. It is
 // the one part of this package that knows who is calling, and it asks only
 // which tenant is the caller's own, for a path that names it as `_` or names
-// none -- and, given a [TenantRule], whether the caller may name the tenant
-// the path does.
+// none -- and whether the caller may name the tenant the path does
+// ([TenantRule]).
 //
 // # What it does not know
 //

@@ -49,10 +49,10 @@ func chain(vs ...grpc.UnaryServerInterceptor) grpc.UnaryServerInterceptor {
 }
 
 // serve is `s`'s handler through `icp`, mounted as an app mounts it.
-func serve(t *testing.T, s *Store, icp grpc.UnaryServerInterceptor) *httptest.Server {
+func serve(t *testing.T, s *Store, icp grpc.UnaryServerInterceptor, opts ...HandlerOption) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
-	NewHandler(context.Background(), s, icp).Mount(mux)
+	NewHandler(context.Background(), s, icp, opts...).Mount(mux)
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -351,11 +351,11 @@ func TestHandlerMovesTheBytesAfterTheDeadline(t *testing.T) {
 	})
 }
 
-// TestHandlerAsksNothingOfTheNamespace: the handler does not hold the
-// tenant in the path to the caller's -- that is the app's policy, or an
-// interceptor's -- so it adds nothing to what the chain admitted. A digest the namespace does not hold is NotFound, in the
-// words every such download is answered with.
-func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
+// TestAnyTenantIsWhateverTheChainAdmits: with [AnyTenant], a caller downloads
+// from and uploads to whichever namespace the path names. A digest the
+// namespace does not hold is NotFound, in the words every such download is
+// answered with.
+func TestAnyTenantIsWhateverTheChainAdmits(t *testing.T) {
 	x := require.New(t)
 	s := newStore(t, flob.NewMemStores(), Options{})
 	mine, other := newTenant(), newTenant()
@@ -364,9 +364,9 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	digest := upload(t, s, other, content)
 	missing := string(flob.DigestFromBytes([]byte("nothing")))
 
-	srv := serve(t, s, as(mine, mine))
+	srv := serve(t, s, as(mine, mine), WithTenantRule(AnyTenant))
 	res, b := do(t, http.MethodGet, srv.URL+"/files/"+other.String()+"/"+digest, nil)
-	x.Equal(http.StatusOK, res.StatusCode, "the tenant in the path is the app's policy's to hold to the caller's")
+	x.Equal(http.StatusOK, res.StatusCode, "any tenant's")
 	x.Equal(content, b)
 
 	theirs, theirsBody := do(t, http.MethodGet, srv.URL+"/files/"+other.String()+"/"+missing, nil)
@@ -387,7 +387,7 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	x.Equal(codes.NotFound, status.Code(err), "and in no other")
 
 	// A caller of no tenant names the one it means.
-	srv = serve(t, s, as(pdid.Nil, mine))
+	srv = serve(t, s, as(pdid.Nil, mine), WithTenantRule(AnyTenant))
 	res, b = do(t, http.MethodPost, srv.URL+"/files/", bytes.NewReader(content))
 	x.Equal(http.StatusBadRequest, res.StatusCode)
 	code, _ = refusal(t, b)
@@ -397,7 +397,7 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 
 	// And with no chain at all, there is nobody whose own tenant an upload
 	// that names none could mean.
-	srv = serve(t, s, nil)
+	srv = serve(t, s, nil, WithTenantRule(AnyTenant))
 	res, _ = do(t, http.MethodPost, srv.URL+"/files/", bytes.NewReader(content))
 	x.Equal(http.StatusBadRequest, res.StatusCode)
 }

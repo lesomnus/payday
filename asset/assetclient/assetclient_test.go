@@ -63,11 +63,17 @@ type served struct {
 
 func serve(t *testing.T, o asset.Options, chain ...grpc.UnaryServerInterceptor) *served {
 	t.Helper()
+	return serveWith(t, o, nil, chain...)
+}
+
+// serveWith is [serve] with the handler given `opts`.
+func serveWith(t *testing.T, o asset.Options, opts []asset.HandlerOption, chain ...grpc.UnaryServerInterceptor) *served {
+	t.Helper()
 	s, err := asset.New(flob.NewMemStores(), o)
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()
-	asset.NewHandler(context.Background(), s, grpcx.ChainUnary(chain)).Mount(mux)
+	asset.NewHandler(context.Background(), s, grpcx.ChainUnary(chain), opts...).Mount(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -183,7 +189,10 @@ func TestTheRefusalsOfTheWire(t *testing.T) {
 		require.Equal(t, codes.ResourceExhausted, status.Code(err), err)
 	})
 	t.Run("a tenant named", func(t *testing.T) {
-		s := serve(t, asset.Options{}, believing())
+		_, err := serve(t, asset.Options{}, believing(other)).client(t).Upload(t.Context(), strings.NewReader("theirs"), assetclient.Tenant(other))
+		require.Equal(t, codes.NotFound, status.Code(err), "the caller's own alone, unless the server says otherwise: %v", err)
+
+		s := serveWith(t, asset.Options{}, []asset.HandlerOption{asset.WithTenantRule(asset.InScope)}, believing(other))
 		a, err := s.client(t).Upload(t.Context(), strings.NewReader("theirs"), assetclient.Tenant(other))
 		require.NoError(t, err)
 		_, err = s.store.Claim(t.Context(), other, a)

@@ -17,11 +17,10 @@ namespace because bytes were sent for that tenant -- uploaded for it, written
 inside a call that writes one of its rows, or copied there by the app's own
 code -- and a row of that tenant takes only a file its namespace holds. A
 digest alone gets nothing: one only another tenant holds is, to this tenant's
-asks, claims and downloads, a digest nobody holds. **Who may name which tenant
-is the app's**: on its own, payday does not compare the tenant in a file's URL
-with the caller's; an app that needs it says so in one line where it makes its
-handler -- the caller's own tenant, or the tenants the wall lets it see
-([section 6](#holding-the-tenant-in-a-path-to-the-callers)); access decided
+asks, claims and downloads, a digest nobody holds. **A caller
+reaches its own tenant's files**, and those of another only where the app says
+so, in one line where it makes its handler
+([section 6](#which-tenants-files-a-caller-reaches)); access decided
 file by file the app builds itself. And **payday does not remove a file nothing refers to**:
 one uploaded and never written on a row, or let go of by its row, stays in its
 namespace until the app erases it; the store's own reclaim takes only bytes no
@@ -155,10 +154,9 @@ tenant's files are the flob namespace `asset-<tenant>` (`asset.NamespaceOf`),
 the same tenant that is the segment of a file's URL before its digest, and the
 store asks the stores to `Use` that name. A namespace is what a file is
 found in: a row's claim, an ask and a download each look in the one of the
-tenant they are for, and nowhere else. It is not a check of the caller,
-though: whoever may call `asset.MethodUpload` may name any tenant in the path
-unless the app's policy says otherwise, so an app that routes names to
-separate buckets should know that an upload can be addressed to any of them.
+tenant they are for, and nowhere else. Which tenants a caller may name in a
+path is the handler's rule, the caller's own unless the app says otherwise
+([section 6](#which-tenants-files-a-caller-reaches)).
 A deployment that keeps some tenants' files in another bucket hands in stores
 whose `Use` routes by it, through `c.Assets.On(stores)`; payday has nothing to
 be told about it.
@@ -289,7 +287,8 @@ that tenant's: a row of another tenant does not find it (section 4), so a
 file is uploaded for the tenant of the row that will refer to it. A caller of
 no tenant -- an account calling as itself -- names the tenant: `POST
 /files/<tenant>`, and so does a caller writing a row of a tenant not their
-own.
+own; the app has to admit either
+([section 6](#which-tenants-files-a-caller-reaches)).
 
 **The tenant in a path** is written one of three ways, in an upload, an ask
 and a download alike: its identifier; `_`, the caller's own; and `@alias`, the
@@ -298,7 +297,7 @@ lookup of a tenant by alias (`asset.WithAliases`). Both are resolved inside the
 chain, after the interceptors admitted the call, so an alias is looked up only
 for a caller the limiter and the policy let through, and the tenant it names
 is what a rule of which tenants a caller may name is asked about
-([section 6](#holding-the-tenant-in-a-path-to-the-callers)). An alias of no tenant is
+([section 6](#which-tenants-files-a-caller-reaches)). An alias of no tenant is
 answered as a file that is not there, in the same words. What the server
 writes -- the path in an ask's answer, a row's `url` -- always holds the
 identifier: an alias can change, and a URL a row keeps cannot. Any other
@@ -725,12 +724,10 @@ func (p policy) May(ctx context.Context, c gate.Call) error {
 and a role in a [file policy](file-policy.md) lists them as it lists any
 other, as does a delegation's `Covers` ([representing](representing.md)).
 
-The handler adds nothing to what the chain admits unless it is told to: on its
-own, the tenant in the path is not held to what `Where` answers, nor compared
-with the caller's, so a caller of one tenant who knows another's identifier and
-a digest it holds downloads the file, and puts bytes in that namespace. Whether
-it may is the app's to say, and the next part is how. What the handler holds to
-either way is the namespace: an upload lands in the one the path names, or is
+To what the chain admits the handler adds one thing: **a caller reaches the
+files of its own tenant and of no other**, by download, upload and ask alike.
+What an app may want instead is the next part. What the handler holds to under
+any rule is the namespace: an upload lands in the one the path names, or is
 signed for it, and an ask and a download look in it and in no other. The
 request an interceptor is handed is a `payday.Asset` whose `ref.url` is the
 path the request was sent to -- the tenant in it as it was written, `_` and
@@ -740,15 +737,16 @@ own can decide by either. A digest the namespace does not hold is 404,
 `not_found`, in the same words whichever tenant the path names and whether
 another tenant holds it or nobody does, and so is an alias of no tenant.
 
-### Holding the tenant in a path to the caller's
+### Which tenants' files a caller reaches
 
-One option where `cmd/serve.go` makes the handler, in `Files` -- which the
-HTTP listener and the sandbox's bridge both serve, so both hold it:
+Its own tenant's, unless one option says otherwise where `cmd/serve.go` makes
+the handler, in `Files` -- which the HTTP listener and the sandbox's bridge both
+serve, so both hold it:
 
 ```go
 return asset.NewHandler(ctx, s.Assets, chain,
 	asset.WithAliases(tenantByAlias(s.Ungated)),
-	asset.WithTenantRule(asset.OwnTenant),
+	asset.WithTenantRule(asset.InScope),
 )
 ```
 
@@ -762,10 +760,14 @@ signed for an ask and no redirect for a download, for a call the rule refuses.
 
 | rule | admits | refuses |
 | --- | --- | --- |
-| `asset.OwnTenant` | the caller's frame's tenant: `_`, nothing, its identifier, its `@alias` | every other, whatever the caller may see; every tenant, to a caller of none |
+| `asset.OwnTenant`, the default | the caller's frame's tenant: `_`, nothing, its identifier, its `@alias` | every other, whatever the caller may see; every tenant, to a caller of none |
+| `asset.AnyTenant` | every caller the chain admits, one with no credential among them, to every tenant | nobody |
 | `asset.InScope` | a tenant in the scope the gate worked out for the call (`Frame.Scope`), or every tenant if that is `frame.Everything` | every other; every tenant, to an account calling as itself, whose scope is nothing |
 | `asset.TenantsBy(f)` | what the app's `f(ctx, tenant) (bool, error)` says yes to | what it says no to; its error is answered as it is |
-| `asset.ByMethod(up, down)` | `up` for an upload and an ask, `down` for a download; nil is that method asked nothing | |
+| `asset.ByMethod(up, down)` | `up` for an upload and an ask, `down` for a download | |
+
+A nil rule, in the option or in `ByMethod`, panics as the server is built: files
+open to every tenant are `asset.AnyTenant`, written out.
 
 **`InScope` is the wall's question.** The scope is what every generated read of
 the same call would be narrowed by, so files follow rows: whoever may read a
@@ -784,13 +786,23 @@ whose operator, or a tenant shared with, may read another tenant's rows:
 asset.WithTenantRule(asset.ByMethod(asset.OwnTenant, asset.InScope))
 ```
 
+**Files anybody may reach** are `asset.AnyTenant`: whoever the chain admits
+downloads any tenant's file by the tenant and the digest, and puts bytes in any
+namespace. Where that is meant, it is mostly of the download:
+
+```go
+asset.WithTenantRule(asset.ByMethod(asset.OwnTenant, asset.AnyTenant))
+```
+
 **A caller of no tenant** -- an account calling as itself, a configuration
 principal -- has no tenant `OwnTenant` could compare with and is refused every
 one. Where such a caller uploads or downloads at all, the app says so with a
 rule of its own: `InScope` where its `Where` answers for it, or `TenantsBy`
 with the app's own question, asked of the frame on `ctx`. A call with no frame
--- only a public method's is one -- is refused `unauthenticated` by both
-ready-made rules: there is nobody to compare.
+-- only a public method's is one -- is refused `unauthenticated` by `OwnTenant`
+and `InScope`: there is nobody to compare. So an app whose
+`asset.MethodDownload` is public, for pictures anybody may see, gives the
+download `AnyTenant` as above.
 
 **A refusal is a tenant that is not there**, not a 403. A refused download is
 404 in the words of a digest the namespace does not hold; a refused upload or
@@ -806,8 +818,7 @@ to be answered so; any other error it returns is answered as it is.
 generated gate, an app's own write, an `embedded` file -- is for the tenant of
 the row, which the wall and the gate already decided the caller may write;
 no path names it, and the rule is not asked. `Store.Copy` is called by the
-app's own code, which decides before it calls. Without the option, everything
-is as above: the chain alone admits.
+app's own code, which decides before it calls.
 
 A credential whose grant lists the methods it is for -- a token with scopes, a
 delegation -- lists these two as well, or an upload with it is refused 403
@@ -850,8 +861,9 @@ headers are the incoming metadata, its connection the peer -- and what an
 interceptor sets with `grpc.SetHeader` reaches the response: a session cookie
 cleared on the way to a 401 is cleared in the browser.
 
-The chain admits, and that is all that admits. The bytes are moved after it has
-answered, without the deadline it was given: `server.timeout` is a call's, and
+The chain admits, and then the rule of
+[section 6](#which-tenants-files-a-caller-reaches). The bytes are moved once
+both have answered, without the deadline it was given: `server.timeout` is a call's, and
 a file larger than one call's worth of time is not cut by it. The transfer
 ends when the request does.
 
@@ -863,19 +875,18 @@ a download. A panic while the bytes move is logged as a call's is and answered
 
 ## 8. The limits, which are decisions
 
-- **Who can read a file is whoever names a tenant whose namespace holds it,
-  and its digest** -- its URL, `/files/<tenant>/<digest>`, which every row
-  that refers to it holds -- and may call `asset.MethodDownload`. A digest
+- **Who can read a file is any caller of the tenant whose namespace holds it who
+  knows its digest** -- its URL, `/files/<tenant>/<digest>`, which every row
+  that refers to it holds -- and may call `asset.MethodDownload`; and callers of
+  other tenants where the app's rule admits them
+  ([section 6](#which-tenants-files-a-caller-reaches)). A digest
   alone is nothing: a file is not found in a namespace it was not sent to,
-  whoever else holds the same bytes. payday does not hold the tenant in the
-  path to the caller's unless the app says so: one option, the caller's own
-  tenant or the tenants the wall lets it see
-  ([section 6](#holding-the-tenant-in-a-path-to-the-callers)). What is
-  accepted with it: somebody who could read the
-  row once and has lost the right, and kept the URL, can still download the
-  file unless the app's policy says otherwise; and so can anybody the URL was
-  passed to. A file fits this when whoever has seen it may go on seeing it --
-  a portrait, a logo. **An app that needs access decided file by file builds
+  whoever else holds the same bytes. What is
+  accepted with it: somebody of the tenant who could read the row once and has
+  lost the right, and kept the URL, can still download the file unless the app's
+  policy says otherwise; and so can anybody of the tenant the URL was passed to.
+  A file fits this when whoever has seen it may go on seeing it -- a portrait, a
+  logo. **An app that needs access decided file by file builds
   it itself**: a route of its own that reads the row through the chain as the
   row's `Get`, and serves the file the row holds
   ([a route of your own, as a call](server.md#a-route-of-your-own-as-a-call)).
@@ -1026,8 +1037,9 @@ bucket, signed for that tenant; or to the server. The answer is the same `Asset`
 and size, and a `name` and `mediaType` that are the `File`'s, or what `upload`
 is told, since the server's answer has neither. `tenant` names the namespace
 for a caller of no tenant, or for a row of a tenant other than the caller's:
-a row takes only a file uploaded for its own tenant. A small file goes inside the call instead,
-with no second request: `manual: await embed(file)`.
+a row takes only a file uploaded for its own tenant, and the server takes one
+for another tenant only where the app's rule admits it (section 6). A small file
+goes inside the call instead, with no second request: `manual: await embed(file)`.
 
 **Shown, by its URL.** Against a server, a row's URL is the `src` of an
 `<img>` as it is:
@@ -1053,11 +1065,14 @@ the cookies the browser holds for the server, and nothing a page adds -- no
   site -- the cookie is `SameSite=Lax`, and is not sent on an image request
   from another site. The download is admitted as the session the browser
   holds, whoever signed in last; the row's URL names the tenant and the
-  digest, which is all a download asks of a caller the chain admits
-  (section 8), so that is all a picture needs.
+  digest, which is all a download asks of a caller of that tenant (section 8),
+  so that is all a picture needs. A picture on a row of another tenant the
+  caller may read is shown where the app's rule is `asset.InScope`
+  ([section 6](#which-tenants-files-a-caller-reaches)).
 - any page, where the server's public set (`s.Public`, the methods served to
-  a caller with no credential) names `asset.MethodDownload`: pictures anybody
-  may see.
+  a caller with no credential) names `asset.MethodDownload` and the app's
+  rule admits any tenant's download (`asset.AnyTenant`, section 6): pictures
+  anybody may see.
 
 A page holding a token (`main.tsx`) has it on no image request, and the
 download is refused `unauthenticated`.
@@ -1246,7 +1261,11 @@ A file goes to the namespace of the caller's own tenant, as an upload that
 names none does (section 3), and a row takes only a file uploaded for its own
 tenant. A caller who writes a row of another tenant, or who is of none, names
 the row's tenant by identifier with `--files-for`; without it the write is
-refused at `<field>.ref.digest` and the command says the flag:
+refused at `<field>.ref.digest` and the command says the flag. The server has to
+admit the caller to that tenant's files, which its default does not
+([section 6](#which-tenants-files-a-caller-reaches)): `asset.InScope` does for a
+caller who may read the tenant's rows, and the app's own rule for an account of
+no tenant.
 
 ```sh
 app robot add --files-for 01a0011c-5078-8018-ad01-940b1f868ded @other/arm-01 '{"manual": "@./manual.pdf"}'
