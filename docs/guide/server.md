@@ -1630,7 +1630,7 @@ deployment.
 
 | | |
 | --- | --- |
-| `pd new <module> [dir]` | writes an app: schema, server, config, and a React page |
+| `pd new <module> [dir]` | writes an app: schema, server, config, and a React page. `--name` when it is not called by the module's last segment; `--setup` fetches the generators and buf's dependencies as well, which needs the network |
 | `pd gen [dir]` | regenerates everything from the schema. `--ts` for the client half |
 | `pd gen --check` | generates in a copy, names each file a generation would change — `buf.lock` among them, when nothing has pinned it — and exits non-zero if there is one. It writes nothing in the app: `pd gen` is what brings the tree in step. `--ts` for the client half as well. This is the CI step |
 | `pd entity add <Name>` | a new entity, with a free domain number picked and the tenancy stated |
@@ -1648,9 +1648,12 @@ your app can hand over:
 | `<app> init` | the first tenant, and somebody in it. It cannot come in through the API — there is no tenant to be in |
 | `<app> config` / `config env` | needs your config struct to walk |
 | `<app> version` | what build is running |
+| `pd entity list [dir]` | which entity holds which domain number |
 
 The last two come ready-made — `cfg.NewCmdConfig(l)` from xli's `cfg`, beside
 what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first two
+| `pd upgrade [dir]` | moves each package of the page that is below what this payday needs. `--payday VERSION` first moves the app to that payday: `go.mod`, `buf.lock` and what `pd gen` writes. `--dry-run` says what would run. See [Upgrading](upgrading.md) |
+| `pd versions [dir]` | the page's packages: the oldest version this payday builds with, what `pd upgrade` moves to, and what the app has. `--json` for a script |
 are written into your repository by `pd new`, because their bodies are the stack
 and the first row.
 

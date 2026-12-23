@@ -9,8 +9,9 @@ modules:
       - proto/ext
 deps:
   # payday's own: the `(payday.entity)` option every entity carries, and the
-  # resource service. It is the `dev` label rather than a version because payday
-  # has no users yet -- pin a commit when it does.
+  # resource service. `dev` follows payday's main while its API is not stable;
+  # what a build reads is the commit `buf.lock` pins, and `buf dep update` is
+  # what moves it.
   - buf.build/payday/payday:dev
   - buf.build/orm/orm
   - buf.build/patch/patch
