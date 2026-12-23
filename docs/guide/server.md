@@ -1228,6 +1228,18 @@ answer, and it is loud: a deployment that names it refuses a subscriber outright
 rather than handing back a stream that never speaks.
 
 ```yaml
+watch:
+  broker: postgres
+  outbox: true
+```
+
+`watch.outbox` queues every change as a row of the transaction that makes it, for
+a loop to publish (`watch.drain_every`, a second unless said). It is off unless
+named, and what it buys is in [what an open stream is
+promised](../watch-routing.md#what-an-open-stream-is-promised). `outbox: true`
+with `broker: none` is refused at startup, since nothing would drain the rows.
+
+```yaml
 spin:
   lease: local
 ```
@@ -1257,6 +1269,24 @@ then they live, and the listener dials again whenever its connection ends.
 `Close` closes the Watch before the database pool, after the server and the
 loops that publish have stopped; a subscriber still open is cut as when the
 broker loses its database, `watch.ErrBehind`.
+
+### What announces a write
+
+A write is recorded where it is made and announced afterwards, and what
+announces it depends on where that is. `WithWatch` on a stack does not: it is
+what lets that stack serve a `Watch`.
+
+| the write is made | what announces it |
+| --- | --- |
+| inside a unary call, with its context, through either stack | `Watch.Interceptor`, once the call answers without error |
+| in a loop or a job | `Watch.Transaction` around it, or the outbox |
+| in a streaming RPC | `Watch.Transaction` around it, or the outbox |
+| in another process of the app | the same, in that process -- heard here over a broker both share; or the outbox, which this deployment drains |
+| by SQL or a migration, around the generated servers | nothing |
+
+Where the outbox is the answer and `watch.outbox` is off, nothing is: the write
+commits and no stream says so. `Watch.Transaction` is in
+[the resource guide](resources.md#choose-which-changes-to-publish).
 
 ## 6. Background work
 

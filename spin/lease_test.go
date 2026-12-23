@@ -467,3 +467,61 @@ func TestTwoNamesAreAskedForInOneOrder(t *testing.T) {
 
 	within(t, started, "one of the two running")
 }
+
+// waits is a loop that says when it is waited for and when it runs.
+type waits struct{ standing, running atomic.Int32 }
+
+func (w *waits) Spin(ctx context.Context) error {
+	w.running.Add(1)
+	defer w.running.Add(-1)
+	<-ctx.Done()
+	return nil
+}
+
+func (w *waits) Standby(ctx context.Context) {
+	w.standing.Add(1)
+	defer w.standing.Add(-1)
+	<-ctx.Done()
+}
+
+// TestALoopStandsByForAsLongAsItWaits: a process waiting for a loop's lease
+// runs what the loop does meanwhile, found through what wraps it, and has
+// stopped it by the time the loop starts; one that never holds it, forever; and
+// one that needs no lease, never.
+func TestALoopStandsByForAsLongAsItWaits(t *testing.T) {
+	x := require.New(t)
+	is := func(w *waits, standing, running int32, what string) {
+		t.Helper()
+		x.Eventually(func() bool {
+			return w.standing.Load() == standing && w.running.Load() == running
+		}, 5*time.Second, time.Millisecond, what)
+	}
+	start := func(w *waits, opts ...spin.Option) (stop func()) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- spin.Run(ctx, seq(spin.Called("app.sweep", w)), opts...) }()
+		return func() {
+			cancel()
+			x.NoError(within(t, done, "shutting down"))
+		}
+	}
+
+	lease := spin.WithLease(spin.Local())
+	var first, second, never, alone waits
+	stopFirst := start(&first, lease)
+	is(&first, 0, 1, "holds the lease")
+	stopSecond := start(&second, lease)
+	is(&second, 1, 0, "waits for it")
+	stopFirst()
+	is(&second, 0, 1, "took it over")
+	stopSecond()
+
+	stopNever := start(&never, spin.WithLease(spin.Nowhere()))
+	is(&never, 1, 0, "holds nothing")
+	stopNever()
+	is(&never, 0, 0, "stopped with the process")
+
+	stopAlone := start(&alone)
+	is(&alone, 0, 1, "needs no lease")
+	stopAlone()
+}

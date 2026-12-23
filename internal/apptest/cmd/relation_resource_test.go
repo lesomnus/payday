@@ -562,8 +562,11 @@ func TestAStreamThatFallsBehindWhileItsChecksWaitIsEndedAsAnySlowOne(t *testing.
 	case <-time.After(5 * time.Second):
 		t.Fatal("the first image was not asked about")
 	}
-	for i := range watch.Backlog + 1 {
-		b.added(t, ctx, pdid.New(pd.RobotDomain), "more-"+strconv.Itoa(i))
+	for i := range watch.Backlog/bare.RobotAddManyMax + 1 {
+		x.NoError(b.Watch.Transaction(ctx, "/test/AddMany", func(ctx context.Context) error {
+			_, err := b.Ungated.Robot().AddMany(ctx, many(b, "more-"+strconv.Itoa(i), bare.RobotAddManyMax))
+			return err
+		}))
 	}
 	close(release)
 

@@ -185,8 +185,11 @@ people's writes live lists the rows it is about by `ref`
 A watch says a row is gone by naming it with nothing attached: the item carries
 the identifier and no value. There are no tombstones, and a row that left the
 filter and a row that was erased are the same thing to a client watching a
-filter. What the stream promises is in the schema guide, under
-[`watch:`](schema.md#6-watch--the-page-kept-current).
+filter. What the stream says of a row is in the schema guide, under
+[`watch:`](schema.md#6-watch--the-page-kept-current). Whether it can miss a
+change while it is open is the deployment's to say: without an outbox it can, and
+the page holds the old row until something reads it again
+([what an open stream is promised](../watch-routing.md#what-an-open-stream-is-promised)).
 
 ### When the stream ends
 

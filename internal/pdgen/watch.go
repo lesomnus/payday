@@ -43,8 +43,10 @@ func emitWatch(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoIm
 	g.P("// as the caller's Get reads it when a write touches it, which is what makes")
 	g.P("// the first message safe to duplicate against the ones after it. A row that")
 	g.P("// leaves the caller's sight with no write to it is not said; and a stream")
-	g.P("// that cannot keep up is ended rather than let skip, so the one that is open")
-	g.P("// has missed nothing.")
+	g.P("// that cannot keep up is ended rather than let skip. That does not make an open")
+	g.P("// one complete: a change that was never announced is on no stream. What is")
+	g.P("// promised, and what a deployment turns on for more, is in payday's")
+	g.P("// docs/watch-routing.md, \"What an open stream is promised\".")
 	g.P("func (s sink", e, ") Watch(req *", root.Ident(e+"WatchRequest"),
 		", out ", pkgGrpc.Ident("ServerStreamingServer"), "[", root.Ident(e+"WatchResponse"), "]) error {")
 	g.P("	ctx := out.Context()")

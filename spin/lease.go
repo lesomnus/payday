@@ -69,6 +69,44 @@ type everywhere struct{ Spinner }
 func (everywhere) SpinEverywhere()   {}
 func (e everywhere) Unwrap() Spinner { return e.Spinner }
 
+// Standby is a loop with something to do while another process runs it, or none
+// does.
+//
+// Standby is called while this process waits for the loop's lease, with a
+// context that is done when the wait is over, and Run waits for it to return
+// before it starts the loop. It is not called without a lease, since then there
+// is no waiting. What belongs in it reads and says -- that work is piling up
+// which whoever holds the lease should be doing -- since every process that
+// waits does it at once.
+type Standby interface {
+	Standby(ctx context.Context)
+}
+
+// standby starts what a loop, or one it wraps, does while it waits, and answers
+// with what ends it.
+func standby(ctx context.Context, s Spinner) func() {
+	for s != nil {
+		if v, ok := s.(Standby); ok {
+			ctx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				v.Standby(ctx)
+			}()
+			return func() {
+				cancel()
+				<-done
+			}
+		}
+		u, ok := s.(interface{ Unwrap() Spinner })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return func() {}
+}
+
 // Called names a loop. Under a lease the name is what the processes of a
 // deployment agree on, so a loop one of them runs has to have one of its own:
 // a [Func] is otherwise called by its type, and every [Every] would be one loop.
@@ -324,7 +362,9 @@ func lead(ctx context.Context, l Lease, s Spinner) error {
 
 	for {
 		lg.DebugContext(ctx, "spin waits for its lease")
+		waited := standby(ctx, s)
 		held, release, err := hold(ctx, l, ns)
+		waited()
 		if err != nil {
 			if ctx.Err() != nil {
 				// Shut down while another process held it: the ordinary end
