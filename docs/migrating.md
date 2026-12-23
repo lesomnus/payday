@@ -47,6 +47,86 @@ and is ASCII already.
   is no such kind; `pdid.lookup` answers each full name.
 - **`pdid.parse` in the page refuses `URN:UUID:`** in capitals, as the server does.
 
+## A file is its own tenant's callers' to reach, unless the app says otherwise
+
+**It applies to you** if your app keeps files and any of these is true: a caller
+who reads rows of several tenants sees or sends files on them; an account
+calling as itself, or another caller of no tenant, uploads or downloads;
+`asset.MethodDownload` is public (`s.Public`); a command line of yours uses
+`--files-for`; or `Files` in your `cmd/serve.go` passes `asset.WithTenantRule`
+a nil. An app whose callers each stay in one tenant asks nothing.
+
+A handler told nothing let whoever the chain admitted name any tenant in a
+file's path. It holds the path to the caller's own tenant now
+(`asset.OwnTenant`). **Nothing fails to compile and the rows still read**: what
+shows is a picture that is missing. A download, an upload or an ask of another
+tenant is 404, in the words of a file or a tenant that is not there, and a public
+download is 401.
+
+Say what you want where the handler is made:
+
+```go
+return asset.NewHandler(ctx, s.Assets, chain,
+	asset.WithAliases(tenantByAlias(s.Ungated)),
+	asset.WithTenantRule(asset.InScope),
+)
+```
+
+- **`asset.InScope`**: the tenants whose rows the caller may read, by your
+  policy's `Where`. It is what a headquarters' operator, a tenant shared with and
+  `--files-for` want. An account calling as itself is in no tenant's scope: give
+  it `asset.TenantsBy` with your own question.
+- **`asset.ByMethod(asset.OwnTenant, asset.AnyTenant)`**: downloads open to
+  whoever the chain admits, which a public download needs.
+- **`asset.AnyTenant`**: as it was, for uploads too.
+
+A nil rule, given to `WithTenantRule` or to either side of `asset.ByMethod`,
+meant any tenant and panics as the server is built. An interceptor of yours that
+held the path to the caller's tenant can go.
+
+## Files are served at `/files/`
+
+**It applies to you** if your app keeps files and its configuration does not
+write `assets.path`: the default was `/assets/`. That is where a page's build
+puts its scripts, and one server that serves both had two owners of the path.
+
+The path is in every row that refers to a file, `ref.url`, as it was when the row
+was written. So do one of two things in this upgrade:
+
+- **Keep the path**, which asks nothing of the rows:
+
+  ```yaml
+  assets:
+    path: /assets/
+  ```
+
+  and tell the clients, whose default moved too:
+  `new AssetClient({ path: '/assets/', ... })`, and
+  `assetclient.New(addr, assetclient.WithPath("/assets/"))`.
+- **Move, and write the rows again.** A write through the gate of the file a row
+  holds claims it anew and writes the URL it has now:
+
+  ```go
+  s.Walled.Robot().Patch(ctx, app.RobotPatchRequest_builder{
+  	Ref:              ref,
+  	Manual:           v.GetManual(),
+  	DateUpdatedForce: z.Ptr(true),
+  }.Build())
+  ```
+
+  for every file field of every row, by a caller who may write it. A `stamped`
+  field is set by no request, so the layer of yours that sets it does this. Pages
+  open with the old rows ask at the old path until they read the rows anew.
+
+**Do neither and every picture and link a row wrote before is broken**: the rows
+read as they did, their `ref.url` begins `/assets/`, and nothing is served
+there. New uploads work, so it is only the old files that are missing. No file is
+lost: `pd.AssetRefs` and `pd.AssetErase` read the tenant and the digest, not the
+path, and count an old row's file as referred to.
+
+What else names the path: a proxy's rule for it, an access log's filter, a
+Content-Security-Policy, and a body limit set on it.
+
 ## An upload to a bucket does not fall back to the server
 
 **It applies to you** if your app keeps its files in a store that signs uploads:
@@ -516,24 +596,6 @@ guide](guide/client.md#a-loading-screen-and-an-overlay-ready-made).
 `onStartupLog` and `cacheProgress`, new in what `start` takes, ask nothing: left
 out, a start is as it was.
 
-## A file's path may be held to the caller's tenant
-
-**It applies to you** if your app keeps files and a caller of one tenant must
-not download another tenant's files, or upload into its namespace, by naming
-it in the path -- and you hold that in an interceptor of your own, or do not
-hold it at all. Nothing breaks if not: without the option the handler does
-what it did.
-
-`asset.WithTenantRule` is asked once the path's `_` or `@alias` is resolved,
-before the store is asked anything: `asset.OwnTenant`, the caller's own tenant
-only; `asset.InScope`, the tenants the wall lets the call see;
-`asset.ByMethod` for one rule for uploads and another for downloads. A tenant
-refused is answered 404, as one that is not there. An interceptor of yours that
-read `ref.url` saw `_` and `@alias` unresolved, and can go. A `serve.go` that
-`pd new` writes from now on shows the line in `Files`; one made before it is
-the app's, and the guide is
-[holding the tenant in a path to the caller's](guide/files.md#holding-the-tenant-in-a-path-to-the-callers).
-
 ## A file is a row's only when its bytes were sent for the row's tenant
 
 **It applies to you** if your app keeps files and any of these is true: a
@@ -555,13 +617,13 @@ and whether a guessed size was right. A digest only another tenant holds is
 now, to this tenant, a digest nobody holds: an ask is answered to send the
 bytes, and a claim is `FailedPrecondition` at `ref.digest`, `nothing was
 uploaded under this digest`, in the same words. A download was already of the
-named tenant's namespace alone, and is as it was; payday still does not hold
-the tenant in a file's URL to the caller's, which is your policy's to say
-([files](guide/files.md#6-who-may-the-two-methods)).
+named tenant's namespace alone, and is as it was; which tenant a
+caller may name in a file's URL is
+[a rule of its own](guide/files.md#which-tenants-files-a-caller-reaches).
 
 - **A flow that uploads under one tenant and writes the row under another**
   is refused at the row's file field. Upload for the row's tenant: the path
-  `/assets/<tenant>`, `assetclient.Tenant(id)`, `{ tenant }` in
+  `/files/<tenant>`, `assetclient.Tenant(id)`, `{ tenant }` in
   `@lesomnus/payday/asset`'s `upload`, or `--files-for <tenant>` on the
   command line, whose refusal without it now says so. Or, where your code has
   decided the caller may, copy the file into the row's tenant before the

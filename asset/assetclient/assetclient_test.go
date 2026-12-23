@@ -63,11 +63,17 @@ type served struct {
 
 func serve(t *testing.T, o asset.Options, chain ...grpc.UnaryServerInterceptor) *served {
 	t.Helper()
+	return serveWith(t, o, nil, chain...)
+}
+
+// serveWith is [serve] with the handler given `opts`.
+func serveWith(t *testing.T, o asset.Options, opts []asset.HandlerOption, chain ...grpc.UnaryServerInterceptor) *served {
+	t.Helper()
 	s, err := asset.New(flob.NewMemStores(), o)
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()
-	asset.NewHandler(context.Background(), s, grpcx.ChainUnary(chain)).Mount(mux)
+	asset.NewHandler(context.Background(), s, grpcx.ChainUnary(chain), opts...).Mount(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -183,7 +189,10 @@ func TestTheRefusalsOfTheWire(t *testing.T) {
 		require.Equal(t, codes.ResourceExhausted, status.Code(err), err)
 	})
 	t.Run("a tenant named", func(t *testing.T) {
-		s := serve(t, asset.Options{}, believing())
+		_, err := serve(t, asset.Options{}, believing(other)).client(t).Upload(t.Context(), strings.NewReader("theirs"), assetclient.Tenant(other))
+		require.Equal(t, codes.NotFound, status.Code(err), "the caller's own alone, unless the server says otherwise: %v", err)
+
+		s := serveWith(t, asset.Options{}, []asset.HandlerOption{asset.WithTenantRule(asset.InScope)}, believing(other))
 		a, err := s.client(t).Upload(t.Context(), strings.NewReader("theirs"), assetclient.Tenant(other))
 		require.NoError(t, err)
 		_, err = s.store.Claim(t.Context(), other, a)
@@ -270,7 +279,7 @@ func TestAURLOfAnotherHostIsNotFollowed(t *testing.T) {
 
 	s := serve(t, asset.Options{}, believing())
 	c := s.client(t)
-	for _, u := range []string{elsewhere.URL + "/assets/x", "//" + strings.TrimPrefix(elsewhere.URL, "http://") + "/assets/x", "assets/x"} {
+	for _, u := range []string{elsewhere.URL + "/files/x", "//" + strings.TrimPrefix(elsewhere.URL, "http://") + "/files/x", "assets/x"} {
 		a := pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Url: u}.Build()}.Build()
 		_, err := c.Download(t.Context(), a)
 		require.Equal(t, codes.InvalidArgument, status.Code(err), u)
@@ -323,7 +332,7 @@ func TestALengthKnownIsSaid(t *testing.T) {
 		if r.Header.Get("Content-Type") != "application/octet-stream" {
 			// The ask, answered with the server's own upload path.
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"upload":{"method":"POST","url":"/assets/"}}`)
+			_, _ = io.WriteString(w, `{"upload":{"method":"POST","url":"/files/"}}`)
 			return
 		}
 		length.Store(r.ContentLength)

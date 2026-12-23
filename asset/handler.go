@@ -85,14 +85,12 @@ const (
 // chain, which is a handler every new interceptor would have to be added to
 // by hand, and the one an app forgot would be the door it was missing from.
 //
-// What the chain does is admit, and the handler adds nothing to it unless it
-// is told to: on its own it does not compare the tenant in the path with the
-// caller's, so whether a caller of one tenant may upload to another's
-// namespace, or download from it, is the app's to say. It says it with
-// [WithTenantRule], which the handler asks once the name is resolved -- the
-// ready-made rules are the caller's own tenant ([OwnTenant]) and the tenants
-// the wall lets it see ([InScope]) -- rather than in an interceptor of its
-// own, which is handed the path as it was sent, `_` and `@alias` unresolved.
+// What the chain does is admit, and the handler adds one thing to it: the
+// tenant in the path is the caller's own ([OwnTenant]), asked once the name is
+// resolved. An app whose callers reach another tenant's files says which with
+// [WithTenantRule] -- the tenants the wall lets the call see ([InScope]), or
+// any ([AnyTenant]) -- rather than in an interceptor of its own, which is
+// handed the path as it was sent, `_` and `@alias` unresolved.
 // What the handler does hold to is the namespace: an upload lands in the one
 // the path names, or is signed for it, and an ask and a download look in it
 // and nowhere else (see the package comment). Inside the chain, a download of
@@ -126,7 +124,7 @@ const (
 //
 //	{"asset": {"ref": {"digest": "sha256:…", "size": "12"}}}
 //	{"upload": {"method": "PUT", "url": "https://bucket.example/…", "headers": {…}, "expires": "2026-12-11T10:05:00Z"}}
-//	{"upload": {"method": "POST", "url": "/assets/<tenant>"}}
+//	{"upload": {"method": "POST", "url": "/files/<tenant>"}}
 //
 // The first is that the namespace the path names holds the file, and nothing
 // is to be sent: the answer is what the bytes would have been answered with.
@@ -205,8 +203,8 @@ func WithAliases(resolve func(ctx context.Context, alias string) (pdid.Id, error
 	return func(h *Handler) { h.aliases = resolve }
 }
 
-// WithTenantRule holds the tenant a path names to `rule`: which tenants'
-// namespaces a caller may upload to and download from, which the chain does
+// WithTenantRule holds the tenant a path names to `rule`, in place of
+// [OwnTenant]: which tenants' namespaces a caller may upload to and download from, which the chain does
 // not decide, since what it is handed is the path as it was sent. The rule is
 // asked inside the chain, after the interceptors admitted the call, once `_`
 // or `@alias` is resolved to the tenant it names, and before the store is
@@ -216,17 +214,21 @@ func WithAliases(resolve func(ctx context.Context, alias string) (pdid.Id, error
 // and a namespace is not asked whether it holds a digest, for a call that may
 // not name it.
 //
-//	asset.NewHandler(ctx, s.Assets, chain, asset.WithAliases(…), asset.WithTenantRule(asset.OwnTenant))
+//	asset.NewHandler(ctx, s.Assets, chain, asset.WithAliases(…), asset.WithTenantRule(asset.InScope))
 //
 // A refusal ([ErrTenantRefused]) is answered as a tenant that is not there:
-// see there for the words, and why. Nil, and no option, is no rule: the
-// tenant in a path is not compared with anything, as before there was one.
+// see there for the words, and why. Nil panics: a caller that may name any
+// tenant is [AnyTenant], said.
 //
 // The handler is the one door a caller names a tenant by, so it is the one
 // this holds. A claim is asked for the tenant of the row, which the wall and
 // the gate already decided the caller may write; [Store.Copy] is the app's
 // own code, which decides before it calls.
 func WithTenantRule(rule TenantRule) HandlerOption {
+	if rule == nil {
+		panic("asset.WithTenantRule: a rule, and this is nil; leave the option out for the caller's own tenant, or say asset.AnyTenant")
+	}
+
 	return func(h *Handler) { h.tenants = rule }
 }
 
@@ -238,7 +240,7 @@ func WithTenantRule(rule TenantRule) HandlerOption {
 // started with by its stats handler. A request otherwise logs to nowhere;
 // nil is that.
 func NewHandler(ctx context.Context, s *Store, chain grpc.UnaryServerInterceptor, opts ...HandlerOption) *Handler {
-	h := &Handler{store: s, door: webcall.New(ctx, chain)}
+	h := &Handler{store: s, door: webcall.New(ctx, chain), tenants: OwnTenant}
 	for _, o := range opts {
 		o(h)
 	}
@@ -250,8 +252,8 @@ func NewHandler(ctx context.Context, s *Store, chain grpc.UnaryServerInterceptor
 // last slash, for an upload to the caller's own tenant's namespace written
 // either way.
 //
-// Both, because a mux given only the first answers `POST /assets` with a
-// redirect to `/assets/`, and a client that follows a 301 to a POST follows it
+// Both, because a mux given only the first answers `POST /files` with a
+// redirect to `/files/`, and a client that follows a 301 to a POST follows it
 // with a GET: the upload is lost and a 405 is all that is said about it.
 func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.Handle(h.store.path, h)

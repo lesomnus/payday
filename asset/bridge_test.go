@@ -150,7 +150,7 @@ func TestTheBridgeUploadsAndDownloadsThroughTheChain(t *testing.T) {
 
 	up := fetch(t, h, bridgeAsk{
 		Method:  http.MethodPost,
-		Path:    "/assets/",
+		Path:    "/files/",
 		Headers: map[string][]string{"Content-Type": {"application/octet-stream"}, "authorization": {"Plain @acme/admin"}},
 		Length:  lengthOf(int64(len(content))),
 	}, content, 1000)
@@ -161,7 +161,7 @@ func TestTheBridgeUploadsAndDownloadsThroughTheChain(t *testing.T) {
 
 	down := fetch(t, h, bridgeAsk{
 		Method:  http.MethodGet,
-		Path:    "/assets/" + tenant.String() + "/" + digest,
+		Path:    "/files/" + tenant.String() + "/" + digest,
 		Headers: map[string][]string{"Accept": {"application/json"}, "authorization": {"Plain @acme/admin"}},
 	}, nil, 0)
 	x.NoError(down.err)
@@ -194,7 +194,7 @@ func TestTheBridgeAnswersARefusalAsTheHandlerWritesIt(t *testing.T) {
 
 	res := fetch(t, h, bridgeAsk{
 		Method:  http.MethodPost,
-		Path:    "/assets/",
+		Path:    "/files/",
 		Headers: map[string][]string{"Content-Type": {"application/octet-stream"}},
 		Length:  lengthOf(10),
 	}, []byte("never kept"), 4)
@@ -225,7 +225,7 @@ func TestTheBridgeHoldsAnUploadToTheLimit(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := require.New(t)
-			res := fetch(t, h, bridgeAsk{Method: http.MethodPost, Path: "/assets/", Headers: octets, Length: tc.length}, tc.body, 10)
+			res := fetch(t, h, bridgeAsk{Method: http.MethodPost, Path: "/files/", Headers: octets, Length: tc.length}, tc.body, 10)
 			x.NoError(res.err)
 			x.Equal(http.StatusRequestEntityTooLarge, res.status, string(res.body))
 			code, _ := refusal(t, res.body)
@@ -238,7 +238,7 @@ func TestTheBridgeHoldsAnUploadToTheLimit(t *testing.T) {
 	said := []byte(askOf(digestOf([]byte("x")), 101))
 	res := fetch(t, h, bridgeAsk{
 		Method:  http.MethodPost,
-		Path:    "/assets/",
+		Path:    "/files/",
 		Headers: map[string][]string{"Content-Type": {"application/json"}},
 		Length:  lengthOf(int64(len(said))),
 	}, said, 1000)
@@ -311,11 +311,11 @@ func TestTheBridgeRefusesWhatIsNotARequest(t *testing.T) {
 
 	for name, head := range map[string]string{
 		"not json":       `GET /`,
-		"another host":   `{"method":"GET","path":"//example.com/assets/"}`,
-		"a url":          `{"method":"GET","path":"https://example.com/assets/"}`,
-		"no method":      `{"method":"","path":"/assets/"}`,
-		"a bad method":   `{"method":"G T","path":"/assets/"}`,
-		"less than none": `{"method":"POST","path":"/assets/","length":-1}`,
+		"another host":   `{"method":"GET","path":"//example.com/files/"}`,
+		"a url":          `{"method":"GET","path":"https://example.com/files/"}`,
+		"no method":      `{"method":"","path":"/files/"}`,
+		"a bad method":   `{"method":"G T","path":"/files/"}`,
+		"less than none": `{"method":"POST","path":"/files/","length":-1}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			ss := &pipeStream{ctx: t.Context(), in: make(chan []byte, 1)}
@@ -373,7 +373,7 @@ func TestTheBridgeAddsNothingOfItsStreamToTheCall(t *testing.T) {
 
 	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("stream-only", "1"))
 	ss := &pipeStream{ctx: ctx, in: make(chan []byte, 2)}
-	ss.in <- []byte(`{"method":"POST","path":"/assets/","headers":{"Content-Type":["application/octet-stream"]},"length":1}`)
+	ss.in <- []byte(`{"method":"POST","path":"/files/","headers":{"Content-Type":["application/octet-stream"]},"length":1}`)
 	ss.in <- []byte("a")
 	close(ss.in)
 	x.NoError(bridge(h, ss))

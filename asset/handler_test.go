@@ -49,10 +49,10 @@ func chain(vs ...grpc.UnaryServerInterceptor) grpc.UnaryServerInterceptor {
 }
 
 // serve is `s`'s handler through `icp`, mounted as an app mounts it.
-func serve(t *testing.T, s *Store, icp grpc.UnaryServerInterceptor) *httptest.Server {
+func serve(t *testing.T, s *Store, icp grpc.UnaryServerInterceptor, opts ...HandlerOption) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
-	NewHandler(context.Background(), s, icp).Mount(mux)
+	NewHandler(context.Background(), s, icp, opts...).Mount(mux)
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -100,7 +100,7 @@ func TestHandlerUploadsClaimsAndDownloads(t *testing.T) {
 	content := []byte("hello, file")
 	digest := string(flob.DigestFromBytes(content))
 
-	res, b := do(t, http.MethodPost, srv.URL+"/assets/", bytes.NewReader(content))
+	res, b := do(t, http.MethodPost, srv.URL+"/files/", bytes.NewReader(content))
 	x.Equal(http.StatusCreated, res.StatusCode, string(b))
 	x.Equal("application/json", res.Header.Get("Content-Type"))
 	x.Equal(`"`+digest+`"`, res.Header.Get("ETag"))
@@ -109,19 +109,19 @@ func TestHandlerUploadsClaimsAndDownloads(t *testing.T) {
 
 	// The same bytes again, which the namespace holds: the same answer, not
 	// new.
-	res, b = do(t, http.MethodPost, srv.URL+"/assets/"+tenant.String(), bytes.NewReader(content))
+	res, b = do(t, http.MethodPost, srv.URL+"/files/"+tenant.String(), bytes.NewReader(content))
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 
 	// Downloaded from the namespace by its digest at once: a claim is what
 	// a row is checked by, not what the file is.
-	url := srv.URL + "/assets/" + tenant.String() + "/" + digest
+	url := srv.URL + "/files/" + tenant.String() + "/" + digest
 	res, b = do(t, http.MethodGet, url, nil)
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.Equal(content, b)
 
 	a, err := s.Claim(t.Context(), tenant, ref(digest, 0))
 	x.NoError(err)
-	x.Equal("/assets/"+tenant.String()+"/"+digest, a.GetRef().GetUrl())
+	x.Equal("/files/"+tenant.String()+"/"+digest, a.GetRef().GetUrl())
 
 	res, b = do(t, http.MethodGet, srv.URL+a.GetRef().GetUrl(), nil)
 	x.Equal(http.StatusOK, res.StatusCode)
@@ -156,19 +156,19 @@ func TestHandlerRoutes(t *testing.T) {
 	digest := string(flob.DigestFromBytes([]byte("x")))
 
 	for _, path := range []string{
-		"/assets/" + strings.ToUpper(tenant.String()),
-		"/assets/" + strings.ReplaceAll(tenant.String(), "-", ""),
-		"/assets/" + pdid.Nil.String(),
-		"/assets/robots",
-		"/assets/@acme",
-		"/assets/@acme/" + digest,
-		"/assets/@",
-		"/assets/__",
-		"/assets/_/",
-		"/assets/" + tenant.String() + "/",
-		"/assets/" + tenant.String() + "/" + strings.ToUpper(digest),
-		"/assets/" + tenant.String() + "/" + strings.TrimPrefix(digest, "sha256:"),
-		"/assets/" + tenant.String() + "/" + digest + "/x",
+		"/files/" + strings.ToUpper(tenant.String()),
+		"/files/" + strings.ReplaceAll(tenant.String(), "-", ""),
+		"/files/" + pdid.Nil.String(),
+		"/files/robots",
+		"/files/@acme",
+		"/files/@acme/" + digest,
+		"/files/@",
+		"/files/__",
+		"/files/_/",
+		"/files/" + tenant.String() + "/",
+		"/files/" + tenant.String() + "/" + strings.ToUpper(digest),
+		"/files/" + tenant.String() + "/" + strings.TrimPrefix(digest, "sha256:"),
+		"/files/" + tenant.String() + "/" + digest + "/x",
 	} {
 		for _, m := range []string{http.MethodGet, http.MethodPost} {
 			res, b := do(t, m, srv.URL+path, strings.NewReader("x"))
@@ -178,21 +178,21 @@ func TestHandlerRoutes(t *testing.T) {
 		}
 	}
 
-	res, _ := do(t, http.MethodGet, srv.URL+"/assets/", nil)
+	res, _ := do(t, http.MethodGet, srv.URL+"/files/", nil)
 	require.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
 	require.Equal(t, "POST", res.Header.Get("Allow"))
 
-	res, _ = do(t, http.MethodPost, srv.URL+"/assets/"+tenant.String()+"/"+digest, strings.NewReader("x"))
+	res, _ = do(t, http.MethodPost, srv.URL+"/files/"+tenant.String()+"/"+digest, strings.NewReader("x"))
 	require.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
 	require.Equal(t, "GET, HEAD", res.Header.Get("Allow"))
 
-	res, _ = do(t, http.MethodDelete, srv.URL+"/assets/"+tenant.String()+"/"+digest, nil)
+	res, _ = do(t, http.MethodDelete, srv.URL+"/files/"+tenant.String()+"/"+digest, nil)
 	require.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
 
 	// The path without its last slash is the upload, and not a redirect a
 	// client follows with a GET.
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/assets", strings.NewReader("x"))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/files", strings.NewReader("x"))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	got, err := client.Do(req)
@@ -208,18 +208,18 @@ func TestHandlerRefusesTheWrongBody(t *testing.T) {
 
 	t.Run("type", func(t *testing.T) {
 		for _, ct := range []string{"", "text/plain", "multipart/form-data; boundary=x", "application/x-www-form-urlencoded", "application/xml"} {
-			res, b := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"), "Content-Type", ct)
+			res, b := do(t, http.MethodPost, srv.URL+"/files/", strings.NewReader("x"), "Content-Type", ct)
 			require.Equal(t, http.StatusUnsupportedMediaType, res.StatusCode, ct)
 			code, _ := refusal(t, b)
 			require.Equal(t, "invalid_argument", code)
 		}
 
-		res, _ := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"), "Content-Type", "application/octet-stream; charset=binary")
+		res, _ := do(t, http.MethodPost, srv.URL+"/files/", strings.NewReader("x"), "Content-Type", "application/octet-stream; charset=binary")
 		require.Equal(t, http.StatusCreated, res.StatusCode, "parameters are fine")
 
 		// JSON is an ask, and a body that is not one is refused as one, and
 		// not kept as a file.
-		res, b := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"), "Content-Type", "application/json")
+		res, b := do(t, http.MethodPost, srv.URL+"/files/", strings.NewReader("x"), "Content-Type", "application/json")
 		require.Equal(t, http.StatusBadRequest, res.StatusCode, string(b))
 		code, _ := refusal(t, b)
 		require.Equal(t, "invalid_argument", code)
@@ -228,7 +228,7 @@ func TestHandlerRefusesTheWrongBody(t *testing.T) {
 	})
 
 	t.Run("a length said to be too long is not read", func(t *testing.T) {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/assets/", unread{t})
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/files/", unread{t})
 		req.ContentLength = 9
 		req.Header.Set("Content-Type", "application/octet-stream")
 		w := httptest.NewRecorder()
@@ -246,14 +246,14 @@ func TestHandlerRefusesTheWrongBody(t *testing.T) {
 
 		// No length, which is what a stream from a client is: found out
 		// only by reading, and nothing of it kept.
-		res, b := do(t, http.MethodPost, srv.URL+"/assets/", io.MultiReader(strings.NewReader("0123456789"), strings.NewReader("more")))
+		res, b := do(t, http.MethodPost, srv.URL+"/files/", io.MultiReader(strings.NewReader("0123456789"), strings.NewReader("more")))
 		require.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode, string(b))
 		code, _ := refusal(t, b)
 		require.Equal(t, "resource_exhausted", code)
 		require.True(t, res.Close, "the server stops reading it and closes the connection rather than drain it")
 		require.Empty(t, namespaces(t, stores))
 
-		res, _ = do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("01234567"))
+		res, _ = do(t, http.MethodPost, srv.URL+"/files/", strings.NewReader("01234567"))
 		require.Equal(t, http.StatusCreated, res.StatusCode, "exactly the limit is taken")
 	})
 }
@@ -299,14 +299,14 @@ func TestHandlerIsACallToTheChain(t *testing.T) {
 	host := strings.TrimPrefix(srv.URL, "http://")
 
 	bin := base64.StdEncoding.EncodeToString([]byte("\x07"))
-	res, b := do(t, http.MethodPost, srv.URL+"/assets/"+tenant.String(), strings.NewReader("x"), "Authorization", "Plain @a/b", "X-Trace-Bin", bin)
+	res, b := do(t, http.MethodPost, srv.URL+"/files/"+tenant.String(), strings.NewReader("x"), "Authorization", "Plain @a/b", "X-Trace-Bin", bin)
 	x.Equal(http.StatusCreated, res.StatusCode, string(b))
 	x.Equal("s=1; Path=/", res.Header.Get("Set-Cookie"))
 	x.Equal(base64.RawStdEncoding.EncodeToString([]byte("\x00\x01")), res.Header.Get("X-Said-Bin"))
 	x.Equal("yes", res.Header.Get("Trailer-X-After"))
 
 	digest := string(flob.DigestFromBytes([]byte("x")))
-	res, b = do(t, http.MethodGet, srv.URL+"/assets/"+tenant.String()+"/"+digest, nil, "Authorization", "Plain @a/b", "X-Trace-Bin", bin, "X-Refuse", "1")
+	res, b = do(t, http.MethodGet, srv.URL+"/files/"+tenant.String()+"/"+digest, nil, "Authorization", "Plain @a/b", "X-Trace-Bin", bin, "X-Refuse", "1")
 	x.Equal(http.StatusForbidden, res.StatusCode)
 	code, msg := refusal(t, b)
 	x.Equal("permission_denied", code)
@@ -316,8 +316,8 @@ func TestHandlerIsACallToTheChain(t *testing.T) {
 	// The request names the namespace -- and for a download the digest --
 	// so that an interceptor of the app's own can decide by either.
 	x.Equal([]string{
-		MethodUpload, MethodUpload, "Plain @a/b", "\x07", host, "tcp", "/assets/" + tenant.String(), "",
-		MethodDownload, MethodDownload, "Plain @a/b", "\x07", host, "tcp", "/assets/" + tenant.String() + "/" + digest, digest,
+		MethodUpload, MethodUpload, "Plain @a/b", "\x07", host, "tcp", "/files/" + tenant.String(), "",
+		MethodDownload, MethodDownload, "Plain @a/b", "\x07", host, "tcp", "/files/" + tenant.String() + "/" + digest, digest,
 	}, seen)
 }
 
@@ -342,7 +342,7 @@ func TestHandlerMovesTheBytesAfterTheDeadline(t *testing.T) {
 			w.Close()
 		}()
 
-		res, b := do(t, http.MethodPost, srv.URL+"/assets/", r)
+		res, b := do(t, http.MethodPost, srv.URL+"/files/", r)
 		x.Equal(http.StatusCreated, res.StatusCode, string(b))
 
 		digest := string(flob.DigestFromBytes([]byte(strings.Repeat("slow ", 5))))
@@ -351,11 +351,11 @@ func TestHandlerMovesTheBytesAfterTheDeadline(t *testing.T) {
 	})
 }
 
-// TestHandlerAsksNothingOfTheNamespace: the handler does not hold the
-// tenant in the path to the caller's -- that is the app's policy, or an
-// interceptor's -- so it adds nothing to what the chain admitted. A digest the namespace does not hold is NotFound, in the
-// words every such download is answered with.
-func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
+// TestAnyTenantIsWhateverTheChainAdmits: with [AnyTenant], a caller downloads
+// from and uploads to whichever namespace the path names. A digest the
+// namespace does not hold is NotFound, in the words every such download is
+// answered with.
+func TestAnyTenantIsWhateverTheChainAdmits(t *testing.T) {
 	x := require.New(t)
 	s := newStore(t, flob.NewMemStores(), Options{})
 	mine, other := newTenant(), newTenant()
@@ -364,13 +364,13 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	digest := upload(t, s, other, content)
 	missing := string(flob.DigestFromBytes([]byte("nothing")))
 
-	srv := serve(t, s, as(mine, mine))
-	res, b := do(t, http.MethodGet, srv.URL+"/assets/"+other.String()+"/"+digest, nil)
-	x.Equal(http.StatusOK, res.StatusCode, "the tenant in the path is the app's policy's to hold to the caller's")
+	srv := serve(t, s, as(mine, mine), WithTenantRule(AnyTenant))
+	res, b := do(t, http.MethodGet, srv.URL+"/files/"+other.String()+"/"+digest, nil)
+	x.Equal(http.StatusOK, res.StatusCode, "any tenant's")
 	x.Equal(content, b)
 
-	theirs, theirsBody := do(t, http.MethodGet, srv.URL+"/assets/"+other.String()+"/"+missing, nil)
-	none, noneBody := do(t, http.MethodGet, srv.URL+"/assets/"+mine.String()+"/"+missing, nil)
+	theirs, theirsBody := do(t, http.MethodGet, srv.URL+"/files/"+other.String()+"/"+missing, nil)
+	none, noneBody := do(t, http.MethodGet, srv.URL+"/files/"+mine.String()+"/"+missing, nil)
 	x.Equal(http.StatusNotFound, theirs.StatusCode)
 	x.Equal(none.StatusCode, theirs.StatusCode)
 	x.Equal(string(noneBody), string(theirsBody))
@@ -379,7 +379,7 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	x.Equal(status.Convert(errNotFound).Message(), msg)
 
 	more := []byte("into another namespace")
-	res, b = do(t, http.MethodPost, srv.URL+"/assets/"+other.String(), bytes.NewReader(more))
+	res, b = do(t, http.MethodPost, srv.URL+"/files/"+other.String(), bytes.NewReader(more))
 	x.Equal(http.StatusCreated, res.StatusCode, string(b))
 	_, err := read(t, s, other, string(flob.DigestFromBytes(more)))
 	x.NoError(err, "landed in the namespace the path named")
@@ -387,18 +387,18 @@ func TestHandlerAsksNothingOfTheNamespace(t *testing.T) {
 	x.Equal(codes.NotFound, status.Code(err), "and in no other")
 
 	// A caller of no tenant names the one it means.
-	srv = serve(t, s, as(pdid.Nil, mine))
-	res, b = do(t, http.MethodPost, srv.URL+"/assets/", bytes.NewReader(content))
+	srv = serve(t, s, as(pdid.Nil, mine), WithTenantRule(AnyTenant))
+	res, b = do(t, http.MethodPost, srv.URL+"/files/", bytes.NewReader(content))
 	x.Equal(http.StatusBadRequest, res.StatusCode)
 	code, _ = refusal(t, b)
 	x.Equal("failed_precondition", code)
-	res, _ = do(t, http.MethodPost, srv.URL+"/assets/"+mine.String(), bytes.NewReader(content))
+	res, _ = do(t, http.MethodPost, srv.URL+"/files/"+mine.String(), bytes.NewReader(content))
 	x.Equal(http.StatusCreated, res.StatusCode)
 
 	// And with no chain at all, there is nobody whose own tenant an upload
 	// that names none could mean.
-	srv = serve(t, s, nil)
-	res, _ = do(t, http.MethodPost, srv.URL+"/assets/", bytes.NewReader(content))
+	srv = serve(t, s, nil, WithTenantRule(AnyTenant))
+	res, _ = do(t, http.MethodPost, srv.URL+"/files/", bytes.NewReader(content))
 	x.Equal(http.StatusBadRequest, res.StatusCode)
 }
 
@@ -441,7 +441,7 @@ func TestHandlerRedirectsToWhatTheStoreSigned(t *testing.T) {
 	tenant := newTenant()
 	content := []byte("from the bucket")
 	digest := upload(t, s, tenant, content)
-	path := "/assets/" + tenant.String() + "/" + digest
+	path := "/files/" + tenant.String() + "/" + digest
 
 	refuse := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		if md, _ := metadata.FromIncomingContext(ctx); md.Get("x-refuse") != nil {
@@ -483,8 +483,8 @@ func TestHandlerRedirectsToWhatTheStoreSigned(t *testing.T) {
 	x.Equal("permission_denied", code)
 
 	res, _ = func() (*http.Response, []byte) {
-		path = "/assets/" + tenant.String() + "/" + string(flob.DigestFromBytes([]byte("never")))
-		defer func() { path = "/assets/" + tenant.String() + "/" + digest }()
+		path = "/files/" + tenant.String() + "/" + string(flob.DigestFromBytes([]byte("never")))
+		defer func() { path = "/files/" + tenant.String() + "/" + digest }()
 		return get(http.MethodGet)
 	}()
 	x.Equal(http.StatusNotFound, res.StatusCode)
@@ -506,7 +506,7 @@ func TestHandlerIsClosedAsACallIs(t *testing.T) {
 	tenant := newTenant()
 	srv := serve(t, s, chain(as(tenant, tenant), grpcx.ClosedUnary(func(m string) bool { return m == MethodUpload })))
 
-	res, b := do(t, http.MethodPost, srv.URL+"/assets/", strings.NewReader("x"))
+	res, b := do(t, http.MethodPost, srv.URL+"/files/", strings.NewReader("x"))
 	require.Equal(t, http.StatusNotImplemented, res.StatusCode)
 	code, msg := refusal(t, b)
 	require.Equal(t, "unimplemented", code)
@@ -525,7 +525,7 @@ func TestHandlerLogsAStoreFailureAndSaysNothingOfIt(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	res, b := do(t, http.MethodGet, srv.URL+"/assets/"+tenant.String()+"/"+string(flob.DigestFromBytes([]byte("x"))), nil)
+	res, b := do(t, http.MethodGet, srv.URL+"/files/"+tenant.String()+"/"+string(flob.DigestFromBytes([]byte("x"))), nil)
 	x.Equal(http.StatusInternalServerError, res.StatusCode)
 	code, msg := refusal(t, b)
 	x.Equal("internal", code)
@@ -553,7 +553,7 @@ func TestHandlerAnswersAPanicInTheTransfer(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	res, b := do(t, http.MethodGet, srv.URL+"/assets/"+tenant.String()+"/"+digest, nil)
+	res, b := do(t, http.MethodGet, srv.URL+"/files/"+tenant.String()+"/"+digest, nil)
 	x.Equal(http.StatusInternalServerError, res.StatusCode)
 	code, msg := refusal(t, b)
 	x.Equal("internal", code)

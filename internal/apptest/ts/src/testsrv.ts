@@ -77,7 +77,7 @@ export interface Server {
 
 	/**
 	 * Its HTTP address: where a page signs in -- `GET`, `POST` and `DELETE
-	 * /session` -- and uploads and downloads files, at `/assets/`.
+	 * /session` -- and uploads and downloads files, at `/files/`.
 	 */
 	http: string
 

@@ -125,7 +125,7 @@ func TestADeploymentMayTakeTheUploadsItself(t *testing.T) {
 		tk, err := s.ask(ctx, tenant, d, 6)
 		x.NoError(err)
 		x.Equal(http.MethodPost, tk.method)
-		x.Equal("/assets/"+tenant.String(), tk.url)
+		x.Equal("/files/"+tenant.String(), tk.url)
 		*not = false
 	}
 	x.Equal(2, strings.Count(logged.String(), "uploads go through this server"), logged.String())
