@@ -245,9 +245,10 @@ function decode(s: string): Uint8Array {
 		case 36:
 			break;
 
-		// The URN form, which is what an XML document or a certificate holds.
+		// The URN form, which is what an XML document or a certificate holds. The
+		// prefix is in lower case because Go's `uuid.Parse` takes it in no other.
 		case 36 + 9:
-			if (v.slice(0, 9).toLowerCase() !== "urn:uuid:") {
+			if (v.slice(0, 9) !== "urn:uuid:") {
 				throw new NotAnIdError(s, `invalid urn prefix: "${v.slice(0, 9)}"`);
 			}
 			v = v.slice(9);

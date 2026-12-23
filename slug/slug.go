@@ -122,7 +122,13 @@ func Parse(s string) (Slug, error) {
 	var v Slug
 	body, name, hasDomain := strings.Cut(s, "#")
 	if hasDomain {
-		name = strings.ToLower(strings.TrimSpace(name))
+		// A word is folded as an alias is, and one outside ASCII is looked up as
+		// it is written: a schema may declare such a word, and what its capitals
+		// are is not for two languages' tables to agree on. See [ParseAlias].
+		name = strings.TrimSpace(name)
+		if isASCII(name) {
+			name = strings.ToLower(name)
+		}
 
 		d, ok := pdid.DomainOf(name)
 		if !ok {

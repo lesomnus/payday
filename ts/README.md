@@ -160,17 +160,22 @@ A few things it is worth knowing before reaching for it:
 
 ## Agreeing with the server
 
-Everything here is written against the Go half and refuses what it refuses. Two
-places where that took saying out loud, because the runtime would otherwise have
-had an opinion of its own:
+Everything here is written against the Go half and refuses what it refuses, and
+for `pdid` and `slug` that is held by [one file of
+vectors](https://github.com/lesomnus/payday/blob/main/internal/vectors/vectors.json)
+that the tests of both halves read. Three places where that took saying out
+loud, because the runtime would otherwise have had an opinion of its own:
 
 - **Whitespace.** `String.prototype.trim` takes off the byte order mark and
   leaves U+0085; Go's `strings.TrimSpace` is the other way round. The set is
   written out by code point so that both halves fold the same names together.
+- **Letters outside ASCII.** `"İ".toLowerCase()` is two characters here and Go
+  folds it to `i`, so an alias that holds anything outside ASCII is refused on
+  both sides before its case is folded.
 - **The written forms of a UUID.** All four Go reads — plain, braced,
   `urn:uuid:`-prefixed, and the thirty-two digits with no hyphens — are read
   here, and the hyphens are checked where they belong rather than stripped from
-  wherever they are.
+  wherever they are. `urn:uuid:` is read in lower case alone, as Go reads it.
 
 ## Development
 

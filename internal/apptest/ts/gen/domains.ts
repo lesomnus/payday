@@ -134,4 +134,5 @@ pdid.register("app.StoreMark", StoreMarkDomain, "store-mark")
 pdid.register("app.Tally", TallyDomain, "tally")
 pdid.register("app.Tenant", TenantDomain, "tenant")
 pdid.register("shared.Thing", ThingDomain, "thing")
+pdid.formerly("app.Droid", RobotDomain, "droid")
 

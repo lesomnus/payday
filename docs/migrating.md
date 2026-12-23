@@ -24,6 +24,29 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## An alias is ASCII before its case is folded, and the page reads what the server reads
+
+**It applies to you** if somebody writes an alias or a slug with a letter outside
+ASCII in it, if your schema has a `formerly:` and a page, or if your page counts
+on one of the refusals below. Nothing stored changes: an alias is stored folded,
+and is ASCII already.
+
+- **`İ` (U+0130) and the Kelvin sign `K` (U+212A) in an alias are refused**,
+  `InvalidArgument`, `must begin with a lowercase letter and hold only ...`. The
+  server read the first as `i` and the second as `k`, so `İstanbul` was
+  `istanbul`; everything else outside ASCII was refused already. Write the letter.
+- **Capitals outside ASCII in the word of a slug are not folded.** Only a schema
+  that declares such a word (`name: "été"`) meets it: `#été` is read, and `#ÉTÉ`
+  is no such kind.
+- **`ts/gen/domains.ts` calls `pdid.formerly`** for each name a `formerly:` says,
+  so `@acme/x#<old word>` is read in the page as the server reads it. `@lesomnus/payday`
+  has it after 0.1.15; with an older one the page does not compile, `Property
+  'formerly' does not exist`. An app that renamed nothing generates what it did.
+- **A page that loads two apps' `gen/domains.ts` loads**, where a number or a word
+  both use used to throw. As in Go, that number reads as `domain(7)`, and that word
+  is no such kind; `pdid.lookup` answers each full name.
+- **`pdid.parse` in the page refuses `URN:UUID:`** in capitals, as the server does.
+
 ## A file is its own tenant's callers' to reach, unless the app says otherwise
 
 **It applies to you** if your app keeps files and any of these is true: a caller

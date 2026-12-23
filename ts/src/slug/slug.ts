@@ -7,7 +7,7 @@ import {
 	domainOf,
 	domains,
 } from "../pdid/domain.js";
-import { parseAs, trim } from "./alias.js";
+import { isAscii, parseAs, trim } from "./alias.js";
 
 /**
  * A name for one row.
@@ -176,7 +176,13 @@ export function parse(s: string): Slug {
 	let d = Unknown;
 	const hash = v.indexOf("#");
 	if (hash >= 0) {
-		const name = trim(v.slice(hash + 1)).toLowerCase();
+		// A word is folded as an alias is, and one outside ASCII is looked up as
+		// it is written: a schema may declare such a word, and what its capitals
+		// are is not for two languages' tables to agree on. See `parseAlias`.
+		let name = trim(v.slice(hash + 1));
+		if (isAscii(name)) {
+			name = name.toLowerCase();
+		}
 
 		const got = domainOf(name);
 		if (got === undefined) {
