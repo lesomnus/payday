@@ -1729,9 +1729,10 @@ func (b0 Entity_Former_builder) Build() *Entity_Former {
 // made, and so that a reader of the schema can tell "this is shared" from
 // "somebody forgot".
 type Entity_Global struct {
-	state         protoimpl.MessageState `protogen:"opaque.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Writes *Entity_Global_Writes  `protobuf:"bytes,1,opt,name=writes"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Entity_Global) Reset() {
@@ -1759,15 +1760,51 @@ func (x *Entity_Global) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
+func (x *Entity_Global) GetWrites() *Entity_Global_Writes {
+	if x != nil {
+		return x.xxx_hidden_Writes
+	}
+	return nil
+}
+
+func (x *Entity_Global) SetWrites(v *Entity_Global_Writes) {
+	x.xxx_hidden_Writes = v
+}
+
+func (x *Entity_Global) HasWrites() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Writes != nil
+}
+
+func (x *Entity_Global) ClearWrites() {
+	x.xxx_hidden_Writes = nil
+}
+
 type Entity_Global_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
+	// Writes says the generated writes of this entity are for callers: every
+	// one its `rpc` has, for a caller of any tenant.
+	//
+	//	global: {writes: {}}
+	//
+	// The wall narrows what a caller changes to the rows it may see, and a row
+	// in no tenant is one everybody may see. So nothing payday knows says whose
+	// it is to write, and this is the schema saying it is anybody's whom the
+	// app's policy does not refuse.
+	//
+	// A message and not a bool, as `erase: {hard: {}}` is, so that a narrower
+	// answer has somewhere to be written.
+	Writes *Entity_Global_Writes
 }
 
 func (b0 Entity_Global_builder) Build() *Entity_Global {
 	m0 := &Entity_Global{}
 	b, x := &b0, m0
 	_, _ = b, x
+	x.xxx_hidden_Writes = b.Writes
 	return m0
 }
 
@@ -2487,11 +2524,54 @@ func (b0 Entity_Trail_Off_builder) Build() *Entity_Trail_Off {
 	return m0
 }
 
+type Entity_Global_Writes struct {
+	state         protoimpl.MessageState `protogen:"opaque.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Entity_Global_Writes) Reset() {
+	*x = Entity_Global_Writes{}
+	mi := &file_payday_entity_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Entity_Global_Writes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Entity_Global_Writes) ProtoMessage() {}
+
+func (x *Entity_Global_Writes) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_entity_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+type Entity_Global_Writes_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+}
+
+func (b0 Entity_Global_Writes_builder) Build() *Entity_Global_Writes {
+	m0 := &Entity_Global_Writes{}
+	b, x := &b0, m0
+	_, _ = b, x
+	return m0
+}
+
 var File_payday_entity_proto protoreflect.FileDescriptor
 
 const file_payday_entity_proto_rawDesc = "" +
 	"\n" +
-	"\x13payday/entity.proto\x12\x06payday\x1a\rorm/ref.proto\"\xc0\v\n" +
+	"\x13payday/entity.proto\x12\x06payday\x1a\rorm/ref.proto\"\x80\f\n" +
 	"\x06Entity\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\rR\x06domain\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -2529,8 +2609,10 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\x04wide\x18\x03 \x01(\bR\x04wide\x1a6\n" +
 	"\x06Former\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x1a\b\n" +
-	"\x06Global\x1a0\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x1aH\n" +
+	"\x06Global\x124\n" +
+	"\x06writes\x18\x01 \x01(\v2\x1c.payday.Entity.Global.WritesR\x06writes\x1a\b\n" +
+	"\x06Writes\x1a0\n" +
 	"\x05Erase\x12'\n" +
 	"\x04hard\x18\x01 \x01(\v2\x13.payday.Entity.HardR\x04hard\x1a\x06\n" +
 	"\x04Hard\x1a\xfd\x01\n" +
@@ -2582,7 +2664,7 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\x0eOWN_STORE_MARK\x10\x0fB&Z\x1fgithub.com/lesomnus/payday/pdpb\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
 var file_payday_entity_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_payday_entity_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_payday_entity_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_payday_entity_proto_goTypes = []any{
 	(Own)(0),                      // 0: payday.Own
 	(*Entity)(nil),                // 1: payday.Entity
@@ -2602,7 +2684,8 @@ var file_payday_entity_proto_goTypes = []any{
 	(*Entity_Order)(nil),          // 15: payday.Entity.Order
 	(*Entity_Trail_Recorded)(nil), // 16: payday.Entity.Trail.Recorded
 	(*Entity_Trail_Off)(nil),      // 17: payday.Entity.Trail.Off
-	(*ormpb.Ref)(nil),             // 18: orm.Ref
+	(*Entity_Global_Writes)(nil),  // 18: payday.Entity.Global.Writes
+	(*ormpb.Ref)(nil),             // 19: orm.Ref
 }
 var file_payday_entity_proto_depIdxs = []int32{
 	3,  // 0: payday.Entity.tenant:type_name -> payday.Entity.Tenant
@@ -2618,19 +2701,20 @@ var file_payday_entity_proto_depIdxs = []int32{
 	6,  // 10: payday.Entity.search:type_name -> payday.Entity.Search
 	16, // 11: payday.Entity.Trail.recorded:type_name -> payday.Entity.Trail.Recorded
 	17, // 12: payday.Entity.Trail.off:type_name -> payday.Entity.Trail.Off
-	11, // 13: payday.Entity.Erase.hard:type_name -> payday.Entity.Hard
-	15, // 14: payday.Entity.List.order:type_name -> payday.Entity.Order
-	18, // 15: payday.Entity.List.with:type_name -> orm.Ref
-	18, // 16: payday.Entity.List.by:type_name -> orm.Ref
-	13, // 17: payday.Entity.List.orders:type_name -> payday.Entity.NamedOrder
-	18, // 18: payday.Entity.List.range:type_name -> orm.Ref
-	15, // 19: payday.Entity.NamedOrder.order:type_name -> payday.Entity.Order
-	18, // 20: payday.Entity.Order.field:type_name -> orm.Ref
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	18, // 13: payday.Entity.Global.writes:type_name -> payday.Entity.Global.Writes
+	11, // 14: payday.Entity.Erase.hard:type_name -> payday.Entity.Hard
+	15, // 15: payday.Entity.List.order:type_name -> payday.Entity.Order
+	19, // 16: payday.Entity.List.with:type_name -> orm.Ref
+	19, // 17: payday.Entity.List.by:type_name -> orm.Ref
+	13, // 18: payday.Entity.List.orders:type_name -> payday.Entity.NamedOrder
+	19, // 19: payday.Entity.List.range:type_name -> orm.Ref
+	15, // 20: payday.Entity.NamedOrder.order:type_name -> payday.Entity.Order
+	19, // 21: payday.Entity.Order.field:type_name -> orm.Ref
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_payday_entity_proto_init() }
@@ -2653,7 +2737,7 @@ func file_payday_entity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_payday_entity_proto_rawDesc), len(file_payday_entity_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
