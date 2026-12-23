@@ -44,6 +44,21 @@ func (s *MemStore) Put(ctx context.Context, v Session) error {
 	return nil
 }
 
+// Renew moves the idle deadline of a session that is here, and makes none.
+func (s *MemStore) Renew(ctx context.Context, key string, idle time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	v, ok := s.vs[key]
+	if !ok {
+		return ErrNoSession
+	}
+	v.Idle = idle
+	s.vs[key] = v
+
+	return nil
+}
+
 func (s *MemStore) Get(ctx context.Context, key string) (Session, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

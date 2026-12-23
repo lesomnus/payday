@@ -127,6 +127,7 @@ func buildFrom(t *testing.T, c cmd.Config) (*built, context.Context) {
 
 	s, err := cmd.Build(ctx, withFiles(t, c))
 	x.NoError(err)
+	s.Auth = auth.Plain()
 	t.Cleanup(func() { s.Close() })
 	x.NoError(cli.Migrate(ctx, s))
 

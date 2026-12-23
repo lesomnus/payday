@@ -221,6 +221,20 @@ func addressed(at map[string]grpc.ServiceInfo, path string) bool {
 // where JSON was wanted -- a person reading the answer rather than a client
 // misbehaving, since every generated client sends one of these because the
 // protocols require it.
+//
+// # What a page on another origin cannot send
+//
+// It is also what keeps another site's page from making a call with the cookie
+// of whoever is looking at it. Every sign below is one a browser asks about
+// before it sends -- a header, or a content type, that is not on the short list
+// a page may send anywhere -- and [Cors] answers that question only for an
+// origin somebody named. A form cannot write any of them. So nothing may be
+// added here that a page could send unasked: a call read out of `text/plain`,
+// or out of the address of a POST, is one every site on the web can make.
+//
+// The Connect GET is the exception and is harmless: it is served only for a
+// method that declares it has no side effects, and the page that sent it cannot
+// read the answer.
 func Rpc(r *http.Request) bool {
 	// gRPC, gRPC-Web and gRPC-Web-Text all begin `application/grpc`, and
 	// Connect's streaming media type is its own.

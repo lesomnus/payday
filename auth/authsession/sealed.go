@@ -121,6 +121,10 @@ func (s *Sealed) Seal(v Session) (string, error) {
 // Put has nothing to do: the session went out with the key.
 func (s *Sealed) Put(ctx context.Context, v Session) error { return nil }
 
+// Renew has nothing to do: a sealed session has no idle clock, and [Sessions]
+// asks for none of it to be moved.
+func (s *Sealed) Renew(ctx context.Context, key string, idle time.Time) error { return nil }
+
 // Del has nothing to do either, which is the cost the type comment names.
 func (s *Sealed) Del(ctx context.Context, key string) error { return nil }
 

@@ -54,6 +54,7 @@ func TestCallsAtOnceAllSayWhoIsCalling(t *testing.T) {
 	}.Build())
 	x.NoError(err)
 
+	s.Auth = auth.Plain()
 	g, err := s.Grpc(ctx, c, pdtest.Logging(t))
 	x.NoError(err)
 

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 
+	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdtest"
@@ -76,6 +77,7 @@ func TestServes(t *testing.T) {
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
 	x.NoError(cli.Migrate(ctx, s))
+	s.Auth = auth.Plain()
 
 	g, err := s.Grpc(ctx, c, pdtest.Logging(t))
 	x.NoError(err)
@@ -88,4 +90,21 @@ func TestServes(t *testing.T) {
 	// point: an interceptor chain is not something a direct call travels.
 	_, err = client.Tenant().Get(ctx, app.TenantGetByAlias("acme"))
 	x.ErrCode(codes.Unauthenticated, err)
+}
+
+// TestAnAppThatNamesNoAuthenticatorIsNotServed: with nothing on [cmd.Server.Auth]
+// there is no server, and what comes back says what to write.
+func TestAnAppThatNamesNoAuthenticatorIsNotServed(t *testing.T) {
+	x := pdtest.NewX(t)
+	ctx := t.Context()
+
+	c := cmd.Config{Db: dbOf(t), Watch: config.WatchConfig{Broker: config.BrokerMemory}, AssetStores: flob.NewMemStores()}
+	s, err := cmd.Build(ctx, c)
+	x.NoError(err)
+	t.Cleanup(func() { s.Close() })
+
+	g, err := s.Grpc(ctx, c)
+	x.ErrorIs(err, auth.ErrNoHandler)
+	x.Nil(g)
+	x.Contains(err.Error(), "s.Auth = auth.Plain()")
 }

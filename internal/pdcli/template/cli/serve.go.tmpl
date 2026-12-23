@@ -10,6 +10,7 @@ import (
 	"github.com/lesomnus/xli"
 	entschema "github.com/protobuf-orm/ent/dialect/sql/schema"
 
+	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/spin"
 	"github.com/lesomnus/payday/valid"
 
@@ -45,6 +46,17 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				return err
 			}
 			defer cmd.Stop.Close(ctx, s.Close)
+
+			// **Development only.** `Plain` believes whatever a caller writes
+			// about themselves: anybody who can reach this server is anybody
+			// they say they are. It is here because the alternative is an app
+			// that cannot be run until there is an identity provider, and it is
+			// why `server.addr` is this machine's own address.
+			//
+			// Put what this app really reads here before anybody else can
+			// reach it -- `authsession`, `authoidc`, `auth.Bearer`,
+			// `auth.MTls()`. Without this line the server refuses to start.
+			s.Auth = auth.Plain()
 
 			// The database, before anything is served on it.
 			//

@@ -19,6 +19,15 @@ import (
 	"github.com/lesomnus/payday/pderr"
 )
 
+// ErrNoHandler is a server nobody told how a credential is read, and it does not
+// start.
+//
+// There is nothing to fall back on. [Plain] in its place would be a server that
+// believes whoever calls it, serving, with one line of its log saying so -- and
+// an app that replaced it and lost the line that does would be that server too.
+// So the choice is written in the app, where a reader finds it, whichever it is.
+var ErrNoHandler = errors.New("auth: nothing says how a credential is read, so nothing is served: set `Server.Auth` before the server is built -- `s.Auth = auth.Plain()` in `cli/serve.go` believes whatever a caller writes and is for development alone; what faces anybody else is `authsession`, `authoidc`, `auth.Bearer` or `auth.MTls()`")
+
 // Public reports whether a method is served without asking who is calling.
 //
 // Without asking, and not without knowing: a caller who carried a credential
@@ -60,7 +69,7 @@ func PublicDefault(method string) bool {
 // It is an argument and not an option because there is nothing safe for it
 // to default to: a chain that recorded no app would make frames every app
 // reads as its own, which is the thing it is for. An empty one panics as the
-// chain is built.
+// chain is built, and so does a nil `h`, with [ErrNoHandler].
 func Interceptor(app string, h Handler, r Resolver, public Public) []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(InterceptorUnary(app, h, r, public)),
@@ -70,15 +79,13 @@ func Interceptor(app string, h Handler, r Resolver, public Public) []grpc.Server
 
 // InterceptorUnary is [Interceptor] for a call.
 func InterceptorUnary(app string, h Handler, r Resolver, public Public) grpc.UnaryServerInterceptor {
-	of := authenticate(app, h, r, public)
+	of := authenticate(app, h, r, public, status.Error(codes.Unauthenticated, "this credential has expired"))
 
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		message, _ := req.(proto.Message)
 		ctx = context.WithValue(ctx, authenticationCallKey{}, authenticationCall{method: info.FullMethod, request: message})
-		// A credential's expiry needs nothing here. Every call carries one and
-		// is read again, so an expired one is refused by whatever answers
-		// [TokenStore.Lookup] -- which is where an expiry is known and where
-		// revocation is too.
+		// Every call carries its credential and is read again, so an expiry
+		// needs no clock here: one that has passed is refused as it is read.
 		ctx, _, err := of(ctx, info.FullMethod)
 		if err != nil {
 			return nil, err
@@ -122,7 +129,7 @@ var ErrChanged = errors.New("the credential or its authorization changed; reconn
 // was cut off reconnects and is sent what matches now, so an expiry travels a
 // road that exists. Re-checking would be a second road to the same place.
 func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.StreamServerInterceptor {
-	of := authenticate(app, h, r, public)
+	of := authenticate(app, h, r, public, pderr.Refusef(pderr.CredentialExpired, "%s", ErrExpired))
 
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		ctx := context.WithValue(ss.Context(), authenticationCallKey{}, authenticationCall{method: info.FullMethod})
@@ -195,9 +202,19 @@ func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.St
 // metadata of the request that app was serving -- is not a call to this one.
 // So its frame is taken off and nothing is read in its place: a public method
 // is served to it as nobody, and any other is refused.
-func authenticate(app string, h Handler, r Resolver, public Public) func(ctx context.Context, method string) (context.Context, Identity, error) {
+//
+// `expired` is what a caller is told of a credential whose expiry has passed,
+// which is the one thing the two shapes say differently: a stream is told what
+// it is told when its credential runs out while it is open. A handler is not
+// trusted to have looked -- a store that answers a row with its expiry and
+// serves it all the same is an ordinary mistake, and [Identity.DateExpired] is
+// in hand here whichever handler it was.
+func authenticate(app string, h Handler, r Resolver, public Public, expired error) func(ctx context.Context, method string) (context.Context, Identity, error) {
 	if app == "" {
 		panic("auth: an interceptor serves one app, and was told none: give it the app's proto package, `pd.App`")
+	}
+	if h == nil {
+		panic(ErrNoHandler)
 	}
 	if public == nil {
 		public = func(string) bool { return false }
@@ -222,9 +239,13 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 			// whatever the handler made of that is not the answer: not a bad
 			// credential (Unauthenticated), not a store that is down
 			// (Unavailable), and on a method open to anybody not a call to
-			// serve as nobody. Nothing here wrote a record of a handler's
-			// failure before, for either end, and nothing does. See [left].
+			// serve as nobody. Nothing records it, for either end: what a
+			// handler answers then is the context's error and not its store's.
+			// See [left].
 			return nil, Identity{}, left(ctx)
+		}
+		if err == nil && !id.Valid(time.Now()) {
+			err = expired
 		}
 		if err == nil {
 			select {
@@ -237,7 +258,7 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 				// A resolver's read the context interrupted: answered as the
 				// context's, and recorded as [resolveFailed] records it only
 				// for a deadline that passed. See [left].
-				if errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(err, ErrNoCredential) {
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) && !saidNothing(err) {
 					unresolved(ctx, err)
 				}
 				return nil, Identity{}, left(ctx)
@@ -395,10 +416,10 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 
 			// Fall through: somebody said something and it did not name anyone
 			// who is here, which is a bad credential and not a missing one.
-			if !errors.Is(err, ErrNoCredential) {
+			if !saidNothing(err) {
 				return nil, Identity{}, resolveFailed(ctx, err)
 			}
-		} else if !errors.Is(err, ErrNoCredential) {
+		} else if !saidNothing(err) {
 			// Somebody said something and it was no good -- a token nothing
 			// holds, a session the store has forgotten -- and it is refused
 			// as itself, the way "names nobody who is here" is above. With
@@ -430,8 +451,13 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 			//
 			// Nor for a caller who went away while the handler asked, which
 			// never reaches here: it ended above, as the context's.
+			//
+			// Answered before the method is asked about, so that what the
+			// refusal kept from the caller is on the log whichever way the
+			// call goes.
+			refusal := refuse(ctx, err)
 			if errors.Is(err, ErrUnavailable) || !public(method) {
-				return nil, Identity{}, statusOf(err)
+				return nil, Identity{}, refusal
 			}
 		}
 
@@ -441,39 +467,6 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 
 		return nil, Identity{}, status.Error(codes.Unauthenticated, "who is asking?")
 	}
-}
-
-// statusOf answers a handler's refusal with the code that says what the caller
-// should do about it.
-//
-// Unauthenticated means "that credential is no good", and a caller who is told
-// it throws the credential away and goes to get another one. A handler that
-// could not reach the thing it asks must not say that: it would send every
-// caller at once to an issuer that is, by assumption, already having a bad
-// day, and each of them would discard a token that was never wrong.
-// The order of the two questions below is the whole of this function, and it
-// was the wrong way round.
-//
-// `status.FromError` **unwraps**: since grpc-go 1.83 it asks `errors.As`, so it
-// answers for a status buried anywhere in the chain. [Remote] wraps both -- the
-// upstream error and [ErrUnavailable] -- so asking it first meant a store that
-// could not be reached was reported with whatever code the call to it failed
-// with. A dead token store answered `Unimplemented`, which reads as "the method
-// you called does not exist" and sends nobody to look at the store.
-//
-// So this asks what payday knows before it asks what the wire said.
-func statusOf(err error) error {
-	if errors.Is(err, ErrUnavailable) {
-		return status.Error(codes.Unavailable, err.Error())
-	}
-	if s, ok := status.FromError(err); ok {
-		return s.Err()
-	}
-	if errors.Is(err, ErrUnknownToken) {
-		return pderr.Refusef(pderr.UnknownToken, "%s", err)
-	}
-
-	return status.Error(codes.Unauthenticated, err.Error())
 }
 
 // left is the answer to a call whose context ended while who is calling was
@@ -497,41 +490,6 @@ func statusOf(err error) error {
 // `interrupted` is a store that failed, and is answered as one.
 func left(ctx context.Context) error {
 	return status.FromContextError(ctx.Err()).Err()
-}
-
-// resolveFailed answers a [Resolver]'s refusal, which is not the same question
-// [statusOf] answers.
-//
-// A handler that refuses is talking about the credential, so Unauthenticated
-// is right when it says nothing more. A resolver that refuses is a query that
-// went wrong, and the credential may be perfectly good -- so what it does not
-// explain is Internal, and the caller is not sent to fetch a token they
-// already have. The form this came from handed the error back untouched, which
-// made it Unknown and gave the caller whatever the app's query had said.
-//
-// What is not passed on is written to the log instead, since the only reader
-// who can do anything about it is the one running this.
-func resolveFailed(ctx context.Context, err error) error {
-	if s, ok := status.FromError(err); ok {
-		return s.Err()
-	}
-	if errors.Is(err, ErrUnavailable) {
-		return status.Error(codes.Unavailable, err.Error())
-	}
-
-	unresolved(ctx, err)
-
-	return status.Error(codes.Internal, "could not say who is calling")
-}
-
-// unresolved is [resolveFailed]'s record of a resolver's error that is no
-// status and not [ErrUnavailable], which a deadline that passed keeps.
-func unresolved(ctx context.Context, err error) {
-	if _, ok := status.FromError(err); ok || errors.Is(err, ErrUnavailable) {
-		return
-	}
-
-	log.From(ctx).ErrorContext(ctx, "could not resolve who is calling", slog.Any("error", err))
 }
 
 // Inject says who the caller is on every outgoing call.
