@@ -26,8 +26,11 @@ export type TokenIntrospectRequest = Message<"payday.TokenIntrospectRequest"> & 
    * A secret in a request body, which is what it has to be: the whole question
    * is what this string means, and the store cannot answer it from a hash the
    * caller computed -- the parameters would be the caller's, and a store cannot
-   * vouch for those. It is the same trade `VouchService` makes for a password
-   * and is why both are refused over cleartext.
+   * vouch for those.
+   *
+   * So whoever can read this connection can be every caller asked about on it.
+   * Nothing in payday refuses to carry it in the clear: serve and dial the
+   * store that answers this over TLS.
    *
    * @generated from field: string token = 1;
    */

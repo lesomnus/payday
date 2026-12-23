@@ -300,6 +300,7 @@ func TestAStoreThatCannotBeReachedIsNotTheCallersFault(t *testing.T) {
 type brokenStore struct{}
 
 func (brokenStore) Put(context.Context, authsession.Session) error { return errors.New("down") }
+func (brokenStore) Renew(context.Context, string, time.Time) error { return errors.New("down") }
 func (brokenStore) Del(context.Context, string) error              { return errors.New("down") }
 func (brokenStore) Get(context.Context, string) (authsession.Session, error) {
 	return authsession.Session{}, errors.New("down")

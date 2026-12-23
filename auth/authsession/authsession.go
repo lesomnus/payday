@@ -147,7 +147,7 @@ const (
 // Expired, signed out, or never real: one error for all three, because the
 // difference is not the caller's business and telling them apart says whether a
 // key was ever good.
-var ErrNoSession = errors.New("authsession: no such session")
+var ErrNoSession error = auth.Refusal("authsession: no such session")
 
 // Session is one signed-in browser.
 //
@@ -250,13 +250,35 @@ func (v Session) Until() time.Time {
 // Store is where sessions are kept.
 //
 // The methods take a context because a real one is a table or a cache and both
-// can be slow. Get answers [ErrNoSession] for a key it does not hold, and a
-// store may forget a session at any time -- expiry is checked here rather than
-// trusted to it. Put is given [Session.Held] and either keeps it or answers
-// [ErrCannotHold].
+// can be slow. A store may forget a session at any time -- expiry is checked
+// here rather than trusted to it.
+//
+// # Making one and renewing one are two operations
+//
+// A sign-out deletes the row, and that is the whole of what ends a session. A
+// request that read the row just before it was deleted is still being answered
+// and may be about to move its idle deadline, so a renewal that **wrote the
+// session** would put back what the sign-out took away: a key that is dead
+// everywhere would work again, for as long as somebody kept using it. So only
+// [Sessions.Mint] writes a row, and a renewal is an update that finds one or
+// does nothing.
 type Store interface {
+	// Put keeps a new session, under a key nothing has had. It is given
+	// [Session.Held] and either keeps it or answers [ErrCannotHold].
 	Put(ctx context.Context, v Session) error
+
+	// Renew sets [Session.Idle] of the session `key` names, and nothing else
+	// of it. One that is not there -- signed out since it was read, or
+	// forgotten -- is [ErrNoSession], and **is not made**: looking and writing
+	// are one step, a statement or a lock, and never a Get and then a Put.
+	//
+	//	UPDATE session SET idle = $2 WHERE key = $1  -- no row is ErrNoSession
+	Renew(ctx context.Context, key string, idle time.Time) error
+
+	// Get answers [ErrNoSession] for a key it does not hold.
 	Get(ctx context.Context, key string) (Session, error)
+
+	// Del ends a session. One that is not there is not an error.
 	Del(ctx context.Context, key string) error
 }
 
@@ -271,7 +293,7 @@ var ErrCannotHold = errors.New("authsession: this store cannot hold anything bes
 // differs is who makes the key. A store is handed a random one and remembers
 // what it names; a sealer is asked for one, and answers with the session
 // itself, encrypted, so that reading it back is opening it rather than looking
-// it up. Put and Del then have nothing to do.
+// it up. Put, Renew and Del then have nothing to do.
 //
 // A sealed session has one clock. The idle deadline moves by being written
 // back to a store, and a cookie already in a browser cannot be written back to
@@ -341,14 +363,18 @@ func WithPath(p string) Option { return func(s *Sessions) { s.path = p } }
 
 // WithSameSite overrides the cross-site rule, which is `Lax` by default.
 //
-// `Lax` is what makes this resistant to CSRF without a token: every RPC payday
-// serves is a POST, and a cross-site POST carries no `Lax` cookie. What `Lax`
-// still allows is a top-level GET navigation, which is what keeps a link in an
-// email from landing the user signed out.
+// A cross-site POST carries no `Lax` cookie, and a top-level GET navigation
+// does, which is what keeps a link in an email from landing the user signed
+// out. `Strict` gives that up and buys little here, since there is no GET to
+// protect.
 //
-// `Strict` gives that up and buys little here, since there is no GET to
-// protect. `None` gives up the CSRF defence entirely and needs a token instead;
-// it is for an app deliberately embedded cross-site.
+// It is not what an RPC rests on. A site is wider than an origin -- another
+// host of the same domain sends a `Lax` cookie with whatever it posts -- and
+// `web` serves a call only when it says it is one in a header or a content type
+// that a page on another origin may send after a preflight and never before;
+// see [web.Rpc]. It **is** what a route of the app's own rests on, unless that
+// route asks for as much. So `None`, for an app deliberately embedded
+// cross-site, leaves RPCs as they were and those routes with nothing.
 func WithSameSite(v http.SameSite) Option { return func(s *Sessions) { s.sameSite = v } }
 
 // Insecure serves the cookie without `Secure`, for a checkout over plain HTTP.
@@ -467,7 +493,7 @@ const IdentityHeader = "payday-identity"
 // waits for a sign-in on; a public method serves it as nobody, as `auth`
 // serves any credential it refuses there, so a page left behind can still
 // sign in.
-var ErrOtherIdentity = errors.New("authsession: this call was made for another caller's store")
+var ErrOtherIdentity error = auth.Refusal("authsession: this call was made for another caller's store")
 
 // Handler reads the cookie off a call and answers who it names.
 //
@@ -598,7 +624,13 @@ func (s *Sessions) read(ctx context.Context, key string, use bool) (Session, err
 			// is wrong, which `auth` is explicit is not the same as none:
 			// falling through would serve somebody with a dead session as
 			// whatever the next handler makes of them.
-			return Session{}, fmt.Errorf("%w", ErrNoSession)
+			//
+			// What a store said besides goes with it as text, for the log,
+			// and never as something this could be taken for.
+			if err != ErrNoSession {
+				return Session{}, fmt.Errorf("%w: %s", ErrNoSession, err)
+			}
+			return Session{}, ErrNoSession
 		}
 
 		// The store is the thing that could not be reached, and that is not
@@ -617,7 +649,7 @@ func (s *Sessions) read(ctx context.Context, key string, use bool) (Session, err
 	}
 
 	if use {
-		v = s.used(ctx, v, now)
+		return s.used(ctx, v, now)
 	}
 	return v, nil
 }
@@ -675,19 +707,23 @@ func moment(t time.Time) time.Time { return t.Truncate(time.Microsecond) }
 // most one write per half-window per session and an idle deadline that is
 // accurate to that half.
 //
-// A store that refuses is ignored. The session is valid, the request should be
-// served, and what is lost is the deadline moving -- so the worst a failing
-// store does is end a session at the idle timeout of somebody who was using it,
-// which is the safe direction.
+// A session that is gone by then -- [ErrNoSession] from [Store.Renew] -- was
+// ended while this request was on its way in, and the request is refused as the
+// next one would be. It is not made again; see [Store].
+//
+// A store that fails in any other way is ignored. The session is valid, the
+// request should be served, and what is lost is the deadline moving -- so the
+// worst a failing store does is end a session at the idle timeout of somebody
+// who was using it, which is the safe direction.
 //
 // It never moves past the absolute clock. That is what the pair is for: the
 // idle one is a convenience and the other one is the limit.
-func (s *Sessions) used(ctx context.Context, v Session, now time.Time) Session {
+func (s *Sessions) used(ctx context.Context, v Session, now time.Time) (Session, error) {
 	if s.idle <= 0 || v.Idle.IsZero() {
-		return v
+		return v, nil
 	}
 	if now.Before(v.Idle.Add(-s.idle / 2)) {
-		return v
+		return v, nil
 	}
 
 	u := v
@@ -696,11 +732,15 @@ func (s *Sessions) used(ctx context.Context, v Session, now time.Time) Session {
 		u.Idle = u.Expires
 	}
 
-	if err := s.store.Put(ctx, u); err != nil {
-		return v
+	if err := s.store.Renew(ctx, u.Key, u.Idle); err != nil {
+		if errors.Is(err, ErrNoSession) {
+			return Session{}, fmt.Errorf("%w", ErrNoSession)
+		}
+
+		return v, nil
 	}
 
-	return u
+	return u, nil
 }
 
 // Serve is the endpoint a sign-in form posts to.
@@ -708,6 +748,17 @@ func (s *Sessions) used(ctx context.Context, v Session, now time.Time) Session {
 //	GET     says which session this browser holds, as a [Which]
 //	POST    mints a session and sets the cookie
 //	DELETE  ends it and clears the cookie
+//
+// A POST from another site's page is refused, 403, before `verify` is asked.
+// No cookie is needed to sign in, so the cookie's attributes are no defence of
+// it: what such a page could do is sign its visitor in as somebody of its own
+// choosing, whose account then keeps what the visitor does there. A page is
+// this app's when the browser says the request is from the same origin, and
+// otherwise when the app allowed its origin: the answer under way already lets
+// that origin read it with credentials, which is what [web.Cors] writes for one
+// named in `server.http.origins`. So there is one list, and it is that one. A
+// request with no `Origin` and no `Sec-Fetch-Site` is not a browser's, and is
+// served.
 //
 // All on one handler because they are one resource, and a mux routes by method:
 //
@@ -960,7 +1011,30 @@ func (s *Sessions) cleared() *http.Cookie {
 	}
 }
 
+// ours is whether a request comes from a page of this app's, or from no page at
+// all; see [Sessions.Serve].
+//
+// The one the app allowed is asked for first, since the browser says of it that
+// it is from another origin, and it is. What allows it is read off the answer
+// rather than configured here, so that a page that may read what this answers
+// and one that may sign in are never two lists.
+func ours(w http.ResponseWriter, r *http.Request) bool {
+	h := w.Header()
+	if o := r.Header.Get("Origin"); o != "" &&
+		h.Get("Access-Control-Allow-Origin") == o && h.Get("Access-Control-Allow-Credentials") == "true" {
+		return true
+	}
+
+	return http.NewCrossOriginProtection().Check(r) == nil
+}
+
 func (s *Sessions) mint(w http.ResponseWriter, r *http.Request, verify Verify) {
+	if !ours(w, r) {
+		http.Error(w, "a sign-in is posted from this app's own pages", http.StatusForbidden)
+
+		return
+	}
+
 	ctx := r.Context()
 
 	v, err := verify(ctx, r)

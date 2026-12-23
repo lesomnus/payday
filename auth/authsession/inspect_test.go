@@ -17,12 +17,17 @@ import (
 
 type observedStore struct {
 	authsession.Store
-	puts, deletes int
+	puts, renews, deletes int
 }
 
 func (s *observedStore) Put(ctx context.Context, v authsession.Session) error {
 	s.puts++
 	return s.Store.Put(ctx, v)
+}
+
+func (s *observedStore) Renew(ctx context.Context, key string, idle time.Time) error {
+	s.renews++
+	return s.Store.Renew(ctx, key, idle)
 }
 
 func (s *observedStore) Del(ctx context.Context, key string) error {
@@ -59,6 +64,7 @@ func TestRecheckingAStreamDoesNotKeepItsSessionAlive(t *testing.T) {
 		_, err = s.Handler().Handle(ctx)
 		x.ErrorIs(err, authsession.ErrNoSession, "reconnecting after the original idle deadline must not revive it")
 		x.Zero(store.puts)
+		x.Zero(store.renews)
 		x.Zero(store.deletes)
 	})
 }
@@ -99,6 +105,7 @@ func TestRecheckKeepsIdentityBindingAndSessionErrors(t *testing.T) {
 	_, err = s.Recheck().Handle(wrong)
 	x.ErrorIs(err, authsession.ErrOtherIdentity)
 	x.Zero(store.puts)
+	x.Zero(store.renews)
 	x.NoError(store.Store.Del(t.Context(), v.Key))
 	_, err = s.Recheck().Handle(ctx)
 	x.ErrorIs(err, authsession.ErrNoSession)

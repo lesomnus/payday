@@ -45,12 +45,13 @@ type TokenStore interface {
 	// neither [ErrNoCredential] nor [ErrUnavailable]: it is a credential that
 	// is present and wrong, and it must stop the search rather than fall
 	// through to whatever would have been asked next. Whatever it says about
-	// which of those it was is for whoever reads it here -- [Bearer] does not
+	// which of those it was is for whoever reads the log -- [Bearer] does not
 	// pass it on, and answers every one of them the same way.
 	//
 	// A store that cannot answer -- unreachable, timed out -- wraps
 	// [ErrUnavailable], and the caller is told to come back rather than told
-	// their token is bad. That one is passed on, because it is not about them.
+	// their token is bad. That much is passed on, because it is not about
+	// them, and what the store said of it is on the log.
 	//
 	// A caller who went away while the store was asked is neither, and the
 	// store need not say so: with `ctx` ended, whatever it returns -- the
@@ -118,7 +119,16 @@ func Bearer(store TokenStore) Handler {
 				// passed on: expired and never-existed, told apart, are an
 				// oracle for "this string was a real token once", which is
 				// worth more to somebody guessing than to anybody else.
-				return Identity{}, fmt.Errorf("%s: %w", BearerScheme, ErrUnknownToken)
+				//
+				// It is kept for the log, which is where a store that failed
+				// without saying [ErrUnavailable] is found: to its callers,
+				// every token of the deployment has just stopped being one.
+				no := fmt.Errorf("%s: %w", BearerScheme, ErrUnknownToken)
+				if err == ErrUnknownToken {
+					return Identity{}, no
+				}
+
+				return Identity{}, untold{no, strings.ReplaceAll(err.Error(), token, "<the token>")}
 			}
 			if id.NamesNobody() {
 				// A store that answered without saying who. Whatever it meant
@@ -139,7 +149,7 @@ func Bearer(store TokenStore) Handler {
 // ErrUnknownToken is a token that is not one this server knows, or not one it
 // still honours. It says no more than that on purpose: which of the two, and
 // how long ago, is not something a caller who guessed needs to learn.
-var ErrUnknownToken = fmt.Errorf("no such token")
+var ErrUnknownToken error = Refusal("no such token")
 
 // BearerProvider says who the caller is in the way [Bearer] reads.
 func BearerProvider(token string) Provider {
