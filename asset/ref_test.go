@@ -48,7 +48,7 @@ func TestRefOf(t *testing.T) {
 
 	t.Run("a ref this server wrote, under whatever path it was served", func(t *testing.T) {
 		for _, url := range []string{
-			"/assets/" + tenant.String() + "/" + d,
+			"/files/" + tenant.String() + "/" + d,
 			"/files/v1/" + tenant.String() + "/" + d,
 			"https://files.example/a/" + tenant.String() + "/" + d,
 		} {
@@ -83,13 +83,13 @@ func TestRefOf(t *testing.T) {
 			stored(""),
 			stored(d),
 			stored("/" + d),
-			stored("/assets/" + d),
-			stored("/assets/" + tenant.String() + "/" + digestOf([]byte("y"))),
-			stored("/assets/" + tenant.String() + "/" + d + "/"),
-			stored("/assets/" + strings.ToUpper(tenant.String()) + "/" + d),
-			stored("/assets/" + pdid.Nil.String() + "/" + d),
-			stored("/assets/acme/" + d),
-			pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: "md5:x", Url: "/assets/" + tenant.String() + "/md5:x"}.Build()}.Build(),
+			stored("/files/" + d),
+			stored("/files/" + tenant.String() + "/" + digestOf([]byte("y"))),
+			stored("/files/" + tenant.String() + "/" + d + "/"),
+			stored("/files/" + strings.ToUpper(tenant.String()) + "/" + d),
+			stored("/files/" + pdid.Nil.String() + "/" + d),
+			stored("/files/acme/" + d),
+			pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: "md5:x", Url: "/files/" + tenant.String() + "/md5:x"}.Build()}.Build(),
 		} {
 			r, ok, err := RefOf(a)
 			require.Error(t, err, "%v", a)

@@ -526,9 +526,9 @@ describe('a sandbox shared by tabs', () => {
 		// request's own caller and not the leader's.
 		const send = (path: string, body: Uint8Array) =>
 			follower.assets.fetch(`${follower.assets.baseUrl}${path}`, { method: 'POST', headers: { authorization: 'Plain @acme/f' }, body })
-		const res = await send('/assets/', new Uint8Array(3 * CHUNK + 1))
+		const res = await send('/files/', new Uint8Array(3 * CHUNK + 1))
 		expect(res.status).toBe(200)
-		expect(await res.text()).toBe(`POST /assets/ Plain @acme/f ${3 * CHUNK + 1}@1`)
+		expect(await res.text()).toBe(`POST /files/ Plain @acme/f ${3 * CHUNK + 1}@1`)
 
 		// And a transfer in flight when the leader goes ends unavailable, as
 		// a call does, and is not sent again to the next one.

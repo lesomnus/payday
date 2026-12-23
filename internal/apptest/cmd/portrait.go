@@ -26,7 +26,7 @@ import (
 // scoped credential that say `HolderService/Get` say it of this too -- the
 // wall hides a holder of another tenant here as it does there, the limiter
 // counts it from the caller's bucket, and the access record files it under
-// the RPC, with whose picture it was. A download of `/assets/` asks nothing
+// the RPC, with whose picture it was. A download of `/files/` asks nothing
 // of the caller about the tenant in its path -- whoever the chain admits and
 // names a tenant and a digest that tenant's namespace holds downloads it;
 // this asks the row.
@@ -43,7 +43,7 @@ func (s *Server) portrait(ctx context.Context) http.Handler {
 		rw := &webcall.Response{ResponseWriter: w}
 		defer webcall.Recover(ctx, rw, method)
 
-		// The one spelling, as `/assets/` takes a tenant: another would be a
+		// The one spelling, as `/files/` takes a tenant: another would be a
 		// second URL of the same picture.
 		id, err := pdid.Parse(r.PathValue("id"))
 		if err != nil || id.String() != r.PathValue("id") {
@@ -107,7 +107,7 @@ func (s *Server) portrait(ctx context.Context) http.Handler {
 			kind = "application/octet-stream"
 		}
 
-		// The rest is `/assets/`'s: told not to be sniffed or framed, run
+		// The rest is `/files/`'s: told not to be sniffed or framed, run
 		// nothing if opened as a document, and asked for again each time,
 		// since whoever asks next may not be somebody who sees this holder.
 		hd := rw.Header()

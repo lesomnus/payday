@@ -127,7 +127,7 @@ func run() error {
 }
 
 // listenHttp is what the app serves on its second listener -- the files,
-// at `/assets/` -- and the session endpoint beside them, as a deployment's
+// at `/files/` -- and the session endpoint beside them, as a deployment's
 // `serve.go` mounts its sign-in, and where it listens.
 //
 // The listener is this file's rather than the one [cmd.Server.Serve] opens,

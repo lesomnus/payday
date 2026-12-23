@@ -182,14 +182,11 @@ type Server struct {
 
 	// FileTenants is which tenants' files a caller may name in a path
 	// (`asset.WithTenantRule`), and nil is what payday does on its own: the
-	// tenant in the path is compared with nothing, and the chain alone admits.
-	// [Server.Files] hands it to the handler, so the HTTP listener and the
+	// caller's own tenant's. [Server.Files] hands it to the handler, so the HTTP listener and the
 	// sandbox's bridge hold the same one.
 	//
 	// A field and not a line in [Server.Files], which is where an app that has
-	// decided writes it, because this app is tried both ways: its flows that
-	// name another tenant's namespace on purpose are what payday does without
-	// a rule, and a test sets one to show what it does with one.
+	// decided writes it, because this app is tried with each.
 	FileTenants asset.TenantRule
 
 	// Spin is whatever this deployment has to run besides answering requests.
@@ -694,10 +691,12 @@ func (s *Server) Files(ctx context.Context, chain grpc.UnaryServerInterceptor) *
 		return nil
 	}
 
-	return asset.NewHandler(ctx, s.Assets, chain,
-		asset.WithAliases(tenantByAlias(s.Ungated)),
-		asset.WithTenantRule(s.FileTenants),
-	)
+	opts := []asset.HandlerOption{asset.WithAliases(tenantByAlias(s.Ungated))}
+	if s.FileTenants != nil {
+		opts = append(opts, asset.WithTenantRule(s.FileTenants))
+	}
+
+	return asset.NewHandler(ctx, s.Assets, chain, opts...)
 }
 
 // tenantByAlias is the tenant `@alias` names in a file's path

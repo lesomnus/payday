@@ -671,7 +671,7 @@ nothing new under it:
   cancellation, back-pressure, errors — and, in `shared`, a second relay
   between tabs beside the one drpc frames already take: everything the stream
   has, written again.
-- **A Service Worker answering `/assets/*`.** It would make a plain URL work,
+- **A Service Worker answering `/files/*`.** It would make a plain URL work,
   `<img src>` among them, and it is the most machinery of the three: a
   registration with a scope, a lifecycle across reloads and builds, a page the
   worker does not control until the next load, and a way from the Service

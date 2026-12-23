@@ -127,13 +127,13 @@ func TestTheOwnTenantRule(t *testing.T) {
 
 			// What a digest A's namespace does not hold is answered, and an
 			// alias of nobody: what every refusal below is to be word for word.
-			notHeld, notHeldBody := sendTo(t, http.MethodGet, url+"/assets/"+a.String()+"/"+nobody, "", nil)
+			notHeld, notHeldBody := sendTo(t, http.MethodGet, url+"/files/"+a.String()+"/"+nobody, "", nil)
 			x.Equal(http.StatusNotFound, notHeld.StatusCode, notHeldBody)
-			noTenant, noTenantBody := sendTo(t, http.MethodPost, url+"/assets/@nobody", octets, []byte("x"))
+			noTenant, noTenantBody := sendTo(t, http.MethodPost, url+"/files/@nobody", octets, []byte("x"))
 			x.Equal(http.StatusNotFound, noTenant.StatusCode, noTenantBody)
 			stores.take()
 
-			for _, p := range []string{"/assets/" + b.String(), "/assets/@b"} {
+			for _, p := range []string{"/files/" + b.String(), "/files/@b"} {
 				for _, digest := range []string{d, nobody} {
 					for _, h := range [][]string{nil, {"Accept", asJson}} {
 						res, body := sendTo(t, http.MethodGet, url+p+"/"+digest, "", nil, h...)
@@ -161,12 +161,12 @@ func TestTheOwnTenantRule(t *testing.T) {
 
 			// A's own, every way it is named.
 			mine := []byte("A's own file")
-			for _, p := range []string{"/assets/", "/assets", "/assets/_", "/assets/" + a.String(), "/assets/@a"} {
+			for _, p := range []string{"/files/", "/files", "/files/_", "/files/" + a.String(), "/files/@a"} {
 				res, body := sendTo(t, http.MethodPost, url+p, octets, mine)
 				x.Contains([]int{http.StatusCreated, http.StatusOK}, res.StatusCode, "%s: %s", p, body)
 			}
 			md := digestOf(mine)
-			for _, p := range []string{"/assets/_/", "/assets/" + a.String() + "/", "/assets/@a/"} {
+			for _, p := range []string{"/files/_/", "/files/" + a.String() + "/", "/files/@a/"} {
 				res, body := sendTo(t, http.MethodGet, url+p+md, "", nil)
 				x.Contains([]int{http.StatusOK, http.StatusTemporaryRedirect}, res.StatusCode, "%s: %s", p, body)
 				if res.StatusCode == http.StatusOK {
@@ -200,20 +200,20 @@ func TestTheOwnTenantRuleAndACallerOfNoTenant(t *testing.T) {
 	for name, f := range map[string]*frame.Frame{"account": account, "principal": principal} {
 		_, url := ruled(t, s, framed(f), OwnTenant, a, b)
 
-		res, body := sendTo(t, http.MethodGet, url+"/assets/"+a.String()+"/"+d, "", nil)
+		res, body := sendTo(t, http.MethodGet, url+"/files/"+a.String()+"/"+d, "", nil)
 		x.Equal(http.StatusNotFound, res.StatusCode, "%s: %s", name, body)
-		res, body = sendTo(t, http.MethodPost, url+"/assets/"+a.String(), octets, []byte("x"))
+		res, body = sendTo(t, http.MethodPost, url+"/files/"+a.String(), octets, []byte("x"))
 		x.Equal(http.StatusNotFound, res.StatusCode, "%s: %s", name, body)
-		res, body = sendTo(t, http.MethodPost, url+"/assets/_", octets, []byte("x"))
+		res, body = sendTo(t, http.MethodPost, url+"/files/_", octets, []byte("x"))
 		x.Equal(http.StatusBadRequest, res.StatusCode, "%s: %s", name, body)
 		code, _ := refusal(t, []byte(body))
 		x.Equal("failed_precondition", code, "%s: `_` is of no tenant, as without a rule", name)
 	}
 
 	_, url := ruled(t, s, nil, OwnTenant, a, b)
-	res, body := sendTo(t, http.MethodGet, url+"/assets/"+a.String()+"/"+d, "", nil)
+	res, body := sendTo(t, http.MethodGet, url+"/files/"+a.String()+"/"+d, "", nil)
 	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
-	res, body = sendTo(t, http.MethodPost, url+"/assets/"+a.String(), octets, []byte("x"))
+	res, body = sendTo(t, http.MethodPost, url+"/files/"+a.String(), octets, []byte("x"))
 	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
 
 	x.Zero(stores.take())
@@ -236,7 +236,7 @@ func TestTheRuleOfWhatTheWallLetsACallerSee(t *testing.T) {
 	stores.take()
 
 	_, url := ruled(t, s, as(a, a, b), InScope, a, b)
-	for _, p := range []string{"/assets/" + a.String(), "/assets/" + b.String(), "/assets/@b", "/assets/_"} {
+	for _, p := range []string{"/files/" + a.String(), "/files/" + b.String(), "/files/@b", "/files/_"} {
 		res, body := sendTo(t, http.MethodGet, url+p+"/"+d, "", nil)
 		x.Equal(http.StatusOK, res.StatusCode, "%s: %s", p, body)
 		res, body = sendTo(t, http.MethodPost, url+p, octets, []byte("more"))
@@ -244,25 +244,25 @@ func TestTheRuleOfWhatTheWallLetsACallerSee(t *testing.T) {
 	}
 	stores.take()
 
-	_, notHeld := sendTo(t, http.MethodGet, url+"/assets/"+a.String()+"/"+nobody, "", nil)
+	_, notHeld := sendTo(t, http.MethodGet, url+"/files/"+a.String()+"/"+nobody, "", nil)
 	stores.take()
 	for _, digest := range []string{d, nobody} {
-		res, body := sendTo(t, http.MethodGet, url+"/assets/"+c.String()+"/"+digest, "", nil)
+		res, body := sendTo(t, http.MethodGet, url+"/files/"+c.String()+"/"+digest, "", nil)
 		x.Equal(http.StatusNotFound, res.StatusCode, body)
 		x.Equal(notHeld, body)
-		res, body = sendTo(t, http.MethodPost, url+"/assets/"+c.String(), asJson, []byte(askOf(digest, int64(len(content)))))
+		res, body = sendTo(t, http.MethodPost, url+"/files/"+c.String(), asJson, []byte(askOf(digest, int64(len(content)))))
 		x.Equal(http.StatusNotFound, res.StatusCode, body)
 	}
-	res, body := sendTo(t, http.MethodPost, url+"/assets/"+c.String(), octets, []byte("into C"))
+	res, body := sendTo(t, http.MethodPost, url+"/files/"+c.String(), octets, []byte("into C"))
 	x.Equal(http.StatusNotFound, res.StatusCode, body)
 	x.Zero(stores.take(), "nothing asked of C's namespace")
 
 	_, url = ruled(t, s, framed(frame.New(pdid.New(pdid.Domain(2)), a, frame.Whole()).WithScope(frame.Everything)), InScope, a, b)
-	res, body = sendTo(t, http.MethodGet, url+"/assets/"+c.String()+"/"+d, "", nil)
+	res, body = sendTo(t, http.MethodGet, url+"/files/"+c.String()+"/"+d, "", nil)
 	x.Equal(http.StatusOK, res.StatusCode, body)
 
 	_, url = ruled(t, s, framed(frame.OfAccount(pdid.New(pdid.Domain(3)), frame.Whole(), func(string) bool { return true }).WithScope(frame.Nothing)), InScope, a, b)
-	res, body = sendTo(t, http.MethodGet, url+"/assets/"+a.String()+"/"+d, "", nil)
+	res, body = sendTo(t, http.MethodGet, url+"/files/"+a.String()+"/"+d, "", nil)
 	x.Equal(http.StatusNotFound, res.StatusCode, body)
 }
 
@@ -277,22 +277,24 @@ func TestARuleByMethod(t *testing.T) {
 	d := upload(t, s, b, []byte("B's"))
 
 	_, url := ruled(t, s, as(a, a, b), ByMethod(OwnTenant, InScope), a, b)
-	res, body := sendTo(t, http.MethodGet, url+"/assets/"+b.String()+"/"+d, "", nil)
+	res, body := sendTo(t, http.MethodGet, url+"/files/"+b.String()+"/"+d, "", nil)
 	x.Equal(http.StatusOK, res.StatusCode, body)
 	x.Equal("B's", body)
 	stores.take()
-	res, body = sendTo(t, http.MethodPost, url+"/assets/"+b.String(), octets, []byte("into B"))
+	res, body = sendTo(t, http.MethodPost, url+"/files/"+b.String(), octets, []byte("into B"))
 	x.Equal(http.StatusNotFound, res.StatusCode, body)
-	res, body = sendTo(t, http.MethodPost, url+"/assets/"+b.String(), asJson, []byte(askOf(d, 3)))
+	res, body = sendTo(t, http.MethodPost, url+"/files/"+b.String(), asJson, []byte(askOf(d, 3)))
 	x.Equal(http.StatusNotFound, res.StatusCode, body)
 	x.Zero(stores.take())
-	res, body = sendTo(t, http.MethodPost, url+"/assets/_", octets, []byte("into A"))
+	res, body = sendTo(t, http.MethodPost, url+"/files/_", octets, []byte("into A"))
 	x.Equal(http.StatusCreated, res.StatusCode, body)
 
-	// Nil for a method is that method asked nothing.
-	_, url = ruled(t, s, as(a, a), ByMethod(OwnTenant, nil), a, b)
-	res, body = sendTo(t, http.MethodGet, url+"/assets/"+b.String()+"/"+d, "", nil)
+	// Downloads open to whoever the chain admits, uploads not.
+	_, url = ruled(t, s, as(a, a), ByMethod(OwnTenant, AnyTenant), a, b)
+	res, body = sendTo(t, http.MethodGet, url+"/files/"+b.String()+"/"+d, "", nil)
 	x.Equal(http.StatusOK, res.StatusCode, body)
+	res, body = sendTo(t, http.MethodPost, url+"/files/"+b.String(), octets, []byte("into B"))
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
 
 	// The app's own question: B shares its files with whoever asks, and
 	// another tenant's question fails.
@@ -308,11 +310,11 @@ func TestARuleByMethod(t *testing.T) {
 		return false, status.Error(codes.Unavailable, "the sharing table is away")
 	})
 	_, url = ruled(t, s, as(a, a), shares, a, b)
-	res, body = sendTo(t, http.MethodGet, url+"/assets/"+b.String()+"/"+d, "", nil)
+	res, body = sendTo(t, http.MethodGet, url+"/files/"+b.String()+"/"+d, "", nil)
 	x.Equal(http.StatusOK, res.StatusCode, body)
-	res, body = sendTo(t, http.MethodPost, url+"/assets/_", octets, []byte("x"))
+	res, body = sendTo(t, http.MethodPost, url+"/files/_", octets, []byte("x"))
 	x.Equal(http.StatusNotFound, res.StatusCode, body)
-	res, body = sendTo(t, http.MethodGet, url+"/assets/"+newTenant().String()+"/"+d, "", nil)
+	res, body = sendTo(t, http.MethodGet, url+"/files/"+newTenant().String()+"/"+d, "", nil)
 	x.Equal(http.StatusServiceUnavailable, res.StatusCode, body)
 	x.Equal(3, asked)
 }
@@ -332,9 +334,9 @@ func TestTheBridgeHoldsTheRule(t *testing.T) {
 	get := func(path string) bridged {
 		return fetch(t, h, bridgeAsk{Method: http.MethodGet, Path: path}, nil, 0)
 	}
-	notHeld := get("/assets/" + a.String() + "/" + nobody)
+	notHeld := get("/files/" + a.String() + "/" + nobody)
 	stores.take()
-	for _, res := range []bridged{get("/assets/" + b.String() + "/" + d), get("/assets/@b/" + nobody)} {
+	for _, res := range []bridged{get("/files/" + b.String() + "/" + d), get("/files/@b/" + nobody)} {
 		x.NoError(res.err)
 		x.Equal(http.StatusNotFound, res.status, string(res.body))
 		x.Equal(string(notHeld.body), string(res.body))
@@ -342,7 +344,7 @@ func TestTheBridgeHoldsTheRule(t *testing.T) {
 
 	up := fetch(t, h, bridgeAsk{
 		Method:  http.MethodPost,
-		Path:    "/assets/" + b.String(),
+		Path:    "/files/" + b.String(),
 		Headers: map[string][]string{"Content-Type": {octets}},
 		Length:  lengthOf(6),
 	}, []byte("into B"), 4)
@@ -350,7 +352,7 @@ func TestTheBridgeHoldsTheRule(t *testing.T) {
 	x.Equal(http.StatusNotFound, up.status, string(up.body))
 	asked := fetch(t, h, bridgeAsk{
 		Method:  http.MethodPost,
-		Path:    "/assets/@b",
+		Path:    "/files/@b",
 		Headers: map[string][]string{"Content-Type": {asJson}},
 	}, []byte(askOf(d, 3)), 64)
 	x.Equal(http.StatusNotFound, asked.status, string(asked.body))
@@ -359,9 +361,55 @@ func TestTheBridgeHoldsTheRule(t *testing.T) {
 
 	mine := fetch(t, h, bridgeAsk{
 		Method:  http.MethodPost,
-		Path:    "/assets/_",
+		Path:    "/files/_",
 		Headers: map[string][]string{"Content-Type": {octets}},
 		Length:  lengthOf(6),
 	}, []byte("into A"), 4)
 	x.Equal(http.StatusCreated, mine.status, string(mine.body))
+}
+
+// TestAHandlerToldNothingHoldsTheOwnTenant: with no rule given, a caller of A
+// who may see B and knows a digest B holds is answered as [OwnTenant] answers
+// it, with no store asked, and reaches its own; and a call with nobody on it is
+// asked who it is.
+func TestAHandlerToldNothingHoldsTheOwnTenant(t *testing.T) {
+	x := require.New(t)
+	stores := &using{Stores: flob.NewMemStores()}
+	s := newStore(t, stores, Options{})
+	a, b := newTenant(), newTenant()
+	content := []byte("everybody's own")
+	d := upload(t, s, a, content)
+	upload(t, s, b, content)
+	stores.take()
+
+	srv := serve(t, s, as(a, a, b))
+	res, body := sendTo(t, http.MethodGet, srv.URL+"/files/"+b.String()+"/"+d, "", nil)
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	res, body = sendTo(t, http.MethodPost, srv.URL+"/files/"+b.String(), octets, []byte("into B"))
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	res, body = sendTo(t, http.MethodPost, srv.URL+"/files/"+b.String(), asJson, []byte(askOf(d, int64(len(content)))))
+	x.Equal(http.StatusNotFound, res.StatusCode, body)
+	x.Zero(stores.take())
+
+	res, body = sendTo(t, http.MethodGet, srv.URL+"/files/_/"+d, "", nil)
+	x.Equal(http.StatusOK, res.StatusCode, body)
+
+	srv = serve(t, s, nil)
+	res, body = sendTo(t, http.MethodGet, srv.URL+"/files/"+a.String()+"/"+d, "", nil)
+	x.Equal(http.StatusUnauthorized, res.StatusCode, body)
+}
+
+// TestNoRuleIsNotEveryTenant: a rule that is nil is a mistake said as the
+// handler is made, and never files open to every tenant.
+func TestNoRuleIsNotEveryTenant(t *testing.T) {
+	for name, f := range map[string]func(){
+		"option":    func() { WithTenantRule(nil) },
+		"uploads":   func() { ByMethod(nil, OwnTenant) },
+		"downloads": func() { ByMethod(OwnTenant, nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() { require.Contains(t, recover(), "asset.AnyTenant") }()
+			f()
+		})
+	}
 }

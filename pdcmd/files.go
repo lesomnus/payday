@@ -214,13 +214,16 @@ func (n *named) close() {
 }
 
 // unsent is `err`, the refusal of the upload of `path`, with --files-for named
-// where the tenant is what it is about: a caller of no tenant who named none.
-// A tenant --files-for names is not one the server refuses an upload for: the
-// handler holds an identifier in a path to no tenant the caller sees.
+// where the tenant is what it is about: a caller of no tenant who named none,
+// and one the server refuses the tenant it named, which it answers as a tenant
+// that is not there.
 func (n *named) unsent(path string, err error) error {
 	err = fmt.Errorf("upload %s: %w", path, err)
 	if n.tenant.IsZero() && pderr.ReasonOf(err) == pderr.NoTenant {
 		return fmt.Errorf("%w\nthis caller is of no tenant of its own: say the tenant of the row the file is for with --files-for <tenant>", err)
+	}
+	if !n.tenant.IsZero() && status.Code(err) == codes.NotFound {
+		return fmt.Errorf("%w\nthe server takes no file from this caller for tenant %s (--files-for): it takes them for the caller's own tenant, and for another only where the app says so (asset.WithTenantRule)", err, n.tenant)
 	}
 
 	return err

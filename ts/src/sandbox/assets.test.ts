@@ -144,8 +144,8 @@ describe('the bridge', () => {
 		// Asked, and then sent to the path the ask answered: each with the
 		// page's own headers, the length, and the body in chunks.
 		expect(got.map((g) => `${g.method} ${g.path} ${g.headers['content-type']?.[0]} ${g.headers['authorization']?.[0]}`)).toEqual([
-			'POST /assets/ application/json Plain @acme/admin',
-			'POST /assets/ application/octet-stream Plain @acme/admin',
+			'POST /files/ application/json Plain @acme/admin',
+			'POST /files/ application/octet-stream Plain @acme/admin',
 		])
 		expect(got[1]!.length).toBe(content.length)
 		expect(got[1]!.chunks).toEqual([CHUNK, CHUNK, CHUNK, 100])
@@ -153,7 +153,7 @@ describe('the bridge', () => {
 		// The row holds the URL the server wrote, a path; the client sends it
 		// back through the bridge, and the bytes are the file's.
 		if (a.body.case !== 'ref') throw new Error('not a ref')
-		a.body.value.url = `/assets/t/${a.body.value.digest}`
+		a.body.value.url = `/files/t/${a.body.value.digest}`
 		const blob = await files.download(a)
 		expect(new Uint8Array(await blob.arrayBuffer())).toEqual(content)
 		expect(got[2]).toMatchObject({ method: 'GET', path: a.body.value.url, chunks: [] })
@@ -221,13 +221,13 @@ describe('the bridge', () => {
 		const { link, got } = served()
 		const send = bridge(link.transport)
 
-		for (const url of ['https://example.com/assets/', `${BASE}//example.com/assets/`, `${BASE}assets/`]) {
+		for (const url of ['https://example.com/files/', `${BASE}//example.com/files/`, `${BASE}assets/`]) {
 			expect((await caught(send(url))).code, url).toBe(Code.InvalidArgument)
 		}
 		expect(got).toEqual([])
 
 		// And a string body is its bytes, with their length.
-		const res = await send(`${BASE}/assets/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"é":1}' })
+		const res = await send(`${BASE}/files/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"é":1}' })
 		expect(res.status).toBe(200)
 		expect(res.statusText).toBe('OK')
 		expect(res.headers.get('Content-Type')).toBe('application/json')
