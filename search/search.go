@@ -7,6 +7,9 @@
 // which conditions a query carries, and reading the candidates back through
 // the ordinary read path are payday's.
 //
+// Writing an engine is experimental: what is asked of one may change or go away
+// in a minor release; see "What is experimental" in payday's docs/migrating.md.
+//
 // # Folded
 //
 // Text is compared folded ([Fold]): Unicode NFKC, then lower case. A document

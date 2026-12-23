@@ -261,6 +261,9 @@ decide.
 
 ## 5. For somebody writing an engine
 
+[Experimental](../migrating.md#what-is-experimental): what is asked of an engine you
+write may change or go away in a minor release.
+
 `search.Engine` is two methods -- `Write(ctx, ops []Op) error` and
 `Find(ctx, q Query) (hits []Candidate, more bool, err error)` -- and gets no
 more. An ability beyond them is an interface of its own, which the adapter

@@ -83,6 +83,10 @@ table is for finding the right one.
 | [`resource/resourcecel`](../resource/resourcecel) | CEL, the language a Watch filter is written in. A process imports it; a sandbox does not, and is 10 MB lighter for it |
 | [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
 | [`search/searchopensearch`](../search/searchopensearch) | `search`'s engine on OpenSearch with nori, the Korean analyzer: an index of each type behind an alias, every condition of a query a filter, a removal kept as a document so that a late put does not bring a row back, and every ability beside `Engine` -- making the index again and swapping it in, counting, removing a tenant's documents and every index. A module of its own that needs only the standard library and payday; [the guide](guide/search.md#15-opensearch-the-adapter-payday-ships) installs it, and `deploy/opensearch` is its image |
+| [`watch/watchpg`](../watch/watchpg) | the broker that reaches every replica over PostgreSQL's `LISTEN`/`NOTIFY`; `config/brokerpg` links it as `postgres` |
+| [`watch/watchnats`](../watch/watchnats) | the broker over Core NATS, which sends a change to the replicas that have a listener for it; `config/brokernats` links it as `nats`. [Experimental](migrating.md#what-is-experimental) |
+| [`notify`](../notify) | topic notifications: publishing, each reader's receipts, unread counts, live hints, and the expiry; who may read a topic is the app's `Policy`. [The reference](notify.md) |
+| [`page`](../page) | walks a generated `List` page by page, fetching the next only when the iteration needs it |
 | [`pderr`](../pderr) | the shape of a refusal: which field, and why; and the reason beside a code that is several causes |
 | [`version`](../version) | what build is running, read from what the toolchain already stamps |
 | [`pdcmd`](../pdcmd) | the commands every app has, ready to mount on your binary |
@@ -957,16 +961,17 @@ Two are payday's, each a package of its own:
   (`config/witnessrekor`, `trail/witnessrekor`) logs every checkpoint to a
   Rekor transparency log. More below.
 
-**Rekor.** What goes to the log is a `hashedrekord`: the statement's digest, a
-signature over it by the deployment's key, and the key's public half — never
-the statement, which names the tenants whose chunks the archive held. So an
-entry says nothing of a tenant, only that the deployment took a checkpoint,
-and when; a tenant's chain is never told to a log the deployment names. The
-signature over the digest is the checkpoint's own for an ECDSA or RSA key,
-which signs SHA-256 of what it signs (a v2 log holds P-384 and P-521 to their
-own hashes, and those are signed once more). An Ed25519 key signs once more,
-as Ed25519ph (`trail.Prehashed`): the same key for both is safe, since RFC
-8032's `dom2` prefix ("SigEd25519 no Ed25519 collisions", section 5.1)
+**Rekor** is [experimental](migrating.md#what-is-experimental): it may change or
+go away in a minor release. What goes to the log is a `hashedrekord`: the
+statement's digest, a signature over it by the deployment's key, and the key's
+public half — never the statement, which names the tenants whose chunks the
+archive held. So an entry says nothing of a tenant, only that the deployment
+took a checkpoint, and when; a tenant's chain is never told to a log the
+deployment names. The signature over the digest is the checkpoint's own for an
+ECDSA or RSA key, which signs SHA-256 of what it signs (a v2 log holds P-384 and
+P-521 to their own hashes, and those are signed once more). An Ed25519 key signs
+once more, as Ed25519ph (`trail.Prehashed`): the same key for both is safe,
+since RFC 8032's `dom2` prefix ("SigEd25519 no Ed25519 collisions", section 5.1)
 separates Ed25519ph from the pure Ed25519 that signs the statement, so that
 neither signature can stand for the other — and a key of the deployment's own
 is the entries' worth, where a second key would be one more for an operator to
@@ -1162,6 +1167,9 @@ A key in a device is named in `audit.checkpoints.key` by a URI, once the app
 links in what speaks to the device. Each is a package of its own that the app
 imports, as a database driver is, so that a binary carries the one client it
 uses and none of the others:
+[Experimental](migrating.md#what-is-experimental): these may change or go away in
+a minor release.
+
 
 | | `audit.checkpoints.key` | the app imports | signs with | tried against |
 | --- | --- | --- | --- | --- |
@@ -1856,7 +1864,8 @@ and `List` behind the wall, and the policy says who), and the monthly review.
 ## 7. What payday does not do
 
 Some of these are gaps and some are decisions. The difference is written down
-because a reader cannot tell them apart.
+because a reader cannot tell them apart. What payday does and no app has run yet
+is a list of its own: [what is experimental](migrating.md#what-is-experimental).
 
 **Decided against:**
 
@@ -1896,10 +1905,19 @@ notification reaches whoever is listening and is then forgotten — so an app
 already on Postgres needs no second piece of infrastructure, and the difference
 between one replica and several is a line of configuration.
 
-What travels is the identity of what changed and not the row: what a subscriber
-may see is decided per subscriber, by re-reading each row through their own
-narrowing, and putting content on a channel every replica reads would answer
-that question once, in the wrong place, for everybody.
+What travels is what changed -- the method, who called it, and each row's
+identifier -- and, where the app records resource events (`pd.ResourceRecorder`,
+as `pd new` writes), the row's image with it, less the fields declared `secret`.
+What a subscriber may see is decided per subscriber, on the replica that serves
+it: an entity's `Watch` reads each row again through the subscriber's own
+narrowing, and `ResourceService/Watch` holds each image to the guard and the
+caller's scope before it is sent. The channel itself is behind no wall, so
+whoever can listen on the database reads what crosses it.
+
+`watch.broker: nats` is the other one that crosses, for a deployment whose
+channel outgrows the database: `config/brokernats`, in
+[a guide of its own](guide/nats.md). It is
+[experimental](migrating.md#what-is-experimental).
 
 Two things to know beside it. `broker: none` refuses a `Watch` outright —
 `watch.ErrNoBroker` — rather than handing back a stream that sends a snapshot

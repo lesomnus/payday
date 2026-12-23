@@ -2,6 +2,9 @@
 // publish/subscribe. Every interested replica receives a copy; no queue group
 // competes with another replica for a client's notification.
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // New requires a deployment namespace shared by its replicas. It owns its NATS
 // connection; Close releases it. Authentication and TLS can be supplied as NATS
 // options. Lifecycle handlers and reconnect buffering are owned by this adapter.

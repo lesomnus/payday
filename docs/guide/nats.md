@@ -1,5 +1,8 @@
 # Route live subscriptions with NATS
 
+[Experimental](../migrating.md#what-is-experimental): this may change or go away in
+a minor release.
+
 Use this when multiple payday replicas serve live clients and broadcasting
 every notification to every replica is unnecessary work. Keep PostgreSQL as
 your database; NATS carries live changes between servers. Your notification

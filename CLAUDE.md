@@ -117,7 +117,9 @@ package, the past's lock -- `pd gen` admits only additions to it -- and what
 
 From v1.0.0 on, the rules that keep an earlier version working apply, and each
 says so where it is written: `proto/` above, the past's lock below, and
-`columnRenames` in `internal/pdgen/rename.go`.
+`columnRenames` in `internal/pdgen/rename.go`. They do not cover what
+`docs/migrating.md` lists under "What is experimental"; a feature leaves that
+list when an app has run it.
 
 `version.Store` is the number of what payday stores where the tables' shape does
 not show it. Raising it comes with the step that moves a store from the number

@@ -382,7 +382,8 @@ links payday's two in `cli`; another app imports `config/witnesslog` and
 with the alerts the runtime docs give set on it; `store:<dir>` keeps what it
 hears on a disk of its own — mount it with credentials neither the database's
 nor the archive's, and on a disk that refuses deletion. `rekor:` logs each
-checkpoint's digest to a transparency log (`config/witnessrekor`): a log of
+checkpoint's digest to a transparency log (`config/witnessrekor`,
+[experimental](../migrating.md#what-is-experimental)): a log of
 your own, or public Sigstore only by choice, after the runtime docs' part on
 it — and with a monitor of the log set to the deployment's key, which is what
 watches the head there. A verification lists what each heard last

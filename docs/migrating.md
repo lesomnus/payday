@@ -20,7 +20,8 @@ generated with an earlier payday (payday#475). Until then a break of it is not
 held back, but it is still declared and counted as the section on it says, so
 that `pd doctor` can name the app to upgrade first.
 
-Two sections below are not entries: [what payday's own schema keeps for a
+Three sections below are not entries: [what is
+experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
@@ -871,6 +872,21 @@ the run where the browser is slower. A page on `@lesomnus/payday` 0.1.12 or
 earlier tries once, and if it met the hold, a reset there would leave the old
 generation's directory behind until the next leader starts and removes it;
 the data is gone from the page either way.
+
+## What is experimental
+
+These are built and tested here, and payday's owner knows of no app that runs
+them. **Experimental** means that one may change, or go away, in a minor
+release: what payday promises from v1.0.0 on does not cover it, and an entry on
+this page is all the notice there is. Nothing else is different -- none is
+behind a flag or a build tag. A feature leaves the list when an app has run it.
+
+| | packages | guide |
+| --- | --- | --- |
+| **A search engine of your own**: `search.Engine` and the interfaces beside it (`Reindexer`, `Fill`, `Counter`, `IndexRemover`, `TenantRemover`), as something to implement. Searching, and the OpenSearch adapter payday ships, are not on this list | `search` | [For somebody writing an engine](guide/search.md#5-for-somebody-writing-an-engine) |
+| **The NATS broker**, `watch.broker: nats` | `watch/watchnats`, `config/brokernats` | [Route live subscriptions with NATS](guide/nats.md) |
+| **Checkpoints signed in a device**: a PKCS #11 token, a TPM, Vault's Transit, AWS KMS. A key in a file is not on this list | `trail/trailpkcs11`, `trail/trailtpm`, `trail/trailvault`, `trail/trailawskms`, `config/signerpkcs11`, `config/signertpm`, `config/signervault` | [Keys in a device](runtime.md#keys-in-a-device) |
+| **The Rekor witness**, `rekor:`. The other witnesses are not on this list | `trail/witnessrekor`, `config/witnessrekor` | [Witnesses](runtime.md#witnesses) |
 
 ## What payday's own schema keeps for a client another app generated
 

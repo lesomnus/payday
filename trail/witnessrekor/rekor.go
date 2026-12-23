@@ -3,6 +3,9 @@
 // own, or -- by the operator's choice, and see payday's runtime docs first --
 // the public instance Sigstore runs.
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // # What goes to the log
 //
 // A `hashedrekord` entry: the statement's digest, a signature over it by the
