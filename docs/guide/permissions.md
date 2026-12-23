@@ -327,12 +327,12 @@ credential ──[ auth.Handler ]──> Identity ──[ auth.Resolver ]──>
 | | where the name comes from |
 | --- | --- |
 | `auth.Plain` | a header, believed as-is — **development and tests only** |
-| `auth.MTLS` | the certificate the connection was made with |
+| `auth.MTls` | the certificate the connection was made with |
 | `auth.Bearer` | a token, exchanged for a name via a `TokenStore` you supply |
 
 `auth.Seq(a, b)` takes the first claim any of them finds. A handler that finds
 *nothing* is passed over; one that finds something **wrong**, or that cannot
-tell, stops the search — so `Seq(Bearer(store), MTLS())` means "the token if
+tell, stops the search — so `Seq(Bearer(store), MTls())` means "the token if
 there is one, otherwise the certificate", and never "the token, and if anything
 goes wrong, the certificate".
 
@@ -383,6 +383,36 @@ context decides it, so a store need not tell an interrupted read from a failed
 one. A resolver's error is the same: with the context ended it is the
 context's, logged as a resolver's failure is when a deadline passed, and not at
 all when the caller hung up.
+
+**What a caller is told is a sentence somebody chose**, one for each cause, and
+never what a store, an issuer or a token library said: their words name an
+address, a user, an audience, the time a token ran out, and a caller who is
+refused is one nobody has authenticated.
+
+| what happened | the caller is told |
+| --- | --- |
+| no credential, or one naming nobody who is here | `Unauthenticated`: *who is asking?* |
+| a token the store does not know, or no longer honours | `Unauthenticated`, `UNKNOWN_TOKEN`: *no such token* |
+| a credential whose expiry has passed | `Unauthenticated`: *this credential has expired* |
+| any other credential that is no good, a signed token that does not verify among them | `Unauthenticated`: *this credential is not good here* |
+| `auth.ErrUnavailable` | `Unavailable`: *cannot say just now whether this credential is good; try again* |
+| a resolver that failed | `Internal`: *could not say who is calling* |
+
+The error itself is on the log, once: at `ERROR` for the last two, and at `WARN`
+as `a credential was refused` for a refusal that says more than its sentence. A
+handler of yours that has a better sentence wraps an `auth.Refusal`, which is a
+constant, and what it wraps beside it is for the log:
+
+```go
+const errRetired = auth.Refusal("this kind of key is retired; make another")
+
+return auth.Identity{}, fmt.Errorf("%w: %w", errRetired, err)
+```
+
+A gRPC status that refuses the caller -- `PermissionDenied`, say -- is an answer
+to them already, and passes in its own words from a handler, a resolver and a
+presence. One that says a server failed keeps its code and loses its words. So
+do not return a status another server refused *you* with.
 
 ---
 
@@ -495,7 +525,7 @@ Two rules hold everywhere:
   noticed by nobody.
 
 Only `Bearer` can carry one, because only a token has anywhere to put it. A
-header and a certificate name somebody and stop, so `Plain` and `MTLS` answer
+header and a certificate name somebody and stop, so `Plain` and `MTls` answer
 `frame.Whole()` and say so.
 
 **payday does not mint credentials.** Who may have one, and on what evidence,
@@ -844,7 +874,7 @@ stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild())
 own, err := app.Build(ungated.WithWatch(w), pd.AuditBuild())
 
 // Who is calling comes first: everything after it reads the frame.
-h := auth.Seq(auth.Bearer(sessions), auth.MTLS())
+h := auth.Seq(auth.Bearer(sessions), auth.MTls())
 chain := grpcx.Serving(ctx).
 	WithUnary(auth.InterceptorUnary(pd.App, h, resolver, auth.PublicDefault)).
 	WithStream(auth.InterceptorStream(pd.App, h, resolver, auth.PublicDefault)).

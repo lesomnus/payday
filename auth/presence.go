@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -120,7 +119,7 @@ func Represent(next Resolver, verify Presence) Resolver {
 		call, _ := ctx.Value(authenticationCallKey{}).(authenticationCall)
 		actor, err := verify(ctx, PresenceCall{Caller: caller.Principal(), Credential: identity, Reference: reference, Subject: id, Recorded: at, Method: call.method, Request: call.request})
 		if err != nil {
-			if errors.Is(err, ErrNoCredential) {
+			if saidNothing(err) {
 				return nil, status.Error(codes.PermissionDenied, "auth: the presence was not verified")
 			}
 			return nil, err

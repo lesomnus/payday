@@ -282,3 +282,31 @@ func TestAuthenticationTimeIsTheVerifiedOriginalTime(t *testing.T) {
 		require.NotErrorIs(t, err, auth.ErrNoCredential)
 	}
 }
+
+// TestAnIdentityEndsWithItsToken: a hook may cut an identity short and may not
+// make it outlive the token it was read from.
+func TestAnIdentityEndsWithItsToken(t *testing.T) {
+	p := newIdp(t)
+	exp := time.Now().Add(time.Hour).Truncate(time.Second)
+	claims := good()
+	claims["exp"] = exp.Unix()
+
+	for _, v := range []struct {
+		what       string
+		said, want time.Time
+	}{
+		{"nothing said", time.Time{}, exp},
+		{"earlier", exp.Add(-time.Minute), exp.Add(-time.Minute)},
+		{"later", exp.Add(time.Hour), exp},
+	} {
+		t.Run(v.what, func(t *testing.T) {
+			x := require.New(t)
+
+			id, err := p.handler(func(_ context.Context, t *oidc.IDToken) (auth.Identity, error) {
+				return auth.Identity{Id: t.Subject, DateExpired: v.said}, nil
+			}).Handle(with("Bearer " + p.mint(t, claims)))
+			x.NoError(err)
+			x.True(v.want.Equal(id.DateExpired), "%s", id.DateExpired)
+		})
+	}
+}

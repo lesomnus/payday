@@ -408,15 +408,28 @@ which one the load balancer picked, per request, with nothing in any log saying
 so. It is the same trap `watch`'s memory broker carries.
 
 A real store is a table with the key indexed, or a cache with one. Implement
-three methods:
+four methods:
 
 ```go
 type Store interface {
-	Put(ctx context.Context, v Session) error
-	Get(ctx context.Context, key string) (Session, error) // ErrNoSession if absent
+	Put(ctx context.Context, v Session) error                          // a new session
+	Renew(ctx context.Context, key string, idle time.Time) error       // ErrNoSession if absent
+	Get(ctx context.Context, key string) (Session, error)              // ErrNoSession if absent
 	Del(ctx context.Context, key string) error
 }
 ```
+
+**`Renew` never makes a row.** It moves `Session.Idle` of a session that is
+there and answers `ErrNoSession` for one that is not, in one step:
+
+```sql
+UPDATE session SET idle = $2 WHERE key = $1 -- no row changed is ErrNoSession
+```
+
+A request that read the session just before a sign-out deleted it goes on to
+move its idle deadline. Written as an upsert, that would put the session back,
+and a key that was signed out would work again. As an update it finds nothing,
+and the request is refused as the next one would be.
 
 A store may forget a session whenever it likes. Expiry is checked by the handler
 regardless, so a cache with a TTL is a legitimate store and a table you never
@@ -517,14 +530,39 @@ package.
 
 ## CSRF
 
-The cookie is `SameSite=Lax`, and every RPC payday serves is a POST, so a
-cross-site POST carries no cookie. That is the defence, and it needs no token.
+Three things, and none needs a token.
 
-What `Lax` still allows is a top-level GET navigation, which is what keeps a
-link in an email from landing somebody signed out. `Strict` gives that up and
-buys nothing here, since there is no GET to protect. `None` gives up the defence
-entirely and needs a real anti-CSRF token; take it only for an app deliberately
-embedded cross-site.
+**An RPC** is served only when the request says it is one, in the
+`Connect-Protocol-Version` header or in a content type of gRPC's or Connect's
+own. A page on another origin may send neither without asking first: the browser
+sends a preflight, and the server says yes only to an origin in
+`server.http.origins`. A form cannot write either at all. So no other origin's
+page makes a call with your user's cookie, whatever the cookie's attributes are,
+and that is the rule RPCs rest on. A file upload is held the same way, by its
+content type. (A method that declares `NO_SIDE_EFFECTS` is served by GET too,
+and changes nothing.)
+
+**Signing in** needs no cookie, so nothing about the cookie protects it: another
+site's form could sign its visitor in as somebody else, who then reads what the
+visitor writes. `Serve` refuses, with 403, a `POST` from a page that is neither
+its own nor on an origin `server.http.origins` names, and `authoidc.Page` ties
+its sign-in to the browser that began it. The origins are those that `web.Cors`
+answers, so `Serve` mounted on `web.New`'s mux needs nothing said twice; mounted
+anywhere else, put `web.Cors` in front of it for a page on another origin. Behind
+a proxy that rewrites `Host`, a browser that sends no `Sec-Fetch-Site` -- any,
+over plain HTTP -- needs the public origin named there too. A sign-in served as
+an RPC is held as every RPC is.
+
+**A route of your own** has the cookie's `SameSite=Lax` and nothing else: a
+cross-site POST carries no cookie. A site is wider than an origin, though, and a
+page on another host of your domain does send it. A route that matters asks for
+what an RPC asks for -- `application/json`, or a header of its own -- and refuses
+a request without it.
+
+`Lax` still allows a top-level GET navigation, which is what keeps a link in an
+email from landing somebody signed out, so a GET must change nothing. `Strict`
+gives that up and buys little. `None`, for an app deliberately embedded
+cross-site, leaves RPCs as they are and your own routes with nothing.
 
 ## Two clocks
 
@@ -674,7 +712,7 @@ of your own (`WithCookie`) or `Insecure()`'s `pd_session` has no such guard.
 A deployment with a browser in front of it usually has services behind it:
 
 ```go
-auth.Seq(sessions.Handler(), auth.MTLS())
+auth.Seq(sessions.Handler(), auth.MTls())
 ```
 
 `Seq` takes the first handler that finds anything, and one that finds something
@@ -688,7 +726,7 @@ way never as whoever the certificate says.
 An app that also takes API tokens adds the third:
 
 ```go
-auth.Seq(sessions.Handler(), auth.Bearer(auth.Remote(client)), auth.MTLS())
+auth.Seq(sessions.Handler(), auth.Bearer(auth.Remote(client)), auth.MTls())
 ```
 
 Each reads a different place — a cookie, an `authorization` scheme, the peer's

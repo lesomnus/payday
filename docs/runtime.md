@@ -44,7 +44,7 @@ table is for finding the right one.
 | | |
 | --- | --- |
 | [`frame`](../frame) | who a request is from. Put in the context once, read by everything that has to decide |
-| [`auth`](../auth) | reads a credential and resolves it to a frame: `Plain`, `MTLS`, `Bearer`, `Seq`. It does not issue one |
+| [`auth`](../auth) | reads a credential and resolves it to a frame: `Plain`, `MTls`, `Bearer`, `Seq`. It does not issue one |
 | [`auth/authoidc`](../auth/authoidc) | reads the token an external provider issued — signature, issuer, audience, expiry — and turns its claims into an identity |
 | [`auth/authsession`](../auth/authsession) | the browser's half: a `POST /session` that sets an opaque cookie, and the handler that reads it back. The app supplies a `Verify` and a `Store` |
 | [`gate`](../gate) | what the caller may **do**, as against what they may see. Most of the rule is stated here and enforced in the query |

@@ -136,6 +136,10 @@ func (s tableStore) Put(ctx context.Context, v authsession.Session) error {
 	return s.Store.Put(ctx, v)
 }
 
+func (s tableStore) Renew(ctx context.Context, key string, idle time.Time) error {
+	return s.Store.Renew(ctx, key, idle.Truncate(time.Microsecond))
+}
+
 // TestMintAnswersWhatAStoreKeeps: a store is a table as often as it is a map,
 // and PostgreSQL's keeps microseconds where the clock gives nanoseconds. The
 // deadlines Mint computed had the clock's digits, and what Read then gave did

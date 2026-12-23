@@ -9,6 +9,7 @@ import (
 	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/notify"
 	"github.com/lesomnus/payday/pdid"
@@ -36,6 +37,7 @@ func queued(t *testing.T) (*built, context.Context) {
 	})
 	x.NoError(err)
 	t.Cleanup(func() { s.Close() })
+	s.Auth = auth.Plain()
 	x.NoError(cli.Migrate(ctx, s))
 
 	tenant, err := s.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "acme"}.Build())
