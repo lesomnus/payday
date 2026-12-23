@@ -247,7 +247,7 @@ bucket signs none, for either reason, with a warning on the log in place of the
 error. Each upload is then written whole to the server's temporary directory
 (`S3Config.SpoolDir`, or `TMPDIR`) before it is sent to the bucket, since its
 digest comes first: room for `max_upload_size` times the uploads at once, which
-in a container is often memory. It is for a bucket that cannot be made to check a
+a container may not have. It is for a bucket that cannot be made to check a
 checksum. A bucket that signs is sent the uploads directly whether or not it is
 set, and a directory or a database, which cannot sign, has every upload through
 the server without it.
@@ -262,6 +262,8 @@ file twice uses.
 Whoever holds a signed URL uses it until it expires -- downloads the file, or
 uploads those exact bytes -- so both are kept short; neither is taken back,
 [by an erasure either](#9-when-a-file-goes).
+
+### In the sandbox
 
 The sandbox -- the server inside a page -- has no listener, and serves the
 page the same handler another way: each request a page's file client would
