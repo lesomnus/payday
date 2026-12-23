@@ -781,17 +781,17 @@ an auditing role in your `gate.Policy`;
 the [access record](../runtime.md#the-access-record-111), a table of its own
 beside the trail, `Access`, which `pd new` wires: a row for each call that
 carried a field declared `personal`, with who called, from where, whose data and
-how it ended. The trail is not widened to hold reads: `object_id` is the thing that changed, `patch` is the
-delta and `value` is the state, and a `List` has none of the three. Reads also
-outnumber writes by orders of magnitude, and mixing them turns "what happened to
-this row" into a scan of the one table that never stops growing.
+how it ended. The trail is not widened to hold reads: `object_id` is the thing
+that changed, `patch` is the delta and `value` is the state, and a `List` has
+none of the three. Reads also outnumber writes by orders of magnitude, and
+mixing them turns "what happened to this row" into a scan of the one table that
+never stops growing.
 
 A read of a row that holds nobody's data is on neither. A deployment that has to
 say who *looked at* one keeps a stream of its own, and every system that does
-keeps it separate: Kubernetes' audit is a log with a
-level per rule, and its recommended policy records reads as metadata only, never
-the response; CloudTrail splits management events from data events and bills
-them apart.
+keeps it separate: Kubernetes' audit is a log with a level per rule, and its
+recommended policy records reads as metadata only, never the response;
+CloudTrail splits management events from data events and bills them apart.
 
 What makes such a stream an audit record is not where it is stored but three
 properties:

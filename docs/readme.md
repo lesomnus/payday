@@ -116,5 +116,5 @@ the first case of the framework breaking an app's build, and that kind of rule
 only accumulates. It is why layer ordering is *not* enforced.
 
 **Two repositories move in step.** Generated code cannot use a runtime that has
-not been published yet. Adding nothing to `protobuf-orm`, and keeping the generator
-changes payday-unaware, is what keeps that cost small.
+not been published yet. Adding nothing to `protobuf-orm`, and keeping the
+generator changes payday-unaware, is what keeps that cost small.

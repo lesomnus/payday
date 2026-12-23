@@ -436,13 +436,13 @@ without making reverse membership lookup a requirement of the feature.
 
 List and Read use `(date_created, id)` in descending order. Size zero selects
 50, positive sizes above 100 are capped at 100, and negative sizes are invalid.
-The request's `cursor` carries the previous response's `next`.
-Their cursors are authenticated with `notify.Options.CursorKey` -- 32 bytes at
-least, the same in every replica, or the service is not built -- opaque, and
-bound to the tenant,
-authenticated identity, resolved reader, RPC, normalized Topic set, normalized reader filters, app namespace, scope mode,
-and order. Topic order in a request does not change its selection. Reusing a
-cursor for a different scope is `InvalidArgument`.
+The request's `cursor` carries the previous response's `next`. Their cursors are
+authenticated with `notify.Options.CursorKey` -- at least 32 bytes, or the
+service is not built, and the same in every replica -- opaque, and bound to the tenant,
+authenticated identity, resolved reader, RPC, normalized Topic set, normalized
+reader filters, app namespace, scope mode, and order. Topic order in a request
+does not change its selection. Reusing a cursor for a different scope is
+`InvalidArgument`.
 
 `Read.filter` selects exact Kind values, exact source IDs and unread-only state.
 Empty kind/source lists are unrestricted; within each list choices use OR and
@@ -469,25 +469,25 @@ snapshots; invalidation requires reconciling both.
 `Add` requires an idempotency key of 1 to 256 UTF-8 bytes. Its scope is
 `(tenant, producer, key)`, with the producer established by server policy.
 Repeating a publication with the same scope and content returns the same
-Notification. Reusing the key with
-different publication content is `AlreadyExists`. The comparison includes
-Topic, Kind, Source, and Payload and excludes server-generated IDs and times.
-Payload equality means the same `Any.type_url` and encoded `Any.value` bytes;
-retrying callers retain that encoding rather than relying on semantic equality
-between differently encoded messages. Absent Payload and a Payload whose
-message is empty are distinct. Keys are compared exactly without trimming or case folding.
-Current publication policy is checked even on a retry. Make the key from the
-occurrence and not from the attempt: retries of one transition carry one key,
-and the same transition happening again later carries another. The key is kept with its
-notification, for `notify.keep` from the publication: a retry within that
-returns the same Notification, and one after it publishes again, because both
-are gone. So a producer retries one publication for no longer than the app
-keeps it. An app whose producers retry for a known time -- a queue replayed
-after an outage -- says so as `keep.retry_days`, and `pd gen` refuses a `keep`
-shorter than it: a retention made shorter than the retry period is a guarantee
-made shorter, refused where it is decided rather than found when a reader sees a
-notification twice. With `forever` the key is kept forever. No deletion or
-expiry RPC is exposed; the expiry is the deployment's.
+Notification. Reusing the key with different publication content is
+`AlreadyExists`. The comparison includes Topic, Kind, Source, and Payload and
+excludes server-generated IDs and times. Payload equality means the same
+`Any.type_url` and encoded `Any.value` bytes; retrying callers retain that
+encoding rather than relying on semantic equality between differently encoded
+messages. Absent Payload and a Payload whose message is empty are distinct. Keys
+are compared exactly without trimming or case folding. Current publication
+policy is checked even on a retry. Make the key from the occurrence and not from
+the attempt: retries of one transition carry one key, and the same transition
+happening again later carries another. The key is kept with its notification,
+for `notify.keep` from the publication: a retry within that returns the same
+Notification, and one after it publishes again, because both are gone. So a
+producer retries one publication for no longer than the app keeps it. An app
+whose producers retry for a known time -- a queue replayed after an outage --
+says so as `keep.retry_days`, and `pd gen` refuses a `keep` shorter than it: a
+retention made shorter than the retry period is a guarantee made shorter,
+refused where it is decided rather than found when a reader sees a notification
+twice. With `forever` the key is kept forever. No deletion or expiry RPC is
+exposed; the expiry is the deployment's.
 
 An app's domain change and notification publication can use the same database
 transaction. Begin the transaction and use the notification server's
