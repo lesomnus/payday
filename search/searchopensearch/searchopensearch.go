@@ -224,6 +224,9 @@ func New(c Config) (*Engine, error) {
 	if c.Index == "" {
 		return nil, errors.New("index: names no prefix; say what this deployment's index names begin with, such as `app`")
 	}
+	if c.Timeout < 0 {
+		return nil, fmt.Errorf("timeout: %s is less than nothing; say zero, which is the default and the most there is, %s, or less than that", c.Timeout, DefaultTimeout)
+	}
 	if c.Timeout > DefaultTimeout {
 		return nil, fmt.Errorf("timeout: %s is longer than the minute a write must land within (search.Reindexer); say %s or less", c.Timeout, DefaultTimeout)
 	}

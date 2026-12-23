@@ -35,7 +35,9 @@ type DbConfig struct {
 
 	// Dialect is the SQL dialect spoken to the database, one of [DialectMySql],
 	// [DialectPostgres] or [DialectSQLite]. It is derived from Driver if it is
-	// empty, which works for every driver registered with [RegisterDriver].
+	// empty, which works for every driver registered with [RegisterDriver]. A
+	// name that is none of them, and that no registered driver speaks, is
+	// refused.
 	Dialect string `yaml:"dialect"`
 
 	// Dsn is the data source name given to the driver, e.g.
@@ -46,7 +48,8 @@ type DbConfig struct {
 	// MaxOpenConns limits the number of open connections to the database.
 	// Zero means unlimited.
 	MaxOpenConns int `yaml:"max_open_conns"`
-	// MaxIdleConns limits the number of idle connections in the pool.
+	// MaxIdleConns limits the number of idle connections in the pool. Zero
+	// leaves the default of `database/sql`.
 	MaxIdleConns int `yaml:"max_idle_conns"`
 
 	// Migrate has the app bring the schema up to date as it starts, rather
@@ -65,6 +68,23 @@ type DbConfig struct {
 	// the check does not run behind it: an operator who said the serving
 	// process may do that is not then argued with.
 	Migrate bool `yaml:"migrate"`
+}
+
+// Validate refuses what this block cannot do as it was told.
+func (c DbConfig) Validate() error {
+	if v := c.Dialect; v != "" {
+		known := slices.AppendSeq([]string{DialectMySql, DialectPostgres, DialectSQLite}, maps.Values(dialects))
+		if !slices.Contains(known, v) {
+			slices.Sort(known)
+			return fmt.Errorf("dialect: %q is not one there is; say one of %s, or leave it out for the driver's own",
+				v, strings.Join(slices.Compact(known), ", "))
+		}
+	}
+
+	return first(
+		negative("max_open_conns", c.MaxOpenConns, "no limit"),
+		negative("max_idle_conns", c.MaxIdleConns, "the default of database/sql"),
+	)
 }
 
 // dialects holds the Sql dialect each known database/sql driver speaks.
@@ -250,6 +270,10 @@ func (c DbConfig) Speaks() (string, error) {
 //
 // The caller owns the connection and must close it.
 func (c DbConfig) Open(ctx context.Context) (*sql.DB, string, error) {
+	if err := c.Validate(); err != nil {
+		return nil, "", fmt.Errorf("db.%w", err)
+	}
+
 	dialect, err := c.Speaks()
 	if err != nil {
 		return nil, "", err

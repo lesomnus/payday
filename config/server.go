@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -152,13 +154,14 @@ func (c HttpConfig) Origin() func(origin string) bool {
 // it would refuse is real traffic, on the day the app is busiest. So the
 // deployment chooses it and nothing chooses it for them.
 type LimitConfig struct {
-	// Rate is how many calls a second one caller may make, kept up. Not
-	// positive -- which is what an absent block says -- is no limit at all.
+	// Rate is how many calls a second one caller may make, kept up. Zero --
+	// which is what an absent block says -- is no limit at all.
 	Rate float64 `yaml:"rate"`
 
 	// Burst is how many may arrive at once before the rate is what is left.
 	// Unset is one second's worth, rounded up, and never less than one: a
-	// burst below one is a limiter that refuses everything.
+	// burst below one is a limiter that refuses everything. It is refused
+	// with no rate, which it limits nothing without.
 	//
 	// It is the number that decides whether an honest client is refused. A
 	// client that sends its work in batches is bursty by construction, and a
@@ -210,7 +213,8 @@ type KeepaliveConfig struct {
 	// connections, this is what makes it balance anything at all.
 	MaxConnectionAge time.Duration `yaml:"max_connection_age"`
 	// MaxConnectionAgeGrace is how long a call has to finish once the
-	// connection it is on has reached its age.
+	// connection it is on has reached its age. It is refused with no age,
+	// which no connection then reaches.
 	MaxConnectionAgeGrace time.Duration `yaml:"max_connection_age_grace"`
 
 	// Time is how long the server waits before asking an idle connection
@@ -225,6 +229,53 @@ type KeepaliveConfig struct {
 	MinTime time.Duration `yaml:"min_time"`
 	// PermitWithoutStream lets a client ask while it has no call in flight.
 	PermitWithoutStream bool `yaml:"permit_without_stream"`
+}
+
+// Validate refuses what this block cannot do as it was told. A negative
+// [ServerConfig.Timeout] is not such a value: it is how a deployment says no
+// cap.
+func (c ServerConfig) Validate() error {
+	return first(
+		negative("max_recv_msg_size", c.MaxRecvMsgSize, "gRPC's own limit, 4 MiB"),
+		negative("max_send_msg_size", c.MaxSendMsgSize, "no limit"),
+		c.Limit.check(),
+		c.Keepalive.check(),
+	)
+}
+
+func (c LimitConfig) check() error {
+	// Written so that not a number, which compares as nothing, is refused too.
+	if !(c.Rate >= 0) || math.IsInf(c.Rate, 0) {
+		return fmt.Errorf("limit.rate: %v is no number of calls a second; say zero, which is no limit, or more", c.Rate)
+	}
+	if err := negative("limit.burst", c.Burst, "one second's worth of limit.rate"); err != nil {
+		return err
+	}
+	if c.Burst > 0 && !c.Limits() {
+		return fmt.Errorf("limit.burst: %d with no limit.rate limits nothing; say a rate above zero, or leave the burst out", c.Burst)
+	}
+
+	return nil
+}
+
+func (c KeepaliveConfig) check() error {
+	const grpcs = "gRPC's own"
+	if err := first(
+		negative("keepalive.max_connection_idle", c.MaxConnectionIdle, grpcs),
+		negative("keepalive.max_connection_age", c.MaxConnectionAge, grpcs),
+		negative("keepalive.max_connection_age_grace", c.MaxConnectionAgeGrace, grpcs),
+		negative("keepalive.time", c.Time, grpcs),
+		negative("keepalive.timeout", c.Timeout, grpcs),
+		negative("keepalive.min_time", c.MinTime, grpcs),
+	); err != nil {
+		return err
+	}
+	if c.MaxConnectionAgeGrace > 0 && c.MaxConnectionAge == 0 {
+		return errors.New("keepalive.max_connection_age_grace: " + c.MaxConnectionAgeGrace.String() +
+			" with no keepalive.max_connection_age is time after an age no connection reaches; say an age, or leave the grace out")
+	}
+
+	return nil
 }
 
 // ListenAddr is where to listen, which is [DefaultAddr] when nothing was
@@ -267,9 +318,10 @@ func (c ServerConfig) Closed() func(method string) bool {
 //
 // # Why it answers with an error
 //
-// Because of the first option it builds. Everything else here is a number that
-// was either given or not; TLS is a certificate that has to be read, and one
-// that cannot be read is a server that must not start.
+// Because of the first option it builds. TLS is a certificate that has to be
+// read, and one that cannot be read is a server that must not start. Everything
+// else here is a number, and one that means nothing is refused
+// ([ServerConfig.Validate]).
 //
 // It did not always. `ServerConfig.Tls` was a block a deployment could write and
 // **nothing read it** -- not this function, not the template `pd new` writes,
@@ -281,8 +333,12 @@ func (c ServerConfig) Closed() func(method string) bool {
 // So the error is the point rather than a cost of the change. An app cannot
 // take the options without being handed the reason it has none.
 func (c ServerConfig) GrpcOptions() ([]grpc.ServerOption, error) {
-	// First, so that a certificate that cannot be read stops the server before
-	// anything else about it is decided.
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("server.%w", err)
+	}
+
+	// Before the rest, so that a certificate that cannot be read stops the
+	// server before anything else about it is decided.
 	//
 	// Unconditional: `Credentials` answers with insecure credentials when
 	// nothing said anything, which is what `grpc.NewServer` does by default --
