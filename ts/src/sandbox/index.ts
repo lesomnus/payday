@@ -35,8 +35,8 @@
  *
  * # What has to be true of the page
  *
- * Four things, and none of them is payday's to fix. `pd sandbox init` writes
- * what it can and `pd doctor` checks all four, because each fails in a way
+ * Five things, and none of them is payday's to fix. `pd sandbox init` writes
+ * what it can and `pd doctor` checks all five, because each fails in a way
  * that does not name its cause.
  *
  *   - **`Cross-Origin-Opener-Policy: same-origin` and
@@ -61,6 +61,9 @@
  *     default is the origin's root: see [Opts.wasmExec].
  *
  *   - **The worker is the app's**, and it has to be. See [start].
+ *   - **`@lesomnus/grpc-dgram` is 0.1.3 or later.** An older one says the
+ *     module that makes the worker serve has no side effects, so a build drops
+ *     it, and the symptom is a page that waits at "starting the server".
  *
  * @module
  */
@@ -517,7 +520,9 @@ export interface Opts {
 	 * the generation is kept -- and the origin private file system, which a
 	 * page has only in a secure context: `https://` or `localhost`, and not
 	 * `http://192.168.x.x:5173`. Without them this runs a server of its own,
-	 * in memory, says so once on the console, and [State.role] is `solo`.
+	 * in memory, says so once on the console, and [State.role] is `solo`. A
+	 * page that keeps a store does not open there all the same: naming the
+	 * store takes `crypto.subtle`, which is a secure context's too.
 	 *
 	 * Only the leader loads the module, so only the leader is told
 	 * [Opts.onProgress] -- and a tab that becomes the leader after its start

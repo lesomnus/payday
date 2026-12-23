@@ -40,14 +40,14 @@ type ResourceServiceClient interface {
 	// the row as that type's Get answers the caller, every field selected. A
 	// type whose List (or Get) the caller may not call is not searched.
 	//
-	// A search reads only as a caller whose reads of each type are decided
-	// in-process, as a call to that type's List would be: with no credential,
-	// with a delegation, or as an account calling as itself, every type is
-	// refused -- the refusal when the request names its types, and an empty
-	// answer when it does not. What a deployment serves to anybody, and what a
-	// delegation covers, is decided of the method called, and says nothing of
-	// the Lists a search reads; so making Search public, or delegating it,
-	// finds nothing. A server that serves no search answers Unimplemented.
+	// A type is searched only for a caller who could call its List. With no
+	// credential, that is the types whose List the deployment serves to anybody;
+	// with a delegation, the types whose List it covers; and for an account
+	// calling as itself, none. A type the caller may not search is refused when
+	// the request names it, and left out when the request names none. Serving
+	// Search itself to anybody, or a delegation that covers it, says nothing of
+	// the Lists, and so finds nothing more. A server that serves no search
+	// answers Unimplemented.
 	Search(ctx context.Context, in *SearchRequest, opts ...grpc.CallOption) (*SearchResponse, error)
 }
 
@@ -105,14 +105,14 @@ type ResourceServiceServer interface {
 	// the row as that type's Get answers the caller, every field selected. A
 	// type whose List (or Get) the caller may not call is not searched.
 	//
-	// A search reads only as a caller whose reads of each type are decided
-	// in-process, as a call to that type's List would be: with no credential,
-	// with a delegation, or as an account calling as itself, every type is
-	// refused -- the refusal when the request names its types, and an empty
-	// answer when it does not. What a deployment serves to anybody, and what a
-	// delegation covers, is decided of the method called, and says nothing of
-	// the Lists a search reads; so making Search public, or delegating it,
-	// finds nothing. A server that serves no search answers Unimplemented.
+	// A type is searched only for a caller who could call its List. With no
+	// credential, that is the types whose List the deployment serves to anybody;
+	// with a delegation, the types whose List it covers; and for an account
+	// calling as itself, none. A type the caller may not search is refused when
+	// the request names it, and left out when the request names none. Serving
+	// Search itself to anybody, or a delegation that covers it, says nothing of
+	// the Lists, and so finds nothing more. A server that serves no search
+	// answers Unimplemented.
 	Search(context.Context, *SearchRequest) (*SearchResponse, error)
 	mustEmbedUnimplementedResourceServiceServer()
 }

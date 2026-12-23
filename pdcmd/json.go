@@ -43,8 +43,10 @@ import (
 //
 // # What it changes and what it does not
 //
-// Only fields the schema marks `type: TYPE_UUID`. A `bytes` field payday did
-// not put there stays base64, because base64 is what it is -- see [isId].
+// Only fields that hold an identifier: one the schema marks `type: TYPE_UUID`,
+// and, on a message that is no entity -- a request, a reference -- one named
+// `id` or `<something>_id`. Any other `bytes` field stays base64, because base64
+// is what it is -- see [isId].
 // Everything else is protojson's: the timestamps, the enum names, the
 // number-as-string rules for 64-bit fields.
 //
@@ -253,9 +255,8 @@ func emitMap(b *bytes.Buffer, v map[string]any, fd protoreflect.FieldDescriptor,
 // identifier one way and refuses to be told it that way.
 //
 // So the JSON is walked before protojson sees it, and a string standing where
-// the schema declared `type: TYPE_UUID` is re-encoded as base64. Only there:
-// nothing else in the document is touched, and a `bytes` field payday did not
-// put there still means base64.
+// an identifier goes ([isId]) is re-encoded as base64. Only there: nothing else
+// in the document is touched, and any other `bytes` field still means base64.
 //
 // # Why protojson cannot be left to work it out
 //

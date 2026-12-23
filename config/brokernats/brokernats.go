@@ -2,6 +2,9 @@
 // app that uses NATS, set watch.dsn to its server URLs, and choose a deployment
 // watch.namespace shared by that app's replicas. Database settings are unused.
 // For custom TLS/authentication options, register a builder calling watchnats.New.
+//
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
 package brokernats
 
 import (

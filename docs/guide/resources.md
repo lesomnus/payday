@@ -35,9 +35,11 @@ for {
 An empty filter accepts every authorized event. `event.method` names the RPC the
 caller asked for: `/app.RobotService/Add`, or an RPC of the application's own that
 wrote the row among others. A write nobody called over the wire names the
-generated write that made it. `event.call_method` names the outermost operation:
-what a custom transaction was named (`w.Transaction`, below), and otherwise the
-same as `method`.
+generated write that made it. `event.call_method` names the outermost operation.
+While a unary RPC is served that is the RPC, whatever a transaction inside it is
+named; for a write made outside a call, such as a worker's, it is what the custom
+transaction was named (`w.Transaction`, below), and otherwise the same as
+`method`.
 
 `value` is the mutation's postimage, absent on deletion. Updates omit `previous`
 by default. Applications can enable update preimages with

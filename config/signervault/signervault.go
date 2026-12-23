@@ -2,6 +2,9 @@
 // name (#52): a key in Vault's Transit secrets engine, or OpenBao's, signed
 // with through `trail/trailvault`.
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // It is a package rather than a line in `config` for the reason `brokerpg` is
 // one, though what it links in is small -- it speaks Transit over HTTP and
 // needs no SDK: an app whose deployments keep the key in Vault says so once,

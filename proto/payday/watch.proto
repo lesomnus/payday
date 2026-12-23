@@ -32,8 +32,10 @@ message WatchEvent {
   // Originating operation: the RPC the write was served under.
   string method = 3;
   ChangeKind kind = 5;
-  // Outermost operation: what a custom transaction was named, and otherwise
-  // the same as method.
+  // Outermost operation. For a write made while a unary RPC is served it is
+  // that RPC, whatever a transaction inside it is named. For one made outside a
+  // call -- a worker's -- it is what the custom transaction was named, and
+  // otherwise the same as method.
   string call_method = 7;
   // Mutation preimage. Present on deletion; on updates only when the application's
   // recorder enables it. Absent on creation. Guard presence in CEL filters.

@@ -1,6 +1,6 @@
-// The app payday is tried against. It is a module of its own because it owns
-// the ent dependency, which payday itself does not have: the wall is generated
-// into an app and payday only says what it should say.
+// The app payday is tried against. It is a module of its own because it is an
+// app: the ent client, the servers and the wall are generated into it, and what
+// it needs to build them is not what payday asks of whoever requires it.
 module github.com/lesomnus/payday/internal/apptest
 
 go 1.27.0

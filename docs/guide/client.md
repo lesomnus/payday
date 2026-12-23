@@ -644,7 +644,9 @@ that kept anything about the data locally drops it; the `sandbox.ts`
 `pd sandbox init` writes starts the page again at its root. `box.sock` is there only in the tab
 running the server. Sharing needs a secure context (`localhost` or `https://`);
 a page reached at `http://192.168.x.x:5173` runs a server of its own, in
-memory, and says so once on the console. See
+memory, and says so once on the console -- and the page `pd new` writes does not
+open there, since naming its local store takes `crypto.subtle`, which such a
+page does not have. See
 [client.md §2](../client.md#what-a-shared-sandbox-keeps) for what is kept,
 where, and how a server is told.
 
@@ -922,7 +924,12 @@ Without any of them the tab runs a server of its own, in memory, as `tab` does:
 the console says once: ``payday sandbox: `shared` needs Web Locks,
 BroadcastChannel, localStorage and the origin private file system, and this
 page has not all of them (an insecure context?) -- running a server of its own,
-in memory``. Nothing fails, and nothing is kept.
+in memory``. The sandbox starts, and nothing is kept.
+
+**A page with a local store needs the secure context in either mode.** The store
+is named by a digest of who is signed in (`identityOf`), which takes
+`crypto.subtle`; at `http://192.168.x.x:5173` there is none, and the page `pd
+new` writes does not open.
 
 **What the server of the page must send**, in either mode:
 

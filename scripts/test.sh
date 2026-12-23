@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Everything, which is more than `go test ./...` reaches.
 #
-# `internal/apptest` is a Go module of its own -- it owns the ent dependency
-# payday itself does not have -- so `./...` at the root does not see it. That is
+# `internal/apptest` is a Go module of its own -- it is an app, with the ent
+# client and the servers generated for one -- so `./...` at the root does not see it. That is
 # not a detail: the app is where nearly every claim payday makes is actually
 # demonstrated, and a green run at the root while its tests do not compile is a
 # green run that means very little.

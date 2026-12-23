@@ -16,7 +16,7 @@ import (
 
 // Name is what this app is called, and it is the only place it is written.
 // The environment prefix and the names of the configuration files are derived
-// from it -- APPTEST_DB_DSN, apptest.yaml -- by the loader `cli` makes with it,
+// from it -- {{.Env}}_DB_DSN, {{.Name}}.yaml -- by the loader `cli` makes with it,
 // so there is nothing to keep in step.
 const Name = "{{.Name}}"
 

@@ -21,6 +21,12 @@ And one thing the operator meets about the whole database:
 
 - [9. Which payday a database was written by](#9-which-payday-a-database-was-written-by)
 
+Running the server itself is in the server guide:
+[configuration](server.md#5-configuration),
+[the database and its migrations](server.md#7-the-database),
+[logging an error](server.md#10-logging-an-error) and
+[stopping](server.md#11-stopping).
+
 ## 1. An entity of its own
 
 Declare an entity for it, tenanted, with a row per tenant:
@@ -382,7 +388,8 @@ links payday's two in `cli`; another app imports `config/witnesslog` and
 with the alerts the runtime docs give set on it; `store:<dir>` keeps what it
 hears on a disk of its own — mount it with credentials neither the database's
 nor the archive's, and on a disk that refuses deletion. `rekor:` logs each
-checkpoint's digest to a transparency log (`config/witnessrekor`): a log of
+checkpoint's digest to a transparency log (`config/witnessrekor`,
+[experimental](../migrating.md#what-is-experimental)): a log of
 your own, or public Sigstore only by choice, after the runtime docs' part on
 it — and with a monitor of the log set to the deployment's key, which is what
 watches the head there. A verification lists what each heard last

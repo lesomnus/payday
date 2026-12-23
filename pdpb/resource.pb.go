@@ -255,9 +255,10 @@ type SearchRequest_builder struct {
 	Match SearchMatch
 	// The types searched, by the full name of the entity's message --
 	// `app.Robot` -- and every type that declares a search when empty. A name
-	// that is no such type is refused, the same for every caller. Rows of
-	// different types are answered in the order the types are named here, or,
-	// when empty, the order of their names to an engine (the table's).
+	// that is no such type is refused, the same for every caller. The order they
+	// are named in -- or, when empty, that of their names to an engine (the
+	// table's) -- decides between rows that match equally well, and nothing else:
+	// SearchResponse.hits says the order rows are answered in.
 	Types []string
 	// The fields matched, by name, and every field each type declares when
 	// empty. A field one of the types searched declares is matched in each type

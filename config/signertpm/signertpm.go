@@ -2,6 +2,9 @@
 // a key at a persistent handle of the machine's TPM 2.0, or its vTPM, signed
 // with through `trail/trailtpm`.
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // It is a package rather than a line in `config` for the reason `brokerpg` is
 // one: importing it links a client in. An app whose deployments keep the key
 // in a TPM says so once, where it says what else it is built out of:

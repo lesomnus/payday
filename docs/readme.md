@@ -30,7 +30,6 @@ comments, which are where the detail actually lives.
 | [Adding notifications](guide/notifications.md) | opt-in setup, named and resource Topics, app policies, publication, and read-state synchronization |
 | [Measuring what a tenant holds](guide/meters.md) | meters declared in the schema and what generation holds them to, the ones an app writes, the reader and its schedule, reading a tenant before it is destroyed, the sink, and the convention for flows |
 | [What a tenant is entitled to](guide/entitlements.md) | opting in, what a grant is, reading the copy in the write's transaction -- a limit locked so two writes cannot both pass it -- the follower that keeps it, a source that cannot be reached, the trail, the tenant's lifecycle, and what a source serves |
-| [Notification adoption contract](notify-adoption-contract.md) | global scope, persistent readers, unread queries/counts, atomic batch marking and app-owned read cursors |
 | [Testing](guide/testing.md) | the harness, the two seams, and golden files |
 
 ## References
@@ -40,7 +39,7 @@ comments, which are where the detail actually lives.
 | [The runtime](runtime.md) | every package, what is generated, and how each rule is enforced |
 | [Tenancy](tenancy.md) | the model behind the wall, and the decisions around it |
 | [The generation contract](schema.md) | what payday owns, overlays, identifiers, slugs |
-| [Migrating](migrating.md) | what an app that was not moved together with payday has to change, and how a rename is carried |
+| [Migrating](migrating.md) | what an app that was not moved together with payday has to change, how a rename is carried, and [what is experimental](migrating.md#what-is-experimental) |
 | [The browser](client.md) | the transports, the sandbox, and the client replica |
 | [Notifications](notify.md) | Topic keys, app policies, lazy receipts, and the notification RPCs |
 
@@ -68,15 +67,20 @@ it.
 | --- | --- | --- | --- |
 | contract | `orm.field`, `orm.message` | `protobuf-orm` | **does not touch it** |
 | generators | service contracts, messages, ent schema, CRUD servers | `protoc-gen-orm-{go,ent,service}` | adds hooks |
-| runtime for generated code | `enttx`, `entpatch`, `entpage` | `protoc-gen-orm-ent/runtime` | uses as-is |
+| runtime for generated code | `enttx`, `entpatch`, `entuuid`, `entpb` | `protoc-gen-orm-ent/runtime` | uses as-is |
 | cross-cutting runtime | `otx`, `xli`, `mkot`, `z` | their own repositories | uses as-is |
 | **app schema and runtime** | Tenant/Holder/Audit, `grpcx`, `config`, `frame`, `auth`, `pdid` | **was empty** | **this** |
 
 Not touching `protobuf-orm` matters more than it looks. That schema is published
 to a remote registry and pinned by `buf.lock`, so adding one field there means
 **waiting for a publish** — which is where the predecessor app actually stalled,
-on soft delete. payday defining its own extension in its own proto stays out of
-that rhythm.
+on soft delete. An option of payday's own goes in payday's own proto and waits
+for nobody.
+
+It is not independence. payday's options import `orm/ref.proto` for the
+references they are written in, so an app reads both, a break in that file is a
+break in payday's, and `go.mod` and `buf.lock` name `protobuf-orm` at commits
+that move together.
 
 `protoc-gen-orm-ent` does get changed for payday's needs, but the changes are
 kept **payday-unaware** — so they are upstream contributions rather than a fork
@@ -112,5 +116,5 @@ the first case of the framework breaking an app's build, and that kind of rule
 only accumulates. It is why layer ordering is *not* enforced.
 
 **Two repositories move in step.** Generated code cannot use a runtime that has
-not been published yet. Leaving `protobuf-orm` alone, and keeping the generator
-changes payday-unaware, is what keeps that cost small.
+not been published yet. Adding nothing to `protobuf-orm`, and keeping the
+generator changes payday-unaware, is what keeps that cost small.

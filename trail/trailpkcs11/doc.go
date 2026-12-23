@@ -3,6 +3,9 @@
 // the library its vendor ships (AWS CloudHSM, Google's kmsp11, Thales Luna,
 // YubiHSM), a smart card, or SoftHSM to try one.
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // It is named in `audit.checkpoints.key` by an RFC 7512 URI, once
 // `config/signerpkcs11` is imported:
 //

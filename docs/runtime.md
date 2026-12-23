@@ -47,13 +47,16 @@ table is for finding the right one.
 | [`auth`](../auth) | reads a credential and resolves it to a frame: `Plain`, `MTls`, `Bearer`, `Seq`. It does not issue one |
 | [`auth/authoidc`](../auth/authoidc) | reads the token an external provider issued — signature, issuer, audience, expiry — and turns its claims into an identity |
 | [`auth/authsession`](../auth/authsession) | the browser's half: a `POST /session` that sets an opaque cookie, and the handler that reads it back. The app supplies a `Verify` and a `Store` |
-| [`gate`](../gate) | what the caller may **do**, as against what they may see. Most of the rule is stated here and enforced in the query |
+| [`gate`](../gate) | whether a caller may make a call, and which tenants it sees: a `Policy`'s `May` and `Where`. Most of the rule is stated here and enforced in the query. The generated layer over it refuses, whatever a policy says, a generated write of a `global` entity whose schema does not say `writes` (`gate.ErrGlobal`) |
 | [`relation`](../relation) | what a relationship engine (SpiceDB, OpenFGA) says the caller may do to each object: the one-method `Checker` an adapter implements, the `Guard` generated code asks it through, and `pd.RelationNames`, what each entity is called to the engine. It only narrows; a failure is never a yes |
 | [`relation/relationspicedb`](../relation/relationspicedb) | `relation`'s adapter for SpiceDB: a `Checker` that asks one bulk check a call, a `Lister` by its reverse lookup, and a `frame.Sets` for the set at field 3, in the default names. A module of its own, so SpiceDB's client is in no other `go.mod`; [the guide](guide/relationships.md#spicedb-the-reference-adapter) installs it |
 | [`account`](../account) | for an app whose holders are memberships of accounts: a call resolved to the membership of the tenant it names, or the account's only one, and served as the account itself for the methods that are its own. With `pd.AccountResolver`, `pd.Memberships` and `pd.AccountReads` an app is generated |
 | [`seen`](../seen) | what a transaction has already asked about the rows it names, so the gate and the sink ask each question once rather than once per write |
 | [`audit`](../audit) | the trail. A recorder inside the transaction, and a layer serving the trail's own RPCs |
 | [`access`](../access) | the access record: who read or wrote whose personal data, from where, and how it ended. An interceptor, and the writer it hands rows to |
+| [`admission`](../admission) | the last word on a write: installed as `pd.Admission`, it is handed each changed row with its request and the image before, after the gate, the wall and the database's checks, and may only refuse. [The guide](guide/admission.md) |
+| [`rbac`](../rbac) | method roles over a tenant: named holders, groups and bindings, asked of a `Source` that answers grants, so a file and an app's own directory are evaluated alike |
+| [`rbac/rbacfile`](../rbac/rbacfile) | a `Source` read from a YAML file, refreshed whole; [the guide](guide/file-policy.md) |
 | [`past`](../past) | an app's past, for one that declares one: an event for each operation and facts of what its resources were, recorded in the operation's transaction and read back at a moment, as known now or then; an event said when it is read, in the reader's language, naming people as they are called then; and what a tenant's window no longer reaches let go, each row on the trail as taken. Through the `pd.Past`, `pd.PastNames`, `pd.PastIn` and `pd.PastTenants` an app is generated |
 
 ### Naming things
@@ -70,8 +73,9 @@ table is for finding the right one.
 | --- | --- |
 | [`grpcx`](../grpcx) | what every call goes through: deadlines, recovery, logging, rate limits, and what is closed |
 | [`web`](../web) | the same gRPC server answering Connect and gRPC-Web, for browsers |
+| [`webcall`](../webcall) | an HTTP route of the app's own, served as a call through the app's chain: the same interceptors, the same instances; and an error answered with the status the chain gives it (`webcall.StatusOf`) |
 | [`serve`](../serve) | answers on an app's listeners and stops them when it is told to: no new call, what is being answered let end, streams cut, the access record written once more, the loops and the closing bounded beside it |
-| [`config`](../config) | the blocks every app is configured with, and a loader that fills in any struct. Opening what they name waits a moment, at start, for a database that cannot be reached yet |
+| [`config`](../config) | the blocks every app is configured with. An app's own struct holds them, and `xli`'s `cfg` fills it in from the file, the environment and the flags. A block refuses what it cannot do as told -- a negative size or duration, a setting that does nothing without another -- as it is loaded (`Validate`). Opening what they name waits a moment, at start, for a database that cannot be reached yet |
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
 | [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is. And a store that says a newer payday wrote it, or that it is another app's, refused by the migration and by a server; the migration writes what it says |
 | [`spin`](../spin) | background work a layer has, found rather than declared |
@@ -79,6 +83,10 @@ table is for finding the right one.
 | [`meter`](../meter) | what each tenant holds, measured on a schedule and on request, and handed to the app's sink: the readings of `pd.Meters` and of the app's own meters, and the convention for flows |
 | [`entitle`](../entitle) | what each tenant is entitled to: a copy of a source's grants, read in the transaction of the write it decides -- a limit locked there -- and the follower that keeps it, through the `pd.Entitlements` and `pd.EntitlementCopy` an app that declares one is generated |
 | [`watch`](../watch) | publishes what a call changed, once its transaction committed |
+| [`watch/watchpg`](../watch/watchpg) | the broker that reaches every replica over PostgreSQL's `LISTEN`/`NOTIFY`; `config/brokerpg` links it as `postgres` |
+| [`watch/watchnats`](../watch/watchnats) | the broker over Core NATS, which sends a change to the replicas that have a listener for it; `config/brokernats` links it as `nats`. [Experimental](migrating.md#what-is-experimental) |
+| [`notify`](../notify) | topic notifications: publishing, each reader's receipts, unread counts, live hints, and the expiry; who may read a topic is the app's `Policy`. [The reference](notify.md) |
+| [`page`](../page) | walks a generated `List` page by page, fetching the next only when the iteration needs it |
 | [`resource`](../resource) | the shared Watch service, the guard each row it sends is held to, and the event both of a change's delivery paths carry |
 | [`resource/resourcecel`](../resource/resourcecel) | CEL, the language a Watch filter is written in. A process imports it; a sandbox does not, and is 10 MB lighter for it |
 | [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
@@ -957,25 +965,26 @@ Two are payday's, each a package of its own:
   (`config/witnessrekor`, `trail/witnessrekor`) logs every checkpoint to a
   Rekor transparency log. More below.
 
-**Rekor.** What goes to the log is a `hashedrekord`: the statement's digest, a
-signature over it by the deployment's key, and the key's public half — never
-the statement, which names the tenants whose chunks the archive held. So an
-entry says nothing of a tenant, only that the deployment took a checkpoint,
-and when; a tenant's chain is never told to a log the deployment names. The
-signature over the digest is the checkpoint's own for an ECDSA or RSA key,
-which signs SHA-256 of what it signs (a v2 log holds P-384 and P-521 to their
-own hashes, and those are signed once more). An Ed25519 key signs once more,
-as Ed25519ph (`trail.Prehashed`): the same key for both is safe, since RFC
-8032's `dom2` prefix ("SigEd25519 no Ed25519 collisions", section 5.1)
+**Rekor** is [experimental](migrating.md#what-is-experimental): it may change or
+go away in a minor release. What goes to the log is a `hashedrekord`: the
+statement's digest, a signature over it by the deployment's key, and the key's
+public half — never the statement, which names the tenants whose chunks the
+archive held. So an entry says nothing of a tenant, only that the deployment
+took a checkpoint, and when; a tenant's chain is never told to a log the
+deployment names. The signature over the digest is the checkpoint's own for an
+ECDSA or RSA key, which signs SHA-256 of what it signs (a v2 log holds P-384 and
+P-521 to their own hashes, and those are signed once more). An Ed25519 key signs
+once more, as Ed25519ph (`trail.Prehashed`): the same key for both is safe,
+since RFC 8032's `dom2` prefix ("SigEd25519 no Ed25519 collisions", section 5.1)
 separates Ed25519ph from the pure Ed25519 that signs the statement, so that
-neither signature can stand for the other — and a key of the deployment's own
-is the entries' worth, where a second key would be one more for an operator to
+neither signature can stand for the other — and a key of the deployment's own is
+the entries' worth, where a second key would be one more for an operator to
 keep. A key that cannot sign a digest — an Ed25519 key in a device: payday's
 device signers sign Ed25519 over the message alone — is refused where the
-process comes up, and only when a `rekor:` witness is named; an ECDSA or RSA
-key for the deployment, or `store:` and `log:`, instead. `key=` is the PEM file
-of the log's key, which signs its trees' heads, and is the deployment's to know:
-it is given, never asked of the log.
+process comes up, and only when a `rekor:` witness is named; an ECDSA or RSA key
+for the deployment, or `store:` and `log:`, instead. `key=` is the PEM file of
+the log's key, which signs its trees' heads, and is the deployment's to know: it
+is given, never asked of the log.
 
 What the log answers — where the entry is, the proof that it is in the tree,
 and the tree's head the log signed — is the receipt kept beside the checkpoint.
@@ -1157,6 +1166,9 @@ can have it sign what they like while they do, and with a key from a file,
 after.
 
 #### Keys in a device
+
+[Experimental](migrating.md#what-is-experimental): these may change or go away in
+a minor release.
 
 A key in a device is named in `audit.checkpoints.key` by a URI, once the app
 links in what speaks to the device. Each is a package of its own that the app
@@ -1856,7 +1868,8 @@ and `List` behind the wall, and the policy says who), and the monthly review.
 ## 7. What payday does not do
 
 Some of these are gaps and some are decisions. The difference is written down
-because a reader cannot tell them apart.
+because a reader cannot tell them apart. What payday does and no app has run yet
+is a list of its own: [what is experimental](migrating.md#what-is-experimental).
 
 **Decided against:**
 
@@ -1896,10 +1909,19 @@ notification reaches whoever is listening and is then forgotten — so an app
 already on Postgres needs no second piece of infrastructure, and the difference
 between one replica and several is a line of configuration.
 
-What travels is the identity of what changed and not the row: what a subscriber
-may see is decided per subscriber, by re-reading each row through their own
-narrowing, and putting content on a channel every replica reads would answer
-that question once, in the wrong place, for everybody.
+What travels is what changed -- the method, who called it, and each row's
+identifier -- and, where the app records resource events (`pd.ResourceRecorder`,
+as `pd new` writes), the row's image with it, less the fields declared `secret`.
+What a subscriber may see is decided per subscriber, on the replica that serves
+it: an entity's `Watch` reads each row again through the subscriber's own
+narrowing, and `ResourceService/Watch` holds each image to the guard and the
+caller's scope before it is sent. The channel itself is behind no wall, so
+whoever can listen on the database reads what crosses it.
+
+`watch.broker: nats` is the other one that crosses, for a deployment whose
+channel outgrows the database: `config/brokernats`, in
+[a guide of its own](guide/nats.md). It is
+[experimental](migrating.md#what-is-experimental).
 
 Two things to know beside it. `broker: none` refuses a `Watch` outright —
 `watch.ErrNoBroker` — rather than handing back a stream that sends a snapshot
@@ -1914,14 +1936,6 @@ promised](watch-routing.md#what-an-open-stream-is-promised) says what it gets.
 
 **Not built, and the reason is written where the seam is:**
 
-- **A watch broker that is a message bus.** `config.RegisterBroker` is the
-  registry, in the shape `config.RegisterDriver` has and for the same reason: a
-  broker is a client for something that has to be linked in, so it is a package
-  of its own and an app blank imports it. Writing one against NATS or Redis is
-  ordinary work nobody has needed yet.
-
-  What **is** built is `postgres` — above — which is the one that needs no
-  bus at all.
 - **Bidirectional `Watch`.** Multiplexing many subscriptions onto one stream
   changes the transport and not the fan-out, which is where the cost actually
   is.

@@ -500,7 +500,9 @@ Sharing takes Web Locks, `BroadcastChannel`, `localStorage` and the origin
 private file system, and Web Locks and the file system are a secure context's,
 so a page at `http://192.168.x.x:5173` cannot share: it runs a
 server of its own, in memory, says so once on the console, and `state.role` is
-`solo`.
+`solo`. That is the sandbox alone: the page `pd new` writes does not open there,
+since the name of its local store is a digest, and `crypto.subtle` is a secure
+context's too. Use `localhost` or `https://`.
 
 ### What a shared sandbox keeps
 

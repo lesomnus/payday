@@ -2,6 +2,9 @@
 // the machine's own, or a virtual machine's vTPM, which every cloud gives a
 // VM that asks for one (shielded, trusted launch, Nitro).
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // It is named in `audit.checkpoints.key` by the key's persistent handle, once
 // `config/signertpm` is imported:
 //

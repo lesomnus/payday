@@ -1,6 +1,9 @@
 // Package trailawskms signs the trail's checkpoints with a key in AWS KMS
 // (#52).
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // It is a module of its own, which does not import payday, so that the AWS
 // SDK is in no binary that does not sign with KMS. An app registers it, once,
 // where it says what else it is built out of:

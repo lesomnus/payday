@@ -2,6 +2,9 @@
 // Vault's Transit secrets engine, or OpenBao's, which speaks the same API
 // (#52).
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // It is named in `audit.checkpoints.key` the way sigstore names one, once
 // `config/signervault` is imported:
 //

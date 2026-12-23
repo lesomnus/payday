@@ -36,8 +36,9 @@ A global app adds `global: {}` inside `notify`. Its requests omit tenant IDs,
 its private records have no Tenant relationship, and its policy receives
 `pdid.Nil` for the tenant argument. Generated servers fix this mode from the
 declaration; setting `notify.Options.Global` cannot override it. Authentication
-and persistent reader identity are still required. See the
-[reader-state contract](../notify-adoption-contract.md) for global app setup.
+and persistent reader identity are still required. See [the
+reference](../notify.md#topics-and-readers) for what each mode requires of a
+request.
 
 This is the same `oneof tenancy` choice as an Entity, using the existing
 `Entity.Global` and `Entity.Tenanted` types. For explicit tenant scope, use

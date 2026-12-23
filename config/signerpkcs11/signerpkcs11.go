@@ -2,6 +2,9 @@
 // (#52): a key in an HSM, a cloud's HSM, a smart card or SoftHSM, by its RFC
 // 7512 URI, signed with through `trail/trailpkcs11`.
 //
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
+//
 // It is a package rather than a line in `config` for the reason `brokerpg` is
 // one: importing it links a client in, here one that loads a C library at run
 // time and so needs cgo. An app whose deployments keep the key in a token says

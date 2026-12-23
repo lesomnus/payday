@@ -7,6 +7,9 @@
 //
 // a log of the deployment's own, or the public instance by the operator's
 // choice; see payday's runtime docs first.
+//
+// Experimental: it may change or go away in a minor release; see "What is
+// experimental" in payday's docs/migrating.md.
 package witnessrekor
 
 import (

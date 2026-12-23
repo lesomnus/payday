@@ -78,8 +78,8 @@ func (t *Tree) Unary(method string, options ...UnaryOption) (*xli.Command, error
 		// app wiring a stream up finds out while it is wiring rather than when
 		// somebody runs it.
 		return nil, fmt.Errorf("pdcmd: %s: is a stream, and this builds one call; "+
-			"a server stream is what `watch` is, and what it needed was an opinion "+
-			"about ending -- see cmdWatch", method)
+			"a stream needs a command that says what its ending means, "+
+			"as `watch` does of an entity's", method)
 	}
 
 	r := t.run

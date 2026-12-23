@@ -292,8 +292,10 @@ type WatchEvent_builder struct {
 	// Originating operation: the RPC the write was served under.
 	Method string
 	Kind   ChangeKind
-	// Outermost operation: what a custom transaction was named, and otherwise
-	// the same as method.
+	// Outermost operation. For a write made while a unary RPC is served it is
+	// that RPC, whatever a transaction inside it is named. For one made outside a
+	// call -- a worker's -- it is what the custom transaction was named, and
+	// otherwise the same as method.
 	CallMethod string
 	// Mutation preimage. Present on deletion; on updates only when the application's
 	// recorder enables it. Absent on creation. Guard presence in CEL filters.

@@ -760,7 +760,9 @@ wall and the set among it, and the `relation.Guard` installed on it:
 stack, err := app.Build(walled.WithRelations(guard).WithWatch(w), /* layers */)
 // …
 walled, ok := app.Find[pd.Sink](stack) // the sink the served stack stands on
-resources, err := pd.Resources(w, walled.ResourceProjector(c.Server.Guard(policy)))
+reads := c.Server.Guard(policy) // what each row sent is held to, beside the relations
+reads.Public = public           // the value auth.Interceptor is given
+resources, err := pd.Resources(w, walled.ResourceProjector(reads), resource.WithGuard(reads))
 ```
 
 Each image the guard and the scope let through is asked about as a read of its
