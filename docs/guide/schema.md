@@ -1007,6 +1007,12 @@ news — and only when a write touches the row. A row that leaves a caller's
 sight because what they may see changed, with no write to it, is not said: the
 caller goes on holding it for as long as the stream is open.
 
+**An open stream can have missed a change** where the deployment has no outbox: a
+server that stops before it announces a write, or a write nothing announces,
+leaves the others' streams open and behind. One that cannot keep up is ended
+rather than let skip. What each deployment's streams are promised is in [watch
+routing](../watch-routing.md#what-an-open-stream-is-promised).
+
 ### What a version orders, and what it does not
 
 **A row's version never goes back.** A write stamps the later of its clock and

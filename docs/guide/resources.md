@@ -26,7 +26,8 @@ if _, err := stream.Header(); err != nil { return err }
 for {
     event, err := stream.Recv()
     if err != nil { return err }
-    // Consume the event, deduplicating by event.GetId() when needed.
+    // Consume the event once for each event.GetId(): with the outbox on each
+    // arrives twice (below).
     _ = event
 }
 ```
@@ -56,9 +57,25 @@ publication, but its events are independently authorized and filtered; atomic
 receipt is not promised.
 
 This is a live stream with no initial snapshot, replay cursor or exactly-once
-contract. Reconcile state with List after reconnecting. Outbox retries retain the
-same ID, timestamp and payload; they do not recover a disconnected subscriber's
-history. Existing resource-specific Watch RPCs retain their current-state behavior.
+contract. Reconcile state with List after reconnecting; the outbox does not
+recover a disconnected subscriber's history. What an open stream is promised, with
+and without the outbox, is in
+[watch routing](../watch-routing.md#what-an-open-stream-is-promised). Existing
+resource-specific Watch RPCs retain their current-state behavior.
+
+### With the outbox on, every event arrives twice
+
+With `watch.outbox: true` a change is published as its call ends and again when
+the queue is drained: **two events with one `id`**, the same timestamp and the
+same payload, in normal operation and not only after a failure. After a failure
+there may be more. So a consumer **must deduplicate by `event.id`**: one that
+counts events, or applies each as it arrives, is wrong without it.
+
+**Order is not promised**, with the outbox or without: two calls that wrote one
+row may be announced the other way round, and the second copy of an old event may
+arrive after a newer one. A consumer that keeps the latest state of a row compares
+the row's version field, and drops an event whose image is older than what it
+holds ([what a version orders](schema.md#what-a-version-orders-and-what-it-does-not)).
 
 Filtering uses the `pwr/cel` adapter to read the authorized `Any` payload without
 unpacking the whole resource a second time. Historical authorization and projection
@@ -276,6 +293,8 @@ dynamic-field evaluation failures return `InvalidArgument`, and so does an event
 the filter costs more than the budget to evaluate on: write a cheaper one. A
 subscriber that falls behind, or whose broker lost its connection, is ended
 `ResourceExhausted` for `FELL_BEHIND`: subscribe again at once and reconcile.
+Behind is 4096 changes waiting, or 32 MiB of them, on every broker
+([how far behind](../watch-routing.md#how-far-behind-a-subscriber-may-be)).
 Evaluation errors do not include resource values. A filter sent to a server that
 links no filter language returns `Unimplemented`, and so does a deployment with
 no broker (`watch.broker: none`), for `NO_BROKER`, which is what tells the two

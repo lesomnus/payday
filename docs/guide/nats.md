@@ -58,7 +58,9 @@ The app performs its business write and Notification Add in the transaction
 shown in the [notification tutorial](notifications.md). The generated recorder
 captures the notification's tenant and topic there; publication follows commit.
 A rollback publishes nothing. With the outbox enabled, a committed publication
-can be retried if the process stops or NATS is unavailable.
+can be retried if the process stops or NATS is unavailable; and each is published
+twice in normal operation
+([what an open stream is promised](../watch-routing.md#what-an-open-stream-is-promised)).
 
 Suppose A and C serve readers of Job X, while B serves Job Y. Listen registers
 X's interest on A and C. Core NATS sends X's notification to both replicas and
@@ -100,7 +102,8 @@ received it. Applications requiring durable consumer replay need a separate
 consumer protocol, such as JetStream; this adapter does not install one.
 
 A transport disconnection closes the old streams, even when the NATS client
-reconnects automatically. Slow local listeners are closed individually. A
+reconnects automatically. Slow local listeners are closed individually, at
+[4096 changes waiting](../watch-routing.md#how-far-behind-a-subscriber-may-be). A
 transport backlog, malformed packet or incomplete fragmented publication ends
 the affected replica's streams so that clients reconcile rather than silently
 continue with missing state. Failed confirmed publishes leave outbox rows for
@@ -121,7 +124,8 @@ subscribers. To gain selective delivery, implement the
 [routing contract](../watch-routing.md). PostgreSQL brokers keep broadcast
 transport and local filtering; changing to NATS is an explicit deployment choice.
 
-The adapter bounds queued calls at 256 and encoded queued traffic at 32 MiB.
+The adapter bounds queued calls at 256 and encoded queued traffic at 32 MiB, and
+4096 received messages may wait to be read; one more closes the replica's streams.
 A replica supports at most 8,192 native patterns; identical local interests
 share them, and the last local reader releases them. Use NATS monitoring to
 observe subscription counts, incoming/outgoing messages, bytes and slow

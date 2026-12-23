@@ -3786,8 +3786,10 @@ var HolderService = watch.ServiceOf(apptest.HolderService_Get_FullMethodName)
 // as the caller's Get reads it when a write touches it, which is what makes
 // the first message safe to duplicate against the ones after it. A row that
 // leaves the caller's sight with no write to it is not said; and a stream
-// that cannot keep up is ended rather than let skip, so the one that is open
-// has missed nothing.
+// that cannot keep up is ended rather than let skip. That does not make an open
+// one complete: a change that was never announced is on no stream. What is
+// promised, and what a deployment turns on for more, is in payday's
+// docs/watch-routing.md, "What an open stream is promised".
 func (s sinkHolder) Watch(req *apptest.HolderWatchRequest, out grpc.ServerStreamingServer[apptest.HolderWatchResponse]) error {
 	ctx := out.Context()
 
@@ -7399,8 +7401,10 @@ var RobotService = watch.ServiceOf(apptest.RobotService_Get_FullMethodName)
 // as the caller's Get reads it when a write touches it, which is what makes
 // the first message safe to duplicate against the ones after it. A row that
 // leaves the caller's sight with no write to it is not said; and a stream
-// that cannot keep up is ended rather than let skip, so the one that is open
-// has missed nothing.
+// that cannot keep up is ended rather than let skip. That does not make an open
+// one complete: a change that was never announced is on no stream. What is
+// promised, and what a deployment turns on for more, is in payday's
+// docs/watch-routing.md, "What an open stream is promised".
 func (s sinkRobot) Watch(req *apptest.RobotWatchRequest, out grpc.ServerStreamingServer[apptest.RobotWatchResponse]) error {
 	ctx := out.Context()
 

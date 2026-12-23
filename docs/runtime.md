@@ -292,6 +292,9 @@ in the process that holds its lease, and the serve command builds the lease from
   turns and the loop runs in one process of either. A name a loop was formerly
   called is refused beside another loop holding it, as its own name is. Once no
   process of the old build is left, the old name can go.
+- **A loop may stand by.** One with a `Standby` method has it called while its
+  process waits for the lease: the outbox's drain says there that nobody is
+  draining, which with `none` in every process nothing else would.
 - **A lost hold is not a failure.** The loop's context ends, and the process waits
   to hold the lease again; shutting down while waiting is an ordinary stop.
 - **The leases.** `local` holds everything in this process, for a deployment of
@@ -1905,7 +1908,8 @@ each, so a client that reads it stops asking. And `pd.Drain` publishes into the
 broker it was given, so an outbox buys **durability** and not fan-out on its
 own: with `memory` a drained event still reaches one process, and with
 `postgres` it reaches all of them. The pair is what a deployment that can lose
-neither wants.
+neither wants; [what an open stream is
+promised](watch-routing.md#what-an-open-stream-is-promised) says what it gets.
 
 **Not built, and the reason is written where the seam is:**
 

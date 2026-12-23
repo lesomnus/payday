@@ -11,6 +11,70 @@ subscription before returning. The caller closes it on every exit. Transport
 loss and backlog overflow close affected channels; a reconnect creates new
 subscriptions rather than silently continuing streams with a gap.
 
+## What an open stream is promised
+
+Every stream of changes -- an entity's `Watch`, `ResourceService/Watch`,
+`NotificationService/Listen` -- is promised one of two things, and which is the
+deployment's configuration. In both, a change is published only once its
+transaction committed, and a subscriber that falls behind, or whose replica lost
+its broker, is ended (`FELL_BEHIND`) and never skipped.
+
+**With no outbox, an open stream can miss a change** and stay open, with nothing
+to say it did:
+
+- the process that wrote it stops between the commit and the publication. Its
+  own subscribers go with it; those of the other replicas stay open;
+- the publication fails, or the writing replica's queue to the broker is full.
+  The subscribers of that replica are cut, and those of the others are not;
+- the write was made outside a unary call and not in a `Watch.Transaction`, so
+  nothing announced it ([what announces a
+  write](guide/server.md#what-announces-a-write));
+- two processes, and `watch.broker: memory`: neither hears the other's writes.
+
+**With `watch.outbox: true` and a broker every replica shares** (`postgres`,
+`nats`), every recorded change is published, at least once: it is a row of the
+transaction that made it, and the row is deleted only once the broker has taken
+it. That needs one process of the deployment to run the drain (`spin.lease` is
+not `none` in every one). It is a promise that the change is published, and it is
+one with these edges:
+
+- **Normally twice.** The write is published as its call ends and again from the
+  queue, with the same event id; after a failure, more often. A consumer of
+  events deduplicates by id ([with the outbox
+  on](guide/resources.md#with-the-outbox-on-every-event-arrives-twice)).
+- **In no promised order.** Calls are announced as they end and not as they
+  committed, and the queue is in the order of the writing processes' clocks. A
+  consumer compares the row's version. An entity `Watch` reads the row again as
+  it sends it, so neither of these reaches its client.
+- **Not what is not queued**: SQL that goes around the generated servers; a
+  change the application's selector refused, which no path carries, with the
+  outbox or without; and the hint that somebody read a notification, which is
+  [published once](notify.md) and queued nowhere.
+- **To who is listening.** A stream that ended has no replay; its client opens
+  another and reads what is there now.
+
+The outbox with `memory` is durable, and what it drains still reaches one process
+only, the one draining. With `none` it is refused at startup, since nothing would drain it.
+
+## How far behind a subscriber may be
+
+A subscriber may have 4096 changes waiting (`watch.Backlog`), holding 32 MiB at
+most (`watch.BacklogBytes`), and is cut at the next one. Changes are counted, not
+publications, so the number is the same on every broker: a call is one
+publication on `memory` and `postgres` and one for each row on NATS. It is four
+of the largest calls a generated `AddMany` takes, or two with the outbox on. A
+subscriber with nothing waiting is handed a publication of any size. Every
+change of a waiting publication counts, those outside the subscriber's interest
+too, because all of it is held.
+
+The drain publishes 2000 changes a second (`watch.DrainRate`), and 16 MiB of
+them, so a long queue does not cut the subscribers it is published to. It is
+also the most a deployment with the outbox on can go on writing without its
+queue growing. A queue whose
+oldest row has waited five minutes past `watch.drain_every` (`watch.Late`) is a
+warning in the log, `outbox: queued changes are not being published`, from every
+process that has the drain, whether or not it holds the lease.
+
 ## What can be routed
 
 | Stream | Safe interest | Checks after delivery |
@@ -46,7 +110,8 @@ also falls back to broader delivery. These hints never replace authorization.
 
 ## Work shared on a replica
 
-`watch.Fanout` bounds each local listener independently and gives all copies of
+`watch.Fanout` bounds each local listener independently
+([how far](#how-far-behind-a-subscriber-may-be)) and gives all copies of
 one event a shared memo. `Event.Shared` is for context-independent enrichment,
 not policy decisions, projections or a reader's receipt state. Distinct
 publications always get distinct memos, including updates to the same row.
@@ -70,7 +135,7 @@ Generated notification recorders request row images inside the writing
 transaction and produce both the hint and routes there. Outbox rows retain the
 same metadata. A later drain does not have to fetch a notification that may
 already have expired. Resource mutations retain their own event ID, public
-images and ordering; no adapter may coalesce them by row ID.
+images; no adapter may coalesce them by row ID.
 
 Applications upgrading a database with data must regenerate with this payday
 and migrate it before starting other servers or drainers built with it: the
