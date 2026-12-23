@@ -207,8 +207,9 @@ jobs:
       # together missed it in no process of twelve, and are a few seconds.
       # And this test, not the suite under the detector: that is several times
       # the suite, for one place where two goroutines of somebody else's are
-      # known to share a stream of ours, and one below that is our own. `-v` and the `grep` because a
-      # test renamed is a `-run` that matches nothing, which passes.
+      # known to share a stream of ours; what is ours is the step after. `-v`
+      # and the `grep` because a test renamed is a `-run` that matches nothing,
+      # which passes.
       - name: a page that leaves early, under the race detector
         shell: bash
         run: |

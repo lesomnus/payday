@@ -73,8 +73,8 @@ type backlog struct {
 	// is handing it over; there is one for only as long as there is a rest.
 	rest   []Event
 	moving bool
-	// still is how put asks that goroutine whether it holds rest[0] yet, and
-	// moved is closed when it is gone.
+	// still is how put stops that goroutine while it holds rest[0], and lets it
+	// go on, and moved is closed when it is gone.
 	still chan struct{}
 	moved chan struct{}
 	// waiting is the weight of each event the subscriber has not taken, oldest
@@ -95,22 +95,31 @@ func (b *backlog) put(v Event, w weight) bool {
 	if b.ended {
 		return false
 	}
-	if !b.fits(w) && b.moving {
+	fits := b.fits(w)
+	if !fits && b.moving {
 		// The event being handed over may have been taken a moment ago and
 		// still be counted, and nobody is cut for that. The goroutine answers
-		// only while it has not been, and otherwise says so or goes.
-		moved := b.moved
+		// only while it has not been, and stands until it is told to go on:
+		// left to, it could hand the event over before what waits is counted
+		// here, which is the same doubt again. Otherwise it is gone, and
+		// nothing is in its hands.
+		moved, stands := b.moved, false
 		b.mu.Unlock()
 		select {
 		case b.still <- struct{}{}:
+			stands = true
 		case <-moved:
 		}
 		b.mu.Lock()
+		fits = !b.ended && b.fits(w)
+		if stands {
+			b.still <- struct{}{}
+		}
 		if b.ended {
 			return false
 		}
 	}
-	if !b.fits(w) {
+	if !fits {
 		b.finish()
 		return false
 	}
@@ -164,6 +173,9 @@ func (b *backlog) move() {
 		select {
 		case b.c <- v:
 		case <-b.still:
+			// Until put has counted. It holds the lock as it says so, and this
+			// one waits for nothing else.
+			<-b.still
 			continue
 		case <-b.done:
 			continue
