@@ -521,9 +521,9 @@ func (sealedHistory) Add(context.Context, *api.HistoryAddRequest) (*api.History,
 	return nil, status.Error(codes.PermissionDenied, "history is written by the operations that make it")
 }
 
-// Later in the list is further out: callers meet Sealed first, and the domain
-// layer, under it, writes history through its own Next().
-stacked, _ := app.Build(sink.WithWatch(w), pd.AuditBuild(), pd.GateBuild(), domain.Build(), sealed.Build())
+// Later in the list is further out: a caller's call meets Sealed before the
+// domain layer, which writes history below it, through its own Next().
+stacked, _ := app.Build(walled.WithWatch(w), domain.Build(), sealed.Build(), pd.AuditBuild(), pd.GateBuild())
 ```
 
 `Sealed` is a layer like any other, so it embeds `api.Overlay` and writes its own
@@ -613,34 +613,48 @@ row as well, and `fields` only which fields were set. A field the schema
 declared `personal` or `secret` is on the trail as a value at none of them
 (#92; see [the trail's retention](../runtime.md#what-a-row-holds-is-the-other-setting-92)).
 
-**Which** writes are on it is the recorder's. `bare.Recorder` is one method and
-`pd.Recorder(content)` is a value like any other, so a recorder that drops a
-class of writes is a wrapper around it:
+**Which** kinds are on it is the schema's. Every write a generated server makes
+is on the trail, and a kind whose writes should not be -- a heartbeat, a queue a
+loop empties, a machine's reading every second -- says so where it is declared,
+with why:
 
-```go
-// The trail is for what somebody did. A fleet reporting its own temperature
-// every second is not that, and at this app's volume it is most of the table.
-type unlessMachine struct{ bare.Recorder }
-
-func (r unlessMachine) Record(ctx context.Context, s bare.Server, c bare.Change) error {
-	if c.Method == app.ReadingService_Add_FullMethodName {
-		return nil // not recorded; the write itself still happens
-	}
-	return r.Recorder.Record(ctx, s, c)
+```proto
+message Pulse {
+  // ...
+  option (payday.entity) = {
+    domain: 16
+    global: {}
+    erase: {hard: {}}
+    trail: {off: {why: "a heartbeat each process writes every few seconds; a record of each is noise"}}
+  };
 }
 ```
 
+It is said only of an entity with no `Add`, `AddMany`, `Patch` or `Apply`. Such
+a row is written by the app's own code through ent, which does none of what a
+generated write does: no wall, no gate, no minter, no watch and no outbox. A
+check of the rows reads the same declaration: `pd.Digests` passes over the
+kind, and names it with its reason
+([a digest of the row the write left](../runtime.md#a-digest-of-the-row-the-write-left)).
+
+**Do not wrap `pd.Recorder(content)` in a recorder that answers nil for some
+writes.** It compiles and the writes go through, and with `audit.digest.key`
+the check then reports them as what somebody did to the database past the
+servers: a row whose `Add` was dropped is `rows.NotOnTrail`, and one whose
+later `Patch` was dropped is `rows.Differs`.
+
+A recorder of your own goes **beside** the generated one, for something else a
+write should leave in its transaction. `bare.Recorder` is one method:
+
 ```go
-rec := bare.Recorders{unlessMachine{pd.Recorder(content)}, pd.WatchRecorder(w)}
+rec := bare.Recorders{pd.Recorder(content), pd.WatchRecorder(w), mine}
 ```
 
 Answering nil means *nothing to record*, and the write carries on. Answering an
-error undoes the write — that is the guarantee the trail is worth anything for,
-and it is why the choice of which writes matter belongs to whoever wrote the
-recorder rather than to an option on `WithRecorder`. Give `WithRecorder` one
-`bare.Recorders` and not three calls; a second call is `bare.ErrTwice`, because
-neither dropping one nor appending in call order is a thing a framework should
-decide quietly.
+error undoes the write, which is the guarantee the trail is worth anything for.
+Give `WithRecorder` one `bare.Recorders` and not three calls; a second call is
+`bare.ErrTwice`, because neither dropping one nor appending in call order is a
+thing a framework should decide quietly.
 
 The write a recorder undid answers `Internal`, *record the write by <the RPC>*,
 whatever code the recorder's error carried: a conflict on the trail's row is
@@ -673,14 +687,14 @@ but a method name alone does not establish whether the actor is a person or
 machine. For represented calls, the actor's facts and `f.Caller.Authentication`
 describe different principals.
 
-Filtering is the smaller of two answers and usually the second one to try. If
-the problem is that the table is large, the window is `audit:` and no code — see
+If the problem is that the table is large, the answer is `audit:` and no code:
+`audit.by.<kind>.content: fields`, and a window — see
 [the trail's retention](../runtime.md#the-trails-retention-is-one-of-them-and-it-is-the-loud-one),
-which is per kind of thing and keeps an archive. Filtering is for writes that
-should never have been a record at all, and what it costs is that they are not
-one *later either*: the trail is the only account of a write that is inside its
-transaction, and a log line is not the same thing — it survives a rollback the
-write did not, and it rotates.
+which is per kind of thing and keeps an archive. Keeping a kind off the trail
+is for writes that should never have been a record at all, and what it costs is
+that they are not one *later either*: the trail is the only account of a write
+that is inside its transaction, and a log line is not the same thing — it
+survives a rollback the write did not, and it rotates.
 
 #### Why a write was made
 
@@ -842,11 +856,11 @@ its own**, the other caller is handed the stack from below it:
 
 ```go
 // What a caller reaches: every rule.
-stacked, _ := app.Build(sink.WithWatch(w), core.Build(rules), core.SelfBuild(), pd.AuditBuild(), pd.GateBuild())
+stacked, _ := app.Build(walled.WithWatch(w), core.Build(rules), core.SelfBuild(), pd.AuditBuild(), pd.GateBuild())
 
 // The same stack without that one link, for the one server whose job is the
 // opposite. Never handed to anything a caller can reach.
-operable, _ := app.Build(sink.WithWatch(w), core.Build(rules), pd.AuditBuild(), pd.GateBuild())
+operable, _ := app.Build(walled.WithWatch(w), core.Build(rules), pd.AuditBuild(), pd.GateBuild())
 ```
 
 A worked example, from roster. `Credential.Set` did two jobs — a person changing
@@ -945,7 +959,7 @@ Who is calling comes first, because everything after it reads the frame.
 | `auth.Interceptor*` | reads the credential, resolves it, puts a `frame` in the context |
 | `grpcx.LimitUnary` | how often one caller may ask; `gate.ByTenant()` is the key, and `pd.Cost` is what each call counts as (an AddMany is one for each item) |
 | `access.Config.Interceptor` | the access record: whose personal data the call carried, from where, and how it ended. Before the gate, so a refusal is a row too |
-| `gate.Interceptor` | what this caller may do, as against what they may see |
+| `gate.Interceptor` | whether this caller may make the call, and which tenants it sees: `gate.Policy`'s `May` and `Where` |
 | `Watch.Interceptor` | publishes what the call changed, **after** it answered without error |
 | `grpcx.ClosedUnary` | what is closed to callers entirely — `Patch` and `Apply` by default |
 
@@ -1634,9 +1648,12 @@ deployment.
 | `pd gen [dir]` | regenerates everything from the schema. `--ts` for the client half |
 | `pd gen --check` | generates in a copy, names each file a generation would change — `buf.lock` among them, when nothing has pinned it — and exits non-zero if there is one. It writes nothing in the app: `pd gen` is what brings the tree in step. `--ts` for the client half as well. This is the CI step |
 | `pd entity add <Name>` | a new entity, with a free domain number picked and the tenancy stated |
+| `pd entity list [dir]` | which entity holds which domain number |
 | `pd sandbox init [dir]` | the second entry point and the page's half of it, so the app runs inside the page it serves — see [the whole app in a page](../client.md#2-the-whole-app-in-a-page) |
 | `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it |
 | `pd doctor` | what would go wrong: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
+| `pd upgrade [dir]` | moves each package of the page that is below what this payday needs. `--payday VERSION` first moves the app to that payday: `go.mod`, `buf.lock` and what `pd gen` writes. `--dry-run` says what would run. See [Upgrading](upgrading.md) |
+| `pd versions [dir]` | the page's packages: the oldest version this payday builds with, what `pd upgrade` moves to, and what the app has. `--json` for a script |
 | `pd buf [args...]` | the buf every generation runs, for what your app does with buf itself — a module of its own to lint, format or check for breaks. The arguments are buf's as written, and so are the streams and the exit status |
 
 The other commands are on **your** binary, because each needs something only
@@ -1648,12 +1665,9 @@ your app can hand over:
 | `<app> init` | the first tenant, and somebody in it. It cannot come in through the API — there is no tenant to be in |
 | `<app> config` / `config env` | needs your config struct to walk |
 | `<app> version` | what build is running |
-| `pd entity list [dir]` | which entity holds which domain number |
 
 The last two come ready-made — `cfg.NewCmdConfig(l)` from xli's `cfg`, beside
 what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first two
-| `pd upgrade [dir]` | moves each package of the page that is below what this payday needs. `--payday VERSION` first moves the app to that payday: `go.mod`, `buf.lock` and what `pd gen` writes. `--dry-run` says what would run. See [Upgrading](upgrading.md) |
-| `pd versions [dir]` | the page's packages: the oldest version this payday builds with, what `pd upgrade` moves to, and what the app has. `--json` for a script |
 are written into your repository by `pd new`, because their bodies are the stack
 and the first row.
 
