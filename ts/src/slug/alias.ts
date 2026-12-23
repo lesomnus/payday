@@ -42,6 +42,10 @@ export const alphabet = "abcdefghjkmnpqrstuvwxyz";
  */
 const aliasPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
+/** What a string that is not of {@link aliasPattern} is told. */
+const whyPattern =
+	'must begin with a lowercase letter and hold only lowercase letters, digits and single hyphens, such as "arm-01"';
+
 /**
  * The two places an alias can sit in a slug. They are carried in the error so
  * that whoever wrote "@acme /admin" is told which half of it was the problem,
@@ -85,10 +89,7 @@ export function validateAs(part: Part, v: string): void {
 		throw new AliasError(part, `must be at most ${aliasMaxLen} characters`);
 	}
 	if (!aliasPattern.test(v)) {
-		throw new AliasError(
-			part,
-			'must begin with a lowercase letter and hold only lowercase letters, digits and single hyphens, such as "arm-01"',
-		);
+		throw new AliasError(part, whyPattern);
 	}
 }
 
@@ -100,16 +101,37 @@ export function validateAs(part: Part, v: string): void {
  * aliases with "===" -- and with "=" in the database, where the column is
  * whatever was stored -- and normalizing on the way in is the only place it can
  * be done once.
+ *
+ * What is folded is the twenty-six letters. Anything outside ASCII is refused
+ * before it, though two characters there fold into a letter an alias may hold
+ * -- "İ" into "i" in Go, and the Kelvin sign into "k" in both -- because
+ * which do is a table of Unicode's that each language carries its own reading
+ * of.
  */
 export function parseAlias(v: string): string {
 	return parseAs("alias", v);
 }
 
 export function parseAs(part: Part, v: string): string {
-	const u = trim(v).toLowerCase();
+	let u = trim(v);
+	if (!isAscii(u)) {
+		throw new AliasError(part, whyPattern);
+	}
+
+	u = u.toLowerCase();
 	validateAs(part, u);
 
 	return u;
+}
+
+export function isAscii(v: string): boolean {
+	for (let i = 0; i < v.length; i++) {
+		if (v.charCodeAt(i) > 0x7f) {
+			return false;
+		}
+	}
+
+	return true;
 }
 
 /**
