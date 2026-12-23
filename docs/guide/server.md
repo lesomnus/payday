@@ -1018,10 +1018,13 @@ its own words -- a recorder's failure, above, or one of yours that answers a
 `GRPCStatus()` and an `Unwrap()` -- has that error logged the same way, once,
 at `ERROR`, as `answered Internal over a cause its words do not say`, with the
 same attributes and the cause under `err`. A status of any other code, or one
-that keeps nothing beneath it, logs nothing here. A route of yours answers by
-the same rule: `webcall.Refuse` (and `webcall.StatusOf`) logs the cause of
-such a status once -- not again when the chain `webcall.Call` ran it through
-already said it -- and a file route's store failure is said the same way.
+that keeps nothing beneath it, logs nothing here.
+
+A route of yours answers by the same rules, all of the above:
+`webcall.Refuse` (and `webcall.StatusOf`) gives an error the status the chain
+gives it (`grpcx.Answered` is both), and logs its cause once -- not again when
+the chain `webcall.Call` ran it through already said it -- and a file route's
+store failure is said the same way.
 
 A cancelled call is the caller's, and is answered `Canceled` whatever the
 database said of the read it interrupted: PostgreSQL's driver wraps the
@@ -1201,6 +1204,20 @@ its secrets.
 
 A key in the file that nothing reads is an error, with the line it is on: a
 misspelt key is otherwise a setting that silently is not there.
+
+So is a value a block cannot do as it was told, and it stops every command that
+reads the configuration, naming the block, the key and what to write instead:
+
+```
+server: limit.burst: 10 with no limit.rate limits nothing; ...
+```
+
+That is a size, a count or a duration below zero, which would otherwise be read
+as the default or as off, and a setting that does nothing without another that is
+missing: `limit.burst` with no `limit.rate`, `watch.drain_every` with no outbox,
+`watch.dsn` beside `broker: memory`. Zero is each key's default, and a deployment
+that turns a setting off in the environment clears what leans on it too. The one
+negative that means something is `server.timeout`'s, which is no deadline at all.
 
 ### The one setting with no default
 
