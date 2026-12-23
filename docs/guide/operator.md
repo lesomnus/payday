@@ -21,6 +21,12 @@ And one thing the operator meets about the whole database:
 
 - [9. Which payday a database was written by](#9-which-payday-a-database-was-written-by)
 
+Running the server itself is in the server guide:
+[configuration](server.md#5-configuration),
+[the database and its migrations](server.md#7-the-database),
+[logging an error](server.md#10-logging-an-error) and
+[stopping](server.md#11-stopping).
+
 ## 1. An entity of its own
 
 Declare an entity for it, tenanted, with a row per tenant:

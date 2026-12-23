@@ -20,9 +20,9 @@ import (
 // until somebody goes looking.
 type Service struct {
 	// Name is what every span, metric and log this process emits is attributed
-	// to. It is the app's name, which is what a [Loader] already carries:
+	// to. It is the app's name, which an app's `cmd` package says once:
 	//
-	//	config.Service{Name: l.Name(), ...}
+	//	config.Service{Name: cmd.Name, ...}
 	Name string
 
 	// Version is what is running. Nothing is nothing said -- the attribute is
