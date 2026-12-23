@@ -147,7 +147,7 @@ const (
 // Expired, signed out, or never real: one error for all three, because the
 // difference is not the caller's business and telling them apart says whether a
 // key was ever good.
-var ErrNoSession = errors.New("authsession: no such session")
+var ErrNoSession error = auth.Refusal("authsession: no such session")
 
 // Session is one signed-in browser.
 //
@@ -489,7 +489,7 @@ const IdentityHeader = "payday-identity"
 // waits for a sign-in on; a public method serves it as nobody, as `auth`
 // serves any credential it refuses there, so a page left behind can still
 // sign in.
-var ErrOtherIdentity = errors.New("authsession: this call was made for another caller's store")
+var ErrOtherIdentity error = auth.Refusal("authsession: this call was made for another caller's store")
 
 // Handler reads the cookie off a call and answers who it names.
 //
@@ -620,7 +620,13 @@ func (s *Sessions) read(ctx context.Context, key string, use bool) (Session, err
 			// is wrong, which `auth` is explicit is not the same as none:
 			// falling through would serve somebody with a dead session as
 			// whatever the next handler makes of them.
-			return Session{}, fmt.Errorf("%w", ErrNoSession)
+			//
+			// What a store said besides goes with it as text, for the log,
+			// and never as something this could be taken for.
+			if err != ErrNoSession {
+				return Session{}, fmt.Errorf("%w: %s", ErrNoSession, err)
+			}
+			return Session{}, ErrNoSession
 		}
 
 		// The store is the thing that could not be reached, and that is not

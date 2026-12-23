@@ -1023,6 +1023,10 @@ the same rule: `webcall.Refuse` (and `webcall.StatusOf`) logs the cause of
 such a status once -- not again when the chain `webcall.Call` ran it through
 already said it -- and a file route's store failure is said the same way.
 
+Who is calling is worked out before any of this, and `auth` answers its own
+failures by the same rule: a fixed sentence to the caller, the cause to the log
+([permissions](permissions.md#4-who-is-asking)).
+
 A cancelled call is the caller's, and is answered `Canceled` whatever the
 database said of the read it interrupted: PostgreSQL's driver wraps the
 context's error, and SQLite's says `interrupted`, and which it was is asked of

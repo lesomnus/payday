@@ -270,6 +270,12 @@ func (v Identity) NamesNobody() bool { return v.Id == "" && v.Alias == "" }
 type Handler interface {
 	// Handle returns who the caller claims to be. It wraps
 	// [ErrNoCredential] if the request carries nothing it can read.
+	//
+	// Any other error is a refusal, and its words are for the log. What the
+	// caller is told is the [Refusal] it wraps, or one sentence of the
+	// interceptor's when it wraps none; and a gRPC status that refuses the
+	// caller, which is an answer to them already and is given as it is. So a
+	// status another server answered with is not one to return.
 	Handle(ctx context.Context) (Identity, error)
 }
 
@@ -348,6 +354,10 @@ type Resolver interface {
 	// A store that could not be reached wraps [ErrUnavailable], for the reason
 	// written there: it is not the caller's fault and they must not be sent to
 	// fetch a new credential over it.
+	//
+	// A gRPC status that refuses the caller is given to them as it is. Of any
+	// other error the caller is told that this server could not say who they
+	// are, and the log is told the error.
 	Resolve(ctx context.Context, id Identity) (*frame.Frame, error)
 }
 

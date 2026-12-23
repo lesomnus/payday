@@ -222,8 +222,9 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 			// whatever the handler made of that is not the answer: not a bad
 			// credential (Unauthenticated), not a store that is down
 			// (Unavailable), and on a method open to anybody not a call to
-			// serve as nobody. Nothing here wrote a record of a handler's
-			// failure before, for either end, and nothing does. See [left].
+			// serve as nobody. Nothing records it, for either end: what a
+			// handler answers then is the context's error and not its store's.
+			// See [left].
 			return nil, Identity{}, left(ctx)
 		}
 		if err == nil {
@@ -430,8 +431,13 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 			//
 			// Nor for a caller who went away while the handler asked, which
 			// never reaches here: it ended above, as the context's.
+			//
+			// Answered before the method is asked about, so that what the
+			// refusal kept from the caller is on the log whichever way the
+			// call goes.
+			refusal := refuse(ctx, err)
 			if errors.Is(err, ErrUnavailable) || !public(method) {
-				return nil, Identity{}, statusOf(err)
+				return nil, Identity{}, refusal
 			}
 		}
 
@@ -441,39 +447,6 @@ func authenticate(app string, h Handler, r Resolver, public Public) func(ctx con
 
 		return nil, Identity{}, status.Error(codes.Unauthenticated, "who is asking?")
 	}
-}
-
-// statusOf answers a handler's refusal with the code that says what the caller
-// should do about it.
-//
-// Unauthenticated means "that credential is no good", and a caller who is told
-// it throws the credential away and goes to get another one. A handler that
-// could not reach the thing it asks must not say that: it would send every
-// caller at once to an issuer that is, by assumption, already having a bad
-// day, and each of them would discard a token that was never wrong.
-// The order of the two questions below is the whole of this function, and it
-// was the wrong way round.
-//
-// `status.FromError` **unwraps**: since grpc-go 1.83 it asks `errors.As`, so it
-// answers for a status buried anywhere in the chain. [Remote] wraps both -- the
-// upstream error and [ErrUnavailable] -- so asking it first meant a store that
-// could not be reached was reported with whatever code the call to it failed
-// with. A dead token store answered `Unimplemented`, which reads as "the method
-// you called does not exist" and sends nobody to look at the store.
-//
-// So this asks what payday knows before it asks what the wire said.
-func statusOf(err error) error {
-	if errors.Is(err, ErrUnavailable) {
-		return status.Error(codes.Unavailable, err.Error())
-	}
-	if s, ok := status.FromError(err); ok {
-		return s.Err()
-	}
-	if errors.Is(err, ErrUnknownToken) {
-		return pderr.Refusef(pderr.UnknownToken, "%s", err)
-	}
-
-	return status.Error(codes.Unauthenticated, err.Error())
 }
 
 // left is the answer to a call whose context ended while who is calling was
@@ -497,41 +470,6 @@ func statusOf(err error) error {
 // `interrupted` is a store that failed, and is answered as one.
 func left(ctx context.Context) error {
 	return status.FromContextError(ctx.Err()).Err()
-}
-
-// resolveFailed answers a [Resolver]'s refusal, which is not the same question
-// [statusOf] answers.
-//
-// A handler that refuses is talking about the credential, so Unauthenticated
-// is right when it says nothing more. A resolver that refuses is a query that
-// went wrong, and the credential may be perfectly good -- so what it does not
-// explain is Internal, and the caller is not sent to fetch a token they
-// already have. The form this came from handed the error back untouched, which
-// made it Unknown and gave the caller whatever the app's query had said.
-//
-// What is not passed on is written to the log instead, since the only reader
-// who can do anything about it is the one running this.
-func resolveFailed(ctx context.Context, err error) error {
-	if s, ok := status.FromError(err); ok {
-		return s.Err()
-	}
-	if errors.Is(err, ErrUnavailable) {
-		return status.Error(codes.Unavailable, err.Error())
-	}
-
-	unresolved(ctx, err)
-
-	return status.Error(codes.Internal, "could not say who is calling")
-}
-
-// unresolved is [resolveFailed]'s record of a resolver's error that is no
-// status and not [ErrUnavailable], which a deadline that passed keeps.
-func unresolved(ctx context.Context, err error) {
-	if _, ok := status.FromError(err); ok || errors.Is(err, ErrUnavailable) {
-		return
-	}
-
-	log.From(ctx).ErrorContext(ctx, "could not resolve who is calling", slog.Any("error", err))
 }
 
 // Inject says who the caller is on every outgoing call.

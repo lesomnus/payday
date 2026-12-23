@@ -384,6 +384,36 @@ one. A resolver's error is the same: with the context ended it is the
 context's, logged as a resolver's failure is when a deadline passed, and not at
 all when the caller hung up.
 
+**What a caller is told is a sentence somebody chose**, one for each cause, and
+never what a store, an issuer or a token library said: their words name an
+address, a user, an audience, the time a token ran out, and a caller who is
+refused is one nobody has authenticated.
+
+| what happened | the caller is told |
+| --- | --- |
+| no credential, or one naming nobody who is here | `Unauthenticated`: *who is asking?* |
+| a token the store does not know, or no longer honours | `Unauthenticated`, `UNKNOWN_TOKEN`: *no such token* |
+| a credential whose expiry has passed | `Unauthenticated`: *this credential has expired* |
+| any other credential that is no good, a signed token that does not verify among them | `Unauthenticated`: *this credential is not good here* |
+| `auth.ErrUnavailable` | `Unavailable`: *cannot say just now whether this credential is good; try again* |
+| a resolver that failed | `Internal`: *could not say who is calling* |
+
+The error itself is on the log, once: at `ERROR` for the last two, and at `WARN`
+as `a credential was refused` for a refusal that says more than its sentence. A
+handler of yours that has a better sentence wraps an `auth.Refusal`, which is a
+constant, and what it wraps beside it is for the log:
+
+```go
+const errRetired = auth.Refusal("this kind of key is retired; make another")
+
+return auth.Identity{}, fmt.Errorf("%w: %w", errRetired, err)
+```
+
+A gRPC status that refuses the caller -- `PermissionDenied`, say -- is an answer
+to them already, and passes in its own words from a handler, a resolver and a
+presence. One that says a server failed keeps its code and loses its words. So
+do not return a status another server refused *you* with.
+
 ---
 
 ## 5. What a caller may see

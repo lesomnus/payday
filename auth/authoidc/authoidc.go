@@ -251,10 +251,12 @@ func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string, unt
 				// the next handler makes of them, which is a question nobody
 				// asked -- see [auth.Seq].
 				//
-				// What it says is not passed on. Whether the signature was
-				// wrong, the audience was somebody else's or it expired an hour
-				// ago is for whoever reads the log, and a caller who is told
-				// which one learns something about a token they do not hold.
+				// What it says is not passed on: the interceptor answers with
+				// one sentence for every token that is no good, and logs this
+				// ([auth.Refusal]). Whether the signature was wrong, the
+				// audience was somebody else's or it expired an hour ago is
+				// for whoever reads the log, and a caller who is told which
+				// one learns something about a token they do not hold.
 				return auth.Identity{}, fmt.Errorf("%s: %w", Method, err)
 			}
 

@@ -24,6 +24,29 @@ Two sections below are not entries: [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## Authentication refuses in sentences of its own
+
+**It applies to you** if a client, a page or a test reads the *message* of an
+`Unauthenticated` or an `Unavailable` that authentication answers; if an
+`auth.Handler` or an `auth.Resolver` of yours puts what the caller should do in
+the text of an error; or if code of yours compares an error with `io.EOF` to ask
+whether a request carried a credential. Nothing fails to compile.
+
+- **The caller is told a fixed sentence** and the log the error: *this
+  credential is not good here* where a handler's own words were, *cannot say just
+  now whether this credential is good; try again* for `auth.ErrUnavailable`. The
+  codes and the reasons are what they were. For a sentence of your own, wrap an
+  `auth.Refusal`, or return a gRPC status that refuses the caller
+  ([permissions](guide/permissions.md#4-who-is-asking)). A status that says a
+  server failed (`Unavailable`, `Internal`, `Unknown`, `Unimplemented`,
+  `DataLoss`) keeps its code and not its words.
+- **`auth.ErrNoCredential` is not `io.EOF`.** A handler that answered `io.EOF`,
+  or wrapped one, for "nothing here to read" now refuses the call: answer
+  `auth.ErrNoCredential`. A resolver that did is `Internal`.
+- **An operator** finds the cause in the log, as `could not say whether a
+  credential is good`, `a credential was refused` or `could not resolve who is
+  calling`, under `error`.
+
 ## A session store renews a session with a method of its own
 
 **It applies to you** if your app has an `authsession.Store` of its own: a table

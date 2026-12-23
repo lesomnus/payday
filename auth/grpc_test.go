@@ -436,7 +436,7 @@ func TestACallerWhoLeftIsAnsweredByTheContext(t *testing.T) {
 					record bool
 				}{
 					{interrupted, true},
-					{fmt.Errorf("the read replica: %w", auth.ErrUnavailable), false},
+					{fmt.Errorf("the read replica: %w", auth.ErrUnavailable), true},
 					{fmt.Errorf("names nobody: %w", auth.ErrNoCredential), false},
 				} {
 					x := require.New(t)
@@ -448,7 +448,7 @@ func TestACallerWhoLeftIsAnsweredByTheContext(t *testing.T) {
 					if v.record && end.code == codes.DeadlineExceeded {
 						x.Contains(said, "level=ERROR")
 						x.Contains(said, "could not resolve who is calling")
-						x.Contains(said, "sqlite3: interrupted")
+						x.Contains(said, v.err.Error())
 					} else {
 						x.Empty(said, "%v", v.err)
 					}
@@ -538,7 +538,7 @@ func TestInject(t *testing.T) {
 	})
 }
 
-// TestAStoreThatIsNotThereSaysSo is the order of two questions in `statusOf`,
+// TestAStoreThatIsNotThereSaysSo is the order of two questions in `refuse`,
 // and it was the wrong way round.
 //
 // `status.FromError` unwraps -- since grpc-go 1.83 it asks `errors.As` -- so a

@@ -72,7 +72,7 @@ func parseSlug(v string) (Identity, error) {
 		// with InvalidArgument, which is the right answer where a slug is a
 		// field of a request and the wrong one here: a header that is not a
 		// name is a credential that is not a credential, and the caller has to
-		// go and get one that is. See [statusOf].
+		// go and get one that is. See [refuse].
 		return Identity{}, errors.New(err.Error())
 	}
 	if !s.HasTenant() {
