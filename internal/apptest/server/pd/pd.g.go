@@ -20387,23 +20387,63 @@ const DrainSize = 256
 // them each. By the paragraph above neither is a correctness problem, which
 // matters since even under a lease two may drain at once around a failover:
 // what the lease saves is the work, and a subscriber reading each state twice.
+//
+// # It publishes at a rate
+//
+// `watch.DrainRate` changes a second, so that catching up from a long queue does
+// not cut the subscribers it is for. And a queue nobody drains is said in the
+// log (`watch.WarnLate`), by every process that has this loop, whether or not
+// it holds the lease.
 func Drain(db *ent.Client, b watch.Broker, every time.Duration) spin.Spinner {
-	return drain{db, b, every}
+	return drain{db, b, every, &watch.Pace{}}
 }
 
 type drain struct {
 	db    *ent.Client
 	b     watch.Broker
 	every time.Duration
+	pace  *watch.Pace
 }
 
 var _ spin.Spinner = drain{}
 var _ spin.Named = drain{}
+var _ spin.Standby = drain{}
 
 func (drain) SpinName() string { return "payday.outbox" }
 
 func (d drain) Spin(ctx context.Context) error {
+	// Beside the passes, since one that waits for a broker says nothing.
+	ctx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.Standby(ctx)
+	}()
+	defer func() {
+		stop()
+		<-done
+	}()
+
 	return spin.Every(d.every, d.pass)(ctx)
+}
+
+// Standby warns when the queue is not being drained (`watch.WarnLate`). It is
+// what a process does with the drain while it does not hold its lease, so a
+// deployment where no process ever does is told as well.
+func (d drain) Standby(ctx context.Context) {
+	watch.WarnLate(ctx, d.every, func(ctx context.Context) (time.Time, error) {
+		v, err := d.db.Outbox.Query().
+			Order(entOutbox.ById()).
+			First(ctx)
+		if ent.IsNotFound(err) {
+			return time.Time{}, nil
+		}
+		if err != nil {
+			return time.Time{}, err
+		}
+
+		return v.DateCreated, nil
+	})
 }
 
 // pass takes one batch, and keeps taking them for as long as it finds a full
@@ -20433,9 +20473,11 @@ func (d drain) pass(ctx context.Context) error {
 
 // once publishes one batch and answers with how many rows were in it.
 func (d drain) once(ctx context.Context) (int, error) {
-	// Oldest first, which is the order they were written in: an identifier
-	// carries the millisecond it was minted and a sequence within it, so the
-	// key **is** the order and there is no column to keep in step.
+	// Oldest first: an identifier carries the millisecond it was minted and a
+	// sequence within it, so the key **is** the order and there is no column to
+	// keep in step. The millisecond is the writing process's, so two writes by
+	// two replicas are in the order of their clocks, and a subscriber is promised
+	// none.
 	vs, err := d.db.Outbox.Query().
 		Order(entOutbox.ById()).
 		Limit(DrainSize).
@@ -20469,7 +20511,7 @@ func (d drain) once(ctx context.Context) (int, error) {
 			}
 			call = resource.GetCallMethod()
 		}
-		if err := watch.Confirm(ctx, d.b, watch.Event{
+		event := watch.Event{
 			Actor:  pdid.Id(v.ActorId),
 			Tenant: pdid.Id(v.TenantId),
 			Method: call,
@@ -20481,9 +20523,14 @@ func (d drain) once(ctx context.Context) (int, error) {
 				Resource: resource,
 				Routes:   routes, Signal: signal,
 			}},
-		}); err != nil {
+		}
+		if err := watch.Confirm(ctx, d.b, event); err != nil {
 			return 0, err
 		}
+		// No faster than a subscriber that keeps up can take: these reach it
+		// beside what is being written now, and one cut by the catching up is
+		// one the queue was kept for.
+		d.pace.Published(ctx, event)
 	}
 
 	// And only then. A row deleted before it was published is an event that
