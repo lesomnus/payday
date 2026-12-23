@@ -177,8 +177,9 @@ that is correct: one is the identity store's person and the other is this app's.
 A `Conn` reaches one of them, so:
 
 ```go
-mine   := pdcmd.NewIn(local{c}, "fleet")
-theirs := pdcmd.NewIn(embedded{c}, "directory")
+mine, err := pdcmd.NewIn(local{c}, "fleet")
+// ...
+theirs, err := pdcmd.NewIn(embedded{c}, "directory")
 ```
 
 `pdcmd.New` guesses only when there is one answer, and refuses naming both when

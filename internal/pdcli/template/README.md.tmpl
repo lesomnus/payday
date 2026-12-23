@@ -64,8 +64,9 @@ go tool pd gen --ts .     # and the TypeScript half
 go tool pd doctor .       # what would go wrong before it does
 ```
 
-`pd gen --check` regenerates and fails if anything moved, which is what CI runs:
-a generated file that was not regenerated compiles perfectly and is wrong.
+`pd gen --check` writes nothing and fails if a generation would change
+anything, naming each file, which is what CI runs: a generated file that was not
+regenerated compiles perfectly and is wrong. `pd gen` is what fixes it.
 
 `pd gen` also pins the buf dependencies the first time, and that is not a
 convenience. `buf dep update` compiles the workspace before it writes the lock,
