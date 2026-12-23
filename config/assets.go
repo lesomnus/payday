@@ -22,6 +22,7 @@ import (
 //	  max_embedded_size: 65536      # 64 KiB
 //	  redirect_ttl: 5m              # a download URL a bucket signed is good for
 //	  upload_ttl: 5m                # an upload URL a bucket signed is good for
+//	  upload_through_server: false  # true: where a bucket signs no upload, take it here
 //
 // # Nothing named is no files
 //
@@ -108,6 +109,17 @@ type AssetsConfig struct {
 	// the URL until then can send those bytes and no others, so it is kept
 	// short: the client asks with the digest in hand and sends at once.
 	UploadTTL time.Duration `yaml:"upload_ttl"`
+
+	// UploadThroughServer has files uploaded through this server where the
+	// store can sign an upload and does not: a bucket whose credential may not
+	// be asked, or that does not hold bytes to their digest, and one that did
+	// not answer. False, the default, refuses the upload, and refuses to start
+	// on a bucket that says it will not: what is a bucket for is that the
+	// bytes do not pass through here, and a server that takes them after all
+	// needs room for each one whole in its temporary directory. It says
+	// nothing to a store that cannot sign, a directory or a database, whose
+	// uploads are always the server's.
+	UploadThroughServer bool `yaml:"upload_through_server"`
 }
 
 // Store is the store this block names, in `dir`, and nil for none: for an app
@@ -205,6 +217,8 @@ func (c AssetsConfig) On(stores flob.Stores) (*asset.Store, error) {
 		EmbeddedLimit: c.MaxEmbeddedSize,
 		RedirectTTL:   c.RedirectTTL,
 		UploadTTL:     c.UploadTTL,
+
+		UploadThroughServer: c.UploadThroughServer,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("assets: %w", err)

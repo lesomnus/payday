@@ -3,6 +3,7 @@ package cmd_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/internal/s3test"
 	"github.com/lesomnus/payday/valid"
 
 	"github.com/lesomnus/payday/internal/apptest/cli"
@@ -109,6 +111,40 @@ func TestFilesElsewhereAreAskedNothing(t *testing.T) {
 				err, ran := serving(t, c, time.Second)
 				x.GreaterOrEqual(ran, time.Second, "it served until it was stopped: %v", err)
 			}
+		})
+	}
+}
+
+// TestAServerWhoseBucketSignsNoUploadDoesNotStart: a bucket that refuses what
+// it is asked is found out as the server starts, whether or not the server
+// migrates, unless the deployment takes the uploads itself; one that gives no
+// answer is no reason not to start.
+func TestAServerWhoseBucketSignsNoUploadDoesNotStart(t *testing.T) {
+	for name, migrate := range map[string]bool{"migrating": true, "not migrating": false} {
+		t.Run(name, func(t *testing.T) {
+			x := require.New(t)
+			c := cmd.Config{
+				Db:    dbOf(t),
+				Watch: config.WatchConfig{Broker: config.BrokerMemory},
+
+				AssetStores: s3test.Refusing(t, http.StatusForbidden),
+			}
+			onlyTheApps(t, c)
+			c.Db.Migrate = migrate
+
+			err, _ := serving(t, c, 10*time.Second)
+			x.ErrorIs(err, flob.ErrPresignUnavailable)
+			x.ErrorContains(err, "403 Forbidden")
+			x.ErrorContains(err, "assets.upload_through_server: true")
+
+			c.Assets.UploadThroughServer = true
+			err, ran := serving(t, c, time.Second)
+			x.GreaterOrEqual(ran, time.Second, "it served until it was stopped: %v", err)
+
+			c.Assets.UploadThroughServer = false
+			c.AssetStores = s3test.Refusing(t, http.StatusServiceUnavailable)
+			err, ran = serving(t, c, time.Second)
+			x.GreaterOrEqual(ran, time.Second, "it served until it was stopped: %v", err)
 		})
 	}
 }

@@ -413,8 +413,6 @@ export class AssetClient {
 	/**
 	 * direct sends `body` by the request a store signed, with exactly the
 	 * headers the server said, no credential, and nothing else of the page's.
-	 * A 412 is the store holding the bytes already -- another upload of the
-	 * same file got there first -- which is what this was for.
 	 */
 	private async direct(to: UploadTo, body: BlobLike | Uint8Array, size: number, signal: SignalLike | undefined): Promise<void> {
 		if (!isStoreUrl(to.url) || (to.method !== 'PUT' && to.method !== 'POST')) {
@@ -440,7 +438,7 @@ export class AssetClient {
 			throw failed(err, signal)
 		}
 		await read(res, signal).catch(() => '')
-		if ((res.status >= 200 && res.status < 300) || res.status === 412) return
+		if (res.status >= 200 && res.status < 300) return
 
 		throw new ConnectError(`${to.method} ${redact(to.url)} answered ${res.status} ${res.statusText}`, codeOf(res.status))
 	}

@@ -160,38 +160,39 @@ describe('upload', () => {
 		const signed = {
 			method: 'PUT',
 			url: 'https://bucket.example/blob/sha256:2cf2?X-Amz-Signature=secret',
-			headers: { 'content-length': '5', 'content-type': 'application/octet-stream', 'if-none-match': '*', 'x-amz-checksum-sha256': 'LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=' },
+			headers: { 'content-length': '5', 'content-type': 'application/octet-stream', 'x-amz-checksum-sha256': 'LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=' },
 			expires: '2026-12-11T10:05:00Z',
 		}
 		const page = fake(() => answer(200, JSON.stringify({ upload: signed })))
-		for (const status of [200, 412]) {
-			const bucket: { url: string; init: Record<string, unknown> }[] = []
-			const c = new AssetClient({
-				baseUrl: 'http://h',
-				fetch: page.fetch,
-				headers: { authorization: 'Bearer t', 'payday-identity': 'store-1' },
-				directFetch: async (url, init) => {
-					bucket.push({ url, init })
-					return answer(status, '')
-				},
-			})
-			const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
+		const bucket: { url: string; init: Record<string, unknown> }[] = []
+		const c = new AssetClient({
+			baseUrl: 'http://h',
+			fetch: page.fetch,
+			headers: { authorization: 'Bearer t', 'payday-identity': 'store-1' },
+			directFetch: async (url, init) => {
+				bucket.push({ url, init })
+				return answer(200, '')
+			},
+		})
+		const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
 
-			const a = await c.upload(file)
-			expect(a.body.case === 'ref' && a.body.value.digest, String(status)).toBe(hello)
-			expect(a.body.case === 'ref' && a.body.value.size).toBe(5n)
-			expect(a.name).toBe('hello.txt')
-			expect(bucket).toHaveLength(1)
-			expect(bucket[0]?.url).toBe(signed.url)
-			expect(bucket[0]?.init).toEqual({
-				method: 'PUT',
-				// Exactly what was signed, but the length, which is the body's.
-				headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*', 'x-amz-checksum-sha256': signed.headers['x-amz-checksum-sha256'] },
-				body: file,
-				signal: undefined,
-				credentials: 'omit',
-			})
-		}
+		const a = await c.upload(file)
+		expect(a.body.case === 'ref' && a.body.value.digest).toBe(hello)
+		expect(a.body.case === 'ref' && a.body.value.size).toBe(5n)
+		expect(a.name).toBe('hello.txt')
+		expect(bucket).toHaveLength(1)
+		expect(bucket[0]?.url).toBe(signed.url)
+		expect(bucket[0]?.init).toEqual({
+			method: 'PUT',
+			// Exactly what was signed, but the length, which is the body's.
+			headers: { 'content-type': 'application/octet-stream', 'x-amz-checksum-sha256': signed.headers['x-amz-checksum-sha256'] },
+			body: file,
+			signal: undefined,
+			credentials: 'omit',
+		})
+
+		const unmet = new AssetClient({ baseUrl: 'http://h', fetch: page.fetch, directFetch: async () => answer(412, '') })
+		await caught(unmet.upload(new File(['hello'], 'hello.txt')))
 
 		const refused = new AssetClient({ baseUrl: 'http://h', fetch: page.fetch, directFetch: async () => answer(403, '<Error/>', 'application/xml') })
 		const err = await caught(refused.upload(new File(['hello'], 'hello.txt')))

@@ -398,8 +398,8 @@ is what it is missing. `pdcmd.StaticFiles(c)` is the one for a client already
 made. [Files](files.md#12-from-the-command-line) has an app's wiring of it.
 
 The client asks the server first, with the file's digest and size: a file the
-server holds already is not sent again, and on a store that signs URLs -- S3
--- the bytes go straight to the bucket.
+tenant's namespace holds already is not sent again, and on a store that signs
+URLs -- S3 -- the bytes go straight to the bucket.
 
 An upload goes to the namespace of the caller's own tenant, and a row takes
 only a file uploaded for its own tenant. A caller who writes a row of another

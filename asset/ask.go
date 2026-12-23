@@ -3,13 +3,11 @@ package asset
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/lesomnus/flob"
-	"github.com/lesomnus/otx/log"
 
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
@@ -44,12 +42,20 @@ type ticket struct {
 //     which holds the bytes to the digest and the size the signature covers,
 //     under a key of this namespace's own. Nothing is in the namespace after
 //     it; a claim takes it in ([Store.find]).
-//   - to this server's own upload path, [Store.Upload]'s, for every store
-//     that signs no upload for a namespace -- one that cannot, one that will
-//     not for this file ([flob.ErrPresignUnavailable]: larger than one
-//     request takes, a bucket not shown to check the digest), and one that
-//     failed to sign, which is logged: a client sent here uploads late, and
-//     one refused does not upload at all.
+//   - to this server's own upload path, [Store.Upload]'s, for a store that
+//     cannot sign: a directory, a database, memory.
+//
+// A store that can sign and does not is not the last of those. It is refused,
+// with the cause logged ([Store.sayUnsigned]): one that will not
+// ([flob.ErrPresignUnavailable]: the bucket refused what it was asked, or does
+// not hold bytes to their digest) for [pderr.NoDirectUpload], which an
+// operator has to answer; and one that gave no answer as Unavailable, which
+// waiting may. Sent here instead, every client's files would go through a
+// server whose deployment was made so that they do not -- its bandwidth, its
+// temporary directory, its memory -- and nobody would know until one of them
+// ran out. A deployment that would rather have that says so
+// ([Options.UploadThroughServer]). A file larger than the store takes in one
+// request is [ErrTooLarge] either way.
 //
 // Only the namespace is asked, and nothing is taken into it. Bytes another
 // tenant's namespace holds, or the store's pool, are an upload like any other:
@@ -95,32 +101,38 @@ func (s *Store) ask(ctx context.Context, tenant pdid.Id, d flob.Digest, size int
 	// signature's own.
 	expires := time.Now().Add(s.signUp)
 	up, err := u.PresignUpload(ctx, d, size, s.signUp)
-	switch {
-	case errors.Is(err, flob.ErrAlreadyExists):
+	if errors.Is(err, flob.ErrAlreadyExists) {
 		// In the namespace since the look above: another client's upload
-		// of the same bytes for this tenant, taken in by its claim.
-		t, err := heldTicket(ctx, held, d, size)
-		if errors.Is(err, errUnclaimable) {
-			return here, nil
+		// of the same bytes for this tenant, taken in by its claim. And gone
+		// again, if it is not found now, which is a store to ask again.
+		t, held := heldTicket(ctx, held, d, size)
+		if !errors.Is(held, errUnclaimable) {
+			return t, held
 		}
-		return t, err
+	}
+	if err == nil && (up.URL == "" || up.Method == "") {
+		err = errors.New("the store signed an upload with no URL")
+	}
+
+	switch {
 	case err == nil:
-		if up.URL == "" || up.Method == "" {
-			log.From(ctx).WarnContext(ctx, "asset: the file store signed an upload with no URL; the upload is sent here",
-				slog.String("grpc.method", MethodUpload))
-			return here, nil
-		}
 		return ticket{method: up.Method, url: up.URL, header: up.Header, expires: expires}, nil
-	case errors.Is(err, flob.ErrPresignUnavailable):
-		return here, nil
+	case errors.Is(err, flob.ErrBlobTooLarge):
+		// Whatever a deployment chose: the server's own path is one request
+		// to the store too, and is refused what this was.
+		return ticket{}, &tooLarge{}
 	case ctx.Err() != nil:
 		return ticket{}, failed(ctx, err)
-	default:
-		log.From(ctx).WarnContext(ctx, "asset: the file store did not sign an upload; the upload is sent here",
-			slog.String("grpc.method", MethodUpload),
-			slog.Any("err", err),
-		)
+	}
+
+	s.sayUnsigned(ctx, err)
+	switch {
+	case s.through:
 		return here, nil
+	case errors.Is(err, flob.ErrPresignUnavailable):
+		return ticket{}, errNoDirectUpload
+	default:
+		return ticket{}, errUploadUnanswered
 	}
 }
 

@@ -46,6 +46,12 @@ const (
 	// under for the row's tenant. Upload it, and write the row again.
 	FileNotUploaded Reason = "FILE_NOT_UPLOADED"
 
+	// NoDirectUpload is a file that cannot be sent: it would go straight to
+	// the deployment's file store, and the store will not take it from a
+	// client. No client puts that right, and neither does asking again: say
+	// that files cannot be uploaded now, and tell whoever runs the server.
+	NoDirectUpload Reason = "NO_DIRECT_UPLOAD"
+
 	// NoTenant is a call served as a member of a tenant, or for one, from a
 	// caller who is in none.
 	NoTenant Reason = "NO_TENANT"
@@ -95,6 +101,7 @@ var codeOf = map[Reason]codes.Code{
 	PatchTestFailed:   codes.FailedPrecondition,
 	RowInUse:          codes.FailedPrecondition,
 	FileNotUploaded:   codes.FailedPrecondition,
+	NoDirectUpload:    codes.FailedPrecondition,
 	NoTenant:          codes.FailedPrecondition,
 	TooManyReadable:   codes.FailedPrecondition,
 	RateLimited:       codes.ResourceExhausted,

@@ -144,6 +144,8 @@ export const Reason = {
 	RowInUse: 'ROW_IN_USE',
 	/** `FailedPrecondition`: no file was uploaded under that digest. Upload it first. */
 	FileNotUploaded: 'FILE_NOT_UPLOADED',
+	/** `FailedPrecondition`: the deployment's file store takes no upload from a client. Asking again does not help; tell whoever runs the server. */
+	NoDirectUpload: 'NO_DIRECT_UPLOAD',
 	/** `FailedPrecondition`: the caller is in no tenant, and this is served in one. */
 	NoTenant: 'NO_TENANT',
 	/** `FailedPrecondition`: the caller may read more rows than a `List` that names none is narrowed by. */
