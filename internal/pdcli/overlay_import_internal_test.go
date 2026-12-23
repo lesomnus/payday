@@ -30,7 +30,7 @@ func TestContractImportDiagnosticsAvoidMisleadingSuggestions(t *testing.T) {
 				require.NoError(t, os.WriteFile(p, []byte(body), 0644))
 			}
 			cause := errors.New("app/proto/app/source_svc.g.proto:5:3:cannot find `" + tc.symbol + "` in this scope\n")
-			got := (Gen{Layout: Layout{Root: root}, Out: root}).contractImportHints(cause)
+			got := (Gen{Layout: Layout{Root: root}}).contractImportHints(cause)
 			require.ErrorIs(t, got, cause)
 			if tc.want == "" {
 				require.Equal(t, cause, got)

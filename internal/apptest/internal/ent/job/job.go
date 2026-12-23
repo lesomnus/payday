@@ -3,8 +3,10 @@
 package job
 
 import (
+	"github.com/lesomnus/payday/internal/apptest"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
+	"github.com/protobuf-orm/ent/schema/field"
 )
 
 const (
@@ -18,6 +20,8 @@ const (
 	FieldIssuerId = "issuer_id"
 	// FieldCompleted holds the string denoting the completed field in the database.
 	FieldCompleted = "completed"
+	// FieldItems holds the string denoting the items field in the database.
+	FieldItems = "items"
 	// FieldDateUpdated holds the string denoting the date_updated field in the database.
 	FieldDateUpdated = "date_updated"
 	// FieldDateCreated holds the string denoting the date_created field in the database.
@@ -43,6 +47,7 @@ var Columns = []string{
 	FieldRobotId,
 	FieldIssuerId,
 	FieldCompleted,
+	FieldItems,
 	FieldDateUpdated,
 	FieldDateCreated,
 	FieldTenantId,
@@ -57,6 +62,13 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// ValueScanner of all Job fields.
+	ValueScanner struct {
+		Items field.TypeValueScanner[[]*apptest.Job_Item]
+	}
+)
 
 // OrderOption defines the ordering options for the Job queries.
 type OrderOption func(*sql.Selector)

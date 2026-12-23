@@ -9,10 +9,12 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/lesomnus/payday/internal/apptest"
 	entjob "github.com/lesomnus/payday/internal/apptest/internal/ent/job"
 	"github.com/lesomnus/payday/internal/apptest/internal/ent/predicate"
 	"github.com/protobuf-orm/ent/dialect/sql"
 	"github.com/protobuf-orm/ent/dialect/sql/sqlgraph"
+	"github.com/protobuf-orm/ent/dialect/sql/sqljson"
 	"github.com/protobuf-orm/ent/schema/field"
 )
 
@@ -69,6 +71,24 @@ func (_u *JobUpdate) SetNillableCompleted(v *bool) *JobUpdate {
 	if v != nil {
 		_u.SetCompleted(*v)
 	}
+	return _u
+}
+
+// SetItems sets the "items" field.
+func (_u *JobUpdate) SetItems(v []*apptest.Job_Item) *JobUpdate {
+	_u.mutation.SetItems(v)
+	return _u
+}
+
+// AppendItems appends value to the "items" field.
+func (_u *JobUpdate) AppendItems(v []*apptest.Job_Item) *JobUpdate {
+	_u.mutation.AppendItems(v)
+	return _u
+}
+
+// ClearItems clears the value of the "items" field.
+func (_u *JobUpdate) ClearItems() *JobUpdate {
+	_u.mutation.ClearItems()
 	return _u
 }
 
@@ -162,6 +182,27 @@ func (_u *JobUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if e, ok := _u.mutation.FieldExpr(entjob.FieldCompleted); ok {
 		_spec.SetField(entjob.FieldCompleted, field.TypeBool, e)
 	}
+	if value, ok := _u.mutation.Items(); ok {
+		vv, err := entjob.ValueScanner.Items.Value(value)
+		if err != nil {
+			return 0, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return 0, err
+		}
+		_spec.SetField(entjob.FieldItems, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entjob.FieldItems); ok {
+		_spec.SetField(entjob.FieldItems, field.TypeJson, e)
+	}
+	if value, ok := _u.mutation.AppendedItems(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, entjob.FieldItems, value)
+		})
+	}
+	if _u.mutation.ItemsCleared() {
+		_spec.ClearField(entjob.FieldItems, field.TypeJson)
+	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entjob.FieldDateUpdated, field.TypeTime, value)
 	}
@@ -232,6 +273,24 @@ func (_u *JobUpdateOne) SetNillableCompleted(v *bool) *JobUpdateOne {
 	if v != nil {
 		_u.SetCompleted(*v)
 	}
+	return _u
+}
+
+// SetItems sets the "items" field.
+func (_u *JobUpdateOne) SetItems(v []*apptest.Job_Item) *JobUpdateOne {
+	_u.mutation.SetItems(v)
+	return _u
+}
+
+// AppendItems appends value to the "items" field.
+func (_u *JobUpdateOne) AppendItems(v []*apptest.Job_Item) *JobUpdateOne {
+	_u.mutation.AppendItems(v)
+	return _u
+}
+
+// ClearItems clears the value of the "items" field.
+func (_u *JobUpdateOne) ClearItems() *JobUpdateOne {
+	_u.mutation.ClearItems()
 	return _u
 }
 
@@ -354,6 +413,27 @@ func (_u *JobUpdateOne) sqlSave(ctx context.Context) (_node *Job, err error) {
 	}
 	if e, ok := _u.mutation.FieldExpr(entjob.FieldCompleted); ok {
 		_spec.SetField(entjob.FieldCompleted, field.TypeBool, e)
+	}
+	if value, ok := _u.mutation.Items(); ok {
+		vv, err := entjob.ValueScanner.Items.Value(value)
+		if err != nil {
+			return nil, err
+		}
+		if vv, err = field.JsonValue(vv); err != nil {
+			return nil, err
+		}
+		_spec.SetField(entjob.FieldItems, field.TypeJson, vv)
+	}
+	if e, ok := _u.mutation.FieldExpr(entjob.FieldItems); ok {
+		_spec.SetField(entjob.FieldItems, field.TypeJson, e)
+	}
+	if value, ok := _u.mutation.AppendedItems(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, entjob.FieldItems, value)
+		})
+	}
+	if _u.mutation.ItemsCleared() {
+		_spec.ClearField(entjob.FieldItems, field.TypeJson)
 	}
 	if value, ok := _u.mutation.DateUpdated(); ok {
 		_spec.SetField(entjob.FieldDateUpdated, field.TypeTime, value)

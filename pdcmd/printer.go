@@ -132,8 +132,8 @@ func withEmptyItems(m proto.Message, fd protoreflect.FieldDescriptor) ([]byte, e
 }
 
 // emptyItems is the field of a list answer's rows when it holds none, and nil
-// for anything else: a list answer that has rows, a `Get`'s entity, a message
-// with no `items`.
+// for anything else: a list answer that has rows, a `Get`'s entity whatever its
+// fields are called, a message with no `items`.
 //
 // An empty list is a list. Every encoder here writes a repeated field that is
 // empty as nothing, so `-o json` of a list with no rows was `{}`: a script
@@ -141,13 +141,10 @@ func withEmptyItems(m proto.Message, fd protoreflect.FieldDescriptor) ([]byte, e
 // nothing in it looked like no answer. So the printers that write the answer's
 // structure -- json, protojson, prototext, and a template, which reads json's
 // document -- say the key with nothing in it. Recognised as [Rows] recognises a
-// list, by `items`.
+// list, by [itemsOf].
 func emptyItems(m protoreflect.Message) protoreflect.FieldDescriptor {
-	fd := m.Descriptor().Fields().ByName("items")
-	if fd == nil || !fd.IsList() || fd.Kind() != protoreflect.MessageKind {
-		return nil
-	}
-	if m.Get(fd).List().Len() > 0 {
+	fd := itemsOf(m.Descriptor())
+	if fd == nil || m.Get(fd).List().Len() > 0 {
 		return nil
 	}
 
@@ -287,16 +284,38 @@ func table(wide, header bool, opts ...PrintOptions) Printer {
 	})
 }
 
+// itemsOf is the field of a list response that holds its rows, and nil for a
+// message that is not one.
+//
+// It is a repeated message field called `items`, of a message that is not an
+// entity. The name alone does not say it: an entity may keep a list of its own
+// under that word -- the parts of an order, the lines of an invoice -- and it
+// is the row, with its items a field of it like any other. A generated list
+// response is never an entity, and neither is the answer of an RPC an app wrote
+// in the same shape, which is a list as well.
+func itemsOf(d protoreflect.MessageDescriptor) protoreflect.FieldDescriptor {
+	if entityMessage(d) {
+		return nil
+	}
+
+	fd := d.Fields().ByName("items")
+	if fd == nil || !fd.IsList() || fd.Kind() != protoreflect.MessageKind {
+		return nil
+	}
+
+	return fd
+}
+
 // Rows answers with what a printer should show one line per.
 //
 // A `Get` answers with the entity itself and a `List` answers with a response
 // that holds them, so this looks for the repeated message field a list response
-// has -- `items` -- and falls back to the message itself. Both are one code
+// has -- `items`, see [itemsOf] -- and falls back to the message itself. Both are one code
 // path afterwards, which is why `-o name` and `-o table` work on a `get`
 // without saying anything about it.
 func Rows(m proto.Message) []protoreflect.Message {
 	v := m.ProtoReflect()
-	if fd := v.Descriptor().Fields().ByName("items"); fd != nil && fd.IsList() && fd.Kind() == protoreflect.MessageKind {
+	if fd := itemsOf(v.Descriptor()); fd != nil {
 		l := v.Get(fd).List()
 		vs := make([]protoreflect.Message, 0, l.Len())
 		for i := range l.Len() {

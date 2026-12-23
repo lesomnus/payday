@@ -300,7 +300,7 @@ what this schema no longer declares as it was. ...
 A key the lock does not know is refused rather than dropped: the lock is
 written back, and one dropped on the way in is a record gone without a word.
 
-Commit it. `pd gen --check` regenerates it like everything else it writes, so
+Commit it. `pd gen --check` compares it like everything else `pd gen` writes, so
 a lock behind its schema fails CI the way a stale generated file does, and `pd
 doctor` makes the same comparison and writes nothing
 ([§13](#13-what-pd-doctor-asks)).

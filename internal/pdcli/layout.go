@@ -133,6 +133,10 @@ type Layout struct {
 	// an app that declared none: whether payday's `SearchStale` is written into
 	// it, and at which domain (payday#379). See [SearchQueue].
 	SearchQueue *SearchQueue
+
+	// stage is set on the layout of a copy of an app, which is what a check
+	// generates in, and nil on an app's own. See [Layout.app].
+	stage *stage
 }
 
 // The names under [Layout.Root]. They are constants rather than fields for the
@@ -482,7 +486,7 @@ func PaydayVersion(l Layout) string {
 	// In the app rather than wherever `pd` was launched from. The module graph
 	// this is asking about is the app's, and `pd` is often not in it.
 	cmd := exec.Command("go", "list", "-m", "-f", "{{if not .Replace}}{{.Version}}{{end}}", version.Module)
-	cmd.Dir = l.Work
+	cmd.Dir = l.app().Work
 
 	out, err := cmd.Output()
 	if err != nil {

@@ -82,7 +82,7 @@ func cmdSearch(t *Tree, md protoreflect.MethodDescriptor, a *after) *xli.Command
 		Brief: "find rows of any type by a fragment of what they are found by",
 
 		Flags: flg.Flags{
-			flgOutput(r.opts.def()), flgZone(), flgInput(),
+			flgOutput(r.opts), flgZone(), flgInput(),
 			&flg.Strings{Name: "type", Alias: 't', Brief: `a type to search, by its command's word ("robot") or its message's full name ("app.Robot"); every type that declares a search when none`},
 			&flg.Strings{Name: "field", Alias: 'f', Brief: "a field to match, by name; every declared field when none"},
 			&flg.Strings{Name: "label-key", Brief: "of a map<string, string> field, a key whose value is matched; every key when none"},
@@ -230,8 +230,8 @@ func why(r pdpb.SearchIncomplete_Reason) string {
 
 // searchPrinter is what `-o` asked for, for a search: the table of hits for
 // `pretty`, `table` and `wide`, the identifiers for `name`, and anything else
-// as [runner.printer] answers it. A format the app supplied under one of these
-// names is the app's, as it is for every command; so is a renderer for the
+// as [runner.printer] answers it. A format the app supplied under a name it
+// may replace is the app's, as it is for every command; so is a renderer for the
 // answer, when nothing was asked for.
 func (r *runner) searchPrinter(cmd *xli.Command) (Printer, error) {
 	name, _ := flg.Find[string](cmd, "output")
