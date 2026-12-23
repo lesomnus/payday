@@ -38,7 +38,7 @@ import (
 // answered it the same way -- the human format is the one with work in it, and
 // the exact serialisations are behind `-o`.
 //
-// `-o text` is still prototext, unchanged. When the question is what is
+// `-o prototext` is still prototext, unchanged. When the question is what is
 // actually on the wire, that is the answer, and this is not it.
 //
 // # What it knows
