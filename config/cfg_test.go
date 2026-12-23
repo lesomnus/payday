@@ -89,18 +89,23 @@ audit:
 		var c App
 		s, err := cfg.New("acme", &c, cfg.WithPaths()).Load("", []string{
 			"ACME_DB_DSN=postgres://app:hunter2@db/app",
-			// The database `migrate plan` works migrations out on has a
-			// password like any other, under a name that is not `dsn`.
-			"ACME_DB_DEV_DSN=postgres://app:devsecret@db/dev",
 		})
 		x.NoError(err)
 
 		b := &strings.Builder{}
 		x.NoError(s.Print(b))
 		x.NotContains(b.String(), "hunter2")
-		x.NotContains(b.String(), "devsecret")
 		x.Contains(b.String(), "postgres://app:<redacted>@db/app")
-		x.Contains(b.String(), "postgres://app:<redacted>@db/dev")
+	})
+	t.Run("a key payday does not have is refused by its name", func(t *testing.T) {
+		for _, c := range []struct{ block, key, value string }{
+			{"server", "allow_reflection", "true"},
+			{"db", "dev_dsn", "postgres://app@db/dev"},
+		} {
+			p := write(t, t.TempDir(), "acme.yaml", c.block+":\n  "+c.key+": "+c.value+"\n")
+			_, err := cfg.New("acme", &App{}).Load(p, nil)
+			require.ErrorContains(t, err, c.block+"."+c.key+": nothing reads this key")
+		}
 	})
 	t.Run("config leaves out a block nothing in it was said about", func(t *testing.T) {
 		x := require.New(t)

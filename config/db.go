@@ -43,11 +43,6 @@ type DbConfig struct {
 	// "file:data.db?_pragma=foreign_keys(1)".
 	Dsn string `yaml:"dsn"`
 
-	// DevDsn names the dev database that `migrate plan` works out the
-	// migrations with. It is emptied every time it is used, so it must not be
-	// a database that holds anything.
-	DevDsn string `yaml:"dev_dsn"`
-
 	// MaxOpenConns limits the number of open connections to the database.
 	// Zero means unlimited.
 	MaxOpenConns int `yaml:"max_open_conns"`

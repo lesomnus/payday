@@ -40,10 +40,8 @@ func TestServerConfig(t *testing.T) {
 		// be wrong.
 		x.Len(vs, 1)
 
-		// And what a caller may reach for is off: an unwritten field is a
-		// deployment that did not ask, and neither of these is served to
-		// somebody who did not.
-		x.False(c.AllowReflection)
+		// And the general writes are closed: an unwritten field is a
+		// deployment that did not ask.
 		x.NotNil(c.Closed())
 	})
 	t.Run("what is said is given", func(t *testing.T) {
@@ -110,14 +108,14 @@ func TestServerConfig(t *testing.T) {
 
 		var c Config
 		_, err := cfg.New("acme", &c, cfg.WithPaths()).Load("", []string{
-			"ACME_SERVER_ALLOW_REFLECTION=true",
+			"ACME_SERVER_ALLOW_GENERAL_WRITES=true",
 			"ACME_SERVER_MAX_RECV_MSG_SIZE=1048576",
 			"ACME_SERVER_KEEPALIVE_MAX_CONNECTION_AGE=30m",
 			"ACME_SERVER_LIMIT_RATE=50",
 		})
 		x.NoError(err)
 
-		x.True(c.Server.AllowReflection)
+		x.True(c.Server.AllowGeneralWrites)
 		x.Equal(1<<20, c.Server.MaxRecvMsgSize)
 		x.Equal(30*time.Minute, c.Server.Keepalive.MaxConnectionAge)
 		// The number a deployment is most likely to want to move without

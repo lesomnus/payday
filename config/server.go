@@ -54,15 +54,6 @@ type ServerConfig struct {
 	// answer.
 	Timeout time.Duration `yaml:"timeout"`
 
-	// AllowReflection serves the reflection service, which is what lets grpcurl
-	// and the like ask the server what it offers without holding the protobuf
-	// definitions.
-	//
-	// Handy, and a listing of every RPC there is. What is unwritten is off, so
-	// a deployment that trimmed its file down to what it meant does not serve
-	// it by having forgotten to say no.
-	AllowReflection bool `yaml:"allow_reflection"`
-
 	// AllowGeneralWrites serves `Patch` and `Apply`, the two RPCs every
 	// generated service has that can write anything the schema holds. It is
 	// **off** unless it is turned on, and turning it on is a decision about the
