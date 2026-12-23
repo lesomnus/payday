@@ -657,8 +657,12 @@ That layer is on both stacks, the ungated one included. A trail somebody can
 edit is evidence of nothing.
 
 What it records: who acted, which tenant held them, what changed, which tenant
-held *that*, the RPC the caller asked for, the patch, and the row as it was when
-the event was over.
+held *that*, the RPC the caller asked for, the numbers of the fields the write
+set, and the document it was compiled from. How much of the row that is, is
+`audit.content`, for the whole trail or per kind: `patch` is the default and
+what was just said, `fields` keeps the numbers alone, and `value` adds the whole
+row as the write left it
+([what a row holds](../runtime.md#what-a-row-holds-is-the-other-setting-92)).
 
 It is filed under the **object's** tenant, not the actor's. A headquarters
 operator changing a customer's row leaves a record the customer can read, and
@@ -677,17 +681,18 @@ that erasing one erases the record of what was done in it.
 **A hard erase is the one exception to the filing.** The row is gone before the
 recorder runs, so there is no object tenant left to read: the record goes under
 the *actor's* tenant, which is the last thing known about it, and `value` is
-empty. A soft erase keeps its row, so its record is filed like every other write
-and `value` is the whole of that row with the erase stamp on — everything of the
-moment before, plus what the erase wrote: the stamp, and the version column
-beside it for an entity that carries one, since an erase is a write like any
-other.
+empty at every level. A soft erase keeps its row, so its record is filed like
+every other write, and at the level `value` it holds the whole of that row with
+the erase stamp on — everything of the moment before, plus what the erase wrote:
+the stamp, and the version column beside it for an entity that carries one,
+since an erase is a write like any other.
 
-A field declared `secret` is **not** in it. The layer that clears those on the
-way out is in front of the sink and the recorder is behind it — deliberately, so
-a row is recorded as it was written rather than as somebody was allowed to see
-it. That is right for every column but a verifier, which in the trail would be a
-second copy of itself, in the one table nothing erases.
+A field declared `personal` or `secret` is on the trail as a value at **no**
+level: what it was set to is taken out of the document and out of the row, and
+that it was set is still there, by its number. The recorder does it itself. The
+layer that clears a `secret` on the way out to a caller is in front of the sink
+and the recorder is behind it, so nothing else would — and the trail is the one
+table no correction and no erase reaches.
 
 Reads go through `AuditService.List`, filtered by object, actor, object tenant,
 actor tenant, or counterpart tenant, and by what a line says about itself: the
@@ -742,21 +747,24 @@ an auditing role in your `gate.Policy`;
 
 ### What the trail is not
 
-**It records writes.** A read leaves nothing here, and that is not an omission
-to fix by widening it: `object_id` is the thing that changed, `patch` is the
+**It records writes.** A read leaves nothing here. Who *saw* somebody's data is
+the [access record](../runtime.md#the-access-record-111), a table of its own
+beside the trail, `Access`, which `pd new` wires: a row for each call that
+carried a field declared `personal`, with who called, from where, whose data and
+how it ended. The trail is not widened to hold reads: `object_id` is the thing that changed, `patch` is the
 delta and `value` is the state, and a `List` has none of the three. Reads also
 outnumber writes by orders of magnitude, and mixing them turns "what happened to
 this row" into a scan of the one table that never stops growing.
 
-Auditing reads is a real requirement in some deployments — who *looked at* a
-record is the event that matters when the harm is disclosure rather than change.
-Every system that does it keeps it separate: Kubernetes' audit is a log with a
+A read of a row that holds nobody's data is on neither. A deployment that has to
+say who *looked at* one keeps a stream of its own, and every system that does
+keeps it separate: Kubernetes' audit is a log with a
 level per rule, and its recommended policy records reads as metadata only, never
 the response; CloudTrail splits management events from data events and bills
 them apart.
 
-So if you need it, it is a second stream and not this table. What makes it an
-audit record is not where it is stored but three properties:
+What makes such a stream an audit record is not where it is stored but three
+properties:
 
 | | |
 | --- | --- |
@@ -772,8 +780,8 @@ synchronous pipeline gets that, unmodified.
 
 payday's part is the one you cannot configure your way to: an `authenticated`
 line for **every call it serves**, at a level a deployment keeps — who, from
-which credential type, in which tenant. That is the read-shaped event most
-deployments want, and the delivery guarantee is yours to choose.
+which credential type, in which tenant. It says that a call was made and not
+what it answered; the delivery guarantee is yours to choose.
 
 ---
 
@@ -785,13 +793,15 @@ is a refusal are in
 [the schema guide](schema.md#erasure--required-one-way-or-the-other). What the
 choice costs *here* is the trail.
 
-Soft keeps the row, so the erasure is filed under the tenant that held it and
-its `value` is that row as the erase left it — which is the bill as much as the
-benefit: the trail outlives what it names, so what a softly erased row held is
-still readable there, and an obligation to destroy data is answered by a
-retention policy rather than by the erase. Hard leaves nothing to read, so the
-record goes under the actor's tenant with an empty `value` (§8), and what the
-row held survives only in the trail of the writes before it.
+Soft keeps the row, so the erasure is filed under the tenant that held it, and at
+the content level `value` it keeps that row as the erase left it. Hard leaves
+nothing to read, so the record goes under the actor's tenant with an empty
+`value` (§8).
+
+Either way the trail outlives what it names: what the writes before the erase
+said is still readable there, at the level the deployment keeps and less every
+field declared `personal` or `secret`. An obligation to destroy the rest is
+answered by a retention policy rather than by the erase.
 
 ---
 
@@ -884,6 +894,10 @@ Before a deployment is reachable by anyone:
       wall.
 - [ ] An entity whose second edge must land in the same tenant as its first says
       `agrees:`. The gate does not ask that question and cannot.
+- [ ] If the trail has to show that nobody edited the rows past the servers,
+      `audit.digest.key` is set -- `audit.digest.since` says when, if there were
+      writes before it -- and something runs the check on a schedule
+      ([showing that the archive is what it was](operator.md#6-showing-that-the-archive-is-what-it-was)).
 
 ---
 
