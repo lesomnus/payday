@@ -308,8 +308,6 @@ func (c *Client) ask(ctx context.Context, p, digest string, size int64) (*asked,
 
 // direct sends `body`, `size` bytes, by the request a store signed: made
 // anew, with exactly the headers the server said and nothing of the app's.
-// A 412 is the store holding the bytes already -- another upload of the same
-// file got there first -- which is what this was for.
 func (c *Client) direct(ctx context.Context, to *uploadTo, body io.Reader, size int64) error {
 	if err := storeURL(to.URL); err != nil {
 		return err
@@ -345,7 +343,7 @@ func (c *Client) direct(ctx context.Context, to *uploadTo, body io.Reader, size 
 	defer res.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 
-	if res.StatusCode/100 == 2 || res.StatusCode == http.StatusPreconditionFailed {
+	if res.StatusCode/100 == 2 {
 		return nil
 	}
 

@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/lesomnus/payday/internal/s3test"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 )
@@ -48,32 +48,14 @@ func eachKind(t *testing.T, fn func(t *testing.T, stores *recorded, direct bool)
 	})
 }
 
-// s3Stores is a pool on the S3 service PDTEST_S3 names --
-// `http://<access key>:<secret>@host:port/<bucket>`, path-style, as the
-// Versity S3 Gateway is -- under a prefix of its own, and the requests it sends
-// the service.
+// s3Stores is a pool on the S3 service PDTEST_S3 names ([s3test.Config]), and
+// the requests it sends the service.
 func s3Stores(t *testing.T) (*flob.S3Stores, *s3Requests) {
 	t.Helper()
-	v := os.Getenv("PDTEST_S3")
-	if v == "" {
-		t.Skip("PDTEST_S3 names no S3 service")
-	}
-	u, err := url.Parse(v)
-	require.NoError(t, err)
-	secret, _ := u.User.Password()
-	bucket := strings.Trim(u.Path, "/")
-	require.NotEmpty(t, bucket, "PDTEST_S3 names no bucket")
-
-	prefix := fmt.Sprintf("pdtest-%d/", time.Now().UnixNano())
-	sent := &s3Requests{base: "/" + bucket + "/" + prefix}
-	stores, err := flob.NewS3Stores(flob.S3Config{
-		Endpoint:     u.Scheme + "://" + u.Host,
-		Bucket:       bucket,
-		Prefix:       prefix,
-		Credentials:  flob.Credentials{AccessKeyID: u.User.Username(), SecretAccessKey: secret},
-		UsePathStyle: true,
-		Client:       &http.Client{Transport: sent},
-	})
+	c := s3test.Config(t)
+	sent := &s3Requests{base: "/" + c.Bucket + "/" + c.Prefix}
+	c.Client = &http.Client{Transport: sent}
+	stores, err := flob.NewS3Stores(c)
 	require.NoError(t, err)
 
 	return stores, sent
@@ -209,12 +191,19 @@ func (s recordedUploader) TakeUpload(ctx context.Context, m flob.Meta) (flob.Met
 	return u.TakeUpload(ctx, m)
 }
 
+func (s recordedUploader) DropUploads(ctx context.Context) error {
+	s.of.note("DropUploads", s.ns)
+	u, _ := flob.AsNamespaceUploader(s.Store)
+	return u.DropUploads(ctx)
+}
+
 // bucketStores is stores whose namespaces a client uploads straight to, as
 // flob's S3 stores' do ([flob.NamespaceUploader]), over a memory pool: a PUT
 // signed for `/up/<namespace>/<digest>` of a bucket that holds the body to
 // the checksum the request says, and a take that adds a namespace's own
 // upload to it and nobody else's. `fail` makes every signature fail, and
-// `unavailable` makes each one [flob.ErrPresignUnavailable].
+// `unavailable` makes each one [flob.ErrPresignUnavailable]; `held` has each
+// say the namespace holds the file, which nothing else says.
 type bucketStores struct {
 	*flob.MemStores
 	srv *httptest.Server
@@ -223,6 +212,7 @@ type bucketStores struct {
 	ups         map[string][]byte
 	fail        bool
 	unavailable bool
+	held        bool
 	signed      int
 }
 
@@ -276,6 +266,10 @@ func (s bucketStore) PresignUpload(ctx context.Context, d flob.Digest, size int6
 		return flob.PresignedUpload{}, fmt.Errorf("the bucket is away")
 	case s.of.unavailable:
 		return flob.PresignedUpload{}, flob.ErrPresignUnavailable
+	case s.of.held:
+		return flob.PresignedUpload{}, flob.ErrAlreadyExists
+	case size > 5<<30:
+		return flob.PresignedUpload{}, flob.ErrBlobTooLarge
 	}
 	if _, err := s.Store.Stat(ctx, d); err == nil {
 		return flob.PresignedUpload{}, flob.ErrAlreadyExists
@@ -314,6 +308,26 @@ func (s bucketStore) TakeUpload(ctx context.Context, m flob.Meta) (flob.Meta, er
 	delete(s.of.ups, s.key(m.Digest))
 	got.Size = int64(len(v))
 	return got, err
+}
+
+// Erase takes the namespace's own upload with the file, as flob's S3 store
+// does.
+func (s bucketStore) Erase(ctx context.Context, d flob.Digest) error {
+	s.of.mu.Lock()
+	delete(s.of.ups, s.key(d))
+	s.of.mu.Unlock()
+	return s.Store.Erase(ctx, d)
+}
+
+func (s bucketStore) DropUploads(ctx context.Context) error {
+	s.of.mu.Lock()
+	defer s.of.mu.Unlock()
+	for k := range s.of.ups {
+		if strings.HasPrefix(k, s.ns+"/") {
+			delete(s.of.ups, k)
+		}
+	}
+	return nil
 }
 
 // put sends `b` by the request `tk` says, as a client sends it to a URL a
@@ -627,7 +641,9 @@ func TestAnUploadStraightToTheBucketIsTheTenantsOwn(t *testing.T) {
 // TestTheDirectUploadThroughTheHandler: what an ask answers through the
 // handler on a store that signs uploads is a URL for the namespace the path
 // names, and a PUT to it followed by the claim of a row of that tenant is the
-// file; the same PUT does not make the file another tenant's.
+// file; the same PUT does not make the file another tenant's. Of a bucket the
+// download is a redirect to it, which has the bytes and none of which this
+// server sent.
 func TestTheDirectUploadThroughTheHandler(t *testing.T) {
 	eachKind(t, func(t *testing.T, stores *recorded, direct bool) {
 		if !direct {
@@ -656,14 +672,16 @@ func TestTheDirectUploadThroughTheHandler(t *testing.T) {
 		_, err = s.Claim(t.Context(), b, ref(d, 0))
 		x.NoError(err)
 
-		res, got := do(t, http.MethodGet, srv.URL+"/assets/"+b.String()+"/"+d, nil)
-		if res.StatusCode == http.StatusTemporaryRedirect {
-			// S3's: the bytes are the bucket's to serve.
-			x.NotEmpty(res.Header.Get("Location"))
-		} else {
-			x.Equal(http.StatusOK, res.StatusCode, string(got))
-			x.Equal(content, got)
+		res, got := sendTo(t, http.MethodGet, srv.URL+"/assets/"+b.String()+"/"+d, "", nil)
+		if _, signs := flob.AsPresigner(stores.Stores.Use(NamespaceOf(b))); signs {
+			x.Equal(http.StatusTemporaryRedirect, res.StatusCode, got)
+			x.NotContains(got, string(content))
+			at := res.Header.Get("Location")
+			x.NotContains(at, srv.URL)
+			res, got = sendTo(t, http.MethodGet, at, "", nil)
 		}
+		x.Equal(http.StatusOK, res.StatusCode, got)
+		x.Equal(string(content), got)
 		res, _ = do(t, http.MethodGet, srv.URL+"/assets/"+c.String()+"/"+d, nil)
 		x.Equal(http.StatusNotFound, res.StatusCode)
 	})

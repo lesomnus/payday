@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/lesomnus/flob"
-	"github.com/lesomnus/otx/log"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -162,10 +160,8 @@ func TestAnAskIsHeldToTheLimit(t *testing.T) {
 
 // TestAnAskOfAStoreThatSignsUploads: a file the namespace does not hold is
 // sent straight to the store, by the request it signed for the namespace,
-// good for UploadTTL -- whether another tenant holds it or not; one the
-// namespace holds is nothing to send and signs nothing; and a store that will
-// not sign, or failed to, sends the client to this server's own upload path
-// -- the second logged.
+// good for UploadTTL -- whether another tenant holds it or not; and one the
+// namespace holds is nothing to send and signs nothing.
 func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	x := require.New(t)
 	stores := newBucketStores(t)
@@ -207,28 +203,6 @@ func TestAnAskOfAStoreThatSignsUploads(t *testing.T) {
 	x.Equal(http.StatusOK, res.StatusCode, string(b))
 	x.NotNil(a.Asset, string(b))
 	x.Zero(stores.signed)
-
-	more := []byte("not signed")
-	stores.unavailable = true
-	res, a, b = ask(t, srv.URL, "/assets/", askBody(more))
-	x.Equal(http.StatusOK, res.StatusCode, string(b))
-	x.Equal(http.MethodPost, a.Upload.Method)
-	x.Equal("/assets/"+tenant.String(), a.Upload.URL)
-
-	var logged bytes.Buffer
-	ctx := log.Into(context.Background(), slog.New(slog.NewTextHandler(&logged, nil)))
-	stores.unavailable, stores.fail = false, true
-	mux := http.NewServeMux()
-	NewHandler(ctx, s, as(tenant, tenant)).Mount(mux)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/assets/", strings.NewReader(askBody(more)))
-	x.NoError(err)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-	x.Equal(http.StatusOK, w.Code, w.Body.String())
-	x.Contains(w.Body.String(), `"url":"/assets/`+tenant.String()+`"`)
-	x.Contains(logged.String(), "did not sign an upload")
-	x.NotContains(w.Body.String(), "away")
 }
 
 // TestADownloadToldWhereTheFileIs: a GET that accepts JSON alone is answered

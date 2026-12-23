@@ -1734,9 +1734,10 @@ row still refers to and says so; and the trail's half, `Policy.Forget`, which
 finds nothing of a file field declared `personal` to blank, its digest
 included, since such a field is on the trail at no level. A tenant leaving is
 `s.Assets.Empty(ctx, tenant)` beside `PurgeTenant`. An erased file cannot be
-downloaded from the tenant's namespace from the moment it returns, nor claimed
-again while no other namespace holds the same bytes -- a claim takes a file
-from wherever the store holds it; its bytes are gone at once on a memory
+downloaded from the tenant's namespace from the moment it returns, nor claimed again
+for that tenant, though another holds the same bytes -- a claim takes a file
+from the tenant's own namespace and its own uploads; a URL a bucket signed
+before works until it expires; its bytes are gone at once on a memory
 store, as a rule on a directory store, and on any store by the store's
 reclaim.
 

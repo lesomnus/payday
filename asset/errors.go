@@ -20,6 +20,8 @@ import (
 var ErrTooLarge = errors.New("asset: larger than the server takes in one upload")
 
 type tooLarge struct {
+	// limit is the server's own; zero is that the store takes no file so
+	// large in one request.
 	limit int64
 }
 
@@ -28,6 +30,10 @@ func (e *tooLarge) Error() string { return ErrTooLarge.Error() }
 func (e *tooLarge) Is(target error) bool { return target == ErrTooLarge }
 
 func (e *tooLarge) GRPCStatus() *status.Status {
+	if e.limit == 0 {
+		return status.Convert(pderr.Refusef(pderr.TooLarge, "the file is larger than the file store takes in one upload"))
+	}
+
 	return status.Convert(pderr.Refusef(pderr.TooLarge, "the upload is larger than the %d bytes the server takes", e.limit))
 }
 

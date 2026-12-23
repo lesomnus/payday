@@ -236,6 +236,7 @@ so nothing should compare one.
 | `PATCH_TEST_FAILED` | `FailedPrecondition` | the row is not at the version, or not in the state, the `Patch` or `Apply` tests for | read it again, and show the difference or write again |
 | `ROW_IN_USE` | `FailedPrecondition` | another row still names the one to be erased | erase or move what names it first |
 | `FILE_NOT_UPLOADED` | `FailedPrecondition` | nothing was uploaded under this digest for the row's tenant | upload the file, and write the row again |
+| `NO_DIRECT_UPLOAD` | `FailedPrecondition` | a file goes straight to the deployment's file store, and [the store will not take it](files.md#a-bucket-that-will-not-sign) | do not ask again, nor send the bytes elsewhere: say that files cannot be uploaded now, and tell whoever runs the server |
 | `NO_TENANT` | `FailedPrecondition` | the caller is in no tenant, and this is served in one | join one, or name the tenant where the call takes a name |
 | `TOO_MANY_READABLE` | `FailedPrecondition` | the caller may read more rows than a `List` that names none [is narrowed by](relationships.md#a-list-that-names-no-rows) | name the rows |
 | `RATE_LIMITED` | `ResourceExhausted` | the caller asks faster than it may | wait as long as it says, and send the same call |

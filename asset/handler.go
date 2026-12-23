@@ -137,7 +137,9 @@ const (
 // all, until `expires`. The bytes are then the namespace's own upload, which a
 // claim of a row of that tenant takes in, and nobody else's. The third is
 // this server's own upload path, with the identifier in it, where the bytes
-// are sent as above. A URL that is a path is this server's; any other is not,
+// are sent as above: a store that cannot sign. One that can and does not is a
+// refusal ([pderr.NoDirectUpload], or Unavailable where it gave no answer). A
+// URL that is a path is this server's; any other is not,
 // and is sent nothing of the app's.
 //
 // Which is asked of that namespace alone: a digest another tenant holds is
