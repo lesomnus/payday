@@ -3,7 +3,11 @@ package cmd_test
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
@@ -12,6 +16,7 @@ import (
 
 	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/internal/s3test"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 
@@ -117,6 +122,64 @@ func TestEraseNowPassesOverWhatARowRefersTo(t *testing.T) {
 
 	x.False(k.downloaded(t, k.Tenant, gone.GetRef().GetDigest()))
 	x.True(k.downloaded(t, k.Tenant, held), "erased while a row refers to it")
+}
+
+// TestEraseNowOnABucket: the same where the files are in a bucket a client
+// uploads straight to. What goes is gone for a claim too, though the same
+// bytes were sent again and wait in the bucket for a row, or never had one.
+func TestEraseNowOnABucket(t *testing.T) {
+	x := require.New(t)
+	stores := s3test.Stores(t)
+	b, ctx := buildFrom(t, cmd.Config{
+		Db:          dbOf(t),
+		Watch:       config.WatchConfig{Broker: config.BrokerMemory},
+		AssetStores: stores,
+	})
+	k := &keep{built: b, ctx: ctx, stores: stores}
+	at, ok := flob.AsNamespaceUploader(stores.Use(asset.NamespaceOf(k.Tenant)))
+	x.True(ok)
+
+	// sign is a request that sends `content` straight to the bucket for the
+	// tenant, as an ask answers one, and what sends it.
+	sign := func(content string) (d string, send func()) {
+		digest := flob.DigestFromBytes([]byte(content))
+		up, err := at.PresignUpload(ctx, digest, int64(len(content)), time.Minute)
+		x.NoError(err)
+		return string(digest), func() {
+			req, err := http.NewRequestWithContext(ctx, up.Method, up.URL, strings.NewReader(content))
+			x.NoError(err)
+			for n, v := range up.Header {
+				if n != "Content-Length" {
+					req.Header[n] = v
+				}
+			}
+			res, err := http.DefaultClient.Do(req)
+			x.NoError(err)
+			defer res.Body.Close()
+			said, _ := io.ReadAll(res.Body)
+			x.Equal(2, res.StatusCode/100, string(said))
+		}
+	}
+	claim := func(d string) error {
+		_, err := k.Assets.Claim(ctx, k.Tenant, pdpb.Asset_builder{Ref: pdpb.Asset_Ref_builder{Digest: d}.Build()}.Build())
+		return err
+	}
+
+	_, held := k.robot(t, "arm", "a manual a robot refers to")
+	gone, sendGone := sign("a portrait of a person forgotten")
+	sendGone()
+	x.NoError(claim(gone))
+	sendGone()
+	never, sendNever := sign("a portrait no row was written for")
+	sendNever()
+
+	erased, kept, err := pd.AssetErase(ctx, k.Ent, k.Assets, k.Tenant, []string{held, gone, never})
+	x.NoError(err)
+	x.ElementsMatch([]string{gone, never}, erased)
+	x.Equal([]string{held}, kept)
+	x.Equal(codes.FailedPrecondition, status.Code(claim(gone)))
+	x.Equal(codes.FailedPrecondition, status.Code(claim(never)))
+	x.NoError(claim(held))
 }
 
 // TestATenantEmptiedIsNotListed: a tenant that leaves is emptied, and its

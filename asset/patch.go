@@ -50,7 +50,7 @@ func (s *Store) ClaimPatch(ctx context.Context, doc *patchpb.Patch, plan *ormpat
 
 	md := plan.Entity.Descriptor()
 	fd := md.Fields().ByNumber(field)
-	if !IsAsset(fd) {
+	if !isAssetField(fd) {
 		return s.claimPatchIn(ctx, doc, w, fd, tenant)
 	}
 	at := -1
