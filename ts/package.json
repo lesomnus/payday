@@ -1,6 +1,6 @@
 {
 	"name": "@lesomnus/payday",
-	"version": "0.1.15",
+	"version": "0.2.0",
 	"description": "The client half of a payday app: the identifier and the slug a row is named by, a local store of what one caller may see, and reads that keep themselves up to date",
 	"license": "Apache-2.0",
 	"author": "lesomnus",
@@ -99,7 +99,7 @@
 		"@bufbuild/protobuf": "^2.12.1",
 		"@bufbuild/protoc-gen-es": "^2.13.0",
 		"@connectrpc/connect": "^2.1.2",
-		"@lesomnus/grpc-dgram": "^0.1.1",
+		"@lesomnus/grpc-dgram": "^0.1.3",
 		"@types/react": "^19.2.2",
 		"@types/react-dom": "^19.3.0",
 		"typescript": "~7.0.2",
@@ -108,7 +108,7 @@
 	"peerDependencies": {
 		"@bufbuild/protobuf": "^2",
 		"@connectrpc/connect": "^2",
-		"@lesomnus/grpc-dgram": "^0.1.1",
+		"@lesomnus/grpc-dgram": "^0.1.3",
 		"monaco-editor": ">=0.40",
 		"react": "^18 || ^19",
 		"react-dom": "^18 || ^19"
