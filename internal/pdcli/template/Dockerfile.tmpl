@@ -3,7 +3,8 @@
 # {{.Name}} as an image: the binary and the built page, and nothing to run a
 # shell with.
 #
-#   docker build --build-arg VERSION="$(git describe --tags --always --dirty)" -t {{.Name}} .
+#   docker build --build-arg VERSION="$(git describe --tags --always --dirty)" \
+#     --build-arg REVISION="$(git rev-parse HEAD)" -t {{.Name}} .
 #
 # It builds what is committed and generates nothing, so `ts/gen` and
 # `ts/package-lock.json` have to be there: `go tool pd gen --ts .` and
@@ -24,12 +25,12 @@ ENV GOTOOLCHAIN=auto CGO_ENABLED=0
 WORKDIR /src
 COPY . .
 # What `{{.Name}} version` answers. `.git` is not in the build's context, so the
-# toolchain has no commit to record and the version is all there is: the
-# `git describe` above ends in the commit.
+# toolchain has no commit to record and these two are all there is.
 ARG VERSION=
+ARG REVISION=
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
 	go build -trimpath -tags grpcnotrace \
-	-ldflags "-s -w -X github.com/lesomnus/payday/version.version=${VERSION}" \
+	-ldflags "-s -w -X github.com/lesomnus/payday/version.version=${VERSION} -X github.com/lesomnus/payday/version.revision=${REVISION}" \
 	-o /out/{{.Name}} ./cmd/{{.Name}}
 
 # Certificates, time zones and the user `nonroot` (65532), whose home is where

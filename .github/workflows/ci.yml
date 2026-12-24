@@ -809,9 +809,9 @@ jobs:
           cd "$d"
           go mod edit -replace github.com/lesomnus/payday=./.payday
           (cd ts && npm install --save ./lesomnus-payday-*.tgz)
-          docker build --build-arg VERSION=v0.0.1-image -t widget .
+          docker build --build-arg VERSION=v0.0.1-image --build-arg REVISION="${GITHUB_SHA}" -t widget .
           docker run --rm widget version | tee version.log
-          grep -qF v0.0.1-image version.log
+          grep -qF "v0.0.1-image (${GITHUB_SHA::12})" version.log
           # It serves the page it carries. On the host's network, because the
           # configuration `pd new` wrote listens on 127.0.0.1.
           docker run -d --name widget --network host -e WIDGET_DB_MIGRATE=true \

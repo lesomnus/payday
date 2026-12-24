@@ -306,38 +306,40 @@ Then the verb itself:
 
 ```go
 func (s coreRobot) Add(ctx context.Context, req *api.RobotAddRequest) (*api.Robot, error) {
-	drv, tx, err := dialect.BeginTx(ctx, s.drv)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
+	var v *api.Robot
+	if err := tx.Do(ctx, s.drv, s.Next(), func(next api.Server, drv dialect.Driver) error {
+		// This layer again, over the rebound one below it.
+		at := New(next, drv)
 
-	// This layer again, over a rebound one below it.
-	next, err := enttx.Rebind(s.Next(), drv)
-	if err != nil {
-		return nil, err
-	}
-	at := New(next, drv)
+		// The row itself goes to the server **below** this layer. Sending it
+		// back through `at.Robot()` would be this method calling itself.
+		var err error
+		if v, err = next.Robot().Add(ctx, req); err != nil {
+			return err
+		}
 
-	// The row itself goes to the server **below** this layer. Sending it back
-	// through `at.Robot()` would be this method calling itself.
-	v, err := next.Robot().Add(ctx, req)
-	if err != nil {
-		return nil, err
-	}
+		// And the rest go back through the layer, so a rule this layer holds
+		// about a joint meets the one this method writes as well as one a
+		// caller sends.
+		_, err = at.Joint().Add(ctx, api.JointAddRequest_builder{
+			Robot: api.RobotRef_builder{Id: v.GetId()}.Build(),
+			Alias: v.GetAlias() + "-base",
+		}.Build())
 
-	// And the rest go back through the layer, so a rule this layer holds about
-	// a joint meets the one this method writes as well as one a caller sends.
-	if _, err := at.Joint().Add(ctx, api.JointAddRequest_builder{
-		Robot: api.RobotRef_builder{Id: v.GetId()}.Build(),
-		Alias: v.GetAlias() + "-base",
-	}.Build()); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
 
-	return v, tx.Commit()
+	return v, nil
 }
 ```
+
+`tx.Do` (`github.com/lesomnus/payday/tx`) begins the transaction with
+`dialect.BeginTx`, puts the server it is given on it with `enttx.Rebind`, and
+commits when the function answers nil; an error or a panic rolls back. Any
+operation that writes more than one row is written the same way, with
+`ent.NewClient(ent.Driver(drv))` where it needs the client itself.
 
 Three things make it safe rather than surprising, and a reviewer will look for
 each:
@@ -1365,8 +1367,10 @@ type Spinner interface {
 `cmd/serve.go` that is `s.Spin`, so something that spins without being a layer
 is passed the same way. Nothing declares that it has background work; the ones
 that do are found. An error from `Spin` takes the process down and nil stops
-nothing else, so a pass that should be tolerated logs and answers nil. Why it is
-found rather than declared, and why giving up is fatal, is in
+nothing else, so a pass that should be tolerated logs and answers nil:
+`spin.Tolerate("acme: a sweep", sweep)` is `sweep` doing that, silent about a
+shutdown. Without it one failed query ends the process. Why it is found rather
+than declared, and why giving up is fatal, is in
 [background work](../runtime.md#6-background-work).
 
 The serve command passes `spin.WithLease` with the lease `spin.lease` built, and
@@ -1375,7 +1379,7 @@ its own, and one that is each process's own work says so:
 
 ```go
 s.Spin = append(s.Spin,
-	spin.Called("acme.sweep", spin.Every(time.Minute, sweep)),
+	spin.Called("acme.sweep", spin.Every(time.Minute, spin.Tolerate("acme: a sweep", sweep))),
 	spin.InEveryProcess(cache), // this process's own, in every process
 )
 ```

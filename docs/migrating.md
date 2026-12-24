@@ -35,6 +35,14 @@ takes it. Nothing fails. To keep a line the deployment's alone, frame the contex
 as no tenant: `frame.Into(ctx, frame.New(pdid.Nil, pdid.Nil, frame.Grant{}))`. A
 call with a frame is as it was.
 
+## Telemetry says `service.version`
+
+**It applies to you** if your app sends telemetry and its `config.Service` has no
+`Version`: the resource of its traces and metrics now has `service.version`, the
+version the binary was stamped with, so a dashboard or an alert that groups by
+every resource attribute splits at each release. Group by `service.name`, or set
+`Version` in `cli/telemetry.go` to what you want sent.
+
 ## Two migrations of one PostgreSQL database take turns
 
 **It applies to you** if your app migrates PostgreSQL through `valid.Migrate` and

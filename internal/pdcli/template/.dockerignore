@@ -1,5 +1,6 @@
 # What an image is not built from. `.git` is large and changes at every commit;
-# without it a build knows no commit, which is why the Dockerfile takes VERSION.
+# without it a build knows no commit, which is why the Dockerfile takes VERSION and
+# REVISION.
 .git
 
 # Made here, and made again there.

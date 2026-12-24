@@ -2,14 +2,7 @@ package config_test
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
-	"math/big"
 	"net"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -24,6 +17,7 @@ import (
 
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pdtest"
 )
 
 func TestServerConfig(t *testing.T) {
@@ -179,11 +173,8 @@ func TestTlsIsActuallyServed(t *testing.T) {
 	t.Run("and one that can be read is served", func(t *testing.T) {
 		x := require.New(t)
 
-		dir := t.TempDir()
-		cert, key := filepath.Join(dir, "c.pem"), filepath.Join(dir, "k.pem")
-		writeCert(t, cert, key)
-
-		c := config.ServerConfig{Tls: config.TlsConfig{Cert: fileRef(t, cert), Key: fileRef(t, key)}}
+		cert := pdtest.Cert(t)
+		c := config.ServerConfig{Tls: config.TlsConfig{Cert: fileRef(t, cert.CertFile), Key: fileRef(t, cert.KeyFile)}}
 
 		vs, err := c.GrpcOptions()
 		x.NoError(err)
@@ -211,29 +202,4 @@ func TestTlsIsActuallyServed(t *testing.T) {
 		x.NotEqual(codes.Unimplemented, status.Code(err),
 			"Unimplemented would mean the handshake succeeded and the method was missing")
 	})
-}
-
-// writeCert puts a self-signed certificate and its key on disk.
-func writeCert(t *testing.T, certFile, keyFile string) {
-	t.Helper()
-	x := require.New(t)
-
-	k, err := rsa.GenerateKey(rand.Reader, 2048)
-	x.NoError(err)
-
-	tpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "test"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
-	x.NoError(err)
-
-	x.NoError(os.WriteFile(certFile,
-		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
-	x.NoError(os.WriteFile(keyFile,
-		pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600))
 }

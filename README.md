@@ -138,6 +138,7 @@ app.
 | [`gate`](gate) | what a caller may do, and the seam a deployment injects |
 | [`account`](account) | a call of an account served as one of its memberships, or as itself |
 | [`audit`](audit) | the trail, written in the transaction that changed something |
+| [`tx`](tx) | several writes in one transaction |
 | [`watch`](watch) · [`spin`](spin) | publishing what changed, and the loops that do it |
 | [`meter`](meter) | what each tenant holds, measured and handed to a billing service's client |
 | [`entitle`](entitle) | what each tenant is entitled to, copied from a source of grants and read in the write's transaction |

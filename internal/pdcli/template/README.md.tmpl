@@ -258,11 +258,13 @@ library cannot set the tags its consumers build with.
 `Dockerfile` is that build as an image, with the built page beside the binary:
 
 ```sh
-docker build --build-arg VERSION="$(git describe --tags --always --dirty)" -t {{.Name}} .
+docker build --build-arg VERSION="$(git describe --tags --always --dirty)" \
+  --build-arg REVISION="$(git rev-parse HEAD)" -t {{.Name}} .
 ```
 
-`{{.Name}} version` answers with that `VERSION`, and with nothing else: `.git` is
-not in the build, so there is no commit for the toolchain to record. The page is
+`{{.Name}} version` answers with that `VERSION` and that `REVISION`, and with
+nothing else: `.git` is not in the build, so there is no commit for the toolchain
+to record, and only the `--dirty` says of uncommitted changes. The page is
 at `ts/dist` in its working directory (`/home/nonroot`), and `serve` serves it
 from there, so do not start it in another or mount a volume over that one. No
 configuration is in the image, and it does not serve without one: mount

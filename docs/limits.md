@@ -104,6 +104,9 @@ be](runtime.md#7-what-payday-does-not-do).
   [the event messages](guide/past.md) and none of these: renumber a field, or give
   its number to another, and the old rows are about the wrong one. Keep an entity's
   domain and its fields' numbers, and `reserved` the number of a field you drop.
+- **`tx.Do` begins, commits and rolls back, and no more.** It does not try again
+  after a conflict and takes no isolation level. For either, begin the transaction
+  yourself with `dialect.BeginTx` and `enttx.Rebind`.
 - **A row of the outbox a build cannot read stops the queue.** The drain goes
   oldest first and does not step over one, so what is behind it waits; it is an
   error in the log, and the queue is said to be late once it is. Let the queue
@@ -413,9 +416,13 @@ be](runtime.md#7-what-payday-does-not-do).
   tracer and meter. A provider the configuration spells out has the processors it
   names and no others, and the default logger has none: name
   `resource/<service>` among them.
-- **`service.version` is not sent.** What `pd new` writes does not say which version
-  is running. Set `Version` in the `config.Service` that `cli/telemetry.go` hands to
-  `Otel.Build`, and it goes where `service.name` does.
+- **`service.version` is what the build was stamped with.** It is what the app's
+  `version` command answers, without the commit, and a build that has none sends
+  none. It goes where `service.name` does. To send another, set `Version` in the
+  `config.Service` that `cli/telemetry.go` hands to `Otel.Build`.
+- **`spin.Tolerate` only logs.** It waits no longer after a failure and counts none,
+  so a pass that fails every time is a warning each time and nothing else. Watch the
+  log for it, or have the pass count what you alert on.
 - **`grpc.health.v1` is not served.** `serve.Live` and `serve.Ready` are HTTP
   handlers, for the app to mount on a listener a probe reaches; what `pd new`
   writes mounts them at `/healthz` and `/readyz` of `server.http.addr`. payday lets
@@ -505,11 +512,13 @@ be](runtime.md#7-what-payday-does-not-do).
   It builds with public modules only and holds no configuration. The built page is
   under the image's working directory, `/home/nonroot/ts/dist`, and a server started
   in another, or with a volume mounted over that one, finds no page. `.git`
-  is not in the build, so `version` answers the `VERSION` it was given and no commit,
-  commit time or word of uncommitted changes: pass `git describe --tags --always
-  --dirty`, which has the first and the last.
+  is not in the build, so `version` answers the `VERSION` and the `REVISION` it was
+  given, with no commit time, and says of uncommitted changes only what `VERSION`
+  does: pass `git describe --tags --always --dirty` as that.
 - **`pd new` writes one test.** `cmd/serve_test.go` adds a row and reads it back. It
   shows how an app is served in a test, and covers none of the app's rules.
+- **`pdtest.Cert` is one server's certificate.** It signs itself: there is no chain,
+  and it is no client's identity. A test about either makes its own.
 - **A request on stdin is read to 1 MiB.** Past that `REQ -` is cut, and fails as
   JSON that does not end. Send more in several calls.
 - **The Renovate preset is payday's `main`.** `github>lesomnus/payday//renovate/app`
