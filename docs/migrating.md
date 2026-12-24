@@ -25,6 +25,35 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## The page package's next release is 0.2.0
+
+**It applies to you** if your app has a page. `^0.1.x` in `ts/package.json` does
+not take 0.2.0 at an `npm update`, and `go tool pd upgrade` does not move a page
+that is above the floor, 0.1.8. Change the range yourself, after the server is on
+this payday: `cd ts && npm install @lesomnus/payday@^0.2.0`. A page with the
+sandbox needs `@lesomnus/grpc-dgram` 0.1.3 or later beside it.
+
+What it has that 0.1.15 does not:
+
+- **Files are sent to `/files/`** unless `AssetClient` is given a `path`. 0.1.15
+  sends them to `/assets/`, which a server [on its
+  default](#files-are-served-at-files) does not serve.
+- **A live query opens its stream again** for as long as it is drawn, waiting
+  longer each time, unless the server refused it; 0.1.15 did so once. `live`,
+  beside `data`, says [whether it is
+  current](guide/client.md#when-the-stream-ends).
+- **`reasonOf`, `Reason` and `retryAfter`** in `@lesomnus/payday/pderr` read [why a
+  call was refused](#a-refusal-says-its-reason-and-some-answer-another-code),
+  `NO_DIRECT_UPLOAD` among them.
+- **An upload a bucket answers 412** [is
+  refused](#an-upload-to-a-bucket-does-not-fall-back-to-the-server), where 0.1.15
+  took it for done.
+- **An upload ask a server answers 415** [is
+  refused](#what-payday-still-did-for-an-earlier-payday-is-gone), where 0.1.15
+  sent the server the bytes.
+- **`pdid.formerly`**, which `ts/gen/domains.ts` calls [where the schema has a
+  `formerly:`](#an-alias-is-ascii-before-its-case-is-folded-and-the-page-reads-what-the-server-reads).
+
 ## An OIDC ID token is refused as a credential unless the app accepts it
 
 **It applies to you** if your app calls `authoidc.New`. `Config.AccessToken` is
@@ -384,7 +413,7 @@ and is ASCII already.
   is no such kind.
 - **`ts/gen/domains.ts` calls `pdid.formerly`** for each name a `formerly:` says,
   so `@acme/x#<old word>` is read in the page as the server reads it. `@lesomnus/payday`
-  has it after 0.1.15; with an older one the page does not compile, `Property
+  has it from 0.2.0; with an older one the page does not compile, `Property
   'formerly' does not exist`. An app that renamed nothing generates what it did.
 - **A page that loads two apps' `gen/domains.ts` loads**, where a number or a word
   both use used to throw. As in Go, that number reads as `domain(7)`, and that word
@@ -858,7 +887,7 @@ later, whose servers are too, asks nothing.
 - **An upload to a server that does not know the ask** is refused,
   `InvalidArgument`, where the client used to send it the bytes after all:
   `asset/assetclient` and the commands from this payday on, and
-  `@lesomnus/payday/asset` after 0.1.15. Upgrade the server before its clients.
+  `@lesomnus/payday/asset` from 0.2.0. Upgrade the server before its clients.
 - **The batch**, gone since 2026-11-11: `payday.BatchService`,
   `ResourceService`'s `Batch`, the Go package `batch`, `pd.Batch` and `pdpb`'s
   types for them do not compile, nor does an import of `BatchService` from
