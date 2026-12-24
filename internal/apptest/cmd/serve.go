@@ -148,6 +148,10 @@ type Server struct {
 	// check of the rows makes again.
 	Contents audit.Contents
 
+	// Trail is the policy the retention applies, for what works on the trail
+	// without serving: `cli/trail.go`.
+	Trail trail.Policy
+
 	// Access is the access record's writer (payday#111): what a read's row
 	// waits in to be written with the others of its second, and what writes a
 	// download's at once. Its loop is in [Server.Spin], and each process runs
@@ -477,6 +481,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	// alone while any such process runs and makes it again once the last is
 	// gone.
 	s.Spin = append(s.Spin, s.Searcher.Loops(p.Lease)...)
+	s.Trail = p
 	if p.On() {
 		log.From(ctx).InfoContext(ctx, "trail: retention", "policy", p.String())
 
