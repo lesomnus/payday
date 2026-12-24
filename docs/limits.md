@@ -111,14 +111,24 @@ be](runtime.md#7-what-payday-does-not-do).
 
 ## Authentication
 
-- **A revocation does not end a stream that is open.** A credential is checked as
-  a call begins. An open stream ends when the expiry read then has come, when the
-  handler that read the credential said how it would tell of a change
-  (`Identity.Changed`, which `auth.Remote` does not carry), or when its connection
-  ends. `server.keepalive.max_connection_age` with `max_connection_age_grace`
-  bounds the last for gRPC clients; without the grace, a stream outlives its
-  connection's age. For a session, a handler of the app's own can ask again with
-  [`sessions.Recheck`](guide/signing-in.md#checking-an-open-stream-again).
+- **A revocation ends an open stream up to one interval late**, where the app
+  wires [`gate.Recheck`](guide/signing-in.md#checking-an-open-stream-again), and
+  while what it asks can be asked: an outage ends no stream. `pd new` wires it at a
+  minute. In an app without it, an open stream ends when the expiry read as it
+  opened has come, when the handler that read the credential said how it would tell
+  of a change (`Identity.Changed`, which `auth.Remote` does not carry), or when its
+  connection ends. `server.keepalive.max_connection_age` with
+  `max_connection_age_grace` bounds the last for gRPC clients; without the grace, a
+  stream outlives its connection's age.
+- **Every open stream is asked about by itself.** `gate.Recheck` costs a timer and
+  one asking per stream per interval, and two streams of one caller share nothing:
+  with `auth.Remote` each asking is an introspection. Give it a longer interval
+  where that is too many.
+- **An open stream keeps the frame it opened with.** `gate.Recheck` asks whether the
+  caller may still call the method, and nothing of the request: a policy that reads
+  the request is not asked again, and a caller who may still call it but now sees
+  fewer tenants, or holds a narrower grant, goes on as before until the stream is
+  opened again.
 - **payday has no `auth:` block.** The guide's page sign-in and terminal sign-in
   both show `auth.oidc:`, and both are the app's to name: an app with the two gives
   them two keys.
@@ -413,6 +423,17 @@ be](runtime.md#7-what-payday-does-not-do).
   brokers and the outbox, and reclaiming files are not in it; they are in the
   server guide, [watch routing](watch-routing.md) and [files](guide/files.md),
   where they are anywhere.
+- **The migration's lock needs PostgreSQL itself.** `valid.Migrate` holds a
+  session's advisory lock so that two processes do not migrate at once. Through a
+  pooler in transaction mode a session is nobody's: two may migrate beside each
+  other, and a lock left on the pooler's connection keeps the next one waiting.
+  Migrate through an address that reaches the database directly, and with no
+  `idle_session_timeout` shorter than the migration, which would end the session
+  that holds it. The lock is the database's, so two deployments in two schemas of
+  one take turns too, and a role's `CONNECTION LIMIT` needs room for one more.
+- **Two processes that migrate one SQLite file at once are not made to wait.** One
+  may fail on a table the other has just made. Nothing is left half made, and it
+  goes through when it is started again; have one process migrate the file.
 - **MySQL is a name and nothing else.** `config.DialectMySql` exists and a
   configuration may say it; payday comes with no driver for it and runs nothing on
   it in its tests. Use PostgreSQL or SQLite.
@@ -422,9 +443,24 @@ be](runtime.md#7-what-payday-does-not-do).
 - **Only four output formats are for scripts.** `json`, `protojson`, `prototext`
   and `name` are the same in every app. `pretty`, `table` and `wide`, and every
   message on stderr, are for people and may change.
-- **A command exits 0 or 1.** What `pd new` writes does not tell a refusal from a
-  server that is down. A script that has to know reads the error, or calls the
-  server itself.
+- **A command exits with one of eight codes.** 0 to 7, [in the
+  guide](guide/commands.md#9-what-a-command-exits-with), unless an error of the
+  app's names another: a wrong command line, a refusal and a server that is down
+  are told apart, and which refusal it was is not. A limit that was reached, an RPC the server does not have and a fault in
+  the server are all 1. A script that has to know more reads the error, or calls
+  the server itself.
+- **`client:` is one address and one credential.** There is no list of named
+  servers and no switching between them: another deployment is another file, with
+  `--config`, or the variables of the block.
+- **`client:` keeps no session.** Its credential is read when a command runs and is
+  neither renewed nor written. `authoidc.Terminal` keeps a login; what another
+  sign-in answered is the app's to keep, with `pdcmd.WriteSecretFile`.
+- **A command does not choose between a server and this process.** What `pd new`
+  writes dials, and fails where no server answers. An app that would rather run
+  against its own database writes that choice in its connector, with `grpcx.Pipe`.
+- **`client.addr` is a host and a port.** Not a Unix socket, which `server.addr` is
+  not either, nor a gRPC target (`dns:///`, `xds:///`). A path behind a proxy is
+  refused. Dial those with `grpc.NewClient`.
 - **`pd doctor` fails only on what stops a generation.** Everything else it finds
   is printed and it exits 0. Read it; in CI it holds nothing back.
 - **What `pd new` wrote is the app's.** An upgrade does not touch those files, and

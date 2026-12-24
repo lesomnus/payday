@@ -114,8 +114,14 @@ and a subscription, and that is all of it.
 ```tsx
 const { state, data, error, live } = useQuery(ThingService.method.list, { filters: [] })
 
-if (state === 'error') return <p>{String(error)}</p>
-if (data === undefined) return <p>...</p>
+if (data === undefined) return <p>{state === 'error' ? String(error) : '...'}</p>
+
+return (
+	<>
+		{state === 'error' && <p>{String(error)}</p>}
+		<Table rows={data.items} />
+	</>
+)
 ```
 
 `state` is `'pending' | 'ok' | 'error'`, and `data` is the answer with **every
@@ -127,6 +133,13 @@ whether other people's writes are reaching it, and is
 Two components asking the same question share one call, one entry and one
 stream. The key is the method and the request, so a request object rebuilt on
 every render is still one query.
+
+**A read that fails leaves `data` as it was.** A query is read again, after a
+write for one, and when that read fails `state` is `'error'` and `error` says
+why, while `data` is still the last answer, until a read succeeds. So ask for
+`data` first and draw the failure beside it: a page that returns on
+`state === 'error'` blanks a list it still holds. (A watched query whose server
+is only away for a moment stays `'ok'`, with `live` false.)
 
 ### The watch comes with a filter
 
@@ -677,8 +690,10 @@ about that one fact. The page `pd sandbox init` writes has payday draw both
 sandbox itself passes them:
 
 ```ts
+import worker from './sandbox-worker.ts?worker&url'
+
 const box = await start({
-	worker: new URL('./sandbox-worker.ts', import.meta.url),
+	worker,
 	onProgress: (v) => setGot(v),   // { loaded, total, from, keeping }
 	onBoot: (v) => setStep(v),      // loading, compiling, starting, waiting, retrying, ready
 })
@@ -787,9 +802,11 @@ build cannot drop — a page for a real server would carry the 90 kB chunk.
 A page of its own wires the same components the same way:
 
 ```tsx
+import worker from './sandbox-worker.ts?worker&url'
+
 if (import.meta.env.VITE_PAYDAY_SANDBOX) {
 	const { SandboxOverlay, SandboxScreen } = await import('@lesomnus/payday/react/sandbox')
-	const opts = { worker: new URL('./sandbox-worker.ts', import.meta.url) }
+	const opts = { worker }
 
 	root.render(
 		<SandboxScreen opts={opts}>

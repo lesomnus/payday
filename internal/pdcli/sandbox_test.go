@@ -101,6 +101,20 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 	x.Contains(got, `"github.com/acme/thing/cmd"`, "the app's own wiring")
 	x.NotContains(got, "apptest")
 
+	// The tables, from the script and not from ent's migration engine, which
+	// is 9 MB of Atlas in the page. CI's fresh-app job reads the whole graph.
+	x.Contains(got, `"github.com/acme/thing/wasm/schema"`)
+	x.Contains(got, "schema.Load(ctx, s.Db)")
+	x.NotContains(got, "ent/migrate")
+	x.NotContains(got, "payday/valid", "which imports the engine as well")
+	for _, v := range []string{"schema.go", "schema_test.go"} {
+		p := filepath.Join(dir, "wasm", "schema", v)
+		_, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+		x.NoError(err)
+	}
+	x.FileExists(filepath.Join(dir, "wasm", "schema", "schema.sql"), "embedded, so a build without it does not compile")
+	x.Contains(strings.Join(steps, "\n"), "PDTEST_UPDATE=1 go test ./wasm/schema\n", "what writes the script")
+
 	// The build tag, without which `go build ./...` compiles a main that names
 	// a driver only wasm has.
 	x.Contains(got, "//go:build js && wasm")

@@ -55,8 +55,9 @@ import (
 
 // Script is the schema and the rows, as SQL.
 //
-// Exported because what a sandbox is made of is worth being able to print. It
-// is also what `pd sandbox init` writes the shape of into a new app.
+// Exported because what a sandbox is made of is worth being able to print. What
+// `pd sandbox init` writes into a new app is the schema half of it, in
+// `wasm/schema`; the first rows there are written through the server.
 //
 //go:embed sandbox.sql
 var Script string

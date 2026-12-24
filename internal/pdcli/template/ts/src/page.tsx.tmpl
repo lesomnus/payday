@@ -51,10 +51,11 @@ export function Page(props: { who: string; files: AssetClient; onSignOut: () => 
 				<button onClick={props.onSignOut}>sign out</button>
 			</header>
 
-			{tenant.state === 'error' ? (
-				<p className="bad">{String(tenant.error)}</p>
-			) : tenant.data === undefined ? (
-				<p>...</p>
+			{/* Beside the answer and not instead of it: a read that fails after
+			    one that did not leaves `data` as it was. */}
+			{tenant.state === 'error' && <p className="bad">{String(tenant.error)}</p>}
+			{tenant.data === undefined ? (
+				tenant.state !== 'error' && <p>...</p>
 			) : (
 				<>
 					<Add tenant={tenant.data.id} />
@@ -103,18 +104,26 @@ function Things(): React.ReactNode {
 	// a filter.
 	const { state, data, error } = useQuery(ThingService.method.list, { filters: [] })
 
-	if (state === 'error') return <p className="bad">{String(error)}</p>
-	if (data === undefined) return <p>...</p>
-	if (data.items.length === 0) return <p>nothing yet.</p>
+	// `data` before `state`: the re-read after a write can fail, and what the
+	// list held is still here to draw, with the failure above it.
+	const failed = state === 'error' && <p className="bad">{String(error)}</p>
+	if (data === undefined) return failed || <p>...</p>
 
 	return (
-		<table>
-			<tbody>
-				{data.items.map((v) => (
-					<Row key={key(v.id)} thing={v} />
-				))}
-			</tbody>
-		</table>
+		<>
+			{failed}
+			{data.items.length === 0 ? (
+				<p>nothing yet.</p>
+			) : (
+				<table>
+					<tbody>
+						{data.items.map((v) => (
+							<Row key={key(v.id)} thing={v} />
+						))}
+					</tbody>
+				</table>
+			)}
+		</>
 	)
 }
 

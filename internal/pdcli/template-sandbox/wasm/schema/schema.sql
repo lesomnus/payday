@@ -1,0 +1,3 @@
+-- Not written yet. This writes it, from the app's schema:
+--
+--     PDTEST_UPDATE=1 go test ./wasm/schema
