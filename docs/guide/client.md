@@ -195,6 +195,7 @@ people's writes live lists the rows it is about by `ref`
 | --- | --- |
 | `{ watch: false }` | no stream, for a filtered query that does not want one |
 | `{ watch: true }` | insists on one, for a service whose `Watch` takes the whole table |
+| `{ every: 5000 }` | reads it again on a timer: [below](#reading-it-again-on-a-timer) |
 
 A watch says a row is gone by naming it with nothing attached: the item carries
 the identifier and no value. There are no tombstones, and a row that left the
@@ -252,6 +253,29 @@ store and makes no call through `queries` afterwards says so with
 ```
 
 So compare with `false`; `!live` is also true of a list that was never watched.
+
+### Reading it again on a timer
+
+A list that is not watched does not hear of a row somebody else added, and
+neither does a watched one: a row that did not exist when the stream opened is
+none of the rows it is about. Where a page has to show one, it polls:
+
+```tsx
+useQuery(ThingService.method.list, { filters: [] }, { every: 5000 })
+```
+
+That is a read 5 seconds after the last answer, whatever the read was made for,
+so a slow server is asked one at a time. A read that fails leaves `data` as it
+was with `error` beside it, and the next is made as usual, later where the
+refusal says how long to wait. Nothing is read while the page is hidden, and
+once when it is shown again.
+
+Components drawing one query share its reads: the shortest interval among them
+is the one, and it goes when the component that asked for it does. Outside
+React it is what a subscriber says: `queries.subscribe(entry.key, cb, { every })`.
+
+It is polling, a call per interval for each query and each page open, and what
+it shows is up to an interval old.
 
 ### Reading a row somebody else fetched
 

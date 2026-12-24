@@ -36,7 +36,7 @@ import type { DescMessage, DescMethodUnary, Message, MessageInitShape, MessageSh
 
 import type { Asset } from '../../gen/payday/asset_pb.js'
 import type { AssetClient, AssetSrc } from '../asset/index.js'
-import type { CallOpts, Entry, Queries, QueryOpts, Write } from '../query/index.js'
+import type { CallOpts, Entry, Queries, QueryOpts, SubscribeOpts, Write } from '../query/index.js'
 import type { Store } from '../store/index.js'
 
 // Declared rather than by putting `DOM` in `lib`; `store/idb.ts` says why.
@@ -78,11 +78,14 @@ export function useApp(): App {
  *
  * Two components asking the same thing share one call, one entry and one
  * stream; the last one to unmount is what closes them.
+ *
+ * `{ every: 5000 }` reads it again that long after each answer while this
+ * component is there; see [SubscribeOpts.every] for when that is wanted.
  */
 export function useQuery<I extends DescMessage, O extends DescMessage>(
 	method: DescMethodUnary<I, O>,
 	input: MessageInitShape<I>,
-	opts?: QueryOpts,
+	opts?: QueryOpts & SubscribeOpts,
 ): Entry<MessageShape<O>> {
 	const { queries } = useApp()
 
@@ -90,14 +93,15 @@ export function useQuery<I extends DescMessage, O extends DescMessage>(
 	// changes, which is what `useSyncExternalStore` requires of a snapshot: one
 	// that is rebuilt every call renders forever.
 	const entry = queries.get(method, input, opts)
+	const every = opts?.every
 
 	const [subscribe, snapshot] = useMemo(
-		() => [(cb: () => void) => queries.subscribe(entry.key, cb), () => queries.get(method, input, opts)],
+		() => [(cb: () => void) => queries.subscribe(entry.key, cb, every === undefined ? {} : { every }), () => queries.get(method, input, opts)],
 		// The key is the method and the request, so this is "the same question"
 		// rather than "the same object" -- a request rebuilt on every render is
 		// still one query.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[queries, entry.key],
+		[queries, entry.key, every],
 	)
 
 	return useSyncExternalStore(subscribe, snapshot, snapshot)
