@@ -534,6 +534,14 @@ be](runtime.md#7-what-payday-does-not-do).
   One that stays open while nothing arrives, a proxy that lost its server, is drawn
   as live. Where that matters, call `queries.forget()`, which reads again, on an
   event of the browser's such as `online`.
+- **A row somebody else added arrives by polling.** A `Watch` is about the rows its
+  filters name, so a list does not hear of one that was not there when the stream
+  opened. `useQuery(..., { every })` [reads it again on a
+  timer](guide/client.md#reading-it-again-on-a-timer), which is a call per interval
+  from each page that is open and not hidden.
+- **A list that grows is a query for each page.** `useList` reads every page it
+  has again after each write of the page's to that entity, takes no `every`, and
+  has no way back a page. Filter a list that would grow long.
 - **Which exports of `@lesomnus/payday` are for an app is not marked.** The ones
   the docs use are. A type it exports may gain a field or a member of a union, so
   leave a `default` in a `switch` over one.
