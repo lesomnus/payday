@@ -533,6 +533,21 @@ is how the app gets it back from a cookie's value.
 The first key seals and every key opens, which is rotation: put the new one
 first, keep the old ones until what they sealed has expired, then drop them.
 
+`authsession.SealedFrom` takes the keys as a configuration names them, each 32 bytes
+in base64 (`openssl rand -base64 32`) or a reference to where that is kept:
+
+```yaml
+session:
+  seal: ["${file:/run/secrets/session-new}", "${file:/run/secrets/session-old}"]
+```
+
+```go
+sealed, err := authsession.SealedFrom(c.Session.Seal...)   // Seal []ref.String `yaml:"seal"`
+```
+
+The name of the key in the configuration is yours. The keys are read as the server
+starts, so a rotation takes a restart.
+
 ## Serving over plain HTTP
 
 The cookie is `Secure` and named `__Host-pd_session`, which a browser refuses to
@@ -546,7 +561,9 @@ authsession.New(store, authsession.Insecure())
 ```
 
 It logs a warning once per process and renames the cookie to `pd_session`, so a
-deployment that left it on is visibly different rather than quietly weaker.
+deployment that left it on is visibly different rather than quietly weaker. A name
+of your own loses its `__Host-` the same way: give `WithCookie` the name for TLS,
+`__Host-app_session`, and add `Insecure()` where there is none.
 
 ## A page on another origin
 

@@ -3,11 +3,15 @@ package authsession_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/lesomnus/xli/cfg/ref"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lesomnus/payday/auth"
@@ -238,4 +242,56 @@ func TestTakeAnswersADeadSessionOnceForTheSignOut(t *testing.T) {
 	got, err = sealed.Take(ctx, v.Key)
 	x.NoError(err)
 	x.Equal("rd_y", got.Held["token"])
+}
+
+func refTo(t *testing.T, s string) (v ref.String) {
+	t.Helper()
+	require.NoError(t, v.UnmarshalText([]byte(s)))
+
+	return v
+}
+
+// TestKeysAreReadFromWhereAConfigurationNamesThem, with the first of them
+// sealing and the second still opening what it sealed.
+func TestKeysAreReadFromWhereAConfigurationNamesThem(t *testing.T) {
+	x := require.New(t)
+
+	next, prev := aKey(t), aKey(t)
+	path := filepath.Join(t.TempDir(), "key")
+	x.NoError(os.WriteFile(path, []byte(base64.StdEncoding.EncodeToString(next)+"\n"), 0o600))
+	t.Setenv("PREV", base64.StdEncoding.EncodeToString(prev))
+
+	s, err := authsession.SealedFrom(refTo(t, "${file:"+path+"}"), refTo(t, "${env:PREV}"))
+	x.NoError(err)
+
+	old, err := sealedWith(t, prev).Seal(authsession.Session{Id: "a-person"})
+	x.NoError(err)
+	_, err = s.Get(t.Context(), old)
+	x.NoError(err, "the old key does not open what it sealed")
+
+	fresh, err := s.Seal(authsession.Session{Id: "a-person"})
+	x.NoError(err)
+	_, err = sealedWith(t, next).Get(t.Context(), fresh)
+	x.NoError(err, "the first key is not the one that seals")
+}
+
+func TestAKeyThatDoesNotReadIsRefused(t *testing.T) {
+	good := base64.StdEncoding.EncodeToString(aKey(t))
+	for _, tc := range []struct {
+		name string
+		keys []ref.String
+		says string
+	}{
+		{"none", nil, "nothing can be sealed"},
+		{"one that names nothing", []ref.String{refTo(t, good), {}}, "key 1 names nothing"},
+		{"a file that is not there", []ref.String{refTo(t, "${file:/no/such/key}")}, "key 0: file /no/such/key"},
+		{"not base64", []ref.String{refTo(t, "a secret!")}, "key 0 is not base64"},
+		{"too short", []ref.String{refTo(t, "c2hvcnQ=")}, "key 0 is 5 bytes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := authsession.SealedFrom(tc.keys...)
+			require.ErrorContains(t, err, tc.says)
+			require.NotContains(t, err.Error(), "secret!")
+		})
+	}
 }

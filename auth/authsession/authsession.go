@@ -341,7 +341,8 @@ type Sessions struct {
 type Option func(*Sessions)
 
 // WithCookie names the cookie. Both halves use it, which is the point of them
-// being one value.
+// being one value. A name that begins `__Host-` keeps what [DefaultCookie] says
+// that is for, and [Insecure] drops it.
 func WithCookie(name string) Option { return func(s *Sessions) { s.cookie = name } }
 
 // WithLifetime is how long a session lasts however much it is used.
@@ -387,8 +388,10 @@ func WithSameSite(v http.SameSite) Option { return func(s *Sessions) { s.sameSit
 // that a browser will send over plain HTTP, which is one that anybody between
 // here and there can read and then be.
 //
-// It also drops the `__Host-` prefix, since a browser will not store one over
-// HTTP -- so a deployment that turns this on and forgets to turn it off has a
+// It also drops the `__Host-` or `__Secure-` a name begins with, the default
+// one and one given to [WithCookie] in either order, since a browser stores
+// neither without `Secure`. So an app names its cookie once, for the deployment
+// that has TLS -- and one that turns this on and forgets to turn it off has a
 // cookie by a different name, which is at least visible.
 func Insecure() Option {
 	return func(s *Sessions) {
@@ -398,9 +401,6 @@ func Insecure() Option {
 		})
 
 		s.secure = false
-		if s.cookie == DefaultCookie {
-			s.cookie = InsecureCookie
-		}
 	}
 }
 
@@ -419,6 +419,10 @@ func New(store Store, opts ...Option) *Sessions {
 	}
 	for _, opt := range opts {
 		opt(s)
+	}
+	if !s.secure {
+		// Once every option has been read, so that the name may come after.
+		s.cookie = strings.TrimPrefix(strings.TrimPrefix(s.cookie, "__Host-"), "__Secure-")
 	}
 
 	return s

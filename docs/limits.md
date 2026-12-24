@@ -140,6 +140,9 @@ be](runtime.md#7-what-payday-does-not-do).
   `authsession/storetest`](guide/testing.md#12-a-session-store-of-your-own).
 - **A sealed session says nothing of which app sealed it.** Any `authsession.Sealed`
   with the key opens it. Give each app, and each environment, a key of its own.
+- **The keys sessions are sealed under are read once.** `authsession.SealedFrom`
+  reads a file a reference names as the server starts, and not when it changes.
+  Restart to rotate, with the old key kept after the new one.
 - **A cookie a browser drops is not noticed.** `authsession.New` accepts a path
   other than `/` with a name that begins `__Host-`, and a sealed session of any
   size; a browser refuses the first and most refuse a cookie past about 4 KiB, and

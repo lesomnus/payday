@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/lesomnus/xli/cfg/ref"
 )
 
 // Sealed is the session in the cookie: a [Store] with nothing to store.
@@ -67,6 +69,34 @@ func NewSealed(keys ...[]byte) (*Sealed, error) {
 	s.seal = s.opens[0]
 
 	return s, nil
+}
+
+// SealedFrom is [NewSealed] with the keys as a configuration names them: each
+// is [KeySize] bytes in standard base64, which is what
+// `openssl rand -base64 32` prints, written there or kept where a reference
+// says. The first seals and every one opens.
+//
+//	Seal []ref.String `yaml:"seal"` // ["${file:/run/secrets/session}"]
+//
+// They are read now and not again, so rotating one takes a restart. No keys, one
+// that names nothing and one that does not read are each an error, which says
+// which of them it is and nothing of what it held.
+func SealedFrom(keys ...ref.String) (*Sealed, error) {
+	ks := make([][]byte, len(keys))
+	for i, r := range keys {
+		v, err := r.Value()
+		if err != nil {
+			return nil, fmt.Errorf("authsession: sealed: key %d: %w", i, err)
+		}
+		if v == "" {
+			return nil, fmt.Errorf("authsession: sealed: key %d names nothing", i)
+		}
+		if ks[i], err = base64.StdEncoding.DecodeString(v); err != nil {
+			return nil, fmt.Errorf("authsession: sealed: key %d is not base64", i)
+		}
+	}
+
+	return NewSealed(ks...)
 }
 
 // sealed is what goes under the seal. The grant is the wire form `auth` already
