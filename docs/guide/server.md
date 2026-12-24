@@ -1797,10 +1797,18 @@ TLS-terminating proxy. A deployment with required client certificates requires
 them on the browser port too; a cookie does not bypass the TLS handshake.
 
 An app that opens the listener in code of its own resolves
-`c.Server.Tls.Server()` before `net.Listen`, returns its error, and sets the
-result on the `http.Server.TLSConfig` it hands to `Stop.Serve`
-([stopping](#11-stopping)), which serves TLS where there is one and plain text
-where there is none.
+`c.Server.Tls.Server()` before `net.Listen`, returns its error, and makes its
+server with the result, `serve.NewHttp(ctx, h, tlsConfig)`, which it hands to
+`Stop.Serve` ([stopping](#11-stopping)): TLS where there is a configuration and
+plain text where it is nil.
+
+`serve.NewHttp` is an `http.Server` for a listener anybody can reach. A client
+has ten seconds to send a header and a connection nothing is asked on is closed
+after two minutes; a body and an answer have no bound, because uploads and
+streams pass here. A route's `r.Context()` carries what `ctx` does, so
+`log.From(r.Context())` reaches the app's log: on a plain `http.Server` with no
+`BaseContext`, what a route logs is discarded. The fields are yours to change
+before it is served.
 
 A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide with
 one — and `ServeMux` panics rather than shadowing if one somehow does.

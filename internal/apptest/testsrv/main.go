@@ -160,5 +160,5 @@ func listenHttp(ctx context.Context, s *cmd.Server, c cmd.Config, g *grpc.Server
 		return serve.Http{}, err
 	}
 
-	return serve.Http{Server: &http.Server{Handler: mux}, On: []net.Listener{l}}, nil
+	return serve.Http{Server: serve.NewHttp(ctx, mux, nil), On: []net.Listener{l}}, nil
 }

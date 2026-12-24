@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/http"
 
 	"github.com/lesomnus/otx/log"
 	"github.com/protobuf-orm/ent/dialect"
@@ -801,7 +800,7 @@ func (s *Server) listenHttp(ctx context.Context, c Config, g *grpc.Server) ([]se
 	log.From(ctx).InfoContext(ctx, "http", slog.String("addr", l.Addr().String()))
 
 	page := serve.Http{
-		Server: &http.Server{Handler: h, TLSConfig: tlsConfig},
+		Server: serve.NewHttp(ctx, h, tlsConfig),
 		On:     []net.Listener{l},
 	}
 
