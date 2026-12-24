@@ -17,10 +17,19 @@
  * Three things were wrong the first time this ran, and all three compiled,
  * linked and started -- see `../SANDBOX.md`.
  *
+ * # Another sandbox than this checkout's
+ *
+ * `PDTEST_SANDBOX_WORKER` and `PDTEST_SANDBOX_WASM` name the two files of one,
+ * and the pages start it instead: `../CONFORMANCE.md` says what it owes. What
+ * is asserted of the stock server alone is behind `stock`.
+ *
  * @module
  */
 
-import { readFile, utimes } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
@@ -37,6 +46,14 @@ const enabled =
   process.env.PDTEST_SANDBOX !== undefined && process.env.PDTEST_SANDBOX !== "";
 const port = 5177;
 
+// The two files of another sandbox, both or neither: `setup` in `testsrv.ts`
+// saw to that, and that each is there.
+const other = {
+  worker: process.env.PDTEST_SANDBOX_WORKER ?? "",
+  wasm: process.env.PDTEST_SANDBOX_WASM ?? "",
+};
+const stock = other.worker === "";
+
 // 127.0.0.1 rather than localhost, because vite binds one address family and
 // `localhost` resolves to the other often enough to be a flake nobody enjoys
 // finding -- the symptom is a server plainly listening and a fetch that never
@@ -47,14 +64,34 @@ describe.runIf(enabled)("the sandbox", () => {
   let vite: ViteDevServer;
   let browser: Browser;
 
+  // What vite serves at the root, `app.wasm` in it. Another sandbox's module
+  // is copied into a directory of its own, so that it is served exactly as
+  // this one's is and the test that moves its mtime moves the copy's.
+  let dir = fileURLToPath(new URL("../public", import.meta.url));
+
   beforeAll(async () => {
+    if (!stock) {
+      dir = await mkdtemp(join(tmpdir(), "payday-sandbox-"));
+      await copyFile(other.wasm, join(dir, "app.wasm"));
+    }
+
     // Vite in this process rather than a subprocess. Spawned as a CLI from
     // inside vitest it exits 1 with nothing on either stream, and the API
     // is what it is for -- it also means the config beside this file is the
     // one that applies, headers and all.
     vite = await createServer({
-      server: { host: "127.0.0.1", port, strictPort: true },
-      plugins: [lengthless()],
+      server: {
+        host: "127.0.0.1",
+        port,
+        strictPort: true,
+        // Another sandbox's worker, and what it imports, lie outside this
+        // checkout.
+        ...(stock ? {} : { fs: { strict: false } }),
+      },
+      publicDir: dir,
+      // In place of this app's worker, wherever a page imports it.
+      ...(stock ? {} : { resolve: { alias: [{ find: /^.*\/sandbox-worker\.ts(?=\?|$)/, replacement: other.worker }] } }),
+      plugins: [lengthless(join(dir, "app.wasm"))],
     });
     await vite.listen();
 
@@ -64,6 +101,7 @@ describe.runIf(enabled)("the sandbox", () => {
   afterAll(async () => {
     await browser?.close();
     await vite?.close();
+    if (!stock) await rm(dir, { recursive: true, force: true });
   });
 
   // The pages take the viewer's theme, and a media query is the kind of thing
@@ -248,6 +286,9 @@ describe.runIf(enabled)("the sandbox", () => {
       .poll(() => page.locator("#found").textContent(), { timeout: 30_000 })
       .toMatch(/^app\.Robot\tarm-01\t[0-9a-f]{8}-[0-9a-f-]{27}$/m);
 
+    // The rest is the stock server's: another one writes what log it likes.
+    if (!stock) return;
+
     // The server's own log, in the console, one line per call.
     //
     // `said` and not `__out`: these are not the page's, they are the Go
@@ -310,8 +351,9 @@ describe.runIf(enabled)("the sandbox", () => {
 
   // A start that fails says why and leaves nothing behind it: the next one in
   // the same page starts as the first would have. Two ways to fail: a
-  // `wasm_exec.js` that is not there, and a ready timeout the program cannot
-  // meet -- which is also the option being honoured.
+  // `wasm_exec.js` that is not there, which only the stock server has, and a
+  // ready timeout the program cannot meet -- which is also the option being
+  // honoured. What each says is the stock worker's wording.
   it("rejects a start that fails with why, and starts again in the same page", async () => {
     const page = await booting();
 
@@ -319,13 +361,17 @@ describe.runIf(enabled)("the sandbox", () => {
     // worker reads as `wasm_exec.js` is HTML; a host that answers 404 is
     // told `GET /nowhere/wasm_exec.js failed`. Either is said at once, and
     // neither is the ready timeout.
-    const missing = await begin(page, { url: "/app.wasm", wasmExec: "/nowhere/wasm_exec.js" });
-    expect(missing.failed).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
-    expect(missing.failed).not.toContain("drpcServe after");
-    expect(missing.told).toEqual(["loading", "bytes n", "compiling", "starting"]);
+    if (stock) {
+      const missing = await begin(page, { url: "/app.wasm", wasmExec: "/nowhere/wasm_exec.js" });
+      expect(missing.failed).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
+      expect(missing.failed).not.toContain("drpcServe after");
+      expect(missing.told).toEqual(["loading", "bytes n", "compiling", "starting"]);
+    }
 
     const hurried = await begin(page, { url: "/app.wasm", readyTimeoutMs: 1 });
-    expect(hurried.failed).toContain("after 1 ms");
+    expect(hurried.failed).toBeTruthy();
+    expect(hurried.told.at(-1)).toBe("starting");
+    if (stock) expect(hurried.failed).toContain("after 1 ms");
 
     // Neither left a worker behind.
     await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
@@ -373,6 +419,42 @@ describe.runIf(enabled)("the sandbox", () => {
     expect(await begin(two, shared)).toMatchObject({ told: ["waiting", "ready"], first: "acme", role: "follower" });
     await ctx.close();
   }, 300_000);
+
+  // A refusal with everything a page reads off one: a row written with a file
+  // nobody uploaded, which says the field and the reason beside its code. In
+  // two, so that a call that went wrong some other way is not what the second
+  // one takes for the failure it expects.
+  let refused: { code: string; fields: string[]; reason: string | undefined } | undefined;
+
+  it("refuses a file nobody uploaded with its code", async () => {
+    const page = await booting();
+    expect(await begin(page, { url: "/app.wasm" })).toMatchObject({ first: "acme" });
+    refused = await page.evaluate(async () => {
+      const { __app: c, __pderr: pderr } = window as never as BootWin;
+      try {
+        await c.robot.add({
+          tenant: { key: { case: "alias", value: "acme" } },
+          alias: "unfiled",
+          manual: { name: "manual.txt", body: { case: "ref", value: { digest: `sha256:${"0".repeat(64)}` } } },
+        });
+        return { code: "served", fields: [], reason: undefined };
+      } catch (e) {
+        return {
+          code: String(e).match(/\[(\w+)\]/)?.[1] ?? String(e),
+          fields: pderr.violations(e).map((v) => v.field),
+          reason: pderr.reasonOf(e),
+        };
+      }
+    });
+    expect(refused.code).toBe("failed_precondition");
+    await page.close();
+  }, 300_000);
+
+  // lesomnus/grpc-dgram#54: the transport drops a status's details. Drop `.fails` once a fixed one is installed.
+  it.fails("and with the field and the reason, which a page reads with `pderr`", () => {
+    expect(refused?.fields).toEqual(["manual.ref.digest"]);
+    expect(refused?.reason).toBe("FILE_NOT_UPLOADED");
+  });
 
   // A tab of `shared.html`, calling as `as`, and how many times it fetched
   // the module: a `GET` of it, which is what loading is -- a tab that only
@@ -885,17 +967,21 @@ describe.runIf(enabled)("the sandbox", () => {
     // What is in the origin's private file system: one generation's
     // directory, with the database in it and the files' store beside it --
     // the two files' bytes, each in a file of its own, and a database
-    // smaller than the larger of them, which holds neither.
+    // smaller than the larger of them, which holds neither. What is inside the
+    // generation's directory is the server's own, so that half is asked of the
+    // stock one.
     expect(await generations(back)).toEqual([first]);
-    expect(await kept(back, first)).toEqual({
-      top: ["files", "sandbox.db"],
-      store: ["LOCK", "blob", "data", "refs"],
-      data: [19, 3 << 20],
-      db: expect.any(Number),
-    });
-    // The seed alone is a megabyte or so; the 3 MiB upload in it would be
-    // more than the upload.
-    expect((await kept(back, first)).db).toBeLessThan(3 << 20);
+    if (stock) {
+      expect(await kept(back, first)).toEqual({
+        top: ["files", "sandbox.db"],
+        store: ["LOCK", "blob", "data", "refs"],
+        data: [19, 3 << 20],
+        db: expect.any(Number),
+      });
+      // The seed alone is a megabyte or so; the 3 MiB upload in it would be
+      // more than the upload.
+      expect((await kept(back, first)).db).toBeLessThan(3 << 20);
+    }
 
     // Reset from a follower: every tab sees the first rows and a new
     // generation, and the old one's directory is gone, files and all.
@@ -955,12 +1041,14 @@ describe.runIf(enabled)("the sandbox", () => {
         return out;
       }),
     ).toEqual(["payday-sandbox"]);
-    expect(await kept(back, second)).toEqual({
-      top: ["files", "sandbox.db"],
-      store: ["LOCK", "blob", "data", "refs"],
-      data: [],
-      db: expect.any(Number),
-    });
+    if (stock) {
+      expect(await kept(back, second)).toEqual({
+        top: ["files", "sandbox.db"],
+        store: ["LOCK", "blob", "data", "refs"],
+        data: [],
+        db: expect.any(Number),
+      });
+    }
 
     // A rebuilt module: the same bytes under another validator, which is
     // what a build that changed an entity looks like to the page. Vite's
@@ -974,7 +1062,7 @@ describe.runIf(enabled)("the sandbox", () => {
       (await fetch(`${origin}/app.wasm`, { method: "HEAD" })).headers.get("etag");
     const was = await etag();
     const later = new Date(Date.now() + 60_000);
-    await utimes(new URL("../public/app.wasm", import.meta.url), later, later);
+    await utimes(join(dir, "app.wasm"), later, later);
     expect(await etag()).not.toBe(was);
 
     const rebuilt = await open("admin");
@@ -1084,10 +1172,10 @@ describe.runIf(enabled)("the sandbox", () => {
 
   it("shows why a start failed, and Retry starts it in the same page", async () => {
     const ctx = await browser.newContext();
-    const page = await ui(ctx, "?fail=1");
+    const page = await ui(ctx, stock ? "?fail=1" : "?fail=ready");
     const alert = page.getByRole("alert");
     await alert.waitFor({ timeout: 240_000 });
-    expect(await alert.textContent()).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
+    if (stock) expect(await alert.textContent()).toMatch(/Unexpected token '<'|GET \/nowhere\/wasm_exec\.js failed/);
     expect(await page.getByRole("status").textContent()).toBe("The sandbox did not start");
 
     await page.addStyleTag({ content: `
@@ -1306,8 +1394,7 @@ describe.runIf(enabled)("the sandbox", () => {
 // `/chunked/app.wasm` with no `content-length` at all. Over real HTTP, so the
 // browser decodes the first as it would from a CDN -- a route fulfilled by
 // Playwright would not be the same response.
-function lengthless() {
-  const file = new URL("../public/app.wasm", import.meta.url);
+function lengthless(file: string) {
   let encoded: Promise<Buffer> | undefined;
   return {
     name: "pdtest-lengthless",
@@ -1360,6 +1447,8 @@ type Win = {
 type BootWin = {
   __ready?: boolean;
   __box: Sandbox;
+  __app: App;
+  __pderr: typeof import("@lesomnus/payday/pderr");
   __start(o: Record<string, unknown>): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
 };
 

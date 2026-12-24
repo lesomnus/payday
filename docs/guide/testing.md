@@ -407,6 +407,9 @@ built actually runs, and that the two halves are the same program. Why that
 distinction is worth paying for, and what a sandbox costs measured, are in
 [the browser](../client.md#2-the-whole-app-in-a-page).
 
+What a server that is not the Go one owes these suites, to be judged by them, is
+in [`internal/apptest/ts/CONFORMANCE.md`](../../internal/apptest/ts/CONFORMANCE.md).
+
 ## 9. Relationships
 
 An app that asks a relationship engine

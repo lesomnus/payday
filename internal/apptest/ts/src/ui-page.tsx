@@ -9,7 +9,8 @@
  *     page can count to (`/encoded/app.wasm`, `/chunked/app.wasm`);
  *   - `mode` and `name` -- `shared`, for two tabs on one server;
  *   - `fail` -- the first start points at a `wasm_exec.js` that is not there,
- *     and the next one, the Retry, does not;
+ *     and the next one, the Retry, does not. `fail=ready` is the same with a
+ *     ready timeout no server meets, for one that has no `wasm_exec.js`;
  *   - `real` -- no sandbox at all, as a page built for a real server: the
  *     sandbox's UI is behind a dynamic `import()` this page never makes;
  *   - `holder` -- a detail page: the holder of that id, read by the id in the
@@ -125,6 +126,7 @@ async function main(): Promise<void> {
 	const { start } = await import('@lesomnus/payday/sandbox')
 
 	let failing = q.has('fail')
+	const broken: Partial<Opts> = q.get('fail') === 'ready' ? { readyTimeoutMs: 1 } : { wasmExec: '/nowhere/wasm_exec.js' }
 	const opts: Opts & { start: typeof start } = {
 		url: q.get('url') ?? '/app.wasm',
 		worker,
@@ -138,7 +140,7 @@ async function main(): Promise<void> {
 		// would be a page whose start never fails.
 		start: (o) => {
 			if (!failing) return start(o)
-			return start({ ...o, wasmExec: '/nowhere/wasm_exec.js' }).catch((e: unknown) => {
+			return start({ ...o, ...broken }).catch((e: unknown) => {
 				if (o.signal?.aborted !== true) failing = false
 				throw e
 			})

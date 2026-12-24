@@ -26,10 +26,18 @@
  * setup that skipped the build by reading which script invoked it would be a
  * setup that guesses, and the run it guessed wrong about is the one where the
  * server-backed files fail having been told nothing built one.
+ *
+ * # Another server than this checkout's
+ *
+ * `PDTEST_TESTSRV` already set is the server to start, and nothing is built.
+ * `PDTEST_SANDBOX_WORKER` and `PDTEST_SANDBOX_WASM` are the same for the
+ * browser file, and with them nothing is built either: such a run is about a
+ * server that is not this one, and may be on a machine with no Go. What each
+ * has to be is in `../CONFORMANCE.md`.
  */
 
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { access, constants, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -49,16 +57,54 @@ export const repo = resolve(here, '../../../..')
  */
 const bin = 'PDTEST_TESTSRV'
 
+/** The two files of another sandbox, for `sandbox.browser.test.ts`. */
+const worker = 'PDTEST_SANDBOX_WORKER'
+const wasm = 'PDTEST_SANDBOX_WASM'
+
 /**
- * setup builds the server and takes it away afterwards. It is vitest's
- * `globalSetup`; see the note above for why the build is here rather than in
- * the file that starts one.
+ * refusal is an error of its sentence alone. Vitest fails to print the stack of
+ * one thrown in a globalSetup -- `code.charCodeAt is not a function`, in place
+ * of what was said -- and where this is thrown is nothing to somebody whose
+ * variable is wrong.
+ */
+function refusal(why: string): Error {
+	return Object.assign(new Error(why), { stack: `Error: ${why}` })
+}
+
+/**
+ * given says whether the variable `name` names a file, and refuses one that is
+ * not there or not usable. A relative path is one from where vitest runs, and
+ * is left absolute, since what reads it next may run somewhere else.
+ */
+async function given(name: string, usable: 'an executable' | 'a readable'): Promise<boolean> {
+	const said = process.env[name]
+	if (said === undefined || said === '') return false
+
+	const path = resolve(said)
+	const is = await stat(path).catch(() => undefined)
+	if (is === undefined) throw refusal(`${name} names ${path}, which does not exist`)
+	const can = await access(path, usable === 'an executable' ? constants.X_OK : constants.R_OK).then(() => true, () => false)
+	if (!is.isFile() || !can) throw refusal(`${name} names ${path}, which is not ${usable} file`)
+
+	process.env[name] = path
+	return true
+}
+
+/**
+ * setup builds the server and takes it away afterwards, unless the environment
+ * names what to run instead. It is vitest's `globalSetup`; see the note above
+ * for why the build is here rather than in the file that starts one, and for
+ * what the environment names.
  *
  * The binary goes to a directory of its own rather than into the checkout: a
  * test run that leaves an executable behind has changed the tree it was run
  * against.
  */
 export default async function setup(): Promise<() => Promise<void>> {
+	const others = [await given(worker, 'a readable'), await given(wasm, 'a readable')]
+	if (others[0] !== others[1]) throw refusal(`${worker} and ${wasm} are one sandbox's two files, and only one of them is set`)
+	if ((await given(bin, 'an executable')) || others[0]) return async () => {}
+
 	const dir = await mkdtemp(join(tmpdir(), 'payday-testsrv-'))
 	const path = join(dir, 'testsrv')
 
@@ -66,6 +112,9 @@ export default async function setup(): Promise<() => Promise<void>> {
 	process.env[bin] = path
 
 	return async () => {
+		// Or a setup run again in this process, as vitest's watch does when its
+		// configuration changes, would take it for one it was given.
+		delete process.env[bin]
 		await rm(dir, { recursive: true, force: true })
 	}
 }
@@ -87,8 +136,8 @@ export interface Server {
 /** start runs the built server and answers once it has said its addresses. */
 export async function start(): Promise<Server> {
 	const path = process.env[bin]
-	if (path === undefined) {
-		throw new Error(`${bin} is not set, so nothing built the server; see globalSetup`)
+	if (path === undefined || path === '') {
+		throw new Error(`${bin} is not set and nothing built the server, which ${worker} and ${wasm} stop globalSetup from doing`)
 	}
 
 	const p = spawn(path, [], { cwd: repo })
