@@ -257,10 +257,14 @@ terminal := func(ctx context.Context) (*authoidc.Terminal, error) {
 }
 root.Commands = append(root.Commands, pdcmd.NewCmdLogin(terminal), pdcmd.NewCmdLogout(terminal))
 
-// and where the Connector dials:
+// and where the Connector dials, `c.Client` being a config.ClientConfig:
 t, err := terminal(ctx)
-conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(tlsCreds), grpc.WithPerRPCCredentials(t.Credentials()))
+conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(t.Credentials()))
 ```
+
+`Dial` is [TLS, or plaintext to this
+machine](commands.md#the-address-and-the-credential): the token is sent over
+nothing else.
 
 The client is a public one -- a terminal keeps no secret -- registered with the
 authorization code grant and `http://127.0.0.1/callback` (and

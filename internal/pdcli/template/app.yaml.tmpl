@@ -32,6 +32,17 @@ server:
     # 5173, and a different origin.
     origins: ["http://localhost:5173"]
 
+# Where `{{.Name}} thing list` and the rest of the entity commands go, and as
+# whom: the server above, as the holder `init` makes. `serve` reads none of it.
+# An address that is not this machine is dialled with TLS. `plain` goes when
+# `auth.Plain` does; what comes after is as a rule a token, which is `bearer`
+# and is named as `${file:/path}` rather than written here.
+client:
+  addr: "localhost:50051"
+  auth:
+    scheme: plain
+    credential: "@acme/admin"
+
 watch:
   # Named rather than defaulted, and it is the one field this app is refused for
   # leaving out. `memory` publishes inside this process, which is right for one

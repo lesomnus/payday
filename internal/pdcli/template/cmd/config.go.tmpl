@@ -50,6 +50,10 @@ type Config struct {
 	// `docs/guide/files.md`.
 	Assets config.AssetsConfig `yaml:"assets"`
 
+	// Client is how the commands on a terminal reach a server that is running,
+	// and as whom. `serve` reads none of it.
+	Client config.ClientConfig `yaml:"client"`
+
 	// AssetStores is where the files are kept in place of `assets.dir` or
 	// `assets.database`, the
 	// rest of the block applying: memory, for the sandbox and for a test.

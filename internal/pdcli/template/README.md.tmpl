@@ -195,6 +195,7 @@ go run ./cmd/{{.Name}} init          # the first tenant, and somebody in it
 go run ./cmd/{{.Name}} config        # what this deployment is configured with
 go run ./cmd/{{.Name}} config env    # every variable it can be told through
 go run ./cmd/{{.Name}} serve
+go run ./cmd/{{.Name}} thing list    # from another terminal: a command for each RPC of an entity
 ```
 
 `init` is there because there is nowhere else it could be. A tenant is not put

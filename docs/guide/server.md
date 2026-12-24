@@ -1736,8 +1736,9 @@ t, err := pdcmd.New(to)
 err = t.Mount(root)
 ```
 
-`to` is a `pdcmd.Connector` — which address, as whom — and it is asked when a
-command actually runs rather than when the tree is built, since the address is
+`pd new` writes that much, on a connector over the `client:` block. `to` is a
+`pdcmd.Connector` — which address, as whom — and it is asked when a command
+actually runs rather than when the tree is built, since the address is
 in a configuration file the root has not read yet. A connection you already hold
 is `pdcmd.Static(conn)`, which is what a test and an embedded server over
 `bufconn` pass. The whole of why is in
