@@ -233,10 +233,11 @@ on the hour for an hour. On the clock, and not an interval after the last pass,
 which would drift later each day until a day had none; a pass that runs past a
 boundary does not double up, and the one it ran past is not made up.
 
-One schedule for every meter, and not one each. A tenant is measured at one
-moment, every meter of it, so its readings are one picture of it; a meter that
-wants to be read more often is a reading too many of the rest, which a sink
-keeps and a bill does not mind.
+One schedule for every meter, and not one each. A tenant's readings of one pass
+carry one moment, and each meter is measured by itself: a write made between two
+of them is in one reading and not in the other. A meter that wants to be read
+more often is a reading too many of the rest, which a sink keeps and a bill does
+not mind.
 
 How often is the billing service's question. Daily is enough for holdings
 priced by the month. A deployment that restarts reads at each start as well,

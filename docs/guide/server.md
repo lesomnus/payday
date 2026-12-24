@@ -1230,7 +1230,10 @@ whole list, which is what a `.env.example` should be diffed against, and
 its secrets.
 
 A key in the file that nothing reads is an error, with the line it is on: a
-misspelt key is otherwise a setting that silently is not there.
+misspelt key is otherwise a setting that silently is not there. Two things are
+not held to it. A variable of the app's prefix that nothing reads is said on
+stderr, and the command goes on; a key inside `otel:` that nothing reads is
+dropped with nothing said.
 
 So is a value a block cannot do as it was told, and it stops every command that
 reads the configuration, naming the block, the key and what to write instead:
