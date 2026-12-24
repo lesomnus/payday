@@ -2,6 +2,7 @@ package cmd_test
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync"
 	"testing"
@@ -337,4 +338,77 @@ func TestThePublicSetIsOneValueForTheChainAndTheGuard(t *testing.T) {
 
 	_, err = app.NewClient(conn).Thing().Get(sctx, app.ThingGetRequest_builder{Ref: added.Ref()}.Build())
 	x.NoError(err, "the Thing's Get is served to nobody too")
+}
+
+// answersThings is a policy that answers `err` about a Thing's reads and
+// allows every other call.
+type answersThings struct{ err error }
+
+func (p answersThings) May(_ context.Context, c gate.Call) error {
+	switch c.Action {
+	case app.ThingService_Get_FullMethodName, app.ThingService_List_FullMethodName:
+		return p.err
+	}
+	return nil
+}
+
+func (answersThings) Where(_ context.Context, c gate.Call) (frame.Tenants, error) {
+	return frame.Only(c.Tenant), nil
+}
+
+// TestATypeRefusedIsLeftOutAndNotTheEndOfTheStream: a type whose reads are
+// refused the caller -- since they are downloads, which are called by
+// themselves, or since the policy says no in any code that means it
+// (`gate.IsRefusal`) -- is not sent and does not end the stream, and a search
+// of every type answers without it. A policy that could not answer ends the
+// one and fails the other.
+func TestATypeRefusedIsLeftOutAndNotTheEndOfTheStream(t *testing.T) {
+	downloads := []string{app.ThingService_Get_FullMethodName, app.ThingService_List_FullMethodName}
+	for i, c := range []struct {
+		name      string
+		downloads []string
+		policy    gate.Policy
+		ends      codes.Code // of the stream; OK is a refusal
+	}{
+		{name: "a download", downloads: downloads},
+		{name: "PermissionDenied", policy: answersThings{status.Error(codes.PermissionDenied, "no")}},
+		{name: "NotFound", policy: answersThings{status.Error(codes.NotFound, "no")}},
+		{name: "FailedPrecondition", policy: answersThings{status.Error(codes.FailedPrecondition, "no")}},
+		{name: "InvalidArgument", policy: answersThings{status.Error(codes.InvalidArgument, "no")}},
+		{name: "Unavailable", policy: answersThings{status.Error(codes.Unavailable, "down")}, ends: codes.Unavailable},
+		{name: "no status", policy: answersThings{errors.New("down")}, ends: codes.Internal},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := require.New(t)
+			b, ctx := build(t)
+			b.Downloads, b.Policy = c.downloads, c.policy
+			conn := b.across(t, nil, auth.PublicDefault, auth.PublicDefault)
+			as := b.travels(ctx)
+			sctx, cancel := context.WithTimeout(as, 5*time.Second)
+			defer cancel()
+			stream, err := opened(sctx, conn)
+			x.NoError(err)
+
+			_, err = app.NewClient(conn).Thing().Add(as, app.ThingAddRequest_builder{Alias: "left-out-" + strconv.Itoa(i)}.Build())
+			x.NoError(err)
+			added, err := app.NewClient(conn).Robot().Add(as, app.RobotAddRequest_builder{
+				Tenant: app.TenantRef_builder{Id: b.Tenant.Bytes()}.Build(), Alias: "left-in-" + strconv.Itoa(i), Keeper: "Ada Keeper",
+			}.Build())
+			x.NoError(err)
+
+			got, err := valueSent(t, stream)
+			res, serr := pdpb.NewResourceServiceClient(conn).Search(as, searchFor("left"))
+			if c.ends != codes.OK {
+				x.Equal(c.ends, status.Code(err))
+				x.Error(serr)
+				return
+			}
+			x.NoError(err, "the stream ended")
+			robot, ok := got.(*app.Robot)
+			x.True(ok, "sent what was refused: %v", got)
+			x.Equal(added.GetId(), robot.GetId())
+			x.NoError(serr)
+			x.Equal([]string{"left-in-" + strconv.Itoa(i)}, foundNames(t, res))
+		})
+	}
 }

@@ -3,6 +3,7 @@ package gate_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -268,4 +269,24 @@ func TestNamedPrincipalHasNoTenantRows(t *testing.T) {
 	_, err = gate.Decide(ctx, p, "/app.ManifestService/Get")
 	require.NoError(t, err)
 	require.Equal(t, f.Name, p.asked[0].Name)
+}
+
+// TestWhichErrorsAreARefusal: the codes [gate.Policy] says are a "no", through
+// a wrap as well, and no other -- an error with no status, a failure and a
+// context that ended are a policy that could not answer.
+func TestWhichErrorsAreARefusal(t *testing.T) {
+	no := map[codes.Code]bool{
+		codes.PermissionDenied: true, codes.Unauthenticated: true, codes.NotFound: true,
+		codes.FailedPrecondition: true, codes.InvalidArgument: true, codes.Unimplemented: true,
+	}
+	for c := codes.OK; c <= codes.Unauthenticated; c++ {
+		err := status.Error(c, "said")
+		require.Equal(t, no[c], gate.IsRefusal(err), c.String())
+		if err != nil {
+			require.Equal(t, no[c], gate.IsRefusal(fmt.Errorf("asked: %w", err)), c.String())
+		}
+	}
+	require.False(t, gate.IsRefusal(nil))
+	require.False(t, gate.IsRefusal(errors.New("the store is not there")))
+	require.False(t, gate.IsRefusal(context.Canceled))
 }

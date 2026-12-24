@@ -916,7 +916,8 @@ is an upload refused for ever ([the interceptors](server.md#4-the-interceptors);
 
 The unary interceptors of the app's chain, the same instances the gRPC server
 runs: one limiter, so an upload draws on the bucket a caller's RPCs draw on;
-one access record; the authentication, the gate, the closed methods. The
+one access record, which has [no row of a file](#a-file-download-is-on-no-access-record);
+the authentication, the gate, the closed methods. The
 request is made to look as a call the HTTP transcoder hands over looks -- its
 headers are the incoming metadata, its connection the peer -- and what an
 interceptor sets with `grpc.SetHeader` reaches the response: a session cookie
@@ -933,6 +934,27 @@ stats handlers -- no trace and no line of the call log is made of an upload or
 a download. A panic while the bytes move is logged as a call's is and answered
 `Internal`, or cuts the response where some of it had left. See
 [the interceptors](server.md#4-the-interceptors).
+
+### A file download is on no access record
+
+[The access record](../runtime.md#the-access-record-111) says whose personal
+data a call carried, and the file methods carry a digest: nothing in one says
+whose the bytes are, so no row is written of an upload or a download, and
+neither may be named in `s.Downloads`. One that is panics as the server is
+built.
+
+Where a file is somebody's data and each time it leaves has to be recorded, hand
+it out by a method of your own: one that reads the row the file is on, says
+`access.Saw(ctx, access.Subject{Id: key, Tenant: tenant})`, and answers with the
+bytes -- in its answer, or by a route of yours that is served as that method
+([`webcall`](server.md#a-route-of-your-own-as-a-call)). Name that method in
+`s.Downloads`, and it is asked for a reason and its row is written before the
+answer leaves. A method that answers only the file's URL records that the URL was
+handed out, and not what was fetched by it.
+
+The file's own URL still answers whoever may reach it. Refuse
+`asset.MethodDownload` in your `gate.Policy` where it must not be a way round,
+which refuses it for every file: a policy is told the method and not the digest.
 
 ## 8. The limits, which are decisions
 

@@ -1073,10 +1073,15 @@ app's:
   when nothing stands in front of the app. Behind a proxy, answer with what the
   deployment trusts of its forwarding headers.
 - **`Downloads`**, in `s.Downloads`: the methods that hand personal data out to
-  be kept somewhere else -- an export, a file. Each is refused without a
+  be kept somewhere else -- an export. Each is refused without a
   `payday-reason-bin` header saying what it is for -- any text, base64 on the
   wire as a `-bin` key is, so a page sends it with connect-es's
-  `encodeBinaryHeader` --, and its row is written before its answer leaves.
+  `encodeBinaryHeader` --, and its row is written before its answer leaves. A
+  row says whose data the call carried, so a method that carries nobody's leaves
+  none: `asset.MethodDownload` and `asset.MethodUpload` move a file's bytes and
+  name nobody, and one of them here panics as the server is built. For a file
+  that is somebody's data, see
+  [files](files.md#a-file-download-is-on-no-access-record).
 
 The interceptor reads that header of **every** call, not only a download's:
 what a call says in it is why it was made, and it is on every line of the
@@ -1146,12 +1151,13 @@ its claims to your `Resolver`:
 ```go
 h, err := authoidc.New(ctx, authoidc.Config{
 	Issuer:   "https://auth.example.com",
-	Audience: "widget",
+	Audience: "urn:example:widget:api",
 })
 ```
 
-For API credentials, set `AccessToken: true` and map external subjects with
-`Authority` + `Id`; see [accepting an SSO access token](access-tokens.md).
+It takes access tokens and refuses an ID token. Map external subjects with
+`Authority` + `Id`; see [accepting an SSO access token](access-tokens.md), which
+also has what to say for an issuer that types its access tokens `JWT`.
 
 `Audience` is required rather than optional: a verifier that skips it accepts a
 token minted for **any** relying party of the same issuer.

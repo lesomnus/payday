@@ -70,7 +70,7 @@ func EmitResources(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.
 		ep := p.EntPkg(e)
 		g.P("case *", root.Ident(name), ":")
 		g.P("ctx,err:=guard.Allow(ctx,", root.Ident(name+"Service_Get_FullMethodName"), ");if err!=nil {")
-		g.P("switch ", pkgStatus.Ident("Code"), "(err) {case ", pkgCodes.Ident("PermissionDenied"), ",", pkgCodes.Ident("Unauthenticated"), ",", pkgCodes.Ident("Unimplemented"), ":return nil,nil};return nil,err}")
+		g.P("if ", pkgGate.Ident("IsRefusal"), "(err) {return nil,nil};return nil,err}")
 		// A narrowing that refuses is a row not sent, as the guard's refusal
 		// is, and not the stream's end. It is what a caller with no frame
 		// meets where the guard let it read a type the wall narrows by tenant

@@ -149,7 +149,7 @@ func (tm *term) kept() map[string]any {
 
 // api is the app's API, which takes access tokens for it and nothing else.
 func (tm *term) api() auth.Handler {
-	h, err := authoidc.New(tm.t.Context(), authoidc.Config{Issuer: tm.is.URL, Audience: resource, AccessToken: true})
+	h, err := authoidc.New(tm.t.Context(), authoidc.Config{Issuer: tm.is.URL, Audience: resource})
 	require.NoError(tm.t, err)
 	return h
 }
@@ -749,7 +749,7 @@ func TestATerminalsTokenFromAnIssuerThatDoesNotTypeItIsReadWhenTheAPISaysSo(t *t
 
 	var got authoidc.AccessClaims
 	h, err := authoidc.New(t.Context(), authoidc.Config{
-		Issuer: tm.is.URL, Audience: resource, AccessToken: true, UntypedAccessToken: true,
+		Issuer: tm.is.URL, Audience: resource, UntypedAccessToken: true,
 		Claims: func(_ context.Context, token *oidc.IDToken) (auth.Identity, error) {
 			var err error
 			got, err = authoidc.ReadAccess(token, resource)

@@ -56,7 +56,7 @@ func UntypedAccessVerifier(v *oidc.IDTokenVerifier, audience string, claims Clai
 }
 
 // ReadAccess reads claims from a token already verified by AccessVerifier or
-// New with Config.AccessToken. It checks the audience and required claims, but
+// by the handler [New] makes. It checks the audience and required claims, but
 // does not verify a signature or the protected header: an IDToken alone does
 // not retain that header. It must never replace the handler's verification.
 // Missing auth_time remains zero; iat is not evidence of a fresh sign-in.

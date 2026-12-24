@@ -180,7 +180,8 @@ such a delegation is used for). The server learns that of the guard it is handed
 `resource.WithGuard` -- the same value the projector is made with -- and one
 handed none refuses a stream for nobody. A subscriber some type may be read
 for opens, and a type it may not read is not sent, as a type the policy refuses
-it is not. A row whose narrowing refuses its subscriber -- a type behind the
+it is not ([which errors refuse](permissions.md#5-what-a-caller-may-see)), nor
+one whose `Get` is a [download](server.md#the-access-record). A row whose narrowing refuses its subscriber -- a type behind the
 wall, for nobody -- is not sent either, and does not end the stream.
 
 A projector that cannot answer ends the subscription rather than skipping the

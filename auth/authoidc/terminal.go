@@ -43,7 +43,7 @@ import (
 // the authorization code grant and `http://127.0.0.1/callback` as its
 // redirect, any port (RFC 8252 §7.3), with the device grant (RFC 8628), and
 // with refresh. The access tokens it is issued are for the app's API, which
-// reads them with [Config.AccessToken].
+// reads them with [New].
 type TerminalConfig struct {
 	// Issuer is the provider. HTTPS, or HTTP on a loopback address.
 	Issuer string `yaml:"issuer"`
@@ -128,7 +128,7 @@ const TerminalLoginTimeout = 10 * time.Minute
 // An ID token where the access token belongs -- the same string in both, as
 // an issuer answers that has no access tokens of its own -- since presenting
 // it to the API is presenting the sign-in's proof as a credential; the API
-// refuses it anyway ([Config.AccessToken]), and refusing it here says why at
+// refuses it anyway ([Config.AcceptIdToken]), and refusing it here says why at
 // the moment it can be fixed. And an ID token that does not verify, is for
 // another client, carries another nonce than this sign-in's, or after a
 // renewal names somebody else.

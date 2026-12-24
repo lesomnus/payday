@@ -68,9 +68,9 @@ func (p *idp) jwk(kid string) jose.JSONWebKey {
 
 func (p *idp) keyed(t *testing.T, kid string) string {
 	t.Helper()
-	b, err := json.Marshal(good())
+	b, err := json.Marshal(accessGood())
 	require.NoError(t, err)
-	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: p.key}, (&jose.SignerOptions{}).WithHeader("kid", kid))
+	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: p.key}, (&jose.SignerOptions{}).WithType("at+jwt").WithHeader("kid", kid))
 	require.NoError(t, err)
 	o, err := s.Sign(b)
 	require.NoError(t, err)

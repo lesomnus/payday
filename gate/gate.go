@@ -174,6 +174,14 @@ type Call struct {
 // Policy is what a deployment consults about a caller, and is the seam for
 // anything payday does not decide.
 //
+// An error of either method is "no" when its code is PermissionDenied,
+// Unauthenticated, NotFound, FailedPrecondition, InvalidArgument or
+// Unimplemented, and any other error -- one with no status among them -- is a
+// policy that could not answer ([IsRefusal]). A call ends with the error either
+// way. Where one call reads many types for a caller, a resource stream or a
+// search, a "no" leaves out what was asked about, and a policy that could not
+// answer ends the whole of it.
+//
 // It is unset by default, and then the wall is what an app shows on its own:
 // everybody sees their own tenant and nobody sees more. Injecting one is a
 // deployment saying otherwise, which is why there is no identifier compared
@@ -194,6 +202,27 @@ type Policy interface {
 	// that could answer every tenant for it would be one line away from
 	// handing the deployment to somebody who is nobody's member.
 	Where(ctx context.Context, c Call) (frame.Tenants, error)
+}
+
+// IsRefusal answers whether `err`, from a [Policy] or from [Decide] and what
+// else holds a call to its method (`resource.Guard`), says the call may not be
+// made, rather than that nobody could say.
+//
+// The codes are listed and everything else is not a refusal, rather than the
+// other way round. Read as a refusal, a failure is a row silently not sent, to
+// a subscriber that cannot know it missed one; read as a failure, a refusal is
+// a stream that ends, which is seen. So a code nobody thought of is the second.
+//
+// ResourceExhausted is not one: it is a policy out of its own capacity as often
+// as anything, and is answered as one to ask again.
+func IsRefusal(err error) bool {
+	switch status.Code(err) {
+	case codes.PermissionDenied, codes.Unauthenticated, codes.NotFound,
+		codes.FailedPrecondition, codes.InvalidArgument, codes.Unimplemented:
+		return true
+	}
+
+	return false
 }
 
 // ErrNotAsAccount is the answer to a call an account makes as itself, to a
