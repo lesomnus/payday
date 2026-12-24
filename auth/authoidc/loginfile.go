@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+
+	"github.com/lesomnus/payday/internal/secretfile"
 )
 
 // login is what the login file holds: the issuer's answer, and whom it is
@@ -88,48 +89,24 @@ func (f loginFile) dir() error {
 	return nil
 }
 
-// read is the login in the file, or [ErrNotSignedIn].
-//
-// A file others can read is not read: it is a login somebody else may hold a
-// copy of, and the person who signs in again gets one nobody else has. Nor is
-// anything but a regular file -- a link at the path is somebody's choice of
-// what this reads. The file is opened once, and what is checked is the file
-// opened, not a second look at the path, which could be another file by then.
+// read is the login in the file, or [ErrNotSignedIn]. A file others can read,
+// or one that is not a regular file, is refused; see [secretfile.Read].
 func (f loginFile) read() (login, error) {
-	fd, err := os.OpenFile(f.path, os.O_RDONLY|oNoFollow, 0)
+	b, err := secretfile.Read(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return login{}, ErrNotSignedIn
 	}
 	if err != nil {
-		return login{}, fmt.Errorf("authoidc: the login file %s: %w", f.path, err)
-	}
-	defer fd.Close()
-
-	st, err := fd.Stat()
-	if err != nil {
-		return login{}, fmt.Errorf("authoidc: the login file: %w", err)
-	}
-	if !st.Mode().IsRegular() {
-		return login{}, fmt.Errorf("authoidc: the login file %s is not a file; remove it and sign in again", f.path)
-	}
-	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
-		return login{}, fmt.Errorf("authoidc: the login file %s may be read by others than you; remove it and sign in again", f.path)
-	}
-	b, err := io.ReadAll(io.LimitReader(fd, loginFileLimit+1))
-	if err != nil {
-		return login{}, fmt.Errorf("authoidc: the login file: %w", err)
+		return login{}, fmt.Errorf("authoidc: the login file: %w; remove it and sign in again", err)
 	}
 	var v login
-	if len(b) > loginFileLimit || json.Unmarshal(b, &v) != nil {
+	if json.Unmarshal(b, &v) != nil {
 		// Not the error's text: it may quote what it could not read.
 		return login{}, fmt.Errorf("authoidc: the login file %s does not read; sign in again", f.path)
 	}
 
 	return v, nil
 }
-
-// loginFileLimit is more than any login: three tokens of a few KiB each.
-const loginFileLimit = 1 << 20
 
 func (f loginFile) write(v login) error {
 	if err := f.dir(); err != nil {
@@ -139,37 +116,8 @@ func (f loginFile) write(v login) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(f.path), filepath.Base(f.path)+".*")
-	if err != nil {
+	if err := secretfile.Write(f.path, b); err != nil {
 		return fmt.Errorf("authoidc: the login file: %w", err)
-	}
-	done := false
-	defer func() {
-		if !done {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}
-	}()
-	// CreateTemp makes it 0600 already; said, so that it does not rest on that.
-	if err := tmp.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
-		return fmt.Errorf("authoidc: the login file: %w", err)
-	}
-	if _, err := tmp.Write(b); err != nil {
-		return fmt.Errorf("authoidc: the login file: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("authoidc: the login file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("authoidc: the login file: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), f.path); err != nil {
-		return fmt.Errorf("authoidc: the login file: %w", err)
-	}
-	done = true
-	if d, err := os.Open(filepath.Dir(f.path)); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
 	}
 
 	return nil

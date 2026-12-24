@@ -434,9 +434,24 @@ be](runtime.md#7-what-payday-does-not-do).
 - **Only four output formats are for scripts.** `json`, `protojson`, `prototext`
   and `name` are the same in every app. `pretty`, `table` and `wide`, and every
   message on stderr, are for people and may change.
-- **A command exits 0 or 1.** What `pd new` writes does not tell a refusal from a
-  server that is down. A script that has to know reads the error, or calls the
-  server itself.
+- **A command exits with one of eight codes.** 0 to 7, [in the
+  guide](guide/commands.md#9-what-a-command-exits-with), unless an error of the
+  app's names another: a wrong command line, a refusal and a server that is down
+  are told apart, and which refusal it was is not. A limit that was reached, an RPC the server does not have and a fault in
+  the server are all 1. A script that has to know more reads the error, or calls
+  the server itself.
+- **`client:` is one address and one credential.** There is no list of named
+  servers and no switching between them: another deployment is another file, with
+  `--config`, or the variables of the block.
+- **`client:` keeps no session.** Its credential is read when a command runs and is
+  neither renewed nor written. `authoidc.Terminal` keeps a login; what another
+  sign-in answered is the app's to keep, with `pdcmd.WriteSecretFile`.
+- **A command does not choose between a server and this process.** What `pd new`
+  writes dials, and fails where no server answers. An app that would rather run
+  against its own database writes that choice in its connector, with `grpcx.Pipe`.
+- **`client.addr` is a host and a port.** Not a Unix socket, which `server.addr` is
+  not either, nor a gRPC target (`dns:///`, `xds:///`). A path behind a proxy is
+  refused. Dial those with `grpc.NewClient`.
 - **`pd doctor` fails only on what stops a generation.** Everything else it finds
   is printed and it exits 0. Read it; in CI it holds nothing back.
 - **What `pd new` wrote is the app's.** An upgrade does not touch those files, and
