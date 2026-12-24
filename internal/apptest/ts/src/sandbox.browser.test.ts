@@ -420,6 +420,42 @@ describe.runIf(enabled)("the sandbox", () => {
     await ctx.close();
   }, 300_000);
 
+  // A refusal with everything a page reads off one: a row written with a file
+  // nobody uploaded, which says the field and the reason beside its code. In
+  // two, so that a call that went wrong some other way is not what the second
+  // one takes for the failure it expects.
+  let refused: { code: string; fields: string[]; reason: string | undefined } | undefined;
+
+  it("refuses a file nobody uploaded with its code", async () => {
+    const page = await booting();
+    expect(await begin(page, { url: "/app.wasm" })).toMatchObject({ first: "acme" });
+    refused = await page.evaluate(async () => {
+      const { __app: c, __pderr: pderr } = window as never as BootWin;
+      try {
+        await c.robot.add({
+          tenant: { key: { case: "alias", value: "acme" } },
+          alias: "unfiled",
+          manual: { name: "manual.txt", body: { case: "ref", value: { digest: `sha256:${"0".repeat(64)}` } } },
+        });
+        return { code: "served", fields: [], reason: undefined };
+      } catch (e) {
+        return {
+          code: String(e).match(/\[(\w+)\]/)?.[1] ?? String(e),
+          fields: pderr.violations(e).map((v) => v.field),
+          reason: pderr.reasonOf(e),
+        };
+      }
+    });
+    expect(refused.code).toBe("failed_precondition");
+    await page.close();
+  }, 300_000);
+
+  // lesomnus/grpc-dgram#54: the transport drops a status's details. Drop `.fails` once a fixed one is installed.
+  it.fails("and with the field and the reason, which a page reads with `pderr`", () => {
+    expect(refused?.fields).toEqual(["manual.ref.digest"]);
+    expect(refused?.reason).toBe("FILE_NOT_UPLOADED");
+  });
+
   // A tab of `shared.html`, calling as `as`, and how many times it fetched
   // the module: a `GET` of it, which is what loading is -- a tab that only
   // asks whether it changed asks with a `HEAD`.
@@ -1411,6 +1447,8 @@ type Win = {
 type BootWin = {
   __ready?: boolean;
   __box: Sandbox;
+  __app: App;
+  __pderr: typeof import("@lesomnus/payday/pderr");
   __start(o: Record<string, unknown>): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
 };
 
