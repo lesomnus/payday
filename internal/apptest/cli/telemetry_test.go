@@ -3,7 +3,10 @@ package cli_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +18,7 @@ import (
 	_ "github.com/lesomnus/mkot/otlp"
 	"github.com/lesomnus/otx"
 	"github.com/lesomnus/otx/log"
+	"github.com/lesomnus/xli"
 	"github.com/stretchr/testify/require"
 	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -148,6 +152,60 @@ func TestWhatWasSaidLastReachesTheCollector(t *testing.T) {
 		x.Equal([]string{"the last word"}, logs, "the last records were lost")
 		x.Equal([]string{"the last call"}, spans, "the last spans were lost")
 	}
+}
+
+// TestEveryCommandLogsWhereServeDoes: what a command that is not `serve` logs is
+// with the collector once it has returned, a command below another's too.
+func TestEveryCommandLogsWhereServeDoes(t *testing.T) {
+	at := collect(t)
+	file := filepath.Join(t.TempDir(), "app.yaml")
+	require.NoError(t, os.WriteFile(file, []byte(`
+otel:
+  exporters:
+    otlp:
+      endpoint: http://`+at.at+`
+  providers:
+    logger:
+      exporters: [otlp]
+`), 0o644))
+
+	says := func(name string) *xli.Command {
+		return &xli.Command{Name: name, Handler: xli.OnRun(func(ctx context.Context, _ *xli.Command, _ xli.Next) error {
+			log.From(ctx).InfoContext(ctx, "said by "+name)
+			return nil
+		})}
+	}
+
+	for _, args := range [][]string{{"one"}, {"group", "two"}} {
+		var c cmd.Config
+		root := cli.Cmd(&c)
+		root.Commands = append(root.Commands, says("one"),
+			&xli.Command{Name: "group", Commands: []*xli.Command{says("two")}})
+		require.NoError(t, root.Run(t.Context(), append([]string{"--config", file}, args...)))
+	}
+
+	logs, _ := at.got()
+	require.Equal(t, []string{"said by one", "said by two"}, logs)
+}
+
+// TestWhatSaysWhatIsConfiguredNeedsNoTelemetry: `config` and `version` answer
+// where the telemetry the file describes cannot be built, which is what they
+// are run to find out. Another command says so.
+func TestWhatSaysWhatIsConfiguredNeedsNoTelemetry(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app.yaml")
+	require.NoError(t, os.WriteFile(file, []byte("otel:\n  providers:\n    logger:\n      exporters: [pretty/nowhere]\n"), 0o644))
+
+	run := func(args ...string) error {
+		var c cmd.Config
+		root := cli.Cmd(&c)
+		root.Writer = io.Discard
+		return root.Run(t.Context(), append([]string{"--config", file}, args...))
+	}
+
+	require.NoError(t, run("version"))
+	require.NoError(t, run("config"))
+	require.NoError(t, run("config", "env"))
+	require.ErrorContains(t, run("migrate"), "telemetry")
 }
 
 // closing is a broker, for what its `Close` does.

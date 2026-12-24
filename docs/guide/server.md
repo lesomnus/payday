@@ -1316,7 +1316,7 @@ turns only when it names one, so a test that builds a server has nothing to name
 
 Both are built on the context the process logs into — `c.Watch.Build(ctx, c.Db)`
 and the trail's `c.Spin.Build(ctx, c.Db)` in `cmd.Build`, the loops' in the
-serve command, after `Telemetry` — because what a broker or a lease says later,
+serve command — because what a broker or a lease says later,
 a listener that stopped or a hold lost with its connection, is said there. A
 registration made with `config.RegisterBroker` or `config.RegisterLease` is
 handed that context first. Each dials as it is built, and that first dial is
@@ -1740,6 +1740,10 @@ your app can hand over:
 | `<app> init` | the first tenant, and somebody in it. It cannot come in through the API — there is no tenant to be in |
 | `<app> config` / `config env` | needs your config struct to walk |
 | `<app> version` | what build is running |
+
+Each of them but `config` and `version` logs where `serve` does, on stderr or
+where `otel:` sends it: the telemetry is built once, on the root (`observed`, in
+`cli/telemetry.go`), and shut down when the command returns.
 
 The last two come ready-made — `cfg.NewCmdConfig(l)` from xli's `cfg`, beside
 what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first three
