@@ -508,6 +508,12 @@ be](runtime.md#7-what-payday-does-not-do).
 - **Which exports of `@lesomnus/payday` are for an app is not marked.** The ones
   the docs use are. A type it exports may gain a field or a member of a union, so
   leave a `default` in a `switch` over one.
+- **A session's end is heard from a refused call or an open tab.** `caller` of
+  `@lesomnus/payday/session` asks who is signed in when a call is refused, and
+  hears a sign-out in another tab of the same browser. A refusal that ends a
+  stream already open is not one it sees: the query layer follows its own with a
+  read, and an app that opens a stream itself follows it with a call. A page that
+  calls nothing goes on drawing what it has.
 - **The Vite plugin does not tell a port in the file from `--port`.** Both reach
   `payday()` of `@lesomnus/payday/vite` as `server.port`, and it lets that win over
   `PORT`. Write no `server.port` where a tool starts the page.

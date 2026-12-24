@@ -82,6 +82,10 @@
 			"types": "./dist/src/sandbox/index.d.ts",
 			"import": "./dist/src/sandbox/index.js"
 		},
+		"./session": {
+			"types": "./dist/src/session/index.d.ts",
+			"import": "./dist/src/session/index.js"
+		},
 		"./vite": {
 			"types": "./dist/src/vite/index.d.ts",
 			"import": "./dist/src/vite/index.js"

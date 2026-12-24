@@ -722,6 +722,44 @@ itself, so it waits; the person who made it signs in again, the same store
 opens, and it goes. `session.tsx` does this, and forgets a store only when its
 person signs out, saying so to every other tab over a `BroadcastChannel`.
 
+A page of your own takes that part from `@lesomnus/payday/session`, in
+`@lesomnus/payday` from 0.2.0:
+
+```ts
+import { caller } from '@lesomnus/payday/session'
+
+// `which` asks `GET /session`, and answers null where it says 401.
+const c = caller('acme', which)
+const transport = createConnectTransport({ baseUrl, fetch: send, interceptors: [c.interceptor] })
+
+async function boot() {
+	c.drop() // nobody's store is drawn, until one is
+
+	const session = await which()
+	if (session === null) return askToSignIn()
+
+	const app = await open(transport, session.identity)
+	const held = c.hold(session.identity, (forget) => void leave(app, forget))
+
+	// The button. The other tabs are told once the server has ended the session.
+	const signOut = () => void send('/session', { method: 'DELETE' }).finally(held.out)
+	draw(app, signOut)
+}
+
+async function leave(app: App, forget: boolean) {
+	if (forget) void app.store.forget()
+	await app.store.close()
+	await boot()
+}
+```
+
+A call refused `Unauthenticated` asks `which` once, however many are refused
+together, and the callback is called with `false` when the answer is not the
+identity held. A sign-out calls it with `true` here and in every tab that held
+the same identity, and with `false` in a tab that held another's. It is called
+once for each `hold`. `close()` rejects where the browser still holds what was
+forgotten; `session.tsx` tells the person so.
+
 ## Two cookies of the name
 
 A browser holding a session cookie this server set and another of the same name
