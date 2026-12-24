@@ -598,7 +598,8 @@ changes that in a way the tables do not show. `payday` is a version, or
 `(devel)` for a build that links a payday it cannot name. On SQLite the times
 are nanoseconds since the epoch. The app's migration writes the row
 ([the server guide](server.md#which-payday-the-store-was-migrated-by)), and no
-one else needs to.
+one else needs to: `<app> migrate` in what `pd new` writes, or `serve` with
+`db.migrate: true`.
 
 A process refuses to start, with one of these, and changes nothing:
 
@@ -606,7 +607,7 @@ A process refuses to start, with one of these, and changes nothing:
 | --- | --- | --- |
 | `a newer payday wrote this store: its format is 2, last migrated by payday v0.3.0, and this build (payday v0.2.0) knows none past 1` | serving, and migrating | this is an older build than the one that last migrated: roll forward, or restore the backup from before that migration. There is no way back from a format |
 | `this store is another app's: it says it is "roster"'s, and this app is "fleet"` | serving, and migrating | `db.dsn` names the wrong database |
-| `this store is not migrated to this build's payday: its format is 1, and this build's (payday v0.3.0) is 2` | serving with `db.migrate` off | migrate, then serve |
+| `this store is not migrated to this build's payday: its format is 1, and this build's (payday v0.3.0) is 2` | serving with `db.migrate` off | `<app> migrate`, then serve |
 | `this store is not migrated to this build's payday: nothing in it says which payday wrote it` | serving with `db.migrate` off | the same: a database that is new, or that was last migrated before payday wrote the row, or by a tool that is not the app |
 
 So where the format goes up, a rolling deploy does not roll back past the
