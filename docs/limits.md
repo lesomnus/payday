@@ -482,9 +482,9 @@ be](runtime.md#7-what-payday-does-not-do).
   It builds with public modules only and holds no configuration. The built page is
   under the image's working directory, `/home/nonroot/ts/dist`, and a server started
   in another, or with a volume mounted over that one, finds no page. `.git`
-  is not in the build, so `version` answers the `VERSION` it was given and no commit,
-  commit time or word of uncommitted changes: pass `git describe --tags --always
-  --dirty`, which has the first and the last.
+  is not in the build, so `version` answers the `VERSION` and the `REVISION` it was
+  given, with no commit time, and says of uncommitted changes only what `VERSION`
+  does: pass `git describe --tags --always --dirty` as that.
 - **`pd new` writes one test.** `cmd/serve_test.go` adds a row and reads it back. It
   shows how an app is served in a test, and covers none of the app's rules.
 - **`pdtest.Cert` is one server's certificate.** It signs itself: there is no chain,
