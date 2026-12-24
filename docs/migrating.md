@@ -25,6 +25,28 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A notification policy is asked with a struct
+
+**It applies to you** if your app implements `notify.Policy`. It does not
+compile until each method takes the struct. What each one decides is unchanged.
+
+```go
+// before
+Publisher(ctx context.Context, tenant pdid.Id, topic notify.Topic) (string, error)
+Reader(ctx context.Context, tenant pdid.Id) (pdid.Id, error)
+Read(ctx context.Context, tenant, reader pdid.Id, topic notify.Topic) error
+
+// after
+Publisher(ctx context.Context, req notify.PublisherRequest) (string, error) // Tenant, Topic, Kind
+Reader(ctx context.Context, req notify.ReaderRequest) (pdid.Id, error)      // Tenant
+Read(ctx context.Context, req notify.ReadRequest) error                     // Tenant, Reader, Topic, Kind
+```
+
+`Kind` is new, and an app that does not need it ignores it. In `ReadRequest` it
+is set for `Get` and `Mark` alone; [the
+reference](notify.md#the-apps-policy-contract) says what that means for a
+policy that decides by it.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and
