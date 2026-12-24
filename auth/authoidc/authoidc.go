@@ -149,15 +149,16 @@ type Config struct {
 	// changes. It changes nothing for a token typed at+jwt, and is refused
 	// beside AcceptIdToken, which asks for no type at all.
 	//
-	// A token typed `JWT` is held to the rest of the profile, and is refused besides when its `aud` holds its own `client_id`, or it
-	// carries `nonce` or `at_hash`. What tells it from an ID token is then the
-	// audience alone, which RFC 8725 §3.12 allows in place of the type: an ID
-	// token is for a client, an access token for this API. So this is safe
-	// only where Audience is the id of no client at the issuer -- an
-	// identifier such as `urn:example:widget:api`, never the client id the
-	// app's page or terminal signs in as -- and where whatever writes claims
-	// into the issuer's ID tokens, Hydra's consent app, is trusted not to
-	// write a misleading one there, such as an `aud` or a `client_id`.
+	// A token typed `JWT` is held to the rest of the profile, and is refused
+	// besides when its `aud` holds its own `client_id`, or it carries `nonce` or
+	// `at_hash`. What tells it from an ID token is then the audience alone, which
+	// RFC 8725 §3.12 allows in place of the type: an ID token is for a client, an
+	// access token for this API. So this is safe only where Audience is the id of
+	// no client at the issuer -- an identifier such as `urn:example:widget:api`,
+	// never the client id the app's page or terminal signs in as -- and where
+	// whatever writes claims into the issuer's ID tokens, Hydra's consent app, is
+	// trusted not to write a misleading one there, such as an `aud` or a
+	// `client_id`.
 	UntypedAccessToken bool
 
 	// Lazy defers discovery as well as key fetching until a Bearer credential
