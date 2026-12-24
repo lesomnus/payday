@@ -118,6 +118,33 @@ describe('a component draws what a query answered', () => {
 	})
 })
 
+describe('a query that is read again and fails', () => {
+	it('keeps its answer, with the failure beside it, until a read succeeds', async () => {
+		function List(): React.ReactNode {
+			const { state, data, error } = useQuery(RobotService.method.list, { filters: [] }, { watch: false })
+
+			return <span data-testid="a">{`${state} ${data?.items[0]?.alias} ${String(error)}`}</span>
+		}
+		render(
+			<Provider app={app}>
+				<List />
+			</Provider>,
+		)
+		await flush()
+		expect(screen.getByTestId('a').textContent).toBe('ok arm-01 undefined')
+
+		refuse = true
+		app.queries.forget()
+		await flush()
+		expect(screen.getByTestId('a').textContent).toBe('error arm-01 Error: no')
+
+		refuse = false
+		app.queries.forget()
+		await flush()
+		expect(screen.getByTestId('a').textContent).toBe('ok arm-01 undefined')
+	})
+})
+
 describe('one row, two places, one change', () => {
 	it('re-renders both, with nothing joining them up', async () => {
 		render(
