@@ -339,8 +339,9 @@ acme trail accept --of sha256:… --full --by somebody --why 'the disk lost it; 
 
 Run `verify` and `rows` on a schedule, and have it page somebody when one
 fails. A check that found something fails with an error whose `ExitCode()` is 3,
-for a `main` that reads one; any other error is a check that did not run, which
-is worth a page as well. What the trail logs as a warning while a command runs
+which is what a `main` that asks [`pdcmd.ExitCode`](commands.md#9-what-a-command-exits-with)
+exits with; any other error is a check that did not run, which is worth a page
+as well. What the trail logs as a warning while a command runs
 is on stderr. The text is for a person and its wording changes; a script reads
 `-o json`.
 
