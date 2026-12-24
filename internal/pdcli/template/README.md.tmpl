@@ -159,7 +159,7 @@ So three things refuse rather than trusting anyone to remember:
   migrated it, in the one row of `storemark`, which `Migrate` writes. `serve`
   refuses one that is another app's, one a newer payday wrote, and one that says
   nothing -- so run `Migrate` once even where you write the SQL yourself, after
-  it: `{{.Name}} serve` with `db.migrate: true`, or a command of yours.
+  it: `{{.Name}} migrate`, or `{{.Name}} serve` with `db.migrate: true`.
 
 The first says nothing when it cannot: a `replace` to a checkout, a workspace, a
 build with no version — all of those are somebody developing, and a guard that

@@ -192,13 +192,17 @@ func TestTwoProcessesMoveAStoreOnce(t *testing.T) {
 		return err
 	}}
 	both := func(format int) {
-		// Both past the check before the migration before either writes.
+		// Both past the check before the migration before either writes --
+		// where both can be: on PostgreSQL the second waits for the first.
 		ready := sync.WaitGroup{}
 		ready.Add(2)
 		errs := make(chan error, 2)
 		for range 2 {
 			go func() {
 				errs <- valid.MigrateAt(ctx, db, d, "fleet", format, steps, func(context.Context) error {
+					if d == dialect.Postgres {
+						return nil
+					}
 					ready.Done()
 					ready.Wait()
 					return nil

@@ -76,6 +76,7 @@ func Cmd(c *cmd.Config) (*xli.Command, error) {
 			version,
 			cfg.NewCmdConfig(l),
 			NewCmdInit(c),
+			NewCmdMigrate(c),
 			NewCmdServe(c),
 			NewCmdTrail(c),
 		},
