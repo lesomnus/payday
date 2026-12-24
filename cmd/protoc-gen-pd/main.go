@@ -266,6 +266,7 @@ func run(ctx context.Context, p *protogen.Plugin, o opts) error {
 	pdgen.EmitTableRenames(out, s)
 	pdgen.EmitColumnRenames(out, s)
 	pdgen.EmitIndexRenames(out)
+	pdgen.EmitTables(out, s)
 	pdgen.EmitMinter(out, s, paths)
 	pdgen.EmitWall(out, s, paths)
 	pdgen.EmitGrouped(out, s, paths)

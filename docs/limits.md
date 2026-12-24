@@ -208,6 +208,14 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`pd new` makes two sinks, and admission goes on one.** `cmd/serve.go` calls
   `pd.NewSink` for the ungated stack and again for the walled one. An app that adds
   [admission](guide/admission.md) installs it once and copies that sink.
+- **payday lists a tenant's tables and does not erase them.** `pd.Tables` says of
+  each table of the schema whether its rows are a tenant's, nobody's or payday's own
+  records, children before parents. There is no call that removes a tenant: how a
+  row says its tenant, what is kept, the transaction and the lines on the trail are
+  the app's ([a tenant leaving](guide/operator.md#5-a-hold-and-a-tenant-leaving)).
+- **`pd.Tables` holds what the schema makes.** A table the app makes beside it, with
+  SQL of its own, is not there. Tables whose keys go round in a circle are in no
+  order among themselves: clear a key of the circle before deleting.
 
 ## Live data, the past and meters
 
@@ -291,6 +299,15 @@ be](runtime.md#7-what-payday-does-not-do).
   newest write undone together with its line and its seal, nor a row taken out with
   every line and seal of it. What finds a line gone is what the archive holds: a
   line in a chunk is held by its manifest and checkpoints.
+- **Rows removed on a condition are removed by the app.** payday generates no
+  `EraseWhere`: the predicate, deleting a page at a time and the transaction are the
+  sweep's, which hands the identifiers to `pd.RecordErased`.
+- **Without a frame, a line about a row that is gone is filed by the trail in the
+  database.** `pd.RecordErased` then finds the tenant in the newest line about the row.
+  One whose lines have all left for the archive (or been discarded) is filed under no
+  tenant, where the deployment reads it and the tenant does not. Where rows can go
+  unwritten for longer than the trail is kept in the database, frame the context as
+  the row's tenant.
 - **Archiving signs what it finds.** A pass copies the lines as the database has
   them and does not check them first, so a line changed before then is signed as it
   was changed. Run `trail rows` on a schedule, let lines leave for the archive

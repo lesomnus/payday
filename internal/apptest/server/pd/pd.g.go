@@ -78,6 +78,7 @@ import (
 	seen "github.com/lesomnus/payday/seen"
 	slug "github.com/lesomnus/payday/slug"
 	spin "github.com/lesomnus/payday/spin"
+	tables "github.com/lesomnus/payday/tables"
 	trail "github.com/lesomnus/payday/trail"
 	version "github.com/lesomnus/payday/version"
 	watch "github.com/lesomnus/payday/watch"
@@ -308,6 +309,43 @@ var ColumnRenames = []rename.Column{}
 // under another name. Hand them to `rename.Indexes` before a migration, which
 // makes again whatever it does not find by name.
 var IndexRenames = []rename.Index{}
+
+// Tables are the tables of this schema, payday's own among them, each with
+// whose its rows are: a table before every table it refers to, but for ones
+// that refer to each other. A table the app makes beside the schema is not
+// here. See the `tables` package.
+var Tables = []tables.Table{
+	{Name: "access", Domain: AccessDomain, Of: tables.OfPayday},
+	{Name: "archived", Domain: ArchivedDomain, Of: tables.OfPayday},
+	{Name: "audit", Domain: AuditDomain, Of: tables.OfPayday},
+	{Name: "entitlement", Domain: EntitlementDomain, Of: tables.OfTenant},
+	{Name: "event", Domain: EventDomain, Of: tables.OfTenant},
+	{Name: "fact", Domain: FactDomain, Of: tables.OfTenant},
+	{Name: "fleet", Domain: FleetDomain, Of: tables.Global},
+	{Name: "holder", Domain: HolderDomain, Of: tables.OfTenant},
+	{Name: "job", Domain: JobDomain, Of: tables.OfTenant},
+	{Name: "joint", Domain: JointDomain, Of: tables.OfTenant},
+	{Name: "machine", Domain: MachineDomain, Of: tables.OfTenant},
+	{Name: "notificationreceiptrecord", Domain: NotificationReceiptRecordDomain, Of: tables.OfTenant},
+	{Name: "notificationrecord", Domain: NotificationRecordDomain, Of: tables.OfTenant},
+	{Name: "outbox", Domain: OutboxDomain, Of: tables.OfPayday},
+	{Name: "owed", Domain: OwedDomain, Of: tables.OfPayday},
+	{Name: "pairing", Domain: PairingDomain, Of: tables.OfTenant},
+	{Name: "pallet", Domain: PalletDomain, Of: tables.Global},
+	{Name: "plate", Domain: PlateDomain, Of: tables.OfTenant},
+	{Name: "pulse", Domain: PulseDomain, Of: tables.Global},
+	{Name: "reading", Domain: ReadingDomain, Of: tables.OfTenant},
+	{Name: "robot", Domain: RobotDomain, Of: tables.OfTenant},
+	{Name: "cell", Domain: CellDomain, Of: tables.OfTenant},
+	{Name: "rowseal", Domain: RowSealDomain, Of: tables.OfPayday},
+	{Name: "seal", Domain: SealDomain, Of: tables.Global},
+	{Name: "searchstale", Domain: SearchStaleDomain, Of: tables.OfPayday},
+	{Name: "stint", Domain: StintDomain, Of: tables.OfTenant},
+	{Name: "storemark", Domain: StoreMarkDomain, Of: tables.OfPayday},
+	{Name: "tally", Domain: TallyDomain, Of: tables.OfTenant},
+	{Name: "tenant", Domain: TenantDomain, Of: tables.OfTenant},
+	{Name: "thing", Domain: ThingDomain, Of: tables.Global},
+}
 
 // Minter answers with the [bare.Minter] that gives every new row an
 // identifier of its entity's domain, and refuses one of another.
@@ -18455,9 +18493,15 @@ func Record(ctx context.Context, db *ent.Client, content audit.Contents, action 
 // row and is not, which is what a row somebody removed past the servers is.
 //
 // There is no row to file it under, so it is filed under the tenant `ctx`
-// is framed as, as the recorder files an erase that took its row. One that
-// is still a row is an error -- that is [Record]'s -- and one of a kind kept
-// off the trail is passed over. It answers how many it recorded.
+// is framed as, as the recorder files an erase that took its row. A `ctx`
+// with no frame is a sweep's, whose rows are of many tenants: each line is
+// then filed where the newest line about its row is, which is the tenant the
+// row was last in, and says nobody did it. A row of a `global` kind is filed
+// under no tenant, and so is one whose every line has left the database for
+// the archive: frame `ctx` as the tenant for a row that may have outlived them.
+//
+// One that is still a row is an error -- that is [Record]'s -- and one of a
+// kind kept off the trail is passed over. It answers how many it recorded.
 //
 // A row of an entity that declares a search is a line on the search queue
 // as well, as for [Record], and what takes it finds the row gone.
@@ -18544,14 +18588,20 @@ func record(ctx context.Context, db *ent.Client, content audit.Contents, action 
 			if !there && len(rows) > 0 {
 				return n, fmt.Errorf("%s is still a row", rows[0].Object)
 			}
+			var filed map[pdid.Id]uuid.UUID
 			if !there {
+				if _, ok := frame.From(ctx); !ok {
+					if filed, err = lastFiled(ctx, db, page); err != nil {
+						return n, err
+					}
+				}
 				rows = make([]audit.Live, len(page))
 				for i, id := range page {
 					rows[i] = audit.Live{Object: id}
 				}
 			}
 
-			if err := recordRows(ctx, db, s, action, content, rows); err != nil {
+			if err := recordRows(ctx, db, s, action, content, rows, filed); err != nil {
 				return n, err
 			}
 			n += len(rows)
@@ -18575,9 +18625,40 @@ func unread(ids []pdid.Id, rows []audit.Live) pdid.Id {
 	return pdid.Nil
 }
 
+// lastFiled is the tenant the newest line of the trail in the database about
+// each of `ids`, all of one kind, is filed under: none for one with no line
+// there, and for no row of a `global` kind, whose lines are filed under
+// whoever wrote them.
+func lastFiled(ctx context.Context, db *ent.Client, ids []pdid.Id) (map[pdid.Id]uuid.UUID, error) {
+	switch ids[0].Domain() {
+	case FleetDomain, PalletDomain, SealDomain, ThingDomain:
+		return nil, nil
+	}
+
+	vs, err := db.Audit.Query().
+		Where(entAudit.ObjectIdIn(uuids(ids)...)).
+		Order(entAudit.ByDateCreated(sql.OrderDesc()), entAudit.ById(sql.OrderDesc())).
+		Select(entAudit.FieldObjectId, entAudit.FieldTenantId).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[pdid.Id]uuid.UUID, len(ids))
+	for _, v := range vs {
+		k := pdid.Id(v.ObjectId)
+		if _, ok := out[k]; !ok {
+			out[k] = v.TenantId
+		}
+	}
+
+	return out, nil
+}
+
 // recordRows writes the line [Record] says for each of `rows`, and the one
-// [RecordErased] says for each of them that has no row.
-func recordRows(ctx context.Context, db *ent.Client, s bare.Server, action string, content audit.Contents, rows []audit.Live) error {
+// [RecordErased] says for each of them that has no row, which `filed` says the
+// tenant of when nobody is framed.
+func recordRows(ctx context.Context, db *ent.Client, s bare.Server, action string, content audit.Contents, rows []audit.Live, filed map[pdid.Id]uuid.UUID) error {
 	qs := make([]*ent.AuditCreate, 0, len(rows))
 	// And the seal of each row of a sealed kind, as its write would leave it:
 	// written over the one there is, or removed with the row.
@@ -18602,6 +18683,9 @@ func recordRows(ctx context.Context, db *ent.Client, s bare.Server, action strin
 		}
 		if tenant == uuid.Nil() {
 			tenant = uuid.UUID(w.Tenant)
+		}
+		if v, ok := filed[v.Object]; ok {
+			tenant = v
 		}
 		seals = append(seals, sealing.in(tenant))
 		domain := uint32(v.Object.Domain())
