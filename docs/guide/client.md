@@ -715,7 +715,7 @@ people — a row one writes appearing in the other's list — and to find what y
 wrote still there tomorrow, share one:
 
 ```ts
-const box = await start({ worker, mode: 'shared' })
+const box = await start({ server, mode: 'shared' })
 ```
 
 In an app `pd sandbox init` wrote, that is `VITE_PAYDAY_SANDBOX=shared` in
@@ -792,14 +792,18 @@ about that one fact. The page `pd sandbox init` writes has payday draw both
 sandbox itself passes them:
 
 ```ts
-import worker from './sandbox-worker.ts?worker&url'
+import { server } from './sandbox-server.js'
 
 const box = await start({
-	worker,
+	server,
 	onProgress: (v) => setGot(v),   // { loaded, total, from, keeping }
 	onBoot: (v) => setStep(v),      // loading, compiling, starting, waiting, retrying, ready
 })
 ```
+
+`sandbox-server.ts` says which server that is: its name, its worker and its
+module ([client.md](../client.md#what-the-page-needs-from-the-app)). A page of two
+apps has two ([there](../client.md#two-servers-on-one-page)).
 
 **Keep it, which is on by default.** The browser's own HTTP cache will not hold
 an entry this size — a cache backend drops any single one over a fraction of the
@@ -904,11 +908,11 @@ build cannot drop — a page for a real server would carry the 90 kB chunk.
 A page of its own wires the same components the same way:
 
 ```tsx
-import worker from './sandbox-worker.ts?worker&url'
+import { server } from './sandbox-server.js'
 
 if (import.meta.env.VITE_PAYDAY_SANDBOX) {
 	const { SandboxOverlay, SandboxScreen } = await import('@lesomnus/payday/react/sandbox')
-	const opts = { worker }
+	const opts = { server }
 
 	root.render(
 		<SandboxScreen opts={opts}>

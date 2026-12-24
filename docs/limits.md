@@ -622,6 +622,33 @@ be](runtime.md#7-what-payday-does-not-do).
   other's, and two served in turn at one address download their modules again. Give
   each app an origin, a port being enough, or rename the key in `main.tsx` and set
   `cache` in the sandbox's `opts`.
+- **Two apps in one UI: what you must do by hand today.** `start` runs two servers
+  in one page when their names differ. The files payday writes are for one app:
+  - Build the second app's sandbox with `pd sandbox build -o`, and ignore its
+    output in git. `pd doctor` compares `ts/public/wasm_exec.js` and no other.
+  - Give each app a proto package of its own. `pd new` calls it `app` for every
+    app, and two entities of one full name are refused as the page loads or, with
+    one number, are taken for the same.
+  - Give each app's store another name than the other's. Stores of one name delete
+    each other's mirror, unsent writes with it.
+  - `follow` in the template's `sandbox.ts` starts the whole page again on a new
+    generation of either, and in `tab` mode the other's data goes too. Drop the one
+    app's store instead.
+  - No hook reads two apps in one component. Each has a `<Provider>` and a subtree.
+  - Two `SandboxOverlay`s sit on one corner and look alike: give them another
+    `corner` and `labels`. Two `SandboxScreen`s cover each other, the later on
+    top. Two `Devtools` overlap and keep one saved state. Mount one.
+  - In `shared`, two sandboxes of one `name` are one: the second is answered by the
+    first's server, and nothing says so.
+- **A sandbox is told by its main module alone.** Progress counts that module and
+  no other the worker fetches, and only it is kept in the browser. A new build of
+  anything else, the worker or a second module, does not start a new generation or
+  replace the tab running the old one.
+- **The URL of a sandbox's module has to be the same in every build.** With a
+  content hash in it, a tab of the old build never hears of the new one, and each
+  build's module stays in the cache.
+- **A sandbox server is not told to stop.** The page terminates its worker. The next
+  one may find the directory still held for a moment, and has to try again.
 
 ## Dependencies
 
