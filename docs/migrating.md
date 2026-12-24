@@ -1248,6 +1248,7 @@ list, [known limits](limits.md).
 | **The NATS broker**, `watch.broker: nats` | `watch/watchnats`, `config/brokernats` | [Route live subscriptions with NATS](guide/nats.md) |
 | **Checkpoints signed in a device**: a PKCS #11 token, a TPM, Vault's Transit, AWS KMS. A key in a file is not on this list | `trail/trailpkcs11`, `trail/trailtpm`, `trail/trailvault`, `trail/trailawskms`, `config/signerpkcs11`, `config/signertpm`, `config/signervault` | [Keys in a device](runtime.md#keys-in-a-device) |
 | **The Rekor witness**, `rekor:`. The other witnesses are not on this list | `trail/witnessrekor`, `config/witnessrekor` | [Witnesses](runtime.md#witnesses) |
+| **The archive sealed with a key per tenant**, `audit.keys`. The archive itself, and a tenant's purge, retirement and export, are not on this list | `trail.Keys` in `trail`, `config.AuditKeysConfig` in `config` | [Sealed contents](runtime.md#sealed-contents) |
 
 ## What payday's own schema keeps for a client another app generated
 
