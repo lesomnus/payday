@@ -670,3 +670,92 @@ func TestAnInterceptAnswersInstead(t *testing.T) {
 	_, err = oidc.NewProvider(t.Context(), is.URL)
 	require.NoError(t, err)
 }
+
+func TestPromptNoneIsRefusedWhileNobodyIsSignedIn(t *testing.T) {
+	x := require.New(t)
+	is := issuer(t)
+	cfg := pageConfig(provider(t, is))
+	none := oauth2.SetAuthURLParam("prompt", "none")
+
+	_, err := signIn(t, cfg, "n", none)
+	x.NoError(err, "somebody is, unless said otherwise")
+
+	is.SignInAs("")
+	_, err = signIn(t, cfg, "n", none)
+	x.EqualError(err, "login_required")
+	_, err = signIn(t, cfg, "n")
+	x.NoError(err, "only prompt=none is refused")
+
+	is.SignInAs("alice")
+	_, err = signIn(t, cfg, "n", none)
+	x.NoError(err)
+}
+
+func TestSignFillsNothingIn(t *testing.T) {
+	x := require.New(t)
+	is := issuer(t)
+	x.JSONEq(`{"sub":"alice"}`, string(payload(t, is.Sign("at+jwt", map[string]any{"sub": "alice"}))))
+	x.Panics(func() { is.Sign("JWT", map[string]any{"f": func() {}}) })
+
+	// What it signs is the issuer's: an API takes one with the whole profile, and
+	// refuses the same claims under another type or a key that is not published.
+	h := accessHandler(t, is)
+	now := time.Now()
+	claims := map[string]any{
+		"iss": is.URL, "sub": "alice", "aud": is.Resource, "client_id": page, "jti": "1",
+		"iat": now.Unix(), "exp": now.Add(time.Minute).Unix(),
+	}
+	who, err := h.Handle(bearer(is.Sign("at+jwt", claims)))
+	x.NoError(err)
+	x.Equal("alice", who.Id)
+	_, err = h.Handle(bearer(is.Sign("JWT", claims)))
+	x.Error(err)
+	is.Fault(oidctest.UnknownKey)
+	_, err = h.Handle(bearer(is.Sign("at+jwt", claims)))
+	x.Error(err)
+}
+
+func TestKeyFetchesAreCounted(t *testing.T) {
+	x := require.New(t)
+	is := issuer(t)
+	h := accessHandler(t, is)
+	x.Zero(is.KeyFetches(), "discovery is not one")
+
+	tok, err := signIn(t, pageConfig(provider(t, is)), "n")
+	x.NoError(err)
+	for range 3 {
+		_, err = h.Handle(bearer(tok.AccessToken))
+		x.NoError(err)
+	}
+	x.Equal(1, is.KeyFetches(), "kept between calls")
+}
+
+func TestStartServesUntilItIsClosed(t *testing.T) {
+	x := require.New(t)
+	is, err := oidctest.Start("127.0.0.1:0")
+	x.NoError(err)
+	t.Cleanup(is.Close)
+	is.Register(oidctest.Client{Id: page, Secret: secret, Redirects: []string{callback}})
+
+	_, err = signIn(t, pageConfig(provider(t, is)), "n")
+	x.NoError(err)
+
+	_, err = oidctest.Start(strings.TrimPrefix(is.URL, "http://"))
+	x.Error(err, "the address is taken")
+
+	is.Close()
+	_, err = oidc.NewProvider(t.Context(), is.URL)
+	x.Error(err)
+}
+
+func TestStartRefusesAnAddressAnotherMachineCouldReach(t *testing.T) {
+	for _, addr := range []string{":0", "0.0.0.0:0", "[::]:0", "192.0.2.1:0", "10.0.0.1:5556", "localhost:0", "example.test:0", "127.0.0.1.example.test:0"} {
+		t.Run(addr, func(t *testing.T) {
+			is, err := oidctest.Start(addr)
+			require.ErrorContains(t, err, "not a loopback address")
+			require.Nil(t, is)
+		})
+	}
+	_, err := oidctest.Start("127.0.0.1")
+	require.Error(t, err, "no port")
+}
