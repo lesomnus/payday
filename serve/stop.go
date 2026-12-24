@@ -54,8 +54,9 @@ func (s Stop) wait(ctx, serving context.Context) {
 type fellKey struct{}
 
 // drain stops every plane under one grace, counted from here. It answers
-// whether everything was answered, with nothing left to cut.
-func (s Stop) drain(ctx context.Context, planes []Plane) bool {
+// whether everything was answered, with nothing left to cut. `busy` is what
+// [watched] made of the planes.
+func (s Stop) drain(ctx context.Context, planes []Plane, busy map[*http.Server]*sync.RWMutex) bool {
 	grace, cancel := context.WithTimeout(ctx, s.ShutdownGrace)
 	defer cancel()
 
@@ -75,14 +76,18 @@ func (s Stop) drain(ctx context.Context, planes []Plane) bool {
 			var front sync.WaitGroup
 			for _, h := range p.Http {
 				front.Go(func() {
-					if !drainHttp(grace, h.Server) {
-						cut.Store(true)
+					if drainHttp(grace, h.Server) {
+						return
+					}
+					cut.Store(true)
+					if p.Grpc == nil {
+						s.letEnd(busy[h.Server])
 					}
 				})
 			}
 			front.Wait()
 
-			if !s.stopGrpc(grace, p.Grpc) {
+			if p.Grpc != nil && !s.stopGrpc(grace, p.Grpc) {
 				cut.Store(true)
 			}
 		})
@@ -127,7 +132,7 @@ func (s Stop) stopGrpc(grace context.Context, g *grpc.Server) bool {
 // Neither half is waited for past the grace: both close connections one after
 // another, looking at no context as they do, and one over TLS is given five
 // seconds to be told so. What a cut call was doing is the gRPC server's to wait
-// for ([Stop.stopGrpc]).
+// for ([Stop.stopGrpc]), or where there is none [Stop.letEnd]'s.
 func drainHttp(grace context.Context, srv *http.Server) bool {
 	done := make(chan error, 1)
 	go func() { done <- srv.Shutdown(grace) }()
@@ -143,6 +148,58 @@ func drainHttp(grace context.Context, srv *http.Server) bool {
 	go srv.Close()
 
 	return false
+}
+
+// watched has the servers of a plane with no gRPC server say which handlers are
+// running: each holds its server's lock to read, so whoever is given it to write
+// comes after them. net/http knows of connections and not of handlers, and a
+// connection it closes says nothing of the handler that was answering on it.
+//
+// Around the call and not the [http.ResponseWriter], which a handler gets as
+// net/http made it, with whatever else it can do.
+func watched(planes []Plane) map[*http.Server]*sync.RWMutex {
+	busy := map[*http.Server]*sync.RWMutex{}
+	for _, p := range planes {
+		if p.Grpc != nil {
+			continue
+		}
+		for _, h := range p.Http {
+			if busy[h.Server] != nil {
+				continue
+			}
+
+			next := h.Server.Handler
+			if next == nil {
+				// As net/http reads it.
+				next = http.DefaultServeMux
+			}
+			running := &sync.RWMutex{}
+			busy[h.Server] = running
+			h.Server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				running.RLock()
+				defer running.RUnlock()
+				next.ServeHTTP(w, r)
+			})
+		}
+	}
+
+	return busy
+}
+
+// letEnd waits for the handlers of a server that was cut, for [Stop.CutGrace]:
+// what they were doing is done with what the app is about to give back.
+func (s Stop) letEnd(running *sync.RWMutex) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		running.Lock()
+		defer running.Unlock()
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(s.CutGrace):
+	}
 }
 
 // record writes what waits to be put on the access record, for [Stop.LastWrite]

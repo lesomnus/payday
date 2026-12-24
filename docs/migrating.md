@@ -802,12 +802,12 @@ In `cli/serve.go`:
 In `cli/telemetry.go`, answer `func() { cmd.Stop.Telemetry(ctx, o) }`. Shut down
 with the context the signal ended, an exporter gives up its last batch.
 
-**A stop of your own may stay** where `Stop.Serve` does not fit. It closes every
-listener at once, so there is no phase in which readiness fails and calls are
-still taken; it waits for the servers it is handed, and not for a server or a
-consumer embedded beside them; and each `Plane` wants a gRPC server, which a door
-that is HTTP alone may not have. `pd doctor` goes on naming the gRPC server such a
-package stops, and does not fail for it. It asks nothing of a package that imports
+**A stop of your own may stay** where `Stop.Serve` does not fit: it waits for the
+servers it is handed, and not for a server or a consumer embedded beside them. A
+phase in which readiness fails and calls are still taken is `Stop.Drain`, and a
+door that is HTTP alone is a `Plane` with no `Grpc`. `pd doctor` goes on naming
+the gRPC server such a package stops, and does not fail for it. It asks nothing of
+a package that imports
 `payday/serve`, and does not see one that stops an `http.Server` and has no gRPC
 server, so look for those yourself. Such an app still takes the rest of this
 upgrade: [one limiter for calls and

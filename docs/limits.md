@@ -382,6 +382,12 @@ be](runtime.md#7-what-payday-does-not-do).
   time to notice unless the app says `serve.Stop{Drain: ...}`, in which it still
   answers and `serve.Ready` says 503. A drain moves whoever probes: a gRPC client
   that holds a connection goes on calling over it until the drain is over.
+- **A stop knows no connection a handler took over.** A WebSocket is neither waited
+  for nor closed. End it with `http.Server.RegisterOnShutdown`.
+- **A cut HTTP handler is waited for where it is the whole plane.** One in a
+  `serve.Plane` with no gRPC server has `CutGrace` to end. One beside a gRPC server
+  is cut at the end of the grace and only the gRPC calls are waited for. A route
+  that must finish what it writes goes on a plane of its own.
 - **The operator guide is about tenants and evidence.** Telemetry, health, the
   brokers and the outbox, and reclaiming files are not in it; they are in the
   server guide, [watch routing](watch-routing.md) and [files](guide/files.md),

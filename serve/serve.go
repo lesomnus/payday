@@ -240,9 +240,12 @@ func (m *made) refuse(ctx context.Context, _ *tap.Info) (context.Context, error)
 
 // Plane is one gRPC server and everything that reaches it. An app has one, or
 // one for each set of callers it keeps apart -- its tenants on one address and
-// its operators on another.
+// its operators on another. A door that is HTTP alone is a plane as well, of
+// Http and no Grpc.
 type Plane struct {
-	// Grpc is the server, made by [Stop.NewServer].
+	// Grpc is the server, made by [Stop.NewServer]. Nil is a plane whose Http
+	// answers by itself. What the grace cuts there has [Stop.CutGrace] to end,
+	// as a gRPC call that is cut has.
 	Grpc *grpc.Server
 
 	// On are the listeners Grpc answers on. None is right for a server that is
@@ -266,6 +269,9 @@ type Plane struct {
 // Http is an HTTP server and the listeners it answers on: over TLS when the
 // server has a TLSConfig, whose certificate is in it already, and in plain text
 // when it has none.
+//
+// A connection a handler has taken over (`Hijack`, which a WebSocket does) is no
+// longer the server's: a stop neither closes it nor counts it as open.
 type Http struct {
 	Server *http.Server
 	On     []net.Listener
@@ -320,6 +326,8 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 		}()
 	}
 
+	busy := watched(planes)
+
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -330,7 +338,7 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 		// takes nothing from what is being answered.
 		log.From(after).InfoContext(after, "stopping: what is being answered is waited for", slog.Duration("grace", s.ShutdownGrace))
 
-		if !s.drain(after, planes) {
+		if !s.drain(after, planes, busy) {
 			// No warning: it cannot tell a stream that was always going to be
 			// cut, which a page's `Watch` is at every stop, from a call that
 			// should have been answered, and a warning that is written every
@@ -405,8 +413,11 @@ func (s Stop) take(serving context.Context, planes []Plane) error {
 	}
 
 	for i, p := range planes {
-		if p.Grpc == nil {
-			return fmt.Errorf("serve: plane %d has no gRPC server", i)
+		if p.Grpc == nil && len(p.On) > 0 {
+			return fmt.Errorf("serve: plane %d has listeners On and no gRPC server to answer on them", i)
+		}
+		if p.Grpc == nil && len(p.Http) == 0 {
+			return fmt.Errorf("serve: plane %d has neither a gRPC server nor an HTTP one", i)
 		}
 		if len(p.On) == 0 && len(p.Http) == 0 {
 			return fmt.Errorf("serve: plane %d has no listener", i)
@@ -415,6 +426,10 @@ func (s Stop) take(serving context.Context, planes []Plane) error {
 			if h.Server == nil || len(h.On) == 0 {
 				return fmt.Errorf("serve: plane %d has an HTTP server with no listener, or a listener with no server", i)
 			}
+		}
+
+		if p.Grpc == nil {
+			continue
 		}
 
 		v, ok := servers.Load(weak.Make(p.Grpc))

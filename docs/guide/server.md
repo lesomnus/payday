@@ -2028,7 +2028,7 @@ One value in your `cmd/serve.go`, and five calls on it:
 | | |
 | --- | --- |
 | `Stop.NewServer(opts...)` | in `Grpc`, in place of `grpc.NewServer`: your interceptors, in your order, with what a stop needs beside them. `Stop.Serve` refuses to start with a server made any other way |
-| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in |
+| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in; or an HTTP server alone |
 | `Stop.Beside(ctx, loops, serve)` | in your `cli/serve.go`: `spin.Run` and `Serve`, together |
 | `defer Stop.Close(ctx, s.Close)` | there too: your own `Close`, bounded |
 | `Stop.Telemetry(ctx, o)` | in your `cli/telemetry.go` |
@@ -2082,6 +2082,20 @@ server of your own that calls into the gRPC server in the process goes in that
 plane's `Http`, so that it is drained first. One that reaches it over a
 connection, as a client does, is refused once the stop has begun, as every
 client is.
+
+A server that is HTTP alone -- a webhook, an operators' page -- is a plane with
+no `Grpc`:
+
+```go
+return Stop.Serve(ctx,
+	serve.Plane{Grpc: g, On: []net.Listener{l}, Http: h, Access: s.Access},
+	serve.Plane{Http: []serve.Http{{Server: serve.NewHttp(ctx, hooks, nil), On: []net.Listener{hl}}}},
+)
+```
+
+It has the same grace, and a handler that is cut has the same second to end. An
+HTTP listener that fails is said in the log while anything else answers; with no
+gRPC listener, the last to fail ends `Serve` and is what it answers with.
 
 `pd doctor` names an app that stops a server itself, and what to change is in
 [migrating](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
