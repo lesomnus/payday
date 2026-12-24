@@ -510,6 +510,60 @@ func TestListPagesWithNext(t *testing.T) {
 	x.Len(seen, 3, "read through, every row arrived once")
 }
 
+// TestAPageWithMoreSaysSoBesideTheRows: a table and `-o name` have no place for
+// "next", so a list with another page says it on stderr, with the cursor that
+// carries on, and stdout is the rows; and nothing is said on the last page, nor
+// by the formats that have the cursor in them.
+func TestAPageWithMoreSaysSoBesideTheRows(t *testing.T) {
+	b, ctx := build(t)
+	b.sow(ctx, require.New(t), b.Tenant, 3, "arm-")
+	conn := b.dialed(t, ctx)
+	as := b.travels(ctx)
+	run := func(t *testing.T, opts pdcmd.Options, args ...string) xlitest.Result {
+		t.Helper()
+		got := xlitest.Harness{Cmd: rooted(t, conn, opts), Ctx: as}.Run(t, append([]string{"robot", "list"}, args...)...)
+		require.NoError(t, got.Err)
+		return got
+	}
+	const more = "list: there are more rows than are shown; carry on with --next "
+
+	for _, tc := range []struct {
+		format string
+		head   int
+	}{{"name", 0}, {"table", 1}, {"wide", 1}} {
+		t.Run(tc.format, func(t *testing.T) {
+			x := require.New(t)
+
+			got := run(t, pdcmd.Options{}, "-o", tc.format, "--size", "2")
+			x.Len(strings.Split(strings.TrimSpace(got.Stdout), "\n"), tc.head+2, got.Stdout)
+			x.NotContains(got.Stdout, "more rows")
+			next, ok := strings.CutPrefix(got.Stderr, more)
+			x.True(ok, "%q", got.Stderr)
+			x.Equal(1, strings.Count(got.Stderr, "\n"), "one line")
+
+			last := run(t, pdcmd.Options{}, "-o", tc.format, "--size", "2", "--next", strings.TrimSpace(next))
+			x.Len(strings.Split(strings.TrimSpace(last.Stdout), "\n"), tc.head+1, last.Stdout)
+			x.Empty(last.Stderr, "the last page")
+
+			whole := run(t, pdcmd.Options{}, "-o", tc.format)
+			x.Empty(whole.Stderr, "a list that is one page")
+		})
+	}
+
+	t.Run("a table by default", func(t *testing.T) {
+		x := require.New(t)
+		x.Contains(run(t, pdcmd.Options{Default: "table"}, "--size", "2").Stderr, more)
+	})
+	for _, o := range []string{"pretty", "json", "prototext"} {
+		t.Run(o+" has it", func(t *testing.T) {
+			x := require.New(t)
+			got := run(t, pdcmd.Options{}, "-o", o, "--size", "2")
+			x.Contains(got.Stdout, "next")
+			x.Empty(got.Stderr)
+		})
+	}
+}
+
 // TestAnAppCanAddAFormat: the escape hatch for output is the same interface the
 // built-in formats implement.
 func TestAnAppCanAddAFormat(t *testing.T) {

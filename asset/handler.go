@@ -488,8 +488,10 @@ func (h *Handler) ask(ctx context.Context, w *webcall.Response, raw http.Respons
 		fail(ctx, w, MethodUpload, status.Error(codes.InvalidArgument, "an ask is a file's digest and size, and this body is longer than one or could not be read whole"))
 		return
 	}
+	// A field this server does not know is ignored, as a call's JSON body is
+	// read (`web`): refused, a client newer than the server could not ask.
 	said := &pdpb.Asset{}
-	if err := protojson.Unmarshal(b, said); err != nil {
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, said); err != nil {
 		fail(ctx, w, MethodUpload, status.Errorf(codes.InvalidArgument, "an ask is a payday.Asset as JSON: %v", err))
 		return
 	}
@@ -550,7 +552,7 @@ func (h *Handler) ask(ctx context.Context, w *webcall.Response, raw http.Respons
 }
 
 // checkAsk says what is wrong with `a` as an ask: a `ref` with a digest and a
-// size, and nothing more, since nothing more is asked about.
+// size, and no URL, which is the server's to write.
 func checkAsk(a *pdpb.Asset) error {
 	if !a.HasRef() {
 		return pderr.Invalid(pderr.Violation{Field: "ref", Why: "an ask says the file's digest and size, in `ref`"})

@@ -95,9 +95,46 @@ func (r *runner) run(ctx context.Context, cmd *xli.Command, md protoreflect.Meth
 	if err := p.Print(cmd, out); err != nil {
 		return err
 	}
+	if err := r.unfinished(cmd, out); err != nil {
+		return err
+	}
 
 	a.tell(ctx, Call{Conn: c, Method: method(md), Sent: in, Answered: out})
 	return nil
+}
+
+// unfinished says on stderr that a list has rows past the page printed, for the
+// formats that have no place for it: a table and `-o name` are rows and nothing
+// else, and a script that reads one page of them takes it for all. As [partial]
+// says it of a search, and beside the answer for the same reason.
+//
+// Every other built-in format says `next` itself, or, a template, was asked for
+// what it prints. It is said for a `table` the app replaced too, since whether
+// that one says it cannot be told from here.
+//
+// Of a command with a `--next` to hand the cursor to, which is `list`: what a
+// `next` means in the answer of an app's own method is the app's.
+func (r *runner) unfinished(cmd *xli.Command, m proto.Message) error {
+	if cmd.Flags.Get("next") == nil {
+		return nil
+	}
+	name, _ := flg.Find[string](cmd, "output")
+	if name == "" {
+		name = r.opts.def()
+	}
+	switch name {
+	case "table", "wide", "name":
+	default:
+		return nil
+	}
+
+	next := nextOf(m)
+	if next == "" {
+		return nil
+	}
+
+	_, err := fmt.Fprintf(cmd.ErrWriter, "%s: there are more rows than are shown; carry on with --next %s\n", cmd.Name, next)
+	return err
 }
 
 // watch is [runner.run] for a stream: the same request, the same printer, read

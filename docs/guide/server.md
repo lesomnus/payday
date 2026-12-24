@@ -906,10 +906,12 @@ Everything else in the stack is yours, including where each caller enters it.
 The chain is built in `cmd/serve.go` and the order is readable there:
 
 ```go
+limiter := c.Server.Limiter()
 chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 	WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
 	WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
-	WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
+	WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
+	WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
 	With(s.accessed().Interceptor()).
 	With(gate.Interceptor(s.Policy)).
 	With(s.Watch.Interceptor()).
@@ -957,7 +959,7 @@ Who is calling comes first, because everything after it reads the frame.
 | --- | --- |
 | `grpcx.Serving` | logging, tracing, panic recovery, a deadline for a call that named none, and a status for an error that has none (below) |
 | `auth.Interceptor*` | reads the credential, resolves it, puts a `frame` in the context |
-| `grpcx.LimitUnary` | how often one caller may ask; `gate.ByTenant()` is the key, and `pd.Cost` is what each call counts as (an AddMany is one for each item) |
+| `grpcx.LimitUnary`, `grpcx.LimitStream` | how often one caller may ask; `gate.ByTenant()` is the key, and `pd.Cost` is what each call counts as (an AddMany is one for each item). A stream is one, when it opens, whatever it then carries. Both are handed one limiter, so that calls and streams are one count |
 | `access.Config.Interceptor` | the access record: whose personal data the call carried, from where, and how it ended. Before the gate, so a refusal is a row too |
 | `gate.Interceptor` | whether this caller may make the call, and which tenants it sees: `gate.Policy`'s `May` and `Where`. The layer `pd.GateBuild` stacks refuses more, whatever the policy says: a generated write of a `global` entity the schema does not open ([who writes a global entity](permissions.md#who-writes-a-global-entity)) |
 | `Watch.Interceptor` | publishes what the call changed, **after** it answered without error |
@@ -1696,7 +1698,7 @@ deployment.
 | `pd entity list [dir]` | which entity holds which domain number |
 | `pd sandbox init [dir]` | the second entry point and the page's half of it, so the app runs inside the page it serves — see [the whole app in a page](../client.md#2-the-whole-app-in-a-page) |
 | `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it |
-| `pd doctor` | what would go wrong: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`, an app that falls back to `auth.Plain`, `server.allow_reflection` on in a file and nothing registering the service, an access record, a search queue or a notification expirer that is not wired, a page's package below what this payday needs, and another app's generated package that does not fit this payday; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
+| `pd doctor` | what would go wrong: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`, an app that falls back to `auth.Plain`, `server.allow_reflection` on in a file and nothing registering the service, a limit on calls that does not count streams, an access record, a search queue or a notification expirer that is not wired, a page's package below what this payday needs, and another app's generated package that does not fit this payday; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
 | `pd upgrade [dir]` | moves each package of the page that is below what this payday needs. `--payday VERSION` first moves the app to that payday: `go.mod`, `buf.lock` and what `pd gen` writes. `--dry-run` says what would run. See [Upgrading](upgrading.md) |
 | `pd versions [dir]` | the page's packages: the oldest version this payday builds with, what `pd upgrade` moves to, and what the app has. `--json` for a script |
 | `pd buf [args...]` | the buf every generation runs, for what your app does with buf itself — a module of its own to lint, format or check for breaks. The arguments are buf's as written, and so are the streams and the exit status |

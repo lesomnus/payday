@@ -529,6 +529,10 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	// other is a holder's, resolved as it always was. See [Server.Accounts].
 	r := pd.AccountResolver(s.Ent, TenantHeader, s.Accounts, Resolver(s.Ungated))
 
+	// One limiter for both halves, so that a caller's calls and the streams it
+	// opens are one count: each call of `Limiter` makes another.
+	limiter := c.Server.Limiter()
+
 	// What a call wrote is put in the search engine's index before it answers,
 	// inside the gate -- only a call that ran wrote anything -- and inside the
 	// watch's, so that a subscriber told of a write who searches for it at once
@@ -536,7 +540,8 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 		WithUnary(auth.InterceptorUnary(pd.App, h, r, s.Public)).
 		WithStream(auth.InterceptorStream(pd.App, h, r, s.Public)).
-		WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
+		WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
+		WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor()).

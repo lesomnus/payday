@@ -142,6 +142,33 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 	x.Contains(joined, "wasm_exec.js", "what the build puts beside the module, and why it is copied")
 }
 
+// TestTheSandboxIsNamedForItsApp: two apps' dev servers are one origin, and
+// what a shared sandbox keeps there is under its name -- the lock, the channel,
+// the record of the generation and the directory of the data -- so each app's
+// says its own.
+func TestTheSandboxIsNamedForItsApp(t *testing.T) {
+	x := require.New(t)
+
+	named := func(module string) string {
+		dir := filepath.Join(t.TempDir(), "app")
+		x.NoError((pdcli.New{Dir: dir, Module: module}).Write())
+		_, err := (pdcli.Sandbox{Layout: must(pdcli.Discover(dir))}).Init()
+		x.NoError(err)
+
+		b, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+		x.NoError(err)
+		x.NotContains(string(b), "{{")
+		_, opts, ok := strings.Cut(string(b), "export const opts: Opts = {\n")
+		x.True(ok)
+		opts, _, _ = strings.Cut(opts, "\n}\n")
+
+		return opts
+	}
+
+	x.Contains(named("github.com/acme/thing"), "\n\tname: 'thing',")
+	x.Contains(named("github.com/acme/Other_App"), "\n\tname: 'other-app',")
+}
+
 // TestASecondSandboxIsRefused. There is one of these, which is why the verb is
 // `init`, and what is already there is somebody's.
 func TestASecondSandboxIsRefused(t *testing.T) {

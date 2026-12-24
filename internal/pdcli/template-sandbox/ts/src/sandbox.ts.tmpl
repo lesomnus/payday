@@ -76,6 +76,12 @@ export const opts: Opts = {
 	url: '/app.wasm',
 	worker,
 	mode: SHARED ? 'shared' : 'tab',
+
+	// Which sandbox of the origin this is. Every dev server is
+	// `localhost:5173`, so another app's shared sandbox is on this one's
+	// origin: by one name, a tab of either reaches whichever server is up, and
+	// each starts the other's data again. Changed, the data starts empty.
+	name: '{{.Name}}',
 }
 
 /**
