@@ -332,11 +332,13 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 		select {
 		case err = <-fell:
 			answering = false
-		case err = <-lost:
+		case v := <-lost:
 			// The rest goes on, where there is a rest: a process that answers
 			// nobody and does not end is one nothing starts again.
 			web--
-			answering = n+web > 0
+			if n+web == 0 {
+				err, answering = v, false
+			}
 		case <-serving.Done():
 			answering = false
 		}
