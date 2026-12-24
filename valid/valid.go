@@ -113,6 +113,10 @@
 //
 // Both refuse a store a newer payday wrote and one that is another app's, and
 // [Store] refuses one that is not migrated to this payday.
+//
+// # Before serving
+//
+// A server that does not migrate asks all of it in one call, [Ready].
 package valid
 
 import (

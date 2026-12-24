@@ -103,7 +103,7 @@ assets:
 
 The same namespaces, in tables beside the app's (`flob_blob`, `flob_chunk`,
 `flob_ref`, `flob_meta`), made where the app's are: by `cli.Migrate`, which
-`<app> init` runs and `serve` runs with `db.migrate: true`. A serving process
+`<app> init` and `<app> migrate` run, and `serve` with `db.migrate: true`. A serving process
 that may not create a table has them made by whatever migrates its database,
 as the app's own are. `dir` and `database` together are refused as the server
 starts.
