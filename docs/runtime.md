@@ -89,7 +89,7 @@ table is for finding the right one.
 | [`page`](../page) | walks a generated `List` page by page, fetching the next only when the iteration needs it |
 | [`resource`](../resource) | the shared Watch service, the guard each row it sends is held to, and the event both of a change's delivery paths carry |
 | [`resource/resourcecel`](../resource/resourcecel) | CEL, the language a Watch filter is written in. A process imports it; a sandbox does not, and is 10 MB lighter for it |
-| [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
+| [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` payday's OpenSearch adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
 | [`search/searchopensearch`](../search/searchopensearch) | `search`'s engine on OpenSearch with nori, the Korean analyzer: an index of each type behind an alias, every condition of a query a filter, a removal kept as a document so that a late put does not bring a row back, and every ability beside `Engine` -- making the index again and swapping it in, counting, removing a tenant's documents and every index. A module of its own that needs only the standard library and payday; [the guide](guide/search.md#15-opensearch-the-adapter-payday-ships) installs it, and `deploy/opensearch` is its image |
 | [`pderr`](../pderr) | the shape of a refusal: which field, and why; and the reason beside a code that is several causes |
 | [`version`](../version) | what build is running, read from what the toolchain already stamps |
@@ -1920,6 +1920,9 @@ And how far what it does goes is in [known limits](limits.md).
 - **Jobs and schedules.** `spin` is a background loop a layer owns; a job queue
   is a durable list of work. `spin` makes a place for one to sit and is not one.
 - **A superuser.** See above.
+- **A search engine of the app's own.** payday provides one, OpenSearch, and
+  `search.Engine` is the seam to its adapter, not an extension point
+  ([known limits](limits.md#search-and-notifications)).
 - **A runtime schema-compatibility probe.** Breaking the wire is a migration and
   `buf breaking` is what says so, at build time where there is enough
   information to tell a breaking change from a compatible one.

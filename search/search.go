@@ -1,14 +1,19 @@
 // Package search is how payday compares what a person types with what a row
 // holds, and the contract a search engine keeps for it.
 //
-// payday builds no index and no engine. An adapter implements [Engine], two
-// methods: it is handed documents, and it answers a query with the
-// identifiers of rows that may match. Which rows are made into documents,
-// which conditions a query carries, and reading the candidates back through
-// the ordinary read path are payday's.
+// payday provides one engine, OpenSearch, through the adapter in
+// `search/searchopensearch`. The adapter implements [Engine], two methods:
+// it is handed documents, and it answers a query with the identifiers of rows
+// that may match. Which rows are made into documents, which conditions a query
+// carries, and reading the candidates back through the ordinary read path are
+// payday's.
 //
-// Writing an engine is experimental: what is asked of one may change or go away
-// in a minor release; see "What is experimental" in payday's docs/migrating.md.
+// [Engine] and the interfaces beside it are the seam between payday, that
+// adapter and `pdtest`'s engine for tests. They are exported because the adapter
+// is a module of its own, and are not an extension point for an app: what they
+// ask of an engine may change in any release, with no entry in payday's
+// docs/migrating.md. An app that holds the engine payday built and calls its
+// Find from an RPC of its own is supported.
 //
 // # Folded
 //
@@ -189,10 +194,11 @@
 //
 // # Rules for what comes later
 //
-// Engine gets no more methods. Adapters implement it, and a method added
-// breaks every one of them. A new ability is an interface of its own, as the
-// four above are, which an adapter implements beside Engine and payday finds
-// by asserting for it. Fields may be added to Doc, Line, Op, Query and Kind.
+// Engine gets no more methods. The adapter is a module of its own, which an app
+// may hold at another version than payday's, and a method added would break that
+// build. A new ability is an interface of its own, as the four above are, which
+// the adapter implements beside Engine and payday finds by asserting for it.
+// Fields may be added to Doc, Line, Op, Query and Kind.
 package search
 
 import (
