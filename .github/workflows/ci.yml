@@ -744,6 +744,7 @@ jobs:
           "$d/widget" serve > "$d/serve.log" 2>&1 &
           p=$!
           curl -s -o /dev/null --retry 50 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/ || { cat "$d/serve.log"; exit 1; }
+          curl -sf http://127.0.0.1:8080/healthz && curl -sf http://127.0.0.1:8080/readyz || { cat "$d/serve.log"; exit 1; }
           kill -TERM "$p"
           code=0
           wait "$p" || code=$?

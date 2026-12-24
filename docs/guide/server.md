@@ -1797,10 +1797,33 @@ TLS-terminating proxy. A deployment with required client certificates requires
 them on the browser port too; a cookie does not bypass the TLS handshake.
 
 An app that opens the listener in code of its own resolves
-`c.Server.Tls.Server()` before `net.Listen`, returns its error, and sets the
-result on the `http.Server.TLSConfig` it hands to `Stop.Serve`
-([stopping](#11-stopping)), which serves TLS where there is one and plain text
-where there is none.
+`c.Server.Tls.Server()` before `net.Listen`, returns its error, and makes its
+server with the result, `serve.NewHttp(ctx, h, tlsConfig)`, which it hands to
+`Stop.Serve` ([stopping](#11-stopping)): TLS where there is a configuration and
+plain text where it is nil.
+
+`serve.NewHttp` is an `http.Server` for a listener anybody can reach. A client
+has ten seconds to send a header and a connection nothing is asked on is closed
+after two minutes; a body and an answer have no bound, because uploads and
+streams pass here. A route's `r.Context()` carries what `ctx` does, so
+`log.From(r.Context())` reaches the app's log: on a plain `http.Server` with no
+`BaseContext`, what a route logs is discarded. The fields are yours to change
+before it is served.
+
+Two of the routes `pd new` writes are for whatever probes the process:
+
+```go
+h.Handle("GET /healthz", serve.Live())
+h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+```
+
+`serve.Live` answers 200 for as long as the process answers, and is what to
+restart it by. `serve.Ready` answers 200 when every check you hand it passes, and
+503 when one does not or once the stop has begun, and is what to send it calls
+by. Keep them apart: a process restarted because its database is away comes back
+to the same database. Why a check failed is in the log, as it begins to fail and
+as it passes again, and never in the answer. Whether anything sees the 503 of a
+stop is `Stop.Drain` ([stopping](#11-stopping)).
 
 A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide with
 one — and `ServeMux` panics rather than shadowing if one somehow does.
@@ -1942,8 +1965,9 @@ is that package's behaviour: true of every app that serves through it, and of no
 other. `pd new` writes one that does; what yours has to call is
 [below](#what-your-app-calls).
 
-It has one grace of five seconds from the signal, `serve.ShutdownGrace`, for
-everything it is doing, on however many listeners:
+It has one grace of five seconds from the signal (or from the end of [a
+drain](#a-drain), where the app says one), `serve.ShutdownGrace`, for everything
+it is doing, on however many listeners:
 
 1. **It takes no new call.** Every listener closes at once, and a call on a gRPC
    connection that was already open is refused `Unavailable`, which a client
@@ -2004,7 +2028,7 @@ One value in your `cmd/serve.go`, and five calls on it:
 | | |
 | --- | --- |
 | `Stop.NewServer(opts...)` | in `Grpc`, in place of `grpc.NewServer`: your interceptors, in your order, with what a stop needs beside them. `Stop.Serve` refuses to start with a server made any other way |
-| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in |
+| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in; or an HTTP server alone |
 | `Stop.Beside(ctx, loops, serve)` | in your `cli/serve.go`: `spin.Run` and `Serve`, together |
 | `defer Stop.Close(ctx, s.Close)` | there too: your own `Close`, bounded |
 | `Stop.Telemetry(ctx, o)` | in your `cli/telemetry.go` |
@@ -2023,12 +2047,55 @@ is taken from another or from whoever sends the signal: this one is twenty-four
 and a half seconds in all, which `docker stop` does not wait unless it is told
 to (`--time`), and Kubernetes does.
 
+### A drain
+
+Every listener closes at the signal, so whatever sends calls to the process
+finds out by being refused. Behind a load balancer, with another process to send
+them to, say how long it takes to notice:
+
+```go
+var Stop = serve.Stop{Drain: 15 * time.Second}
+```
+
+For that long from the signal the process goes on as it was: it takes new calls
+and new connections, its loops run, and only `serve.Ready` answers otherwise,
+503. Then the stop above begins, and the loops are told with it. The time is the
+prober's: its interval times the failures it goes by, and what it takes to act
+on them.
+
+It is zero unless you say it, and for one process it does nothing but delay the
+stop. It is in `Stop.Limit()` and `Stop.Total()` -- twenty-four and a half
+seconds here -- so whoever sends the signal has to wait that long.
+
+A gRPC listener that fails, the last HTTP one that does, or a loop that does
+ends it at once. A second signal does not: with the signals taken as `pd new`
+writes `main.go`, only the first says anything, and whoever cannot wait kills.
+
+A client that holds a connection is not moved by it. gRPC keeps one and goes on
+calling over it until the drain is over and the server closes it.
+
+### More than one server
+
 A second gRPC server -- operators on an address of their own -- is a second
 `serve.Plane` in the same call, and both stop within the one grace. An HTTP
 server of your own that calls into the gRPC server in the process goes in that
 plane's `Http`, so that it is drained first. One that reaches it over a
 connection, as a client does, is refused once the stop has begun, as every
 client is.
+
+A server that is HTTP alone -- a webhook, an operators' page -- is a plane with
+no `Grpc`:
+
+```go
+return Stop.Serve(ctx,
+	serve.Plane{Grpc: g, On: []net.Listener{l}, Http: h, Access: s.Access},
+	serve.Plane{Http: []serve.Http{{Server: serve.NewHttp(ctx, hooks, nil), On: []net.Listener{hl}}}},
+)
+```
+
+It has the same grace, and a handler that is cut has the same second to end. An
+HTTP listener that fails is said in the log while anything else answers; with no
+gRPC listener, the last to fail ends `Serve` and is what it answers with.
 
 `pd doctor` names an app that stops a server itself, and what to change is in
 [migrating](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).

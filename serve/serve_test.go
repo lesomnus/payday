@@ -99,6 +99,7 @@ func TestWhatCouldNotBeStoppedIsNotServed(t *testing.T) {
 	}
 
 	require.ErrorContains(t, soon.Serve(t.Context()), "no plane")
+	require.ErrorContains(t, soon.Serve(t.Context(), serve.Plane{}), "neither a gRPC server nor an HTTP one")
 	require.ErrorContains(t, soon.Serve(t.Context(), serve.Plane{Grpc: soon.NewServer()}), "no listener")
 }
 
