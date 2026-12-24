@@ -1626,6 +1626,13 @@ func Migrate(ctx context.Context, s *cmd.Server) error {
   payday has raised the number since, the step from each number to the next runs
   first, in that transaction, once however many processes migrate at the same
   moment. There is no step yet: the number is 1.
+- **Around all of it, on PostgreSQL, a lock**, so that replicas that start
+  together with `db.migrate: true` take turns: the second logs that it waits,
+  waits for as long as its context lets it, and finds everything done. It is a
+  session's advisory lock on a connection of its own, for which the pool is let
+  open one more than `db.max_open_conns` meanwhile. It does not hold through a
+  pooler in transaction mode, and SQLite has none: see [the
+  limits](../limits.md#configuration-serving-and-operations).
 
 `app` is your proto package. An app that changes its package is another app to
 its own store: `UPDATE storemark SET app = '<the new one>'` as part of that
@@ -1648,20 +1655,27 @@ err := valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) err
 
 Files applied by anything else -- the Atlas CLI, a statement by hand -- leave
 the row as it was, and `serve` refuses a store with none. Run the command that
-makes this call after them: with nothing left to apply, the row is all it
-writes.
+makes this call (`<app> migrate`) after them: with nothing left to apply, the
+row is all it writes.
 
 ### And a check before serving
 
 ```go
 if c.Db.Migrate {
 	err := Migrate(ctx, s)               // development
-} else if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
-	return err
 } else {
-	err := entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables)
+	warnings, err := valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)
 }
 ```
+
+`valid.Ready` is every check payday has for a server that does not migrate, in
+one call, so that one a later payday adds reaches your app with the version. It
+writes nothing. An error is a server that must not start; the warnings are for
+the log. In order it asks `valid.Store`, `entschema.Check`, `valid.Columns` and
+`valid.Indexes`, each of which you may still call by itself. What is yours to ask
+goes after it, as `s.Assets.Check` does in what `pd new` writes. `pd doctor` says
+where an app that makes the checks by hand leaves out `valid.Store` or
+`valid.Columns`.
 
 `valid.Store` reads the row and writes nothing. It refuses what `valid.Migrate`
 does, and a store this payday has not migrated: one with a lower number, or with
@@ -1681,15 +1695,15 @@ does not start; the other two moments it is caught at are in
 [the cost](../schema.md#the-cost).
 
 An index is a name to it, so a database holding one PostgreSQL left invalid
-passes. `pd new`'s `serve` asks `valid.Indexes` after it, and logs what it is
-told rather than refusing: an invalid index costs every write and the reads
+passes. `valid.Ready` asks `valid.Indexes` too, and what that says is its
+warning rather than its error: an invalid index costs every write and the reads
 that wanted it, which is a thing to fix and not a reason to stop serving -- a
 server that refused would make its next restart an outage until somebody had
 built the index again. Migrating is what refuses it.
 
-A column it does not ask after either, since it asks only what is missing. It
-asks `valid.Columns` too, and that one it refuses: a column nothing writes that
-takes no row without a value is not a cost to every write but the end of every
+Nor does `entschema.Check` ask after a column the schema does not declare,
+since it asks only what is missing. `valid.Columns` does, and what it finds is
+refused: a column nothing writes that takes no row without a value is not a cost to every write but the end of every
 write to its table, and a server that started on it would fail in whichever
 handler wrote there first.
 
@@ -1718,14 +1732,15 @@ your app can hand over:
 | | |
 | --- | --- |
 | `<app> serve` | the stack above |
+| `<app> migrate` | brings the database into this build's shape, and serves nothing: what an init container runs, or somebody at a terminal, before a `serve` with `db.migrate` off. It opens the database and no key, broker or directory |
 | `<app> init` | the first tenant, and somebody in it. It cannot come in through the API — there is no tenant to be in |
 | `<app> config` / `config env` | needs your config struct to walk |
 | `<app> version` | what build is running |
 
 The last two come ready-made — `cfg.NewCmdConfig(l)` from xli's `cfg`, beside
-what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first two
-are written into your repository by `pd new`, because their bodies are the stack
-and the first row.
+what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first three
+are written into your repository by `pd new`, because their bodies are the stack,
+your migration and the first row.
 
 The same package builds `get`, `list`, `watch`, `add`, `patch` and `erase` for
 every entity you have, against a deployment it is told how to reach, and

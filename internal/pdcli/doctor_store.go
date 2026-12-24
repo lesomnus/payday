@@ -34,12 +34,17 @@ const (
 // build that made it and nothing asks it, so what the sandbox's `main` calls
 // neither asks for these nor counts as them. Read off the app's own Go, as the
 // renames' steps are.
+//
+// `valid.Ready` is the check of the store and every other, so an app that
+// calls it is asked nothing more. One that calls them by hand is told of
+// `valid.Columns` where no code of its own calls it, `Migrate` counted: which
+// function asks is not read.
 func doctorStore(l Layout, s *pdgen.Schema) []Finding {
 	if !s.Has(pdpb.Own_OWN_STORE_MARK) {
 		return nil
 	}
 
-	brings, migrates, asks := false, false, false
+	brings, migrates, asks, ready, checks, columns := false, false, false, false, false, false
 	eachOwnFile(l, func(p string, f *ast.File) bool {
 		if onlyForAPage(p, f) {
 			return true
@@ -48,6 +53,9 @@ func doctorStore(l Layout, s *pdgen.Schema) []Finding {
 		brings = brings || importedAs(f, entschemaPkg) != "" || importsMigrate(f)
 		migrates = migrates || calls(f, validPkg, "Migrate")
 		asks = asks || calls(f, validPkg, "Store")
+		ready = ready || calls(f, validPkg, "Ready")
+		checks = checks || calls(f, entschemaPkg, "Check")
+		columns = columns || calls(f, validPkg, "Columns")
 
 		return true
 	})
@@ -69,21 +77,38 @@ func Migrate(ctx context.Context, s *cmd.Server) error {
 docs/migrating.md has the rest.`,
 		})
 	}
+	if ready {
+		return vs
+	}
 	if !asks {
 		vs = append(vs, Finding{
-			What: "nothing asks valid.Store before serving, so a server that does not migrate starts on a store a newer payday " +
+			What: "nothing asks valid.Ready or valid.Store before serving, so a server that does not migrate starts on a store a newer payday " +
 				"wrote, on one this payday has not migrated, and on another app's",
-			Fix: `// in the app's serve, where db.migrate is off, before entschema.Check
-if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
-	return err
-}
-
-docs/migrating.md has the rest.`,
+			Fix: readyFix,
+		})
+	}
+	if checks && !columns {
+		vs = append(vs, Finding{
+			What: "the database is checked with entschema.Check and nothing asks valid.Columns, so a server starts on a table " +
+				"with a column an earlier build declared that takes no row without a value, and every write to it fails",
+			Fix: readyFix,
 		})
 	}
 
 	return vs
 }
+
+// readyFix is what an app writes in place of the checks it makes by hand.
+const readyFix = `// in the app's serve, where db.migrate is off, in place of valid.Store, entschema.Check, valid.Columns and valid.Indexes
+warnings, err := valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)
+if err != nil {
+	return err
+}
+for _, v := range warnings {
+	log.From(ctx).WarnContext(ctx, "db: serving over what a migration would refuse", slog.Any("err", v))
+}
+
+docs/guide/server.md has the rest.`
 
 // importsMigrate says `f` imports an app's generated `internal/ent/migrate`.
 func importsMigrate(f *ast.File) bool {

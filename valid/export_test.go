@@ -11,6 +11,9 @@ type Step = step
 // Steps are the steps this payday has.
 var Steps = steps
 
+// Lock is [lock].
+var Lock = lock
+
 // MigrateAt is [Migrate] as a payday whose format is `format` and whose steps
 // are `vs` runs it.
 func MigrateAt(ctx context.Context, db *sql.DB, d string, app string, format int, vs map[int]Step, do func(ctx context.Context) error) error {

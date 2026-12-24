@@ -154,6 +154,7 @@ who may create something, that is where it is decided.
 
 ```sh
 go run ./cmd/{{.Name}} init          # the first tenant, and somebody in it
+go run ./cmd/{{.Name}} migrate       # the schema, on a database that is there already
 go run ./cmd/{{.Name}} serve
 go run ./cmd/{{.Name}} config env    # every variable this can be told through
 
