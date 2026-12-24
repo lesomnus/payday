@@ -104,6 +104,7 @@ func run() error {
 	// was. Over plain HTTP, which is what this serves.
 	sessions := authsession.New(authsession.NewMemStore(), authsession.Insecure())
 	s.Auth = auth.Seq(sessions.Handler(), auth.Plain())
+	s.Recheck = auth.Seq(sessions.Recheck(), auth.Plain())
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

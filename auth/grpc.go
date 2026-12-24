@@ -128,6 +128,9 @@ var ErrChanged = errors.New("the credential or its authorization changed; reconn
 // periodically -- this cuts. `Watch` is already built so that a client which
 // was cut off reconnects and is sent what matches now, so an expiry travels a
 // road that exists. Re-checking would be a second road to the same place.
+//
+// That is an expiry, which is known as the stream opens. A credential revoked
+// while it is open is not, and is what `gate.Recheck` in front of this asks.
 func InterceptorStream(app string, h Handler, r Resolver, public Public) grpc.StreamServerInterceptor {
 	of := authenticate(app, h, r, public, pderr.Refusef(pderr.CredentialExpired, "%s", ErrExpired))
 
