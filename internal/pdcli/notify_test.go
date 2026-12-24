@@ -127,10 +127,10 @@ import (
 )
 
 type globalNotifyPolicy struct{revoked *atomic.Bool}
-func(globalNotifyPolicy) Publisher(context.Context,pdid.Id,notify.Topic)(string,error){return "local-worker",nil}
-func(globalNotifyPolicy) Reader(ctx context.Context,_ pdid.Id)(pdid.Id,error){return frame.Must(ctx).Actor,nil}
-func(p globalNotifyPolicy) Read(_ context.Context,scope,reader pdid.Id,topic notify.Topic)error{
-    if p.revoked.Load() || !scope.IsZero() || topic.Name!="work" {return status.Error(codes.PermissionDenied,"not allowed")};return nil
+func(globalNotifyPolicy) Publisher(context.Context,notify.PublisherRequest)(string,error){return "local-worker",nil}
+func(globalNotifyPolicy) Reader(ctx context.Context,_ notify.ReaderRequest)(pdid.Id,error){return frame.Must(ctx).Actor,nil}
+func(p globalNotifyPolicy) Read(_ context.Context,req notify.ReadRequest)error{
+    if p.revoked.Load() || !req.Tenant.IsZero() || req.Topic.Name!="work" {return status.Error(codes.PermissionDenied,"not allowed")};return nil
 }
 
 type globalNotifyStream struct{

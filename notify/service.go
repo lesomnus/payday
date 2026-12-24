@@ -134,7 +134,7 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (Notification, error)
 			"payload type %q is no notification payload this app declares: say `option (payday.notification) = {};` on the message",
 			payloadName(req.Payload.GetTypeUrl()))
 	}
-	producer, err := s.policy.Publisher(ctx, req.Tenant, req.Topic)
+	producer, err := s.policy.Publisher(ctx, PublisherRequest{Tenant: req.Tenant, Topic: req.Topic, Kind: req.Kind})
 	if err != nil {
 		return Notification{}, policyError(err)
 	}
@@ -151,7 +151,7 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (Notification, error)
 		}
 		// A concurrent copy may have held the lock while authorization was
 		// revoked. Retry permission is current permission, not the first copy's.
-		current, err := at.policy.Publisher(ctx, req.Tenant, req.Topic)
+		current, err := at.policy.Publisher(ctx, PublisherRequest{Tenant: req.Tenant, Topic: req.Topic, Kind: req.Kind})
 		if err != nil {
 			return policyError(err)
 		}
@@ -205,7 +205,7 @@ func (s *Service) get(ctx context.Context, st Store, id pdid.Id) (Notification, 
 		}
 		return Notification{}, pdid.Nil, err
 	}
-	if err := s.policy.Read(ctx, v.Tenant, reader, v.Topic); err != nil {
+	if err := s.policy.Read(ctx, ReadRequest{Tenant: v.Tenant, Reader: reader, Topic: v.Topic, Kind: v.Kind}); err != nil {
 		err = policyError(err)
 		if status.Code(err) == codes.PermissionDenied || status.Code(err) == codes.NotFound {
 			return Notification{}, pdid.Nil, notFound()
@@ -501,7 +501,7 @@ func (s *Service) scope(ctx context.Context, id pdid.Id, requested []Topic) ([]T
 		return nil, pdid.Nil, err
 	}
 	for _, t := range ts {
-		if err := s.policy.Read(ctx, id, reader, t); err != nil {
+		if err := s.policy.Read(ctx, ReadRequest{Tenant: id, Reader: reader, Topic: t}); err != nil {
 			return nil, pdid.Nil, policyError(err)
 		}
 	}
@@ -515,7 +515,7 @@ func (s *Service) reader(ctx context.Context, id pdid.Id) (pdid.Id, error) {
 		// (payday#195).
 		return pdid.Nil, status.Error(codes.PermissionDenied, "an account's notifications are read by the account, calling as itself")
 	}
-	r, err := s.policy.Reader(ctx, id)
+	r, err := s.policy.Reader(ctx, ReaderRequest{Tenant: id})
 	if err != nil {
 		return pdid.Nil, policyError(err)
 	}

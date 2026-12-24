@@ -40,21 +40,21 @@ type policy struct {
 	read      func(context.Context, pdid.Id, pdid.Id, notify.Topic) error
 }
 
-func (p *policy) Publisher(ctx context.Context, tenant pdid.Id, topic notify.Topic) (string, error) {
+func (p *policy) Publisher(ctx context.Context, req notify.PublisherRequest) (string, error) {
 	if p.publisher != nil {
-		return p.publisher(ctx, tenant, topic)
+		return p.publisher(ctx, req.Tenant, req.Topic)
 	}
 	return "test-worker", nil
 }
-func (p *policy) Reader(ctx context.Context, tenant pdid.Id) (pdid.Id, error) {
+func (p *policy) Reader(ctx context.Context, req notify.ReaderRequest) (pdid.Id, error) {
 	if p.reader != nil {
-		return p.reader(ctx, tenant)
+		return p.reader(ctx, req.Tenant)
 	}
 	return frame.Must(ctx).Actor, nil
 }
-func (p *policy) Read(ctx context.Context, tenant, reader pdid.Id, topic notify.Topic) error {
+func (p *policy) Read(ctx context.Context, req notify.ReadRequest) error {
 	if p.read != nil {
-		return p.read(ctx, tenant, reader, topic)
+		return p.read(ctx, req.Tenant, req.Reader, req.Topic)
 	}
 	return nil
 }
@@ -296,6 +296,70 @@ func (f *fixture) add(t *testing.T, key string) notify.Notification {
 		t.Fatal(err)
 	}
 	return v
+}
+
+// asked is a policy that keeps what it was asked.
+type asked struct {
+	policy
+	publisher []notify.PublisherRequest
+	read      []notify.ReadRequest
+}
+
+func (p *asked) Publisher(ctx context.Context, req notify.PublisherRequest) (string, error) {
+	p.publisher = append(p.publisher, req)
+	return p.policy.Publisher(ctx, req)
+}
+
+func (p *asked) Read(ctx context.Context, req notify.ReadRequest) error {
+	p.read = append(p.read, req)
+	return p.policy.Read(ctx, req)
+}
+
+// TestThePolicyIsToldTheKind: of the notification published, both times it is
+// asked, and of the one read by its identifier. A topic asked about as a whole
+// has no kind.
+func TestThePolicyIsToldTheKind(t *testing.T) {
+	f := setup(t)
+	p := &asked{}
+	s, err := notify.New(f.store, f.watch, p, f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := s.Add(f.ctx, notify.AddRequest{Tenant: f.tenant, Topic: f.topic, Kind: "job.completed", IdempotencyKey: "kind"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := notify.PublisherRequest{Tenant: f.tenant, Topic: f.topic, Kind: "job.completed"}
+	if !slices.Equal(p.publisher, []notify.PublisherRequest{published, published}) {
+		t.Fatalf("Publisher was asked %+v", p.publisher)
+	}
+
+	one := notify.ReadRequest{Tenant: f.tenant, Reader: f.reader, Topic: f.topic, Kind: "job.completed"}
+	whole := one
+	whole.Kind = ""
+	topics := []notify.Topic{f.topic}
+	for name, c := range map[string]struct {
+		call func() error
+		want notify.ReadRequest
+	}{
+		"Get":  {func() error { _, err := s.Get(f.ctx, v.ID); return err }, one},
+		"Mark": {func() error { _, err := markOne(s, f.ctx, f.tenant, v.ID); return err }, one},
+		"List": {func() error { _, err := s.List(f.ctx, notify.Query{Tenant: f.tenant, Topics: topics}); return err }, whole},
+		"Read": {func() error { _, err := s.Read(f.ctx, notify.Query{Tenant: f.tenant, Topics: topics}); return err }, whole},
+		"Count": {func() error {
+			_, err := s.Count(f.ctx, notify.CountRequest{Tenant: f.tenant, Topics: topics})
+			return err
+		}, whole},
+	} {
+		p.read = nil
+		if err := c.call(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !slices.Equal(p.read, []notify.ReadRequest{c.want}) {
+			t.Fatalf("%s asked Read %+v, want %+v", name, p.read, c.want)
+		}
+	}
 }
 
 func TestTopicsAndTenantAreCheckedBeforeReading(t *testing.T) {

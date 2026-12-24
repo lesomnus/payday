@@ -49,7 +49,7 @@ func (p notificationJobPolicy) WithDriver(driver dialect.Driver) (notify.Policy,
 	return notificationJobPolicy{db: ent.NewClient(ent.Driver(driver))}, nil
 }
 
-func (p notificationJobPolicy) Publisher(ctx context.Context, _ pdid.Id, _ notify.Topic) (string, error) {
+func (p notificationJobPolicy) Publisher(ctx context.Context, _ notify.PublisherRequest) (string, error) {
 	f, ok := frame.From(ctx)
 	if !ok {
 		return "", status.Error(codes.Unauthenticated, "who is asking?")
@@ -60,7 +60,7 @@ func (p notificationJobPolicy) Publisher(ctx context.Context, _ pdid.Id, _ notif
 	return f.Actor.String(), nil
 }
 
-func (p notificationJobPolicy) Reader(ctx context.Context, _ pdid.Id) (pdid.Id, error) {
+func (p notificationJobPolicy) Reader(ctx context.Context, _ notify.ReaderRequest) (pdid.Id, error) {
 	f, ok := frame.From(ctx)
 	if !ok {
 		return pdid.Nil, status.Error(codes.Unauthenticated, "who is asking?")
@@ -71,7 +71,8 @@ func (p notificationJobPolicy) Reader(ctx context.Context, _ pdid.Id) (pdid.Id, 
 	return f.Actor, nil
 }
 
-func (p notificationJobPolicy) Read(ctx context.Context, tenant, reader pdid.Id, topic notify.Topic) error {
+func (p notificationJobPolicy) Read(ctx context.Context, req notify.ReadRequest) error {
+	tenant, reader, topic := req.Tenant, req.Reader, req.Topic
 	deny := status.Error(codes.PermissionDenied, "this caller cannot read this topic")
 	if topic.Name == "maintenance" || topic.Resource == tenant {
 		return nil // Explicit application policy, including the Tenant topic.

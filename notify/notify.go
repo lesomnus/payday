@@ -192,10 +192,47 @@ type Event struct {
 // name any persistent app identity; authenticating a caller alone is not a
 // delegation to write another identity's receipt. An ordinary error refuses
 // access; return a gRPC status to distinguish an operational failure from denial.
+//
+// Each method is asked with a struct, so that what is asked can gain a field
+// without changing the methods an app implements.
 type Policy interface {
-	Publisher(context.Context, pdid.Id, Topic) (string, error)
-	Reader(context.Context, pdid.Id) (pdid.Id, error)
-	Read(context.Context, pdid.Id, pdid.Id, Topic) error
+	// Publisher permits a publication and answers its stable producer key.
+	Publisher(context.Context, PublisherRequest) (string, error)
+	// Reader answers who the authenticated caller reads as.
+	Reader(context.Context, ReaderRequest) (pdid.Id, error)
+	// Read permits a resolved reader to read a topic.
+	Read(context.Context, ReadRequest) error
+}
+
+// PublisherRequest is what [Policy.Publisher] is asked: may the caller publish
+// a notification of this kind to this topic.
+type PublisherRequest struct {
+	// Tenant is pdid.Nil in a global app and in the account namespace.
+	Tenant pdid.Id
+	Topic  Topic
+	// Kind is the notification's, as [AddRequest] names it, and never empty.
+	Kind string
+}
+
+// ReaderRequest is what [Policy.Reader] is asked: who the caller reads as. It
+// names no topic or kind, because one reader is resolved for a whole request.
+type ReaderRequest struct {
+	// Tenant is pdid.Nil in a global app and in the account namespace.
+	Tenant pdid.Id
+}
+
+// ReadRequest is what [Policy.Read] is asked: may this reader read this topic.
+type ReadRequest struct {
+	// Tenant is pdid.Nil in a global app and in the account namespace.
+	Tenant pdid.Id
+	// Reader is what [Policy.Reader] answered for the caller.
+	Reader pdid.Id
+	Topic  Topic
+	// Kind is the notification's where one is read by its identifier: Get and
+	// Mark. It is empty where a topic is asked about as a whole, which is List,
+	// Read, Count and Listen. Nothing asks again for each notification there,
+	// so refusing a kind here does not hide it from them.
+	Kind string
 }
 
 // PolicyBinder is implemented by a Policy that reads the application's database.
