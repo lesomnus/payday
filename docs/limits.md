@@ -169,6 +169,10 @@ be](runtime.md#7-what-payday-does-not-do).
   tokens are opaque is not served by it, and an app's own key with exactly two dots
   is refused. Keep [a handler that reads
   bearers](guide/access-tokens.md#beside-opaque-keys-of-your-own) after it.
+- **The issuer for tests has no command and no login form.** `oidctest` signs in
+  whoever `SignInAs` named, and `Start` serves on a loopback address alone. A
+  browser test that needs it writes the program that starts it, and [its own way to
+  call `SignInAs`](guide/testing.md#11-an-issuer-for-a-test).
 - **`authoidc.New` does not hold the issuer to HTTPS.** It takes an `http://`
   issuer, and follows a redirect as it fetches the issuer's metadata and keys; the
   sign-in page and the terminal refuse the first, but on loopback, and do not

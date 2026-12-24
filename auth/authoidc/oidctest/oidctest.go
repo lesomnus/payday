@@ -1,7 +1,8 @@
 // Package oidctest is an OpenID Connect issuer for a test: discovery, a key
 // set, the authorization code grant with PKCE, the device authorization grant
 // (RFC 8628), refresh with rotation, revocation (RFC 7009) and RP-initiated
-// logout, on an httptest server in the test's own process.
+// logout, on loopback: in the test's own process ([New]), or in one of its own
+// for a test that drives a browser ([Start]).
 //
 // It is the issuer a relying party is tried against -- `authoidc`'s page and
 // terminal sign-ins, and an app's own -- so it holds a client to what a real
@@ -23,10 +24,12 @@
 // Nobody is asked. The authorization endpoint answers at once with a code for
 // [Issuer.SignInAs]'s subject, as a browser that was already signed in at the
 // issuer would get, so a test drives the whole round trip with an
-// `http.Client` that follows redirects. A device code waits for
-// [Issuer.Approve] -- or for the browser to open its verification address,
-// which approves it the same way -- or approves itself after
-// [Issuer.ApproveAfter] polls.
+// `http.Client` that follows redirects. There is no form to sign in with, and a
+// request without `prompt=none` is answered with a code whoever is signed in;
+// one with it is answered `login_required` while nobody is, which is
+// `SignInAs("")`. A device code waits for [Issuer.Approve] -- or for the
+// browser to open its verification address, which approves it the same way --
+// or approves itself after [Issuer.ApproveAfter] polls.
 package oidctest
 
 import (
@@ -37,6 +40,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -180,6 +184,7 @@ type Issuer struct {
 	revocations    []url.Values
 	logouts        []url.Values
 	polls          int
+	keyFetches     int
 }
 
 // Request is one request to the token endpoint, as it arrived.
@@ -245,7 +250,7 @@ type refresh struct {
 // a loopback address, which is what this is; [NewTLS] is the other.
 func New(t testing.TB) *Issuer {
 	t.Helper()
-	is := build(t)
+	is := must(t)
 	is.srv = httptest.NewServer(is.handler())
 	is.URL = is.srv.URL
 	t.Cleanup(is.srv.Close)
@@ -257,7 +262,7 @@ func New(t testing.TB) *Issuer {
 // and nothing else does.
 func NewTLS(t testing.TB) *Issuer {
 	t.Helper()
-	is := build(t)
+	is := must(t)
 	is.srv = httptest.NewTLSServer(is.handler())
 	is.URL = is.srv.URL
 	t.Cleanup(is.srv.Close)
@@ -265,8 +270,56 @@ func NewTLS(t testing.TB) *Issuer {
 	return is
 }
 
-func build(t testing.TB) *Issuer {
+// Start stands an issuer up at an address, for a test whose issuer is a process
+// of its own: a browser test's, which signs in through it from outside. It is
+// [New] without a test to end it, so [Issuer.Close] does. What the test says to
+// it as it goes, [Issuer.SignInAs] say, is through a control of the test's own.
+//
+// The address is a loopback IP and a port, `127.0.0.1:5556` or `[::1]:0`, and
+// anything else is refused. This issuer signs in whoever it is told to and asks
+// nobody for a password, so an app that trusts it lets in everybody who can
+// reach it: it must not be reachable from another machine. A name is refused
+// too, `localhost` among them, since what it leads to is the resolver's to say.
+func Start(addr string) (*Issuer, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("oidctest: %w", err)
+	}
+	if !net.ParseIP(host).IsLoopback() {
+		return nil, fmt.Errorf("oidctest: %q is not a loopback address: a fake issuer signs in anybody and must not be reachable; use 127.0.0.1 or [::1]", addr)
+	}
+	is, err := build()
+	if err != nil {
+		return nil, fmt.Errorf("oidctest: %w", err)
+	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("oidctest: %w", err)
+	}
+
+	// Before it serves: whoever waits for a port it chose is asking already, and
+	// is told this address.
+	is.URL = "http://" + l.Addr().String()
+	is.srv = &httptest.Server{Listener: l, Config: &http.Server{Handler: is.handler()}}
+	is.srv.Start()
+
+	return is, nil
+}
+
+// Close stops serving. One from [New] or [NewTLS] is closed when its test ends.
+func (is *Issuer) Close() { is.srv.Close() }
+
+func must(t testing.TB) *Issuer {
 	t.Helper()
+	is, err := build()
+	if err != nil {
+		t.Fatalf("oidctest: %v", err)
+	}
+
+	return is
+}
+
+func build() (*Issuer, error) {
 	is := &Issuer{
 		Resource: "api",
 		clients:  map[string]Client{},
@@ -285,14 +338,14 @@ func build(t testing.TB) *Issuer {
 	}
 	k, err := newSigner()
 	if err != nil {
-		t.Fatalf("oidctest: %v", err)
+		return nil, err
 	}
 	is.keys = []signer{k}
 	if is.unknown, err = newSigner(); err != nil {
-		t.Fatalf("oidctest: %v", err)
+		return nil, err
 	}
 
-	return is
+	return is, nil
 }
 
 // 2048 because go-jose refuses less, and RS256 because it is what every
@@ -307,7 +360,7 @@ func newSigner() (signer, error) {
 }
 
 // HTTPClient is a client that trusts this issuer's certificate, for an issuer
-// from [NewTLS]; for one from [New] it is an ordinary client.
+// from [NewTLS]; for any other it is an ordinary client.
 func (is *Issuer) HTTPClient() *http.Client { return is.srv.Client() }
 
 // Register makes a client known, or replaces what was known of it.
@@ -318,7 +371,10 @@ func (is *Issuer) Register(c Client) {
 }
 
 // SignInAs is who signs in from now on: the `sub` of every token, until said
-// otherwise. "subject" when nothing was said.
+// otherwise. "subject" when nothing was said. Empty is nobody: an authorization
+// request with `prompt=none` is then answered `login_required`, and one without
+// it a code whose tokens name nobody, there being no form to sign in with. A
+// logout here does not change who it is.
 func (is *Issuer) SignInAs(subject string) {
 	is.mu.Lock()
 	defer is.mu.Unlock()
@@ -563,6 +619,30 @@ func (is *Issuer) Polls() int {
 	return is.polls
 }
 
+// KeyFetches is how many times the key set was fetched, for a test of what a
+// verifier keeps and how often it asks. One that [Issuer.Intercept] answered is
+// not counted.
+func (is *Issuer) KeyFetches() int {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	return is.keyFetches
+}
+
+// Sign is a token of exactly these claims, under this protected `typ`, signed
+// with the key that signs now: no `iss`, no `exp`, nothing filled in, and
+// nothing kept of it. Of the faults, [UnknownKey] applies. It panics where the
+// claims do not write as JSON.
+func (is *Issuer) Sign(typ string, claims map[string]any) string {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	v, err := is.sign(typ, claims)
+	if err != nil {
+		panic(fmt.Sprintf("oidctest: %v", err))
+	}
+
+	return v
+}
+
 // Live says whether a refresh token would still be taken.
 func (is *Issuer) Live(token string) bool {
 	is.mu.Lock()
@@ -652,6 +732,7 @@ func (is *Issuer) discovery(w http.ResponseWriter, _ *http.Request) {
 
 func (is *Issuer) jwks(w http.ResponseWriter, _ *http.Request) {
 	is.mu.Lock()
+	is.keyFetches++
 	ks := jose.JSONWebKeySet{}
 	for _, k := range is.keys {
 		ks.Keys = append(ks.Keys, jose.JSONWebKey{Key: &k.key.PublicKey, KeyID: k.kid, Algorithm: string(jose.RS256), Use: "sig"})
@@ -708,6 +789,10 @@ func (is *Issuer) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	case is.faults[Deny]:
 		refuse("access_denied", "the person said no")
+		return
+	case is.subject == "" && slices.Contains(strings.Fields(q.Get("prompt")), "none"):
+		// OIDC Core §3.1.2.6: it may ask nobody, and there is nobody.
+		refuse("login_required", "nobody is signed in")
 		return
 	}
 	resource, ok := is.resourceOf(c, q.Get("audience"))
