@@ -77,6 +77,7 @@ import type { Assets } from './assets.js'
 import { abortable, begin, dirName, KEPT, type AbortSignal, type Boot, type Channel, type Host, type Keep, type Kept, type Locks, type Mode, type Module, type State, type Validator } from './shared.js'
 
 export type { Assets } from './assets.js'
+export { withHeaders } from './headers.js'
 export type { AbortSignal, Boot, Mode, State } from './shared.js'
 
 // The two globals this module needs from a page, declared rather than by
