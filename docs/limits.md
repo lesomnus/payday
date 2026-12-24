@@ -392,9 +392,9 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The CI `pd new` writes checks, and does no more.** `.github/workflows/ci.yml`
   is one GitHub workflow: `pd gen --check --ts`, `pd doctor`, gofmt, vet, `go test`
   and the page's build. It builds and pushes no image, deploys nothing, and tests on
-  SQLite alone. For PostgreSQL, add a job that names a server in
-  [`PDTEST_POSTGRES`](guide/testing.md#the-database-is-one-tests-own). An app made
-  before has the workflow it wrote.
+  SQLite alone. For PostgreSQL, link `config/dbpgx` in `cli/driver.go` and add a job
+  that names a server in
+  [`PDTEST_POSTGRES`](guide/testing.md#the-database-is-one-tests-own).
 - **The Dockerfile `pd new` writes is one binary, for the platform it is built on.**
   It builds with public modules only and holds no configuration. The built page is in
   the image at `/srv/page`, and nothing serves it until the app adds a route. `.git`
