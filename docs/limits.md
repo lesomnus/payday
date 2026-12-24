@@ -377,9 +377,29 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`service.version` is not sent.** What `pd new` writes does not say which version
   is running. Set `Version` in the `config.Service` that `cli/telemetry.go` hands to
   `Otel.Build`, and it goes where `service.name` does.
-- **There is no health service.** payday lets `grpc.health.v1` through without a
-  credential and keeps it out of the call log, and registers none. Register one in
-  `Server.Grpc`, and decide there what being ready means.
+- **`grpc.health.v1` is not served.** `serve.Live` and `serve.Ready` are HTTP
+  handlers, for the app to mount on a listener a probe reaches; what `pd new`
+  writes mounts them at `/healthz` and `/readyz` of `server.http.addr`. payday lets
+  `grpc.health.v1` through without a credential and keeps it out of the call log,
+  and registers none. For what probes over gRPC, register one in `Server.Grpc`, and
+  decide there what being ready means.
+- **Ready is what the app's checks say.** payday asks nothing of its own: not the
+  broker, not the file store, not an engine. What `pd new` writes pings the
+  database. The checks run on every probe, one after another, and have 800
+  milliseconds between them.
+- **The probes share the page's listener.** Where `server.tls` requires a client's
+  certificate, a prober needs one too, and with no `server.http.addr` there is
+  nowhere to ask. Mount them on a listener of their own.
+- **A stop closes the listeners at once.** What sends calls to the process has no
+  time to notice unless the app says `serve.Stop{Drain: ...}`, in which it still
+  answers and `serve.Ready` says 503. A drain moves whoever probes: a gRPC client
+  that holds a connection goes on calling over it until the drain is over.
+- **A stop knows no connection a handler took over.** A WebSocket is neither waited
+  for nor closed. End it with `http.Server.RegisterOnShutdown`.
+- **A cut HTTP handler is waited for where it is the whole plane.** One in a
+  `serve.Plane` with no gRPC server has `CutGrace` to end. One beside a gRPC server
+  is cut at the end of the grace and only the gRPC calls are waited for. A route
+  that must finish what it writes goes on a plane of its own.
 - **The operator guide is about tenants and evidence.** Telemetry, health, the
   brokers and the outbox, and reclaiming files are not in it; they are in the
   server guide, [watch routing](watch-routing.md) and [files](guide/files.md),

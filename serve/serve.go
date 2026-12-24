@@ -10,8 +10,9 @@
 //
 // # What a stop is
 //
-// A stop begins when the context [Stop.Serve] was given ends, and goes in this
-// order:
+// A stop begins when the context [Stop.Serve] was given ends -- or, where the
+// app says a [Stop.Drain], that long after, in which everything is still
+// answered and [Ready] says to send it no more. It goes in this order:
 //
 //  1. No new call is taken. Every gRPC listener closes, and a call on a gRPC
 //     connection that is open already is refused `Unavailable`. A request an
@@ -27,7 +28,7 @@
 //  4. The access record is written once more, with what was read while the
 //     server drained, in [LastWrite].
 //  5. [Stop.Serve] returns: within [Stop.Limit] of being told, whatever is
-//     open. The loops are told at the same moment and have as long.
+//     open. The loops are told as the stop begins and have as long.
 //  6. What the server was built on is given back, in [CloseGrace], and the
 //     telemetry's last batch is sent, in [TelemetryGrace].
 //
@@ -116,11 +117,28 @@ const (
 )
 
 // Stop is how an app stops: how long each part of it may take. The zero value
-// is payday's, and a part left at zero is the constant of its name.
+// is payday's, and a part left at zero is the constant of its name, but for
+// Drain, which is none.
 //
 // It is one value an app keeps and calls everything here on, so that no two
 // parts are bounded by different ideas of it.
 type Stop struct {
+	// Drain is how long the server goes on as it was once it is told to stop,
+	// new calls and the loops with it, while [Ready] answers 503: the time
+	// whatever sends it calls needs to notice and send them elsewhere. Without
+	// it the listeners close at the signal, and a call sent before that was
+	// noticed is refused.
+	//
+	// Zero, which is none, where it is not said. It is for a deployment of more
+	// than one process behind something that probes them, and a time that
+	// something decides: how often it asks, by how many failures it goes. It is
+	// in [Stop.Limit] and [Stop.Total], so whoever sends the signal has to wait
+	// that much longer.
+	//
+	// It ends early when there is nothing left to go on with: a gRPC listener
+	// fails, or the last HTTP one does, or a loop does ([Stop.Beside]).
+	Drain time.Duration
+
 	ShutdownGrace  time.Duration
 	CutGrace       time.Duration
 	LastWrite      time.Duration
@@ -140,16 +158,17 @@ func (s Stop) full() Stop {
 	or(&s.LastWrite, LastWrite)
 	or(&s.CloseGrace, CloseGrace)
 	or(&s.TelemetryGrace, TelemetryGrace)
+	s.Drain = max(s.Drain, 0)
 
 	return s
 }
 
 // Limit is the longest [Stop.Serve] takes to return once it is told to stop,
 // with everything open that can be and a database that answers nothing. The
-// loops, which are told at the same moment, have as long ([Stop.Beside]).
+// loops are over within it too ([Stop.Beside]).
 func (s Stop) Limit() time.Duration {
 	s = s.full()
-	return s.ShutdownGrace + s.CutGrace + s.LastWrite
+	return s.Drain + s.ShutdownGrace + s.CutGrace + s.LastWrite
 }
 
 // Total is the longest the whole of a stop takes, from the signal to the exit:
@@ -221,9 +240,12 @@ func (m *made) refuse(ctx context.Context, _ *tap.Info) (context.Context, error)
 
 // Plane is one gRPC server and everything that reaches it. An app has one, or
 // one for each set of callers it keeps apart -- its tenants on one address and
-// its operators on another.
+// its operators on another. A door that is HTTP alone is a plane as well, of
+// Http and no Grpc.
 type Plane struct {
-	// Grpc is the server, made by [Stop.NewServer].
+	// Grpc is the server, made by [Stop.NewServer]. Nil is a plane whose Http
+	// answers by itself. What the grace cuts there has [Stop.CutGrace] to end,
+	// as a gRPC call that is cut has.
 	Grpc *grpc.Server
 
 	// On are the listeners Grpc answers on. None is right for a server that is
@@ -247,6 +269,9 @@ type Plane struct {
 // Http is an HTTP server and the listeners it answers on: over TLS when the
 // server has a TLSConfig, whose certificate is in it already, and in plain text
 // when it has none.
+//
+// A connection a handler has taken over (`Hijack`, which a WebSocket does) is no
+// longer the server's: a stop neither closes it nor counts it as open.
 type Http struct {
 	Server *http.Server
 	On     []net.Listener
@@ -254,7 +279,8 @@ type Http struct {
 
 // Serve answers on every listener of `planes` until `ctx` is done, then stops
 // them as the package says, and has returned within [Stop.Limit] of that. A
-// stop asked for is no failure, and is answered nil.
+// stop asked for is no failure, and is answered nil. With a [Stop.Drain], what
+// ends `ctx` begins that, and the listeners close when it is over.
 //
 // A gRPC listener that fails stops the rest the same way, and is what Serve
 // answers with. An HTTP one that fails is said in the log, and the rest goes on,
@@ -268,8 +294,13 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 	s = s.full()
 
 	// Ended by the stop that was asked for, or below by a listener that failed:
-	// both stop the same way.
-	serving, end := context.WithCancel(ctx)
+	// both stop the same way. With a drain it is not ended by `ctx` but by
+	// [Stop.wait], so that whatever asks it goes on taking calls until then.
+	under := ctx
+	if s.Drain > 0 {
+		under = context.WithoutCancel(ctx)
+	}
+	serving, end := context.WithCancel(under)
 	defer end()
 
 	if err := s.take(serving, planes); err != nil {
@@ -288,6 +319,15 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 	// made, and not in a batch, refuses one it is handed with a done context.
 	after := context.WithoutCancel(ctx)
 
+	if s.Drain > 0 {
+		go func() {
+			defer end()
+			s.wait(ctx, serving)
+		}()
+	}
+
+	busy := watched(planes)
+
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -298,7 +338,7 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 		// takes nothing from what is being answered.
 		log.From(after).InfoContext(after, "stopping: what is being answered is waited for", slog.Duration("grace", s.ShutdownGrace))
 
-		if !s.drain(after, planes) {
+		if !s.drain(after, planes, busy) {
 			// No warning: it cannot tell a stream that was always going to be
 			// cut, which a page's `Watch` is at every stop, from a call that
 			// should have been answered, and a warning that is written every
@@ -320,7 +360,7 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 	fell, lost := make(chan error, n), make(chan error, web)
 	for _, p := range planes {
 		for _, h := range p.Http {
-			h.serve(ctx, lost)
+			h.serve(after, lost)
 		}
 		for _, l := range p.On {
 			go func() { fell <- p.Grpc.Serve(l) }()
@@ -332,6 +372,11 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 		select {
 		case err = <-fell:
 			answering = false
+			if ctx.Err() != nil && serving.Err() == nil {
+				// While it drained. The stop was asked for and is no failure
+				// to answer with, so this is where it is said.
+				log.From(after).ErrorContext(after, "stopping: a gRPC listener failed, and the drain ends", slog.Any("err", err))
+			}
 		case v := <-lost:
 			// The rest goes on, where there is a rest: a process that answers
 			// nobody and does not end is one nothing starts again.
@@ -368,8 +413,11 @@ func (s Stop) take(serving context.Context, planes []Plane) error {
 	}
 
 	for i, p := range planes {
-		if p.Grpc == nil {
-			return fmt.Errorf("serve: plane %d has no gRPC server", i)
+		if p.Grpc == nil && len(p.On) > 0 {
+			return fmt.Errorf("serve: plane %d has listeners On and no gRPC server to answer on them", i)
+		}
+		if p.Grpc == nil && len(p.Http) == 0 {
+			return fmt.Errorf("serve: plane %d has neither a gRPC server nor an HTTP one", i)
 		}
 		if len(p.On) == 0 && len(p.Http) == 0 {
 			return fmt.Errorf("serve: plane %d has no listener", i)
@@ -378,6 +426,10 @@ func (s Stop) take(serving context.Context, planes []Plane) error {
 			if h.Server == nil || len(h.On) == 0 {
 				return fmt.Errorf("serve: plane %d has an HTTP server with no listener, or a listener with no server", i)
 			}
+		}
+
+		if p.Grpc == nil {
+			continue
 		}
 
 		v, ok := servers.Load(weak.Make(p.Grpc))
