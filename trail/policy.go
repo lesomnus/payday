@@ -614,9 +614,17 @@ func sorted(vs ...[]pdid.Domain) []pdid.Domain {
 	return slices.Compact(out)
 }
 
-// On answers whether there is anything to do.
+// On answers whether a pass has anything to do, which is whether an app runs
+// [Sweep]: a window, an app that answers per tenant, or, with neither, an
+// archive or a digest key.
+//
+// The last two are for the erasures owed ([Policy.Forget] inside a
+// transaction): what is owed is the archive's half and the rows' seals, and a
+// pass is what pays it for an app that does not call [Policy.Pay]. A pass with
+// no window moves and destroys nothing by age, but for what a tenant that
+// retired left ([Policy.RetireTenant]).
 func (p Policy) On() bool {
-	if p.Keep.On() || p.Tenants != nil {
+	if p.Keep.On() || p.Tenants != nil || p.Archive != nil || p.Digest != nil {
 		return true
 	}
 	for _, v := range p.By {

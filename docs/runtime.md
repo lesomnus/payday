@@ -344,6 +344,15 @@ what leaves it is the configuration mistake worth being loudest about, because
 it *works* — the sweep runs, the table stops growing, every graph improves, and
 what it is doing is destroying the evidence.
 
+**It runs when the policy has something for a pass to do** (`Policy.On`, which
+the `serve.go` that `pd new` writes asks): a window, an app that answers per
+tenant (`Policy.Tenants`), an archive, or a digest key. With an archive or a
+digest key and no window, a pass moves and destroys nothing by age, but for what
+a tenant that retired left. It pays the
+[erasures owed](#an-erasure-decided-in-a-transaction-is-owed-then-paid), and
+with an archive it also checks the archive against its manifest, folds each
+month's chunks into one, and takes a checkpoint. With none of the four it does not run.
+
 It is **per kind of thing**, keyed on `Audit.domain`. A deployment's obligations
 are not uniform across its entities: what was done to a person is under a
 privacy regime and eventually has to stop existing, and what a machine did is an

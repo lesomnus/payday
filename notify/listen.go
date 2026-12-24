@@ -96,7 +96,7 @@ func (s *Service) reauthorize(ctx context.Context, tenantID, reader pdid.Id, top
 	if err := s.tenant(ctx, tenantID); err != nil {
 		return subscriptionError(err, "notification subscription lost tenant access")
 	}
-	current, err := s.policy.Reader(ctx, tenantID)
+	current, err := s.policy.Reader(ctx, ReaderRequest{Tenant: tenantID})
 	if err != nil {
 		return subscriptionError(policyError(err), "notification subscription reader is no longer authorized")
 	}
@@ -104,7 +104,7 @@ func (s *Service) reauthorize(ctx context.Context, tenantID, reader pdid.Id, top
 		return status.Error(codes.PermissionDenied, "notification subscription reader changed or is no longer authorized")
 	}
 	for _, t := range topics {
-		if err := s.policy.Read(ctx, tenantID, reader, t); err != nil {
+		if err := s.policy.Read(ctx, ReadRequest{Tenant: tenantID, Reader: reader, Topic: t}); err != nil {
 			return subscriptionError(policyError(err), "notification subscription lost topic access")
 		}
 	}

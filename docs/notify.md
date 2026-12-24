@@ -89,15 +89,30 @@ manage open streams or write notification storage code:
 
 | Decision | Input | Result |
 | --- | --- | --- |
-| Establish publisher | Authenticated context, tenant, Topic | Permission to publish and a stable, server-established producer key |
+| Establish publisher | Authenticated context, tenant, Topic, Kind | Permission to publish and a stable, server-established producer key |
 | Resolve reader | Authenticated context, tenant | A persistent reader ID, after validating any delegation |
-| Authorize reading | Authenticated context, tenant, resolved reader, Topic | Permission to read that Topic |
+| Authorize reading | Authenticated context, tenant, resolved reader, Topic; Kind for one notification | Permission to read that Topic |
 
-In global mode these policy methods receive `pdid.Nil` as the tenant argument.
+In global mode these policy methods receive `pdid.Nil` as `Tenant`.
 Authentication and a persistent reader remain required; global does not mean
 anonymous or publicly readable.
 
-These decisions form `notify.Policy`: `Publisher`, `Reader`, and `Read`.
+These decisions form `notify.Policy`:
+
+```go
+type Policy interface {
+    Publisher(context.Context, PublisherRequest) (string, error) // Tenant, Topic, Kind
+    Reader(context.Context, ReaderRequest) (pdid.Id, error)      // Tenant
+    Read(context.Context, ReadRequest) error                     // Tenant, Reader, Topic, Kind
+}
+```
+
+`ReadRequest.Kind` is set where a notification is asked for by its identifier,
+which is `Get` and `Mark`. It is empty for `List`, `Read`, `Count` and `Listen`,
+which ask about a Topic as a whole. A policy that refuses a Kind in `Read`
+therefore does not hide it from those four: publish what fewer people may read
+to a Topic of its own.
+
 The app's policy must refuse Topics it does not handle. Every read RPC requires
 a persistent resolved reader; an authenticated frame alone is insufficient.
 A publisher may instead be an authenticated service principal: its
@@ -182,7 +197,7 @@ directions:
 - **Its Topic policy is its own.** `pd.AccountNotifications` takes a
   `notify.Policy` apart from the tenant one, asked with `pdid.Nil` for the
   tenant and an account's frame. A policy written for tenants that ignores its
-  tenant argument would otherwise answer for accounts as well.
+  `Tenant` would otherwise answer for accounts as well.
 
 Within it, what keeps one account's notifications from another's is that
 policy, as in a global app: payday holds the namespace's edges, and the app

@@ -160,7 +160,10 @@ exactly when the method does.
 
 **Paging is a cursor and not a page number.** A `list` with more to give answers
 with a `next`, printed under the rows by the default format, and `--next` hands
-it back: the page carries on from the last row of the one before. A request
+it back: the page carries on from the last row of the one before. `-o table`,
+`wide` and `name` print the rows alone and say on stderr that there are more,
+with the cursor, so `robot list -o name | xargs …` acts on one page and says
+when that was not all of them. A request
 with no cursor field for the flag to write — a hand-written service that is a
 `List` in name only — is refused rather than sent, because a `--next` that fell
 out silently would answer the first page again, which reads as a one-page list
