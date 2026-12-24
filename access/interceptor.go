@@ -44,6 +44,13 @@ type Config struct {
 	// somewhere else -- a file, an export -- by their full names. Each says
 	// what it is for in [ReasonKey], or is refused, and its row is written
 	// before its answer leaves.
+	//
+	// The row says whose data the call carried, so a method that names nobody
+	// leaves none. The file methods (`asset.MethodDownload`,
+	// `asset.MethodUpload`) are such: they move bytes by their digest, and
+	// nothing here knows whose they are. One named here panics as the
+	// interceptor is made, rather than ask everybody for a reason and keep
+	// none of them.
 	Downloads []string
 
 	// Writer writes the rows.
@@ -97,8 +104,28 @@ func (c Config) Interceptor() grpcx.Chain {
 	}
 }
 
+// fileService is the service of the file methods, which `asset` names. Written
+// here so that an app that keeps no file does not link what serves them; a test
+// holds it to `asset`'s.
+const fileService = "/payday.AssetService/"
+
+// recordable panics where [Config.Downloads] names a method no row is written
+// of. It panics as `auth`'s interceptors do of a server that names no handler:
+// what is wrong is a line of the app's, and is the same at every start.
+func (c Config) recordable() {
+	for _, v := range c.Downloads {
+		if strings.HasPrefix(v, fileService) {
+			panic("access: Config.Downloads names " + v + ", which moves a file's bytes and says nothing of whose data they are: " +
+				"every call would be asked for a reason and none recorded. " +
+				"Name a method of the app's own that hands the file out and says whose it is with access.Saw")
+		}
+	}
+}
+
 // Unary is the interceptor for a call with one answer.
 func (c Config) Unary() grpc.UnaryServerInterceptor {
+	c.recordable()
+
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		ctx, reason, err := c.reason(ctx, info.FullMethod)
 		if err != nil {
@@ -130,6 +157,8 @@ func (c Config) Unary() grpc.UnaryServerInterceptor {
 // showed in that hour, not of the moment it closed. With [Config.AtOnce], a
 // read's are written before each message leaves too.
 func (c Config) Stream() grpc.StreamServerInterceptor {
+	c.recordable()
+
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		ctx, reason, err := c.reason(ss.Context(), info.FullMethod)
 		if err != nil {

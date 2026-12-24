@@ -1813,7 +1813,10 @@ call that carried nobody's data leaves nothing.
   The reason is a sentence of any text, `access.MaxReason` bytes at most: a
   `-bin` key is base64 on the wire, which is what lets a browser send words a
   plain header cannot carry. A download is called by itself, and a watch
-  sends no row of one. Any other call may send the header too, and what it
+  sends no row of one. Like any row, one names whose data left, so a download
+  that names nobody leaves none; a file's (`asset.MethodDownload`) never does,
+  and is refused in that list as the server is built
+  ([files](guide/files.md#a-file-download-is-on-no-access-record)). Any other call may send the header too, and what it
   says is on every line of the trail the call writes; one it cannot keep --
   not text, too long -- refuses the call, whatever the call is;
 - a **read** is queued and written a second later with the others of its

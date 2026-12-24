@@ -1071,10 +1071,15 @@ app's:
   when nothing stands in front of the app. Behind a proxy, answer with what the
   deployment trusts of its forwarding headers.
 - **`Downloads`**, in `s.Downloads`: the methods that hand personal data out to
-  be kept somewhere else -- an export, a file. Each is refused without a
+  be kept somewhere else -- an export. Each is refused without a
   `payday-reason-bin` header saying what it is for -- any text, base64 on the
   wire as a `-bin` key is, so a page sends it with connect-es's
-  `encodeBinaryHeader` --, and its row is written before its answer leaves.
+  `encodeBinaryHeader` --, and its row is written before its answer leaves. A
+  row says whose data the call carried, so a method that carries nobody's leaves
+  none: `asset.MethodDownload` and `asset.MethodUpload` move a file's bytes and
+  name nobody, and one of them here panics as the server is built. For a file
+  that is somebody's data, see
+  [files](files.md#a-file-download-is-on-no-access-record).
 
 The interceptor reads that header of **every** call, not only a download's:
 what a call says in it is why it was made, and it is on every line of the

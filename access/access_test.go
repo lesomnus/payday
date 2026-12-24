@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/lesomnus/payday/access"
+	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
@@ -216,6 +217,46 @@ func TestADownloadIsRefusedWithoutAReason(t *testing.T) {
 		x.Equal(codes.Unavailable, status.Code(err))
 		x.Nil(res)
 	})
+}
+
+// TestAFileMethodIsNoRecordedDownload: a file's transfer names nobody, so it
+// has no row, and a deployment that asked for one is told as it is built. What
+// it is told to do instead has one.
+func TestAFileMethodIsNoRecordedDownload(t *testing.T) {
+	for _, method := range []string{asset.MethodDownload, asset.MethodUpload} {
+		c := access.Config{Downloads: []string{"/app.People/Export", method}, Writer: &access.Writer{}}
+		for _, build := range []func(){
+			func() { c.Interceptor() },
+			func() { c.Unary() },
+			func() { c.Stream() },
+		} {
+			func() {
+				defer func() {
+					said, _ := recover().(string)
+					require.Contains(t, said, method)
+					require.Contains(t, said, "access.Saw")
+				}()
+				build()
+			}()
+		}
+	}
+
+	x := require.New(t)
+	s := &sink{}
+	who := access.Subject{Id: pdid.New(2)}
+	c := access.Config{Downloads: []string{"/app.People/Scan"}, Writer: &access.Writer{Sink: s.write}}
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(access.ReasonKey, "an audit"))
+	_, err := c.Unary()(ctx, wrapperspb.String("asked"), &grpc.UnaryServerInfo{FullMethod: "/app.People/Scan"},
+		func(ctx context.Context, _ any) (any, error) {
+			access.Saw(ctx, who)
+			return wrapperspb.String("the bytes"), nil
+		})
+	x.NoError(err)
+	rs := s.written()
+	x.Len(rs, 1)
+	x.Equal(access.Download, rs[0].Kind)
+	x.Equal([]pdid.Id{who.Id}, rs[0].Subjects)
+	x.Equal("an audit", rs[0].Detail.GetReason())
 }
 
 func TestWhatTheAppSawIsRecordedWithTheAnswer(t *testing.T) {

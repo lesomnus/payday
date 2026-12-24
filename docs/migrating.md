@@ -47,6 +47,17 @@ gone and what it turned on is the default.
 `authoidc.Verifier` is not changed: it takes whatever its verifier verifies, an
 ID token too.
 
+## A file method in `Downloads` does not start
+
+**It applies to you** if `s.Downloads`, or an `access.Config` of yours, names
+`asset.MethodDownload` or `asset.MethodUpload`. The server panics as it is built,
+*access: Config.Downloads names /payday.AssetService/Download, ...*. Until this
+change each such call was refused without a reason, and with one was answered and
+**recorded nowhere**: no row of those downloads exists.
+
+Take the method out, or hand the file out by a method of your own that says whose
+it is; [files](guide/files.md#a-file-download-is-on-no-access-record) has how.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and

@@ -121,9 +121,9 @@ type Server struct {
 	Access *access.Writer
 
 	// Downloads are the methods that hand personal data out to be kept
-	// somewhere else -- an export, a file -- which say what for or are
-	// refused; see `access.Config.Downloads`. Which they are is the app's to
-	// know.
+	// somewhere else -- an export -- which say what for or are refused; see
+	// `access.Config.Downloads`, which takes no file method. Which they are is
+	// the app's to know.
 	Downloads []string
 
 	// Assets is where the files rows refer to are kept, and nil when the
