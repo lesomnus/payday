@@ -104,6 +104,9 @@ be](runtime.md#7-what-payday-does-not-do).
   [the event messages](guide/past.md) and none of these: renumber a field, or give
   its number to another, and the old rows are about the wrong one. Keep an entity's
   domain and its fields' numbers, and `reserved` the number of a field you drop.
+- **`tx.Do` begins, commits and rolls back, and no more.** It does not try again
+  after a conflict and takes no isolation level. For either, begin the transaction
+  yourself with `dialect.BeginTx` and `enttx.Rebind`.
 - **A row of the outbox a build cannot read stops the queue.** The drain goes
   oldest first and does not step over one, so what is behind it waits; it is an
   error in the log, and the queue is said to be late once it is. Let the queue
