@@ -812,9 +812,16 @@ jobs:
           docker build --build-arg VERSION=v0.0.1-image -t widget .
           docker run --rm widget version | tee version.log
           grep -qF v0.0.1-image version.log
-          # The page it carries calls the origin it is served from.
+          # It serves the page it carries. On the host's network, because the
+          # configuration `pd new` wrote listens on 127.0.0.1.
+          docker run -d --name widget --network host -e WIDGET_DB_MIGRATE=true \
+            -v "$PWD/widget.yaml:/home/nonroot/widget.yaml:ro" widget
+          curl -sSf --retry 30 --retry-delay 1 --retry-connrefused -o index.html http://127.0.0.1:8080/ || { docker logs widget; exit 1; }
+          grep -q '<div id="root">' index.html
+          docker rm -f widget
+          # And that page calls the origin it is served from.
           c="$(docker create widget)"
-          docker cp "$c:/srv/page" page
+          docker cp "$c:/home/nonroot/ts/dist" page
           test -s page/index.html
           if grep -rq 'localhost:8080' page; then echo 'the page in the image calls localhost' >&2; exit 1; fi
 

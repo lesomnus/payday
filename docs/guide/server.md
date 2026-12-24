@@ -1848,6 +1848,35 @@ stop is `Stop.Drain` ([stopping](#11-stopping)).
 A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide with
 one — and `ServeMux` panics rather than shadowing if one somehow does.
 
+### The page itself
+
+`web.Page` serves what `npm run build` made, from a directory or from an
+`embed.FS`, and what `pd new` writes mounts it:
+
+```go
+h.Handle("/", web.Page(os.DirFS("ts/dist")))
+```
+
+A file under `assets/`, where Vite puts what it names by content, is kept by a
+browser for a year; every other file, and `index.html`, is asked about before
+each use, by an ETag of its content. A path that is no file is answered with
+`index.html`, for the page's router, except under `assets/`, where it is 404. So
+a page has no route of its own under `/assets/`: a build that keeps its files
+elsewhere says where with `web.PageAssets("static")`. A page not built yet is a
+503 that says so, and is served once it is there.
+
+Mount it at `/` and not at `GET /`, which `ServeMux` refuses beside pprof's
+routes. It takes every path no other route does, so a `GET` of one that does not
+exist is the page and no longer a 404.
+
+A build that runs [the sandbox](client.md#what-the-sandbox-needs-checked) takes
+`web.PageIsolated()`, which sends the two headers it needs. Any other header is
+yours, set on the response before `web.Page` is called: a
+`Content-Security-Policy`, who may frame the page, a `Referrer-Policy`. A
+`Cache-Control` set there replaces the one above.
+
+### Signing in
+
 Logging in is the case this seam was left for, and most of it is payday's.
 `auth/authsession` is both halves of a browser credential: the endpoint that
 mints the cookie and the handler that reads it back, with the unguessable key,

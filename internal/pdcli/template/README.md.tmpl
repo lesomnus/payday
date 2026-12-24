@@ -263,11 +263,11 @@ docker build --build-arg VERSION="$(git describe --tags --always --dirty)" -t {{
 
 `{{.Name}} version` answers with that `VERSION`, and with nothing else: `.git` is
 not in the build, so there is no commit for the toolchain to record. The page is
-at `/srv/page` and **nothing serves it** until you add a route for it to `Http`
-in `cmd/serve.go`. No configuration is in the image either, and it does not serve
-without one: give it `{{.Name}}.yaml` in its working directory (`/home/nonroot`),
-or name one with `--config`. Replace `auth.Plain` before it listens where anybody
-else can reach it.
+at `ts/dist` in its working directory (`/home/nonroot`), and `serve` serves it
+from there, so do not start it in another or mount a volume over that one. No
+configuration is in the image, and it does not serve without one: mount
+`{{.Name}}.yaml` as a file in the same directory, or name one with `--config`.
+Replace `auth.Plain` before it listens where anybody else can reach it.
 
 Stop it with `SIGTERM`, as `docker stop` and every orchestrator do, or with
 Ctrl-C. It takes no new call, answers what it holds for five seconds at most,
@@ -312,6 +312,10 @@ React is a **peer** dependency of payday and an optional one. `payday/store` and
 `payday/query` know nothing about it; `payday/react` is twenty lines of
 `useSyncExternalStore` over them under five exports, and the same file for Vue
 or Svelte is the same length.
+
+`npm run build` writes the page to `ts/dist`, and `serve` serves it at
+`http://127.0.0.1:8080/`, beside the calls: `web.Page` in `cmd/serve.go`. The
+directory is looked for under the one the server is started in.
 
 ## A browser
 

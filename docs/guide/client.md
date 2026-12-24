@@ -32,7 +32,8 @@ whose `src/` holds four TypeScript files, and only the last of them is yours:
 | `src/page.tsx` | yours |
 
 `index.html`, `style.css`, `vite.config.ts` and `tsconfig.json` come with them,
-and are a Vite project like any other.
+and are a Vite project like any other. `npm run build` writes `ts/dist`, which
+the app serves ([the page itself](server.md#the-page-itself)).
 
 `client.ts` is short and stays short, because nothing is generated per service:
 protobuf-es emits the descriptor beside the messages and Connect's
@@ -956,8 +957,9 @@ new` writes does not open.
   `Cross-Origin-Embedder-Policy: require-corp` on the page, which make it
   cross-origin isolated: SQLite in a Worker needs a `SharedArrayBuffer`, and
   there is none without. The `vite.config.ts` `pd sandbox init` writes sends
-  both from the dev server, and `vite preview` takes the same; a host that
-  serves a build has to send them itself.
+  both from the dev server, and `vite preview` takes the same; an app that
+  serves the build says [`web.PageIsolated()`](server.md#the-page-itself), and
+  any other host has to send them itself.
 - [ ] `pd doctor` reads `ts/vite.config.ts` for them — it looks for the
   `Cross-Origin-Embedder-Policy` header there — and for `@lesomnus/grpc-dgram`
   kept out of pre-bundling; it does not ask a host what it sends. Its other

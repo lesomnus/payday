@@ -410,6 +410,15 @@ be](runtime.md#7-what-payday-does-not-do).
   `serve.Plane` with no gRPC server has `CutGrace` to end. One beside a gRPC server
   is cut at the end of the grace and only the gRPC calls are waited for. A route
   that must finish what it writes goes on a plane of its own.
+- **`web.Page` serves one page, as it was built.** It compresses nothing and does
+  not choose a `.br` or `.gz` beside a file, and nothing else in payday does: put a
+  proxy that compresses in front of it. It renders nothing on the server. Each
+  handler has one `index.html`, so mount one for each page.
+- **`web.Page` sets no security policy.** `Content-Security-Policy`, who may frame
+  the page and `Referrer-Policy` are the app's to set
+  ([the page itself](guide/server.md#the-page-itself)); it sends
+  `X-Content-Type-Options: nosniff`, and the two headers of `web.PageIsolated`
+  where asked.
 - **The operator guide is about tenants and evidence.** Telemetry, health, the
   brokers and the outbox, and reclaiming files are not in it; they are in the
   server guide, [watch routing](watch-routing.md) and [files](guide/files.md),
@@ -464,8 +473,9 @@ be](runtime.md#7-what-payday-does-not-do).
   that names a server in
   [`PDTEST_POSTGRES`](guide/testing.md#the-database-is-one-tests-own).
 - **The Dockerfile `pd new` writes is one binary, for the platform it is built on.**
-  It builds with public modules only and holds no configuration. The built page is in
-  the image at `/srv/page`, and nothing serves it until the app adds a route. `.git`
+  It builds with public modules only and holds no configuration. The built page is
+  under the image's working directory, `/home/nonroot/ts/dist`, and a server started
+  in another, or with a volume mounted over that one, finds no page. `.git`
   is not in the build, so `version` answers the `VERSION` it was given and no commit,
   commit time or word of uncommitted changes: pass `git describe --tags --always
   --dirty`, which has the first and the last.

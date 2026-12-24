@@ -9,7 +9,8 @@
 # `ts/package-lock.json` have to be there: `go tool pd gen --ts .` and
 # `npm install` write them.
 
-# The page. An app with none drops this stage and the line below that copies it.
+# The page. An app with none drops this stage, the line below that copies it and
+# the one in `cmd/serve.go` that serves it.
 FROM node:24-slim AS page
 WORKDIR /src/ts
 COPY ts/ ./
@@ -35,9 +36,9 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # this starts.
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/{{.Name}} /usr/local/bin/{{.Name}}
-# Nothing serves the page until this app says so: it is a route in `Http`, in
-# `cmd/serve.go`.
-COPY --from=page /src/ts/dist /srv/page
+# Under the working directory, `/home/nonroot`, which is where the server looks
+# for it: `ts/dist` in `cmd/serve.go`. Another WORKDIR goes above this line.
+COPY --from=page /src/ts/dist ts/dist
 # The configuration is not in here. `{{.Name}}.yaml` is read from the working
 # directory, `--config` names another, and the environment goes over either. The
 # one in the repository listens on 127.0.0.1, which in a container nobody
