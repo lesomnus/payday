@@ -34,7 +34,28 @@ type Gen struct {
 // that contract. So the declarations are read twice -- once to write the
 // contract, once to write the code -- and a generation that ran the second pass
 // without the first would produce a stack that compiles and has no List in it.
-func (g Gen) Run(ctx context.Context) error {
+//
+// A run that fails leaves the contracts as they were, whichever step it failed
+// in. They are taken away before they are written again ([run.contracts]), and
+// without that a mistake in the schema shows in `git status` as every contract
+// deleted.
+func (g Gen) Run(ctx context.Context) (err error) {
+	was, err := readContracts(g.Layout.Root)
+	if err != nil {
+		return err
+	}
+	// Here rather than in the step that removes them, because the steps after
+	// it fail as well, the merge with some of them written -- and after
+	// [Gen.contractImportHints], which reads what the merge wrote.
+	defer func() {
+		if err == nil {
+			return
+		}
+		if e := restoreContracts(g.Layout.Root, was); e != nil {
+			err = errors.Join(err, fmt.Errorf("put the service contracts back: %w", e))
+		}
+	}()
+
 	// The two halves of a contract before they are merged: what the service
 	// generator wrote, and what payday adds to it. Nothing but the merge reads
 	// either, so they are temporary -- the same way the generated Go is staged.
@@ -408,6 +429,8 @@ func (r run) contracts(ctx context.Context) error {
 	// that gives the holder an edge to an app's entity makes it import that
 	// entity's contract, which the line above had just removed. Every
 	// generation after the first then failed on a file nobody could find.
+	//
+	// A run that fails from here on puts them back; see [Gen.Run].
 	if err := contractsIn(r.Layout.Root, os.Remove); err != nil {
 		return err
 	}
@@ -418,9 +441,10 @@ func (r run) contracts(ctx context.Context) error {
 // contractsIn calls `fn` with every contract under `proto/` in `root`: each
 // `_svc.g.proto`, at any depth.
 //
-// It is the one list of them, because two things read it. [run.contracts]
-// removes every one before writing them again, and [Gen.Check] reads every
-// one, before and after -- so that a contract the generation took from a
+// It is the one list of them, because what removes them and what reads them
+// have to agree. [run.contracts] removes every one before writing them again,
+// [Gen.Run] keeps every one to put back when it fails, and [Gen.Check] reads
+// every one, before and after -- so that a contract the generation took from a
 // directory a check did not look in is not a check that passes.
 func contractsIn(root string, fn func(p string) error) error {
 	err := filepath.WalkDir(filepath.Join(root, DirProto), func(p string, d fs.DirEntry, err error) error {
@@ -446,6 +470,50 @@ func contractsIn(root string, fn func(p string) error) error {
 	}
 
 	return err
+}
+
+// readContracts is every contract of the app at `root`, by its path.
+func readContracts(root string) (map[string][]byte, error) {
+	vs := map[string][]byte{}
+	err := contractsIn(root, func(p string) error {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		vs[p] = b
+
+		return nil
+	})
+
+	return vs, err
+}
+
+// restoreContracts makes the contracts of the app at `root` what `was` says
+// they were: the ones it does not name are removed, and one that is still as
+// it was is not written.
+func restoreContracts(root string, was map[string][]byte) error {
+	now, err := readContracts(root)
+	if err != nil {
+		return err
+	}
+	for p := range now {
+		if _, ok := was[p]; ok {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			return err
+		}
+	}
+	for p, b := range was {
+		if v, ok := now[p]; ok && bytes.Equal(v, b) {
+			continue
+		}
+		if err := put(p, b); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // merge folds each contract together with what payday adds and with whatever
@@ -1224,12 +1292,13 @@ func (g Gen) Ts(ctx context.Context) error {
 
 	g.say("pd: typescript, with %s", plugin)
 
-	// Removed rather than written over: a message taken out of the schema
-	// leaves a file behind, and TypeScript that still imports it compiles until
-	// somebody calls it.
-	if err := os.RemoveAll(filepath.Join(g.Layout.Root, DirTsGen)); err != nil {
+	// Into a staging directory, as [Gen.code] does, so that a generation that
+	// fails leaves the page the TypeScript it had.
+	stage, err := os.MkdirTemp("", "pd-gen-")
+	if err != nil {
 		return err
 	}
+	defer os.RemoveAll(stage)
 
 	// `--include-imports`, which the Go passes do not need and this one cannot
 	// do without. A Go plugin resolves `orm.proto` to a package the app already
@@ -1237,14 +1306,27 @@ func (g Gen) Ts(ctx context.Context) error {
 	// this does not generate is an import of a module that is not there. The
 	// well-known types are the exception and protobuf-es skips them itself --
 	// it ships them.
-	if err := g.buf(ctx, tmplTs(g.Layout, g.Layout.Root, plugin), "--include-imports"); err != nil {
+	if err := g.buf(ctx, tmplTs(g.Layout, stage, plugin), "--include-imports"); err != nil {
 		return err
 	}
 
 	// And [unsuffix] here as well, with the difference that a TypeScript file
 	// names the ones it imports: `robot_svc.g_pb.ts` is a name somebody types in
 	// `ts/src`, so the specifiers move with the files.
-	return renameTs(filepath.Join(g.Layout.Root, DirTsGen))
+	from, to := filepath.Join(stage, DirTsGen), filepath.Join(g.Layout.Root, DirTsGen)
+	if err := renameTs(from); err != nil {
+		return err
+	}
+
+	// Removed rather than written over: a message taken out of the schema
+	// leaves a file behind, and TypeScript that still imports it compiles until
+	// somebody calls it.
+	if err := os.RemoveAll(to); err != nil {
+		return err
+	}
+	_, err = copyTree(from, to, func(name string) string { return name })
+
+	return err
 }
 
 // tsImport is the `.g` inside a module specifier, which is the same substring
