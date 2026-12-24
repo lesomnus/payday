@@ -273,7 +273,8 @@ func doctorSandbox(ctx context.Context, l Layout) []Finding {
 
 	var vs []Finding
 
-	if b, err := os.ReadFile(l.Path("ts", "vite.config.ts")); err == nil {
+	// Either written out, or the page package's plugin, which sets both.
+	if b, err := os.ReadFile(l.Path("ts", "vite.config.ts")); err == nil && !importsPlugin.Match(b) {
 		if !bytes.Contains(b, []byte("Cross-Origin-Embedder-Policy")) {
 			vs = append(vs, Finding{
 				What: fmt.Sprintf("%s sets no cross-origin isolation, so SharedArrayBuffer does not exist and SQLite cannot run in a Worker",
@@ -353,6 +354,10 @@ var (
 	importsDriver = importOf("sqlite3-wasm-go")
 	importsWorker = importOf("@lesomnus/grpc-dgram/wasm/worker")
 )
+
+// importsPlugin is a vite config that takes its settings from the page
+// package. An import and not a mention, as above.
+var importsPlugin = importOf("@lesomnus/payday/vite")
 
 func importOf(name string) *regexp.Regexp {
 	q := regexp.QuoteMeta(name)
