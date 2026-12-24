@@ -514,6 +514,9 @@ be](runtime.md#7-what-payday-does-not-do).
   stream already open is not one it sees: the query layer follows its own with a
   read, and an app that opens a stream itself follows it with a call. A page that
   calls nothing goes on drawing what it has.
+- **`signInMark` allows one trip to the issuer, and renews nothing.** A page whose
+  session ends goes there by itself once, and only a page that then has a session
+  may go again. Renewing one before it ends, as `prompt=none` does, is the app's.
 - **The Vite plugin does not tell a port in the file from `--port`.** Both reach
   `payday()` of `@lesomnus/payday/vite` as `server.port`, and it lets that win over
   `PORT`. Write no `server.port` where a tool starts the page.

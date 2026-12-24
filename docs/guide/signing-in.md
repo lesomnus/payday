@@ -760,6 +760,29 @@ the same identity, and with `false` in a tab that held another's. It is called
 once for each `hold`. `close()` rejects where the browser still holds what was
 forgotten; `session.tsx` tells the person so.
 
+## Going to an issuer by itself, once
+
+A page that [signs in through an issuer](#signing-a-page-in-through-the-issuer)
+can go there without being asked when it finds no session, and the issuer often
+answers without a question. Going every time is a loop, when the issuer sends back somebody the
+app then refuses. `signInMark`, in the same module, remembers that this browser
+was signed in here, and is spent by one trip:
+
+```ts
+import { signInMark } from '@lesomnus/payday/session'
+
+const mark = signInMark('acme')
+
+if (session !== null) mark.set()
+else if (mark.take()) location.assign('/oidc/login')
+else drawTheButton()
+```
+
+Call `mark.forget()` before a sign-out is asked for, so that the page then stays
+at its button. `mark.elsewhere(boot)` calls `boot` when another tab finds itself
+signed in, and answers how to stop. The mark says nothing of who, and a browser
+that refuses storage is one never signed in.
+
 ## Two cookies of the name
 
 A browser holding a session cookie this server set and another of the same name

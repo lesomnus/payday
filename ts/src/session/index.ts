@@ -14,8 +14,11 @@
  *     sign in again, the same store, and what they wrote offline goes then.
  *   - Signing out, in any tab, is said to every other on a `BroadcastChannel`.
  *
+ * [signInMark] is for a page that signs in at an issuer rather than with a
+ * form of its own: it is what lets such a page go there by itself, once.
+ *
  * What a page does next is its own: the form, going to an issuer or not, what
- * is drawn meanwhile. `docs/guide/signing-in.md` has it in a page.
+ * is drawn meanwhile. `docs/guide/signing-in.md` has both in a page.
  *
  * @module
  */
@@ -28,6 +31,17 @@ declare const BroadcastChannel: new (name: string) => {
 	onmessage: ((e: { readonly data: unknown }) => void) | null
 	postMessage(v: unknown): void
 }
+declare const localStorage: {
+	getItem(k: string): string | null
+	setItem(k: string, v: string): void
+	removeItem(k: string): void
+}
+interface StorageEvent {
+	readonly key: string | null
+	readonly newValue: string | null
+}
+declare function addEventListener(type: 'storage', f: (e: StorageEvent) => void): void
+declare function removeEventListener(type: 'storage', f: (e: StorageEvent) => void): void
 
 /** Held is the store a page is drawing, as [Caller.hold] answers it. */
 export interface Held {
@@ -158,6 +172,81 @@ export function caller(name: string, which: () => Promise<{ readonly identity: s
 
 		drop() {
 			drawn = undefined
+		},
+	}
+}
+
+/** SignInMark is what [signInMark] answers. */
+export interface SignInMark {
+	/** set says this page has a session. Say it each time the page finds one. */
+	set(): void
+
+	/**
+	 * forget is for a sign-out, before it is asked for: the page then stays at
+	 * its button until somebody presses it, whatever the sign-out answers.
+	 */
+	forget(): void
+
+	/**
+	 * take answers whether the mark was there, and it is gone after: true is
+	 * leave to go to the issuer by itself, once.
+	 */
+	take(): boolean
+
+	/**
+	 * elsewhere calls `f` when another tab finds itself signed in, and answers
+	 * how to stop.
+	 */
+	elsewhere(f: () => void): () => void
+}
+
+/**
+ * signInMark remembers that this browser was signed in here, and nothing of
+ * who.
+ *
+ * A page that finds itself without a session can go to its issuer, which often
+ * signs the person in without a question. Going every time is a loop when the
+ * issuer sends back somebody the app then refuses, and never going is a button
+ * to press each morning. So it goes when the mark is there, and taking the mark
+ * spends it: only a page that has a session sets it again.
+ *
+ *     const mark = signInMark('acme')
+ *
+ *     if (session !== null) mark.set()
+ *     else if (mark.take()) location.assign('/oidc/login')
+ *     else drawTheButton()
+ *
+ * It is `localStorage`'s `<name>.signed-in`. A browser that refuses storage
+ * behaves as one never signed in.
+ */
+export function signInMark(name: string): SignInMark {
+	const key = `${name}.signed-in`
+	const kept = <T>(f: () => T, without: T): T => {
+		try {
+			return f()
+		} catch {
+			return without
+		}
+	}
+
+	return {
+		set: () => kept(() => localStorage.setItem(key, '1'), undefined),
+		forget: () => kept(() => localStorage.removeItem(key), undefined),
+		take: () =>
+			kept(() => {
+				const was = localStorage.getItem(key) === '1'
+				localStorage.removeItem(key)
+
+				return was
+			}, false),
+
+		elsewhere(f) {
+			const heard = (e: StorageEvent): void => {
+				if (e.key === key && e.newValue === '1') f()
+			}
+			addEventListener('storage', heard)
+
+			return () => removeEventListener('storage', heard)
 		},
 	}
 }
