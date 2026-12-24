@@ -372,6 +372,17 @@ be](runtime.md#7-what-payday-does-not-do).
   brokers and the outbox, and reclaiming files are not in it; they are in the
   server guide, [watch routing](watch-routing.md) and [files](guide/files.md),
   where they are anywhere.
+- **The migration's lock needs PostgreSQL itself.** `valid.Migrate` holds a
+  session's advisory lock so that two processes do not migrate at once. Through a
+  pooler in transaction mode a session is nobody's: two may migrate beside each
+  other, and a lock left on the pooler's connection keeps the next one waiting.
+  Migrate through an address that reaches the database directly, and with no
+  `idle_session_timeout` shorter than the migration, which would end the session
+  that holds it. The lock is the database's, so two deployments in two schemas of
+  one take turns too, and a role's `CONNECTION LIMIT` needs room for one more.
+- **Two processes that migrate one SQLite file at once are not made to wait.** One
+  may fail on a table the other has just made. Nothing is left half made, and it
+  goes through when it is started again; have one process migrate the file.
 - **MySQL is a name and nothing else.** `config.DialectMySql` exists and a
   configuration may say it; payday comes with no driver for it and runs nothing on
   it in its tests. Use PostgreSQL or SQLite.

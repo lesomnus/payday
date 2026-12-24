@@ -25,6 +25,24 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## Two migrations of one PostgreSQL database take turns
+
+**It applies to you** if your app migrates PostgreSQL through `valid.Migrate` and
+one of these is so:
+
+- **It holds a lock of its own around the migration.** Take it out: `valid.Migrate`
+  holds one from before it reads the store's mark until it has written it.
+- **What it hands `valid.Migrate` calls `valid.Migrate` again on the same
+  database**, another schema of it included. The inner call waits for the outer
+  one for as long as its context lets it. Call one after the other.
+- **It reaches the database through a pooler in transaction mode.** Migrate through
+  an address that reaches the database directly: [the
+  limit](limits.md#configuration-serving-and-operations).
+
+A second process that starts meanwhile logs `valid: another process is migrating
+this database; waiting for it` and goes on when the first is done. A probe that
+gives a starting server less time than a migration takes kills it while it waits.
+
 ## The page package's next release is 0.2.0
 
 **It applies to you** if your app has a page. `^0.1.x` in `ts/package.json` does
