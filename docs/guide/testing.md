@@ -218,6 +218,11 @@ its stack, which is otherwise an `Internal` error and no hint of where.
 `pdtest.Logger(t)` is the same thing as an `*slog.Logger` if you need to hand one
 somewhere else.
 
+What only a real listener shows — `server.tls`, the HTTP listener, a client that
+dials TLS — needs a certificate. `pdtest.Cert(t)` is one for 127.0.0.1, ::1 and
+localhost, good for an hour: `CertFile` and `KeyFile` for a configuration, `Pair`
+and `Pool` for a `tls.Config` that serves and one that dials.
+
 ## 5. The two seams that make an answer comparable
 
 Two things differ on every run, and both can be handed in:

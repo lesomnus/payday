@@ -487,6 +487,8 @@ be](runtime.md#7-what-payday-does-not-do).
   --dirty`, which has the first and the last.
 - **`pd new` writes one test.** `cmd/serve_test.go` adds a row and reads it back. It
   shows how an app is served in a test, and covers none of the app's rules.
+- **`pdtest.Cert` is one server's certificate.** It signs itself: there is no chain,
+  and it is no client's identity. A test about either makes its own.
 - **A request on stdin is read to 1 MiB.** Past that `REQ -` is cut, and fails as
   JSON that does not end. Send more in several calls.
 - **The Renovate preset is payday's `main`.** `github>lesomnus/payday//renovate/app`
