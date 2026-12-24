@@ -660,6 +660,11 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 		h.Handle("GET /holders/{id}/portrait", s.portrait(ctx))
 	}
 
+	// What probes this process: whether it runs, and whether to send it calls,
+	// which needs the database and ends as `ctx` does. Both answer anybody.
+	h.Handle("GET /healthz", serve.Live())
+	h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+
 	// Whatever this app serves over HTTP goes here, on the same mux and behind
 	// the same cross-origin answer. A login endpoint is the case payday left a
 	// seam for and cannot fill: `auth` reads a credential and does not issue

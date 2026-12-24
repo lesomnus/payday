@@ -1810,6 +1810,21 @@ streams pass here. A route's `r.Context()` carries what `ctx` does, so
 `BaseContext`, what a route logs is discarded. The fields are yours to change
 before it is served.
 
+Two of the routes `pd new` writes are for whatever probes the process:
+
+```go
+h.Handle("GET /healthz", serve.Live())
+h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+```
+
+`serve.Live` answers 200 for as long as the process answers, and is what to
+restart it by. `serve.Ready` answers 200 when every check you hand it passes, and
+503 when one does not or once the stop has begun, and is what to send it calls
+by. Keep them apart: a process restarted because its database is away comes back
+to the same database. Why a check failed is in the log, as it begins to fail and
+as it passes again, and never in the answer. Whether anything sees the 503 of a
+stop is `Stop.Drain` ([stopping](#11-stopping)).
+
 A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide with
 one — and `ServeMux` panics rather than shadowing if one somehow does.
 

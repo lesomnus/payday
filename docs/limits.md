@@ -365,9 +365,19 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`service.version` is not sent.** What `pd new` writes does not say which version
   is running. Set `Version` in the `config.Service` that `cli/telemetry.go` hands to
   `Otel.Build`, and it goes where `service.name` does.
-- **There is no health service.** payday lets `grpc.health.v1` through without a
-  credential and keeps it out of the call log, and registers none. Register one in
-  `Server.Grpc`, and decide there what being ready means.
+- **`grpc.health.v1` is not served.** `serve.Live` and `serve.Ready` are HTTP
+  handlers, for the app to mount on a listener a probe reaches; what `pd new`
+  writes mounts them at `/healthz` and `/readyz` of `server.http.addr`. payday lets
+  `grpc.health.v1` through without a credential and keeps it out of the call log,
+  and registers none. For what probes over gRPC, register one in `Server.Grpc`, and
+  decide there what being ready means.
+- **Ready is what the app's checks say.** payday asks nothing of its own: not the
+  broker, not the file store, not an engine. What `pd new` writes pings the
+  database. The checks run on every probe, one after another, and have 800
+  milliseconds between them.
+- **The probes share the page's listener.** Where `server.tls` requires a client's
+  certificate, a prober needs one too, and with no `server.http.addr` there is
+  nowhere to ask. Mount them on a listener of their own.
 - **The operator guide is about tenants and evidence.** Telemetry, health, the
   brokers and the outbox, and reclaiming files are not in it; they are in the
   server guide, [watch routing](watch-routing.md) and [files](guide/files.md),

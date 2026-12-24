@@ -454,6 +454,11 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 		s.Files(ctx, s.unary).Mount(h.ServeMux)
 	}
 
+	// What probes this process: whether it runs, and whether to send it calls,
+	// which needs the database and ends as `ctx` does. Both answer anybody.
+	h.Handle("GET /healthz", serve.Live())
+	h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+
 	// Whatever this app serves over HTTP goes here, on the same mux and behind
 	// the same cross-origin answer. Signing a browser in is the one to expect,
 	// and `auth/authsession` is most of it: the endpoint, the cookie and its
