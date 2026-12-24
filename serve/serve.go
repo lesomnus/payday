@@ -257,7 +257,9 @@ type Http struct {
 // stop asked for is no failure, and is answered nil.
 //
 // A gRPC listener that fails stops the rest the same way, and is what Serve
-// answers with. An HTTP one that fails is said in the log, and the rest goes on.
+// answers with. An HTTP one that fails is said in the log, and the rest goes on,
+// for as long as there is a rest: with no gRPC listener, the last HTTP one to
+// fail is what Serve answers with.
 //
 // The listeners are Serve's from here on: they are closed when it returns, also
 // when it refuses to begin. It refuses a gRPC server [Stop.NewServer] did not
@@ -308,14 +310,17 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 	// Beside this and not in it: once a stop has begun, gRPC's `Serve` returns
 	// when its `Stop` has. That closes every connection in turn, and one over
 	// TLS is given five seconds to be told so.
-	n := 0
+	n, web := 0, 0
 	for _, p := range planes {
 		n += len(p.On)
+		for _, h := range p.Http {
+			web += len(h.On)
+		}
 	}
-	fell := make(chan error, n)
+	fell, lost := make(chan error, n), make(chan error, web)
 	for _, p := range planes {
 		for _, h := range p.Http {
-			h.serve(ctx)
+			h.serve(ctx, lost)
 		}
 		for _, l := range p.On {
 			go func() { fell <- p.Grpc.Serve(l) }()
@@ -323,9 +328,20 @@ func (s Stop) Serve(ctx context.Context, planes ...Plane) error {
 	}
 
 	var err error
-	select {
-	case err = <-fell:
-	case <-serving.Done():
+	for answering := true; answering; {
+		select {
+		case err = <-fell:
+			answering = false
+		case v := <-lost:
+			// The rest goes on, where there is a rest: a process that answers
+			// nobody and does not end is one nothing starts again.
+			web--
+			if n+web == 0 {
+				err, answering = v, false
+			}
+		case <-serving.Done():
+			answering = false
+		}
 	}
 	asked := ctx.Err() != nil
 	end()
@@ -380,8 +396,9 @@ func (s Stop) take(serving context.Context, planes []Plane) error {
 	return nil
 }
 
-// serve answers on each of the listeners until the server is shut down.
-func (h Http) serve(ctx context.Context) {
+// serve answers on each of the listeners until the server is shut down. One that
+// fails is said in the log, and to `lost`, which has room for each of them.
+func (h Http) serve(ctx context.Context, lost chan<- error) {
 	// Read once, before any of them: serving makes a server that had no
 	// TLSConfig one.
 	secure := h.Server.TLSConfig != nil
@@ -397,6 +414,7 @@ func (h Http) serve(ctx context.Context) {
 			}
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.From(ctx).ErrorContext(ctx, "http", slog.String("addr", l.Addr().String()), slog.Any("err", err))
+				lost <- err
 			}
 		}()
 	}
