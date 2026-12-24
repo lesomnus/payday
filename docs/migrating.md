@@ -56,7 +56,8 @@ policy that decides by it.
 comes up, and runs `payday.trail` at once and then every `audit.every`, a day
 by default, where it ran nothing before.
 
-No row leaves the database or the archive for its age. The first pass:
+No row leaves the database or the archive for its age, but for a tenant that
+retired. The first pass:
 
 - **pays every erasure owed**: what a `Forget` inside a transaction left in the
   archive and in the rows' seals is blanked, however long ago it was owed. Only
@@ -65,8 +66,9 @@ No row leaves the database or the archive for its age. The first pass:
   folds the chunks of a month into one, takes a checkpoint, and tells the
   witnesses. A checkpoint follows with every pass.
 - **with an archive, finishes the tenants that retired** (`RetireTenant`): what
-  their floors have passed for is destroyed, and a tenant whose every floor has
-  passed is purged with its key.
+  they left is kept as long as the floors say and no longer, so rows of theirs
+  move from the database to the archive, what a floor has passed for is
+  destroyed, and a tenant whose every floor has passed is purged with its key.
 
 To see what is owed before the upgrade, read `Policy.Owing`.
 
