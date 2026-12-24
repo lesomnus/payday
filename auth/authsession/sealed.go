@@ -10,11 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"google.golang.org/protobuf/proto"
-
-	"github.com/lesomnus/payday/auth"
-	"github.com/lesomnus/payday/pdpb"
 )
 
 // Sealed is the session in the cookie: a [Store] with nothing to store.
@@ -88,11 +83,7 @@ type sealed struct {
 
 // Seal answers with the session as a key.
 func (s *Sealed) Seal(v Session) (string, error) {
-	id, err := auth.Introspection(auth.Identity{Grant: v.Grant})
-	if err != nil {
-		return "", err
-	}
-	grant, err := proto.Marshal(id.GetGrant())
+	grant, err := MarshalGrant(v.Grant)
 	if err != nil {
 		return "", err
 	}
@@ -161,16 +152,8 @@ func (s *Sealed) Get(ctx context.Context, key string) (Session, error) {
 	if body.Expires != 0 {
 		v.Expires = time.Unix(body.Expires, 0)
 	}
-	if len(body.Grant) > 0 {
-		g := &pdpb.Grant{}
-		if err := proto.Unmarshal(body.Grant, g); err != nil {
-			return Session{}, ErrNoSession
-		}
-		id, err := auth.IdentityFrom(pdpb.TokenIntrospectResponse_builder{Grant: g}.Build())
-		if err != nil {
-			return Session{}, ErrNoSession
-		}
-		v.Grant = id.Grant
+	if v.Grant, err = UnmarshalGrant(body.Grant); err != nil {
+		return Session{}, ErrNoSession
 	}
 
 	return v, nil

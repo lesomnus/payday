@@ -448,6 +448,23 @@ call made with the session carries as `frame.Frame.CredentialId`, so an app can
 name "this session". It is never the key. A store that answers none is a
 session the frame says nothing about.
 
+payday ships no store on a table: the schema, what a row points at and what ending
+one leaves behind are yours. What every such store does the same is three functions:
+
+```go
+row.Secret = authsession.Digest(v.Key)              // and looked up by the digest of the key asked for
+row.Grant, err = authsession.MarshalGrant(v.Grant)  // and UnmarshalGrant on the way back
+```
+
+Keep the digest and never the key, and answer `Session.Key` with the key you were
+asked for: the renewal is made by it. Keep `DateAuthenticated` as it came, since
+nothing says it was lost until a method asks for [a recent
+sign-in](fresh-authentication.md). A store that already keeps another digest signs
+everybody out by changing to this one.
+
+`authsession/storetest` is these rules as tests; run it against your store
+([testing](testing.md#12-a-session-store-of-your-own)).
+
 ### Checking an open stream again
 
 A stream carries its cookie once, as it opens, so a sign-out is not seen by one

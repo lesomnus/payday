@@ -262,6 +262,9 @@ func (v Session) Until() time.Time {
 // everywhere would work again, for as long as somebody kept using it. So only
 // [Sessions.Mint] writes a row, and a renewal is an update that finds one or
 // does nothing.
+//
+// What a store keeps in place of the key is [Digest], and of the grant
+// [MarshalGrant]. `authsession/storetest` holds a store to what is written here.
 type Store interface {
 	// Put keeps a new session, under a key nothing has had. It is given
 	// [Session.Held] and either keeps it or answers [ErrCannotHold].

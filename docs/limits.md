@@ -133,8 +133,11 @@ be](runtime.md#7-what-payday-does-not-do).
   both show `auth.oidc:`, and both are the app's to name: an app with the two gives
   them two keys.
 - **A session store is handed the key itself.** It is a live credential, and
-  payday does not hash it on the way. Store and look up a digest of it, or a copy
-  of the table is every session in it.
+  payday does not hash it on the way. Store and look up `authsession.Digest` of it,
+  or a copy of the table is every session in it.
+- **payday has no session store on a table.** `authsession.MemStore` is one
+  process's and `Sealed` is the cookie; a table is the app's, [held to the rules by
+  `authsession/storetest`](guide/testing.md#12-a-session-store-of-your-own).
 - **A sealed session says nothing of which app sealed it.** Any `authsession.Sealed`
   with the key opens it. Give each app, and each environment, a key of its own.
 - **A cookie a browser drops is not noticed.** `authsession.New` accepts a path
