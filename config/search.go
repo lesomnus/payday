@@ -145,8 +145,8 @@ func (c SearchConfig) Build(ctx context.Context) (search.Engine, error) {
 		}
 		return nil, fmt.Errorf(
 			"search.engine: %q is not one this binary has; it has %s.\n\n"+
-				"    an engine is linked in, like a database driver: import the package "+
-				"that registers this name, or see config.RegisterSearch to write one",
+				"    an engine is linked in, like a database driver: payday's is \"opensearch\", "+
+				"which `import _ \"github.com/lesomnus/payday/search/searchopensearch\"` registers",
 			c.Engine, has)
 	}
 
