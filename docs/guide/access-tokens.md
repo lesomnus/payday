@@ -108,6 +108,30 @@ Hydra writes the scopes as an `scp` array and no `scope` by default, and
 `DateAuthenticated` is zero, and [a recent sign-in](fresh-authentication.md)
 cannot be required from the access token alone.
 
+## Beside opaque keys of your own
+
+An app that also issues keys -- to a script, a device -- is sent both kinds as
+`Authorization: Bearer`. The handler of `authoidc.New` refuses every bearer it
+cannot verify, so a key would never reach the handler after it. `OnlyJwt` lets
+through what is no JWT:
+
+```go
+chain := auth.Seq(authoidc.OnlyJwt(h), auth.Bearer(keys))
+```
+
+A bearer that is not three dot-separated parts is no credential to `h`, and the
+next handler reads it. One that is three parts and does not verify is refused
+there, as it is without `OnlyJwt`, and does not fall through.
+
+- **Keep a handler that reads bearers after it.** Followed by `auth.MTls()`
+  alone, an opaque token is refused by nobody, and its caller is served as their
+  certificate.
+- **Your keys never have exactly two dots**, or they are read as JWTs.
+- **An issuer whose access tokens are opaque is not served by this.** Such a
+  token has to be asked about, which is [`auth.Remote`'s
+  job](signing-in.md#accepting-a-token-another-server-issued) for an issuer that
+  speaks `payday.TokenService`, and a `TokenStore` of your own for any other.
+
 ## Start during an issuer outage and follow key rotation
 
 Reuse one handler for the server's lifetime. `New` discovers the issuer at

@@ -148,6 +148,9 @@ be](runtime.md#7-what-payday-does-not-do).
   the person is asked to sign in again: the terminal says that the login file does
   not read or that nobody is signed in, and the page that the sign-in did not
   complete. Signing in again is all there is to do.
+- **`authoidc.Page` neither retries a sign-in nor chooses `prompt=none`.** The app
+  asks for it with `WithAuthParams`, and decides in `WithRefused` what follows [a
+  sign-in the issuer refused](guide/signing-in.md#signing-a-page-in-through-the-issuer).
 - **A server with no presence verifier answers `Unauthenticated`.** One with a
   verifier refuses a presence with `PermissionDenied`. A page's queue waits on the
   first and gives up on the second, so work queued at a shared device waits for
@@ -164,6 +167,15 @@ be](runtime.md#7-what-payday-does-not-do).
   among it. Only `authoidc.New` and `AccessVerifier` (`UntypedAccessVerifier` for
   an issuer that types its access tokens `JWT`) hold a token to the access-token
   profile. Use [`AccessVerifier`](guide/access-tokens.md) for an API.
+- **`authoidc.OnlyJwt` tells tokens apart by shape alone.** Three dot-separated
+  parts are the issuer's and anything else is passed on, so an issuer whose access
+  tokens are opaque is not served by it, and an app's own key with exactly two dots
+  is refused. Keep [a handler that reads
+  bearers](guide/access-tokens.md#beside-opaque-keys-of-your-own) after it.
+- **The issuer for tests has no command and no login form.** `oidctest` signs in
+  whoever `SignInAs` named, and `Start` serves on a loopback address alone. A
+  browser test that needs it writes the program that starts it, and [its own way to
+  call `SignInAs`](guide/testing.md#11-an-issuer-for-a-test).
 - **`authoidc.New` does not hold the issuer to HTTPS.** It takes an `http://`
   issuer, and follows a redirect as it fetches the issuer's metadata and keys; the
   sign-in page and the terminal refuse the first, but on loopback, and do not
@@ -516,6 +528,18 @@ be](runtime.md#7-what-payday-does-not-do).
 - **Which exports of `@lesomnus/payday` are for an app is not marked.** The ones
   the docs use are. A type it exports may gain a field or a member of a union, so
   leave a `default` in a `switch` over one.
+- **A session's end is heard from a refused call or an open tab.** `caller` of
+  `@lesomnus/payday/session` asks who is signed in when a call is refused, and
+  hears a sign-out in another tab of the same browser. A refusal that ends a
+  stream already open is not one it sees: the query layer follows its own with a
+  read, and an app that opens a stream itself follows it with a call. A page that
+  calls nothing goes on drawing what it has.
+- **`signInMark` allows one trip to the issuer, and renews nothing.** A page whose
+  session ends goes there by itself once, and only a page that then has a session
+  may go again. Renewing one before it ends, as `prompt=none` does, is the app's.
+- **The Vite plugin does not tell a port in the file from `--port`.** Both reach
+  `payday()` of `@lesomnus/payday/vite` as `server.port`, and it lets that win over
+  `PORT`. Write no `server.port` where a tool starts the page.
 - **The page and the server are not compared.** Nothing at run time says that a
   page's package does not fit its server. `pd doctor` names one below the floor in
   the app's tree, and that is all. Move the two together, and deploy the server

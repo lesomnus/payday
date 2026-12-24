@@ -812,3 +812,113 @@ func TestAnIssuerThatIsDownIsAskedOnceForABurst(t *testing.T) {
 	x.EqualValues(2, asked.Load())
 	a.clean(t)
 }
+
+func TestTheHookIsToldHowTheIssuerRefusedAndWhereTheBrowserWasGoing(t *testing.T) {
+	var got error
+	a := newApp(t, authoidc.PageConfig{},
+		authoidc.WithAuthParams(func(*http.Request) (url.Values, error) { return url.Values{"prompt": {"none"}}, nil }),
+		authoidc.WithRefused(func(w http.ResponseWriter, r *http.Request, err error) {
+			got = err
+			var no *authoidc.Refused
+			if errors.As(err, &no) && no.Code == "login_required" {
+				http.Redirect(w, r, no.Next, http.StatusSeeOther)
+				return
+			}
+			http.Error(w, "no", http.StatusBadRequest)
+		}))
+
+	t.Run("nobody is signed in there", func(t *testing.T) {
+		x := require.New(t)
+		a.is.SignInAs("")
+		status, body := a.signIn(a.browser(), "/after?x=1")
+		x.Equal(http.StatusOK, status)
+		x.Equal("nobody at /after?x=1", body)
+		x.ErrorIs(got, authoidc.ErrSignInRefused, "as it is to a hook that asks no more")
+		x.Empty(a.held(t))
+	})
+	t.Run("where it was going is on this origin", func(t *testing.T) {
+		_, body := a.signIn(a.browser(), "https://elsewhere.test/")
+		require.Equal(t, "nobody at /", body)
+	})
+	t.Run("the person said no", func(t *testing.T) {
+		x := require.New(t)
+		a.is.SignInAs("alice")
+		a.is.Fault(oidctest.Deny)
+		t.Cleanup(a.is.Clear)
+		status, _ := a.signIn(a.browser(), "/after")
+		x.Equal(http.StatusBadRequest, status)
+		var no *authoidc.Refused
+		x.ErrorAs(got, &no)
+		x.Equal(authoidc.Refused{Code: "access_denied", Next: "/after"}, *no)
+	})
+	t.Run("an error nobody here asked for is not the issuer's", func(t *testing.T) {
+		// Another state, and no flow at all: whoever made the address up wrote
+		// the code in it too.
+		begun := a.browser()
+		a.begin(begun)
+		for _, c := range []*http.Client{begun, a.browser()} {
+			x := require.New(t)
+			got = nil
+			x.Equal(http.StatusBadRequest, a.callback(c, url.Values{"error": {"login_required"}, "state": {"another"}, "iss": {a.is.URL}}))
+			x.ErrorIs(got, authoidc.ErrSignInRefused)
+			var no *authoidc.Refused
+			x.False(errors.As(got, &no))
+		}
+	})
+	t.Run("somebody is signed in there", func(t *testing.T) {
+		_, body := a.signIn(a.browser(), "/after")
+		require.Equal(t, "alice at /after", body)
+	})
+}
+
+func TestWhereASignOutIsPostedFrom(t *testing.T) {
+	const console = "https://console.example.test"
+	a := newApp(t, authoidc.PageConfig{}, authoidc.WithPageOrigins(console, "https://admin.example.test/"))
+	for _, tc := range []struct {
+		name, origin, site string
+		ok                 bool
+	}{
+		{"an origin the app named", console, "same-site", true},
+		{"another it named, with a slash", "https://admin.example.test", "", true},
+		{"one it did not name", "https://other.example.test", "same-site", false},
+		{"a named host under another scheme", "http://console.example.test", "", false},
+		{"null, and the browser says it is this origin", "null", "same-origin", true},
+		{"null, and nothing said", "null", "", false},
+		{"null, from another host of the site", "null", "same-site", false},
+		{"null, from another site", "null", "cross-site", false},
+		{"another origin, whatever else it says", "https://elsewhere.test", "same-origin", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := require.New(t)
+			c := a.browser()
+			_, _ = a.signIn(c, "/")
+			before := len(a.held(t))
+			req, err := http.NewRequest(http.MethodPost, a.srv.URL+"/oidc/logout", nil)
+			x.NoError(err)
+			req.Header.Set("Origin", tc.origin)
+			if tc.site != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			res, err := stopped(c.Jar).Do(req)
+			x.NoError(err)
+			res.Body.Close()
+			if tc.ok {
+				x.Equal(http.StatusSeeOther, res.StatusCode)
+				x.Len(a.held(t), before-1)
+			} else {
+				x.Equal(http.StatusForbidden, res.StatusCode)
+				x.Len(a.held(t), before)
+			}
+		})
+	}
+}
+
+func TestAnOriginASignOutIsTakenFromIsAnOrigin(t *testing.T) {
+	for _, v := range []string{"", "*", "null", "console.example.test", "https://console.example.test/path", "http://console.example.test"} {
+		_, err := authoidc.NewPage(authoidc.PageConfig{
+			Issuer: "https://sso.example.test", ClientId: pageClient, ClientSecret: secretRef(t, pageSecret),
+			Origin: "https://widget.example.test",
+		}, authsession.New(authsession.NewMemStore()), authoidc.WithPageOrigins(v))
+		require.ErrorContains(t, err, "origin", v)
+	}
+}
