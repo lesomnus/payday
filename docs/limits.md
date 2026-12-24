@@ -196,6 +196,14 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`pd new` makes two sinks, and admission goes on one.** `cmd/serve.go` calls
   `pd.NewSink` for the ungated stack and again for the walled one. An app that adds
   [admission](guide/admission.md) installs it once and copies that sink.
+- **payday lists a tenant's tables and does not erase them.** `pd.Tables` says of
+  each table of the schema whether its rows are a tenant's, nobody's or payday's own
+  records, children before parents. There is no call that removes a tenant: how a
+  row says its tenant, what is kept, the transaction and the lines on the trail are
+  the app's ([a tenant leaving](guide/operator.md#5-a-hold-and-a-tenant-leaving)).
+- **`pd.Tables` holds what the schema makes.** A table the app makes beside it, with
+  SQL of its own, is not there. Tables whose keys go round in a circle are in no
+  order among themselves: clear a key of the circle before deleting.
 
 ## Live data, the past and meters
 

@@ -47,6 +47,7 @@ import (
 	seen "github.com/lesomnus/payday/seen"
 	slug "github.com/lesomnus/payday/slug"
 	spin "github.com/lesomnus/payday/spin"
+	tables "github.com/lesomnus/payday/tables"
 	trail "github.com/lesomnus/payday/trail"
 	version "github.com/lesomnus/payday/version"
 	watch "github.com/lesomnus/payday/watch"
@@ -196,6 +197,23 @@ var ColumnRenames = []rename.Column{}
 // under another name. Hand them to `rename.Indexes` before a migration, which
 // makes again whatever it does not find by name.
 var IndexRenames = []rename.Index{}
+
+// Tables are the tables of this schema, payday's own among them, each with
+// whose its rows are: a table before every table it refers to, but for ones
+// that refer to each other. A table the app makes beside the schema is not
+// here. See the `tables` package.
+var Tables = []tables.Table{
+	{Name: "access", Domain: AccessDomain, Of: tables.OfPayday},
+	{Name: "archived", Domain: ArchivedDomain, Of: tables.OfPayday},
+	{Name: "audit", Domain: AuditDomain, Of: tables.OfPayday},
+	{Name: "holder", Domain: HolderDomain, Of: tables.OfTenant},
+	{Name: "note", Domain: NoteDomain, Of: tables.OfTenant},
+	{Name: "outbox", Domain: OutboxDomain, Of: tables.OfPayday},
+	{Name: "owed", Domain: OwedDomain, Of: tables.OfPayday},
+	{Name: "rowseal", Domain: RowSealDomain, Of: tables.OfPayday},
+	{Name: "storemark", Domain: StoreMarkDomain, Of: tables.OfPayday},
+	{Name: "tenant", Domain: TenantDomain, Of: tables.OfTenant},
+}
 
 // Minter answers with the [bare.Minter] that gives every new row an
 // identifier of its entity's domain, and refuses one of another.

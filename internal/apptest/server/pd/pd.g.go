@@ -78,6 +78,7 @@ import (
 	seen "github.com/lesomnus/payday/seen"
 	slug "github.com/lesomnus/payday/slug"
 	spin "github.com/lesomnus/payday/spin"
+	tables "github.com/lesomnus/payday/tables"
 	trail "github.com/lesomnus/payday/trail"
 	version "github.com/lesomnus/payday/version"
 	watch "github.com/lesomnus/payday/watch"
@@ -308,6 +309,43 @@ var ColumnRenames = []rename.Column{}
 // under another name. Hand them to `rename.Indexes` before a migration, which
 // makes again whatever it does not find by name.
 var IndexRenames = []rename.Index{}
+
+// Tables are the tables of this schema, payday's own among them, each with
+// whose its rows are: a table before every table it refers to, but for ones
+// that refer to each other. A table the app makes beside the schema is not
+// here. See the `tables` package.
+var Tables = []tables.Table{
+	{Name: "access", Domain: AccessDomain, Of: tables.OfPayday},
+	{Name: "archived", Domain: ArchivedDomain, Of: tables.OfPayday},
+	{Name: "audit", Domain: AuditDomain, Of: tables.OfPayday},
+	{Name: "entitlement", Domain: EntitlementDomain, Of: tables.OfTenant},
+	{Name: "event", Domain: EventDomain, Of: tables.OfTenant},
+	{Name: "fact", Domain: FactDomain, Of: tables.OfTenant},
+	{Name: "fleet", Domain: FleetDomain, Of: tables.Global},
+	{Name: "holder", Domain: HolderDomain, Of: tables.OfTenant},
+	{Name: "job", Domain: JobDomain, Of: tables.OfTenant},
+	{Name: "joint", Domain: JointDomain, Of: tables.OfTenant},
+	{Name: "machine", Domain: MachineDomain, Of: tables.OfTenant},
+	{Name: "notificationreceiptrecord", Domain: NotificationReceiptRecordDomain, Of: tables.OfTenant},
+	{Name: "notificationrecord", Domain: NotificationRecordDomain, Of: tables.OfTenant},
+	{Name: "outbox", Domain: OutboxDomain, Of: tables.OfPayday},
+	{Name: "owed", Domain: OwedDomain, Of: tables.OfPayday},
+	{Name: "pairing", Domain: PairingDomain, Of: tables.OfTenant},
+	{Name: "pallet", Domain: PalletDomain, Of: tables.Global},
+	{Name: "plate", Domain: PlateDomain, Of: tables.OfTenant},
+	{Name: "pulse", Domain: PulseDomain, Of: tables.Global},
+	{Name: "reading", Domain: ReadingDomain, Of: tables.OfTenant},
+	{Name: "robot", Domain: RobotDomain, Of: tables.OfTenant},
+	{Name: "cell", Domain: CellDomain, Of: tables.OfTenant},
+	{Name: "rowseal", Domain: RowSealDomain, Of: tables.OfPayday},
+	{Name: "seal", Domain: SealDomain, Of: tables.Global},
+	{Name: "searchstale", Domain: SearchStaleDomain, Of: tables.OfPayday},
+	{Name: "stint", Domain: StintDomain, Of: tables.OfTenant},
+	{Name: "storemark", Domain: StoreMarkDomain, Of: tables.OfPayday},
+	{Name: "tally", Domain: TallyDomain, Of: tables.OfTenant},
+	{Name: "tenant", Domain: TenantDomain, Of: tables.OfTenant},
+	{Name: "thing", Domain: ThingDomain, Of: tables.Global},
+}
 
 // Minter answers with the [bare.Minter] that gives every new row an
 // identifier of its entity's domain, and refuses one of another.
