@@ -252,9 +252,11 @@ loaded by URL and the default is the origin's root, so the copy that went to
 instance looks. Say where:
 
 ```ts
+import worker from './sandbox-worker.ts?worker&url'
+
 start({
 	url: import.meta.env.BASE_URL + 'app.wasm',
-	worker: new URL('./sandbox-worker.ts', import.meta.url),
+	worker,
 	wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js',
 })
 ```
@@ -272,9 +274,17 @@ the worker reading HTML as JavaScript.
 ```ts
 import { start } from '@lesomnus/payday/sandbox'
 
-const box = await start({ worker: new URL('./sandbox-worker.ts', import.meta.url) })
+import worker from './sandbox-worker.ts?worker&url'
+
+const box = await start({ worker })
 const c = app(box.transport)          // the same `app()` the real server gets
 ```
+
+**The worker is imported with `?worker&url`**, which Vite answers with the URL of
+the worker built, its imports bundled, in `vite build` as on the dev server.
+`new URL('./sandbox-worker.ts', import.meta.url)` runs on the dev server alone:
+to `vite build` it is an asset, so the file's own TypeScript is inlined as a
+`data:` URL and the worker fails at once.
 
 It answers with a `Transport` and not a client, because payday cannot name your
 services — `client.ts` is what knows them, and it takes a `Transport` like any
@@ -295,7 +305,7 @@ in which the page has nothing to show, and a reload should not repeat it.
 
 ```ts
 const box = await start({
-	worker: new URL('./sandbox-worker.ts', import.meta.url),
+	worker,
 	onProgress: (v) => setGot(v),        // { loaded, total, from, keeping }
 	onBoot: (v) => setStep(v),           // { step, error?, at? }
 })

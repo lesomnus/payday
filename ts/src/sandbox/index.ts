@@ -27,7 +27,9 @@
  * that file is what knows them -- so the sandbox and the real server differ by
  * the argument and by nothing above it:
  *
- *     const box = await start({ worker: new URL('./sandbox-worker.ts', import.meta.url) })
+ *     import worker from './sandbox-worker.ts?worker&url'
+ *
+ *     const box = await start({ worker })
  *     const c = app(box.transport)
  *
  * Code that only ever ran against a fake is code that has never run. This is
@@ -324,6 +326,12 @@ export interface Opts {
 	 * app's worker would not be found and the failure would be about a file
 	 * nobody wrote. It is also the app's choice: no SQLite at all, for a
 	 * server that keeps its data some other way.
+	 *
+	 * With Vite, it is what importing the file with `?worker&url` answers: the
+	 * URL of the worker built, in `vite build` as on the dev server. Named with
+	 * `new URL('./sandbox-worker.ts', import.meta.url)` it runs on the dev
+	 * server alone, since `vite build` takes that for an asset and inlines the
+	 * file's TypeScript.
 	 */
 	worker: URL | string
 

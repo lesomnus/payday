@@ -36,6 +36,7 @@ import { from, parse } from '@lesomnus/payday/pdid'
 import type { Mode, Opts, Sandbox } from '@lesomnus/payday/sandbox'
 
 import { app as client, type App } from './client.js'
+import worker from './sandbox-worker.ts?worker&url'
 
 const q = new URLSearchParams(location.search)
 const w = window as unknown as { __seen: string[]; __read: boolean; __app?: App; __box?: Sandbox; __generations: string[]; __idOf: (b: Uint8Array) => string }
@@ -126,7 +127,7 @@ async function main(): Promise<void> {
 	let failing = q.has('fail')
 	const opts: Opts & { start: typeof start } = {
 		url: q.get('url') ?? '/app.wasm',
-		worker: new URL('./sandbox-worker.ts', import.meta.url),
+		worker,
 		mode: (q.get('mode') ?? 'tab') as Mode,
 		...(q.has('name') ? { name: q.get('name')! } : {}),
 		// The seam the hook has for a test, used here to fail the first start

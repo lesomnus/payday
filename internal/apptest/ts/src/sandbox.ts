@@ -17,6 +17,7 @@
 import { start as open, type Load, type Mode, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
 
 import { app, type App } from './client.js'
+import worker from './sandbox-worker.ts?worker&url'
 
 /** Sandbox is this app, and the instance it is running inside. */
 export interface Sandbox extends Instance {
@@ -60,15 +61,16 @@ export interface Sandbox extends Instance {
  * the two is happening, which is worth putting on the screen -- see
  * `Opts.cache`, and why the browser's own cache is not what keeps it.
  *
- * The worker URL is resolved against **this** module rather than passed in,
- * because `sandbox-worker.ts` sits beside this file and a bundler rewrites
- * where it lands. It is this file's to know and not the package's: a default
- * inside `@lesomnus/payday` would resolve against `node_modules`.
+ * The worker is imported here rather than passed in, because
+ * `sandbox-worker.ts` sits beside this file, and with `?worker&url`, which Vite
+ * answers with the URL of the worker built. It is this file's to know and not
+ * the package's: a default inside `@lesomnus/payday` would resolve against
+ * `node_modules`.
  */
 export async function start(url = '/app.wasm', onProgress?: (v: Load) => void, mode: Mode = 'tab'): Promise<Sandbox> {
 	const box = await open({
 		url,
-		worker: new URL('./sandbox-worker.ts', import.meta.url),
+		worker,
 
 		// Passed on rather than defaulted to something, because a sandbox with
 		// nowhere to draw has no use for the count -- see `Opts.onProgress`,

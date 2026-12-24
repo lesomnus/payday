@@ -676,8 +676,10 @@ about that one fact. The page `pd sandbox init` writes has payday draw both
 sandbox itself passes them:
 
 ```ts
+import worker from './sandbox-worker.ts?worker&url'
+
 const box = await start({
-	worker: new URL('./sandbox-worker.ts', import.meta.url),
+	worker,
 	onProgress: (v) => setGot(v),   // { loaded, total, from, keeping }
 	onBoot: (v) => setStep(v),      // loading, compiling, starting, waiting, retrying, ready
 })
@@ -786,9 +788,11 @@ build cannot drop — a page for a real server would carry the 90 kB chunk.
 A page of its own wires the same components the same way:
 
 ```tsx
+import worker from './sandbox-worker.ts?worker&url'
+
 if (import.meta.env.VITE_PAYDAY_SANDBOX) {
 	const { SandboxOverlay, SandboxScreen } = await import('@lesomnus/payday/react/sandbox')
-	const opts = { worker: new URL('./sandbox-worker.ts', import.meta.url) }
+	const opts = { worker }
 
 	root.render(
 		<SandboxScreen opts={opts}>
