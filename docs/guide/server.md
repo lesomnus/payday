@@ -1718,7 +1718,7 @@ deployment.
 
 | | |
 | --- | --- |
-| `pd new <module> [dir]` | writes an app: schema, server, config, and a React page. `--name` when it is not called by the module's last segment; `--setup` fetches the generators and buf's dependencies as well, which needs the network |
+| `pd new <module> [dir]` | writes an app: schema, server, config, a React page, one test, a CI workflow and a Dockerfile. `--name` when it is not called by the module's last segment; `--setup` fetches the generators and buf's dependencies as well, which needs the network |
 | `pd gen [dir]` | regenerates everything from the schema. `--ts` for the client half |
 | `pd gen --check` | generates in a copy, names each file a generation would change — `buf.lock` among them, when nothing has pinned it — and exits non-zero if there is one. It writes nothing in the app: `pd gen` is what brings the tree in step. `--ts` for the client half as well. This is the CI step |
 | `pd entity add <Name>` | a new entity, with a free domain number picked and the tenancy stated |

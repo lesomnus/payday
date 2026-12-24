@@ -150,6 +150,13 @@ flag to check; the wiring is the whole of the control.
 instead -- and an `AddMany`, each item as an `Add`. If you are reasoning about
 who may create something, that is where it is decided.
 
+## Testing
+
+`cmd/serve_test.go` is the pattern: `setup(t)` serves the app in the test, on a
+database of its own, and answers with a client, and a call says who it is from
+with `auth.PlainProvider("@acme/admin")`. Start a new test from it rather than
+from a listener and a DSN written by hand.
+
 ## Running
 
 ```sh

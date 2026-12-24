@@ -457,7 +457,20 @@ be](runtime.md#7-what-payday-does-not-do).
 - **What `pd new` wrote is the app's.** An upgrade does not touch those files, and
   only some are looked at by `pd doctor`. [Migrating](migrating.md) says what an
   app changes in them by hand.
-- **`pd new` writes no CI.** `pd gen --check` is the step to put in yours.
+- **The CI `pd new` writes checks, and does no more.** `.github/workflows/ci.yml`
+  is one GitHub workflow: `pd gen --check --ts`, `pd doctor`, gofmt, vet, `go test`
+  and the page's build. It builds and pushes no image, deploys nothing, and tests on
+  SQLite alone. For PostgreSQL, link `config/dbpgx` in `cli/driver.go` and add a job
+  that names a server in
+  [`PDTEST_POSTGRES`](guide/testing.md#the-database-is-one-tests-own).
+- **The Dockerfile `pd new` writes is one binary, for the platform it is built on.**
+  It builds with public modules only and holds no configuration. The built page is in
+  the image at `/srv/page`, and nothing serves it until the app adds a route. `.git`
+  is not in the build, so `version` answers the `VERSION` it was given and no commit,
+  commit time or word of uncommitted changes: pass `git describe --tags --always
+  --dirty`, which has the first and the last.
+- **`pd new` writes one test.** `cmd/serve_test.go` adds a row and reads it back. It
+  shows how an app is served in a test, and covers none of the app's rules.
 - **A request on stdin is read to 1 MiB.** Past that `REQ -` is cut, and fails as
   JSON that does not end. Send more in several calls.
 - **The Renovate preset is payday's `main`.** `github>lesomnus/payday//renovate/app`
