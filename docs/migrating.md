@@ -25,6 +25,29 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## `pd sandbox build` refuses a sandbox that links the migration engine
+
+**It applies to you** if your app has a sandbox and `wasm/main.go`, or what it
+imports, reaches `internal/ent/migrate`, `payday/valid`, or a database driver for
+a process. A `wasm/main.go` that `pd sandbox init` wrote before `wasm/schema`
+existed does: it makes its tables with `entmigrate.NewSchema(s.Drv).Create`. The
+build then ends before the compiler runs, with the imports that lead there.
+
+`pd sandbox init` does not write over a sandbox, so have it write another and take
+the script from there:
+
+```sh
+go tool pd new "$(go list -m)" /tmp/fresh
+go tool pd sandbox init /tmp/fresh
+cp -r /tmp/fresh/wasm/schema wasm/
+PDTEST_UPDATE=1 go test ./wasm/schema
+```
+
+In `wasm/main.go`, call `schema.Load(ctx, s.Db)` where the tables are made,
+without `valid.Migrate` around it, and import `<your module>/wasm/schema` in place
+of `internal/ent/migrate`. `go build` with `GOOS=js GOARCH=wasm` builds the old
+one still.
+
 ## Two migrations of one PostgreSQL database take turns
 
 **It applies to you** if your app migrates PostgreSQL through `valid.Migrate` and

@@ -525,15 +525,21 @@ func NewCmdSandboxInit() *xli.Command {
 
 // NewCmdSandboxBuild is `pd sandbox build`.
 //
-// No flags. What it builds and where are what the page `pd sandbox init`
-// writes asks for, and a flag that moved either would be a page that asks for
-// one thing and a build that writes another.
+// No flag says what it builds or where. Those are what the page `pd sandbox
+// init` writes asks for, and a flag that moved either would be a page that asks
+// for one thing and a build that writes another.
 func NewCmdSandboxBuild() *xli.Command {
 	return &xli.Command{
 		Name:  "build",
 		Brief: "build what the page runs: the app for js/wasm, and the toolchain's wasm_exec.js",
-		Synop: "pd sandbox build [DIR]",
+		Synop: "pd sandbox build [--deny PATTERN]... [DIR]",
 
+		Flags: flg.Flags{
+			&flg.Strings{
+				Name:  "deny",
+				Brief: "also refuse to build a sandbox that links this package: an import path, with `...` for any part of one",
+			},
+		},
 		Args: arg.Args{
 			&arg.String{Name: "DIR", Brief: "the app; the working directory by default", Optional: true},
 		},
@@ -544,7 +550,9 @@ func NewCmdSandboxBuild() *xli.Command {
 				return err
 			}
 
-			v, err := (Sandbox{Layout: l}).Build(ctx, cmd.Writer, cmd.ErrWriter)
+			deny, _ := flg.Find[[]string](cmd, "deny")
+
+			v, err := (Sandbox{Layout: l, Deny: deny}).Build(ctx, cmd.Writer, cmd.ErrWriter)
 			if err != nil {
 				return err
 			}

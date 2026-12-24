@@ -526,6 +526,11 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The two halves of `grpc-dgram` are not compared.** The sandbox has one in Go
   and one from npm. A floor is checked for the page's, and nothing checks that the
   two fit. Move both in one change.
+- **`pd sandbox build` reads what a sandbox imports, not what is linked of it.** It
+  refuses the migration engine, payday's two database drivers for a process, and
+  what `--deny` names. What makes the linker keep more of a package it was given,
+  such as [a method called by index](client.md#what-it-costs-measured), it does not
+  see, nor the module's size. A build with `go build` itself is not checked.
 - **`pd doctor` does not check `@lesomnus/payday` for a sandbox.** It holds the
   package to the floor of the page `pd new` writes. A sandbox's page has a floor of
   its own, which only the install command `pd sandbox init` prints knows, and a page
