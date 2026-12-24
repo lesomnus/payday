@@ -328,8 +328,9 @@ notification is kept is the schema's (below).
 
 ### How long a notification is kept
 
-As long as the app's `notify.keep` says, from its publication, and no longer
-(payday#194). The declaration is required:
+As long as the app's `notify.keep` says, from its publication (payday#194). What
+ends it is the expirer below, which the app has to run: without it nothing is
+erased. The declaration is required:
 
 ```proto
 notify: {notification: 40, receipt: 41, keep: {days: 90}}

@@ -79,7 +79,7 @@ table is for finding the right one.
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
 | [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is. And a store that says a newer payday wrote it, or that it is another app's, refused by the migration and by a server; the migration writes what it says |
 | [`spin`](../spin) | background work a layer has, found rather than declared |
-| [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's namespace -- or straight to the bucket, on a store that signs URLs, after the client asked -- claimed for the row's tenant by digest as a write refers to one, from wherever the store holds it, downloaded through the app's own interceptors -- or from the bucket -- and erased when the app says so |
+| [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's namespace -- or straight to the bucket, on a store that signs URLs, after the client asked -- claimed for the row's tenant by digest as a write refers to one, from the tenant's own namespace or its own upload to the bucket and nowhere else, downloaded through the app's own interceptors -- or from the bucket -- and erased when the app says so |
 | [`meter`](../meter) | what each tenant holds, measured on a schedule and on request, and handed to the app's sink: the readings of `pd.Meters` and of the app's own meters, and the convention for flows |
 | [`entitle`](../entitle) | what each tenant is entitled to: a copy of a source's grants, read in the transaction of the write it decides -- a limit locked there -- and the follower that keeps it, through the `pd.Entitlements` and `pd.EntitlementCopy` an app that declares one is generated |
 | [`watch`](../watch) | publishes what a call changed, once its transaction committed |
@@ -445,9 +445,14 @@ no statement; an Erase hands none, and its row is read once, in its transaction
 **A digest is bound to the line that keeps it** (payday#115). It is two MACs:
 one of the row, and one of the line over that -- the line's key, the moment it
 was written, its action and the thing it is about. So a digest copied from an
-older line onto the newest is not that line's, and a row put back to what it
-once was, with the trail made to agree, is a finding. A write that took its row
--- an erase made hard -- keeps the line's MAC alone, which says the row went.
+older line onto the newest is not that line's, and is a finding. A write that
+took its row -- an erase made hard -- keeps the line's MAC alone, which says the
+row went.
+
+It binds nothing else of the line, and nothing binds one line to the next. Who
+wrote, for which tenant, the patch and the reason can be changed with no finding,
+and a line can be taken out: see [what no check
+finds](limits.md#the-trail-and-audit).
 
 A row is checked against it. The generated `pd.Digests` reads every row of
 every kind on the trail -- live, or erased softly, which is a row still --
@@ -532,11 +537,14 @@ under it, and a pass that carries a line forward carries its row's seal with it.
 So whether a field is personal decides what the trail keeps of it, what the
 access record reads, and which kinds are sealed -- not whether a check sees it.
 
-**What nothing accounts for is a finding.** A row somebody added past the
-servers is one the trail says nothing about, and a row somebody removed is a
-thing the trail says is there. Anything else the check cannot account for would
-hide them, and the count would be the one an operator learns to ignore. These
-make sure there is nothing else:
+**A row and its newest line have to account for each other.** A row somebody
+added past the servers is one the trail says nothing about, and a row somebody
+removed is a thing the trail says is there: both are findings. A line somebody
+took out is not missed, so a row taken out with every line about it is no
+finding, nor is the newest write undone with its line and its seal
+([limits](limits.md#the-trail-and-audit)). A row of the app's own work that the
+check could not account for would hide the ones that matter, and the count would
+be the one an operator learns to ignore. These make sure there is none:
 
 - **The archive is read,** for a row whose newest line of the trail has left the
   database. A deployment that discards its trail past the window rather than
@@ -971,7 +979,8 @@ statement's digest, a signature over it by the deployment's key, and the key's
 public half — never the statement, which names the tenants whose chunks the
 archive held. So an entry says nothing of a tenant, only that the deployment
 took a checkpoint, and when; a tenant's chain is never told to a log the
-deployment names. The signature over the digest is the checkpoint's own for an
+deployment names. That time is the log's word: payday does not verify it, and
+reads none from a v2 log. The signature over the digest is the checkpoint's own for an
 ECDSA or RSA key, which signs SHA-256 of what it signs (a v2 log holds P-384 and
 P-521 to their own hashes, and those are signed once more). An Ed25519 key signs
 once more, as Ed25519ph (`trail.Prehashed`): the same key for both is safe,
@@ -1870,6 +1879,7 @@ and `List` behind the wall, and the policy says who), and the monthly review.
 Some of these are gaps and some are decisions. The difference is written down
 because a reader cannot tell them apart. What payday does and no app has run yet
 is a list of its own: [what is experimental](migrating.md#what-is-experimental).
+And how far what it does goes is in [known limits](limits.md).
 
 **Decided against:**
 

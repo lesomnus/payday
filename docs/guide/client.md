@@ -481,7 +481,9 @@ expiry clock runs from this side's write are
 hydrates it, so one whose caller has left the browser to somebody else would
 keep their rows, answers and unsent writes for as long as the browser keeps the
 database. `deleteOtherDisks(at)` deletes every mirror of the app but `at`'s: a
-page asks for it once the caller's own is open, and does not wait on it --
+page asks for it once the caller's own is open, and does not wait on it. Where
+the store is named by its credential (`identityOf`), a new credential of the same
+person is another caller, and the writes they had not sent go too --
 
 ```ts
 const store = Store.open(entities, { ...at, disk: await openDisk(entities, at) })
