@@ -68,7 +68,8 @@ gone and what it turned on is the default.
   - Callers that send an ID token should send the access token of the same
     sign-in, issued for this API's `Audience`.
   - Callers that send an access token an issuer types `JWT`, as Ory Hydra does,
-    need `UntypedAccessToken: true`, once you have read
+    need `UntypedAccessToken: true`, or every one of them is refused. The API's
+    `Audience` must then be no client's id at that issuer: read
     [what it asks of the deployment](guide/access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
   - An endpoint that is called with ID tokens on purpose says
     `AcceptIdToken: true`, and is what it was.
@@ -311,6 +312,10 @@ and in `cli/serve.go`, after `cmd.Build`, what the app reads -- or, for
 development alone, `s.Auth = auth.Plain()`. A test that calls `Grpc` sets it as
 well. `auth.InterceptorUnary`, `InterceptorStream` and `Interceptor` panic with
 the same error, as the chain is built, when they are given a nil handler.
+
+Code of yours that reads `s.Auth == nil` as "no issuer is configured, so `Plain`",
+with a warning or without, has to say `auth.Plain()` itself in that branch, before
+`Grpc` is called: a nil left for `Grpc` to fill is refused.
 
 The server an app runs inside its own process, on a `bufconn`, for its commands or
 for another app in it, had the fallback as well. Its handler is
@@ -643,15 +648,24 @@ stores (`version.Store`, 1), which payday last migrated the store, and when.
 4. **Tell your own code of the table**, where it lists payday's. It has no
    `tenant_id` and its row is no tenant's: a purge, an export or a restore of yours
    that decides for every table says so of `storemark`. A list of the kinds the
-   trail holds no lines about has `store-mark`, `pd.StoreMarkDomain`. And the
-   generated `Server` interface has a `StoreMark()`, which a fake of it written by
-   hand needs too.
+   trail holds no lines about, or that are never a fact of the past, has
+   `store-mark`, `pd.StoreMarkDomain`. And the generated `Server` interface has a
+   `StoreMark()`, which a fake of it written by hand needs too.
+
+**An app with a second database** has a mark in each: wrap the migration of each
+in `valid.Migrate`, which fails if what it ran made no `storemark` there, and ask
+`valid.Store` of each one that is served without being migrated first. The mark
+names the app and not which of its databases it is, so two given the wrong way
+round are not refused by it.
 
 `pd doctor` says which of `valid.Migrate` and `valid.Store` your app does not
 call. Without them it migrates and serves as before, and its store says nothing:
 do both in this upgrade, since a store that says nothing is marked with the
 number of whichever payday first makes the call, and no step from an earlier
-number runs on it.
+number runs on it. An app whose every server runs `valid.Migrate` before it serves
+needs no `valid.Store`: the migration refuses a newer payday's store and another
+app's, and migrates the rest. `pd doctor` names the missing call there too, and
+does not fail for it.
 
 **Migrate each deployment once before it serves this build.** With `db.migrate`
 off, `serve` answers
@@ -850,7 +864,9 @@ an order by its place and now by its name. `ref` written first and a `tenant` at
 page, the command line, and any app that links your generated Go. A binary you
 have handed out, a command line somebody downloaded, sends the old numbers until
 it is replaced, and so does an app that imports another app's generated client
-until it is built with that app's new one: move the two together. A client that
+until it is built with that app's new one: deploy the two together. An agent or a
+host of your own that runs for weeks and lists with a filter is such a binary as
+well, and may find none of its rows until it is rebuilt and restarted. A client that
 sends JSON by the fields' names is not affected. Nothing fails to compile, and a
 client generated before asks the server something else:
 
@@ -864,7 +880,10 @@ client generated before asks the server something else:
 
 `buf breaking` in your CI refuses the contract once (`FIELD_NO_DELETE`,
 `FIELD_SAME_NAME`, `FIELD_SAME_JSON_NAME`, `ENUM_VALUE_NO_DELETE` on
-`*_svc.g.proto`): except those files for the one change.
+`*_svc.g.proto`): except those files for the one change. Where a number now
+belongs to a field of another type it says `FIELD_SAME_TYPE` too, and
+`FIELD_SAME_CARDINALITY` where one of the two is a reference or `labels` and the
+other is not.
 
 `pd gen` now refuses three entries of `by`: the key (say `{name: "ref"}`), a
 field numbered 1000 or above, and one said twice. [The
@@ -897,6 +916,11 @@ DROP INDEX CONCURRENTLY IF EXISTS outbox_queue;
 ```
 
 An app that writes its migrations as files gets a `DROP INDEX` in the next one.
+**Once the index is dropped, the build before this one does not start** where it
+checks the database before it serves: its schema still declares the index. To go
+back, stop the app and run `CREATE INDEX outbox_queue ON outbox (id);`, on
+PostgreSQL or SQLite, or restore the backup, which loses what was written since.
+This build starts over the index again.
 
 ## The resource stream's projector is made by the walled sink alone
 
@@ -1171,7 +1195,8 @@ Before, such a token was read with no scopes, and a mapper like the one in
   tokens, where it was read with no scopes.
 
 An issuer that types its access tokens `JWT`, as Hydra does, is now taken with
-`Config.UntypedAccessToken`; nothing is asked of an app that does not set it.
+`Config.UntypedAccessToken`, and [refused without
+it](#an-oidc-id-token-is-refused-as-a-credential-unless-the-app-accepts-it).
 See [an issuer that does not type its access tokens](guide/access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
 
 ## A Watch takes a `ref` and nothing beside it
