@@ -209,6 +209,13 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`gate.Policy` has no default half.** It is asked `May` and `Where` together.
   With no policy a caller sees their own tenant, and a policy that only means to
   refuse methods has to answer that from `Where` itself.
+- **`closed` closes a write, and to everybody.** An entity's reads are not among
+  what it names, and nor is a verb some callers may use and others not: say either
+  with a `gate.Policy`. It is for your own entities. An overlay cannot say it of
+  payday's `Holder` or `Tenant`; refuse their writes with a policy too.
+- **`closed` refuses where its layer is.** A stack without `pd.ClosedBuild()` --
+  `Ungated`, as `pd new` writes it -- serves the write. The command is left out all
+  the same, so a tool that dials such a stack adds one of its own with `Tree.Add`.
 - **A caller of a tenant reads that tenant's records.** With no policy that is its
   trail, its past and its access record, for every holder in it. Refuse
   `AuditService` and the others to whoever should not

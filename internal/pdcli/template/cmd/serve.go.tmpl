@@ -251,11 +251,13 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	// The stack a caller reaches. `pd.Gate` is outermost, so nothing behind it
+	// The stack a caller reaches. `pd.Closed` refuses the writes the schema says
+	// are not for callers (`closed: {add: {why: ...}}`), and none until it says
+	// one; beneath it, `pd.Gate` is over everything else, so nothing behind it
 	// asks again; and a field declared `(payday.field).secret` is cleared
 	// directly beneath it, out of everything it answers, so a layer of this
 	// app's added to this list reads a secret as it is stored.
-	stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
+	stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)), pd.ClosedBuild())
 	if err != nil {
 		db.Close()
 		return nil, err

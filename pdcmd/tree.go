@@ -266,6 +266,11 @@ func NewIn(to Connector, pkg protoreflect.FullName, opts ...Options) (*Tree, err
 				// ordinary case and not an error.
 				continue
 			}
+			if closed(e, v.method) {
+				// Refused to every caller (`pd.Closed`), so a command for it
+				// could only fail.
+				continue
+			}
 			if md.IsStreamingClient() || md.IsStreamingServer() != v.stream {
 				// Not the shape this verb is; see `stream` on [verbs]. Nothing
 				// here takes a client stream at all -- there is no verb whose

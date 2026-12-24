@@ -403,7 +403,12 @@ func TestAnAccountFrameReadsNoTenantsRowsThroughAnyMethod(t *testing.T) {
 			x.Equal(codes.OK, c.code, c.method)
 			continue
 		}
-		x.Equal(codes.PermissionDenied, c.code, "%s answered an account's frame", c.method)
+		want := codes.PermissionDenied
+		if c.method == app.StintService_Add_FullMethodName {
+			// Refused to everybody, before the gate asks who is calling.
+			want = codes.Unimplemented
+		}
+		x.Equal(want, c.code, "%s answered an account's frame", c.method)
 		x.Empty(c.answer, c.method)
 	}
 

@@ -50,12 +50,15 @@ layer of its own and adds one when it has a rule to put there.
 The stacking itself is in `cmd/serve.go`, in your repository:
 
 ```go
-stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
+stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)), pd.ClosedBuild())
 ```
 
 `app.Build` takes the innermost server and then each builder in turn, so **the
-last one given handles the request first**. `pd.GateBuild()` is last, which puts
-the gate outermost: nothing behind it has to ask again.
+last one given handles the request first**. `pd.GateBuild()` is over every layer
+that answers, so nothing behind it has to ask again. Over it is only
+`pd.ClosedBuild()`, which refuses the writes your schema says
+[no caller makes](#a-verb-only-your-own-operations-call), and none until it says
+one.
 
 `pd.GateAssets` is the store the gate claims files in: an entity's
 `payday.Asset` field is claimed by the gate, for the tenant of the row, on every
@@ -439,7 +442,7 @@ drifts later into a compile error rather than another refusal at run time.
 | | Where |
 | --- | --- |
 | "only an admin may erase a Robot" | your layer, or a `gate.Policy` |
-| "only our own operations write a History row" | your `gate.Policy`, or a layer in front -- see [a verb only your own operations call](#a-verb-only-your-own-operations-call) |
+| "only our own operations write a History row" | the schema, `closed: {add: {}}` -- see [a verb only your own operations call](#a-verb-only-your-own-operations-call) |
 | "only the `past` package writes payday's Event and Fact" | **not yours** — the generated `Audit` layer, in an app that keeps a past; see [the past's, which payday seals](#except-the-pasts-which-payday-seals) |
 | "an alias is lowercased before it is stored" | your layer |
 | "a Robot is only visible inside its tenant" | **not yours** — declare `tenanted:` and it is generated |
@@ -481,15 +484,41 @@ ledger line, a booking's allocation. Each still needs its generated `Add` and
 wall, the trail and the watch are all on it. What it does not want is a caller
 reaching those methods directly.
 
-Which verbs are internal is a property of your app, not of the schema, so payday
-leaves it to you -- all but the past's, which it decides
-([below](#except-the-pasts-which-payday-seals)). There are two ways.
+**Say it in the schema**, with what writes the row instead:
 
-**Leave them out of your `gate.Policy`.** A policy that answers from a list of
-what each caller may do refuses every method the list does not name. A verb
-nobody listed is then closed to every caller, since the interceptor asks the
-policy for each call. It also fails closed: an entity added later starts with no
-callers until somebody lists them.
+```proto
+option (payday.entity) = {
+  domain: 12
+  closed: {
+    add: {why: "a release makes one"}
+    erase: {why: "a revision is superseded, and never erased"}
+  }
+};
+```
+
+`pd.ClosedBuild()`, last in the list `pd new` writes, refuses those to whoever
+asks and before anything is read, with `Unimplemented` and the reason
+[`METHOD_CLOSED`](errors.md):
+
+> `/app.RevisionService/Add` is not served; it is how the servers write, not how
+> a caller asks: a release makes one
+
+The command line has no command for them. `closed` takes `add` (an `AddMany` with
+it), `patch`, `apply` and `erase`, on an entity of any tenancy, and only a verb
+the entity's `rpc` has.
+
+Your operations sit **below** that layer and write through their own `Next()`, so
+they never pass it; a caller enters at the top. The layer refuses on the stack it
+is in and on no other. `Ungated`, as `pd new` writes it, does not have it, so what
+the deployment does its own work through still writes such a row. Add
+`pd.ClosedBuild()` to that stack too if nothing but your operations should, and
+hand each of them the servers beneath. A service of your own that holds `Walled`
+is in front of the layer, and is refused: make it a layer, or give it `Ungated`.
+
+**Or, for a verb some callers may use, leave it out of your `gate.Policy`.** The
+schema closes a verb to everybody; who may is a policy's to say. One that answers
+from a list of what each caller may do refuses every method the list does not
+name, and an entity added later starts with no callers until somebody lists them.
 
 ```go
 func (p policy) May(ctx context.Context, c gate.Call) error {
@@ -504,33 +533,6 @@ func (p policy) May(ctx context.Context, c gate.Call) error {
 }
 ```
 
-**Or refuse them in a layer above the one that writes them.** The layer answers
-those methods with `PermissionDenied`, or `Unimplemented` if you would rather not
-say they exist. The operations that write the rows sit **below** it and write
-through their own `Next()`, so they never pass it. A caller enters at the top.
-
-```go
-type sealedHistory struct {
-	Sealed
-	api.HistoryServiceServer
-}
-
-func (s Sealed) History() api.HistoryServiceServer {
-	return sealedHistory{s, s.Next().History()}
-}
-
-func (sealedHistory) Add(context.Context, *api.HistoryAddRequest) (*api.History, error) {
-	return nil, status.Error(codes.PermissionDenied, "history is written by the operations that make it")
-}
-
-// Later in the list is further out: a caller's call meets Sealed before the
-// domain layer, which writes history below it, through its own Next().
-stacked, _ := app.Build(walled.WithWatch(w), domain.Build(), sealed.Build(), pd.AuditBuild(), pd.GateBuild())
-```
-
-`Sealed` is a layer like any other, so it embeds `api.Overlay` and writes its own
-`WithDriver` ([the one thing that is easy to forget](#the-one-thing-that-is-easy-to-forget)).
-
 What does **not** work:
 
 - **`rpc: {add: {disabled: true}}`.** It removes the method from the generated
@@ -541,7 +543,7 @@ What does **not** work:
 #### Except the past's, which payday seals
 
 payday's own Event and Fact, in an app that keeps a past (payday#151), are
-the exception: which of their verbs are internal is not left to you. The
+the exception: which of their verbs are internal is not yours to say. The
 generated `Audit` layer refuses every write of either that the `past`
 package did not make -- `Add` and `AddMany` of both, and the `Patch` of a
 fact -- from a caller over the wire, through `Ungated`, or from your own

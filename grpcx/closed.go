@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+
+	"github.com/lesomnus/payday/pderr"
 )
 
 // Closed refuses the methods `is` names before they reach a handler.
@@ -58,9 +58,16 @@ func ClosedStream(is func(method string) bool) grpc.StreamServerInterceptor {
 //
 // It is exported for what applies the rule to a method gRPC did not dispatch
 // -- a row a Watch reads for its subscriber (`resource.Guard`) -- which has to
-// refuse in the same words the transport would have.
-func ErrClosed(method string) error {
-	return status.Errorf(codes.Unimplemented, "%s is not served; it is how the servers write, not how a caller asks", method)
+// refuse in the same words the transport would have -- and for the generated
+// layer that refuses a write the schema closes (`pd.Closed`), which says `why`
+// as the schema does: what writes the row instead.
+func ErrClosed(method string, why ...string) error {
+	said := method + " is not served; it is how the servers write, not how a caller asks"
+	if len(why) > 0 {
+		said += ": " + strings.Join(why, ", ")
+	}
+
+	return pderr.Refusef(pderr.MethodClosed, "%s", said)
 }
 
 // GeneralWrite reports whether a method is one of the two general writes every

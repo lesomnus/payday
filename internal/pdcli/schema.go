@@ -113,6 +113,7 @@ func doctorEntities(ctx context.Context, l Layout) []Finding {
 	// before it is served. See doctor_store.go.
 	vs := append(doctorPersonal(schema), doctorTrailOff(schema)...)
 	vs = append(vs, doctorMeters(l, schema)...)
+	vs = append(vs, doctorClosed(l, schema.Closes())...)
 	vs = append(vs, doctorEntitlements(l, schema)...)
 	vs = append(vs, doctorAccounts(l, schema)...)
 	vs = append(vs, doctorRenames(l, pdgen.ColumnRenames(schema))...)

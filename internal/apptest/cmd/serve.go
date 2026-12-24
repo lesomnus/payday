@@ -332,8 +332,9 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	// The stack a caller reaches. `pd.Gate` is outermost, so nothing behind it
-	// asks again.
+	// The stack a caller reaches. `pd.Gate` is over everything that answers, so
+	// nothing behind it asks again; over it is only `pd.Closed`, which refuses
+	// the writes the schema says are not for callers.
 	//
 	// `core` is innermost of the layers, so what this app wrote is decided by
 	// the gate and narrowed by the wall like anything else, and the write it
@@ -357,7 +358,8 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		core.Build(drv, content),
 		pd.AuditBuild(),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{Slow(slowCall)}, nil),
-		pd.GateBuild(pd.GateAssets(assets)))
+		pd.GateBuild(pd.GateAssets(assets)),
+		pd.ClosedBuild())
 	if err != nil {
 		db.Close()
 		return nil, err

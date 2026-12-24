@@ -217,7 +217,8 @@ credential the same call comes back `Unauthenticated`, from the server.
 
 ## 2. What you get, and what you do not
 
-Six verbs, and only where the schema declared them:
+Six verbs, and only where the schema declared them and did not
+[close them to callers](schema.md#closed--when-a-write-is-your-operations-and-no-callers):
 
 | | |
 | --- | --- |

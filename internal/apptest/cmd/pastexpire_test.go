@@ -89,7 +89,11 @@ func (b *built) done(t *testing.T, ctx context.Context, at time.Time, ev past.Ev
 	require.NoError(t, err)
 	defer tx.Rollback()
 
-	next, err := enttx.Rebind(b.Walled, drv)
+	// The app's operations are beneath the layer that refuses a caller's
+	// writes: a stint is one no caller adds.
+	closed, ok := app.Find[pd.Closed](b.Walled)
+	require.True(t, ok)
+	next, err := enttx.Rebind(closed.Next(), drv)
 	require.NoError(t, err)
 	s, err := pd.Past(next, drv, b.Contents)
 	require.NoError(t, err)
