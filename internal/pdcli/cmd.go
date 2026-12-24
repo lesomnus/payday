@@ -525,16 +525,21 @@ func NewCmdSandboxInit() *xli.Command {
 
 // NewCmdSandboxBuild is `pd sandbox build`.
 //
-// No flag says what it builds or where. Those are what the page `pd sandbox
-// init` writes asks for, and a flag that moved either would be a page that asks
-// for one thing and a build that writes another.
+// Without a flag it writes what the page `pd sandbox init` writes asks for, where
+// it asks for it. `--out` is for another app's page, which starts this app's
+// sandbox beside its own and says where it is itself.
 func NewCmdSandboxBuild() *xli.Command {
 	return &xli.Command{
 		Name:  "build",
 		Brief: "build what the page runs: the app for js/wasm, and the toolchain's wasm_exec.js",
-		Synop: "pd sandbox build [--deny PATTERN]... [DIR]",
+		Synop: "pd sandbox build [-o DIR] [--deny PATTERN]... [DIR]",
 
 		Flags: flg.Flags{
+			&flg.String{
+				Name:  "out",
+				Alias: 'o',
+				Brief: "the directory to write app.wasm and wasm_exec.js into; the app's ts/public by default",
+			},
 			&flg.Strings{
 				Name:  "deny",
 				Brief: "also refuse to build a sandbox that links this package: an import path, with `...` for any part of one",
@@ -551,8 +556,9 @@ func NewCmdSandboxBuild() *xli.Command {
 			}
 
 			deny, _ := flg.Find[[]string](cmd, "deny")
+			out, _ := flg.Find[string](cmd, "out")
 
-			v, err := (Sandbox{Layout: l, Deny: deny}).Build(ctx, cmd.Writer, cmd.ErrWriter)
+			v, err := (Sandbox{Layout: l, Deny: deny, Out: out}).Build(ctx, cmd.Writer, cmd.ErrWriter)
 			if err != nil {
 				return err
 			}
