@@ -1965,8 +1965,9 @@ is that package's behaviour: true of every app that serves through it, and of no
 other. `pd new` writes one that does; what yours has to call is
 [below](#what-your-app-calls).
 
-It has one grace of five seconds from the signal, `serve.ShutdownGrace`, for
-everything it is doing, on however many listeners:
+It has one grace of five seconds from the signal (or from the end of [a
+drain](#a-drain), where the app says one), `serve.ShutdownGrace`, for everything
+it is doing, on however many listeners:
 
 1. **It takes no new call.** Every listener closes at once, and a call on a gRPC
    connection that was already open is refused `Unavailable`, which a client
@@ -2045,6 +2046,35 @@ They are in your Go and in no configuration key, because a part you make longer
 is taken from another or from whoever sends the signal: this one is twenty-four
 and a half seconds in all, which `docker stop` does not wait unless it is told
 to (`--time`), and Kubernetes does.
+
+### A drain
+
+Every listener closes at the signal, so whatever sends calls to the process
+finds out by being refused. Behind a load balancer, with another process to send
+them to, say how long it takes to notice:
+
+```go
+var Stop = serve.Stop{Drain: 15 * time.Second}
+```
+
+For that long from the signal the process goes on as it was: it takes new calls
+and new connections, its loops run, and only `serve.Ready` answers otherwise,
+503. Then the stop above begins, and the loops are told with it. The time is the
+prober's: its interval times the failures it goes by, and what it takes to act
+on them.
+
+It is zero unless you say it, and for one process it does nothing but delay the
+stop. It is in `Stop.Limit()` and `Stop.Total()` -- twenty-four and a half
+seconds here -- so whoever sends the signal has to wait that long.
+
+A gRPC listener that fails, the last HTTP one that does, or a loop that does
+ends it at once. A second signal does not: with the signals taken as `pd new`
+writes `main.go`, only the first says anything, and whoever cannot wait kills.
+
+A client that holds a connection is not moved by it. gRPC keeps one and goes on
+calling over it until the drain is over and the server closes it.
+
+### More than one server
 
 A second gRPC server -- operators on an address of their own -- is a second
 `serve.Plane` in the same call, and both stop within the one grace. An HTTP

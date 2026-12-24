@@ -30,9 +30,9 @@ func Live() http.Handler {
 // not or once `ctx` is done: what a load balancer sends calls by.
 //
 // `ctx` is the one [Stop.Serve] is given, or one that ends with it, so that the
-// answer turns at the signal. The listeners close at that moment too unless
-// [Stop.Drain] keeps them open, and without it the answer is seen only on a
-// connection that was open already.
+// answer turns at the signal. The listeners close at that moment too, and a
+// prober finds nobody rather than that answer, unless [Stop.Drain] keeps them
+// open.
 //
 // The checks are run in turn on every request, up to the first that fails, and
 // have 800 milliseconds in all. A check has to look at its context, as

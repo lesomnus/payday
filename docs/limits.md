@@ -378,6 +378,10 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The probes share the page's listener.** Where `server.tls` requires a client's
   certificate, a prober needs one too, and with no `server.http.addr` there is
   nowhere to ask. Mount them on a listener of their own.
+- **A stop closes the listeners at once.** What sends calls to the process has no
+  time to notice unless the app says `serve.Stop{Drain: ...}`, in which it still
+  answers and `serve.Ready` says 503. A drain moves whoever probes: a gRPC client
+  that holds a connection goes on calling over it until the drain is over.
 - **The operator guide is about tenants and evidence.** Telemetry, health, the
   brokers and the outbox, and reclaiming files are not in it; they are in the
   server guide, [watch routing](watch-routing.md) and [files](guide/files.md),
