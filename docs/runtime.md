@@ -1298,6 +1298,9 @@ emulator, and its file says how the emulator is started.
 
 #### Sealed contents
 
+[Experimental](migrating.md#what-is-experimental): this may change or go away in a
+minor release.
+
 Encryption at rest is the storage's — S3's server-side encryption with a KMS
 key, an encrypted disk — and it covers what most requirements ask of it; the
 manifest is what says the archive is what it was. What it cannot do is let a

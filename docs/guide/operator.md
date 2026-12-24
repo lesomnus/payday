@@ -437,7 +437,9 @@ left to check it against. See [the runtime](../runtime.md#the-manifest).
 
 A tenant that leaves is purged from the archive, and not from the archive's
 backups, which are kept as long as the archive is. Sealing what the rows say
-with a key per tenant is how it leaves those too:
+with a key per tenant is how it leaves those too. It is
+[experimental](../migrating.md#what-is-experimental), and may change or go away in
+a minor release:
 
 ```sh
 age-keygen -o master.txt    # kept offline; its public half is printed
