@@ -10,12 +10,15 @@ import (
 )
 
 // Engine is a search engine: it keeps the documents it is written and answers
-// a query with the rows that may match it. An adapter implements it, in a
-// module of its own, so that no engine's client is in payday's `go.mod`.
+// a query with the rows that may match it. payday's OpenSearch adapter
+// implements it, in a module of its own, so that what the adapter needs is not
+// in payday's `go.mod`, and so does `pdtest`'s engine for tests. An app may hold
+// one and call Find; it is not for an app to implement, and what is asked of an
+// engine may change in any release. See the package comment.
 //
 // It gets no methods beyond these two. An ability more -- filling a new index
 // and swapping it in, saying how an index stands -- is an interface of its
-// own, which an adapter implements beside this one and payday finds by
+// own, which the adapter implements beside this one and payday finds by
 // asserting for it; see the package comment.
 //
 // It is called from many goroutines at once, and is safe for that.

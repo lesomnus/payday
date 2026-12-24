@@ -1332,7 +1332,6 @@ list, [known limits](limits.md).
 
 | | packages | guide |
 | --- | --- | --- |
-| **A search engine of your own**: `search.Engine` and the interfaces beside it (`Reindexer`, `Fill`, `Counter`, `IndexRemover`, `TenantRemover`), as something to implement. Searching, and the OpenSearch adapter payday ships, are not on this list | `search` | [For somebody writing an engine](guide/search.md#5-for-somebody-writing-an-engine) |
 | **The NATS broker**, `watch.broker: nats` | `watch/watchnats`, `config/brokernats` | [Route live subscriptions with NATS](guide/nats.md) |
 | **Checkpoints signed in a device**: a PKCS #11 token, a TPM, Vault's Transit, AWS KMS. A key in a file is not on this list | `trail/trailpkcs11`, `trail/trailtpm`, `trail/trailvault`, `trail/trailawskms`, `config/signerpkcs11`, `config/signertpm`, `config/signervault` | [Keys in a device](runtime.md#keys-in-a-device) |
 | **The Rekor witness**, `rekor:`. The other witnesses are not on this list | `trail/witnessrekor`, `config/witnessrekor` | [Witnesses](runtime.md#witnesses) |

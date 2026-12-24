@@ -1451,8 +1451,8 @@ func (x Indexer) call(ctx context.Context, f func(context.Context) error) error 
 	return guard(func() error { return f(ctx) })
 }
 
-// guard is `f`, with a panic answered as an error. An adapter is somebody
-// else's code, and one that panics on a write is an engine that did not take
+// guard is `f`, with a panic answered as an error. The adapter is another
+// module's code, and one that panics on a write is an engine that did not take
 // it, not a reason to take down the process that answers requests.
 func guard(f func() error) (err error) {
 	defer func() {

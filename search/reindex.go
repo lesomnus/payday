@@ -36,7 +36,7 @@ var ErrUnsupported = errors.New("search: the engine cannot do this")
 // answers, and swap it in at once (payday#379): how a deployment that has just
 // named an engine gets an index, how a build whose documents are of another
 // shape gets one of its own, and how an index lost or gone wrong is made
-// right. An adapter implements it beside Engine, and payday finds it by
+// right. The adapter implements it beside Engine, and payday finds it by
 // asserting for it; an engine that does not is never made again by payday,
 // which refuses to with [ErrUnsupported].
 //

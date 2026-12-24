@@ -225,6 +225,20 @@ be](runtime.md#7-what-payday-does-not-do).
 
 ## Search and notifications
 
+- **payday provides one search engine, OpenSearch, and an app does not write
+  another.** `search.Engine` and the interfaces beside it are the seam between
+  payday, its adapter (`search/searchopensearch`) and the engine `pdtest` has for
+  tests. They are exported because the adapter is a module of its own, not as an
+  extension point: what they ask of an engine may change in any release, with no
+  entry in [Migrating](migrating.md). Holding the engine payday built and calling
+  its `Find` from [an RPC of the app's
+  own](guide/search.md#asking-the-engine-from-an-apps-own-rpc) is supported.
+- **Without an engine, a search reads rows.** payday then answers by reading each
+  type's `List` as the caller, up to 1000 rows of a type and 5000 of a search
+  unless the app sets other `resource.SearchLimits`, and says in `incomplete` what
+  it did not finish. That is [for the browser sandbox, development and
+  tests](guide/search.md#8-with-no-engine). A test that needs an engine has
+  `pdtest.NewSearchEngine`.
 - **A search does not say that its index is behind.** With an engine, a row just
   written may be missing from an answer whose `more` and `incomplete` are both
   empty. With `search.Fresh` in the chain a call waits up to two seconds for the
