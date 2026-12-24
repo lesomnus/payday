@@ -25,6 +25,14 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## Telemetry says `service.version`
+
+**It applies to you** if your app sends telemetry and its `config.Service` has no
+`Version`: the resource of its traces and metrics now has `service.version`, the
+version the binary was stamped with, so a dashboard or an alert that groups by
+every resource attribute splits at each release. Group by `service.name`, or set
+`Version` in `cli/telemetry.go` to what you want sent.
+
 ## Two migrations of one PostgreSQL database take turns
 
 **It applies to you** if your app migrates PostgreSQL through `valid.Migrate` and

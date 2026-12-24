@@ -387,9 +387,10 @@ be](runtime.md#7-what-payday-does-not-do).
   tracer and meter. A provider the configuration spells out has the processors it
   names and no others, and the default logger has none: name
   `resource/<service>` among them.
-- **`service.version` is not sent.** What `pd new` writes does not say which version
-  is running. Set `Version` in the `config.Service` that `cli/telemetry.go` hands to
-  `Otel.Build`, and it goes where `service.name` does.
+- **`service.version` is what the build was stamped with.** It is what the app's
+  `version` command answers, without the commit, and a build that has none sends
+  none. It goes where `service.name` does. To send another, set `Version` in the
+  `config.Service` that `cli/telemetry.go` hands to `Otel.Build`.
 - **`spin.Tolerate` only logs.** It waits no longer after a failure and counts none,
   so a pass that fails every time is a warning each time and nothing else. Watch the
   log for it, or have the pass count what you alert on.
