@@ -134,7 +134,7 @@ spin:
 # same moment, and every replica reading the same ones. The bytes are then in
 # the database's backups, replication and WAL, an upload is written a chunk a
 # statement, and `max_upload_size` is the largest file the tables take. Its
-# tables are made where this app's are -- `init`, and `serve` with
+# tables are made where this app's are -- `init`, `migrate`, and `serve` with
 # `db.migrate: true`.
 #
 # `max_upload_size` and `max_embedded_size` are bytes; `redirect_ttl` and
