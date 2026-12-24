@@ -43,8 +43,10 @@ $ go get -tool github.com/lesomnus/payday/cmd/pd
 $ go tool pd new github.com/acme/widget .
 ```
 
-That writes a schema, a server, a config file and a React page, and prints the
-handful of commands that turn them into a running app.
+That writes a schema, a server, a config file and a React page, with one test, a
+CI workflow and a Dockerfile, and prints the handful of commands that turn them
+into a running app. What the last three leave to you is in [known
+limits](docs/limits.md#the-commands-and-the-templates).
 
 ## What a schema says
 

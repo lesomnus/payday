@@ -677,6 +677,14 @@ jobs:
           go mod tidy
           go build ./...
 
+      # And that the test it is written with passes, which is the one every new
+      # test of an app starts from.
+      - name: and tested
+        working-directory: widget
+        run: |
+          go vet ./...
+          go test ./...
+
       # And that it is still on payday's toolchain, which is the line `pd new`
       # wrote: nothing above writes one, and `go get -tool` takes out one that
       # is no newer than the go line it raises. Without it the app's own CI
@@ -788,6 +796,34 @@ jobs:
           npm install --no-save "vitest@$(dev vitest)" "fake-indexeddb@$(dev fake-indexeddb)"
           cp "${GITHUB_WORKSPACE}/payday/.github/scaffold/store.test.ts" .
           npx vitest run store.test.ts
+
+      # And the image its Dockerfile makes. A build reads nothing outside its
+      # context, so this one is of a copy with payday in it: the module, and the
+      # package the page installs.
+      - name: and its image
+        run: |
+          d="${RUNNER_TEMP}/widget-image"
+          cp -r widget "$d"
+          git -C payday archive --prefix=.payday/ HEAD | tar -x -C "$d"
+          cp lesomnus-payday-*.tgz "$d/ts/"
+          cd "$d"
+          go mod edit -replace github.com/lesomnus/payday=./.payday
+          (cd ts && npm install --save ./lesomnus-payday-*.tgz)
+          docker build --build-arg VERSION=v0.0.1-image -t widget .
+          docker run --rm widget version | tee version.log
+          grep -qF v0.0.1-image version.log
+          # It serves the page it carries. On the host's network, because the
+          # configuration `pd new` wrote listens on 127.0.0.1.
+          docker run -d --name widget --network host -e WIDGET_DB_MIGRATE=true \
+            -v "$PWD/widget.yaml:/home/nonroot/widget.yaml:ro" widget
+          curl -sSf --retry 30 --retry-delay 1 --retry-connrefused -o index.html http://127.0.0.1:8080/ || { docker logs widget; exit 1; }
+          grep -q '<div id="root">' index.html
+          docker rm -f widget
+          # And that page calls the origin it is served from.
+          c="$(docker create widget)"
+          docker cp "$c:/home/nonroot/ts/dist" page
+          test -s page/index.html
+          if grep -rq 'localhost:8080' page; then echo 'the page in the image calls localhost' >&2; exit 1; fi
 
       # Compile the rendered template with the build sandbox init names.
       # Building apptest alone cannot catch stale APIs in the sandbox template.
