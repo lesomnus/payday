@@ -977,7 +977,8 @@ new` writes does not open.
   any other host has to send them itself.
 - [ ] `pd doctor` reads `ts/vite.config.ts` for them — it looks for the
   `Cross-Origin-Embedder-Policy` header there — and for `@lesomnus/grpc-dgram`
-  kept out of pre-bundling; it does not ask a host what it sends. Its other
+  kept out of pre-bundling, or for [the plugin](#the-vite-settings-as-a-plugin)
+  that sets both; it does not ask a host what it sends. Its other
   three checks are the worker's two imports in one file, `ts/public/wasm_exec.js`
   being the toolchain's, and `@lesomnus/grpc-dgram` at 0.1.3 or later
   ([getting one](../client.md#getting-one)).
@@ -1022,6 +1023,35 @@ new` writes does not open.
   is a seed that needs more
   ([how far along it is](../client.md#saying-how-far-along-it-is-and-not-fetching-it-twice)).
 
+### The Vite settings, as a plugin
+
+What `vite.config.ts` needs for a sandbox is a plugin too, in
+`@lesomnus/payday` from 0.2.0, for an app that would rather not carry the
+settings itself:
+
+```ts
+import react from '@vitejs/plugin-react'
+import { payday } from '@lesomnus/payday/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({ plugins: [react(), payday()] })
+```
+
+It sends the two cross-origin headers from the dev server and from `vite
+preview`, keeps `@lesomnus/grpc-dgram` out of pre-bundling, listens
+[where `PORT` says](#a-tool-that-starts-the-page), and writes a `.br` beside
+every `.wasm` a build leaves. `payday({ brotli: false })` writes none, and
+`payday({ brotli: { quality: 11 } })` is smaller and takes minutes. In place of
+the file `pd sandbox init` writes, it stands for `brotli()`, `port()`, `walk()`
+and everything below `plugins`.
+
+`base`, `build`, `resolve` and the dev proxy stay yours, beside it. So do a
+header you set to another value, and a `server.port`: that one wins over `PORT`,
+since `--port` reaches a plugin as the same thing, so leave it out where a tool
+starts the page. It is for a page with a sandbox: a page without one needs no
+isolation, and pays for it with every image of another origin that does not
+allow being embedded.
+
 ### A tool that starts the page
 
 More and more of the tools somebody works on a page with start the project
@@ -1064,8 +1094,9 @@ and `pd sandbox init` write, and strictly: a port in use is a start that fails
 rather than one that moves to the next, and a value that is not a port is
 refused naming the variable. With no `PORT` it is Vite's, 5173 or the next free
 one; a `--port` on the command line wins over both. A `vite.config.ts` with no
-`port()` in it does not read `PORT`: take the function, its import and the
-`...port()` in `server` from the one `pd new` writes into a scratch directory.
+`port()` in it, nor [the plugin](#the-vite-settings-as-a-plugin), does not read
+`PORT`: take the function, its import and the `...port()` in `server` from the
+one `pd new` writes into a scratch directory.
 
 **A state worth showing is one a URL reaches.** A frame is opened at a URL and
 reloaded at will, so a screen that is only reached by clicking through is one
