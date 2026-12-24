@@ -49,6 +49,9 @@ A repeated continuation token yields `page.ErrCursor` rather than looping
 forever. This is traversal of ordinary `List` calls, not a new database
 snapshot; concurrent changes follow that list's cursor semantics.
 
+The page has the same walk over a client's method, as an `AsyncIterable`:
+[all of a list, once](client.md#all-of-a-list-once).
+
 ## Examples
 
 For a part's revisions, put the part reference in the generated filter once,

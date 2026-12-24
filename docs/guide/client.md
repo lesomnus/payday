@@ -278,6 +278,29 @@ component is drawing stays; a field a query did ask for and was answered without
 
 `undefined` means nothing has it, which is the cue to go and ask.
 
+### All of a list, once
+
+An export, a sum, a check over every row: something that
+needs the whole of a list and draws none of it. `all` follows the cursors:
+
+```ts
+import { all } from '@lesomnus/payday/page'
+
+const client = createClient(ThingService, transport)
+for await (const thing of all(client.list, { filters: [] }, { signal, max: 10_000 })) {
+	write(thing)
+}
+```
+
+It has the contract of [the Go one](paging.md): a page is asked for when the
+one before is used up, an empty page with a `next` is followed, and a cursor
+that comes back is an error. `max` throws at one row more, since a list cut
+short reads as a whole one. The other options are Connect's, for each call.
+
+**A page that draws a list wants `useQuery`, not this.** What `all` reads goes
+into no store, so nothing redraws when a row of it changes, and it takes a
+client's method, so a page with no store can use it.
+
 ### An identifier on the screen
 
 A row carries its identifier as sixteen bytes. `pdid.text(bytes)` writes any of

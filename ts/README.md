@@ -123,6 +123,10 @@ lands the same way: the row it answered with goes into the store, and the lists
 over that entity are read again, because a create can change what belongs in one
 and only the server knows which.
 
+`@lesomnus/payday/page` reads every page of a list once, with no store: `for
+await (const v of all(client.list, req))`. It is for an export and the like; a
+list on the screen is a query.
+
 A few things it is worth knowing before reaching for it:
 
 - **A store is opened for what a caller may see, not for a person.** What a
