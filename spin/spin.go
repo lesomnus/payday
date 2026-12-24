@@ -68,6 +68,7 @@ import (
 
 	"github.com/lesomnus/otx/log"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc/status"
 )
 
 // Spinner is a layer with something to run for as long as the app is running.
@@ -233,8 +234,9 @@ func name(s Spinner) string {
 // A pass that fails ends the loop, and by [Run] the process. That is the
 // contract rather than an oversight: `f` is the only thing that knows whether
 // what just failed was a database blinking or the schema having moved, so a
-// pass that should be tolerated logs it and answers nil. Swallowing it here
-// would decide for every caller, and in the direction that hides.
+// pass that should be tolerated logs it and answers nil, which is what
+// [Tolerate] makes of one. Swallowing it here would decide for every caller, and
+// in the direction that hides.
 func Every(d time.Duration, f func(ctx context.Context) error) Func {
 	return func(ctx context.Context) error {
 		for {
@@ -251,6 +253,38 @@ func Every(d time.Duration, f func(ctx context.Context) error) Func {
 			}
 		}
 	}
+}
+
+// Tolerate answers with f as a pass that does not end its loop: what f fails
+// with is logged, as a warning that `what` failed, and answered as nil.
+//
+//	spin.Called("acme.sweep", spin.Every(time.Minute, spin.Tolerate("acme: a sweep", sweep)))
+//
+// It is for a pass the next one makes good. A failure that is the context
+// ending is not logged: that is the shutdown, or the lease lost, and not the
+// pass. Any other is, one that comes while the context ends included.
+//
+// It does not wait longer after a failure and does not count them, so a pass
+// that has failed for a month says so every time and nothing else does.
+func Tolerate(what string, f func(ctx context.Context) error) func(ctx context.Context) error {
+	return func(ctx context.Context) error {
+		if err := f(ctx); err != nil && !isEnd(ctx, err) {
+			log.From(ctx).WarnContext(ctx, what+" failed", slog.Any("err", err))
+		}
+
+		return nil
+	}
+}
+
+// isEnd says `err` is `ctx` having ended, as itself or as the status a server
+// called with that context answers, which wraps nothing.
+func isEnd(ctx context.Context, err error) bool {
+	end := ctx.Err()
+	if end == nil {
+		return false
+	}
+
+	return errors.Is(err, end) || status.Code(err) == status.FromContextError(end).Code()
 }
 
 // Func is a [Spinner] made of a function, for a layer that would rather compose

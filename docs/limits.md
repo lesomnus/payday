@@ -390,6 +390,9 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`service.version` is not sent.** What `pd new` writes does not say which version
   is running. Set `Version` in the `config.Service` that `cli/telemetry.go` hands to
   `Otel.Build`, and it goes where `service.name` does.
+- **`spin.Tolerate` only logs.** It waits no longer after a failure and counts none,
+  so a pass that fails every time is a warning each time and nothing else. Watch the
+  log for it, or have the pass count what you alert on.
 - **`grpc.health.v1` is not served.** `serve.Live` and `serve.Ready` are HTTP
   handlers, for the app to mount on a listener a probe reaches; what `pd new`
   writes mounts them at `/healthz` and `/readyz` of `server.http.addr`. payday lets

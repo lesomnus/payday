@@ -1367,8 +1367,10 @@ type Spinner interface {
 `cmd/serve.go` that is `s.Spin`, so something that spins without being a layer
 is passed the same way. Nothing declares that it has background work; the ones
 that do are found. An error from `Spin` takes the process down and nil stops
-nothing else, so a pass that should be tolerated logs and answers nil. Why it is
-found rather than declared, and why giving up is fatal, is in
+nothing else, so a pass that should be tolerated logs and answers nil:
+`spin.Tolerate("acme: a sweep", sweep)` is `sweep` doing that, silent about a
+shutdown. Without it one failed query ends the process. Why it is found rather
+than declared, and why giving up is fatal, is in
 [background work](../runtime.md#6-background-work).
 
 The serve command passes `spin.WithLease` with the lease `spin.lease` built, and
@@ -1377,7 +1379,7 @@ its own, and one that is each process's own work says so:
 
 ```go
 s.Spin = append(s.Spin,
-	spin.Called("acme.sweep", spin.Every(time.Minute, sweep)),
+	spin.Called("acme.sweep", spin.Every(time.Minute, spin.Tolerate("acme: a sweep", sweep))),
 	spin.InEveryProcess(cache), // this process's own, in every process
 )
 ```
