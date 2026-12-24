@@ -278,6 +278,15 @@ component is drawing stays; a field a query did ask for and was answered without
 
 `undefined` means nothing has it, which is the cue to go and ask.
 
+### An identifier on the screen
+
+A row carries its identifier as sixteen bytes. `pdid.text(bytes)` writes any of
+them, `pdid.bytes(string)` reads what somebody typed or a URL held, and
+`pdid.equal(a, b)` compares two, all from `@lesomnus/payday/pdid`. None of them
+throws. `pdid.from` and `pdid.parse` do, for a UUID this app does not mint, and
+a table meets those: the actor of a trail line can be the zero identifier. What
+is absent is written as `''`, and equals nothing, another absent one included.
+
 ---
 
 ## 4. Writing

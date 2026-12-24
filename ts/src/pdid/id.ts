@@ -211,6 +211,47 @@ export function withDomain(v: Id, d: Domain): Id {
 	return new Id(b);
 }
 
+/**
+ * Answers with the sixteen bytes a message carries as a screen writes them:
+ * the plain form, in lower case, of any UUID.
+ *
+ * It never throws, and that is what it is for beside {@link from}. A row may
+ * hold bytes this app did not mint -- the zero identifier for an actor who was
+ * nobody, a UUID of another system -- and a table of rows is not taken down by
+ * one of them. Anything but sixteen bytes is written as nothing, which is what
+ * a field nobody set comes to.
+ */
+export function text(b: Uint8Array | undefined): string {
+	return b?.length === size ? format(b) : "";
+}
+
+/**
+ * Answers with the bytes of a written UUID, and `undefined` for a string that
+ * is not one: {@link text} read back, and what somebody typed or a URL held.
+ *
+ * It takes the forms {@link parse} takes, the one with no hyphens among them,
+ * and any UUID in them. Whether the UUID is one this app mints is what
+ * {@link parse} asks.
+ */
+export function bytes(s: string): Uint8Array | undefined {
+	try {
+		return decode(s);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Answers with whether both name the same thing.
+ *
+ * Only sixteen bytes name anything, so it is false when either is absent, and
+ * two empty arrays are not equal: a bytes field nobody set arrives as an empty
+ * array, and two rows that both name no owner do not have the same one.
+ */
+export function equal(a?: Uint8Array, b?: Uint8Array): boolean {
+	return a?.length === size && b?.length === size && a.every((v, i) => v === b[i]);
+}
+
 const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
 
 function format(b: Uint8Array): string {
