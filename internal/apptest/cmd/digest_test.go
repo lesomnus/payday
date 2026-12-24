@@ -16,6 +16,7 @@ import (
 	"github.com/lesomnus/payday/config"
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/cmd"
+	"github.com/lesomnus/payday/internal/apptest/internal/ent"
 	entaudit "github.com/lesomnus/payday/internal/apptest/internal/ent/audit"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 	"github.com/lesomnus/payday/pdid"
@@ -629,6 +630,61 @@ func TestARowRemovedPastTheServersIsMissing(t *testing.T) {
 	still, _ := b.kept(t, ctx)
 	_, err = pd.RecordErased(ctx, b.Ent, audit.Contents{Digest: d}, "/test/Forget", []pdid.Id{pdid.Id(still.GetId())})
 	x.ErrorContains(err, "is still a row")
+}
+
+// TestARowASweepRemovedIsFiledUnderItsOwnTenant: a caller with no frame hands
+// over the rows of two tenants at once, and each line is where its row was. A
+// row of a global kind is no tenant's, whoever wrote it last, and one the trail
+// in the database has nothing of is filed under none. A caller with a frame is
+// filed under its own, whatever the trail says.
+func TestARowASweepRemovedIsFiledUnderItsOwnTenant(t *testing.T) {
+	x := require.New(t)
+	b, ctx, d := digesting(t)
+	cs := audit.Contents{Digest: d}
+
+	other := must(pdid.From(must(b.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "other"}.Build())).GetId()))
+	// By somebody of the first tenant, so that who wrote the last line and whose
+	// the row was are not one answer.
+	as := b.as(ctx)
+	robotOf := func(tenant pdid.Id) pdid.Id {
+		v := must(b.Ungated.Robot().Add(as, app.RobotAddRequest_builder{
+			Tenant: app.TenantRef_builder{Id: tenant.Bytes()}.Build(),
+			Alias:  "arm-09",
+			Keeper: "somebody@example.com",
+		}.Build()))
+		return must(pdid.From(v.GetId()))
+	}
+	mine, theirs, unsaid := robotOf(b.Tenant), robotOf(other), pdid.New(pd.RobotDomain)
+	must(b.Ent.Robot.Delete().Exec(ctx))
+	framed := robotOf(other)
+	must(b.Ent.Robot.Delete().Exec(ctx))
+	fleet := must(pdid.From(must(b.Ungated.Fleet().Add(as, app.FleetAddRequest_builder{Alias: "east"}.Build())).GetId()))
+	x.NoError(b.Ent.Fleet.DeleteOneId(fleet.Uuid()).Exec(ctx))
+
+	last := func(id pdid.Id) *ent.Audit {
+		rows := b.trailOf(t, ctx, id.Bytes())
+		return rows[len(rows)-1]
+	}
+	x.Equal(b.Tenant.Uuid(), last(fleet).TenantId, "a global row's line is its writer's")
+
+	n, err := pd.RecordErased(ctx, b.Ent, cs, "/test/Sweep", []pdid.Id{mine, theirs, fleet, unsaid})
+	x.NoError(err)
+	x.Equal(4, n)
+	for id, want := range map[pdid.Id]pdid.Id{mine: b.Tenant, theirs: other, fleet: pdid.Nil, unsaid: pdid.Nil} {
+		v := last(id)
+		x.Equal("/test/Sweep", v.Action)
+		x.Equal(want.Uuid(), v.TenantId)
+		x.Equal(pdid.Nil.Uuid(), v.ActorTenantId, "nobody did it")
+		x.Equal(pdid.Nil.Uuid(), v.ActorId)
+	}
+
+	_, err = pd.RecordErased(as, b.Ent, cs, "/test/Sweep", []pdid.Id{framed})
+	x.NoError(err)
+	x.Equal(b.Tenant.Uuid(), last(framed).TenantId)
+
+	got, err := pd.Digests(ctx, b.Ent, d, trail.Policy{})
+	x.NoError(err)
+	x.True(got.Ok(), "%+v", got)
 }
 
 // TestAKindACheckDoesNotReadIsSaidWithWhy: a pulse is kept off the trail, and

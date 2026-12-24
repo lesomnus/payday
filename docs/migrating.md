@@ -25,6 +25,16 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## `pd.RecordErased` with no frame files a line under the row's tenant
+
+**It applies to you** if your app calls `pd.RecordErased` with a context that has no
+frame: a background sweep, or `trail rows --accept`, which does. Each line was filed
+under no tenant; it is now filed under the tenant of the newest line about the row in
+the database, so the tenant reads it, and a purge or an export of the tenant's trail
+takes it. Nothing fails. To keep a line the deployment's alone, frame the context
+as no tenant: `frame.Into(ctx, frame.New(pdid.Nil, pdid.Nil, frame.Grant{}))`. A
+call with a frame is as it was.
+
 ## Two migrations of one PostgreSQL database take turns
 
 **It applies to you** if your app migrates PostgreSQL through `valid.Migrate` and

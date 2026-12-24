@@ -576,7 +576,10 @@ be the one an operator learns to ignore. These make sure there is none:
   it and nothing of what it holds. One it removes on purpose -- what a person
   forgotten took with them -- is `pd.RecordErased`, with a digest that says the
   row went. They are the ways onto the trail that are not a write through the
-  servers.
+  servers. `pd.RecordErased` files each line under the tenant the context is
+  framed as; with no frame, which is what a background sweep has, under the tenant
+  the newest line about that row in the database is filed under, and a row of a
+  `global` kind under none.
 - **A kind no server writes says how its writes reach the trail.** One with no
   `Add`, `AddMany` or `Patch` is written by the app's own code, and declares
   which of two it is: `trail: {recorded: {}}`, each write recorded with
