@@ -10,6 +10,23 @@ for: a database for one test, a clock, assertions that know about gRPC, and a
 connection that never leaves the process. What stays yours is the stack and who
 a test travels as, because those are the things your app decides.
 
+**Start from the test `pd new` wrote.** `cmd/serve_test.go` has one `setup(t)`:
+the app's own `cmd.Build` on a database of the test's own, `cli.Migrate`, a tenant
+and a holder put there through `Ungated`, and a client of the whole of it,
+interceptors and wall included, over [a connection that never leaves the
+process](#4-through-a-real-connection). A test calls as somebody:
+
+```go
+c := setup(t)
+ctx := auth.PlainProvider("@acme/admin").Provide(t.Context())
+
+v, err := c.Thing().Add(ctx, req)
+```
+
+`setup` reads callers with `auth.PlainInProcess`, which believes a call made in
+this process and no other, so it does not change when `cli/serve.go` stops
+believing its callers. The rest of this page is what to reach for past that.
+
 - [1. The harness](#1-the-harness)
 - [2. Travelling as somebody](#2-travelling-as-somebody)
 - [3. Asserting on a refusal](#3-asserting-on-a-refusal)
@@ -182,11 +199,10 @@ When what you are testing is the interceptors — auth, limits, what is closed �
 calling the server directly skips the thing under test.
 
 ```go
-g := grpc.NewServer(pdtest.Logging(t), /* your chain */)
-app.RegisterServer(g, s.Walled)
+g, err := s.Grpc(ctx, c, pdtest.Logging(t))   // the server `cmd.Build` made, as it serves
+x.NoError(err)
 
-conn := pdtest.Serve(t, g)
-c := app.NewRobotServiceClient(conn)
+robots := app.NewClient(pdtest.Serve(t, g)).Robot()
 ```
 
 `pdtest.Serve` gives a `*grpc.ClientConn` over an in-process listener — a

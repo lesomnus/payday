@@ -1,0 +1,17 @@
+# What an image is not built from. `.git` is large and changes at every commit;
+# without it a build knows no commit, which is why the Dockerfile takes VERSION.
+.git
+
+# Made here, and made again there.
+.gen/
+ts/dist/
+**/node_modules/
+
+# One machine's own: its data, its keys, its settings, and a sandbox it built,
+# which the page's build would copy into the page.
+**/*.db
+**/*.db-*
+**/*-checkpoints.pem
+**/.env*.local
+ts/public/app.wasm
+ts/public/wasm_exec.js
