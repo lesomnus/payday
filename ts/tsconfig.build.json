@@ -9,6 +9,7 @@
 	},
 	"exclude": [
 		"src/**/*.test.ts",
+		"src/vite",
 		"src/react/devtools.tsx",
 		"src/react/form.tsx",
 		"src/react/dropdown.tsx",

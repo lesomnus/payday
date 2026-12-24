@@ -1,0 +1,16 @@
+{
+	// The Vite plugin, which is Node and nothing else.
+	//
+	// Apart for the reason `tsconfig.dom.json` gives: the rest of this package
+	// runs in a page, a worker and Node, and sees the globals of none of them.
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"types": [
+			"node"
+		]
+	},
+	"include": [
+		"src/vite"
+	],
+	"exclude": []
+}
