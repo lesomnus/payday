@@ -338,6 +338,44 @@ func verifier(v *oidc.IDTokenVerifier, claims Claims, accessAudience string, unt
 	})
 }
 
+// OnlyJwt passes a bearer that is not three dot-separated parts on as no
+// credential, so that the handler after it in [auth.Seq] can read it. One that
+// is, and is bad, is still refused here and by nobody else.
+//
+// It is for a server that takes an issuer's access tokens beside opaque keys
+// of its own, which arrive under the same scheme:
+//
+//	auth.Seq(authoidc.OnlyJwt(h), auth.Bearer(keys))
+//
+// Put a handler that reads a bearer after it. An opaque token passed on to one
+// that does not is a token nobody refused: before [auth.MTls] alone, whoever
+// presents it is served as their certificate.
+//
+// The shape is all it looks at, so an issuer whose access tokens are opaque is
+// not served by this: they are passed on as the app's own keys are. And an
+// app's key never has exactly two dots in it, or it is read here as a JWT and
+// refused.
+func OnlyJwt(h auth.Handler) auth.Handler {
+	return auth.HandlerFunc(func(ctx context.Context) (auth.Identity, error) {
+		md, _ := metadata.FromIncomingContext(ctx)
+		for _, s := range md.Get(auth.Header) {
+			raw, ok := strings.CutPrefix(s, auth.BearerScheme+" ")
+			if !ok {
+				continue
+			}
+			if strings.Count(raw, ".") != 2 {
+				return auth.Identity{}, auth.ErrNoCredential
+			}
+
+			// The first bearer alone, which is the one [New]'s handler and
+			// [auth.Bearer] read.
+			break
+		}
+
+		return h.Handle(ctx)
+	})
+}
+
 // Blocked wraps a handler so that a credential a deployment has taken away is
 // refused before it is served.
 //

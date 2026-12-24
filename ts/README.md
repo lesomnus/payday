@@ -7,11 +7,11 @@ whatever runs outside the server.
 `@lesomnus/payday`, `@lesomnus/payday/pdid` and `@lesomnus/payday/slug` are the
 bottom layer of the client side, and the only one that takes nothing with it: no
 protobuf, no transport, no framework, no dependencies. The package's other
-entries -- the store, the queries, the React half, the sandbox -- take what they
-need. The bottom layer is the same rules as the Go half of `pdid` and `slug`,
-and it is shipped rather than rewritten because rules written twice drift, and
-the way that drift is noticed is a row that one side can name and the other
-cannot find.
+entries -- the store, the queries, the React half, the sandbox, a page's
+session, the Vite plugin -- take what they need. The bottom layer is the same
+rules as the Go half of `pdid` and `slug`, and it is shipped rather than
+rewritten because rules written twice drift, and the way that drift is noticed
+is a row that one side can name and the other cannot find.
 
 The reason to have it at all is that **an identifier can be made here.** A
 client that mints its own writes rows that already refer to one another, so
@@ -39,6 +39,11 @@ v.domain; //     7
 pdid.parse(somebodysUuid); // throws unless it is a v8 of the standard variant
 pdid.of(sixteenBytes); //      the same question, answered rather than thrown
 v.expect(2); //                throws: it names a robot, and this is a holder
+
+// For a screen, which draws whatever a row holds: any UUID, and nothing throws.
+pdid.text(row.actor); //       "" unless it is sixteen bytes
+pdid.bytes(typed); //          undefined unless it is a UUID, hyphens or not
+pdid.equal(row.id, me.id); //  false when either is absent, which empty is
 ```
 
 It is a UUIDv8 carrying a millisecond timestamp, a twelve-bit sequence, one byte
@@ -117,6 +122,14 @@ the server is streaming — every place drawing it re-renders, at once. A write
 lands the same way: the row it answered with goes into the store, and the lists
 over that entity are read again, because a create can change what belongs in one
 and only the server knows which.
+
+`@lesomnus/payday/page` reads every page of a list once, with no store: `for
+await (const v of all(client.list, req))`. It is for an export and the like; a
+list on the screen is a query.
+
+`useQuery(method, input, { every: 5000 })` also reads it again on a timer, for a
+row somebody else adds, which no `Watch` tells of; and `useList(method, input)`
+is a list that grows a page at a time.
 
 A few things it is worth knowing before reaching for it:
 

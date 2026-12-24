@@ -195,6 +195,7 @@ people's writes live lists the rows it is about by `ref`
 | --- | --- |
 | `{ watch: false }` | no stream, for a filtered query that does not want one |
 | `{ watch: true }` | insists on one, for a service whose `Watch` takes the whole table |
+| `{ every: 5000 }` | reads it again on a timer: [below](#reading-it-again-on-a-timer) |
 
 A watch says a row is gone by naming it with nothing attached: the item carries
 the identifier and no value. There are no tombstones, and a row that left the
@@ -253,6 +254,29 @@ store and makes no call through `queries` afterwards says so with
 
 So compare with `false`; `!live` is also true of a list that was never watched.
 
+### Reading it again on a timer
+
+A list that is not watched does not hear of a row somebody else added, and
+neither does a watched one: a row that did not exist when the stream opened is
+none of the rows it is about. Where a page has to show one, it polls:
+
+```tsx
+useQuery(ThingService.method.list, { filters: [] }, { every: 5000 })
+```
+
+That is a read 5 seconds after the last answer, whatever the read was made for,
+so a slow server is asked one at a time. A read that fails leaves `data` as it
+was with `error` beside it, and the next is made as usual, later where the
+refusal says how long to wait. Nothing is read while the page is hidden, and
+once when it is shown again.
+
+Components drawing one query share its reads: the shortest interval among them
+is the one, and it goes when the component that asked for it does. Outside
+React it is what a subscriber says: `queries.subscribe(entry.key, cb, { every })`.
+
+It is polling, a call per interval for each query and each page open, and what
+it shows is up to an interval old.
+
 ### Reading a row somebody else fetched
 
 ```tsx
@@ -277,6 +301,69 @@ component is drawing stays; a field a query did ask for and was answered without
 — an edge the server cleared, a moment that is null — is cleared.
 
 `undefined` means nothing has it, which is the cue to go and ask.
+
+### A list that grows
+
+`useQuery` over a `List` is one page of it. `useList` is as many as were asked
+for, in one list:
+
+```tsx
+const { items, pending, error, more, retry } =
+	useList(ThingService.method.list, { filters: [], size: 50 })
+
+return (
+	<>
+		<Table rows={items} />
+		{error !== undefined && <p>{String(error)} {retry && <button onClick={retry}>Again</button>}</p>}
+		{pending && <p>…</p>}
+		{more && <button onClick={more}>More</button>}
+	</>
+)
+```
+
+`more` is there when there is a page to ask for, and `retry` when one failed; it
+reads what failed and nothing else, and `items` keeps the rows of the others
+either way. Each page is a query as `useQuery` makes one, with the same store
+under it and the same re-read after a write. A write can move where a page ends,
+and the pages after it are then found again from there, with their old rows on
+the screen until they are. A row on two pages is drawn once.
+
+Another request is another list, and starts from its first page. There is no
+"back" and no page number. Many pages are many queries, and each is read again
+after every write to that entity, so a list somebody scrolls for long wants a
+filter.
+
+### All of a list, once
+
+An export, a sum, a check over every row: something that
+needs the whole of a list and draws none of it. `all` follows the cursors:
+
+```ts
+import { all } from '@lesomnus/payday/page'
+
+const client = createClient(ThingService, transport)
+for await (const thing of all(client.list, { filters: [] }, { signal, max: 10_000 })) {
+	write(thing)
+}
+```
+
+It has the contract of [the Go one](paging.md): a page is asked for when the
+one before is used up, an empty page with a `next` is followed, and a cursor
+that comes back is an error. `max` throws at one row more, since a list cut
+short reads as a whole one. The other options are Connect's, for each call.
+
+**A page that draws a list wants `useQuery` or `useList`, not this.** What `all` reads goes
+into no store, so nothing redraws when a row of it changes, and it takes a
+client's method, so a page with no store can use it.
+
+### An identifier on the screen
+
+A row carries its identifier as sixteen bytes. `pdid.text(bytes)` writes any of
+them, `pdid.bytes(string)` reads what somebody typed or a URL held, and
+`pdid.equal(a, b)` compares two, all from `@lesomnus/payday/pdid`. None of them
+throws. `pdid.from` and `pdid.parse` do, for a UUID this app does not mint, and
+a table meets those: the actor of a trail line can be the zero identifier. What
+is absent is written as `''`, and equals nothing, another absent one included.
 
 ---
 
@@ -604,6 +691,21 @@ A server of the tab's own that stops on its own — a panic, a `log.Fatal` after
 it was up — is `state.connected: false` with the reason in `state.error`, told
 to `watch`, and its calls fail `Unavailable`. Nothing starts it again but
 `box.reset()`.
+
+### Calling it as somebody
+
+`box.transport` is handed over built, so it has no `interceptors` option for
+the header that says who is calling. `withHeaders` puts one on every call,
+unary and stream (`@lesomnus/payday` from 0.2.0):
+
+```ts
+import { withHeaders } from '@lesomnus/payday/sandbox'
+
+const c = app(withHeaders(box.transport, { authorization: `Plain ${who}` }))
+```
+
+It dials nothing, so a page that changes who it calls as wraps `box.transport`
+again. It takes any Connect transport, not only the sandbox's.
 
 ### Two people at once: one server for every tab
 
@@ -962,7 +1064,8 @@ new` writes does not open.
   any other host has to send them itself.
 - [ ] `pd doctor` reads `ts/vite.config.ts` for them — it looks for the
   `Cross-Origin-Embedder-Policy` header there — and for `@lesomnus/grpc-dgram`
-  kept out of pre-bundling; it does not ask a host what it sends. Its other
+  kept out of pre-bundling, or for [the plugin](#the-vite-settings-as-a-plugin)
+  that sets both; it does not ask a host what it sends. Its other
   three checks are the worker's two imports in one file, `ts/public/wasm_exec.js`
   being the toolchain's, and `@lesomnus/grpc-dgram` at 0.1.3 or later
   ([getting one](../client.md#getting-one)).
@@ -1007,6 +1110,35 @@ new` writes does not open.
   is a seed that needs more
   ([how far along it is](../client.md#saying-how-far-along-it-is-and-not-fetching-it-twice)).
 
+### The Vite settings, as a plugin
+
+What `vite.config.ts` needs for a sandbox is a plugin too, in
+`@lesomnus/payday` from 0.2.0, for an app that would rather not carry the
+settings itself:
+
+```ts
+import react from '@vitejs/plugin-react'
+import { payday } from '@lesomnus/payday/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({ plugins: [react(), payday()] })
+```
+
+It sends the two cross-origin headers from the dev server and from `vite
+preview`, keeps `@lesomnus/grpc-dgram` out of pre-bundling, listens
+[where `PORT` says](#a-tool-that-starts-the-page), and writes a `.br` beside
+every `.wasm` a build leaves. `payday({ brotli: false })` writes none, and
+`payday({ brotli: { quality: 11 } })` is smaller and takes minutes. In place of
+the file `pd sandbox init` writes, it stands for `brotli()`, `port()`, `walk()`
+and everything below `plugins`.
+
+`base`, `build`, `resolve` and the dev proxy stay yours, beside it. So do a
+header you set to another value, and a `server.port`: that one wins over `PORT`,
+since `--port` reaches a plugin as the same thing, so leave it out where a tool
+starts the page. It is for a page with a sandbox: a page without one needs no
+isolation, and pays for it with every image of another origin that does not
+allow being embedded.
+
 ### A tool that starts the page
 
 More and more of the tools somebody works on a page with start the project
@@ -1049,8 +1181,9 @@ and `pd sandbox init` write, and strictly: a port in use is a start that fails
 rather than one that moves to the next, and a value that is not a port is
 refused naming the variable. With no `PORT` it is Vite's, 5173 or the next free
 one; a `--port` on the command line wins over both. A `vite.config.ts` with no
-`port()` in it does not read `PORT`: take the function, its import and the
-`...port()` in `server` from the one `pd new` writes into a scratch directory.
+`port()` in it, nor [the plugin](#the-vite-settings-as-a-plugin), does not read
+`PORT`: take the function, its import and the `...port()` in `server` from the
+one `pd new` writes into a scratch directory.
 
 **A state worth showing is one a URL reaches.** A frame is opened at a URL and
 reloaded at will, so a screen that is only reached by clicking through is one

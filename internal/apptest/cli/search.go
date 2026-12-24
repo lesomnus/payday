@@ -98,12 +98,6 @@ func NewCmdSearch(c *cmd.Config) *xli.Command {
 // indexed calls `f` with the indexer of the server the configuration builds,
 // and refuses a deployment that names no engine.
 func indexed(ctx context.Context, c *cmd.Config, f func(ctx context.Context, x search.Indexer) error) error {
-	ctx, done, err := Telemetry(ctx, c)
-	if err != nil {
-		return err
-	}
-	defer done()
-
 	s, err := cmd.Build(ctx, *c)
 	if err != nil {
 		return err

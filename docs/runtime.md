@@ -51,6 +51,7 @@ table is for finding the right one.
 | [`relation`](../relation) | what a relationship engine (SpiceDB, OpenFGA) says the caller may do to each object: the one-method `Checker` an adapter implements, the `Guard` generated code asks it through, and `pd.RelationNames`, what each entity is called to the engine. It only narrows; a failure is never a yes |
 | [`relation/relationspicedb`](../relation/relationspicedb) | `relation`'s adapter for SpiceDB: a `Checker` that asks one bulk check a call, a `Lister` by its reverse lookup, and a `frame.Sets` for the set at field 3, in the default names. A module of its own, so SpiceDB's client is in no other `go.mod`; [the guide](guide/relationships.md#spicedb-the-reference-adapter) installs it |
 | [`account`](../account) | for an app whose holders are memberships of accounts: a call resolved to the membership of the tenant it names, or the account's only one, and served as the account itself for the methods that are its own. With `pd.AccountResolver`, `pd.Memberships` and `pd.AccountReads` an app is generated |
+| [`tx`](../tx) | several writes in one transaction: `Do` begins one, puts the stack on it, and commits or rolls back |
 | [`seen`](../seen) | what a transaction has already asked about the rows it names, so the gate and the sink ask each question once rather than once per write |
 | [`audit`](../audit) | the trail. A recorder inside the transaction, and a layer serving the trail's own RPCs |
 | [`access`](../access) | the access record: who read or wrote whose personal data, from where, and how it ended. An interceptor, and the writer it hands rows to |
@@ -78,6 +79,7 @@ table is for finding the right one.
 | [`config`](../config) | the blocks every app is configured with. An app's own struct holds them, and `xli`'s `cfg` fills it in from the file, the environment and the flags. A block refuses what it cannot do as told -- a negative size or duration, a setting that does nothing without another -- as it is loaded (`Validate`). Opening what they name waits a moment, at start, for a database that cannot be reached yet |
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
 | [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is. And a store that says a newer payday wrote it, or that it is another app's, refused by the migration and by a server; the migration writes what it says. `valid.Ready` is all a server that does not migrate asks, in one call |
+| [`tables`](../tables) | whose the rows of each table are -- a tenant's, nobody's, or payday's own records -- which `pd gen` writes as `pd.Tables`, a table before every one it refers to, for an app that purges, exports or restores a tenant |
 | [`spin`](../spin) | background work a layer has, found rather than declared |
 | [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's namespace -- or straight to the bucket, on a store that signs URLs, after the client asked -- claimed for the row's tenant by digest as a write refers to one, from the tenant's own namespace or its own upload to the bucket and nowhere else, downloaded through the app's own interceptors -- or from the bucket -- and erased when the app says so |
 | [`meter`](../meter) | what each tenant holds, measured on a schedule and on request, and handed to the app's sink: the readings of `pd.Meters` and of the app's own meters, and the convention for flows |
@@ -575,7 +577,10 @@ be the one an operator learns to ignore. These make sure there is none:
   it and nothing of what it holds. One it removes on purpose -- what a person
   forgotten took with them -- is `pd.RecordErased`, with a digest that says the
   row went. They are the ways onto the trail that are not a write through the
-  servers.
+  servers. `pd.RecordErased` files each line under the tenant the context is
+  framed as; with no frame, which is what a background sweep has, under the tenant
+  the newest line about that row in the database is filed under, and a row of a
+  `global` kind under none.
 - **A kind no server writes says how its writes reach the trail.** One with no
   `Add`, `AddMany` or `Patch` is written by the app's own code, and declares
   which of two it is: `trail: {recorded: {}}`, each write recorded with

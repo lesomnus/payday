@@ -317,7 +317,7 @@ func (s *Store) Check(ctx context.Context) error {
 	case err == nil:
 		return s.checkDirect(ctx)
 	case errors.Is(err, flob.ErrSqlNotInitialized):
-		return fmt.Errorf("assets: the files' tables are not this build's (%w); the app's own migration makes them: `init`, or `serve` with `db.migrate: true`", err)
+		return fmt.Errorf("assets: the files' tables are not this build's (%w); a migration of the app's makes them: `init` on a new store, `serve` with `db.migrate: true`, or the app's own command that migrates (`migrate`, where `pd new` wrote it)", err)
 	default:
 		return fmt.Errorf("assets: %w", err)
 	}

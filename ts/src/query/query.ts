@@ -140,6 +140,13 @@ declare const AbortController: { new (): Aborter }
 // tabs. In a page, a worker and Node; absent is a realm of one, see [exclusive].
 // `onLine` is a page's and a worker's; Node has none, and is never offline.
 declare const navigator: { readonly locks?: Locks; readonly onLine?: boolean } | undefined
+// A page has a `document` and says there whether anybody can see it. A worker
+// and Node have none, and are never hidden.
+declare const document:
+	| (Record<'addEventListener' | 'removeEventListener', (type: 'visibilitychange', cb: () => void) => void> & {
+			readonly visibilityState: string
+	  })
+	| undefined
 type Page = Record<'addEventListener' | 'removeEventListener', (type: 'online', cb: () => void) => void>
 type Locks = { request<T>(name: string, f: () => Promise<T>): Promise<T> }
 
@@ -193,7 +200,8 @@ interface Live<O extends Message = Message> {
 	/** What arrived, kept as the shape to rebuild from the store. */
 	res: Message | undefined
 
-	listeners: Set<() => void>
+	/** Who is drawing it, and how often each asked for it to be read; see [Queries.pace]. */
+	listeners: Map<() => void, number>
 	off: (() => void) | undefined
 	/** Nobody is drawing this; see [Queries.rest]. */
 	idle: boolean
@@ -222,6 +230,12 @@ interface Live<O extends Message = Message> {
 
 	/** Which read is the current one; see [Queries.run]. */
 	gen: number
+
+	/** When the last read was over, and undefined while one is on its way. */
+	read: number | undefined
+
+	/** Calls off the next read by [SubscribeOpts.every], while one is planned. */
+	pacing: (() => void) | undefined
 
 	stop: Aborter | undefined
 	cache: { rev: number; data: Message | undefined } | undefined
@@ -340,6 +354,25 @@ export interface QueryOpts {
 	readonly watch?: boolean
 }
 
+/** SubscribeOpts is what one who draws a query may ask of it for as long as they do. */
+export interface SubscribeOpts {
+	/**
+	 * Read the query again this many milliseconds after its last answer, or
+	 * failure, for as long as this subscriber is there.
+	 *
+	 * For what a `Watch` does not reach: it is about rows that were there when
+	 * it opened, so a list by anything but `ref` does not hear of a row somebody
+	 * else added. This is polling, and what it shows is as old as the interval.
+	 *
+	 * The shortest interval of those drawing a query is the one it is read at.
+	 * Nothing is read while the page is hidden, and once when it is shown again.
+	 * A read that fails leaves the answer as it was, says `error`, and is
+	 * followed by the next, which waits longer where the refusal says how long.
+	 * Left out, or not above zero, is none.
+	 */
+	readonly every?: number
+}
+
 /** Queries is every read a page has asked for, and what each of them named. */
 export class Queries {
 	private readonly store: Store
@@ -394,6 +427,7 @@ export class Queries {
 			this.still(v)
 			v.off?.()
 			v.listeners.clear()
+			this.pace(v)
 		}
 		this.live.clear()
 	}
@@ -444,7 +478,7 @@ export class Queries {
 				opts,
 				refs: [],
 				res: undefined,
-				listeners: new Set(),
+				listeners: new Map(),
 				off: undefined,
 				idle: false,
 				wait: LEAST,
@@ -454,6 +488,8 @@ export class Queries {
 				tried: { credential: false, atOnce: false },
 				over: undefined,
 				gen: 0,
+				read: undefined,
+				pacing: undefined,
 				stop: undefined,
 				cache: undefined,
 			}
@@ -694,18 +730,23 @@ export class Queries {
 	/**
 	 * subscribe tells `cb` when this query's answer changes -- because it
 	 * arrived, or because one of the rows it named did.
+	 *
+	 * What is in `opts` is this subscriber's and ends with it, unlike the
+	 * [QueryOpts] of [Queries.get], which are of whoever asked first.
 	 */
-	subscribe(key: string, cb: () => void): () => void {
+	subscribe(key: string, cb: () => void, opts: SubscribeOpts = {}): () => void {
 		const v = this.live.get(key)
 		if (v === undefined) return () => {}
 
 		const first = v.listeners.size === 0
-		v.listeners.add(cb)
+		v.listeners.set(cb, opts.every !== undefined && opts.every > 0 ? opts.every : Infinity)
 		if (first) this.wake(v)
+		this.pace(v)
 
 		return () => {
 			v.listeners.delete(cb)
 			if (v.listeners.size === 0) this.rest(v)
+			this.pace(v)
 		}
 	}
 
@@ -742,9 +783,9 @@ export class Queries {
 	 * not, so the older read stands down rather than settling an answer that
 	 * has already been superseded.
 	 *
-	 * `again` is a read this layer makes by itself to open a stream again. It
-	 * is a query's own business and no evidence for the others; see
-	 * [Queries.answered].
+	 * `again` is a read this layer makes by itself, to open a stream again or
+	 * because an interval was over. It is a query's own business and no evidence
+	 * for the others; see [Queries.answered].
 	 */
 	private async run(v: Live, again = false): Promise<void> {
 		const gen = ++v.gen
@@ -752,7 +793,12 @@ export class Queries {
 		// This read is the asking it was parked for.
 		if (v.parked) this.still(v)
 
+		// The next is planned once this one is over.
+		v.read = undefined
+		this.pace(v)
+
 		let answered = false
+		let wait = 0
 		try {
 			const res = (await this.invoke(v.method, v.input)) as Message
 			answered = true
@@ -769,6 +815,7 @@ export class Queries {
 			this.watch(v)
 		} catch (err) {
 			if (gen !== v.gen) return
+			wait = retryAfter(err) ?? 0
 
 			// Only a read nothing is open behind, and only the server's failure:
 			// a stream that is still open says when it ends, and an answer this
@@ -781,6 +828,41 @@ export class Queries {
 			// every time one goes out.
 			if (!(mine && v.entry.live === false && fateOf(err) === 'wait')) this.settle(v, 'error', err)
 			if (mine) this.lost(v, err, true)
+		} finally {
+			if (gen === v.gen) {
+				v.read = Date.now() + wait
+				this.pace(v)
+			}
+		}
+	}
+
+	/**
+	 * pace plans the next read of a query somebody asked to have read every so
+	 * often, in place of the one planned before; see [SubscribeOpts.every].
+	 *
+	 * Called whenever what it goes by has moved: a read began or was over, or
+	 * who is drawing it changed. While a read is on its way there is nothing to
+	 * plan, so a server slower than the interval is asked one read at a time.
+	 */
+	private pace(v: Live): void {
+		v.pacing?.()
+		v.pacing = undefined
+
+		const every = Math.min(...v.listeners.values())
+		if (v.read === undefined || every === Infinity) return
+
+		const again = () => {
+			if (!this.store.writes.closed) void this.run(v, true)
+		}
+		const page = typeof document === 'undefined' ? undefined : document
+		const hidden = page?.visibilityState === 'hidden'
+		const id = hidden ? undefined : setTimeout(again, Math.min(Math.max(v.read + every - Date.now(), 0), MAX_WAIT))
+		const turned = () => (hidden ? again() : this.pace(v))
+
+		page?.addEventListener('visibilitychange', turned)
+		v.pacing = () => {
+			clearTimeout(id)
+			page?.removeEventListener('visibilitychange', turned)
 		}
 	}
 
@@ -1308,7 +1390,7 @@ export class Queries {
 			enumerable: true,
 		}) as Entry
 
-		for (const cb of [...v.listeners]) cb()
+		for (const cb of [...v.listeners.keys()]) cb()
 	}
 
 	/** show says whether the answer is live, when that changed. */

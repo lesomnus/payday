@@ -809,9 +809,9 @@ jobs:
           cd "$d"
           go mod edit -replace github.com/lesomnus/payday=./.payday
           (cd ts && npm install --save ./lesomnus-payday-*.tgz)
-          docker build --build-arg VERSION=v0.0.1-image -t widget .
+          docker build --build-arg VERSION=v0.0.1-image --build-arg REVISION="${GITHUB_SHA}" -t widget .
           docker run --rm widget version | tee version.log
-          grep -qF v0.0.1-image version.log
+          grep -qF "v0.0.1-image (${GITHUB_SHA::12})" version.log
           # It serves the page it carries. On the host's network, because the
           # configuration `pd new` wrote listens on 127.0.0.1.
           docker run -d --name widget --network host -e WIDGET_DB_MIGRATE=true \
@@ -838,11 +838,8 @@ jobs:
           PDTEST_UPDATE=1 go test ./wasm/schema
           go test ./wasm/schema
           test -z "$(gofmt -l wasm)" || { gofmt -l wasm; exit 1; }
-          # And so no migration engine in the page: Atlas is 9 MB of it.
-          GOOS=js GOARCH=wasm go list -tags grpcnotrace -deps ./wasm > deps.txt
-          grep -qx 'github.com/acme/widget/wasm/schema' deps.txt
-          if grep -E '^ariga\.io/atlas|/ent/migrate$' deps.txt; then echo 'the sandbox links the migration engine' >&2; exit 1; fi
-          rm deps.txt
+          # And that it is built, which it is not when it links the migration
+          # engine or a process's database driver.
           go tool pd sandbox build .
           test -s ts/public/app.wasm
           cmp ts/public/wasm_exec.js "$(go env GOROOT)/lib/wasm/wasm_exec.js"

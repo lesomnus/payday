@@ -10,6 +10,8 @@ import (
 	"github.com/lesomnus/otx"
 	"github.com/lesomnus/z"
 	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/lesomnus/payday/version"
 )
 
 // Service is who the telemetry is from.
@@ -25,10 +27,10 @@ type Service struct {
 	//	config.Service{Name: cmd.Name, ...}
 	Name string
 
-	// Version is what is running. Nothing is nothing said -- the attribute is
-	// left off rather than written empty, since a resource claiming version ""
-	// is a claim and no version at all is the truth about a build that did not
-	// stamp one.
+	// Version is what is running, sent as `service.version`. Left empty it is
+	// what the build says of itself ([version.Get]), and for a build that says
+	// nothing the attribute is left off rather than written: a resource claiming
+	// version "unknown" is a claim, and no version at all is the truth.
 	Version string
 
 	// Scope is the Go package instruments are created from, e.g.
@@ -37,6 +39,15 @@ type Service struct {
 	// Without it, an instrument is attributed to whichever library happened to
 	// create it, and a dashboard ends up grouping by the name of a dependency.
 	Scope string
+}
+
+// version is what `service.version` says, and empty for an attribute left off.
+func (s Service) version(b version.Build) string {
+	if s.Version == "" && b.Version != version.Unknown {
+		return b.Version
+	}
+
+	return s.Version
 }
 
 // OtelConfig is what an app is told about its own telemetry, in the
@@ -87,8 +98,8 @@ func (c *OtelConfig) Build(ctx context.Context, svc Service) (context.Context, *
 		attrs := []mkot.Attr{
 			{Key: "service.name", Value: attribute.StringValue(svc.Name)},
 		}
-		if svc.Version != "" {
-			attrs = append(attrs, mkot.Attr{Key: "service.version", Value: attribute.StringValue(svc.Version)})
+		if v := svc.version(version.Get()); v != "" {
+			attrs = append(attrs, mkot.Attr{Key: "service.version", Value: attribute.StringValue(v)})
 		}
 
 		otc.Processors[resource] = &mkot.Resource{Attributes: attrs}

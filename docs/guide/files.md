@@ -114,7 +114,7 @@ layout this build does not know, it does not start, and says which tables and
 what makes them --
 
 ```
-assets: the files' tables are not this build's (sql tables not initialized: tables flob_blob, flob_chunk, flob_ref, flob_meta are missing; Init makes them); the app's own migration makes them: `init`, or `serve` with `db.migrate: true`
+assets: the files' tables are not this build's (sql tables not initialized: tables flob_blob, flob_chunk, flob_ref, flob_meta are missing; Init makes them); a migration of the app's makes them: `init` on a new store, `serve` with `db.migrate: true`, or the app's own command that migrates (`migrate`, where `pd new` wrote it)
 ```
 
 -- which is what a deployment that took `database: true` on a database it
