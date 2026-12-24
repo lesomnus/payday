@@ -64,17 +64,25 @@ func prettyPrinter(loc *time.Location) Printer {
 		}
 
 		// What a list did not say: `next` is the only field of a list response that
-		// is not a row, and a person paging through needs it. Printed only when
-		// there is more, because empty means there was not.
-		v := m.ProtoReflect()
-		if fd := v.Descriptor().Fields().ByName("next"); fd != nil && fd.Kind() == protoreflect.StringKind {
-			if s := v.Get(fd).String(); s != "" {
-				fmt.Fprintf(w, "\nnext: %s\n", s)
-			}
+		// is not a row, and a person paging through needs it.
+		if s := nextOf(m); s != "" {
+			fmt.Fprintf(w, "\nnext: %s\n", s)
 		}
 
 		return nil
 	})
+}
+
+// nextOf is where the page after a list's answer starts, and empty when there
+// is none, or for an answer that is not a page.
+func nextOf(m proto.Message) string {
+	v := m.ProtoReflect()
+	fd := v.Descriptor().Fields().ByName("next")
+	if fd == nil || fd.Kind() != protoreflect.StringKind || fd.IsList() {
+		return ""
+	}
+
+	return v.Get(fd).String()
 }
 
 func pretty(w io.Writer, m protoreflect.Message, indent string, loc *time.Location) error {
