@@ -39,9 +39,10 @@ import { digest } from './digest.js'
  *
  * Nothing here expires anything or notices that a token was revoked. What it
  * answers is "is this the same credential as last time", and a token that was
- * rotated is a different one -- so a rotation starts an empty store, which
- * costs a refill of something the server has anyway, and leaves the last
- * one's mirror for `deleteOtherDisks` to take away.
+ * rotated is a different one -- so a rotation starts an empty store. Its rows
+ * are a refill of something the server has anyway. The writes the last store
+ * kept and never sent are not: they stay in its mirror, which this one does
+ * not read, until `deleteOtherDisks` takes it away and them with it.
  *
  * # A page signed in by cookie
  *

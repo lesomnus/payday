@@ -1,0 +1,375 @@
+# Known limits
+
+How far each part of payday goes today, in one list. A limit here is how a
+supported feature behaves, and nothing on this page is a fault to wait out: build
+on what it says. It is not [what is
+experimental](migrating.md#what-is-experimental), which is about features that may
+change or go away, nor [what payday was decided not to
+be](runtime.md#7-what-payday-does-not-do).
+
+- [The schema and generation](#the-schema-and-generation)
+- [The wire](#the-wire)
+- [Stored data](#stored-data)
+- [Authentication](#authentication)
+- [Tenancy and authorization](#tenancy-and-authorization)
+- [Live data, the past and meters](#live-data-the-past-and-meters)
+- [Search and notifications](#search-and-notifications)
+- [The trail and audit](#the-trail-and-audit)
+- [Files](#files)
+- [Configuration, serving and operations](#configuration-serving-and-operations)
+- [The commands and the templates](#the-commands-and-the-templates)
+- [The browser](#the-browser)
+- [Dependencies](#dependencies)
+
+## The schema and generation
+
+- **Option numbers may meet another project's.** payday's options are extensions
+  46001 to 46301 of protobuf's options messages and protobuf-orm's are 45001 to
+  45102. They are in neither protobuf's global extension registry nor the range it
+  leaves for use inside one organization, 50000 to 99999, so nothing keeps another
+  project from the same number. A schema that imports both is refused by the compiler
+  (`extension with tag 46001 for message google.protobuf.MessageOptions already
+  defined`), and a Go program that links the generated code of both stops as it
+  starts. An app cannot renumber payday's: use the other project's options in a
+  schema and a program that payday's are not in, or have that project move.
+- **The option schema has one label, and it moves.** `buf.build/payday/payday:dev`
+  is payday's `main`, and no label names a release. What an app builds with is the
+  commit in its `buf.lock`; `buf dep update` takes whatever `main` is then, and
+  `pd upgrade --payday` is the way to move it with payday.
+- **Which exported Go names are for an app is not marked.** The ones the guides
+  use are. Others, in payday and in the generated `server/pd`, are exported
+  because generated code in another package calls them, and one may change with no
+  entry in [Migrating](migrating.md).
+- **`formerly` keeps an entity's table and word, not its command.** A renamed
+  entity's command on the app's binary takes the new name. Add the old one with
+  [`Tree.Alias`](guide/commands.md#another-word-for-a-command).
+
+## The wire
+
+- **A patch on the wire is only as stable as `protobuf-patch`.** The `Apply`
+  requests hold a `patch.Patch`, a message of a library that is before its v1.0.0
+  and says that its schema changes in place, field numbers included. payday
+  promises nothing of that message beyond the version payday itself requires: a
+  client and a server built with different ones may misread each other's patches.
+  Move both together, or use `Patch`, which has none of it.
+- **The session endpoint and the sign-in page refuse in plain text.** The JSON
+  body of a refusal ([errors](guide/errors.md#what-status-a-code-is-over-http)) is
+  a call's. `auth/authsession` and `authoidc.Page` answer a status and a line of
+  text, so a page reads their status.
+- **The functions a CEL filter may use are the CEL library's.** They are the
+  standard library of the `cel-go` payday requires. Both the set and what an
+  expression costs against the limit of 100,000 can change with that version. Keep
+  a filter an app stores to comparisons and field access.
+- **A cursor does not know its filters.** It is refused with another order or
+  direction and not with other filters, which then answer a page that belongs to
+  neither list. Keep the filters the same from the first page to the last.
+
+## Stored data
+
+- **Stored patches follow the same library.** A line of the trail keeps the patch
+  of its write as bytes (`Audit.patch`), in the database and in the archive; a row
+  of the outbox keeps one until it is published; and a browser's queue keeps an
+  `Apply` it has not sent. If `protobuf-patch` changed its schema, those written
+  before could be unreadable, or read as something else, and payday has no
+  migration for them. The rest of the line stays readable, and a queued write that
+  no longer decodes is refused to the person rather than sent.
+- **The archive is read by a build that knows every field in it.** `pd.TrailOf`
+  and `pd.AccessOf` refuse a line that holds a field this build's `Audit` or
+  `Access` does not have. Keep a field an app added to them, or read the old
+  chunks with a build that has it.
+- **A digest of a row depends on how protobuf-go writes one.** It is made over
+  protobuf-go's deterministic encoding, which is not promised to be the same from
+  one version to the next. An upgrade that changed it would make rows nobody
+  touched read as changed; look, and accept them with `pd.Record`.
+- **The time format of a SQLite database is a default of its DSN.** payday sets
+  `_timefmt=unixepoch_nano` where a DSN says nothing, and keeps what a DSN says. A
+  database written in one format and opened in another is neither converted nor
+  detected, so do not set or change `_timefmt` on one that has rows.
+- **A row holds its file's URL, path and all.** Changing `assets.path` does not
+  change the URLs already on rows, which then lead nowhere. Keep the path, or
+  serve the old one too.
+- **An enum in a JSON column is stored by name.** Where a field is a message, a
+  list or a map kept as JSON, renaming an enum value makes the ones stored under
+  the old name read as unset. `rename.Members` moves the names of fields and not of
+  values; rewrite those rows in a migration.
+- **A row of the outbox a build cannot read stops the queue.** The drain goes
+  oldest first and does not step over one, so what is behind it waits; it is an
+  error in the log, and the queue is said to be late once it is. Let the queue
+  empty before going back to an older build.
+
+## Authentication
+
+- **A revocation does not end a stream that is open.** A credential is checked as
+  a call begins. An open stream ends when the expiry read then has come, when the
+  handler that read the credential said how it would tell of a change
+  (`Identity.Changed`, which `auth.Remote` does not carry), or when its connection
+  ends. `server.keepalive.max_connection_age` with `max_connection_age_grace`
+  bounds the last for gRPC clients; without the grace, a stream outlives its
+  connection's age. For a session, a handler of the app's own can ask again with
+  [`sessions.Recheck`](guide/signing-in.md#checking-an-open-stream-again).
+- **payday has no `auth:` block.** The guide's page sign-in and terminal sign-in
+  both show `auth.oidc:`, and both are the app's to name: an app with the two gives
+  them two keys.
+- **A session store is handed the key itself.** It is a live credential, and
+  payday does not hash it on the way. Store and look up a digest of it, or a copy
+  of the table is every session in it.
+- **A sealed session says nothing of which app sealed it.** Any `authsession.Sealed`
+  with the key opens it. Give each app, and each environment, a key of its own.
+- **A cookie a browser drops is not noticed.** `authsession.New` accepts a path
+  other than `/` with a name that begins `__Host-`, and a sealed session of any
+  size; a browser refuses the first and most refuse a cookie past about 4 KiB, and
+  the person is then never signed in. Try the cookie in a browser when changing
+  either.
+- **A server with no presence verifier answers `Unauthenticated`.** One with a
+  verifier refuses a presence with `PermissionDenied`. A page's queue waits on the
+  first and gives up on the second, so work queued at a shared device waits for
+  ever against a server nobody gave a verifier.
+- **A token to be introspected can land on the access record.** The record of a
+  read keeps its request, and `TokenIntrospectRequest` is the token. It is written
+  when the store's `Introspect` says whose data it showed (`access.Saw`), so do
+  not say it there.
+- **A handler that could not check a credential has to say so.** An error that
+  does not wrap `auth.ErrUnavailable`, a plain gRPC `Unavailable` among them, is
+  read as a bad credential, and a public method is then served as nobody. Wrap it
+  in a handler of your own.
+
+## Tenancy and authorization
+
+- **What a layer's `Get` hides, the streams still show.** The resource stream and
+  an entity's own `Watch` read at the sink, beneath every layer, and a file is
+  asked for by tenant and digest. Say which rows a caller may see with a
+  `bare.Scope` or a relation, and wrap the [projector](guide/resources.md) for a
+  field a layer takes out.
+- **An entity's `Watch` asks the policy once.** `gate.Policy` is asked as the
+  stream opens and not again, so a permission taken away since does not end it;
+  the rows are still read through the scope the call opened with. The resource
+  stream asks for each row.
+- **`gate.Policy` has no default half.** It is asked `May` and `Where` together.
+  With no policy a caller sees their own tenant, and a policy that only means to
+  refuse methods has to answer that from `Where` itself.
+- **A caller of a tenant reads that tenant's records.** With no policy that is its
+  trail, its past and its access record, for every holder in it. Refuse
+  `AuditService` and the others to whoever should not
+  ([the trail](guide/permissions.md#8-the-audit-trail)).
+- **A relation checker of your own is asked once for a represented call.** payday
+  does not ask again for the other party: a checker that looks at the subject
+  alone grants whatever the person may, from any device. Ask about both, as
+  `pd.Grouped` does.
+- **`pd new` makes two sinks, and admission goes on one.** `cmd/serve.go` calls
+  `pd.NewSink` for the ungated stack and again for the walled one. An app that adds
+  [admission](guide/admission.md) installs it once and copies that sink.
+
+## Live data, the past and meters
+
+- **An entity's `Watch` begins with pages.** What matches comes as one message for
+  each page of the `List`, and as no message at all where nothing matches, so a
+  client cannot wait for a first message to know the stream is open.
+- **With `skip_snapshot`, a row erased before the stream sent it is not said.** A
+  removal is said only of a row the stream has carried. Leave the snapshot on, or
+  `Get` the rows after the stream is open.
+- **A `Watch` that names a row that is gone does not open.** One missing row out of
+  many refuses all of them with `NotFound`. Take it out and ask again.
+- **A change the app's selector refuses is on no stream.** The selector handed to
+  `pd.ResourceRecorder` decides for the entity's own `Watch` too, and for the
+  notifications the change would have woken. Refuse only what nobody watches.
+- **A row whose event is over 4 MiB cannot be written.** The event is made in the
+  write's transaction and an error there fails the write (`resource.MaxEventBytes`),
+  the row before and after counted together where the recorder keeps both. Put what
+  is large in a [file](guide/files.md).
+- **The confirmed publish on PostgreSQL opens a connection for each change.** The
+  outbox's drain with `watch.broker: postgres` connects anew for every row it
+  publishes. Leave room for it in the database's connections.
+- **A permission error of NATS stays.** Once the server refused one publish or
+  subscription, the broker reports that error until it connects again, though the
+  permission is fixed. Restart the process after fixing it.
+- **The past knows what was written, not when it committed.** "As known at" is
+  the writing process's clock as the operation began, so an operation that commits
+  late is known from before anybody could read it.
+- **Two operations at once can both stand.** Each replaces the facts it can see.
+  Two that set one field from the same moment, neither having seen the other, leave
+  two facts for it. Serialize such operations in the app, on a row they both lock.
+- **A state from before the window is partial.** `past.StateAt` answers a moment
+  the [window](guide/past.md#12-letting-it-go) has let go of with what is left, and
+  does not say that something is missing. Refuse such a moment in the app.
+- **The meters of a tenant are not one snapshot.** They carry one moment and are
+  measured one after another, so a write between two is in one of them. Do not
+  subtract one from another to the unit.
+
+## Search and notifications
+
+- **A search does not say that its index is behind.** With an engine, a row just
+  written may be missing from an answer whose `more` and `incomplete` are both
+  empty. With `search.Fresh` in the chain a call waits up to two seconds for the
+  index to hold what it wrote, up to 500 rows; past either, the row is found when
+  the loop gets to it. Read by reference or with a `List` where it has to be there.
+- **`keep` needs its loop.** `notify.keep` erases nothing by itself: the app runs
+  `pd.NotificationExpirer`. `pd doctor` says when nothing does, and the server
+  does not.
+- **There is no call that takes one notification back.** payday erases by age
+  alone. An app that removes one sooner deletes from payday's tables, receipts
+  first, and puts it on the trail with `pd.RecordErased`; the streams showing it
+  are not told until they query again.
+- **Nothing locks the messages notifications hold.** The past has a lock file that
+  refuses a schema its rows cannot be read with, and a notification's payload has
+  none: renamed, moved or renumbered, the ones kept are unreadable. Leave such a
+  message as it is for as long as `notify.keep` keeps them.
+- **A payload has no size limit of its own.** It is bounded by what a gRPC message
+  and the database take. Keep identifiers in it and let the page read the rest.
+
+## The trail and audit
+
+- **A digest does not cover who, where or why.** `Audit.digest` binds a line's
+  identifier, moment, action and object, and the row it left. The actor, the
+  tenants, the patch, the value and the reason are not in it: whoever can write
+  the database can change them, and no check finds it.
+- **A line that is gone is not missed.** A check compares each row with the newest
+  line about it that is there. It does not find an older line taken out, nor the
+  newest write undone together with its line and its seal, nor a row taken out with
+  every line and seal of it. What finds a line gone is what the archive holds: a
+  line in a chunk is held by its manifest and checkpoints.
+- **Archiving signs what it finds.** A pass copies the lines as the database has
+  them and does not check them first, so a line changed before then is signed as it
+  was changed. Run `pd.Digests` on a schedule, let lines leave for the archive
+  sooner, and keep who may write the database few.
+- **With no digest key, no row is checked.** `audit.digest.key` is not set by
+  `pd new`, and nothing says at the start that it is missing.
+- **Some tables are never checked, and only some are listed.** `Rows.Skipped`
+  names the kinds declared `trail: off`. payday's own records -- the trail itself,
+  the access record, the outbox, the seals, what is owed an erasure, the archive's
+  manifest, the search queue and the store's mark -- are neither checked by
+  `pd.Digests` nor listed there.
+- **`trail verify` is a command the app writes.** payday's messages name it, and
+  what `pd new` writes has none. It is a few lines around `Policy.Verify`
+  ([the operator guide](guide/operator.md#6-showing-that-the-archive-is-what-it-was)).
+- **The time of a checkpoint is the deployment's own.** It is the clock of the
+  process that took it. payday proves that a Rekor log holds the checkpoint and
+  does not verify the time the log gives.
+- **The key `init` makes is beside the archive.** The app `pd new` writes puts it
+  there so that a first run works. Whoever can write that directory can sign
+  whatever they put in it: move the key before the archive matters.
+
+## Files
+
+- **payday never reclaims storage.** Bytes no row claimed and bytes an erasure let
+  go of stay until the operator runs flob's `Reclaim`, or a bucket's lifecycle
+  rules do; a file still in a tenant's namespace stays until the app erases it
+  ([when a file goes](guide/files.md#9-when-a-file-goes)).
+- **A `POST` of bytes to a bucket goes through the server's disk.** The digest
+  comes first, so the whole file is written to the temporary directory and then
+  sent in one `PUT`, which takes 5 GiB. Where `assets.max_upload_size` was raised
+  past that, a larger file is written to disk whole and then fails. Have clients
+  [ask first](guide/files.md#3-up-told-read-down) and upload to the bucket, which
+  refuses one that large before a byte is sent.
+- **A store has to be able to do what a feature needs.** `asset` takes any flob
+  store and finds out as it goes: without a walk, a tenant's files cannot be
+  emptied; without signing, or uploads of a namespace, every byte passes through
+  the server; without a link, a copy between tenants reads and writes the bytes.
+  flob's directory, database and S3 stores are the ones payday configures.
+- **An image has one file for each size.** No two of `EditableImage.variants` are
+  the same size, so there is no place for one size in a second format. Choose a
+  format every reader takes.
+- **A picture from a bucket is fetched again each time.** The redirect is
+  `no-store` and the URL is newly signed, so a browser's cache does not match the
+  next one. Serve pictures that repeat through a cache of your own.
+- **Timing can tell that bytes are held.** On a bucket, taking in an upload of
+  bytes some tenant already keeps skips the copy and is faster. Only somebody who
+  has the bytes, and sent them, can measure it, and it does not say who keeps
+  them.
+
+## Configuration, serving and operations
+
+- **Secrets are not all given one way.** `audit.digest.key` and
+  `audit.checkpoints.key` take a path; the TLS keys take a value or
+  `${file:path}`; `db.dsn` takes `${env:NAME}` and no file; OpenSearch has
+  `password` and `password_file`. Look at the field's comment before mounting
+  one.
+- **A misspelt variable does not stop the app.** The refusal of unknown keys is
+  the file's. A variable of the app's prefix that nothing reads is a line on
+  stderr, and an unknown key inside `otel:` is not mentioned.
+- **There is no page of every setting.** The comments on the structs in `config`
+  are the reference, `<app> config env` lists every variable, and `<app> config`
+  prints what came out.
+- **The names in the logs and traces are not fixed.** A message, an attribute or a
+  span may be renamed with no entry in [Migrating](migrating.md). Alert on the
+  gauge `payday.trail.checkpoint` and on what the guides name, and expect to look at
+  the others when upgrading.
+- **The order of the interceptors is not checked.** The limiter and the gate read
+  who is calling from what `auth` put there. Before it, the limiter counts nobody
+  and the gate decides nothing, with no error. Keep the order in
+  [the server guide](guide/server.md#4-the-interceptors).
+- **OTLP is an import.** What `pd new` writes links no OTLP exporter, so `otel:`
+  naming one is refused as an unknown type until the app imports mkot's.
+- **`service.name` is on payday's own providers.** payday adds it to the default
+  tracer and meter. A provider the configuration spells out has the processors it
+  names and no others, and the default logger has none: name
+  `resource/<service>` among them.
+- **There is no health service.** payday lets `grpc.health.v1` through without a
+  credential and keeps it out of the call log, and registers none. Register one in
+  `Server.Grpc`, and decide there what being ready means.
+- **The operator guide is about tenants and evidence.** Telemetry, health, the
+  brokers and the outbox, and reclaiming files are not in it; they are in the
+  server guide, [watch routing](watch-routing.md) and [files](guide/files.md),
+  where they are anywhere.
+- **MySQL is a name and nothing else.** `config.DialectMySql` exists and a
+  configuration may say it; payday comes with no driver for it and runs nothing on
+  it in its tests. Use PostgreSQL or SQLite.
+
+## The commands and the templates
+
+- **Only four output formats are for scripts.** `json`, `protojson`, `prototext`
+  and `name` are the same in every app. `pretty`, `table` and `wide`, and every
+  message on stderr, are for people and may change.
+- **A command exits 0 or 1.** What `pd new` writes does not tell a refusal from a
+  server that is down. A script that has to know reads the error, or calls the
+  server itself.
+- **`pd doctor` fails only on what stops a generation.** Everything else it finds
+  is printed and it exits 0. Read it; in CI it holds nothing back.
+- **What `pd new` wrote is the app's.** An upgrade does not touch those files, and
+  only some are looked at by `pd doctor`. [Migrating](migrating.md) says what an
+  app changes in them by hand.
+- **`pd new` writes no CI.** `pd gen --check` is the step to put in yours.
+- **A request on stdin is read to 1 MiB.** Past that `REQ -` is cut, and fails as
+  JSON that does not end. Send more in several calls.
+- **The Renovate preset is payday's `main`.** `github>lesomnus/payday//renovate/app`
+  names no release, so a rule changed there reaches an app that has not upgraded.
+  Copy it into the app to hold it still.
+
+## The browser
+
+- **A new credential starts with no queued writes.** A store named by its
+  credential (`identityOf`) is another store when the credential is another, and
+  writes the old one kept are not sent; `deleteOtherDisks` deletes them. Send what
+  waits before changing it. A page signed in by cookie does not meet this, since
+  its store is named by what the session may see.
+- **A queued write whose RPC is gone waits for ever.** The page keeps one for a
+  method it does not know, in case a later page does, and says nothing. List
+  `queries.writes()` and let the person dismiss it.
+- **A page from before a deploy can write into the mirror after it.** The two
+  share one mirror when the browser keeps both open, and a row the older one
+  writes is of its own shape. A read puts it right, or it goes when the mirror
+  expires it, after seven days unless the app says otherwise.
+- **A stream that goes silent is taken for quiet.** One that ends is opened again.
+  One that stays open while nothing arrives, a proxy that lost its server, is drawn
+  as live. Where that matters, call `queries.forget()`, which reads again, on an
+  event of the browser's such as `online`.
+- **Which exports of `@lesomnus/payday` are for an app is not marked.** The ones
+  the docs use are. A type it exports may gain a field or a member of a union, so
+  leave a `default` in a `switch` over one.
+- **The page and the server are not compared.** Nothing at run time says that a
+  page's package does not fit its server. `pd doctor` names one below the floor in
+  the app's tree, and that is all. Move the two together, and deploy the server
+  first.
+- **The two halves of `grpc-dgram` are not compared.** The sandbox has one in Go
+  and one from npm. A floor is checked for the page's, and nothing checks that the
+  two fit. Move both in one change.
+
+## Dependencies
+
+- **The generators' runtime is not held to the generator.** The generated servers
+  use protobuf-orm's ent runtime, a module of its own, and an app's `go.mod` may
+  take a newer one than payday was tested with. `pd doctor` compares
+  `protocompile` and `protobuf-patch` and not this. Keep the commit payday's test
+  app has.
+- **Dependencies by the same author have no releases.** payday requires them by
+  commit, Go picks the newest anything in the app asks for, and that may be one
+  payday never ran with. Keep to the ones in payday's `go.mod`.

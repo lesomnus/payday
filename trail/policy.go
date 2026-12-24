@@ -465,7 +465,9 @@ type Policy struct {
 	Checkpoints flob.Store
 
 	// Signer signs checkpoints, and every row of the manifest an act writes
-	// ([Signature]): Ed25519, ECDSA or RSA. Nil leaves both unsigned.
+	// ([Signature]): Ed25519, ECDSA or RSA. Nil signs neither, so a policy
+	// with an archive and no signer takes no act that changes it ([ErrNoKey]):
+	// with [Policy.Trust] it verifies, and with neither it is refused.
 	//
 	// What it adds is that a checkpoint cannot be written by somebody without
 	// it, and that is worth what keeping the key apart from the database's and

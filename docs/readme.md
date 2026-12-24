@@ -40,6 +40,7 @@ comments, which are where the detail actually lives.
 | [Tenancy](tenancy.md) | the model behind the wall, and the decisions around it |
 | [The generation contract](schema.md) | what payday owns, overlays, identifiers, slugs |
 | [Migrating](migrating.md) | what an app that was not moved together with payday has to change, how a rename is carried, and [what is experimental](migrating.md#what-is-experimental) |
+| [Known limits](limits.md) | how far each supported part goes: what payday does not do or promise, what that means for an app, and what to do instead |
 | [The browser](client.md) | the transports, the sandbox, and the client replica |
 | [Notifications](notify.md) | Topic keys, app policies, lazy receipts, and the notification RPCs |
 

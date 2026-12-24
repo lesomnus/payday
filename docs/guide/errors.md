@@ -157,8 +157,10 @@ the developer prose unchanged.
 
 A page that calls through `web` is answered in Connect's protocol: the code is
 in the JSON body, `{"code": "not_found", "message": "..."}`, and the HTTP status
-is the code's. Every failure on that listener has that body, those the
-listener answers itself included.
+is the code's. Every failure of a call on that listener has that body, those
+the listener answers itself included. The session endpoint and the issuer's
+sign-in page (`auth/authsession`, `authoidc.Page`) are not calls, and refuse in
+plain text with a status.
 
 | code | status |
 | --- | --- |

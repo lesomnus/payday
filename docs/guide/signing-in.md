@@ -394,8 +394,9 @@ with](permissions.md#which-credential-a-call-came-with).
 
 ### It asks on every request
 
-There is no cache, deliberately: a token revoked a second ago stops working now,
-which is the whole reason to carry an opaque one. A deployment that cannot pay a
+There is no cache, deliberately: a token revoked a second ago is refused on the
+next call, which is the whole reason to carry an opaque one. A stream already
+open is not asked about again ([limits](../limits.md#authentication)). A deployment that cannot pay a
 round trip per request should wrap `auth.Remote` in a store where the window it
 is accepting is written down — keyed by the token and never by who it names,
 since two tokens of one person differ in what they allow and in their scope.

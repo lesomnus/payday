@@ -56,19 +56,20 @@ type HolderServiceClient interface {
 	// client goes on holding it for as long as the stream is open.
 	//
 	// A stream that cannot keep up is ended, and is not let skip. One that ended
-	// has missed changes, and asking again is how it is put right, since the first
-	// message of the new one is everything that matches then; a row that stopped
-	// matching in between is in no message of either.
+	// has missed changes, and asking again is how it is put right, since the new
+	// one begins with everything that matches then; a row that stopped matching in
+	// between is in no message of either.
 	//
 	// An open stream can miss one too: a change that was never announced, as when
 	// the server that wrote it stopped first. Whether that can happen is the
 	// deployment's to say (payday's docs/watch-routing.md, "What an open stream is
 	// promised").
 	//
-	// The first message is everything that matches right now, so a client does
-	// not have to List first and race the subscription. A row may arrive twice --
-	// once in that first message and once as a change that happened while it was
-	// being read -- and that is harmless, since each is the whole row.
+	// It begins with everything that matches right now, so a client does not have
+	// to List first and race the subscription: a message for each page of the List,
+	// and none where nothing matches. A row may arrive twice -- once there and once
+	// as a change that happened while it was being read -- and that is harmless,
+	// since each is the whole row.
 	Watch(ctx context.Context, in *HolderWatchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[HolderWatchResponse], error)
 	// Memberships answers the holders of the calling account: one for each
 	// tenant it is a member of, with the tenant.
@@ -205,19 +206,20 @@ type HolderServiceServer interface {
 	// client goes on holding it for as long as the stream is open.
 	//
 	// A stream that cannot keep up is ended, and is not let skip. One that ended
-	// has missed changes, and asking again is how it is put right, since the first
-	// message of the new one is everything that matches then; a row that stopped
-	// matching in between is in no message of either.
+	// has missed changes, and asking again is how it is put right, since the new
+	// one begins with everything that matches then; a row that stopped matching in
+	// between is in no message of either.
 	//
 	// An open stream can miss one too: a change that was never announced, as when
 	// the server that wrote it stopped first. Whether that can happen is the
 	// deployment's to say (payday's docs/watch-routing.md, "What an open stream is
 	// promised").
 	//
-	// The first message is everything that matches right now, so a client does
-	// not have to List first and race the subscription. A row may arrive twice --
-	// once in that first message and once as a change that happened while it was
-	// being read -- and that is harmless, since each is the whole row.
+	// It begins with everything that matches right now, so a client does not have
+	// to List first and race the subscription: a message for each page of the List,
+	// and none where nothing matches. A row may arrive twice -- once there and once
+	// as a change that happened while it was being read -- and that is harmless,
+	// since each is the whole row.
 	Watch(*HolderWatchRequest, grpc.ServerStreamingServer[HolderWatchResponse]) error
 	// Memberships answers the holders of the calling account: one for each
 	// tenant it is a member of, with the tenant.

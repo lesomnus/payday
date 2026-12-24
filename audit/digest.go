@@ -60,9 +60,9 @@ import (
 // line, [Line] -- says which line it is, when it was written and what was
 // done. A digest of the row alone, bound to nothing of the line, could be
 // copied from an older line onto the newest, and a check would compare the
-// row with whatever the copy said: a row put back to what it once was, and the
-// trail made to agree, by anybody who can write the database. So a digest is
-// two MACs. One is of the row. The other is of the line, over the first: its
+// row with whatever the copy said: a row put back to what it once was, with
+// that write's digest on the newest line, by anybody who can write the
+// database. So a digest is two MACs. One is of the row. The other is of the line, over the first: its
 // key, its moment, its action, the thing it is about. A digest copied onto
 // another line is then not that line's, which is a finding of its own.
 //
@@ -73,6 +73,12 @@ import (
 // carried as it was recorded and the line's is made for the new line. Made
 // again of the row as it is now, it would be a pass accepting whatever the row
 // had been made into.
+//
+// Nothing else of the line is bound: not who wrote, nor for which tenant, nor
+// the patch, the value or the reason. And no line is bound to the one before
+// it, so a line that is gone is not missed: a check compares a row with the
+// newest line there is, and the newest write undone together with its line and
+// its seal reads as a write nobody made.
 //
 // # A write that left no row
 //
