@@ -47,6 +47,29 @@ is set for `Get` and `Mark` alone; [the
 reference](notify.md#the-apps-policy-contract) says what that means for a
 policy that decides by it.
 
+## The trail's sweep runs with an archive or a digest key and no window
+
+**It applies to you** if a deployment sets `audit.archive` or
+`audit.digest.key`, has no window anywhere (no `retain`, no `destroy`, and no
+`profile` but `forever`, at the top or under `by`), and its app has no
+`Policy.Tenants`. Nothing fails. The process logs `trail: retention` as it
+comes up, and runs `payday.trail` at once and then every `audit.every`, a day
+by default, where it ran nothing before.
+
+No row leaves the database or the archive for its age. The first pass:
+
+- **pays every erasure owed**: what a `Forget` inside a transaction left in the
+  archive and in the rows' seals is blanked, however long ago it was owed. Only
+  what a legal hold is on stays.
+- **with an archive**, checks it against its manifest and logs what it finds,
+  folds the chunks of a month into one, takes a checkpoint, and tells the
+  witnesses. A checkpoint follows with every pass.
+- **with an archive, finishes the tenants that retired** (`RetireTenant`): what
+  their floors have passed for is destroyed, and a tenant whose every floor has
+  passed is purged with its key.
+
+To see what is owed before the upgrade, read `Policy.Owing`.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and

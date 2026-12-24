@@ -12,6 +12,7 @@ import (
 	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -133,6 +134,86 @@ func TestAnErasureOwedIsPaidByTheNextPass(t *testing.T) {
 	x.False(db)
 	x.False(archived, "the pass did not pay what was owed")
 	x.Empty(s.owed)
+}
+
+// swept is one pass of a deployment's sweep, which the app `pd new` writes
+// starts only when the policy is on.
+func swept(t *testing.T, s *fakeStore, p Policy) {
+	t.Helper()
+	if p.On() {
+		p.Pass(t.Context(), s)
+	}
+}
+
+// TestAnErasureOwedIsPaidWithNoWindow (payday#539): an archive or a digest key
+// is enough for the sweep to run, since what a transaction owes is the
+// archive's half and the rows' seals. With no window the pass moves and
+// destroys nothing.
+func TestAnErasureOwedIsPaidWithNoWindow(t *testing.T) {
+	t.Run("an archive alone", func(t *testing.T) {
+		x := require.New(t)
+		ctx := t.Context()
+
+		// The archive holds what a window kept there before it was taken out.
+		s, p, _, who := about(t)
+		p.Keep = Keep{}
+		rows, archive := len(s.rows), docsIn(t, p.Archive)
+		x.Len(archive, 2)
+
+		s.inTx = true
+		_, err := p.Forget(ctx, s, []pdid.Id{who})
+		x.NoError(err)
+		s.inTx = false
+		x.Len(s.owed, 1)
+
+		swept(t, s, p)
+		x.Empty(s.owed, "no pass paid what was owed")
+		db, archived := sayingAbout(t, s, p, who)
+		x.False(db)
+		x.False(archived, "the archive still says something about them")
+
+		x.Len(s.rows, rows, "a pass with no window took rows out of the database")
+		after := docsIn(t, p.Archive)
+		x.Len(after, len(archive), "a pass with no window destroyed what the archive held")
+		for id, v := range archive {
+			if id != s.archivedAbout {
+				x.Equal(v, after[id], "a row about somebody else changed")
+			}
+		}
+	})
+
+	t.Run("a digest key alone", func(t *testing.T) {
+		x := require.New(t)
+		ctx := t.Context()
+
+		d, err := audit.NewDigest([]byte("the first key, thirty-two bytes!"))
+		x.NoError(err)
+		who, other := uuid.NewV7(), uuid.NewV7()
+		tenant := newTenant().Uuid()
+		s := &fakeStore{
+			seals:    map[uuid.UUID][]byte{who: {1, 2, 3}, other: {4, 5, 6}},
+			sealedIn: map[uuid.UUID]uuid.UUID{who: tenant, other: tenant},
+		}
+		s.add(fakeRow{tenant: tenant, object: who, domain: person, created: ago(400 * day), value: "a name"})
+		s.add(fakeRow{tenant: tenant, object: other, domain: person, created: ago(400 * day), value: "another"})
+		p := Policy{Digest: d}
+
+		s.inTx = true
+		_, err = p.Forget(ctx, s, []pdid.Id{pdid.Id(who)})
+		x.NoError(err)
+		s.inTx = false
+		x.Equal([]byte{1, 2, 3}, s.seals[who], "the seal is owed, and was blanked in the transaction")
+
+		swept(t, s, p)
+		x.Empty(s.owed, "no pass paid what was owed")
+		x.Equal(d.Forgotten(pdid.Id(who)), s.seals[who])
+		x.Equal([]byte{4, 5, 6}, s.seals[other], "a seal of somebody else was blanked")
+		x.Len(s.rows, 2, "a pass with no window took rows out of the database")
+	})
+
+	t.Run("neither, and the sweep does not run", func(t *testing.T) {
+		require.False(t, Policy{}.On())
+	})
 }
 
 // TestAnErasureAHoldKeepsStaysOwedUntilItLifts: a hold on part of an erasure
