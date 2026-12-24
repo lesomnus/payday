@@ -39,6 +39,11 @@ v.domain; //     7
 pdid.parse(somebodysUuid); // throws unless it is a v8 of the standard variant
 pdid.of(sixteenBytes); //      the same question, answered rather than thrown
 v.expect(2); //                throws: it names a robot, and this is a holder
+
+// For a screen, which draws whatever a row holds: any UUID, and nothing throws.
+pdid.text(row.actor); //       "" unless it is sixteen bytes
+pdid.bytes(typed); //          undefined unless it is a UUID, hyphens or not
+pdid.equal(row.id, me.id); //  false when either is absent, which empty is
 ```
 
 It is a UUIDv8 carrying a millisecond timestamp, a twelve-bit sequence, one byte
@@ -117,6 +122,14 @@ the server is streaming — every place drawing it re-renders, at once. A write
 lands the same way: the row it answered with goes into the store, and the lists
 over that entity are read again, because a create can change what belongs in one
 and only the server knows which.
+
+`@lesomnus/payday/page` reads every page of a list once, with no store: `for
+await (const v of all(client.list, req))`. It is for an export and the like; a
+list on the screen is a query.
+
+`useQuery(method, input, { every: 5000 })` also reads it again on a timer, for a
+row somebody else adds, which no `Watch` tells of; and `useList(method, input)`
+is a list that grows a page at a time.
 
 A few things it is worth knowing before reaching for it:
 

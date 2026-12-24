@@ -104,6 +104,9 @@ be](runtime.md#7-what-payday-does-not-do).
   [the event messages](guide/past.md) and none of these: renumber a field, or give
   its number to another, and the old rows are about the wrong one. Keep an entity's
   domain and its fields' numbers, and `reserved` the number of a field you drop.
+- **`tx.Do` begins, commits and rolls back, and no more.** It does not try again
+  after a conflict and takes no isolation level. For either, begin the transaction
+  yourself with `dialect.BeginTx` and `enttx.Rebind`.
 - **A row of the outbox a build cannot read stops the queue.** The drain goes
   oldest first and does not step over one, so what is behind it waits; it is an
   error in the log, and the queue is said to be late once it is. Let the queue
@@ -129,14 +132,23 @@ be](runtime.md#7-what-payday-does-not-do).
   the request is not asked again, and a caller who may still call it but now sees
   fewer tenants, or holds a narrower grant, goes on as before until the stream is
   opened again.
+- **A handler of your own that counts use counts being asked again.** What payday
+  ships does not, when `gate.Recheck` asks. Yours has to look at `auth.IsRecheck`,
+  or an open stream keeps the credential it renews alive.
 - **payday has no `auth:` block.** The guide's page sign-in and terminal sign-in
   both show `auth.oidc:`, and both are the app's to name: an app with the two gives
   them two keys.
 - **A session store is handed the key itself.** It is a live credential, and
-  payday does not hash it on the way. Store and look up a digest of it, or a copy
-  of the table is every session in it.
+  payday does not hash it on the way. Store and look up `authsession.Digest` of it,
+  or a copy of the table is every session in it.
+- **payday has no session store on a table.** `authsession.MemStore` is one
+  process's and `Sealed` is the cookie; a table is the app's, [held to the rules by
+  `authsession/storetest`](guide/testing.md#12-a-session-store-of-your-own).
 - **A sealed session says nothing of which app sealed it.** Any `authsession.Sealed`
   with the key opens it. Give each app, and each environment, a key of its own.
+- **The keys sessions are sealed under are read once.** `authsession.SealedFrom`
+  reads a file a reference names as the server starts, and not when it changes.
+  Restart to rotate, with the old key kept after the new one.
 - **A cookie a browser drops is not noticed.** `authsession.New` accepts a path
   other than `/` with a name that begins `__Host-`, and a sealed session of any
   size; a browser refuses the first and most refuse a cookie past about 4 KiB, and
@@ -208,6 +220,14 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`pd new` makes two sinks, and admission goes on one.** `cmd/serve.go` calls
   `pd.NewSink` for the ungated stack and again for the walled one. An app that adds
   [admission](guide/admission.md) installs it once and copies that sink.
+- **payday lists a tenant's tables and does not erase them.** `pd.Tables` says of
+  each table of the schema whether its rows are a tenant's, nobody's or payday's own
+  records, children before parents. There is no call that removes a tenant: how a
+  row says its tenant, what is kept, the transaction and the lines on the trail are
+  the app's ([a tenant leaving](guide/operator.md#5-a-hold-and-a-tenant-leaving)).
+- **`pd.Tables` holds what the schema makes.** A table the app makes beside it, with
+  SQL of its own, is not there. Tables whose keys go round in a circle are in no
+  order among themselves: clear a key of the circle before deleting.
 
 ## Live data, the past and meters
 
@@ -291,6 +311,15 @@ be](runtime.md#7-what-payday-does-not-do).
   newest write undone together with its line and its seal, nor a row taken out with
   every line and seal of it. What finds a line gone is what the archive holds: a
   line in a chunk is held by its manifest and checkpoints.
+- **Rows removed on a condition are removed by the app.** payday generates no
+  `EraseWhere`: the predicate, deleting a page at a time and the transaction are the
+  sweep's, which hands the identifiers to `pd.RecordErased`.
+- **Without a frame, a line about a row that is gone is filed by the trail in the
+  database.** `pd.RecordErased` then finds the tenant in the newest line about the row.
+  One whose lines have all left for the archive (or been discarded) is filed under no
+  tenant, where the deployment reads it and the tenant does not. Where rows can go
+  unwritten for longer than the trail is kept in the database, frame the context as
+  the row's tenant.
 - **Archiving signs what it finds.** A pass copies the lines as the database has
   them and does not check them first, so a line changed before then is signed as it
   was changed. Run `trail rows` on a schedule, let lines leave for the archive
@@ -396,9 +425,13 @@ be](runtime.md#7-what-payday-does-not-do).
   tracer and meter. A provider the configuration spells out has the processors it
   names and no others, and the default logger has none: name
   `resource/<service>` among them.
-- **`service.version` is not sent.** What `pd new` writes does not say which version
-  is running. Set `Version` in the `config.Service` that `cli/telemetry.go` hands to
-  `Otel.Build`, and it goes where `service.name` does.
+- **`service.version` is what the build was stamped with.** It is what the app's
+  `version` command answers, without the commit, and a build that has none sends
+  none. It goes where `service.name` does. To send another, set `Version` in the
+  `config.Service` that `cli/telemetry.go` hands to `Otel.Build`.
+- **`spin.Tolerate` only logs.** It waits no longer after a failure and counts none,
+  so a pass that fails every time is a warning each time and nothing else. Watch the
+  log for it, or have the pass count what you alert on.
 - **`grpc.health.v1` is not served.** `serve.Live` and `serve.Ready` are HTTP
   handlers, for the app to mount on a listener a probe reaches; what `pd new`
   writes mounts them at `/healthz` and `/readyz` of `server.http.addr`. payday lets
@@ -473,8 +506,19 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`client.addr` is a host and a port.** Not a Unix socket, which `server.addr` is
   not either, nor a gRPC target (`dns:///`, `xds:///`). A path behind a proxy is
   refused. Dial those with `grpc.NewClient`.
-- **`pd doctor` fails only on what stops a generation.** Everything else it finds
-  is printed and it exits 0. Read it; in CI it holds nothing back.
+- **`pd doctor` fails only on what stops a generation, unless it is told
+  `--strict`.** Without it, everything else is printed and it exits 0. With it,
+  anything found fails that `--accept FILE` does not list.
+- **`--accept` knows a finding by its sentence.** One that payday words
+  differently, or that names a version, a file or a line of yours that changed, is
+  not accepted any more, and `--strict` fails until the file holds the new one. Run
+  it on the same directory argument everywhere, and accept nothing that stops a
+  generation: that fails still.
+- **An app `pd new` just wrote has one finding.** `Holder.idp_subject`, in
+  `proto/ext/payday/holder.ext.proto`, does not say whether it is about a person, so
+  the CI `pd new` writes runs `pd doctor` without `--strict`. Declare it and add the
+  flag. An app with a sandbox builds that first: `wasm_exec.js` is ignored by git,
+  and its absence is a finding.
 - **What `pd new` wrote is the app's.** An upgrade does not touch those files, and
   only some are looked at by `pd doctor`. [Migrating](migrating.md) says what an
   app changes in them by hand.
@@ -488,11 +532,13 @@ be](runtime.md#7-what-payday-does-not-do).
   It builds with public modules only and holds no configuration. The built page is
   under the image's working directory, `/home/nonroot/ts/dist`, and a server started
   in another, or with a volume mounted over that one, finds no page. `.git`
-  is not in the build, so `version` answers the `VERSION` it was given and no commit,
-  commit time or word of uncommitted changes: pass `git describe --tags --always
-  --dirty`, which has the first and the last.
+  is not in the build, so `version` answers the `VERSION` and the `REVISION` it was
+  given, with no commit time, and says of uncommitted changes only what `VERSION`
+  does: pass `git describe --tags --always --dirty` as that.
 - **`pd new` writes one test.** `cmd/serve_test.go` adds a row and reads it back. It
   shows how an app is served in a test, and covers none of the app's rules.
+- **`pdtest.Cert` is one server's certificate.** It signs itself: there is no chain,
+  and it is no client's identity. A test about either makes its own.
 - **A request on stdin is read to 1 MiB.** Past that `REQ -` is cut, and fails as
   JSON that does not end. Send more in several calls.
 - **The Renovate preset is payday's `main`.** `github>lesomnus/payday//renovate/app`
@@ -517,6 +563,14 @@ be](runtime.md#7-what-payday-does-not-do).
   One that stays open while nothing arrives, a proxy that lost its server, is drawn
   as live. Where that matters, call `queries.forget()`, which reads again, on an
   event of the browser's such as `online`.
+- **A row somebody else added arrives by polling.** A `Watch` is about the rows its
+  filters name, so a list does not hear of one that was not there when the stream
+  opened. `useQuery(..., { every })` [reads it again on a
+  timer](guide/client.md#reading-it-again-on-a-timer), which is a call per interval
+  from each page that is open and not hidden.
+- **A list that grows is a query for each page.** `useList` reads every page it
+  has again after each write of the page's to that entity, takes no `every`, and
+  has no way back a page. Filter a list that would grow long.
 - **Which exports of `@lesomnus/payday` are for an app is not marked.** The ones
   the docs use are. A type it exports may gain a field or a member of a union, so
   leave a `default` in a `switch` over one.
@@ -539,6 +593,11 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The two halves of `grpc-dgram` are not compared.** The sandbox has one in Go
   and one from npm. A floor is checked for the page's, and nothing checks that the
   two fit. Move both in one change.
+- **`pd sandbox build` reads what a sandbox imports, not what is linked of it.** It
+  refuses the migration engine, payday's two database drivers for a process, and
+  what `--deny` names. What makes the linker keep more of a package it was given,
+  such as [a method called by index](client.md#what-it-costs-measured), it does not
+  see, nor the module's size. A build with `go build` itself is not checked.
 - **`pd doctor` does not check `@lesomnus/payday` for a sandbox.** It holds the
   package to the floor of the page `pd new` writes. A sandbox's page has a floor of
   its own, which only the install command `pd sandbox init` prints knows, and a page

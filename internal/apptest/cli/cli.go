@@ -34,6 +34,7 @@ import (
 	"github.com/lesomnus/xli"
 	"github.com/lesomnus/xli/cfg"
 	"github.com/lesomnus/xli/flg"
+	"github.com/lesomnus/xli/frm"
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
@@ -66,6 +67,7 @@ func Cmd(c *cmd.Config) *xli.Command {
 	// `version` needs no configuration, and is what somebody runs to ask a
 	// deployment whose configuration is wrong what build it is.
 	version := pdcmd.NewCmdVersion()
+	conf := cfg.NewCmdConfig(l)
 
 	return &xli.Command{
 		Name:  cmd.Name,
@@ -75,14 +77,14 @@ func Cmd(c *cmd.Config) *xli.Command {
 
 		Commands: []*xli.Command{
 			version,
-			cfg.NewCmdConfig(l),
+			conf,
 			NewCmdMigrate(c),
 			NewCmdServe(c),
 			NewCmdSearch(c),
 			NewCmdTrail(c),
 		},
 
-		Handler: xli.Chain(cfg.Load(l, version), xli.RequireSubcommand()),
+		Handler: xli.Chain(cfg.Load(l, version), observed(c, version, conf), xli.RequireSubcommand()),
 	}
 }
 
@@ -98,16 +100,8 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 		Brief: "answer requests",
 
 		Handler: xli.OnRun(func(ctx context.Context, _ *xli.Command, next xli.Next) error {
-			// Telemetry first, because everything after it logs. What
-			// `Build` answers with is a context carrying the providers, and
-			// what reads them is `grpcx` -- so a server built on a context
-			// this did not touch traces and logs into providers that discard.
-			ctx, done, err := Telemetry(ctx, c)
-			if err != nil {
-				return err
-			}
-			defer done()
-
+			// `ctx` carries the telemetry already ([observed], on the root), and
+			// `grpcx` reads it off what `Build` is given.
 			s, err := cmd.Build(ctx, *c)
 			if err != nil {
 				return err
@@ -296,4 +290,27 @@ func Telemetry(ctx context.Context, c *cmd.Config) (context.Context, func(), err
 	// the last batch, and a process that exits without it loses whatever that
 	// batch held. After everything else has stopped, for a second at most.
 	return ctx, func() { cmd.Stop.Telemetry(ctx, o) }, nil
+}
+
+// observed is [Telemetry] for the whole tree: built once on the way to whichever
+// command runs, and shut down once that command has returned. What payday logs
+// from `init` or `trail` is then where what it logs from `serve` is: on stderr,
+// or where `otel:` sends it, and on stdout in neither unless `otel:` says so.
+//
+// Not for `except`, nor what is below them. `config` runs on a configuration
+// that is wrong, to say what is wrong with it, and `version` reads none.
+func observed(c *cmd.Config, except ...*xli.Command) xli.Handler {
+	return xli.OnRunPass(func(ctx context.Context, _ *xli.Command, next xli.Next) error {
+		if v, ok := frm.From(ctx).Next().Cmd().(*xli.Command); ok && slices.Contains(except, v) {
+			return next(ctx)
+		}
+
+		ctx, done, err := Telemetry(ctx, c)
+		if err != nil {
+			return err
+		}
+		defer done()
+
+		return next(ctx)
+	})
 }

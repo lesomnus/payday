@@ -115,7 +115,7 @@ func TestRecheckOfASession(t *testing.T) {
 		v, cookie, err := s.Mint(t.Context(), authsession.Session{Id: actor.String(), Grant: frame.Whole()})
 		x.NoError(err)
 		a := newAsks()
-		a.handles(s.Recheck().Handle)
+		a.handles(s.Handler().Handle)
 
 		return s, a, v, metadata.NewIncomingContext(t.Context(), metadata.Pairs("cookie", cookie.String()))
 	}
@@ -131,12 +131,42 @@ func TestRecheckOfASession(t *testing.T) {
 		x.Zero(a.lines("msg=authenticated"), "a line for every asking")
 	})
 
-	bubble(t, "one nobody uses runs out at its own idle deadline", func(t *testing.T, x *require.Assertions) {
-		_, a, _, ctx := signedIn(t, x)
+	// Whatever the handler of the calls is made of, it is the one asked with.
+	for _, tc := range []struct {
+		name string
+		of   func(s *authsession.Sessions) auth.Handler
+	}{
+		{"alone", func(s *authsession.Sessions) auth.Handler { return s.Handler() }},
+		{"in a Seq", func(s *authsession.Sessions) auth.Handler { return auth.Seq(auth.MTls(), s.Handler()) }},
+		{"behind a wrapper", func(s *authsession.Sessions) auth.Handler {
+			h := auth.Seq(s.Handler(), auth.MTls())
+			return auth.HandlerFunc(func(ctx context.Context) (auth.Identity, error) { return h.Handle(ctx) })
+		}},
+		{"read by a handler of the app's", func(s *authsession.Sessions) auth.Handler {
+			return auth.HandlerFunc(func(ctx context.Context) (auth.Identity, error) {
+				v, err := s.Read(ctx, s.KeyOf(metadata.ValueFromIncomingContext(ctx, "cookie")))
+				return auth.Identity{Id: v.Id, Grant: v.Grant}, err
+			})
+		}},
+		{"asked with Recheck", func(s *authsession.Sessions) auth.Handler { return s.Recheck() }},
+	} {
+		bubble(t, "one nobody uses runs out at its own idle deadline, "+tc.name, func(t *testing.T, x *require.Assertions) {
+			s, a, _, ctx := signedIn(t, x)
+			a.handles(tc.of(s).Handle)
+
+			took, err := a.open(ctx, 2*time.Hour)
+			x.Equal(codes.Unauthenticated, status.Code(err), "%v", err)
+			x.Equal(30*time.Minute, took, "asking kept it alive")
+		})
+	}
+
+	bubble(t, "a call made meanwhile is use", func(t *testing.T, x *require.Assertions) {
+		s, a, _, ctx := signedIn(t, x)
+		time.AfterFunc(20*time.Minute, func() { _, _ = s.Handler().Handle(ctx) })
 
 		took, err := a.open(ctx, 2*time.Hour)
 		x.Equal(codes.Unauthenticated, status.Code(err), "%v", err)
-		x.Equal(30*time.Minute, took, "asking kept it alive")
+		x.Equal(50*time.Minute, took)
 	})
 }
 

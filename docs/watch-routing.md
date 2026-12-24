@@ -139,7 +139,8 @@ images; no adapter may coalesce them by row ID.
 
 Applications upgrading a database with data must regenerate with this payday
 and migrate it before starting other servers or drainers built with it: the
-app's own `Migrate` runs in a `serve` with `db.migrate: true`, and a deployment
+app's own `Migrate` runs in `<app> migrate` and in a `serve` with
+`db.migrate: true`, and a deployment
 with migration files applies them ([migrations](guide/server.md#migrations)). The
 outbox adds nullable `routes` and `signal` columns. Rows without metadata use
 broad delivery. No broker or outbox acknowledgement means a client consumed the

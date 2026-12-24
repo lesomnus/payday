@@ -333,6 +333,45 @@ message Entity {
   // See [Entity.Search.fields] for what may be named and why.
   Search search = 13;
 
+  // Closed says which generated writes of this entity are not for callers:
+  // what writes the row is an operation of the app's own.
+  //
+  //	closed: {
+  //	  add: {why: "a release makes one"}
+  //	  erase: {why: "a revision is superseded, and never erased"}
+  //	}
+  //
+  // A verb named here is refused with Unimplemented, whoever asks, by the layer
+  // `pd.ClosedBuild` stacks, and the app's command line has no command for it.
+  // One not named is as it was.
+  //
+  // It is not the same as leaving the verb out of the entity's `rpc`: the
+  // generated method is there, and the app's operation writes through it, on
+  // the servers beneath that layer.
+  //
+  // `global: {}` closes every write of an entity in no tenant already, at the
+  // gate; `global: {writes: {}}` opens them all, and this closes one of them.
+  Closed closed = 14;
+
+  // Closed has a field for each generated write, named as the entity's `rpc`
+  // names it. See [Entity.closed].
+  message Closed {
+    // Add is `AddMany` as well, where the entity has one, as it is in `rpc`:
+    // an entity whose rows no caller adds is not one whose rows a caller adds
+    // several at a time.
+    Verb add = 1;
+    Verb patch = 2;
+    Verb apply = 3;
+    Verb erase = 4;
+
+    message Verb {
+      // Why says what writes the row instead, or that nothing does. The
+      // refusal ends with it, so it is for whoever made the call. It may be
+      // left out.
+      string why = 1;
+    }
+  }
+
   // Search is the fields a search matches. See [Entity.search].
   message Search {
     // Fields are the entity's own fields, by name: a string -- the header's

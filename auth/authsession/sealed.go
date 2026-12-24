@@ -11,10 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
-	"github.com/lesomnus/payday/auth"
-	"github.com/lesomnus/payday/pdpb"
+	"github.com/lesomnus/xli/cfg/ref"
 )
 
 // Sealed is the session in the cookie: a [Store] with nothing to store.
@@ -74,6 +71,34 @@ func NewSealed(keys ...[]byte) (*Sealed, error) {
 	return s, nil
 }
 
+// SealedFrom is [NewSealed] with the keys as a configuration names them: each
+// is [KeySize] bytes in standard base64, which is what
+// `openssl rand -base64 32` prints, written there or kept where a reference
+// says. The first seals and every one opens.
+//
+//	Seal []ref.String `yaml:"seal"` // ["${file:/run/secrets/session}"]
+//
+// They are read now and not again, so rotating one takes a restart. No keys, one
+// that names nothing and one that does not read are each an error, which says
+// which of them it is and nothing of what it held.
+func SealedFrom(keys ...ref.String) (*Sealed, error) {
+	ks := make([][]byte, len(keys))
+	for i, r := range keys {
+		v, err := r.Value()
+		if err != nil {
+			return nil, fmt.Errorf("authsession: sealed: key %d: %w", i, err)
+		}
+		if v == "" {
+			return nil, fmt.Errorf("authsession: sealed: key %d names nothing", i)
+		}
+		if ks[i], err = base64.StdEncoding.DecodeString(v); err != nil {
+			return nil, fmt.Errorf("authsession: sealed: key %d is not base64", i)
+		}
+	}
+
+	return NewSealed(ks...)
+}
+
 // sealed is what goes under the seal. The grant is the wire form `auth` already
 // has for it, so a Grant round-trips without this package learning its shape.
 type sealed struct {
@@ -88,11 +113,7 @@ type sealed struct {
 
 // Seal answers with the session as a key.
 func (s *Sealed) Seal(v Session) (string, error) {
-	id, err := auth.Introspection(auth.Identity{Grant: v.Grant})
-	if err != nil {
-		return "", err
-	}
-	grant, err := proto.Marshal(id.GetGrant())
+	grant, err := MarshalGrant(v.Grant)
 	if err != nil {
 		return "", err
 	}
@@ -161,16 +182,8 @@ func (s *Sealed) Get(ctx context.Context, key string) (Session, error) {
 	if body.Expires != 0 {
 		v.Expires = time.Unix(body.Expires, 0)
 	}
-	if len(body.Grant) > 0 {
-		g := &pdpb.Grant{}
-		if err := proto.Unmarshal(body.Grant, g); err != nil {
-			return Session{}, ErrNoSession
-		}
-		id, err := auth.IdentityFrom(pdpb.TokenIntrospectResponse_builder{Grant: g}.Build())
-		if err != nil {
-			return Session{}, ErrNoSession
-		}
-		v.Grant = id.Grant
+	if v.Grant, err = UnmarshalGrant(body.Grant); err != nil {
+		return Session{}, ErrNoSession
 	}
 
 	return v, nil

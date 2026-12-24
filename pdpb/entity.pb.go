@@ -158,6 +158,7 @@ type Entity struct {
 	xxx_hidden_Formerly *[]*Entity_Former      `protobuf:"bytes,11,rep,name=formerly"`
 	xxx_hidden_Columns  *[]*Entity_Column      `protobuf:"bytes,12,rep,name=columns"`
 	xxx_hidden_Search   *Entity_Search         `protobuf:"bytes,13,opt,name=search"`
+	xxx_hidden_Closed   *Entity_Closed         `protobuf:"bytes,14,opt,name=closed"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -288,6 +289,13 @@ func (x *Entity) GetSearch() *Entity_Search {
 	return nil
 }
 
+func (x *Entity) GetClosed() *Entity_Closed {
+	if x != nil {
+		return x.xxx_hidden_Closed
+	}
+	return nil
+}
+
 func (x *Entity) SetDomain(v uint32) {
 	x.xxx_hidden_Domain = v
 }
@@ -350,6 +358,10 @@ func (x *Entity) SetColumns(v []*Entity_Column) {
 
 func (x *Entity) SetSearch(v *Entity_Search) {
 	x.xxx_hidden_Search = v
+}
+
+func (x *Entity) SetClosed(v *Entity_Closed) {
+	x.xxx_hidden_Closed = v
 }
 
 func (x *Entity) HasTenancy() bool {
@@ -418,6 +430,13 @@ func (x *Entity) HasSearch() bool {
 	return x.xxx_hidden_Search != nil
 }
 
+func (x *Entity) HasClosed() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Closed != nil
+}
+
 func (x *Entity) ClearTenancy() {
 	x.xxx_hidden_Tenancy = nil
 }
@@ -458,6 +477,10 @@ func (x *Entity) ClearTrail() {
 
 func (x *Entity) ClearSearch() {
 	x.xxx_hidden_Search = nil
+}
+
+func (x *Entity) ClearClosed() {
+	x.xxx_hidden_Closed = nil
 }
 
 const Entity_Tenancy_not_set_case case_Entity_Tenancy = 0
@@ -653,6 +676,25 @@ type Entity_builder struct {
 	//
 	// See [Entity.Search.fields] for what may be named and why.
 	Search *Entity_Search
+	// Closed says which generated writes of this entity are not for callers:
+	// what writes the row is an operation of the app's own.
+	//
+	//	closed: {
+	//	  add: {why: "a release makes one"}
+	//	  erase: {why: "a revision is superseded, and never erased"}
+	//	}
+	//
+	// A verb named here is refused with Unimplemented, whoever asks, by the layer
+	// `pd.ClosedBuild` stacks, and the app's command line has no command for it.
+	// One not named is as it was.
+	//
+	// It is not the same as leaving the verb out of the entity's `rpc`: the
+	// generated method is there, and the app's operation writes through it, on
+	// the servers beneath that layer.
+	//
+	// `global: {}` closes every write of an entity in no tenant already, at the
+	// gate; `global: {writes: {}}` opens them all, and this closes one of them.
+	Closed *Entity_Closed
 }
 
 func (b0 Entity_builder) Build() *Entity {
@@ -678,6 +720,7 @@ func (b0 Entity_builder) Build() *Entity {
 	x.xxx_hidden_Formerly = &b.Formerly
 	x.xxx_hidden_Columns = &b.Columns
 	x.xxx_hidden_Search = b.Search
+	x.xxx_hidden_Closed = b.Closed
 	return m0
 }
 
@@ -1468,6 +1511,154 @@ func (*entity_Trail_Recorded_) isEntity_Trail_How() {}
 
 func (*entity_Trail_Off_) isEntity_Trail_How() {}
 
+// Closed has a field for each generated write, named as the entity's `rpc`
+// names it. See [Entity.closed].
+type Entity_Closed struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Add   *Entity_Closed_Verb    `protobuf:"bytes,1,opt,name=add"`
+	xxx_hidden_Patch *Entity_Closed_Verb    `protobuf:"bytes,2,opt,name=patch"`
+	xxx_hidden_Apply *Entity_Closed_Verb    `protobuf:"bytes,3,opt,name=apply"`
+	xxx_hidden_Erase *Entity_Closed_Verb    `protobuf:"bytes,4,opt,name=erase"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Entity_Closed) Reset() {
+	*x = Entity_Closed{}
+	mi := &file_payday_entity_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Entity_Closed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Entity_Closed) ProtoMessage() {}
+
+func (x *Entity_Closed) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_entity_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *Entity_Closed) GetAdd() *Entity_Closed_Verb {
+	if x != nil {
+		return x.xxx_hidden_Add
+	}
+	return nil
+}
+
+func (x *Entity_Closed) GetPatch() *Entity_Closed_Verb {
+	if x != nil {
+		return x.xxx_hidden_Patch
+	}
+	return nil
+}
+
+func (x *Entity_Closed) GetApply() *Entity_Closed_Verb {
+	if x != nil {
+		return x.xxx_hidden_Apply
+	}
+	return nil
+}
+
+func (x *Entity_Closed) GetErase() *Entity_Closed_Verb {
+	if x != nil {
+		return x.xxx_hidden_Erase
+	}
+	return nil
+}
+
+func (x *Entity_Closed) SetAdd(v *Entity_Closed_Verb) {
+	x.xxx_hidden_Add = v
+}
+
+func (x *Entity_Closed) SetPatch(v *Entity_Closed_Verb) {
+	x.xxx_hidden_Patch = v
+}
+
+func (x *Entity_Closed) SetApply(v *Entity_Closed_Verb) {
+	x.xxx_hidden_Apply = v
+}
+
+func (x *Entity_Closed) SetErase(v *Entity_Closed_Verb) {
+	x.xxx_hidden_Erase = v
+}
+
+func (x *Entity_Closed) HasAdd() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Add != nil
+}
+
+func (x *Entity_Closed) HasPatch() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Patch != nil
+}
+
+func (x *Entity_Closed) HasApply() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Apply != nil
+}
+
+func (x *Entity_Closed) HasErase() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Erase != nil
+}
+
+func (x *Entity_Closed) ClearAdd() {
+	x.xxx_hidden_Add = nil
+}
+
+func (x *Entity_Closed) ClearPatch() {
+	x.xxx_hidden_Patch = nil
+}
+
+func (x *Entity_Closed) ClearApply() {
+	x.xxx_hidden_Apply = nil
+}
+
+func (x *Entity_Closed) ClearErase() {
+	x.xxx_hidden_Erase = nil
+}
+
+type Entity_Closed_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Add is `AddMany` as well, where the entity has one, as it is in `rpc`:
+	// an entity whose rows no caller adds is not one whose rows a caller adds
+	// several at a time.
+	Add   *Entity_Closed_Verb
+	Patch *Entity_Closed_Verb
+	Apply *Entity_Closed_Verb
+	Erase *Entity_Closed_Verb
+}
+
+func (b0 Entity_Closed_builder) Build() *Entity_Closed {
+	m0 := &Entity_Closed{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Add = b.Add
+	x.xxx_hidden_Patch = b.Patch
+	x.xxx_hidden_Apply = b.Apply
+	x.xxx_hidden_Erase = b.Erase
+	return m0
+}
+
 // Search is the fields a search matches. See [Entity.search].
 type Entity_Search struct {
 	state             protoimpl.MessageState `protogen:"opaque.v1"`
@@ -1478,7 +1669,7 @@ type Entity_Search struct {
 
 func (x *Entity_Search) Reset() {
 	*x = Entity_Search{}
-	mi := &file_payday_entity_proto_msgTypes[5]
+	mi := &file_payday_entity_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1490,7 +1681,7 @@ func (x *Entity_Search) String() string {
 func (*Entity_Search) ProtoMessage() {}
 
 func (x *Entity_Search) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[5]
+	mi := &file_payday_entity_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1569,7 +1760,7 @@ type Entity_Column struct {
 
 func (x *Entity_Column) Reset() {
 	*x = Entity_Column{}
-	mi := &file_payday_entity_proto_msgTypes[6]
+	mi := &file_payday_entity_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1581,7 +1772,7 @@ func (x *Entity_Column) String() string {
 func (*Entity_Column) ProtoMessage() {}
 
 func (x *Entity_Column) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[6]
+	mi := &file_payday_entity_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1655,7 +1846,7 @@ type Entity_Former struct {
 
 func (x *Entity_Former) Reset() {
 	*x = Entity_Former{}
-	mi := &file_payday_entity_proto_msgTypes[7]
+	mi := &file_payday_entity_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1667,7 +1858,7 @@ func (x *Entity_Former) String() string {
 func (*Entity_Former) ProtoMessage() {}
 
 func (x *Entity_Former) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[7]
+	mi := &file_payday_entity_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1743,7 +1934,7 @@ type Entity_Global struct {
 
 func (x *Entity_Global) Reset() {
 	*x = Entity_Global{}
-	mi := &file_payday_entity_proto_msgTypes[8]
+	mi := &file_payday_entity_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1755,7 +1946,7 @@ func (x *Entity_Global) String() string {
 func (*Entity_Global) ProtoMessage() {}
 
 func (x *Entity_Global) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[8]
+	mi := &file_payday_entity_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1824,7 +2015,7 @@ type Entity_Erase struct {
 
 func (x *Entity_Erase) Reset() {
 	*x = Entity_Erase{}
-	mi := &file_payday_entity_proto_msgTypes[9]
+	mi := &file_payday_entity_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1836,7 +2027,7 @@ func (x *Entity_Erase) String() string {
 func (*Entity_Erase) ProtoMessage() {}
 
 func (x *Entity_Erase) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[9]
+	mi := &file_payday_entity_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1914,7 +2105,7 @@ type Entity_Hard struct {
 
 func (x *Entity_Hard) Reset() {
 	*x = Entity_Hard{}
-	mi := &file_payday_entity_proto_msgTypes[10]
+	mi := &file_payday_entity_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1926,7 +2117,7 @@ func (x *Entity_Hard) String() string {
 func (*Entity_Hard) ProtoMessage() {}
 
 func (x *Entity_Hard) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[10]
+	mi := &file_payday_entity_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1975,7 +2166,7 @@ type Entity_List struct {
 
 func (x *Entity_List) Reset() {
 	*x = Entity_List{}
-	mi := &file_payday_entity_proto_msgTypes[11]
+	mi := &file_payday_entity_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1987,7 +2178,7 @@ func (x *Entity_List) String() string {
 func (*Entity_List) ProtoMessage() {}
 
 func (x *Entity_List) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[11]
+	mi := &file_payday_entity_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2213,7 +2404,7 @@ type Entity_NamedOrder struct {
 
 func (x *Entity_NamedOrder) Reset() {
 	*x = Entity_NamedOrder{}
-	mi := &file_payday_entity_proto_msgTypes[12]
+	mi := &file_payday_entity_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2225,7 +2416,7 @@ func (x *Entity_NamedOrder) String() string {
 func (*Entity_NamedOrder) ProtoMessage() {}
 
 func (x *Entity_NamedOrder) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[12]
+	mi := &file_payday_entity_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2296,7 +2487,7 @@ type Entity_Watch struct {
 
 func (x *Entity_Watch) Reset() {
 	*x = Entity_Watch{}
-	mi := &file_payday_entity_proto_msgTypes[13]
+	mi := &file_payday_entity_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2308,7 +2499,7 @@ func (x *Entity_Watch) String() string {
 func (*Entity_Watch) ProtoMessage() {}
 
 func (x *Entity_Watch) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[13]
+	mi := &file_payday_entity_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2353,7 +2544,7 @@ type Entity_Order struct {
 
 func (x *Entity_Order) Reset() {
 	*x = Entity_Order{}
-	mi := &file_payday_entity_proto_msgTypes[14]
+	mi := &file_payday_entity_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2365,7 +2556,7 @@ func (x *Entity_Order) String() string {
 func (*Entity_Order) ProtoMessage() {}
 
 func (x *Entity_Order) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[14]
+	mi := &file_payday_entity_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2435,7 +2626,7 @@ type Entity_Trail_Recorded struct {
 
 func (x *Entity_Trail_Recorded) Reset() {
 	*x = Entity_Trail_Recorded{}
-	mi := &file_payday_entity_proto_msgTypes[15]
+	mi := &file_payday_entity_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2447,7 +2638,7 @@ func (x *Entity_Trail_Recorded) String() string {
 func (*Entity_Trail_Recorded) ProtoMessage() {}
 
 func (x *Entity_Trail_Recorded) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[15]
+	mi := &file_payday_entity_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2479,7 +2670,7 @@ type Entity_Trail_Off struct {
 
 func (x *Entity_Trail_Off) Reset() {
 	*x = Entity_Trail_Off{}
-	mi := &file_payday_entity_proto_msgTypes[16]
+	mi := &file_payday_entity_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2491,7 +2682,7 @@ func (x *Entity_Trail_Off) String() string {
 func (*Entity_Trail_Off) ProtoMessage() {}
 
 func (x *Entity_Trail_Off) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[16]
+	mi := &file_payday_entity_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2530,6 +2721,66 @@ func (b0 Entity_Trail_Off_builder) Build() *Entity_Trail_Off {
 	return m0
 }
 
+type Entity_Closed_Verb struct {
+	state          protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Why string                 `protobuf:"bytes,1,opt,name=why"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *Entity_Closed_Verb) Reset() {
+	*x = Entity_Closed_Verb{}
+	mi := &file_payday_entity_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Entity_Closed_Verb) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Entity_Closed_Verb) ProtoMessage() {}
+
+func (x *Entity_Closed_Verb) ProtoReflect() protoreflect.Message {
+	mi := &file_payday_entity_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *Entity_Closed_Verb) GetWhy() string {
+	if x != nil {
+		return x.xxx_hidden_Why
+	}
+	return ""
+}
+
+func (x *Entity_Closed_Verb) SetWhy(v string) {
+	x.xxx_hidden_Why = v
+}
+
+type Entity_Closed_Verb_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Why says what writes the row instead, or that nothing does. The
+	// refusal ends with it, so it is for whoever made the call. It may be
+	// left out.
+	Why string
+}
+
+func (b0 Entity_Closed_Verb_builder) Build() *Entity_Closed_Verb {
+	m0 := &Entity_Closed_Verb{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Why = b.Why
+	return m0
+}
+
 type Entity_Global_Writes struct {
 	state         protoimpl.MessageState `protogen:"opaque.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -2538,7 +2789,7 @@ type Entity_Global_Writes struct {
 
 func (x *Entity_Global_Writes) Reset() {
 	*x = Entity_Global_Writes{}
-	mi := &file_payday_entity_proto_msgTypes[17]
+	mi := &file_payday_entity_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2550,7 +2801,7 @@ func (x *Entity_Global_Writes) String() string {
 func (*Entity_Global_Writes) ProtoMessage() {}
 
 func (x *Entity_Global_Writes) ProtoReflect() protoreflect.Message {
-	mi := &file_payday_entity_proto_msgTypes[17]
+	mi := &file_payday_entity_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2577,7 +2828,7 @@ var File_payday_entity_proto protoreflect.FileDescriptor
 
 const file_payday_entity_proto_rawDesc = "" +
 	"\n" +
-	"\x13payday/entity.proto\x12\x06payday\x1a\rorm/ref.proto\"\x80\f\n" +
+	"\x13payday/entity.proto\x12\x06payday\x1a\rorm/ref.proto\"\x98\x0e\n" +
 	"\x06Entity\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\rR\x06domain\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -2592,7 +2843,8 @@ const file_payday_entity_proto_rawDesc = "" +
 	" \x01(\v2\x14.payday.Entity.TrailR\x05trail\x121\n" +
 	"\bformerly\x18\v \x03(\v2\x15.payday.Entity.FormerR\bformerly\x12/\n" +
 	"\acolumns\x18\f \x03(\v2\x15.payday.Entity.ColumnR\acolumns\x12-\n" +
-	"\x06search\x18\r \x01(\v2\x15.payday.Entity.SearchR\x06search\x1a\b\n" +
+	"\x06search\x18\r \x01(\v2\x15.payday.Entity.SearchR\x06search\x12-\n" +
+	"\x06closed\x18\x0e \x01(\v2\x15.payday.Entity.ClosedR\x06closed\x1a\b\n" +
 	"\x06Tenant\x1a`\n" +
 	"\bTenanted\x12\x10\n" +
 	"\x03via\x18\x01 \x01(\tR\x03via\x12\x14\n" +
@@ -2606,7 +2858,14 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\bRecorded\x1a\x17\n" +
 	"\x03Off\x12\x10\n" +
 	"\x03why\x18\x01 \x01(\tR\x03whyB\x05\n" +
-	"\x03how\x1a \n" +
+	"\x03how\x1a\xe6\x01\n" +
+	"\x06Closed\x12,\n" +
+	"\x03add\x18\x01 \x01(\v2\x1a.payday.Entity.Closed.VerbR\x03add\x120\n" +
+	"\x05patch\x18\x02 \x01(\v2\x1a.payday.Entity.Closed.VerbR\x05patch\x120\n" +
+	"\x05apply\x18\x03 \x01(\v2\x1a.payday.Entity.Closed.VerbR\x05apply\x120\n" +
+	"\x05erase\x18\x04 \x01(\v2\x1a.payday.Entity.Closed.VerbR\x05erase\x1a\x18\n" +
+	"\x04Verb\x12\x10\n" +
+	"\x03why\x18\x01 \x01(\tR\x03why\x1a \n" +
 	"\x06Search\x12\x16\n" +
 	"\x06fields\x18\x01 \x03(\tR\x06fields\x1aH\n" +
 	"\x06Column\x12\x14\n" +
@@ -2670,7 +2929,7 @@ const file_payday_entity_proto_rawDesc = "" +
 	"\x0eOWN_STORE_MARK\x10\x0fB&Z\x1fgithub.com/lesomnus/payday/pdpb\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
 var file_payday_entity_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_payday_entity_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_payday_entity_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_payday_entity_proto_goTypes = []any{
 	(Own)(0),                      // 0: payday.Own
 	(*Entity)(nil),                // 1: payday.Entity
@@ -2678,49 +2937,56 @@ var file_payday_entity_proto_goTypes = []any{
 	(*Entity_Tenant)(nil),         // 3: payday.Entity.Tenant
 	(*Entity_Tenanted)(nil),       // 4: payday.Entity.Tenanted
 	(*Entity_Trail)(nil),          // 5: payday.Entity.Trail
-	(*Entity_Search)(nil),         // 6: payday.Entity.Search
-	(*Entity_Column)(nil),         // 7: payday.Entity.Column
-	(*Entity_Former)(nil),         // 8: payday.Entity.Former
-	(*Entity_Global)(nil),         // 9: payday.Entity.Global
-	(*Entity_Erase)(nil),          // 10: payday.Entity.Erase
-	(*Entity_Hard)(nil),           // 11: payday.Entity.Hard
-	(*Entity_List)(nil),           // 12: payday.Entity.List
-	(*Entity_NamedOrder)(nil),     // 13: payday.Entity.NamedOrder
-	(*Entity_Watch)(nil),          // 14: payday.Entity.Watch
-	(*Entity_Order)(nil),          // 15: payday.Entity.Order
-	(*Entity_Trail_Recorded)(nil), // 16: payday.Entity.Trail.Recorded
-	(*Entity_Trail_Off)(nil),      // 17: payday.Entity.Trail.Off
-	(*Entity_Global_Writes)(nil),  // 18: payday.Entity.Global.Writes
-	(*ormpb.Ref)(nil),             // 19: orm.Ref
+	(*Entity_Closed)(nil),         // 6: payday.Entity.Closed
+	(*Entity_Search)(nil),         // 7: payday.Entity.Search
+	(*Entity_Column)(nil),         // 8: payday.Entity.Column
+	(*Entity_Former)(nil),         // 9: payday.Entity.Former
+	(*Entity_Global)(nil),         // 10: payday.Entity.Global
+	(*Entity_Erase)(nil),          // 11: payday.Entity.Erase
+	(*Entity_Hard)(nil),           // 12: payday.Entity.Hard
+	(*Entity_List)(nil),           // 13: payday.Entity.List
+	(*Entity_NamedOrder)(nil),     // 14: payday.Entity.NamedOrder
+	(*Entity_Watch)(nil),          // 15: payday.Entity.Watch
+	(*Entity_Order)(nil),          // 16: payday.Entity.Order
+	(*Entity_Trail_Recorded)(nil), // 17: payday.Entity.Trail.Recorded
+	(*Entity_Trail_Off)(nil),      // 18: payday.Entity.Trail.Off
+	(*Entity_Closed_Verb)(nil),    // 19: payday.Entity.Closed.Verb
+	(*Entity_Global_Writes)(nil),  // 20: payday.Entity.Global.Writes
+	(*ormpb.Ref)(nil),             // 21: orm.Ref
 }
 var file_payday_entity_proto_depIdxs = []int32{
 	3,  // 0: payday.Entity.tenant:type_name -> payday.Entity.Tenant
 	4,  // 1: payday.Entity.tenanted:type_name -> payday.Entity.Tenanted
-	9,  // 2: payday.Entity.global:type_name -> payday.Entity.Global
-	12, // 3: payday.Entity.list:type_name -> payday.Entity.List
-	14, // 4: payday.Entity.watch:type_name -> payday.Entity.Watch
-	10, // 5: payday.Entity.erase:type_name -> payday.Entity.Erase
+	10, // 2: payday.Entity.global:type_name -> payday.Entity.Global
+	13, // 3: payday.Entity.list:type_name -> payday.Entity.List
+	15, // 4: payday.Entity.watch:type_name -> payday.Entity.Watch
+	11, // 5: payday.Entity.erase:type_name -> payday.Entity.Erase
 	0,  // 6: payday.Entity.own:type_name -> payday.Own
 	5,  // 7: payday.Entity.trail:type_name -> payday.Entity.Trail
-	8,  // 8: payday.Entity.formerly:type_name -> payday.Entity.Former
-	7,  // 9: payday.Entity.columns:type_name -> payday.Entity.Column
-	6,  // 10: payday.Entity.search:type_name -> payday.Entity.Search
-	16, // 11: payday.Entity.Trail.recorded:type_name -> payday.Entity.Trail.Recorded
-	17, // 12: payday.Entity.Trail.off:type_name -> payday.Entity.Trail.Off
-	18, // 13: payday.Entity.Global.writes:type_name -> payday.Entity.Global.Writes
-	11, // 14: payday.Entity.Erase.hard:type_name -> payday.Entity.Hard
-	15, // 15: payday.Entity.List.order:type_name -> payday.Entity.Order
-	19, // 16: payday.Entity.List.with:type_name -> orm.Ref
-	19, // 17: payday.Entity.List.by:type_name -> orm.Ref
-	13, // 18: payday.Entity.List.orders:type_name -> payday.Entity.NamedOrder
-	19, // 19: payday.Entity.List.range:type_name -> orm.Ref
-	15, // 20: payday.Entity.NamedOrder.order:type_name -> payday.Entity.Order
-	19, // 21: payday.Entity.Order.field:type_name -> orm.Ref
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	9,  // 8: payday.Entity.formerly:type_name -> payday.Entity.Former
+	8,  // 9: payday.Entity.columns:type_name -> payday.Entity.Column
+	7,  // 10: payday.Entity.search:type_name -> payday.Entity.Search
+	6,  // 11: payday.Entity.closed:type_name -> payday.Entity.Closed
+	17, // 12: payday.Entity.Trail.recorded:type_name -> payday.Entity.Trail.Recorded
+	18, // 13: payday.Entity.Trail.off:type_name -> payday.Entity.Trail.Off
+	19, // 14: payday.Entity.Closed.add:type_name -> payday.Entity.Closed.Verb
+	19, // 15: payday.Entity.Closed.patch:type_name -> payday.Entity.Closed.Verb
+	19, // 16: payday.Entity.Closed.apply:type_name -> payday.Entity.Closed.Verb
+	19, // 17: payday.Entity.Closed.erase:type_name -> payday.Entity.Closed.Verb
+	20, // 18: payday.Entity.Global.writes:type_name -> payday.Entity.Global.Writes
+	12, // 19: payday.Entity.Erase.hard:type_name -> payday.Entity.Hard
+	16, // 20: payday.Entity.List.order:type_name -> payday.Entity.Order
+	21, // 21: payday.Entity.List.with:type_name -> orm.Ref
+	21, // 22: payday.Entity.List.by:type_name -> orm.Ref
+	14, // 23: payday.Entity.List.orders:type_name -> payday.Entity.NamedOrder
+	21, // 24: payday.Entity.List.range:type_name -> orm.Ref
+	16, // 25: payday.Entity.NamedOrder.order:type_name -> payday.Entity.Order
+	21, // 26: payday.Entity.Order.field:type_name -> orm.Ref
+	27, // [27:27] is the sub-list for method output_type
+	27, // [27:27] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_payday_entity_proto_init() }
@@ -2743,7 +3009,7 @@ func file_payday_entity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_payday_entity_proto_rawDesc), len(file_payday_entity_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   18,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

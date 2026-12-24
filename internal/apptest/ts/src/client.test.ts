@@ -7,15 +7,18 @@
  * and the only way to find that out is to send bytes.
  */
 
+import { create } from '@bufbuild/protobuf'
 import { createGrpcTransport } from '@connectrpc/connect-node'
 import { ConnectError, Code } from '@connectrpc/connect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { pdid, slug } from '@lesomnus/payday'
+import { all } from '@lesomnus/payday/page'
 import * as pderr from '@lesomnus/payday/pderr'
 
 import { Store } from '@lesomnus/payday/store'
 
+import { RobotListRequestSchema } from '../gen/app/robot_svc_pb.js'
 import { app, type App } from './client.js'
 import { start, type Server } from './testsrv.js'
 import { entities, Robot, Tenant } from '../gen/entities.js'
@@ -72,6 +75,23 @@ describe('the generated descriptors describe the same server', () => {
 		const id = pdid.from(tenant.id)
 		expect(id.domain).toBe(TenantDomain)
 		expect(pdid.domainName(id.domain)).toBe('tenant')
+	})
+
+	it('walks every page of a list, the request an init object or a message', async () => {
+		const tenant = await c.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } })
+		const made: string[] = []
+		for (const alias of ['walk-1', 'walk-2', 'walk-3']) {
+			made.push(pdid.text((await c.robot.add({ tenant: { key: { case: 'id', value: tenant.id } }, alias })).id))
+		}
+
+		const req = { filters: [{ tenant: { key: { case: 'id' as const, value: tenant.id } } }], size: 1 }
+		for (const v of [req, create(RobotListRequestSchema, req)]) {
+			const got: string[] = []
+			for await (const robot of all(c.robot.list, v)) got.push(pdid.text(robot.id))
+
+			expect(got).toEqual(expect.arrayContaining(made))
+			expect(new Set(got).size).toBe(got.length)
+		}
 	})
 
 	it('reaches an entity from a package of its own', async () => {

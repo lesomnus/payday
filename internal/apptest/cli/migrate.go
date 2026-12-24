@@ -21,13 +21,6 @@ func NewCmdMigrate(c *cmd.Config) *xli.Command {
 		Brief: "bring the database into this build's shape",
 
 		Handler: xli.OnRun(func(ctx context.Context, self *xli.Command, next xli.Next) error {
-			// For the log: a migration says there that it waits for another.
-			ctx, done, err := Telemetry(ctx, c)
-			if err != nil {
-				return err
-			}
-			defer done()
-
 			db, dialect, err := c.Db.Open(ctx)
 			if err != nil {
 				return err

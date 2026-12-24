@@ -38,6 +38,45 @@ func (f Finding) String() string {
 	return f.What + "\n\n    " + strings.ReplaceAll(f.Fix, "\n", "\n    ") + "\n"
 }
 
+// unaccepted splits what was found into what is left to answer for and the lines of
+// `list` that name nothing found. A line is the first line of a [Finding.What];
+// an empty one, and one that starts with `#`, is neither.
+//
+// By the sentence, and not by an identifier each finding would then have to
+// keep: a payday that rewords one makes the list say too little, which fails,
+// and the new sentence is on the screen to be copied.
+//
+// What stops a generation is left whatever the list says, since there is no
+// deciding to live with it.
+func unaccepted(vs []Finding, list string) (left []Finding, stale []string) {
+	lines := map[string]bool{}
+	for v := range strings.Lines(list) {
+		if v = strings.TrimSpace(v); v != "" && !strings.HasPrefix(v, "#") {
+			lines[v] = false
+		}
+	}
+	for _, v := range vs {
+		what, _, _ := strings.Cut(v.What, "\n")
+		what = strings.TrimSpace(what)
+
+		_, ok := lines[what]
+		if ok {
+			lines[what] = true
+		}
+		if !ok || v.Fatal {
+			left = append(left, v)
+		}
+	}
+	for v, used := range lines {
+		if !used {
+			stale = append(stale, v)
+		}
+	}
+	slices.Sort(stale)
+
+	return left, stale
+}
+
 // tools are what a generation shells out to.
 //
 // They are the app's own tool directives rather than payday's, and that is the

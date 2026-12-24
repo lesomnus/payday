@@ -257,7 +257,30 @@ got, err := policy.PurgeTenant(ctx, pd.TrailStore(db), tenant)
 It refuses while a hold is on, and answers what another tenant's hold kept of
 the rows the two of them share.
 
-Or it **retires**, `trail.Policy.RetireTenant`, which is the same but for what
+That is its trail. Its rows are the app's to remove, and `pd.Tables` is which
+tables they are in: every table of the schema, payday's own among them, in the
+order rows can be deleted in. `pd gen` writes it, so a table payday or you add is
+in it without a list of yours to keep.
+
+```go
+for _, t := range pd.Tables { // slices.Backward(pd.Tables) to write them back
+	switch t.Of {
+	case tables.OfTenant:
+		// Remove the tenant's rows of t.Name, and put them on the trail with
+		// pd.RecordErased. The last of these is the tenant's own table.
+	case tables.Global: // no tenant's
+	case tables.OfPayday: // payday's own records: PurgeTenant takes what is the tenant's
+	}
+}
+```
+
+payday lists them and does not remove them. How a row says its tenant, by a column
+or by a path of edges, is what your schema declared; a table you made beside the
+schema is not in the list; and what you keep is your contract's to say
+([limits](../limits.md#tenancy-and-authorization)).
+
+Or the tenant **retires**, `trail.Policy.RetireTenant`, which does to its trail
+what `PurgeTenant` does, but for what
 the deployment's floors are on: `audit.min` and `audit.by.<kind>.min` are what
 the deployment owes whoever it answers to — the access record PIPA has a
 processor keep for a year — and a purge takes that with the tenant. A

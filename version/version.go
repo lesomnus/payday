@@ -22,6 +22,15 @@
 // the part somebody reading a version actually needs. A binary built from
 // uncommitted work is the one whose revision means the least, and it is exactly
 // the one a hand-written stamp gets right least often.
+//
+// An image is where the toolchain has no answer: `.git` is not in what it is
+// built from. So a revision can be given to the linker as well, and is used
+// only where the toolchain recorded none:
+//
+//	go build -ldflags "-X github.com/lesomnus/payday/version.revision=$(git rev-parse HEAD)"
+//
+// Such a revision comes with no time and no word of whether the tree was clean:
+// [Build.Dirty] is false for it whatever the tree was.
 package version
 
 import (
@@ -38,6 +47,10 @@ import (
 // from source is "(devel)".
 var version string
 
+// revision is the commit where the toolchain recorded none, and is set by the
+// linker. See the package comment for why the toolchain's comes first.
+var revision string
+
 // Build is what is known about the binary that is running.
 type Build struct {
 	// Version is what this release is called. It is [Unknown] for a build that
@@ -45,16 +58,17 @@ type Build struct {
 	Version string
 
 	// Revision is the commit the tree was at, and is empty when the build
-	// happened outside a repository -- which is what a `go install` of a
-	// published module looks like.
+	// happened outside a repository and was not given one -- which is what a
+	// `go install` of a published module looks like.
 	Revision string
 
 	// Dirty says the tree had uncommitted changes, which makes [Build.Revision]
-	// a place the build started from rather than a thing it is.
+	// a place the build started from rather than a thing it is. It is the
+	// toolchain's word alone, and false for a revision the linker was given.
 	Dirty bool
 
-	// Time is when the commit was made, in RFC 3339, and empty for the same
-	// reason Revision can be.
+	// Time is when the commit was made, in RFC 3339, and empty when the
+	// toolchain recorded no commit.
 	Time string
 }
 
@@ -69,7 +83,7 @@ func Get() Build {
 	if !ok {
 		// Only for a binary the toolchain did not build, which in practice
 		// means a test harness that linked this in by hand.
-		return Build{Version: fallback(version, "")}
+		return Build{Version: fallback(version, ""), Revision: strings.TrimSpace(revision)}
 	}
 
 	return read(info)
@@ -89,6 +103,9 @@ func read(info *debug.BuildInfo) Build {
 		case "vcs.time":
 			v.Time = s.Value
 		}
+	}
+	if v.Revision == "" {
+		v.Revision = strings.TrimSpace(revision)
 	}
 
 	return v

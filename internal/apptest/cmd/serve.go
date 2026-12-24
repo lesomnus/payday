@@ -84,13 +84,6 @@ type Server struct {
 	// session handler needs a store, and a store is a table in this database.
 	Auth auth.Handler
 
-	// Recheck is how the credential of a stream that is open is read again,
-	// every minute ([gate.Recheck]), and nil is [Server.Auth]. A session's
-	// handler is the one that needs it: `sessions.Recheck()`, since being asked
-	// by `sessions.Handler()` counts as use, and would keep a tab nobody is
-	// looking at signed in.
-	Recheck auth.Handler
-
 	// Public is which methods are served to a caller with no credential: the
 	// one value the authentication interceptor ([Server.Grpc], and the
 	// sandbox's chain) and the guard ([Server.Resources]) are both given.
@@ -534,10 +527,6 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	if h == nil {
 		return nil, auth.ErrNoHandler
 	}
-	again := s.Recheck
-	if again == nil {
-		again = h
-	}
 
 	//
 	// And a credential that names an account is served as one of its
@@ -555,7 +544,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	// finds it too.
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 		WithUnary(auth.InterceptorUnary(pd.App, h, r, s.Public)).
-		WithStream(gate.Recheck(pd.App, time.Minute, again, r, s.Public, s.Policy)).
+		WithStream(gate.Recheck(pd.App, time.Minute, h, r, s.Public, s.Policy)).
 		WithStream(auth.InterceptorStream(pd.App, h, r, s.Public)).
 		WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
 		WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).

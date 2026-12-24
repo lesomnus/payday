@@ -85,6 +85,29 @@ func TestVersionFallsBack(t *testing.T) {
 	})
 }
 
+func TestRevisionFallsBack(t *testing.T) {
+	t.Cleanup(func() { revision = "" })
+	revision = "fedcba9876543210fedcba9876543210fedcba98"
+
+	t.Run("the toolchain's word wins", func(t *testing.T) {
+		x := require.New(t)
+
+		v := read(info("v1", set("vcs.revision", "abc"), set("vcs.modified", "true")))
+		x.Equal("abc", v.Revision)
+		x.True(v.Dirty)
+	})
+
+	t.Run("then the linker's, which says nothing of the tree", func(t *testing.T) {
+		x := require.New(t)
+
+		v := read(info("v1"))
+		x.Equal(revision, v.Revision)
+		x.False(v.Dirty)
+		x.Empty(v.Time)
+		x.Equal("v1 (fedcba987654)", v.String())
+	})
+}
+
 func TestShort(t *testing.T) {
 	x := require.New(t)
 

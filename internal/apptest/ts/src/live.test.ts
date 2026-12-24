@@ -275,6 +275,9 @@ describe('when a stream is opened again', () => {
 	let watches: Ending[]
 	let lists: ('ok' | ConnectError)[]
 
+	/** How long a `List` takes to answer. */
+	let slow: number
+
 	/** When each call was made, by the fake clock. */
 	let at: { list: number[]; watch: number[] }
 
@@ -289,6 +292,7 @@ describe('when a stream is opened again', () => {
 			if (method.name === 'List') {
 				at.list.push(Date.now())
 				const v = next(lists, at.list.length - 1)
+				if (slow > 0) await new Promise((ok) => setTimeout(ok, slow))
 				if (v !== 'ok') throw v
 			}
 
@@ -336,6 +340,7 @@ describe('when a stream is opened again', () => {
 
 		watches = ['open']
 		lists = ['ok']
+		slow = 0
 		at = { list: [], watch: [] }
 		q = opened(scripted)
 	})
@@ -641,5 +646,145 @@ describe('when a stream is opened again', () => {
 		expect(now()).not.toBe(was)
 		expect(now().data).toBe(was.data)
 		expect(now().rev).toBe(was.rev)
+	})
+
+	describe('a query read every so often', () => {
+		const every = (ms: number, on = q) => {
+			const e = on.get(RobotService.method.list, { filters: [] })
+
+			return on.subscribe(e.key, () => {}, { every: ms })
+		}
+		const got = () => q.get(RobotService.method.list, { filters: [] })
+
+		/** reads is when each `List` was made, from the first. */
+		const reads = () => at.list.map((v) => v - at.list[0]!)
+
+		it('is read that long after its last answer', async () => {
+			slow = 2_000
+			every(5_000)
+			await pass(16_000)
+			expect(reads()).toEqual([0, 7_000, 14_000])
+		})
+
+		it('is not read for an interval that is none', async () => {
+			every(0)
+			every(NaN)
+			await pass(60_000)
+			expect(reads()).toEqual([0])
+		})
+
+		it('is read at the shortest interval of those drawing it', async () => {
+			every(10_000)
+			await pass(4_000)
+
+			// Counted from the answer that is there, not from who came.
+			const off = every(5_000)
+			await pass(6_000)
+			expect(reads()).toEqual([0, 5_000, 10_000])
+
+			// One that asked for none does not hold it up, and one that has gone
+			// takes its interval along.
+			q.subscribe(got().key, () => {})
+			off()
+			await pass(20_000)
+			expect(reads()).toEqual([0, 5_000, 10_000, 20_000, 30_000])
+		})
+
+		it('is read at once by one who comes later than its interval', async () => {
+			q.subscribe(got().key, () => {})
+			await pass(60_000)
+			every(5_000)
+			await pass(0)
+			expect(reads()).toEqual([0, 60_000])
+		})
+
+		it('counts from a read made for another reason', async () => {
+			every(5_000)
+			await pass(3_000)
+			await q.call(RobotService.method.patch, { ref: { key: { case: 'id', value: id } }, alias: 'arm-01' })
+			await pass(5_000)
+			expect(reads()).toEqual([0, 3_000, 8_000])
+		})
+
+		it('keeps its answer beside a read that failed, and reads again', async () => {
+			lists = ['ok', unavailable, 'ok']
+			every(5_000)
+			await pass(5_000)
+			expect(got()).toMatchObject({ state: 'error', error: unavailable })
+			expect(got().data).toMatchObject({ items: [{ alias: 'arm-01' }] })
+
+			await pass(5_000)
+			expect(got()).toMatchObject({ state: 'ok', error: undefined })
+			expect(reads()).toEqual([0, 5_000, 10_000])
+		})
+
+		it('waits longer where it was told to', async () => {
+			lists = [
+				new ConnectError('too many', Code.ResourceExhausted, undefined, [
+					{ desc: RetryInfoSchema, value: { retryDelay: { seconds: 30n, nanos: 0 } } },
+				]),
+				'ok',
+			]
+			every(5_000)
+			await pass(36_000)
+			expect(reads()).toEqual([0, 35_000])
+		})
+
+		it('is not read while the page is hidden, and once when it is shown', async () => {
+			const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+			vi.stubGlobal('document', page)
+			const turn = (to: string) => {
+				page.visibilityState = to
+				page.dispatchEvent(new Event('visibilitychange'))
+			}
+
+			every(5_000)
+			await pass(1_000)
+			turn('hidden')
+			expect(vi.getTimerCount()).toBe(0)
+			await pass(60_000)
+			expect(reads()).toEqual([0])
+
+			turn('visible')
+			await pass(5_000)
+			expect(reads()).toEqual([0, 61_000, 66_000])
+
+			// Hidden while a read is on its way, it is the last until it is shown.
+			slow = 1_000
+			await pass(5_000)
+			turn('hidden')
+			await pass(60_000)
+			expect(reads()).toEqual([0, 61_000, 66_000, 71_000])
+
+			// And a page that has let go is not listening.
+			q.close()
+			turn('visible')
+			await pass(60_000)
+			expect(at.list).toHaveLength(4)
+		})
+
+		it('is not read once nobody draws it, or its caller has signed out', async () => {
+			every(5_000)()
+			await pass(60_000)
+			expect(reads()).toEqual([0])
+			expect(vi.getTimerCount()).toBe(0)
+
+			const store = Store.open(entities, { name: 'live', identity: `t${n++}` })
+			const mine = new Queries(store, scripted, entities)
+			every(5_000, mine)
+			await pass(0)
+			await store.forget()
+			await pass(60_000)
+			expect(at.list).toHaveLength(2)
+			mine.close()
+		})
+
+		it('is read beside its stream, which stays as it is', async () => {
+			q.subscribe(now().key, () => {}, { every: 5_000 })
+			await pass(10_000)
+			expect(at.list).toHaveLength(3)
+			expect(at.watch).toHaveLength(1)
+			expect(now().live).toBe(true)
+		})
 	})
 })

@@ -2229,7 +2229,7 @@ function shown(props: Value): string {
 	const raw = rawOf(props.field, v)
 	if (raw !== undefined) {
 		if (raw.byteLength === 0) return '—'
-		if (props.id && raw.byteLength === 16) return uuidOf(raw)
+		if (props.id && raw.byteLength === 16) return pdid.text(raw)
 
 		return `${String(raw.byteLength)} bytes`
 	}
@@ -2856,13 +2856,6 @@ function rawOf(f: DescField, v: unknown): Uint8Array | undefined {
 	// The store's hex. Empty is a field nobody set, and a zero-length editor
 	// over it would be a dialog about nothing.
 	return typeof v === 'string' && v !== '' ? bytes(v) : undefined
-}
-
-/** uuidOf is sixteen bytes written the way a uuid is written. */
-function uuidOf(v: Uint8Array): string {
-	const h = key(v)
-
-	return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
 /**

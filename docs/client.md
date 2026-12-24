@@ -120,7 +120,16 @@ database driver, the migration engine, and CEL, the language a Watch filter is
 written in. CEL was 10 MB on its own when the generated code brought it in
 through `payday/resource` (payday#163); it is `resource/resourcecel` now, which an
 app's `cli` imports and its sandbox does not. `TestTheSandboxCarriesNoEngine`
-lists this app's sandbox under `GOOS=js` and fails on any of them.
+lists this app's sandbox under `GOOS=js` and fails on any of them. In your app
+`pd sandbox build` does: it lists the sandbox the same way before it compiles, and
+does not build one that imports Atlas, your `internal/ent/migrate`, or payday's
+SQLite or PostgreSQL driver for a process, saying which imports lead there. What
+else yours is not to carry it is told, each an import path in the patterns of `go
+list`:
+
+```sh
+$ go tool pd sandbox build --deny 'cel.dev/...' --deny github.com/acme/app/billing .
+```
 
 **A method called by index costs every method, and no list of packages shows
 it.** A program that can reach `reflect.Type.Method`, or `MethodByName` with a
@@ -199,7 +208,7 @@ $ go tool pd sandbox build .
 It copies the toolchain's `wasm_exec.js` into `ts/public/` and compiles
 `wasm/` for `js/wasm` to `ts/public/app.wasm`, with `-tags grpcnotrace`, using
 the `go` the app's directory resolves; the compiler's output is its own, and a
-build that fails is a non-zero exit. It is the second half of an install step,
+build that fails, or [is refused](#what-it-costs-measured), is a non-zero exit. It is the second half of an install step,
 after the page's packages ([a tool that starts the
 page](guide/client.md#a-tool-that-starts-the-page)).
 

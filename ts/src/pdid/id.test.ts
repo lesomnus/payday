@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { DomainError, NotAnIdError, Unknown, register } from "./domain.js";
-import { Id, from, newId, of, parse, withDomain } from "./id.js";
+import { Id, bytes, equal, from, newId, of, parse, text, withDomain } from "./id.js";
 import { forget } from "./stamp.js";
 
 // Domains used by the tests, registered as generated code would register them.
@@ -142,5 +142,51 @@ describe("changing the domain", () => {
 		a[9] = 0;
 		b[9] = 0;
 		expect(a).toEqual(b);
+	});
+});
+
+describe("an identifier as text, for a screen", () => {
+	const v4 = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+	const zero = "00000000-0000-0000-0000-000000000000";
+
+	it("is written whoever made it, where `from` throws", () => {
+		for (const s of [newId(Robot).toString(), v4, zero]) {
+			expect(text(bytes(s))).toBe(s);
+		}
+		expect(() => from(bytes(v4)!)).toThrow(NotAnIdError);
+		expect(() => from(bytes(zero)!)).toThrow(NotAnIdError);
+	});
+
+	it("is nothing for bytes that are not sixteen", () => {
+		expect(text(undefined)).toBe("");
+		expect(text(new Uint8Array())).toBe("");
+		expect(text(new Uint8Array(15))).toBe("");
+		expect(text(new Uint8Array(17))).toBe("");
+	});
+
+	it("is read back with and without its hyphens, in either case", () => {
+		const want = bytes(v4);
+		expect(want).toHaveLength(16);
+		expect(bytes(v4.replaceAll("-", ""))).toEqual(want);
+		expect(bytes(v4.toUpperCase())).toEqual(want);
+	});
+
+	it("is nothing for a string that is not one", () => {
+		for (const s of ["", "arm-01", v4.slice(1), `${v4}0`, v4.replace("f", "g"), "f47ac10b58cc-4372-a567-0e02b2c3-d479"]) {
+			expect(bytes(s), s).toBeUndefined();
+		}
+	});
+
+	it("is equal by its bytes, and an absent one equals nothing", () => {
+		const v = newId(Robot).bytes;
+		expect(equal(v, new Uint8Array(v))).toBe(true);
+		expect(equal(v, bytes(v4))).toBe(false);
+		expect(equal(bytes(zero), new Uint8Array(16))).toBe(true);
+
+		expect(equal(undefined, undefined)).toBe(false);
+		expect(equal(v, undefined)).toBe(false);
+		expect(equal(undefined, v)).toBe(false);
+		expect(equal(new Uint8Array(), new Uint8Array())).toBe(false);
+		expect(equal(v.slice(0, 8), v.slice(0, 8))).toBe(false);
 	});
 });

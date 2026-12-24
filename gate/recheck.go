@@ -29,7 +29,7 @@ import (
 // that and [Interceptor] are, since it asks what they asked of the request as
 // it arrived:
 //
-//	WithStream(gate.Recheck(pd.App, time.Minute, again, r, public, policy)).
+//	WithStream(gate.Recheck(pd.App, time.Minute, h, r, public, policy)).
 //	WithStream(auth.InterceptorStream(pd.App, h, r, public)).
 //
 // An empty `app`, a nil `h` and an interval that is not positive panic as the
@@ -41,11 +41,10 @@ import (
 // holds it to -- its expiry, its tenant, its grant, a presence -- and then
 // [Decide] for the method.
 //
-// `h` is a handler that does **not** count being asked as use. For a session
-// that is `Sessions.Recheck()` and not `Sessions.Handler()`: asked with the
-// second, a tab nobody is looking at renews its own idle deadline and is signed
-// in for as long as it is open. A header, a certificate and a bearer token have
-// no such clock, and the handler that reads them for a call is the one for this.
+// Being asked is not use. All of it is asked in a context of
+// [auth.WithRecheck], in which a session's handler moves no idle deadline, so
+// that a tab nobody is looking at is not signed in for as long as it is open. A
+// handler of an app's own that keeps such a clock looks at [auth.IsRecheck].
 //
 // The method alone is decided. There is no request here, so a policy that reads
 // one, from a layer or an interceptor of the app's, is not asked again. Nor is
@@ -163,7 +162,7 @@ type stopped struct{ error }
 // here, where they would be said of every stream at every interval, and what
 // the app's own code writes is not.
 func askAgain(app string, within time.Duration, h auth.Handler, r auth.Resolver, p Policy, ss grpc.ServerStream, info *grpc.StreamServerInfo) (err error, why error) {
-	ctx, cancel := context.WithTimeout(ss.Context(), within)
+	ctx, cancel := context.WithTimeout(auth.WithRecheck(ss.Context()), within)
 	defer cancel()
 
 	l := log.From(ctx)
