@@ -883,9 +883,8 @@ nothing.
 ### Beside commands payday gives functions for
 
 Some of what an operator does is a function of payday's rather than a command
--- `pd.Digests`, a search index's `Reindex`, `Status` and `RemoveIndexes` --
-since what it needs to run is the app's: its database, its configuration, its
-engine. The app writes the command, mounts it beside the tree, and the tree
+-- a search index's `Reindex`, `Status` and `RemoveIndexes` -- since what it
+needs to run is the app's: its database, its configuration, its engine. The app writes the command, mounts it beside the tree, and the tree
 refuses a word that is both. The test app's search commands are one such:
 
 ```go
@@ -899,6 +898,11 @@ function; see [the search guide](search.md#commands).
 terminal signs in through the app's issuer, and the tree's connection carries it.
 The app hands over the `authoidc.Terminal`; see
 [signing a terminal in](signing-in.md#signing-a-terminal-in-through-the-issuer).
+
+`trailcmd.New` is another, `trail`: the archive and the rows checked against the
+trail, and what a check found accepted. The app hands over how its trail is
+opened; see
+[the operator guide](operator.md#6-showing-that-the-archive-is-what-it-was).
 
 ### Another word for a command
 

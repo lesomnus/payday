@@ -271,7 +271,7 @@ be](runtime.md#7-what-payday-does-not-do).
   line in a chunk is held by its manifest and checkpoints.
 - **Archiving signs what it finds.** A pass copies the lines as the database has
   them and does not check them first, so a line changed before then is signed as it
-  was changed. Run `pd.Digests` on a schedule, let lines leave for the archive
+  was changed. Run `trail rows` on a schedule, let lines leave for the archive
   sooner, and keep who may write the database few.
 - **With no digest key, no row is checked.** `audit.digest.key` is not set by
   `pd new`, and nothing says at the start that it is missing.
@@ -280,15 +280,27 @@ be](runtime.md#7-what-payday-does-not-do).
   the access record, the outbox, the seals, what is owed an erasure, the archive's
   manifest, the search queue and the store's mark -- are neither checked by
   `pd.Digests` nor listed there.
-- **`trail verify` is a command the app writes.** payday's messages name it, and
-  what `pd new` writes has none. It is a few lines around `Policy.Verify`
+- **`trail` is four commands.** `verify`, `accept`, `rows` and `owed`
   ([the operator guide](guide/operator.md#6-showing-that-the-archive-is-what-it-was)).
+  Reading the trail, pruning, purging, exporting and listing the profiles are the
+  app's to write: who may do each, and what record it leaves, differ from app to
+  app. An app `pd new` did not write mounts the four itself, and `pd doctor` does
+  not say when it has not.
+- **What the `trail` commands print is not for scripts, but for `-o json`.** The
+  text and the messages on stderr may change.
+- **`--by` is believed.** Whoever can run `trail accept` or `trail rows --accept`
+  can write any name there. An app that knows its operators hands over
+  `trailcmd.Options.Who`.
+- **An acceptance of rows is not one transaction.** `trail rows --accept` checks,
+  and then writes a line for each row as it is by then: a row changed in between
+  is accepted as changed, and a failure part of the way leaves the lines already
+  written. Run `trail rows` again after one that failed.
 - **What a pass finds is in the log and a receipt, and in no metric.** One that
   finds the archive is not what its manifest says warns, writes a receipt
   (`finding`) and goes on, and no health signal changes. The gauge
   `payday.trail.checkpoint`, which the `log:` witness records, is the number of the
-  newest checkpoint and does not say that something was found. Run `Policy.Verify`
-  on a schedule as well, and alert when its `Findings` are not empty.
+  newest checkpoint and does not say that something was found. Run `trail verify`
+  on a schedule as well, and alert when it fails.
 - **With `log:` as the only witness, nothing is `unheard`.** That finding is of a
   checkpoint no witness that answers heard, and `log:` answers nothing. Alert when
   the gauge it records, `payday.trail.checkpoint`, stops moving, or name a `store:`

@@ -94,6 +94,7 @@ table is for finding the right one.
 | [`pderr`](../pderr) | the shape of a refusal: which field, and why; and the reason beside a code that is several causes |
 | [`version`](../version) | what build is running, read from what the toolchain already stamps |
 | [`pdcmd`](../pdcmd) | the commands every app has, ready to mount on your binary |
+| [`pdcmd/trailcmd`](../pdcmd/trailcmd) | `trail`: the archive and the rows checked against what the trail says of them, and what a check found accepted by an operator who looked |
 | [`trail`](../trail) | how long the audit table keeps a row, per kind of thing, and where it goes when it leaves |
 | [`pdtest`](../pdtest) | the half of a test harness that does not know what app it is for |
 
