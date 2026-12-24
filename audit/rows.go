@@ -201,8 +201,8 @@ type Rows struct {
 	// declared a field personal. What their personal fields are, nothing
 	// vouches for yet. They are counted
 	// rather than found, as [Rows.BeforeDigests] are -- and listed, and in
-	// [Rows.Digest], so that the acceptance that seals them (an app's `trail
-	// rows --accept`, with `Record`) seals the rows somebody reviewed.
+	// [Rows.Digest], so that the acceptance that seals them (`trail rows
+	// --accept`, with `Record`) seals the rows somebody reviewed.
 	Unsealed []pdid.Id
 
 	// Forgotten is how many of the rows that match have a seal that says
@@ -225,8 +225,8 @@ func (r Rows) Ok() bool {
 
 // Digest is the findings as one digest: each a line of which finding it is and
 // the row, in an order of their own -- and the rows nothing seals yet
-// ([Rows.Unsealed]), which an acceptance seals. An acceptance of a check -- an
-// app's `trail rows --accept`, which puts the rows on the trail with `Record`
+// ([Rows.Unsealed]), which an acceptance seals. An acceptance of a check --
+// `trail rows --accept`, which puts the rows on the trail with `Record`
 // -- names it, and is refused when a check now finds anything else
 // (payday#115): what is accepted is what somebody looked at, and no row found
 // after they did. The counts are not in it, nor the order the rows were read
