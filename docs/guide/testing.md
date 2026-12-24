@@ -760,7 +760,7 @@ given it ([the search guide](search.md#13-the-engine-and-the-index-it-keeps)).
 
 ## 11. An issuer for a test
 
-`auth/authoidc/oidctest` is an OpenID Connect issuer on an `httptest` server:
+`auth/authoidc/oidctest` is an OpenID Connect issuer on a loopback address:
 discovery, a key set, the authorization code grant with PKCE, the device
 authorization grant (RFC 8628), refresh, revocation (RFC 7009) and
 RP-initiated logout. It is what a relying party -- `authoidc`'s sign-ins, or
@@ -788,6 +788,26 @@ with a code for that subject, so a test drives the round trip with an
 `http.Client`. A device code waits for `Approve(userCode)` -- or for its
 verification address to be opened -- or approves itself after
 `ApproveAfter(n)` polls; `SlowDown(n)` answers the next polls `slow_down`.
+`SignInAs("")` is nobody signed in: a request with `prompt=none` is then
+answered `login_required`.
+
+**A token of the test's own** is `Sign(typ, claims)`: exactly these claims, with
+nothing filled in, under the key the issuer signs with, for what no sign-in here
+would be issued. `KeyFetches()` is how many times the key set was fetched, for a
+test of what a verifier keeps.
+
+**A process of its own.** A browser test runs its issuer outside the test, where
+there is no `testing.TB`:
+
+```go
+is, err := oidctest.Start("127.0.0.1:5556") // and is.Close() when it is done
+```
+
+`Start` takes a loopback IP and refuses every other address, and a name,
+`localhost` too: this issuer signs in whoever it is told to, so an app that trusts it
+lets in everybody who can reach it. payday has no command for it and no login
+form. The program that calls `Start` is the test's, and so is the way the test
+reaches `SignInAs` in it, an endpoint on loopback say.
 
 **Misbehaving.** `Fault(...)` bends every token from then on until `Clear()`:
 `WrongNonce`, `WrongAudience`, `WrongIssuer`, `WrongParty` (the client among
