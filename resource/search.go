@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
@@ -486,8 +487,8 @@ func (x *Searching) entities() string {
 // made in -- whose scope is the one the policy gives that method, which is
 // not necessarily the one it gives Search.
 //
-// A refusal leaves the type out, said nowhere, as the stream reads
-// PermissionDenied as "send nothing": the caller may not read the type, and
+// A refusal ([gate.IsRefusal]) leaves the type out, said nowhere, as the
+// stream sends nothing for one: the caller may not read the type, and
 // learns from the answer only what it would learn by calling its List. Except
 // for a type the request named, which is answered with the refusal itself --
 // what that List answers this caller -- rather than an empty answer to a
@@ -539,11 +540,7 @@ func (x *Searching) allow(ctx context.Context, k kind, named bool) (context.Cont
 	if err == nil {
 		return c, true, nil
 	}
-	switch status.Code(err) {
-	case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented, codes.InvalidArgument:
-		if named {
-			return nil, false, err
-		}
+	if gate.IsRefusal(err) && !named {
 		return nil, false, nil
 	}
 	return nil, false, err

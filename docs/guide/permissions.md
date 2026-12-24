@@ -463,6 +463,14 @@ type Policy interface {
 }
 ```
 
+An error is a "no" when its code is `PermissionDenied`, `Unauthenticated`,
+`NotFound`, `FailedPrecondition`, `InvalidArgument` or `Unimplemented`; any
+other, one with no status among them, is a policy that could not answer
+(`gate.IsRefusal`). The call ends with it either way. The difference is where one
+call reads many types for a caller: [the resource stream](resources.md) and a
+search of every type leave out what was refused, and end or fail for a policy
+that could not answer.
+
 It is asked **once per call**, by `gate.Interceptor`, and the answer lands on
 `Frame.Scope` where everything behind reads it. Asking from inside the wall
 would ask several times per request — a `Get` reads a row and then an edge, an

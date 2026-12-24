@@ -8080,8 +8080,7 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 		case *second.Access:
 			ctx, err := guard.Allow(ctx, second.AccessService_Get_FullMethodName)
 			if err != nil {
-				switch status.Code(err) {
-				case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+				if gate.IsRefusal(err) {
 					return nil, nil
 				}
 				return nil, err
@@ -8123,8 +8122,7 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 		case *second.Audit:
 			ctx, err := guard.Allow(ctx, second.AuditService_Get_FullMethodName)
 			if err != nil {
-				switch status.Code(err) {
-				case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+				if gate.IsRefusal(err) {
 					return nil, nil
 				}
 				return nil, err
@@ -8166,8 +8164,7 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 		case *second.Holder:
 			ctx, err := guard.Allow(ctx, second.HolderService_Get_FullMethodName)
 			if err != nil {
-				switch status.Code(err) {
-				case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+				if gate.IsRefusal(err) {
 					return nil, nil
 				}
 				return nil, err
@@ -8210,8 +8207,7 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 		case *second.Note:
 			ctx, err := guard.Allow(ctx, second.NoteService_Get_FullMethodName)
 			if err != nil {
-				switch status.Code(err) {
-				case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+				if gate.IsRefusal(err) {
 					return nil, nil
 				}
 				return nil, err
@@ -8250,8 +8246,7 @@ func resourceProjector(db *ent.Client, scope bare.Scope, guard resource.Guard, r
 		case *second.Tenant:
 			ctx, err := guard.Allow(ctx, second.TenantService_Get_FullMethodName)
 			if err != nil {
-				switch status.Code(err) {
-				case codes.PermissionDenied, codes.Unauthenticated, codes.Unimplemented:
+				if gate.IsRefusal(err) {
 					return nil, nil
 				}
 				return nil, err

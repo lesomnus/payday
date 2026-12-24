@@ -58,6 +58,16 @@ change each such call was refused without a reason, and with one was answered an
 Take the method out, or hand the file out by a method of your own that says whose
 it is; [files](guide/files.md#a-file-download-is-on-no-access-record) has how.
 
+## A policy's `NotFound`, `FailedPrecondition` or `InvalidArgument` is a "no" on a resource stream
+
+**It applies to you** if you serve `ResourceService`, and your `gate.Policy`
+answers one of those codes or `s.Downloads` names an entity's `Get`. Run
+`pd gen`. A write of such a type is not sent to that subscriber, where it ended
+the stream with `Internal`; a search of every type leaves the type out, where the
+first two failed it. A policy that answers one of the three for "I could not find
+out" should answer `Unavailable`: any code `gate.IsRefusal` does not list ends
+the stream, as before.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and
