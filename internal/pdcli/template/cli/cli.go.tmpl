@@ -77,6 +77,7 @@ func Cmd(c *cmd.Config) *xli.Command {
 			cfg.NewCmdConfig(l),
 			NewCmdInit(c),
 			NewCmdServe(c),
+			NewCmdTrail(c),
 		},
 
 		Handler: xli.Chain(cfg.Load(l, version), xli.RequireSubcommand()),
