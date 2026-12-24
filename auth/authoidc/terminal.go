@@ -90,7 +90,7 @@ const TerminalLoginTimeout = 10 * time.Minute
 //
 //	t, _ := authoidc.NewTerminal(c)
 //	_ = t.Login(ctx, authoidc.LoginOptions{Out: os.Stderr})   // `app login`
-//	conn, _ := grpc.NewClient(addr, creds, grpc.WithPerRPCCredentials(t.Credentials()))
+//	conn, _ := c.Client.Dial(grpc.WithPerRPCCredentials(t.Credentials())) // a config.ClientConfig
 //	_, _ = t.Logout(ctx)                                       // `app logout`
 //
 // # Two ways in
@@ -795,7 +795,8 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 
 // Credentials are the access token on every call, renewed as [Token] renews
 // it. They are sent over a connection with transport security only: a bearer
-// token in the clear is anybody's on the way.
+// token in the clear is anybody's on the way. gRPC counts plaintext to this
+// machine as none; a connection `config.ClientConfig` dials there takes them.
 func (t *Terminal) Credentials() credentials.PerRPCCredentials { return perRPC{t} }
 
 type perRPC struct{ t *Terminal }

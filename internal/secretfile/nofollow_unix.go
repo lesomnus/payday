@@ -1,6 +1,6 @@
 //go:build unix
 
-package authoidc
+package secretfile
 
 import "syscall"
 

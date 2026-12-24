@@ -56,6 +56,7 @@ func TestTheTemplateIsWhatAPersonWrites(t *testing.T) {
 		"cmd/serve.go",
 		"cmd/config.go",
 		"cli/cli.go",
+		"cli/client.go",
 		"cli/driver.go",
 		"cli/filter.go",
 		"cli/telemetry.go",

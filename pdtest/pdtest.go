@@ -24,17 +24,15 @@
 package pdtest
 
 import (
-	"context"
 	"fmt"
-	"net"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/lesomnus/payday/grpcx"
 )
 
 // X is what a test asserts with: a [require.Assertions] that knows about gRPC.
@@ -74,12 +72,8 @@ func (x *X) ErrCode(expected codes.Code, err error) {
 	))
 }
 
-// bufSize is the buffer of the in-memory listener; large enough that a message
-// never blocks on it.
-const bufSize = 1 << 20
-
 // Serve runs `s` on a listener that is a channel and answers with a connection
-// to it.
+// to it. It is [grpcx.Pipe] for a test.
 //
 // Both are closed when the test is done, and the server is stopped rather than
 // left to be collected -- a test that leaves one running leaves its goroutines
@@ -89,26 +83,9 @@ func Serve(tb testing.TB, s *grpc.Server) *grpc.ClientConn {
 	tb.Helper()
 	x := require.New(tb)
 
-	l := bufconn.Listen(bufSize)
-	go func() {
-		// A closed listener is how this ends, and is not a failure.
-		_ = s.Serve(l)
-	}()
-
-	conn, err := grpc.NewClient(
-		"passthrough://bufconn",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return l.DialContext(ctx)
-		}),
-	)
+	conn, done, err := grpcx.Pipe(s)
 	x.NoError(err)
-
-	tb.Cleanup(func() {
-		conn.Close()
-		s.Stop()
-		l.Close()
-	})
+	tb.Cleanup(func() { _ = done() })
 
 	return conn
 }
