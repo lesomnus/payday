@@ -179,7 +179,9 @@ frame of the origin, its data kept in the browser over a reload; `tab` is a
 server for each, from the seed at every reload. A person can keep the line in
 `ts/.env.development.local` instead, which `vite build` does not read. Run
 `go tool pd sandbox build .` again after changing the Go; in `shared` that
-starts the data again.
+starts the data again. After changing the schema, write the sandbox's tables
+first, `PDTEST_UPDATE=1 go test ./wasm/schema`: `go test ./...` fails until it is
+done.
 
 The dev server takes its port from `PORT` where it is set, strictly: a port in
 use fails the start rather than moving to the next, and a value that is not a

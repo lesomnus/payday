@@ -183,7 +183,8 @@ and never run says nothing at all.**
 $ go tool pd sandbox init .
 ```
 
-It writes `wasm/main.go` — the second entry point — and the page's half:
+It writes `wasm/main.go` — the second entry point — with the sandbox's tables
+beside it in `wasm/schema`, and the page's half:
 `ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox-page.tsx`, a `ts/vite.config.ts`
 carrying the two settings the page needs plus the compression a demo build
 wants, and a `ts/.gitignore` for what the build below writes. Then it prints
@@ -201,6 +202,18 @@ the `go` the app's directory resolves; the compiler's output is its own, and a
 build that fails is a non-zero exit. It is the second half of an install step,
 after the page's packages ([a tool that starts the
 page](guide/client.md#a-tool-that-starts-the-page)).
+
+**The tables are a script**, `wasm/schema/schema.sql`, and not ent's `Create`,
+which would link the migration engine into the page: 9 MB of Atlas in a fresh app.
+The script is written from the app's schema by the test beside it, once before
+the first build and again after every change to the schema:
+
+```sh
+$ PDTEST_UPDATE=1 go test ./wasm/schema
+```
+
+`go test ./...` fails while the script is not the schema ent would create.
+A sandbox built before it is written says so as it starts.
 
 **`pd new` does not write it, and that is a decision.** `wasm/main.go` imports
 `github.com/lesomnus/grpc-dgram`, which becomes a *direct* requirement of your

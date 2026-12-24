@@ -356,6 +356,12 @@ func (s Sandbox) steps(viteWhy string) []string {
 		// The new wasm entry point also imports payday's SQLite wasm driver;
 		// its transitive dependencies may not be in the app's sums yet.
 		"go mod tidy",
+		"",
+		"# the sandbox's tables, as a script in wasm/schema/schema.sql: a page links",
+		"# no migration engine. Again after every change to the schema; `go test",
+		"# ./...` fails until it is.",
+		"PDTEST_UPDATE=1 go test ./" + DirWasm + "/schema",
+		"",
 		"cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor + " sqlite3-wasm-go @lesomnus/payday@^" + PageFloor + " && cd ..",
 		"",
 		"# the module, in ts/public/app.wasm, and beside it wasm_exec.js: the JS",
