@@ -20,7 +20,6 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/lesomnus/payday/access"
-	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/pdid"
@@ -221,9 +220,11 @@ func TestADownloadIsRefusedWithoutAReason(t *testing.T) {
 
 // TestAFileMethodIsNoRecordedDownload: a file's transfer names nobody, so it
 // has no row, and a deployment that asked for one is told as it is built. What
-// it is told to do instead has one.
+// it is told to do instead has one. The names are `asset`'s, whose own tests
+// hold them to this: imported here, `asset`'s dependencies would be those of
+// every module that imports this package.
 func TestAFileMethodIsNoRecordedDownload(t *testing.T) {
-	for _, method := range []string{asset.MethodDownload, asset.MethodUpload} {
+	for _, method := range []string{"/payday.AssetService/Download", "/payday.AssetService/Upload"} {
 		c := access.Config{Downloads: []string{"/app.People/Export", method}, Writer: &access.Writer{}}
 		for _, build := range []func(){
 			func() { c.Interceptor() },

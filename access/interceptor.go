@@ -105,8 +105,8 @@ func (c Config) Interceptor() grpcx.Chain {
 }
 
 // fileService is the service of the file methods, which `asset` names. Written
-// here so that an app that keeps no file does not link what serves them; a test
-// holds it to `asset`'s.
+// here so that an app that keeps no file does not link what serves them; a test of
+// `asset`'s holds the two together.
 const fileService = "/payday.AssetService/"
 
 // recordable panics where [Config.Downloads] names a method no row is written
