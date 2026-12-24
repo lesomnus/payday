@@ -497,8 +497,19 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`client.addr` is a host and a port.** Not a Unix socket, which `server.addr` is
   not either, nor a gRPC target (`dns:///`, `xds:///`). A path behind a proxy is
   refused. Dial those with `grpc.NewClient`.
-- **`pd doctor` fails only on what stops a generation.** Everything else it finds
-  is printed and it exits 0. Read it; in CI it holds nothing back.
+- **`pd doctor` fails only on what stops a generation, unless it is told
+  `--strict`.** Without it, everything else is printed and it exits 0. With it,
+  anything found fails that `--accept FILE` does not list.
+- **`--accept` knows a finding by its sentence.** One that payday words
+  differently, or that names a version, a file or a line of yours that changed, is
+  not accepted any more, and `--strict` fails until the file holds the new one. Run
+  it on the same directory argument everywhere, and accept nothing that stops a
+  generation: that fails still.
+- **An app `pd new` just wrote has one finding.** `Holder.idp_subject`, in
+  `proto/ext/payday/holder.ext.proto`, does not say whether it is about a person, so
+  the CI `pd new` writes runs `pd doctor` without `--strict`. Declare it and add the
+  flag. An app with a sandbox builds that first: `wasm_exec.js` is ignored by git,
+  and its absence is a finding.
 - **What `pd new` wrote is the app's.** An upgrade does not touch those files, and
   only some are looked at by `pd doctor`. [Migrating](migrating.md) says what an
   app changes in them by hand.
@@ -573,6 +584,11 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The two halves of `grpc-dgram` are not compared.** The sandbox has one in Go
   and one from npm. A floor is checked for the page's, and nothing checks that the
   two fit. Move both in one change.
+- **`pd sandbox build` reads what a sandbox imports, not what is linked of it.** It
+  refuses the migration engine, payday's two database drivers for a process, and
+  what `--deny` names. What makes the linker keep more of a package it was given,
+  such as [a method called by index](client.md#what-it-costs-measured), it does not
+  see, nor the module's size. A build with `go build` itself is not checked.
 - **`pd doctor` does not check `@lesomnus/payday` for a sandbox.** It holds the
   package to the floor of the page `pd new` writes. A sandbox's page has a floor of
   its own, which only the install command `pd sandbox init` prints knows, and a page

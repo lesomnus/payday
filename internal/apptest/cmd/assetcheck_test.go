@@ -76,7 +76,7 @@ func TestAServerWhoseFilesHaveNoTablesDoesNotStart(t *testing.T) {
 	x.ErrorIs(err, flob.ErrSqlNotInitialized)
 	x.ErrorContains(err, "flob_blob")
 	x.ErrorContains(err, "flob_meta")
-	x.ErrorContains(err, "`init`, or `serve` with `db.migrate: true`")
+	x.ErrorContains(err, "`migrate`, where `pd new` wrote it")
 
 	s, err := cmd.Build(t.Context(), c)
 	x.NoError(err)

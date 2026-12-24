@@ -146,12 +146,16 @@ func TestTheTemplateAndTheTestAppStopThroughServe(t *testing.T) {
 	}{
 		{dir, "cmd/serve.go", "Grpc", []string{"g := Stop.NewServer(os...)"}},
 		{dir, "cmd/serve.go", "Serve", []string{"return Stop.Serve(ctx, serve.Plane{", "Http: h", "Access: s.Access"}},
-		{dir, "cli/serve.go", "NewCmdServe", []string{"defer done()", "defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{dir, "cli/serve.go", "NewCmdServe", []string{"defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{dir, "cli/cli.go", "Cmd", []string{"observed(c, version, conf)"}},
+		{dir, "cli/telemetry.go", "observed", []string{"Telemetry(ctx, c)", "defer done()"}},
 		{dir, "cli/telemetry.go", "Telemetry", []string{"cmd.Stop.Telemetry(ctx, o)"}},
 
 		{tried, "cmd/serve.go", "Grpc", []string{"g := Stop.NewServer(os...)"}},
 		{tried, "cmd/serve.go", "Serve", []string{"return Stop.Serve(ctx, serve.Plane{", "Http: h", "Access: s.Access"}},
-		{tried, "cli/cli.go", "NewCmdServe", []string{"defer done()", "defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{tried, "cli/cli.go", "NewCmdServe", []string{"defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{tried, "cli/cli.go", "Cmd", []string{"observed(c, version, conf)"}},
+		{tried, "cli/cli.go", "observed", []string{"Telemetry(ctx, c)", "defer done()"}},
 		{tried, "cli/cli.go", "Telemetry", []string{"cmd.Stop.Telemetry(ctx, o)"}},
 	} {
 		p := filepath.Join(v.app, filepath.FromSlash(v.file))

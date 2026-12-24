@@ -1318,7 +1318,7 @@ turns only when it names one, so a test that builds a server has nothing to name
 
 Both are built on the context the process logs into — `c.Watch.Build(ctx, c.Db)`
 and the trail's `c.Spin.Build(ctx, c.Db)` in `cmd.Build`, the loops' in the
-serve command, after `Telemetry` — because what a broker or a lease says later,
+serve command — because what a broker or a lease says later,
 a listener that stopped or a hold lost with its connection, is said there. A
 registration made with `config.RegisterBroker` or `config.RegisterLease` is
 handed that context first. Each dials as it is built, and that first dial is
@@ -1728,8 +1728,8 @@ deployment.
 | `pd entity add <Name>` | a new entity, with a free domain number picked and the tenancy stated |
 | `pd entity list [dir]` | which entity holds which domain number |
 | `pd sandbox init [dir]` | the second entry point and the page's half of it, so the app runs inside the page it serves — see [the whole app in a page](../client.md#2-the-whole-app-in-a-page) |
-| `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it |
-| `pd doctor` | what would go wrong: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`, an app that falls back to `auth.Plain`, `server.allow_reflection` on in a file and nothing registering the service, a limit on calls that does not count streams, an access record, a search queue or a notification expirer that is not wired, a page's package below what this payday needs, and another app's generated package that does not fit this payday; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
+| `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it. A sandbox that imports the migration engine or a process's database driver is not built, and `--deny PATTERN`, as often as it is given, names more: see [what a page cannot use](../client.md#what-it-costs-measured) |
+| `pd doctor [dir]` | what would go wrong. It exits non-zero on what stops a generation, and with `--strict`, for CI, on anything; `--strict --accept FILE` leaves out the findings whose first line is a line of the file (`#` starts a comment), and says which lines no finding matches. It looks for: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`, an app that falls back to `auth.Plain`, `server.allow_reflection` on in a file and nothing registering the service, a limit on calls that does not count streams, an access record, a search queue or a notification expirer that is not wired, a page's package below what this payday needs, and another app's generated package that does not fit this payday; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
 | `pd upgrade [dir]` | moves each package of the page that is below what this payday needs. `--payday VERSION` first moves the app to that payday: `go.mod`, `buf.lock` and what `pd gen` writes. `--dry-run` says what would run. See [Upgrading](upgrading.md) |
 | `pd versions [dir]` | the page's packages: the oldest version this payday builds with, what `pd upgrade` moves to, and what the app has. `--json` for a script |
 | `pd buf [args...]` | the buf every generation runs, for what your app does with buf itself — a module of its own to lint, format or check for breaks. The arguments are buf's as written, and so are the streams and the exit status |
@@ -1744,6 +1744,10 @@ your app can hand over:
 | `<app> init` | the first tenant, and somebody in it. It cannot come in through the API — there is no tenant to be in |
 | `<app> config` / `config env` | needs your config struct to walk |
 | `<app> version` | what build is running |
+
+Each of them but `config` and `version` logs where `serve` does, on stderr or
+where `otel:` sends it: the telemetry is built once, on the root (`observed`, in
+`cli/telemetry.go`), and shut down when the command returns.
 
 The last two come ready-made — `cfg.NewCmdConfig(l)` from xli's `cfg`, beside
 what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first three

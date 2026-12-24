@@ -800,8 +800,8 @@ change without using a reader's context: it runs with a separate, bounded
 context. Read decisions are still made for each stream.
 
 For a deployment with data, regenerate and migrate it before starting other
-servers or drainers built with this version -- a `serve` with `db.migrate: true`,
-or the deployment's own [migration files](server.md#migrations); its outbox has
+servers or drainers built with this version -- `<app> migrate`, a `serve` with
+`db.migrate: true`, or the deployment's own [migration files](server.md#migrations); its outbox has
 new nullable routing and signal columns. See [routing live changes](../watch-routing.md) for the
 adapter contract and the difference between local filtering and transport
 routing.

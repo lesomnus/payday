@@ -3,6 +3,7 @@ package pdcli_test
 import (
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -583,4 +584,64 @@ func TestAnAppWithNoSandboxIsNotBuilt(t *testing.T) {
 
 	_, err = os.Stat(filepath.Join(dir, "ts", "public"))
 	x.True(os.IsNotExist(err), "a refusal wrote something")
+}
+
+// linking is a sandbox whose main imports `via`, a package of the app, and
+// `via` the migration package of an app that was generated.
+func linking(t *testing.T, x *require.Assertions) (string, pdcli.Layout) {
+	t.Helper()
+
+	dir, l := scaffold(t, x)
+	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	standIn(t, x, dir, "import _ \"github.com/acme/thing/via\"\n\nfunc main() {}\n")
+
+	for p, src := range map[string]string{
+		"via/via.go":                      "package via\n\nimport _ \"github.com/acme/thing/internal/ent/migrate\"\n",
+		"internal/ent/migrate/migrate.go": "package migrate\n",
+	} {
+		p = filepath.Join(dir, filepath.FromSlash(p))
+		x.NoError(os.MkdirAll(filepath.Dir(p), 0o755))
+		x.NoError(os.WriteFile(p, []byte(src), 0o644))
+	}
+
+	return dir, l
+}
+
+// TestASandboxThatLinksTheMigrationIsNotBuilt, and is told which import brings
+// it. The page would work, and be 9 MB of Atlas larger, which nothing else says.
+func TestASandboxThatLinksTheMigrationIsNotBuilt(t *testing.T) {
+	x := require.New(t)
+	dir, l := linking(t, x)
+
+	var out, errOut strings.Builder
+	_, err := (pdcli.Sandbox{Layout: l}).Build(t.Context(), &out, &errOut)
+	x.ErrorContains(err, strings.Join([]string{
+		"github.com/acme/thing/wasm",
+		"github.com/acme/thing/via",
+		"github.com/acme/thing/internal/ent/migrate",
+	}, "\n      -> "))
+
+	_, err = os.Stat(filepath.Join(dir, "ts", "public"))
+	x.True(os.IsNotExist(err), "a refusal wrote something")
+}
+
+// TestASandboxIsNotBuiltOverWhatTheAppDenies: `--deny`, as often as it is
+// given, and in the patterns `go list` takes.
+func TestASandboxIsNotBuiltOverWhatTheAppDenies(t *testing.T) {
+	x := require.New(t)
+	dir, l := linking(t, x)
+	x.NoError(os.WriteFile(filepath.Join(dir, "via", "via.go"), []byte("package via\n\nimport _ \"text/template/parse\"\n"), 0o644))
+
+	run := func(args ...string) error {
+		c := pdcli.NewCmdRoot()
+		c.Writer, c.ErrWriter = io.Discard, io.Discard
+		return c.Run(t.Context(), append(append([]string{"sandbox", "build"}, args...), l.Root))
+	}
+
+	x.NoError(run())
+	x.NoError(run("--deny", "text/template", "--deny", "github.com/acme"))
+	for _, v := range []string{"text/template/parse", "text/template/...", "text/...", "github.com/acme/thing/via/...", ".../parse"} {
+		x.ErrorContains(run("--deny", "example.com/none", "--deny", v), "-> github.com/acme/thing/via", v)
+	}
 }
