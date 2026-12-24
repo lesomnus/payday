@@ -45,9 +45,9 @@ type TlsConfig struct {
 	// that presents nothing is still a connection.
 	//
 	// It is for a server that accepts more than one way of saying who is
-	// calling: with `auth.methods: [bearer, mtls]` and a certificate required,
-	// a caller who has only a token is refused at the handshake, before the
-	// method they meant to use was ever read. Leave it off for a server where
+	// calling: with `auth.Seq(auth.Bearer(store), auth.MTls())` and a
+	// certificate required, a caller who has only a token is refused at the
+	// handshake, before the token they meant to use was ever read. Leave it off for a server where
 	// the certificate is the floor and everything else is said on top of it.
 	//
 	// It is refused with no ClientCA, where no certificate is asked for and

@@ -43,10 +43,11 @@ import (
 // has none. A pass that takes longer than Every does not double up, and the
 // boundaries it ran past are not made up.
 //
-// One schedule for every meter, and not one each: a tenant is measured at one
-// moment, every meter of it, so its readings are one picture of it, and a
-// meter that wants to be read more often than the others is one reading too
-// many of the rest -- which a sink keeps and a bill does not mind.
+// One schedule for every meter, and not one each: a tenant's readings of a pass
+// carry one moment. Each meter is measured by itself and not in one snapshot,
+// so a write made between two of them is in one and not in the other. A meter
+// that wants to be read more often than the others is one reading too many of
+// the rest -- which a sink keeps and a bill does not mind.
 //
 // # What fails
 //
