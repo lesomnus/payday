@@ -72,6 +72,58 @@ stays in the browser under `payday`, until another app's sandbox of that name
 sweeps it or you clear the site's data. A sandbox per tab keeps nothing and is
 not affected.
 
+## A notification policy is asked with a struct
+
+**It applies to you** if your app implements `notify.Policy`. It does not
+compile until each method takes the struct. What each one decides is unchanged.
+
+```go
+// before
+Publisher(ctx context.Context, tenant pdid.Id, topic notify.Topic) (string, error)
+Reader(ctx context.Context, tenant pdid.Id) (pdid.Id, error)
+Read(ctx context.Context, tenant, reader pdid.Id, topic notify.Topic) error
+
+// after
+Publisher(ctx context.Context, req notify.PublisherRequest) (string, error) // Tenant, Topic, Kind
+Reader(ctx context.Context, req notify.ReaderRequest) (pdid.Id, error)      // Tenant
+Read(ctx context.Context, req notify.ReadRequest) error                     // Tenant, Reader, Topic, Kind
+```
+
+`Kind` is new, and an app that does not need it ignores it. In `ReadRequest` it
+is set for `Get` and `Mark` alone; [the
+reference](notify.md#the-apps-policy-contract) says what that means for a
+policy that decides by it.
+
+## The trail's sweep runs with an archive or a digest key and no window
+
+**It applies to you** if a deployment sets `audit.archive` or
+`audit.digest.key`, has no window anywhere (no `retain`, no `destroy`, and no
+`profile` but `forever`, at the top or under `by`), and its app has no
+`Policy.Tenants`. Nothing fails. The process logs `trail: retention` as it
+comes up, and runs `payday.trail` at once and then every `audit.every`, a day
+by default, where it ran nothing before.
+
+No row leaves the database or the archive for its age, but for a tenant that
+retired. The first pass:
+
+- **pays every erasure owed**: what a `Forget` inside a transaction left in the
+  archive and in the rows' seals is blanked, however long ago it was owed. Only
+  what a legal hold is on stays.
+- **with an archive**, checks it against its manifest and logs what it finds,
+  folds the chunks of a month into one, takes a checkpoint, and tells the
+  witnesses. A checkpoint follows with every pass.
+- **with an archive, finishes the tenants that retired** (`RetireTenant`): what
+  they left is kept as long as the floors say and no longer, so rows of theirs
+  move from the database to the archive, what a floor has passed for is
+  destroyed, and a tenant whose every floor has passed is purged with its key.
+
+To see what is owed before the upgrade, read `Policy.Owing`.
+
+Code of yours that calls `Policy.On` to learn whether there is a window, as a
+test that the trail is kept forever or a prune command does, now hears true with
+no window. Ask `Policy.Keep.On()`, that of each `Policy.By`, and whether
+`Policy.Tenants` is set.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and
