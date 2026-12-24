@@ -394,9 +394,9 @@ be](runtime.md#7-what-payday-does-not-do).
   and `name` are the same in every app. `pretty`, `table` and `wide`, and every
   message on stderr, are for people and may change.
 - **A command exits with one of eight codes.** 0 to 7, [in the
-  guide](guide/commands.md#9-what-a-command-exits-with): a wrong command line, a
-  refusal and a server that is down are told apart, and which of two refusals it
-  was is not. A quota that ran out, an RPC the server does not have and a fault in
+  guide](guide/commands.md#9-what-a-command-exits-with), unless an error of the
+  app's names another: a wrong command line, a refusal and a server that is down
+  are told apart, and which refusal it was is not. A limit that was reached, an RPC the server does not have and a fault in
   the server are all 1. A script that has to know more reads the error, or calls
   the server itself.
 - **`client:` is one address and one credential.** There is no list of named
