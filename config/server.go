@@ -171,6 +171,9 @@ func (c HttpConfig) Origin() func(origin string) bool {
 type LimitConfig struct {
 	// Rate is how many calls a second one caller may make, kept up. Zero --
 	// which is what an absent block says -- is no limit at all.
+	//
+	// A stream is one call, counted when it opens and not for the messages on
+	// it nor for how long it stays, against the same count as the rest.
 	Rate float64 `yaml:"rate"`
 
 	// Burst is how many may arrive at once before the rate is what is left.
@@ -205,6 +208,9 @@ func (c LimitConfig) BurstOr() int {
 
 // Limiter counts the calls of one caller, or is nothing if the configuration
 // named no rate.
+//
+// Each call of it is a new count, so a server asks once and hands the one to
+// both [grpcx.LimitUnary] and [grpcx.LimitStream].
 //
 // The nil is written out rather than returned as a typed one, since a typed nil
 // in an interface is not nil and [grpcx.Limit] reads it as a limiter that

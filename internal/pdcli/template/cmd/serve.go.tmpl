@@ -342,10 +342,14 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		return nil, auth.ErrNoHandler
 	}
 
+	// One limiter for both halves, so that a caller's calls and the streams it
+	// opens are one count: each call of `Limiter` makes another.
+	limiter := c.Server.Limiter()
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 		WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
 		WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
-		WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost)).
+		WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
+		WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor()).

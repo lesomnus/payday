@@ -8029,7 +8029,7 @@ func accessDoc(doc []byte) bool {
 //
 // It is what the limit charges a call; the interceptor is handed it:
 //
-//	WithUnary(grpcx.LimitUnary(c.Server.Limiter(), gate.ByTenant(), pd.Cost))
+//	WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost))
 //
 // An app that weighs RPCs of its own writes a Cost that asks this one for
 // the rest.

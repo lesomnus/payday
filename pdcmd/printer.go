@@ -154,7 +154,8 @@ func emptyItems(m protoreflect.Message) protoreflect.FieldDescriptor {
 // Name prints the identifier of each row and nothing else.
 //
 // For the shell: `app robot list -o name | xargs -n1 app robot get`. kubectl's
-// `-o name` is the same idea and the same use.
+// `-o name` is the same idea and the same use. That is one page of the list;
+// when there is another the command says so on stderr ([runner.unfinished]).
 var Name Printer = PrinterFunc(func(w io.Writer, m proto.Message) error {
 	for _, row := range Rows(m) {
 		fd := row.Descriptor().Fields().ByName("id")

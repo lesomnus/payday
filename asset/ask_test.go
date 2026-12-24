@@ -146,7 +146,6 @@ func TestAnAskIsHeldToTheLimit(t *testing.T) {
 		`{"ref": {"digest": "sha256:00", "size": "1"}}`,
 		`{"ref": {"digest": "` + string(flob.DigestFromBytes([]byte("x"))) + `", "size": "-1"}}`,
 		`{"ref": {"digest": "` + string(flob.DigestFromBytes([]byte("x"))) + `", "size": "1", "url": "/elsewhere"}}`,
-		`{"ref": {"digest": "` + string(flob.DigestFromBytes([]byte("x"))) + `", "size": "1"}, "mystery": 1}`,
 		`{"ref": ` + strings.Repeat(" ", maxAsk) + `{}}`,
 	} {
 		res, _, b := ask(t, srv.URL, "/files/", body)
@@ -156,6 +155,31 @@ func TestAnAskIsHeldToTheLimit(t *testing.T) {
 	}
 	x.Equal(1, called, "none of them reached the chain")
 	x.Empty(namespaces(t, stores.MemStores), "nor was kept")
+}
+
+// TestAnAskWithAFieldThisServerDoesNotKnow: a newer client's, answered as the
+// same ask without the field is, at either level of it. What is known is still
+// held to what it was.
+func TestAnAskWithAFieldThisServerDoesNotKnow(t *testing.T) {
+	x := require.New(t)
+	tenant := newTenant()
+	srv := serve(t, newStore(t, flob.NewMemStores(), Options{}), as(tenant, tenant))
+	digest := string(flob.DigestFromBytes([]byte("x")))
+
+	res, _, want := ask(t, srv.URL, "/files/", askOf(digest, 1))
+	x.Equal(http.StatusOK, res.StatusCode, string(want))
+
+	for _, body := range []string{
+		`{"ref": {"digest": "` + digest + `", "size": "1"}, "mystery": 1}`,
+		`{"ref": {"digest": "` + digest + `", "size": "1", "mystery": {"of": ["it"]}}}`,
+	} {
+		res, _, got := ask(t, srv.URL, "/files/", body)
+		x.Equal(http.StatusOK, res.StatusCode, "%s: %s", body, got)
+		x.JSONEq(string(want), string(got), body)
+	}
+
+	res, _, b := ask(t, srv.URL, "/files/", `{"ref": {"digest": "sha256:00", "size": "1"}, "mystery": 1}`)
+	x.Equal(http.StatusBadRequest, res.StatusCode, string(b))
 }
 
 // TestAnAskOfAStoreThatSignsUploads: a file the namespace does not hold is

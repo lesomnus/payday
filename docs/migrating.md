@@ -68,6 +68,53 @@ first two failed it. A policy that answers one of the three for "I could not fin
 out" should answer `Unavailable`: any code `gate.IsRefusal` does not list ends
 the stream, as before.
 
+## `server.limit` counts the streams a caller opens
+
+**It applies to you** if `cmd/serve.go` has `grpcx.LimitUnary` and no
+`grpcx.LimitStream`, which `pd new` wrote. An app keeps the copy it was made
+with, so nothing fails: until you add the other half, a deployment that sets
+`server.limit` holds a caller to it for calls, and to nothing for the streams it
+opens. `pd doctor` names the file.
+
+In `Server.Grpc`, one limiter for both, since each call of `Limiter` makes
+another:
+
+```go
+limiter := c.Server.Limiter()
+chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
+	// ... as it is, and in place of the LimitUnary there:
+	WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
+	WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
+```
+
+From then on a stream counts against the same budget as the calls: one, as it
+opens, whatever it carries. A tenant whose pages open many at once -- each live
+query is one, and all of them again when a connection comes back -- may need a
+larger `burst`. One past the limit is refused as a call is, `RATE_LIMITED` with
+how long to wait. With no `server.limit` nothing changes.
+
+## A sandbox is named for its app
+
+**It applies to you** if `ts/src/sandbox.ts` is from `pd sandbox init` and its
+`opts` has no `name`. Nothing changes until you give it one. Without, a shared
+sandbox (`VITE_PAYDAY_SANDBOX=shared`) is called `payday`, and so is every other
+app's: of two served in turn at `localhost:5173`, each starts the other's data
+again, and while a tab of the first is open a tab of the second reaches the
+first's server. `pd sandbox init` writes the name now, and refuses an app that
+has a sandbox, so add the line:
+
+```ts
+export const opts: Opts = {
+	// ...
+	name: 'your-app',
+}
+```
+
+The shared sandbox's data then starts empty, under the new name. What it held
+stays in the browser under `payday`, until another app's sandbox of that name
+sweeps it or you clear the site's data. A sandbox per tab keeps nothing and is
+not affected.
+
 ## A notification policy is asked with a struct
 
 **It applies to you** if your app implements `notify.Policy`. It does not
