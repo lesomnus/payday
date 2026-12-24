@@ -23,8 +23,8 @@ github.com/lesomnus/otx v0.0.0-20261013182912-d2af55df512e h1:pxxQTvewYdL1TpzJwy
 github.com/lesomnus/otx v0.0.0-20261013182912-d2af55df512e/go.mod h1:pELV84QKdWnj9caf3Gjo7Q05Y72nXIcwO7O6wLrSpd4=
 github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e h1:Gn/gSqCdHINQbIrR0tcgzx9Diyi2gsbkxqUQZuwysbM=
 github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e/go.mod h1:4f44cLB2NM6g+O4Fr5PHDdHNuL91EfbUosAipbDXSwo=
-github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da h1:qPsmOLxmKDgZHCggUNE4pv5Ay1TtO1Chn/OzN5JNKqQ=
-github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da/go.mod h1:0sqL1bt/0v8atiVioyoJ25XQnZcn8zA9GYM1DvC4i5o=
+github.com/lesomnus/protobuf-patch v0.1.0 h1:6HKVXNr3/Fo0Jx1tWD2v0GszCPqtkVgqplc7/cNkzJs=
+github.com/lesomnus/protobuf-patch v0.1.0/go.mod h1:0sqL1bt/0v8atiVioyoJ25XQnZcn8zA9GYM1DvC4i5o=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430 h1:YZpLCoLe15n9MMYEfdVAhQbgCG6u3y9Vq1ORQesC/mM=

@@ -384,6 +384,7 @@ be](runtime.md#7-what-payday-does-not-do).
   take a newer one than payday was tested with. `pd doctor` compares
   `protocompile` and `protobuf-patch` and not this. Keep the commit payday's test
   app has.
-- **Dependencies by the same author have no releases.** payday requires them by
-  commit, Go picks the newest anything in the app asks for, and that may be one
-  payday never ran with. Keep to the ones in payday's `go.mod`.
+- **Dependencies by the same author are required by commit.** Only
+  `protobuf-patch` is required by a release, v0.1.0, and that one promises nothing
+  about its schema. Go picks the newest anything in the app asks for, and that may
+  be one payday never ran with. Keep to the ones in payday's `go.mod`.

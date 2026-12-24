@@ -30,7 +30,7 @@ require (
 	github.com/lesomnus/mkot/mkotx v0.0.0-20261013182918-46d8b05a79b3 // indirect
 	github.com/lesomnus/mkot/pretty v0.0.0-20261013182918-46d8b05a79b3 // indirect
 	github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e // indirect
-	github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da // indirect
+	github.com/lesomnus/protobuf-patch v0.1.0 // indirect
 	github.com/lesomnus/xli/cfg v0.1.4-0.20261123042429-3e6291b33598 // indirect
 	github.com/lesomnus/z v0.0.0-20260531102454-3f1853bb4278 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect

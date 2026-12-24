@@ -26,7 +26,7 @@ require (
 	github.com/lesomnus/otx v0.0.0-20261206203043-a17d4e026b4a
 	github.com/lesomnus/payday v0.0.0-20261205203612-ab9964b4c9db
 	github.com/lesomnus/payday/internal/apptest v0.0.0-00010101000000-000000000000
-	github.com/lesomnus/protobuf-patch v0.0.0-20260907061053-07bbf2b842da
+	github.com/lesomnus/protobuf-patch v0.1.0
 	github.com/protobuf-orm/ent v0.0.0-20261203085750-c79547f25d0a
 	github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430
 	github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261214031950-348288ed9ecf
