@@ -533,7 +533,8 @@ export interface Opts {
 
 	/**
 	 * Which sandbox of the origin this is, for `shared`: tabs share a server
-	 * only with tabs that name the same one. `payday` unless said.
+	 * only with tabs that name the same one. `payday` unless said; the
+	 * `sandbox.ts` `pd sandbox init` writes says the app's name.
 	 *
 	 * Two apps served from one origin, or one app mounted twice, are two
 	 * sandboxes and want two names -- otherwise the first tab of one serves

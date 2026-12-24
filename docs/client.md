@@ -455,7 +455,8 @@ backend.
 ### One server for every tab
 
 `start({ mode: 'shared' })` gives every tab of an origin that names the same
-sandbox (`name`, `payday` by default) one server, so two tabs can be two people
+sandbox (`name`: the app's in what `pd sandbox init` writes, `payday` when not
+said) one server, so two tabs can be two people
 using one app: a row one writes is a row the other reads, and a `Watch` in one
 hears it. `tab`, the default, is a server per tab and is what the sandbox always
 was.

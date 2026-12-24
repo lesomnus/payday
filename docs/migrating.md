@@ -50,6 +50,28 @@ query is one, and all of them again when a connection comes back -- may need a
 larger `burst`. One past the limit is refused as a call is, `RATE_LIMITED` with
 how long to wait. With no `server.limit` nothing changes.
 
+## A sandbox is named for its app
+
+**It applies to you** if `ts/src/sandbox.ts` is from `pd sandbox init` and its
+`opts` has no `name`. Nothing changes until you give it one. Without, a shared
+sandbox (`VITE_PAYDAY_SANDBOX=shared`) is called `payday`, and so is every other
+app's: of two served in turn at `localhost:5173`, each starts the other's data
+again, and while a tab of the first is open a tab of the second reaches the
+first's server. `pd sandbox init` writes the name now, and refuses an app that
+has a sandbox, so add the line:
+
+```ts
+export const opts: Opts = {
+	// ...
+	name: 'your-app',
+}
+```
+
+The shared sandbox's data then starts empty, under the new name. What it held
+stays in the browser under `payday`, until another app's sandbox of that name
+sweeps it or you clear the site's data. A sandbox per tab keeps nothing and is
+not affected.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and
