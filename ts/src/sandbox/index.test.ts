@@ -9,11 +9,12 @@
 // `ready`, or `error` -- to the `start` it is posted, and nothing runs in it.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { start, type Boot, type Load, type StartupLog } from './index.js'
+import { start, type Boot, type Load, type Server, type StartupLog } from './index.js'
 
 declare const AbortController: { new (): { readonly signal: { readonly aborted: boolean; readonly reason: unknown; addEventListener(t: 'abort', f: () => void, o?: { once?: boolean }): void; removeEventListener(t: 'abort', f: () => void): void }; abort(reason?: unknown): void } }
 declare const Response: new (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => { readonly body: unknown; arrayBuffer(): Promise<ArrayBuffer> }
 declare const ReadableStream: new (src: { start?(c: { enqueue(v: Uint8Array): void; close(): void; error(e: unknown): void }): void; pull?(c: { enqueue(v: Uint8Array): void; close(): void }): Promise<void> | void }) => unknown
+declare const URL: { new (url: string): { readonly href: string } }
 declare function queueMicrotask(f: () => void): void
 declare function setTimeout(f: () => void, ms: number): unknown
 
@@ -146,8 +147,6 @@ describe('start, in a page', () => {
 	})
 
 	it('fetches the module itself for a page that asked only for the steps', async () => {
-		// Without a cache or a count, `open` would be handed the URL and fetch
-		// it in the worker -- where the end of the bytes is not to be seen.
 		const f = serve(1, {})
 		page(f)
 		const steps: string[] = []
@@ -156,6 +155,48 @@ describe('start, in a page', () => {
 		expect(FakeWorker.made[0]?.start?.['app']).toEqual({ module: true })
 		expect(steps).toEqual(['loading', 'compiling', 'starting', 'ready'])
 		box.close()
+	})
+
+	it('hands the worker a compiled module when nothing at all was asked for', async () => {
+		// No cache, as on an insecure address, no count and no steps: a URL
+		// posted on would be resolved against the worker's script.
+		const f = serve(1, {})
+		page(f)
+		const box = await start({ server: { name: 'one', worker, url: 'app.wasm' } })
+		expect(f.fetch).toHaveBeenCalledTimes(1)
+		expect(FakeWorker.made[0]?.start?.['app']).toEqual({ module: true })
+		box.close()
+	})
+
+	it('starts two servers in one page, each its own module in its own worker', async () => {
+		const f = serve(1, {})
+		page(f)
+		const [a, b] = await Promise.all([
+			start({ server: { name: 'one', worker, url: '/one/app.wasm', wasmExec: 'one/wasm_exec.js' } }),
+			start({ server: { name: 'two', worker: '/two/worker.js', url: new URL('http://localhost:5173/two/app.wasm') } }),
+		])
+		expect(f.fetch.mock.calls.map((v) => v[0]).sort()).toEqual(['/one/app.wasm', 'http://localhost:5173/two/app.wasm'])
+
+		const of = (url: string) => FakeWorker.made.find((w) => String((w.url as { href?: string }).href) === url)
+		const [one, two] = [of(worker), of('http://localhost:5173/two/worker.js')]
+		expect(one?.start?.['wasmExec']).toBe('http://localhost:5173/one/wasm_exec.js')
+		expect(two?.start?.['wasmExec']).toBe('/wasm_exec.js')
+
+		a.close()
+		expect(one?.terminated).toBe(true)
+		expect(two?.terminated).toBe(false)
+		expect(b.state.connected).toBe(true)
+		b.close()
+	})
+
+	it('refuses a server said twice, by half or not at all', async () => {
+		page(serve(1, {}))
+		const server: Server = { name: 'one', worker, url: '/app.wasm' }
+		await expect(start({ server, worker })).rejects.toThrow('worker given beside `server`')
+		await expect(start({ server, url: '/b.wasm', wasmExec: '/x.js' })).rejects.toThrow('url, wasmExec given beside `server`')
+		await expect(start({ server: { ...server, name: '' } })).rejects.toThrow('says no name')
+		await expect(start({})).rejects.toThrow('needs `server`')
+		expect(FakeWorker.made).toEqual([])
 	})
 
 	it('hands grpc-dgram the ready timeout it was given, and its own default otherwise', async () => {

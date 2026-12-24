@@ -478,7 +478,9 @@ function fresh(): string {
 	}
 }
 
-let warned = false
+// The sandboxes said to be running alone: once each, since a page may start
+// several and one of them saying it says nothing of the next.
+const warned = new Set<string>()
 
 /**
  * How is what a page asks of a start beyond the module and the mode:
@@ -519,8 +521,8 @@ export async function begin(mode: Mode, name: string, deps: Deps, env?: Record<s
 		// has no Web Locks, and a sandbox that works there alone is more use
 		// than one that does not start. `state.role` says it too, for a page
 		// that wants to show it.
-		if (!warned) {
-			warned = true
+		if (!warned.has(name)) {
+			warned.add(name)
 			deps.warn('payday sandbox: `shared` needs Web Locks, BroadcastChannel, localStorage and the origin private file system, and this page has not all of them (an insecure context?) -- running a server of its own, in memory')
 		}
 	}

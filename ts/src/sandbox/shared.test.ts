@@ -1024,6 +1024,10 @@ describe('a sandbox of its own', () => {
 
 		expect(warn).toHaveBeenCalledTimes(1)
 		expect(warn.mock.calls[0]?.[0]).toContain('shared')
+
+		// Once each: another sandbox of the page is told of its own.
+		await begin('shared', 'another', deps)
+		expect(warn).toHaveBeenCalledTimes(2)
 		expect(o.servers[0]?.env).toBeUndefined()
 	})
 })
