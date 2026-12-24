@@ -16,6 +16,7 @@ import (
 
 	"github.com/lesomnus/payday/access"
 	"github.com/lesomnus/payday/asset"
+	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/gate"
@@ -125,6 +126,12 @@ type Server struct {
 	// `access.Config.Downloads`, which takes no file method. Which they are is
 	// the app's to know.
 	Downloads []string
+
+	// Contents is what the trail keeps of each kind's writes, as the recorder
+	// was given it, and Trail the policy the retention below applies. They are
+	// here for what works on the trail without serving, `cli/trail.go`.
+	Contents audit.Contents
+	Trail    trail.Policy
 
 	// Assets is where the files rows refer to are kept, and nil when the
 	// `assets` block names nowhere. The gate claims a file a request sets
@@ -264,7 +271,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Assets: assets}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Contents: content, Assets: assets}
 
 	// The access record's reads are written a second at a time, by a loop of
 	// each process's own that writes what it holds once more as it stops.
@@ -311,6 +318,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 			return nil, err
 		}
 	}
+	s.Trail = p
 	if p.On() {
 		log.From(ctx).InfoContext(ctx, "trail: retention", "policy", p.String())
 
