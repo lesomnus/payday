@@ -127,6 +127,10 @@ and only the server knows which.
 await (const v of all(client.list, req))`. It is for an export and the like; a
 list on the screen is a query.
 
+`useQuery(method, input, { every: 5000 })` also reads it again on a timer, for a
+row somebody else adds, which no `Watch` tells of; and `useList(method, input)`
+is a list that grows a page at a time.
+
 A few things it is worth knowing before reaching for it:
 
 - **A store is opened for what a caller may see, not for a person.** What a

@@ -302,6 +302,37 @@ component is drawing stays; a field a query did ask for and was answered without
 
 `undefined` means nothing has it, which is the cue to go and ask.
 
+### A list that grows
+
+`useQuery` over a `List` is one page of it. `useList` is as many as were asked
+for, in one list:
+
+```tsx
+const { items, pending, error, more, retry } =
+	useList(ThingService.method.list, { filters: [], size: 50 })
+
+return (
+	<>
+		<Table rows={items} />
+		{error !== undefined && <p>{String(error)} {retry && <button onClick={retry}>Again</button>}</p>}
+		{pending && <p>…</p>}
+		{more && <button onClick={more}>More</button>}
+	</>
+)
+```
+
+`more` is there when there is a page to ask for, and `retry` when one failed; it
+reads what failed and nothing else, and `items` keeps the rows of the others
+either way. Each page is a query as `useQuery` makes one, with the same store
+under it and the same re-read after a write. A write can move where a page ends,
+and the pages after it are then found again from there, with their old rows on
+the screen until they are. A row on two pages is drawn once.
+
+Another request is another list, and starts from its first page. There is no
+"back" and no page number. Many pages are many queries, and each is read again
+after every write to that entity, so a list somebody scrolls for long wants a
+filter.
+
 ### All of a list, once
 
 An export, a sum, a check over every row: something that
@@ -321,7 +352,7 @@ one before is used up, an empty page with a `next` is followed, and a cursor
 that comes back is an error. `max` throws at one row more, since a list cut
 short reads as a whole one. The other options are Connect's, for each call.
 
-**A page that draws a list wants `useQuery`, not this.** What `all` reads goes
+**A page that draws a list wants `useQuery` or `useList`, not this.** What `all` reads goes
 into no store, so nothing redraws when a row of it changes, and it takes a
 client's method, so a page with no store can use it.
 

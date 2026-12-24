@@ -510,6 +510,9 @@ be](runtime.md#7-what-payday-does-not-do).
   opened. `useQuery(..., { every })` [reads it again on a
   timer](guide/client.md#reading-it-again-on-a-timer), which is a call per interval
   from each page that is open and not hidden.
+- **A list that grows is a query for each page.** `useList` reads every page it
+  has again after each write of the page's to that entity, takes no `every`, and
+  has no way back a page. Filter a list that would grow long.
 - **Which exports of `@lesomnus/payday` are for an app is not marked.** The ones
   the docs use are. A type it exports may gain a field or a member of a union, so
   leave a `default` in a `switch` over one.

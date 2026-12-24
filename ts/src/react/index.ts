@@ -7,7 +7,7 @@
  * framework payday *required* would be the thing that makes full-stack
  * frameworks fail.
  *
- * So this is a binding and not a layer: seven exports, and the
+ * So this is a binding and not a layer: eight exports, and the
  * `useSyncExternalStore` over [Queries.subscribe] under them is twenty lines.
  * The same file for Vue or Svelte is the same length -- which is the point: an
  * app that wants neither leaves this entry unimported and gives up nothing the
@@ -38,6 +38,8 @@ import type { Asset } from '../../gen/payday/asset_pb.js'
 import type { AssetClient, AssetSrc } from '../asset/index.js'
 import type { CallOpts, Entry, Queries, QueryOpts, SubscribeOpts, Write } from '../query/index.js'
 import type { Store } from '../store/index.js'
+
+export { useList, type List } from './list.js'
 
 // Declared rather than by putting `DOM` in `lib`; `store/idb.ts` says why.
 declare const AbortController: { new (): { readonly signal: { readonly aborted: boolean; readonly reason?: unknown }; abort(): void } }
