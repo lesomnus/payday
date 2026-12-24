@@ -2,14 +2,15 @@
 
 An API should require an access token intended for that API. An OIDC ID token
 is the sign-in client's proof of authentication and should not substitute for
-an API credential. Enable the [RFC 9068 profile](https://www.rfc-editor.org/rfc/rfc9068.html#section-4):
+an API credential. `authoidc.New` holds a token to the
+[RFC 9068 profile](https://www.rfc-editor.org/rfc/rfc9068.html#section-4), and so
+refuses an ID token, unless its `Config` says otherwise:
 
 ```go
 const resource = "jobs-api"
 h, err := authoidc.New(ctx, authoidc.Config{
     Issuer: "https://sso.example.com",
     Audience: resource,
-    AccessToken: true,
     Claims: func(ctx context.Context, token *oidc.IDToken) (auth.Identity, error) {
         c, err := authoidc.ReadAccess(token, resource)
         if err != nil {
@@ -54,31 +55,34 @@ The identity ends when the token does. A mapper may answer an earlier
 For a static or custom key set, use
 `authoidc.AccessVerifier(verifier, resource, mapper)`. The supplied verifier must
 check issuer, signature and expiry; the wrapper also requires the resource
-audience. `authoidc.Verifier` and `Config.AccessToken: false` remain available
-for an endpoint that intentionally consumes OIDC ID tokens. An issuer whose
-access tokens are this profile but typed `JWT` is the next section. Any other
-proprietary access-token profile needs an explicit mapper and validation for
-that profile; turning off this option is not equivalent protection.
+audience. An issuer whose access tokens are this profile but typed `JWT` is the
+next section.
+
+An endpoint that is meant to be called with OIDC ID tokens says
+`AcceptIdToken: true`, or uses `authoidc.Verifier` over a key set of its own.
+Either takes whatever the issuer signed for the audience and asks for nothing
+else of the profile. Any other proprietary access-token profile needs an
+explicit mapper and validation for that profile; accepting ID tokens is not
+equivalent protection.
 
 ## An issuer that does not type its access tokens
 
 Ory Hydra signs its JWT access tokens with protected `typ` `JWT`, the same as
-its ID tokens, and no setting changes it. `AccessToken` alone refuses all of
+its ID tokens, and no setting changes it. The default refuses all of
 them. Say so with `UntypedAccessToken`:
 
 ```go
 h, err := authoidc.New(ctx, authoidc.Config{
     Issuer: "https://hydra.example.com",
     Audience: "urn:example:jobs:api",
-    AccessToken: true,
     UntypedAccessToken: true,
     Claims: mapper,
 })
 ```
 
 For a static or custom key set it is
-`authoidc.UntypedAccessVerifier(verifier, resource, mapper)`. Without
-`AccessToken` it is a configuration error.
+`authoidc.UntypedAccessVerifier(verifier, resource, mapper)`. Beside
+`AcceptIdToken` it is a configuration error.
 
 A token typed `at+jwt` or `application/at+jwt` is checked as before. A token
 typed `JWT` -- exactly that; `jwt`, a missing type and any other type stay
@@ -115,7 +119,6 @@ method can serve during an issuer outage:
 h, err := authoidc.New(ctx, authoidc.Config{
     Issuer: "https://sso.example.com",
     Audience: resource,
-    AccessToken: true,
     Lazy: true,
     RefreshInterval: time.Minute,
     Claims: directoryClaims, // your mapper from the previous example

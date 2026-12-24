@@ -25,6 +25,28 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## An OIDC ID token is refused as a credential unless the app accepts it
+
+**It applies to you** if your app calls `authoidc.New`. `Config.AccessToken` is
+gone and what it turned on is the default.
+
+- **You set `AccessToken: true`.** It does not compile; delete the line. Nothing
+  else changes, with `UntypedAccessToken` or without.
+- **You did not set it.** It compiles, and every token that is not an RFC 9068
+  access token is refused: the caller gets `Unauthenticated` in the one sentence
+  every bad token gets, and the log has the cause, *access token requires
+  protected typ at+jwt*.
+  - Callers that send an ID token should send the access token of the same
+    sign-in, issued for this API's `Audience`.
+  - Callers that send an access token an issuer types `JWT`, as Ory Hydra does,
+    need `UntypedAccessToken: true`, once you have read
+    [what it asks of the deployment](guide/access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
+  - An endpoint that is called with ID tokens on purpose says
+    `AcceptIdToken: true`, and is what it was.
+
+`authoidc.Verifier` is not changed: it takes whatever its verifier verifies, an
+ID token too.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and
@@ -926,8 +948,8 @@ Before, such a token was read with no scopes, and a mapper like the one in
   Read your mapper with the issuer's scope words in mind before upgrading.
 - **A token whose `scp` is not an array of scope words is refused** -- a string,
   as Entra writes it, a number, `null`, or an array with an empty, spaced or
-  non-string element -- by `ReadAccess` and by the handler `Config.AccessToken`
-  makes, where it was read with no scopes.
+  non-string element -- by `ReadAccess` and by the handler that takes access
+  tokens, where it was read with no scopes.
 
 An issuer that types its access tokens `JWT`, as Hydra does, is now taken with
 `Config.UntypedAccessToken`; nothing is asked of an app that does not set it.

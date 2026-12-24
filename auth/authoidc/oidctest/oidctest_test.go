@@ -95,7 +95,7 @@ func oauthCode(err error) string {
 
 // accessHandler is the API behind the issuer, taking access tokens only.
 func accessHandler(t *testing.T, is *oidctest.Issuer) auth.Handler {
-	h, err := authoidc.New(t.Context(), authoidc.Config{Issuer: is.URL, Audience: is.Resource, AccessToken: true})
+	h, err := authoidc.New(t.Context(), authoidc.Config{Issuer: is.URL, Audience: is.Resource})
 	require.NoError(t, err)
 	return h
 }

@@ -128,20 +128,28 @@ type Config struct {
 	// to leave out.
 	Audience string
 
-	// AccessToken requires the RFC 9068 access-token profile, including a
-	// protected at+jwt type, client_id and this resource's audience. Leave it
-	// false only when this endpoint intentionally accepts OIDC ID tokens. An
-	// issuer that types its access tokens `JWT` also needs UntypedAccessToken.
-	AccessToken bool
+	// AcceptIdToken takes an OIDC ID token for a credential, and without it a
+	// token is held to the RFC 9068 access-token profile: a protected at+jwt
+	// type, client_id, jti and this resource's audience among the rest.
+	//
+	// An ID token says to the client a person signed in to that they did. It
+	// was not issued to call an API with, and whoever holds one -- a page, a
+	// log it was written to -- can call this one as the person. So set it only
+	// for an endpoint that is meant to be called that way. It drops every
+	// check of the profile rather than turning them around: whatever the
+	// issuer signed for Audience is taken, an access token too.
+	//
+	// It is not the setting for an issuer whose access tokens are refused
+	// because they are typed `JWT`, which is UntypedAccessToken.
+	AcceptIdToken bool
 
 	// UntypedAccessToken says the issuer does not type its access tokens as
 	// RFC 9068 §4 asks: their protected `typ` is `JWT`, as on its ID tokens,
 	// rather than at+jwt. Ory Hydra is one; its type is a constant no setting
-	// changes. It requires AccessToken, and changes nothing for a token typed
-	// at+jwt.
+	// changes. It changes nothing for a token typed at+jwt, and is refused
+	// beside AcceptIdToken, which asks for no type at all.
 	//
-	// A token typed `JWT` is held to everything else AccessToken holds it to,
-	// and is refused besides when its `aud` holds its own `client_id`, or it
+	// A token typed `JWT` is held to the rest of the profile, and is refused besides when its `aud` holds its own `client_id`, or it
 	// carries `nonce` or `at_hash`. What tells it from an ID token is then the
 	// audience alone, which RFC 8725 §3.12 allows in place of the type: an ID
 	// token is for a client, an access token for this API. So this is safe
@@ -168,7 +176,8 @@ type Config struct {
 // ErrNoAudience is a configuration with no audience in it.
 var ErrNoAudience = errors.New("authoidc: no audience; a token for any relying party would be accepted")
 
-// New reads the provider's metadata and answers a handler for its tokens.
+// New reads the provider's metadata and answers a handler for its access
+// tokens. An ID token is refused unless Config.AcceptIdToken says otherwise.
 //
 // By default discovery happens here, so an unavailable issuer can fail startup.
 // Config.Lazy defers it until the first Bearer credential; JWKS fetching is lazy
@@ -178,7 +187,7 @@ var ErrNoAudience = errors.New("authoidc: no audience; a token for any relying p
 //
 //	h, err := authoidc.New(ctx, authoidc.Config{
 //		Issuer:   "https://auth.example.com",
-//		Audience: "widget",
+//		Audience: "urn:example:widget:api",
 //	})
 //	...
 //	chain.WithUnary(auth.InterceptorUnary(pd.App, auth.Seq(h, auth.MTls()), Resolver(s.Ungated), auth.PublicDefault))
@@ -187,8 +196,8 @@ func New(ctx context.Context, c Config) (auth.Handler, error) {
 		return nil, ErrNoAudience
 	}
 
-	if c.UntypedAccessToken && !c.AccessToken {
-		return nil, fmt.Errorf("authoidc: an untyped access token is an access token; set AccessToken too")
+	if c.UntypedAccessToken && c.AcceptIdToken {
+		return nil, fmt.Errorf("authoidc: AcceptIdToken asks for no type of token, and UntypedAccessToken is about one; set one of them")
 	}
 
 	if c.RefreshInterval < 0 {
@@ -213,16 +222,18 @@ func discover(ctx context.Context, c Config) (auth.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("authoidc: %s: %w", c.Issuer, err)
 	}
+	if c.AcceptIdToken {
+		return Verifier(v, c.Claims), nil
+	}
 	if c.UntypedAccessToken {
 		return UntypedAccessVerifier(v, c.Audience, c.Claims), nil
 	}
-	if c.AccessToken {
-		return AccessVerifier(v, c.Audience, c.Claims), nil
-	}
-	return Verifier(v, c.Claims), nil
+	return AccessVerifier(v, c.Audience, c.Claims), nil
 }
 
-// Verifier is [New] for a verifier that was made some other way.
+// Verifier is [New] with [Config.AcceptIdToken], for a verifier that was made
+// some other way: it takes whatever `v` verifies, an ID token among it. For an
+// API, [AccessVerifier] is the one that takes access tokens alone.
 //
 // It is here for the deployment that cannot do discovery -- an air-gapped one
 // whose key set is a file, a test that mints its own tokens -- and for nothing

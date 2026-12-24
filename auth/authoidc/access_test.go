@@ -169,7 +169,9 @@ func TestEmptySubjectNeverFallsThrough(t *testing.T) {
 	require.NotErrorIs(t, err, auth.ErrNoCredential)
 }
 
-func TestNewCanRequireAccessTokens(t *testing.T) {
+// TestAConfigThatSaysNothingTakesAccessTokensAlone: an ID token is a credential
+// only to a deployment that wrote that it is.
+func TestAConfigThatSaysNothingTakesAccessTokensAlone(t *testing.T) {
 	x := require.New(t)
 	p := newIdp(t)
 	var url string
@@ -186,14 +188,41 @@ func TestNewCanRequireAccessTokens(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	url = srv.URL
-	h, err := authoidc.New(t.Context(), authoidc.Config{Issuer: url, Audience: audience, AccessToken: true})
+	h, err := authoidc.New(t.Context(), authoidc.Config{Issuer: url, Audience: audience})
 	x.NoError(err)
+	accepts, err := authoidc.New(t.Context(), authoidc.Config{Issuer: url, Audience: audience, AcceptIdToken: true})
+	x.NoError(err)
+
 	c := accessGood()
 	c["iss"] = url
-	_, err = h.Handle(with("Bearer " + p.access(t, "at+jwt", c)))
+	access := with("Bearer " + p.access(t, "at+jwt", c))
+	_, err = h.Handle(access)
 	x.NoError(err)
 	_, err = h.Handle(with("Bearer " + p.access(t, "JWT", c)))
 	x.ErrorContains(err, "typ")
+	c["aud"] = "elsewhere"
+	_, err = h.Handle(with("Bearer " + p.access(t, "at+jwt", c)))
+	x.ErrorContains(err, "audience")
+
+	// An ID token, as an issuer types one and as one that says no type.
+	id := good()
+	id["iss"], id["nonce"] = url, "the-nonce"
+	for _, typ := range []string{"JWT", ""} {
+		raw := with("Bearer " + p.access(t, typ, id))
+		_, err = h.Handle(raw)
+		x.ErrorContains(err, "typ")
+		x.NotErrorIs(err, auth.ErrNoCredential)
+		who, err := accepts.Handle(raw)
+		x.NoError(err)
+		x.Equal(id["sub"], who.Id)
+	}
+
+	// Accepting one asks for no type, and still for the audience.
+	_, err = accepts.Handle(access)
+	x.NoError(err)
+	id["aud"] = "elsewhere"
+	_, err = accepts.Handle(with("Bearer " + p.access(t, "JWT", id)))
+	x.ErrorContains(err, "audience")
 }
 
 // hydraClient is the client a Hydra-shaped token was issued to, and the
@@ -345,9 +374,9 @@ func TestAnUntypedAccessTokenRefusesAnIdToken(t *testing.T) {
 }
 
 func TestAnUntypedAccessTokenIsAnAccessToken(t *testing.T) {
-	_, err := authoidc.New(t.Context(), authoidc.Config{Issuer: issuer, Audience: audience, UntypedAccessToken: true, Lazy: true})
-	require.ErrorContains(t, err, "set AccessToken too")
-	_, err = authoidc.New(t.Context(), authoidc.Config{Issuer: issuer, Audience: audience, AccessToken: true, UntypedAccessToken: true, Lazy: true})
+	_, err := authoidc.New(t.Context(), authoidc.Config{Issuer: issuer, Audience: audience, AcceptIdToken: true, UntypedAccessToken: true, Lazy: true})
+	require.ErrorContains(t, err, "set one of them")
+	_, err = authoidc.New(t.Context(), authoidc.Config{Issuer: issuer, Audience: audience, UntypedAccessToken: true, Lazy: true})
 	require.NoError(t, err)
 }
 

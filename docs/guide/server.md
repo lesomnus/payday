@@ -1144,12 +1144,13 @@ its claims to your `Resolver`:
 ```go
 h, err := authoidc.New(ctx, authoidc.Config{
 	Issuer:   "https://auth.example.com",
-	Audience: "widget",
+	Audience: "urn:example:widget:api",
 })
 ```
 
-For API credentials, set `AccessToken: true` and map external subjects with
-`Authority` + `Id`; see [accepting an SSO access token](access-tokens.md).
+It takes access tokens and refuses an ID token. Map external subjects with
+`Authority` + `Id`; see [accepting an SSO access token](access-tokens.md), which
+also has what to say for an issuer that types its access tokens `JWT`.
 
 `Audience` is required rather than optional: a verifier that skips it accepts a
 token minted for **any** relying party of the same issuer.
