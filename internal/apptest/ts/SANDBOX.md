@@ -237,7 +237,7 @@ SQLite in a Worker cancels work with a `SharedArrayBuffer`, which does not exist
 without cross-origin isolation. The symptom is "it works on the other dev
 server".
 
-**A worker of your own**, which `start()` takes as `worker`. Two things have to
+**A worker of your own**, which `sandbox-server.ts` names. Two things have to
 be in the same realm and neither package can put them there for the other:
 `sqlite3-wasm-go` installs the global the Go driver looks for, and
 `@lesomnus/grpc-dgram` runs the module that looks for it. Importing the driver
@@ -250,11 +250,22 @@ import '@lesomnus/grpc-dgram/wasm/worker'
 ```
 
 ```ts
-import { start } from '@lesomnus/payday/sandbox'
+// sandbox-server.ts
+import type { Server } from '@lesomnus/payday/sandbox'
 import worker from './sandbox-worker.ts?worker&url'
 
-const box = await start({ url: '/app.wasm', worker })
+export const server: Server = { name: 'apptest', worker, url: '/app.wasm' }
 ```
+
+```ts
+import { start } from '@lesomnus/payday/sandbox'
+import { server } from './sandbox-server.js'
+
+const box = await start({ server })
+```
+
+`two.html` starts two of them in one page, of different names, and `npm run
+test:sandbox` checks that neither hears of the other's rows or its reset.
 
 Both are on npm, and in this directory's `package.json`.
 
