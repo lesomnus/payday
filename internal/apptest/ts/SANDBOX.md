@@ -250,7 +250,9 @@ import '@lesomnus/grpc-dgram/wasm/worker'
 ```
 
 ```ts
-const sock = await open('/app.wasm', { workerUrl: new URL('./sandbox-worker.ts', import.meta.url) })
+import worker from './sandbox-worker.ts?worker&url'
+
+const sock = await open('/app.wasm', { workerUrl: worker })
 ```
 
 **And with vite, `optimizeDeps: { exclude: ['@lesomnus/grpc-dgram'] }`.** The

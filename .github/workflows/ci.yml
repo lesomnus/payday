@@ -826,6 +826,16 @@ jobs:
           go tool pd sandbox init .
           go get github.com/lesomnus/grpc-dgram@latest
           go mod tidy
+          # Its tables, which the test writes and then holds to the schema.
+          if go test ./wasm/schema; then echo 'a sandbox with no script passes its test' >&2; exit 1; fi
+          PDTEST_UPDATE=1 go test ./wasm/schema
+          go test ./wasm/schema
+          test -z "$(gofmt -l wasm)" || { gofmt -l wasm; exit 1; }
+          # And so no migration engine in the page: Atlas is 9 MB of it.
+          GOOS=js GOARCH=wasm go list -tags grpcnotrace -deps ./wasm > deps.txt
+          grep -qx 'github.com/acme/widget/wasm/schema' deps.txt
+          if grep -E '^ariga\.io/atlas|/ent/migrate$' deps.txt; then echo 'the sandbox links the migration engine' >&2; exit 1; fi
+          rm deps.txt
           go tool pd sandbox build .
           test -s ts/public/app.wasm
           cmp ts/public/wasm_exec.js "$(go env GOROOT)/lib/wasm/wasm_exec.js"
