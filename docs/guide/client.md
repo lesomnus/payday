@@ -605,6 +605,21 @@ it was up — is `state.connected: false` with the reason in `state.error`, told
 to `watch`, and its calls fail `Unavailable`. Nothing starts it again but
 `box.reset()`.
 
+### Calling it as somebody
+
+`box.transport` is handed over built, so it has no `interceptors` option for
+the header that says who is calling. `withHeaders` puts one on every call,
+unary and stream (`@lesomnus/payday` from 0.2.0):
+
+```ts
+import { withHeaders } from '@lesomnus/payday/sandbox'
+
+const c = app(withHeaders(box.transport, { authorization: `Plain ${who}` }))
+```
+
+It dials nothing, so a page that changes who it calls as wraps `box.transport`
+again. It takes any Connect transport, not only the sandbox's.
+
 ### Two people at once: one server for every tab
 
 A sandbox is a server per tab, so two tabs are two apps that know nothing of
