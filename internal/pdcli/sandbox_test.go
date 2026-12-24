@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/mod/semver"
 
 	"github.com/lesomnus/payday/internal/pdcli"
 )
@@ -383,6 +384,11 @@ func TestAnUntouchedPageIsWiredToTheSandbox(t *testing.T) {
 	joined := strings.Join(steps, "\n")
 	x.Contains(joined, "VITE_PAYDAY_SANDBOX=tab > ts/.env.development.local")
 	x.Contains(joined, "@lesomnus/payday@^"+pdcli.PageFloor)
+	for _, f := range pdcli.Floors {
+		if f.Name == "@lesomnus/payday" {
+			x.GreaterOrEqual(semver.Compare("v"+pdcli.PageFloor, "v"+f.Minimum), 0, "the step takes the page below its floor, %s", f.Minimum)
+		}
+	}
 	x.NotContains(joined, "onProgress", "the advice from before payday drew the wait")
 	x.NotContains(joined, "main.tsx", "a page that was replaced is not one to change")
 }

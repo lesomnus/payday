@@ -24,7 +24,8 @@ import (
 // on Node at [NodeFloor]. An upgrade moves a package below its floor to the
 // floor, in the major it is in, and to its [Target] -- the version the page
 // `pd new` writes declares, which the `new` job builds -- only when the floor
-// is a later major (see [Upgrades]). So a floor is raised when payday comes to
+// is a later major (see [Upgrades]). Before 1.0 a minor is a major here, as it
+// is to npm (see [major]). So a floor is raised when payday comes to
 // need something newer, and never because something newer exists: keeping
 // current is Renovate's, and an app above its floors is left alone.
 type Floor struct {
@@ -74,16 +75,17 @@ var Floors = []Floor{{
 	Why:     "the browser's transport for that client, of connect's release",
 }, {
 	Name:    "@lesomnus/payday",
-	Minimum: "0.1.8",
-	// One reason is said, and it is the newest. The earlier ones are still so
-	// of a page below them, and the same move covers them: 0.1.7's -- on an
-	// older one the store empties the fields a reply did not ask for and
-	// keeps a field the server cleared -- 0.1.6's -- on an older one a list
-	// opens a Watch the server refuses for every list over a tenant, an edge
-	// or a field, and reads each such list twice -- and 0.1.2's -- the
-	// template's store.ts deletes other callers' mirrors with
-	// deleteOtherDisks, which 0.1.2 brought.
-	Why: "payday's half of the page: on an older one there is no `@lesomnus/payday/asset`, the file client the page `pd new` writes imports",
+	Minimum: "0.2.0",
+	// The reasons said are the newest release's. The earlier ones are still so
+	// of a page below them, and the same move covers them: 0.1.8's -- on an
+	// older one there is no `@lesomnus/payday/asset`, the file client the page
+	// `pd new` writes imports -- 0.1.7's -- on an older one the store empties
+	// the fields a reply did not ask for and keeps a field the server cleared
+	// -- 0.1.6's -- on an older one a list opens a Watch the server refuses for
+	// every list over a tenant, an edge or a field, and reads each such list
+	// twice -- and 0.1.2's -- the template's store.ts deletes other callers'
+	// mirrors with deleteOtherDisks, which 0.1.2 brought.
+	Why: "payday's half of the page: on an older one files are sent to `/assets/`, where a server on its default serves them at `/files/`, and there is no `pdid.formerly`, which `ts/gen/domains.ts` calls where the schema has a `formerly:`",
 }, {
 	Name:    "typescript",
 	Minimum: "5.9.3",
@@ -309,7 +311,9 @@ type Step struct {
 // asked for -- a later major is a migration, and Renovate's to propose. Only a
 // package whose floor is itself a later major has a major to cross anyway, and
 // that one moves to what `pd new` writes, its [Target], with every package it
-// moves with that the page has: a major of one is a major of the others.
+// moves with that the page has: a major of one is a major of the others. For a
+// package before 1.0 that is its minor: a page at `^0.1.15` is a major below a
+// floor of 0.2.0, which its range does not take.
 func Upgrades(l Layout) ([]Step, error) {
 	page, ok, err := Page(l)
 	if err != nil || !ok {
@@ -338,7 +342,7 @@ func upgrades(page map[string]Have) ([]Step, error) {
 
 	cross := map[string]bool{}
 	for _, f := range Floors {
-		if !below[f.Name] || semver.Major("v"+f.Minimum) == semver.Major("v"+page[f.Name].Version()) {
+		if !below[f.Name] || major(f.Minimum) == major(page[f.Name].Version()) {
 			continue
 		}
 		cross[f.Name] = true
@@ -458,6 +462,22 @@ func PluginVersion(plugin string) (string, error) {
 // older says a is an older version than b, both as npm writes them.
 func older(a, b string) bool {
 	return semver.Compare("v"+a, "v"+b) < 0
+}
+
+// major is what a caret range holds a version to, both as npm writes them: the
+// leftmost number that is not zero. `^2.1.2` takes every later 2, `^0.1.15`
+// every later 0.1 and not 0.2.0, and `^0.0.5` nothing but 0.0.5.
+func major(v string) string {
+	v = "v" + v
+	if m := semver.Major(v); m != "v0" {
+		return m
+	}
+	if m := semver.MajorMinor(v); m != "v0.0" {
+		return m
+	}
+
+	v, _, _ = strings.Cut(semver.Canonical(v), "-")
+	return v
 }
 
 // NodeVersion is the Node on PATH, as npm writes a version, and empty with no

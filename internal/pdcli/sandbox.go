@@ -49,12 +49,13 @@ const DirWasm = "wasm"
 // `pd new` writes, and that page has no sandbox.
 const DgramFloor = "0.1.3"
 
-// PageFloor is the oldest `@lesomnus/payday` the sandbox's page builds on: the
-// first with `@lesomnus/payday/react/sandbox`, which `ts/src/sandbox-page.tsx`
-// draws its wait and its corner with. It is not in [Floors] for the reason
-// [DgramFloor] is not: those are held to the page `pd new` writes, which has no
-// sandbox, and an app with none should not be moved for one.
-const PageFloor = "0.1.14"
+// PageFloor is the `@lesomnus/payday` the steps of `pd sandbox init` install,
+// and the oldest a sandbox's page is held to. What `ts/src/sandbox-page.tsx`
+// draws its wait and its corner with, `@lesomnus/payday/react/sandbox`, is
+// there from 0.1.14; the sandbox's page is the app's page, though, and that one
+// has a floor in [Floors], so this is no lower: the step sets the range in the
+// app's package.json, and a lower one would take the page below it.
+const PageFloor = "0.2.0"
 
 // Sandbox is `pd sandbox init` -- the files an app needs to run itself in a
 // page, written once and then the app's.

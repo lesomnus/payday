@@ -20,18 +20,25 @@ generated with an earlier payday (payday#475). Until then a break of it is not
 held back, but it is still declared and counted as the section on it says, so
 that `pd doctor` can name the app to upgrade first.
 
-Three sections below are not entries: [what is
+A heading that is a version marks a release: what is under it is in that
+release, and an entry above the topmost one is in none yet.
+
+Three sections below are not entries either: [what is
 experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## v0.2.0 (2026-12-24)
+
+Every entry below is in this release.
+
 ## The page package's next release is 0.2.0
 
 **It applies to you** if your app has a page. `^0.1.x` in `ts/package.json` does
-not take 0.2.0 at an `npm update`, and `go tool pd upgrade` does not move a page
-that is above the floor, 0.1.8. Change the range yourself, after the server is on
-this payday: `cd ts && npm install @lesomnus/payday@^0.2.0`. A page with the
-sandbox needs `@lesomnus/grpc-dgram` 0.1.3 or later beside it.
+not take 0.2.0 at an `npm update`. 0.2.0 is the floor, so `go tool pd upgrade`
+moves the page to `^0.2.0`, and `pd doctor` names one that is below it. Deploy the
+server on this payday before the page. A page with the sandbox needs
+`@lesomnus/grpc-dgram` 0.1.3 or later beside it.
 
 What it has that 0.1.15 does not:
 
@@ -905,10 +912,10 @@ later, whose servers are too, asks nothing.
 from `@lesomnus/payday/react/sandbox`, or `Devtools` from
 `@lesomnus/payday/react/devtools`, or if its code or its tests read the steps
 `onBoot` is told, and it moves to `@lesomnus/payday` 0.1.15. `npm ls
-@lesomnus/payday` in `ts` says which it has. `go tool pd upgrade` does not move
-a page that is above the floor, 0.1.8; `^0.1.14` takes 0.1.15 at the next `npm
-update`, and `pd new` asks for `^0.1.15` from now on. A page that uses none of
-these asks nothing, and no export was taken away or renamed.
+@lesomnus/payday` in `ts` says which it has. `go tool pd upgrade` moves a page
+below the floor, 0.2.0, to `^0.2.0`, which has this too; `^0.1.14` takes 0.1.15
+at the next `npm update`. A page that uses none of these asks nothing, and no
+export was taken away or renamed.
 
 **Each of the three draws in an open shadow root**, under an element of its own
 in the page: `[data-payday="loading"]`, `[data-payday="overlay"]` and
