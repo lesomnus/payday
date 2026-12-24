@@ -188,6 +188,9 @@ retired. The first pass:
 - **pays every erasure owed**: what a `Forget` inside a transaction left in the
   archive and in the rows' seals is blanked, however long ago it was owed. Only
   what a legal hold is on stays.
+  With `audit.digest.key` and no archive this is all a pass does: it looks for what
+  is owed, once at start and then on the schedule, and otherwise leaves the trail
+  alone.
 - **with an archive**, checks it against its manifest and logs what it finds,
   folds the chunks of a month into one, takes a checkpoint, and tells the
   witnesses. A checkpoint follows with every pass.
@@ -225,6 +228,11 @@ For each `global: {}` entity, one of two:
   ```proto
   global: {writes: {}}
   ```
+
+  What they were is, for `Patch` and `Apply`, `Unimplemented` over the wire unless
+  the deployment sets `server.allow_general_writes`, as for every entity. A
+  `buf.lock` from before this does not know `writes`: [move it
+  first](#a-store-says-which-payday-migrated-it-and-a-server-asks-before-it-serves).
 
 - **Only the app writes it.** Leave `global: {}`. A layer, `Server.Ungated`, the ent
   client, a migration and a seed are not refused. A service of its own that wrote
@@ -275,6 +283,13 @@ the configuration is loaded, so by every command and not only by `serve`; run
   `DialConfig`'s `server_name` with no TLS. Leave it out. Where the environment
   turns off what a file turns on -- `<APP>_SERVER_LIMIT_RATE=0` -- clear the other
   too: `<APP>_SERVER_LIMIT_BURST=`.
+
+  `watch.drain_every` is how often the loop of `outbox: true` looks, and the app
+  `pd new` writes has no such loop without it. An app of yours that runs
+  `pd.Drain` with `outbox` off, for what its commands queue, leaves `drain_every`
+  out and has `c.Watch.Every()`, a second; one whose deployments choose the
+  interval reads it from a key of its own, outside `watch`, and hands that to
+  `pd.Drain`.
 - **`db.dialect`** is `mysql`, `postgres`, `sqlite3` or one a registered driver
   speaks; anything else is refused.
 - **`webcall.Refuse` and `webcall.StatusOf` give an error with no status the
@@ -304,9 +319,16 @@ development alone, `s.Auth = auth.Plain()`. A test that calls `Grpc` sets it as
 well. `auth.InterceptorUnary`, `InterceptorStream` and `Interceptor` panic with
 the same error, as the chain is built, when they are given a nil handler.
 
+The server an app runs inside its own process, on a `bufconn`, for its commands or
+for another app in it, had the fallback as well. Its handler is
+`auth.PlainInProcess()`, which believes a name that came from this process and
+refuses one that came any other way.
+
 `pd new` also writes `server.addr` and `server.http.addr` on `127.0.0.1`. Your
 configuration is yours and is not changed; one that reads `Plain` belongs there
-too.
+too. A container on a file that has the new addresses answers nobody outside it
+until it names its own, in the file or as `<APP>_SERVER_ADDR=:50051` and
+`<APP>_SERVER_HTTP_ADDR=:8080`.
 
 ## Signing in is refused from a page on an origin nobody named
 
@@ -551,7 +573,9 @@ Also of a bucket:
 
 - **Erasing a file deletes the tenant's unclaimed upload of it**, and
   `s.Assets.Empty` all of the tenant's, so the credential needs the right to
-  delete under `up/`: without it `Erase` fails.
+  delete under `up/` (`s3:DeleteObject`): without it `Erase` fails. That is flob's
+  own `Erase`, so an app that calls flob directly, and not payday's file store,
+  needs it too, also where nothing was ever uploaded there.
 - **A file over 5 GiB** is refused at the ask, `TOO_LARGE`.
 - **A 412 from the bucket** is a refusal in both file clients, not an upload done.
   Nothing payday signs is answered so.
@@ -593,7 +617,10 @@ no `items` for an entity that has none, as it does of any other empty list.
 a new entity, `StoreMark`, with one row: your app, the number of what payday
 stores (`version.Store`, 1), which payday last migrated the store, and when.
 
-1. **Generate**: `go tool pd gen`. The table `storemark` is in your schema, and
+1. **Move `buf.lock`, then generate**: `go tool pd upgrade --payday VERSION` does
+   both. After a `go get` of your own, run `go tool pd buf dep update` beside
+   `buf.yaml` and then `go tool pd gen`; on the old pin that stops at ``cannot find
+   `OWN_STORE_MARK` in this scope``. The table `storemark` is in your schema, and
    your next migration makes it -- plan a file for it if you migrate with files.
    An entity of your own called `StoreMark` has to have another name.
 2. **Mark the store as you migrate**, if your `cli` is older than this. Rename
@@ -618,10 +645,20 @@ stores (`version.Store`, 1), which payday last migrated the store, and when.
    }
    ```
 
-`pd doctor` says which of the last two your app does not call. Without them it
-migrates and serves as before, and its store says nothing: do both in this
-upgrade, since a store that says nothing is marked with the number of whichever
-payday first makes the call, and no step from an earlier number runs on it.
+   An app with a second binary that serves asks in each: `pd doctor` is content
+   with one.
+4. **Tell your own code of the table**, where it lists payday's. It has no
+   `tenant_id` and its row is no tenant's: a purge, an export or a restore of yours
+   that decides for every table says so of `storemark`. A list of the kinds the
+   trail holds no lines about has `store-mark`, `pd.StoreMarkDomain`. And the
+   generated `Server` interface has a `StoreMark()`, which a fake of it written by
+   hand needs too.
+
+`pd doctor` says which of `valid.Migrate` and `valid.Store` your app does not
+call. Without them it migrates and serves as before, and its store says nothing:
+do both in this upgrade, since a store that says nothing is marked with the
+number of whichever payday first makes the call, and no step from an earlier
+number runs on it.
 
 **Migrate each deployment once before it serves this build.** With `db.migrate`
 off, `serve` answers
@@ -744,9 +781,38 @@ In `cli/serve.go`:
 - `return cmd.Stop.Beside(ctx, loops, serve)` where it makes an `errgroup` of
   `spin.Run` and `s.Serve`, each now a function of the context;
   [the template's](../internal/pdcli/template/cli/serve.go.tmpl) has the call.
+  Whatever else your `errgroup` ran goes in `loops`:
+
+  ```go
+  func(ctx context.Context) error {
+  	g, ctx := errgroup.WithContext(ctx)
+  	g.Go(func() error { return spin.Run(ctx, slices.Values(s.Spin), spin.WithLease(lease)) })
+  	g.Go(func() error { return consume(ctx) })
+  	return g.Wait()
+  },
+  ```
 
 In `cli/telemetry.go`, answer `func() { cmd.Stop.Telemetry(ctx, o) }`. Shut down
 with the context the signal ended, an exporter gives up its last batch.
+
+**A stop of your own may stay** where `Stop.Serve` does not fit. It closes every
+listener at once, so there is no phase in which readiness fails and calls are
+still taken; it waits for the servers it is handed, and not for a server or a
+consumer embedded beside them; and each `Plane` wants a gRPC server, which a door
+that is HTTP alone may not have. `pd doctor` goes on naming the gRPC server such a
+package stops, and does not fail for it. It asks nothing of a package that imports
+`payday/serve`, and does not see one that stops an `http.Server` and has no gRPC
+server, so look for those yourself. Such an app still takes the rest of this
+upgrade: [one limiter for calls and
+streams](#serverlimit-counts-the-streams-a-caller-opens), and [`valid.Migrate` and
+`valid.Store`](#a-store-says-which-payday-migrated-it-and-a-server-asks-before-it-serves).
+
+**A listener that fails while the app is up** ends `Stop.Serve` with its error if
+it is gRPC's, or if it is the last one of an app that has HTTP listeners alone. An
+HTTP listener that fails beside others is an `ERROR` in the log, `http`, and the
+rest goes on. If your app exited there, wrap that listener: where `Accept` answers
+an error that is neither `net.ErrClosed` nor temporary, keep it, cancel the context
+`Stop.Serve` was given, and answer with it once `Serve` has returned.
 
 **Delete what this replaces**, if you copied it from an earlier template:
 `ShutdownGrace` and the constants with it, `refuseOnceStopped`, `Beside`,
@@ -788,8 +854,12 @@ an order by its place and now by its name. `ref` written first and a `tenant` at
 2 written second stay where they were; `HolderFilter.labels` goes from 3 to 7.
 
 **Generate the server and every client together, and deploy them so**: the
-page, the command line, and any app that links your generated Go. Nothing fails
-to compile, and a client generated before asks the server something else:
+page, the command line, and any app that links your generated Go. A binary you
+have handed out, a command line somebody downloaded, sends the old numbers until
+it is replaced, and so does an app that imports another app's generated client
+until it is built with that app's new one: move the two together. A client that
+sends JSON by the fields' names is not affected. Nothing fails to compile, and a
+client generated before asks the server something else:
 
 - by a number no field has now: a filter that says only that is refused,
   `InvalidArgument`, `a filter that names nothing`. One that says more is

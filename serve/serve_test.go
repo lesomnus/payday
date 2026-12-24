@@ -235,6 +235,78 @@ func TestAListenerThatFails(t *testing.T) {
 	x.Error(err, "the other listener goes on taking connections")
 }
 
+// TestTheLastListenerThatFails: a server reached over HTTP alone goes on while
+// one of its listeners answers, and ends with the failure of the last, since a
+// process that answers nobody is one nothing starts again.
+func TestTheLastListenerThatFails(t *testing.T) {
+	x := require.New(t)
+
+	said := &stopLog{}
+	ctx, stop := context.WithCancel(log.Into(context.Background(), slog.New(said)))
+	defer stop()
+
+	first, last := make(chan error, 1), make(chan error, 1)
+	served := make(chan error, 1)
+	go func() {
+		served <- soon.Serve(ctx, serve.Plane{
+			Grpc: healthy(soon),
+			Http: []serve.Http{
+				{Server: &http.Server{Handler: http.NotFoundHandler()}, On: []net.Listener{failing{listen(t), first}}},
+				{Server: &http.Server{Handler: http.NotFoundHandler()}, On: []net.Listener{failing{listen(t), last}}},
+			},
+		})
+	}()
+
+	first <- errors.New("one of two fell")
+	x.Eventually(func() bool { return said.about("http") == 1 }, 10*time.Second, 10*time.Millisecond, "it failed and the log does not say so")
+	select {
+	case err := <-served:
+		x.FailNow("the server ended with a listener left", "%v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	fell := errors.New("fell over")
+	last <- fell
+	select {
+	case err := <-served:
+		x.ErrorIs(err, fell)
+	case <-time.After(soon.Limit() + stopSlack):
+		x.FailNow("no listener is left, and the server goes on")
+	}
+}
+
+// TestAStopAfterAPagesListenerFailedIsNoFailure: what the log said while the
+// rest went on is not what a stop asked for later is answered with.
+func TestAStopAfterAPagesListenerFailedIsNoFailure(t *testing.T) {
+	x := require.New(t)
+
+	said := &stopLog{}
+	ctx, stop := context.WithCancel(log.Into(context.Background(), slog.New(said)))
+	defer stop()
+
+	page, l := make(chan error, 1), listen(t)
+	served := make(chan error, 1)
+	go func() {
+		served <- soon.Serve(ctx, serve.Plane{
+			Grpc: healthy(soon),
+			On:   []net.Listener{l},
+			Http: []serve.Http{{Server: &http.Server{Handler: http.NotFoundHandler()}, On: []net.Listener{failing{listen(t), page}}}},
+		})
+	}()
+
+	page <- errors.New("the page's fell")
+	x.Eventually(func() bool { return said.about("http") == 1 }, 10*time.Second, 10*time.Millisecond, "it failed and the log does not say so")
+	holds(t, l.Addr().String())
+
+	stop()
+	select {
+	case err := <-served:
+		x.NoError(err)
+	case <-time.After(soon.Limit() + stopSlack):
+		x.FailNow("the server was told to stop, and goes on")
+	}
+}
+
 // TestWhatIsNotGivenBackHoldsNoStop: what the server was built on is given back
 // as the process goes, for the grace and no longer, and the log says what was
 // not -- though the context it is said with has ended.
