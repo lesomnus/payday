@@ -25,6 +25,24 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## Two migrations of one PostgreSQL database take turns
+
+**It applies to you** if your app migrates PostgreSQL through `valid.Migrate` and
+one of these is so:
+
+- **It holds a lock of its own around the migration.** Take it out: `valid.Migrate`
+  holds one from before it reads the store's mark until it has written it.
+- **What it hands `valid.Migrate` calls `valid.Migrate` again on the same
+  database**, another schema of it included. The inner call waits for the outer
+  one for as long as its context lets it. Call one after the other.
+- **It reaches the database through a pooler in transaction mode.** Migrate through
+  an address that reaches the database directly: [the
+  limit](limits.md#configuration-serving-and-operations).
+
+A second process that starts meanwhile logs `valid: another process is migrating
+this database; waiting for it` and goes on when the first is done. A probe that
+gives a starting server less time than a migration takes kills it while it waits.
+
 ## The page package's next release is 0.2.0
 
 **It applies to you** if your app has a page. `^0.1.x` in `ts/package.json` does
@@ -802,12 +820,12 @@ In `cli/serve.go`:
 In `cli/telemetry.go`, answer `func() { cmd.Stop.Telemetry(ctx, o) }`. Shut down
 with the context the signal ended, an exporter gives up its last batch.
 
-**A stop of your own may stay** where `Stop.Serve` does not fit. It closes every
-listener at once, so there is no phase in which readiness fails and calls are
-still taken; it waits for the servers it is handed, and not for a server or a
-consumer embedded beside them; and each `Plane` wants a gRPC server, which a door
-that is HTTP alone may not have. `pd doctor` goes on naming the gRPC server such a
-package stops, and does not fail for it. It asks nothing of a package that imports
+**A stop of your own may stay** where `Stop.Serve` does not fit: it waits for the
+servers it is handed, and not for a server or a consumer embedded beside them. A
+phase in which readiness fails and calls are still taken is `Stop.Drain`, and a
+door that is HTTP alone is a `Plane` with no `Grpc`. `pd doctor` goes on naming
+the gRPC server such a package stops, and does not fail for it. It asks nothing of
+a package that imports
 `payday/serve`, and does not see one that stops an `http.Server` and has no gRPC
 server, so look for those yourself. Such an app still takes the rest of this
 upgrade: [one limiter for calls and

@@ -63,8 +63,23 @@ type step func(ctx context.Context, tx *sql.Tx, d string) error
 //   - After it, once the row's table is there, one transaction writes the row:
 //     the first time, with this build's format; from then on, the payday and
 //     when. On a store of a lower format it runs the step that leaves each
-//     format in between, in order, and then writes this build's. Two processes
-//     that migrate at once take turns here, and the second finds it done.
+//     format in between, in order, and then writes this build's.
+//
+// # Two processes at once
+//
+// On PostgreSQL one lock is held from before the row is read until after it is
+// written, so of two processes that start together and both migrate, the second
+// waits, for as long as `ctx` lets it, and finds everything done. The lock is a
+// session's: it does not hold through a pooler in transaction mode, and a
+// `do` that calls Migrate again on the same database waits for itself.
+//
+// SQLite is not locked. Its one lock is the whole database's, and `do`, which
+// writes on connections of its own, would wait for whoever held it. Of two
+// processes that migrate one new file at the same moment, one usually fails:
+// `Create` looks before its transaction and finds, inside it, a table the other
+// has made since. What it began is rolled back, the other's migration stands,
+// and started again it finds everything done. A file is one process's to
+// migrate, so that is a limit and not a thing to build a lock for.
 //
 // A step that fails leaves the format as it was and the tables in this build's
 // shape, and the next migration runs the steps again.
@@ -77,6 +92,14 @@ func Migrate(ctx context.Context, db *sql.DB, d string, app string, do func(ctx 
 func migrate(ctx context.Context, db *sql.DB, d string, app string, format int, steps map[int]step, do func(ctx context.Context) error) error {
 	if d != dialect.Postgres && d != dialect.SQLite {
 		return do(ctx)
+	}
+
+	if d == dialect.Postgres {
+		unlock, err := lock(ctx, db)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 
 	v, err := readMark(ctx, db, d)
@@ -114,8 +137,8 @@ func migrate(ctx context.Context, db *sql.DB, d string, app string, format int, 
 // is another app's, and with [ErrNotMigrated] when its format is lower than
 // this build's or it says nothing at all.
 //
-// `app` is the app's `pd.App`. It is asked by a server that does not migrate,
-// and before `entschema.Check`: of another app's database, the shape check
+// `app` is the app's `pd.App`. It is asked by a server that does not migrate
+// ([Ready] asks it with the rest), and before `entschema.Check`: of another app's database, the shape check
 // says that every table of this app's is missing, which is true and not what
 // is wrong. It writes nothing.
 //
@@ -147,7 +170,7 @@ func store(ctx context.Context, db *sql.DB, d string, app string, format int) er
 }
 
 // migrateFirst is what an operator does about [ErrNotMigrated].
-const migrateFirst = "Migrate it before serving: `init` on a new store, `serve` with `db.migrate: true`, or the app's own command that migrates"
+const migrateFirst = "Migrate it before serving: `init` on a new store, `serve` with `db.migrate: true`, or the app's own command that migrates (`migrate`, where `pd new` wrote it)"
 
 // mark is what a store says of itself, less when.
 type mark struct {

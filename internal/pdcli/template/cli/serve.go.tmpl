@@ -8,7 +8,6 @@ import (
 
 	"github.com/lesomnus/otx/log"
 	"github.com/lesomnus/xli"
-	entschema "github.com/protobuf-orm/ent/dialect/sql/schema"
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/spin"
@@ -81,21 +80,20 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				if err := s.Assets.Check(ctx); err != nil {
 					return err
 				}
-			} else if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
-				// What the store says of itself, before its shape: whose it is,
-				// and which payday migrated it. Of another app's database the
-				// shape says only that every table is missing.
-				return err
-			} else if err := entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
-				return err
-			} else if err := valid.Columns(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
-				// A column nothing writes that takes no row without a value
-				// is refused, where an invalid index below is served over: it
-				// is not a cost to every write but the end of every write to
-				// its table, and a server that starts on it fails in whichever
-				// handler writes there first.
-				return err
-			} else if err := s.Assets.Check(ctx); err != nil {
+			} else {
+				// Whose the database is, which payday migrated it, and its
+				// shape: every check payday knows, those a later one adds
+				// among them. A warning is a thing to fix and not a reason to
+				// stop serving -- refused here, the next restart would be an
+				// outage until somebody had.
+				warnings, err := valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)
+				if err != nil {
+					return err
+				}
+				for _, v := range warnings {
+					log.From(ctx).WarnContext(ctx, "db: serving over what a migration would refuse", slog.Any("err", v))
+				}
+
 				// And the files' tables, where they are kept in this database
 				// (`assets.database`): made by the migration as this app's
 				// are, and asked after them, so that a database that is not
@@ -103,14 +101,9 @@ func NewCmdServe(c *cmd.Config) *xli.Command {
 				// a bucket, whether it takes an upload straight from a client.
 				// Refused, as a missing column is: served, the first upload
 				// would be what found out.
-				return err
-			} else if err := valid.Indexes(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
-				// An index PostgreSQL left invalid is said, and served over.
-				// It costs every write and the reads that wanted it, which is
-				// a thing to fix and not a reason to stop serving: refused
-				// here, the next restart would be an outage until somebody
-				// had built it again. Migrating is what refuses it.
-				log.From(ctx).WarnContext(ctx, "db: serving over an index PostgreSQL left invalid", slog.Any("err", err))
+				if err := s.Assets.Check(ctx); err != nil {
+					return err
+				}
 			}
 
 			l, err := net.Listen("tcp", c.Server.ListenAddr())

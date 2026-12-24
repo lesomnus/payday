@@ -1630,6 +1630,13 @@ func Migrate(ctx context.Context, s *cmd.Server) error {
   payday has raised the number since, the step from each number to the next runs
   first, in that transaction, once however many processes migrate at the same
   moment. There is no step yet: the number is 1.
+- **Around all of it, on PostgreSQL, a lock**, so that replicas that start
+  together with `db.migrate: true` take turns: the second logs that it waits,
+  waits for as long as its context lets it, and finds everything done. It is a
+  session's advisory lock on a connection of its own, for which the pool is let
+  open one more than `db.max_open_conns` meanwhile. It does not hold through a
+  pooler in transaction mode, and SQLite has none: see [the
+  limits](../limits.md#configuration-serving-and-operations).
 
 `app` is your proto package. An app that changes its package is another app to
 its own store: `UPDATE storemark SET app = '<the new one>'` as part of that
@@ -1652,20 +1659,27 @@ err := valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) err
 
 Files applied by anything else -- the Atlas CLI, a statement by hand -- leave
 the row as it was, and `serve` refuses a store with none. Run the command that
-makes this call after them: with nothing left to apply, the row is all it
-writes.
+makes this call (`<app> migrate`) after them: with nothing left to apply, the
+row is all it writes.
 
 ### And a check before serving
 
 ```go
 if c.Db.Migrate {
 	err := Migrate(ctx, s)               // development
-} else if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
-	return err
 } else {
-	err := entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables)
+	warnings, err := valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)
 }
 ```
+
+`valid.Ready` is every check payday has for a server that does not migrate, in
+one call, so that one a later payday adds reaches your app with the version. It
+writes nothing. An error is a server that must not start; the warnings are for
+the log. In order it asks `valid.Store`, `entschema.Check`, `valid.Columns` and
+`valid.Indexes`, each of which you may still call by itself. What is yours to ask
+goes after it, as `s.Assets.Check` does in what `pd new` writes. `pd doctor` says
+where an app that makes the checks by hand leaves out `valid.Store` or
+`valid.Columns`.
 
 `valid.Store` reads the row and writes nothing. It refuses what `valid.Migrate`
 does, and a store this payday has not migrated: one with a lower number, or with
@@ -1685,15 +1699,15 @@ does not start; the other two moments it is caught at are in
 [the cost](../schema.md#the-cost).
 
 An index is a name to it, so a database holding one PostgreSQL left invalid
-passes. `pd new`'s `serve` asks `valid.Indexes` after it, and logs what it is
-told rather than refusing: an invalid index costs every write and the reads
+passes. `valid.Ready` asks `valid.Indexes` too, and what that says is its
+warning rather than its error: an invalid index costs every write and the reads
 that wanted it, which is a thing to fix and not a reason to stop serving -- a
 server that refused would make its next restart an outage until somebody had
 built the index again. Migrating is what refuses it.
 
-A column it does not ask after either, since it asks only what is missing. It
-asks `valid.Columns` too, and that one it refuses: a column nothing writes that
-takes no row without a value is not a cost to every write but the end of every
+Nor does `entschema.Check` ask after a column the schema does not declare,
+since it asks only what is missing. `valid.Columns` does, and what it finds is
+refused: a column nothing writes that takes no row without a value is not a cost to every write but the end of every
 write to its table, and a server that started on it would fail in whichever
 handler wrote there first.
 
@@ -1722,14 +1736,15 @@ your app can hand over:
 | | |
 | --- | --- |
 | `<app> serve` | the stack above |
+| `<app> migrate` | brings the database into this build's shape, and serves nothing: what an init container runs, or somebody at a terminal, before a `serve` with `db.migrate` off. It opens the database and no key, broker or directory |
 | `<app> init` | the first tenant, and somebody in it. It cannot come in through the API — there is no tenant to be in |
 | `<app> config` / `config env` | needs your config struct to walk |
 | `<app> version` | what build is running |
 
 The last two come ready-made — `cfg.NewCmdConfig(l)` from xli's `cfg`, beside
-what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first two
-are written into your repository by `pd new`, because their bodies are the stack
-and the first row.
+what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first three
+are written into your repository by `pd new`, because their bodies are the stack,
+your migration and the first row.
 
 The same package builds `get`, `list`, `watch`, `add`, `patch` and `erase` for
 every entity you have, against a deployment it is told how to reach, and
@@ -1801,10 +1816,33 @@ TLS-terminating proxy. A deployment with required client certificates requires
 them on the browser port too; a cookie does not bypass the TLS handshake.
 
 An app that opens the listener in code of its own resolves
-`c.Server.Tls.Server()` before `net.Listen`, returns its error, and sets the
-result on the `http.Server.TLSConfig` it hands to `Stop.Serve`
-([stopping](#11-stopping)), which serves TLS where there is one and plain text
-where there is none.
+`c.Server.Tls.Server()` before `net.Listen`, returns its error, and makes its
+server with the result, `serve.NewHttp(ctx, h, tlsConfig)`, which it hands to
+`Stop.Serve` ([stopping](#11-stopping)): TLS where there is a configuration and
+plain text where it is nil.
+
+`serve.NewHttp` is an `http.Server` for a listener anybody can reach. A client
+has ten seconds to send a header and a connection nothing is asked on is closed
+after two minutes; a body and an answer have no bound, because uploads and
+streams pass here. A route's `r.Context()` carries what `ctx` does, so
+`log.From(r.Context())` reaches the app's log: on a plain `http.Server` with no
+`BaseContext`, what a route logs is discarded. The fields are yours to change
+before it is served.
+
+Two of the routes `pd new` writes are for whatever probes the process:
+
+```go
+h.Handle("GET /healthz", serve.Live())
+h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+```
+
+`serve.Live` answers 200 for as long as the process answers, and is what to
+restart it by. `serve.Ready` answers 200 when every check you hand it passes, and
+503 when one does not or once the stop has begun, and is what to send it calls
+by. Keep them apart: a process restarted because its database is away comes back
+to the same database. Why a check failed is in the log, as it begins to fail and
+as it passes again, and never in the answer. Whether anything sees the 503 of a
+stop is `Stop.Drain` ([stopping](#11-stopping)).
 
 A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide with
 one — and `ServeMux` panics rather than shadowing if one somehow does.
@@ -1946,8 +1984,9 @@ is that package's behaviour: true of every app that serves through it, and of no
 other. `pd new` writes one that does; what yours has to call is
 [below](#what-your-app-calls).
 
-It has one grace of five seconds from the signal, `serve.ShutdownGrace`, for
-everything it is doing, on however many listeners:
+It has one grace of five seconds from the signal (or from the end of [a
+drain](#a-drain), where the app says one), `serve.ShutdownGrace`, for everything
+it is doing, on however many listeners:
 
 1. **It takes no new call.** Every listener closes at once, and a call on a gRPC
    connection that was already open is refused `Unavailable`, which a client
@@ -2008,7 +2047,7 @@ One value in your `cmd/serve.go`, and five calls on it:
 | | |
 | --- | --- |
 | `Stop.NewServer(opts...)` | in `Grpc`, in place of `grpc.NewServer`: your interceptors, in your order, with what a stop needs beside them. `Stop.Serve` refuses to start with a server made any other way |
-| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in |
+| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in; or an HTTP server alone |
 | `Stop.Beside(ctx, loops, serve)` | in your `cli/serve.go`: `spin.Run` and `Serve`, together |
 | `defer Stop.Close(ctx, s.Close)` | there too: your own `Close`, bounded |
 | `Stop.Telemetry(ctx, o)` | in your `cli/telemetry.go` |
@@ -2027,12 +2066,55 @@ is taken from another or from whoever sends the signal: this one is twenty-four
 and a half seconds in all, which `docker stop` does not wait unless it is told
 to (`--time`), and Kubernetes does.
 
+### A drain
+
+Every listener closes at the signal, so whatever sends calls to the process
+finds out by being refused. Behind a load balancer, with another process to send
+them to, say how long it takes to notice:
+
+```go
+var Stop = serve.Stop{Drain: 15 * time.Second}
+```
+
+For that long from the signal the process goes on as it was: it takes new calls
+and new connections, its loops run, and only `serve.Ready` answers otherwise,
+503. Then the stop above begins, and the loops are told with it. The time is the
+prober's: its interval times the failures it goes by, and what it takes to act
+on them.
+
+It is zero unless you say it, and for one process it does nothing but delay the
+stop. It is in `Stop.Limit()` and `Stop.Total()` -- twenty-four and a half
+seconds here -- so whoever sends the signal has to wait that long.
+
+A gRPC listener that fails, the last HTTP one that does, or a loop that does
+ends it at once. A second signal does not: with the signals taken as `pd new`
+writes `main.go`, only the first says anything, and whoever cannot wait kills.
+
+A client that holds a connection is not moved by it. gRPC keeps one and goes on
+calling over it until the drain is over and the server closes it.
+
+### More than one server
+
 A second gRPC server -- operators on an address of their own -- is a second
 `serve.Plane` in the same call, and both stop within the one grace. An HTTP
 server of your own that calls into the gRPC server in the process goes in that
 plane's `Http`, so that it is drained first. One that reaches it over a
 connection, as a client does, is refused once the stop has begun, as every
 client is.
+
+A server that is HTTP alone -- a webhook, an operators' page -- is a plane with
+no `Grpc`:
+
+```go
+return Stop.Serve(ctx,
+	serve.Plane{Grpc: g, On: []net.Listener{l}, Http: h, Access: s.Access},
+	serve.Plane{Http: []serve.Http{{Server: serve.NewHttp(ctx, hooks, nil), On: []net.Listener{hl}}}},
+)
+```
+
+It has the same grace, and a handler that is cut has the same second to end. An
+HTTP listener that fails is said in the log while anything else answers; with no
+gRPC listener, the last to fail ends `Serve` and is what it answers with.
 
 `pd doctor` names an app that stops a server itself, and what to change is in
 [migrating](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).
