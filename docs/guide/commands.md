@@ -54,11 +54,11 @@ the answer is there. `Connect` runs then:
 
 ```go
 // remote is this deployment's data plane, over the wire.
-type remote struct{ c *Config }
+type remote struct{ c *cmd.Config }
 
-func (r remote) Connect(ctx context.Context) (pdcmd.Conn, func(), error) {
+func (r remote) Connect(context.Context) (pdcmd.Conn, func(), error) {
 	// r.c is filled in by now: `cfg.Load` ran on the root.
-	conn, err := grpc.NewClient(r.c.Server.Addr, grpc.WithTransportCredentials(creds))
+	conn, err := r.c.Client.Dial()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -66,6 +66,9 @@ func (r remote) Connect(ctx context.Context) (pdcmd.Conn, func(), error) {
 	return conn, func() { conn.Close() }, nil
 }
 ```
+
+`Client` is a [`config.ClientConfig`](#the-address-and-the-credential), and
+`pd new` writes this connector and mounts the tree on it, in `cli/client.go`.
 
 It is an interface rather than a function type because what goes in it is not a
 callback: it is which address, which credential, and whether the server is in
@@ -88,16 +91,94 @@ connection:
   done. A connection stored in a tree belongs to whoever built the tree, and
   nothing says when they are finished with it.
 
-The credential rides on the context the root is run with:
+### The address and the credential
+
+`config.ClientConfig` is a block for a person's terminal:
+
+```yaml
+client:
+  addr: https://widget.example.com
+  auth:
+    credential: ${file:/home/me/.config/widget/token}
+```
+
+| `addr` | |
+| --- | --- |
+| `https://host[:port]` | TLS; port 443 when it names none |
+| `http://host[:port]` | plaintext, to this machine; port 80 when it names none |
+| `host:port` | TLS, or plaintext where `host` is this machine |
+| `:port` | `localhost:port` |
+
+This machine is `localhost` or a loopback address. An empty `addr` is refused:
+where a command goes then is yours to say, before you call `Dial`.
+
+- **`insecure: true`** is plaintext to another machine. Nothing that says who is
+  calling goes with it: `client.auth`, and a call whose metadata has an
+  `authorization` or a `cookie`, are refused before anything is sent.
+- **`tls`** is a `config.DialConfig`: `ca`, `cert`, `key` and `server_name`. It
+  needs no `enabled`, but to use TLS with this machine.
+- **`auth`** is a `credential` and its `scheme`: `bearer`, which is what an
+  unwritten one is, or `plain`, for a server that reads `auth.Plain`. A person's
+  own token goes in a file or the environment (`${file:}`, `${env:}`), and
+  `<app> config` does not print it.
+
+What a login keeps is an option of `Dial`'s, in place of `client.auth`:
+
+```go
+conn, err := r.c.Client.Dial(grpc.WithPerRPCCredentials(terminal.Credentials()))
+```
+
+An [`authoidc.Terminal`](signing-in.md#signing-a-terminal-in-through-the-issuer)
+sends its token over transport security only, and gRPC takes plaintext for none
+wherever it goes. A connection `Dial` makes to this machine carries it all the
+same, once it is seen to end at a loopback address, so `http://localhost:50051`
+is all a checkout writes. A connection made with `grpc.NewClient` and
+`insecure.NewCredentials()` does not.
+
+A credential may also ride on the context the root is run with, which every call
+starts from:
 
 ```go
 return root.Run(as.Provide(ctx), os.Args[1:])
 ```
 
+### A server in this process
+
+`grpcx.Pipe` serves a `*grpc.Server` in the process and answers a connection to
+it, for a command that works with no server running:
+
+```go
+func (l local) Connect(ctx context.Context) (pdcmd.Conn, func(), error) {
+	s, err := cmd.Build(ctx, *l.c)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	g := grpc.NewServer(grpcx.Otel(ctx), grpc.WaitForHandlers(true))
+	app.RegisterServer(g, s.Ungated)
+
+	conn, done, err := grpcx.Pipe(g)
+	if err != nil {
+		s.Close()
+		return nil, nil, err
+	}
+
+	// The database after the server that reads it.
+	return conn, func() { done(); s.Close() }, nil
+}
+```
+
+**The server is the one you hand over**, with what you put on it. This one has no
+wall, and whoever runs the command is in every tenant; a walled one behind
+`auth.PlainInProcess` is the other choice. When a command uses this one rather
+than the one over the wire is yours too, and is worth saying on stderr. For what
+an access record has to say of it, see [a command at a
+shell](server.md#a-command-at-a-shell).
+
 ### When you already have one
 
-A test, or an embedded server over `bufconn`, has the connection before there is
-a tree and keeps it for the life of the process. `pdcmd.Static` is the connector
+A test, or an app embedded in this one, has the connection before there is a
+tree and keeps it for the life of the process. `pdcmd.Static` is the connector
 for that, and it closes nothing:
 
 ```go
@@ -998,6 +1079,42 @@ Which is the right shape anyway: a process with two servers wants two trees.
 
 That two apps *can* share a process, and what they share when they do, is
 [two apps in one process](packages.md#3-two-apps-in-one-process).
+
+---
+
+## 9. What a command exits with
+
+`pdcmd.ExitCode(err)` is what `main` exits with, and `pd new` writes it there:
+
+```go
+os.Exit(pdcmd.ExitCode(err))
+```
+
+| | |
+| --- | --- |
+| 0 | it did what was asked |
+| 1 | it failed, and nothing below says how |
+| 2 | what was asked is wrong: the command line, or `InvalidArgument` |
+| 3 | a check ran and found something |
+| 4 | refused: `PermissionDenied`, `Unauthenticated` |
+| 5 | `NotFound` |
+| 6 | what is there is in the way: `AlreadyExists`, `FailedPrecondition`, `Aborted` |
+| 7 | no answer: `Unavailable`, `DeadlineExceeded` |
+
+A command of yours that has a code to say returns an error with a method
+`ExitCode() int`, which wins over the rest wherever it is in the chain. That is
+how a check says 3.
+
+---
+
+## 10. A credential of your own
+
+`pdcmd.NewCmdLogin` keeps its login itself. An app that signs a terminal in some
+other way keeps what it was given with `pdcmd.WriteSecretFile(path, b)`, and
+reads it with `pdcmd.ReadSecretFile(path)`: a file that is its owner's alone and
+is written whole or not at all, and is refused when others may read it or it is
+not a regular file. One that is not there is an `fs.ErrNotExist`. What is in the
+file, and which server it is for, is yours.
 
 ---
 

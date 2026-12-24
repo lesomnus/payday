@@ -59,14 +59,14 @@ import (
 // order to be wrong. What `c` holds when the loader is made is the defaults:
 // every load starts from it, and the file, the environment and the flags go
 // over the top.
-func Cmd(c *cmd.Config) *xli.Command {
+func Cmd(c *cmd.Config) (*xli.Command, error) {
 	l := cfg.New(cmd.Name, c)
 
 	// `version` needs no configuration, and is what somebody runs to ask a
 	// deployment whose configuration is wrong what build it is.
 	version := pdcmd.NewCmdVersion()
 
-	return &xli.Command{
+	root := &xli.Command{
 		Name:  cmd.Name,
 		Brief: "{{.Name}}",
 
@@ -83,6 +83,9 @@ func Cmd(c *cmd.Config) *xli.Command {
 
 		Handler: xli.Chain(cfg.Load(l, version), xli.RequireSubcommand()),
 	}
+
+	// Last, so that an entity with the name of a command above is refused.
+	return root, mountEntities(root, c)
 }
 
 // Migrate brings the database s runs on into the shape this app's schema says.
