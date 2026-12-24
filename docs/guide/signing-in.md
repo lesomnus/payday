@@ -15,6 +15,7 @@ sessions := authsession.New(store)
 
 chain := grpcx.Serving(ctx).
 	WithUnary(auth.InterceptorUnary(pd.App, sessions.Handler(), Resolver(s.Ungated), public)).
+	WithStream(gate.Recheck(pd.App, time.Minute, sessions.Recheck(), Resolver(s.Ungated), public, s.Policy)).
 	WithStream(auth.InterceptorStream(pd.App, sessions.Handler(), Resolver(s.Ungated), public))
 
 // ... and on the HTTP listener, which is the mux `web.New` answered:
@@ -445,15 +446,36 @@ session the frame says nothing about.
 
 ### Checking an open stream again
 
-Use `sessions.Recheck()` when a stream periodically authenticates its original
-cookie again. It is an `auth.Handler` with the same cookie and store-identity
-checks as `sessions.Handler()`, but checking does not renew the idle deadline:
+A stream carries its cookie once, as it opens, so a sign-out is not seen by one
+that is open. `gate.Recheck`, in front of `auth.InterceptorStream`, asks again
+every interval: the credential, the resolver, and the policy about the method. In
+the app `pd new` writes the chain has it already, at a minute, and what it asks
+with is a field beside `Auth`:
 
 ```go
-recheck := sessions.Recheck()
-identity, err := recheck.Handle(stream.Context())
-// Resolve the identity and apply the app's current policy again as usual.
+s.Auth = sessions.Handler()
+s.Recheck = sessions.Recheck()
 ```
+
+**Set both.** `sessions.Recheck()` is an `auth.Handler` with the same cookie and
+store-identity checks as `sessions.Handler()`, but checking does not renew the
+idle deadline. Left nil, `s.Recheck` is `s.Auth`, which is right for a header, a
+certificate and a bearer token, and with a session keeps a forgotten tab signed in
+for as long as it is open. A chain of several is written twice, the second as
+`auth.Seq(sessions.Recheck(), auth.MTls())`.
+
+A stream whose caller is refused ends with what a call made then would be
+answered: `Unauthenticated` for a session that is gone or a holder who is not here
+any more, and `PermissionDenied` for a method the grant or the policy now refuses.
+A page then waits for a sign-in, or shows the refusal. A store, a resolver or a
+policy that could not be asked ends nothing: the stream is asked about again at the
+next interval, and the log says so once per stream. A session in the cookie
+([below](#or-in-the-cookie)) has nothing on the server to revoke, so what is asked
+again of it is its holder and the policy. What it costs and what it does not see is
+in [the known limits](../limits.md#authentication).
+
+To ask in a handler of your own, `sessions.Recheck().Handle(stream.Context())`
+answers the identity, which you resolve and hold to your policy as usual.
 
 For a cookie value already extracted, `sessions.Inspect(ctx, key)` returns the
 live session and its existing clocks without a store write. Both methods refuse

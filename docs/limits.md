@@ -111,14 +111,24 @@ be](runtime.md#7-what-payday-does-not-do).
 
 ## Authentication
 
-- **A revocation does not end a stream that is open.** A credential is checked as
-  a call begins. An open stream ends when the expiry read then has come, when the
-  handler that read the credential said how it would tell of a change
-  (`Identity.Changed`, which `auth.Remote` does not carry), or when its connection
-  ends. `server.keepalive.max_connection_age` with `max_connection_age_grace`
-  bounds the last for gRPC clients; without the grace, a stream outlives its
-  connection's age. For a session, a handler of the app's own can ask again with
-  [`sessions.Recheck`](guide/signing-in.md#checking-an-open-stream-again).
+- **A revocation ends an open stream up to one interval late**, where the app
+  wires [`gate.Recheck`](guide/signing-in.md#checking-an-open-stream-again), and
+  while what it asks can be asked: an outage ends no stream. `pd new` wires it at a
+  minute. In an app without it, an open stream ends when the expiry read as it
+  opened has come, when the handler that read the credential said how it would tell
+  of a change (`Identity.Changed`, which `auth.Remote` does not carry), or when its
+  connection ends. `server.keepalive.max_connection_age` with
+  `max_connection_age_grace` bounds the last for gRPC clients; without the grace, a
+  stream outlives its connection's age.
+- **Every open stream is asked about by itself.** `gate.Recheck` costs a timer and
+  one asking per stream per interval, and two streams of one caller share nothing:
+  with `auth.Remote` each asking is an introspection. Give it a longer interval
+  where that is too many.
+- **An open stream keeps the frame it opened with.** `gate.Recheck` asks whether the
+  caller may still call the method, and nothing of the request: a policy that reads
+  the request is not asked again, and a caller who may still call it but now sees
+  fewer tenants, or holds a narrower grant, goes on as before until the stream is
+  opened again.
 - **payday has no `auth:` block.** The guide's page sign-in and terminal sign-in
   both show `auth.oidc:`, and both are the app's to name: an app with the two gives
   them two keys.
