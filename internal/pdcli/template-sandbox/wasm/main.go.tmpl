@@ -56,7 +56,6 @@ import (
 	"github.com/lesomnus/payday/gate"
 	"github.com/lesomnus/payday/grpcx"
 	"github.com/lesomnus/payday/pdpb"
-	"github.com/lesomnus/payday/valid"
 
 	// SQLite in a worker of its own. The other driver runs the engine on
 	// wazero, which is a wasm runtime written in Go, so here it would be wasm
@@ -65,8 +64,8 @@ import (
 
 	app "{{.Pkg}}"
 	"{{.Module}}/cmd"
-	entmigrate "{{.Module}}/internal/ent/migrate"
 	"{{.Module}}/server/pd"
+	"{{.Module}}/wasm/schema"
 )
 
 func main() {
@@ -151,14 +150,13 @@ func main() {
 		// runs -- but no database here outlives the build that made it: the
 		// page starts a new generation, a new and empty database, for a module
 		// with another validator than the one that made the data.
-		// sql/no-client-schema omits Client.Schema, so use the generated
-		// migration package with the same driver the server's client was built
-		// on. Inside `valid.Migrate`, as `cli.Migrate` is, so that this
-		// database says whose it is and which payday made it, as every other
-		// does.
-		if err := valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) error {
-			return entmigrate.NewSchema(s.Drv).Create(ctx)
-		}); err != nil {
+		//
+		// From a script and not by `Schema.Create`, which would link the
+		// migration engine into the page; see `schema`, which also says when
+		// to write the script again. And not inside `valid.Migrate`, which
+		// links the same engine: it says on the store which app and which
+		// payday made it, and nothing asks that of a sandbox's.
+		if err := schema.Load(ctx, s.Db); err != nil {
 			log.Fatal(err)
 		}
 
