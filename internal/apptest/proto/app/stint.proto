@@ -64,6 +64,10 @@ message Stint {
   };
   option (payday.entity) = {
     domain: 20
+    // No caller writes one: `Add` is how the operation does.
+    closed: {
+      add: {why: "a robot is put in a cell by the operation that moves it"}
+    }
     erase: {hard: {}}
   };
 }

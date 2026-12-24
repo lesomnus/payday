@@ -194,3 +194,21 @@ func solePackage() (protoreflect.FullName, error) {
 			len(vs), strings.Join(names, ", "))
 	}
 }
+
+// closed is whether the schema says the generated write `method` of `e` is not
+// for callers: `closed: {add: {why: ...}}`.
+func closed(e Entity, method string) bool {
+	opts, _ := proto.GetExtension(e.Message.Options(), pdpb.E_Entity).(*pdpb.Entity)
+	c := opts.GetClosed()
+
+	switch method {
+	case "Add":
+		return c.HasAdd()
+	case "Patch":
+		return c.HasPatch()
+	case "Erase":
+		return c.HasErase()
+	}
+
+	return false
+}

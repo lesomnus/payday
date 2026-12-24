@@ -249,6 +249,7 @@ so nothing should compare one.
 | `CREDENTIAL_EXPIRED` | `Unauthenticated` | the stream outlived the credential it was opened with | get another, and open it again |
 | `CREDENTIAL_CHANGED` | `Unauthenticated` | the credential, or what it is allowed, changed while the call or the stream was served | ask again |
 | `NO_BROKER` | `Unimplemented` | the deployment publishes no changes, so there is nothing to watch | do not ask again; read when you need to |
+| `METHOD_CLOSED` | `Unimplemented` | the server writes through the method itself, and [no caller may call it](server.md#a-verb-only-your-own-operations-call) | call the operation that does it; the message may say which |
 
 `ResourceExhausted` always has one of the three, and a delay beside it -- a
 `google.rpc.RetryInfo` -- exactly when waiting is the answer. There is one

@@ -94,6 +94,10 @@ const (
 	// none. The method is there and nothing is sent on it, however often it is
 	// asked.
 	NoBroker Reason = "NO_BROKER"
+
+	// MethodClosed is a method the server has and no caller may call: the
+	// app writes through it itself. No credential changes it.
+	MethodClosed Reason = "METHOD_CLOSED"
 )
 
 // codeOf is the list, and the one code each reason is answered with.
@@ -112,6 +116,7 @@ var codeOf = map[Reason]codes.Code{
 	CredentialExpired: codes.Unauthenticated,
 	CredentialChanged: codes.Unauthenticated,
 	NoBroker:          codes.Unimplemented,
+	MethodClosed:      codes.Unimplemented,
 }
 
 // Reasons is every reason there is, in alphabetical order.

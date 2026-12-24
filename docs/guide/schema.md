@@ -281,13 +281,40 @@ option (payday.entity) = {
 };
 ```
 
-That opens every write the entity's `rpc` has, to a caller of any tenant; a verb
-nobody should call is left out of `rpc`. Which callers is then your policy's to
+That opens every write the entity's `rpc` has, to a caller of any tenant. A verb
+no caller should make is [closed](#closed--when-a-write-is-your-operations-and-no-callers)
+beside it, or left out of `rpc` where your own code does not use it either. Which callers is then your policy's to
 say. A policy only refuses: one that allows a method the schema has not opened
 opens nothing. `pd gen` refuses `writes` on an entity with no generated write.
 
 Left closed, it is still written by your own code: see
 [who writes a global entity](permissions.md#who-writes-a-global-entity).
+
+#### `closed:` — when a write is your operation's and no caller's
+
+A revision a release makes, a ledger line, a placement: the row is written by an
+operation of yours, through its generated `Add`, and no caller is to send one.
+On an entity of any tenancy, name the verbs:
+
+```proto
+option (payday.entity) = {
+  domain: 12
+  closed: {
+    add: {why: "a release makes one"}
+    erase: {}
+  }
+};
+```
+
+Each is refused with `Unimplemented` to every caller, the refusal ending with
+`why` where you wrote one, and has no command. `add` is `AddMany` too. Leaving the
+verb out of `rpc` instead would take the generated method from your operation as
+well. Where the refusal is made, and what still writes the row, is
+[a verb only your own operations call](server.md#a-verb-only-your-own-operations-call).
+
+A `global: {}` entity's writes are closed already, by the gate. Named here as well,
+they are refused in your words, and on a stack with no gate where you put the
+layer on it.
 
 #### `stamp:` — when the path is long and the table is hot
 
@@ -1621,6 +1648,7 @@ only test for whether it belongs on this list.
 | `list: by:` over the key, a field numbered 1000 or above, or one said twice | a filter field with another's number, which a client generated before would ask by |
 | two `list: orders:` whose names make one number | an order asked for and another answered |
 | `list: range:` over a string, bytes, a bool, an enum, a message, a map, a repeated field or an edge; a field that is not there or is said twice; one whose `_from` or `_until` is another filter field's name, or whose numbers protobuf does not allow | an interval each deployment answers differently, or a filter field that means two things |
+| `closed:` naming no verb, or one the entity's `rpc` does not have | a write believed closed that is not |
 | `watch:` with no `list:` | nothing to order, filter or cap |
 | `watch:` with no `ref` in `by:` | no way to name the rows it is about |
 | `watch:` with no version field | a late answer overwriting a fresh one |

@@ -4542,6 +4542,44 @@ func (s guardedHolder) Watch(req *second.HolderWatchRequest, out grpc.ServerStre
 	return s.HolderServiceServer.Watch(req, out)
 }
 
+// Closed is the layer that refuses the generated writes the schema says are
+// not for callers (`closed: {add: {why: ...}}`), whoever asks. Every other
+// RPC goes through it untouched.
+//
+// It goes last in the list, so it is asked first, and the app's own layers
+// are beneath it: an operation of theirs writes through `Next()` and is not
+// refused.
+//
+//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild(), pd.ClosedBuild())
+type Closed struct {
+	second.Overlay
+}
+
+func NewClosed(next second.Server) Closed {
+	return Closed{second.NewOverlay(next)}
+}
+
+var _ second.Server = Closed{}
+
+// WithDriver answers with this stack running on `drv`; see [Gate.WithDriver].
+func (s Closed) WithDriver(drv dialect.Driver) (second.Server, error) {
+	next, err := enttx.Rebind(s.Next(), drv)
+	if err != nil {
+		return nil, err
+	}
+
+	return NewClosed(next), nil
+}
+
+// ClosedBuild makes a builder of this layer so that it can be stacked.
+func ClosedBuild() second.Builder { return closedBuilder{} }
+
+type closedBuilder struct{}
+
+func (closedBuilder) Build(next second.Server) (second.Server, error) {
+	return NewClosed(next), nil
+}
+
 // assetPage is how many rows a read of a column of files takes at a time.
 const assetPage = 1000
 

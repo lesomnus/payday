@@ -14857,6 +14857,52 @@ func (s guardedStint) Erase(ctx context.Context, req *apptest.StintRef) (*apptes
 	return s.StintServiceServer.Erase(ctx, req)
 }
 
+// Closed is the layer that refuses the generated writes the schema says are
+// not for callers (`closed: {add: {why: ...}}`), whoever asks. Every other
+// RPC goes through it untouched.
+//
+// It goes last in the list, so it is asked first, and the app's own layers
+// are beneath it: an operation of theirs writes through `Next()` and is not
+// refused.
+//
+//	app.Build(walled, core.Build(), pd.AuditBuild(), pd.GateBuild(), pd.ClosedBuild())
+type Closed struct {
+	apptest.Overlay
+}
+
+func NewClosed(next apptest.Server) Closed {
+	return Closed{apptest.NewOverlay(next)}
+}
+
+var _ apptest.Server = Closed{}
+
+// WithDriver answers with this stack running on `drv`; see [Gate.WithDriver].
+func (s Closed) WithDriver(drv dialect.Driver) (apptest.Server, error) {
+	next, err := enttx.Rebind(s.Next(), drv)
+	if err != nil {
+		return nil, err
+	}
+
+	return NewClosed(next), nil
+}
+
+// ClosedBuild makes a builder of this layer so that it can be stacked.
+func ClosedBuild() apptest.Builder { return closedBuilder{} }
+
+type closedBuilder struct{}
+
+func (closedBuilder) Build(next apptest.Server) (apptest.Server, error) {
+	return NewClosed(next), nil
+}
+
+func (s Closed) Stint() apptest.StintServiceServer { return closedStint{s.Next().Stint()} }
+
+type closedStint struct{ apptest.StintServiceServer }
+
+func (closedStint) Add(context.Context, *apptest.StintAddRequest) (*apptest.Stint, error) {
+	return nil, grpcx.ErrClosed(apptest.StintService_Add_FullMethodName, "a robot is put in a cell by the operation that moves it")
+}
+
 // assetPage is how many rows a read of a column of files takes at a time.
 const assetPage = 1000
 

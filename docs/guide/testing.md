@@ -633,7 +633,8 @@ on such a service, added later, needs a line of its own. A method of an
 entity's service that the walk does not know is reported as such: either
 payday generates it and `pdtest` must learn it, or it is yours. Each generated
 write of an entity whose schema says `global: {}` and not `writes` is excepted
-too: the gate refuses it before the relations are asked.
+too: the gate refuses it before the relations are asked. So is each write the
+schema names in `closed`, which `pd.Closed` refuses.
 
 ```go
 var except = map[string]string{
