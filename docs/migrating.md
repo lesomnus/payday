@@ -72,6 +72,11 @@ retired. The first pass:
 
 To see what is owed before the upgrade, read `Policy.Owing`.
 
+Code of yours that calls `Policy.On` to learn whether there is a window, as a
+test that the trail is kept forever or a prune command does, now hears true with
+no window. Ask `Policy.Keep.On()`, that of each `Policy.By`, and whether
+`Policy.Tenants` is set.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and
