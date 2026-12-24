@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 
 	"github.com/lesomnus/otx/log"
 	"github.com/protobuf-orm/ent/dialect"
@@ -487,6 +488,11 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 	// A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide
 	// with one -- and `ServeMux` panics rather than shadowing if one somehow
 	// does.
+
+	// The page `npm run build` leaves in `ts/dist`, from the directory this was
+	// started in, at every path no route above takes. Until it is built that
+	// is a 503 saying so; an app with no page deletes this line.
+	h.Handle("/", web.Page(os.DirFS("ts/dist")))
 
 	return h, nil
 }

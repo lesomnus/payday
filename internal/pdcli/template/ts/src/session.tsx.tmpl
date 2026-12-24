@@ -54,7 +54,7 @@ import { Page } from './page.js'
 import './style.css'
 
 /** Where the app answers; see `main.tsx`. */
-const ADDR = import.meta.env['VITE_ADDR'] ?? 'http://localhost:8080'
+const ADDR = import.meta.env['VITE_ADDR'] ?? (import.meta.env.DEV ? 'http://localhost:8080' : location.origin)
 
 const root = createRoot(document.getElementById('root') as HTMLElement)
 
