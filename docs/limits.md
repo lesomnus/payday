@@ -148,6 +148,9 @@ be](runtime.md#7-what-payday-does-not-do).
   the person is asked to sign in again: the terminal says that the login file does
   not read or that nobody is signed in, and the page that the sign-in did not
   complete. Signing in again is all there is to do.
+- **`authoidc.Page` neither retries a sign-in nor chooses `prompt=none`.** The app
+  asks for it with `WithAuthParams`, and decides in `WithRefused` what follows [a
+  sign-in the issuer refused](guide/signing-in.md#signing-a-page-in-through-the-issuer).
 - **A server with no presence verifier answers `Unauthenticated`.** One with a
   verifier refuses a presence with `PermissionDenied`. A page's queue waits on the
   first and gives up on the second, so work queued at a shared device waits for
