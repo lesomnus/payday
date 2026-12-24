@@ -40,7 +40,7 @@ func TestAWatchEndsWithTheSessionItWasOpenedWith(t *testing.T) {
 
 	const every = 20 * time.Millisecond
 	chain := grpcx.Serving(t.Context()).
-		WithStream(gate.Recheck(pd.App, every, sessions.Recheck(), b.resolver(), auth.PublicDefault, b.Policy)).
+		WithStream(gate.Recheck(pd.App, every, sessions.Handler(), b.resolver(), auth.PublicDefault, b.Policy)).
 		WithStream(auth.InterceptorStream(pd.App, sessions.Handler(), b.resolver(), auth.PublicDefault)).
 		With(gate.Interceptor(b.Policy)).
 		With(b.Watch.Interceptor())

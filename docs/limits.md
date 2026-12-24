@@ -132,14 +132,23 @@ be](runtime.md#7-what-payday-does-not-do).
   the request is not asked again, and a caller who may still call it but now sees
   fewer tenants, or holds a narrower grant, goes on as before until the stream is
   opened again.
+- **A handler of your own that counts use counts being asked again.** What payday
+  ships does not, when `gate.Recheck` asks. Yours has to look at `auth.IsRecheck`,
+  or an open stream keeps the credential it renews alive.
 - **payday has no `auth:` block.** The guide's page sign-in and terminal sign-in
   both show `auth.oidc:`, and both are the app's to name: an app with the two gives
   them two keys.
 - **A session store is handed the key itself.** It is a live credential, and
-  payday does not hash it on the way. Store and look up a digest of it, or a copy
-  of the table is every session in it.
+  payday does not hash it on the way. Store and look up `authsession.Digest` of it,
+  or a copy of the table is every session in it.
+- **payday has no session store on a table.** `authsession.MemStore` is one
+  process's and `Sealed` is the cookie; a table is the app's, [held to the rules by
+  `authsession/storetest`](guide/testing.md#12-a-session-store-of-your-own).
 - **A sealed session says nothing of which app sealed it.** Any `authsession.Sealed`
   with the key opens it. Give each app, and each environment, a key of its own.
+- **The keys sessions are sealed under are read once.** `authsession.SealedFrom`
+  reads a file a reference names as the server starts, and not when it changes.
+  Restart to rotate, with the old key kept after the new one.
 - **A cookie a browser drops is not noticed.** `authsession.New` accepts a path
   other than `/` with a name that begins `__Host-`, and a sealed session of any
   size; a browser refuses the first and most refuse a cookie past about 4 KiB, and

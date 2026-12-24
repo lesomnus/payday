@@ -206,3 +206,28 @@ func TestTheIdleClockAReadMovesIsWhatAStoreKeeps(t *testing.T) {
 	x.NoError(err)
 	x.True(used.Idle.Equal(got.Idle), "a use answered %s and the store holds %s", used.Idle.Format(time.RFC3339Nano), got.Idle.Format(time.RFC3339Nano))
 }
+
+// TestACookieWithoutSecureHasANameABrowserKeeps: `__Host-` and `__Secure-` are
+// refused without the attribute, whoever named the cookie and in what order.
+func TestACookieWithoutSecureHasANameABrowserKeeps(t *testing.T) {
+	for _, tc := range []struct {
+		opts []authsession.Option
+		name string
+	}{
+		{nil, authsession.DefaultCookie},
+		{[]authsession.Option{authsession.WithCookie("__Host-app")}, "__Host-app"},
+		{[]authsession.Option{authsession.Insecure()}, authsession.InsecureCookie},
+		{[]authsession.Option{authsession.WithCookie("__Host-app"), authsession.Insecure()}, "app"},
+		{[]authsession.Option{authsession.Insecure(), authsession.WithCookie("__Host-app")}, "app"},
+		{[]authsession.Option{authsession.WithCookie("__Secure-app"), authsession.Insecure()}, "app"},
+		{[]authsession.Option{authsession.WithCookie("app"), authsession.Insecure()}, "app"},
+	} {
+		x := require.New(t)
+		s := authsession.New(authsession.NewMemStore(), tc.opts...)
+		v, c, err := s.Mint(t.Context(), authsession.Session{Id: actor})
+		x.NoError(err)
+		x.Equal(tc.name, c.Name)
+		x.Equal(v.Key, s.KeyOf([]string{c.String()}), "the end that reads the cookie looks for another")
+		x.Equal(tc.name, s.End(t.Context(), v.Key).Name)
+	}
+}

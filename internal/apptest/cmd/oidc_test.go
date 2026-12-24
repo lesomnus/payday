@@ -34,7 +34,6 @@ func (b *built) browsingThroughIssuer(t *testing.T) (*httptest.Server, *http.Cli
 
 	sessions := authsession.New(authsession.NewMemStore(), authsession.Insecure())
 	b.Auth = sessions.Handler()
-	b.Recheck = sessions.Recheck()
 
 	h, err := b.Http(t.Context(), cmd.Config{Server: config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}}, b.grpc(t))
 	x.NoError(err)

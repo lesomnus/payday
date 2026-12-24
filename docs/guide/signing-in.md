@@ -15,7 +15,7 @@ sessions := authsession.New(store)
 
 chain := grpcx.Serving(ctx).
 	WithUnary(auth.InterceptorUnary(pd.App, sessions.Handler(), Resolver(s.Ungated), public)).
-	WithStream(gate.Recheck(pd.App, time.Minute, sessions.Recheck(), Resolver(s.Ungated), public, s.Policy)).
+	WithStream(gate.Recheck(pd.App, time.Minute, sessions.Handler(), Resolver(s.Ungated), public, s.Policy)).
 	WithStream(auth.InterceptorStream(pd.App, sessions.Handler(), Resolver(s.Ungated), public))
 
 // ... and on the HTTP listener, which is the mux `web.New` answered:
@@ -472,25 +472,42 @@ call made with the session carries as `frame.Frame.CredentialId`, so an app can
 name "this session". It is never the key. A store that answers none is a
 session the frame says nothing about.
 
+payday ships no store on a table: the schema, what a row points at and what ending
+one leaves behind are yours. What every such store does the same is three functions:
+
+```go
+row.Secret = authsession.Digest(v.Key)              // and looked up by the digest of the key asked for
+row.Grant, err = authsession.MarshalGrant(v.Grant)  // and UnmarshalGrant on the way back
+```
+
+Keep the digest and never the key, and answer `Session.Key` with the key you were
+asked for: the renewal is made by it. Keep `DateAuthenticated` as it came, since
+nothing says it was lost until a method asks for [a recent
+sign-in](fresh-authentication.md). A store that already keeps another digest signs
+everybody out by changing to this one.
+
+`authsession/storetest` is these rules as tests; run it against your store
+([testing](testing.md#12-a-session-store-of-your-own)).
+
 ### Checking an open stream again
 
 A stream carries its cookie once, as it opens, so a sign-out is not seen by one
 that is open. `gate.Recheck`, in front of `auth.InterceptorStream`, asks again
 every interval: the credential, the resolver, and the policy about the method. In
-the app `pd new` writes the chain has it already, at a minute, and what it asks
-with is a field beside `Auth`:
+the app `pd new` writes the chain has it already, at a minute. It is given the
+handler the calls are read by, whatever that is made of:
 
 ```go
-s.Auth = sessions.Handler()
-s.Recheck = sessions.Recheck()
+s.Auth = auth.Seq(sessions.Handler(), auth.MTls())
 ```
 
-**Set both.** `sessions.Recheck()` is an `auth.Handler` with the same cookie and
-store-identity checks as `sessions.Handler()`, but checking does not renew the
-idle deadline. Left nil, `s.Recheck` is `s.Auth`, which is right for a header, a
-certificate and a bearer token, and with a session keeps a forgotten tab signed in
-for as long as it is open. A chain of several is written twice, the second as
-`auth.Seq(sessions.Recheck(), auth.MTls())`.
+**Being asked is not use.** `gate.Recheck` asks in a context that says so
+(`auth.WithRecheck`), and a session's handler then checks everything it checks of a
+call and does not renew the idle deadline, so a forgotten tab is signed out on time
+while its stream is asked about every minute. The context goes through `auth.Seq`
+and through a handler that wraps another. A handler of your own that writes when a
+credential is used, a last use or a clock of its own, asks `auth.IsRecheck(ctx)`
+first and does not.
 
 A stream whose caller is refused ends with what a call made then would be
 answered: `Unauthenticated` for a session that is gone or a holder who is not here
@@ -502,8 +519,9 @@ next interval, and the log says so once per stream. A session in the cookie
 again of it is its holder and the policy. What it costs and what it does not see is
 in [the known limits](../limits.md#authentication).
 
-To ask in a handler of your own, `sessions.Recheck().Handle(stream.Context())`
-answers the identity, which you resolve and hold to your policy as usual.
+To ask in an RPC of your own, `sessions.Recheck().Handle(stream.Context())`, which
+does not renew either, answers the identity, which you resolve and hold to your
+policy as usual.
 
 For a cookie value already extracted, `sessions.Inspect(ctx, key)` returns the
 live session and its existing clocks without a store write. Both methods refuse
@@ -540,6 +558,21 @@ is how the app gets it back from a cookie's value.
 The first key seals and every key opens, which is rotation: put the new one
 first, keep the old ones until what they sealed has expired, then drop them.
 
+`authsession.SealedFrom` takes the keys as a configuration names them, each 32 bytes
+in base64 (`openssl rand -base64 32`) or a reference to where that is kept:
+
+```yaml
+session:
+  seal: ["${file:/run/secrets/session-new}", "${file:/run/secrets/session-old}"]
+```
+
+```go
+sealed, err := authsession.SealedFrom(c.Session.Seal...)   // Seal []ref.String `yaml:"seal"`
+```
+
+The name of the key in the configuration is yours. The keys are read as the server
+starts, so a rotation takes a restart.
+
 ## Serving over plain HTTP
 
 The cookie is `Secure` and named `__Host-pd_session`, which a browser refuses to
@@ -553,7 +586,9 @@ authsession.New(store, authsession.Insecure())
 ```
 
 It logs a warning once per process and renames the cookie to `pd_session`, so a
-deployment that left it on is visibly different rather than quietly weaker.
+deployment that left it on is visibly different rather than quietly weaker. A name
+of your own loses its `__Host-` the same way: give `WithCookie` the name for TLS,
+`__Host-app_session`, and add `Insecure()` where there is none.
 
 ## A page on another origin
 

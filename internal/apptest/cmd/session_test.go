@@ -45,7 +45,6 @@ func (b *built) browsing(t *testing.T) (*httptest.Server, *http.Client) {
 
 	// Installed before the chain is built, since that is what reads it.
 	b.Auth = sessions.Handler()
-	b.Recheck = sessions.Recheck()
 
 	h, err := b.Http(t.Context(), cmd.Config{Server: config.ServerConfig{Http: config.HttpConfig{AllowWeb: true}}}, b.grpc(t))
 	x.NoError(err)

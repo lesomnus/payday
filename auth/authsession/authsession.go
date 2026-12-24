@@ -262,6 +262,9 @@ func (v Session) Until() time.Time {
 // everywhere would work again, for as long as somebody kept using it. So only
 // [Sessions.Mint] writes a row, and a renewal is an update that finds one or
 // does nothing.
+//
+// What a store keeps in place of the key is [Digest], and of the grant
+// [MarshalGrant]. `authsession/storetest` holds a store to what is written here.
 type Store interface {
 	// Put keeps a new session, under a key nothing has had. It is given
 	// [Session.Held] and either keeps it or answers [ErrCannotHold].
@@ -338,7 +341,8 @@ type Sessions struct {
 type Option func(*Sessions)
 
 // WithCookie names the cookie. Both halves use it, which is the point of them
-// being one value.
+// being one value. A name that begins `__Host-` keeps what [DefaultCookie] says
+// that is for, and [Insecure] drops it.
 func WithCookie(name string) Option { return func(s *Sessions) { s.cookie = name } }
 
 // WithLifetime is how long a session lasts however much it is used.
@@ -384,8 +388,10 @@ func WithSameSite(v http.SameSite) Option { return func(s *Sessions) { s.sameSit
 // that a browser will send over plain HTTP, which is one that anybody between
 // here and there can read and then be.
 //
-// It also drops the `__Host-` prefix, since a browser will not store one over
-// HTTP -- so a deployment that turns this on and forgets to turn it off has a
+// It also drops the `__Host-` or `__Secure-` a name begins with, the default
+// one and one given to [WithCookie] in either order, since a browser stores
+// neither without `Secure`. So an app names its cookie once, for the deployment
+// that has TLS -- and one that turns this on and forgets to turn it off has a
 // cookie by a different name, which is at least visible.
 func Insecure() Option {
 	return func(s *Sessions) {
@@ -395,9 +401,6 @@ func Insecure() Option {
 		})
 
 		s.secure = false
-		if s.cookie == DefaultCookie {
-			s.cookie = InsecureCookie
-		}
 	}
 }
 
@@ -416,6 +419,10 @@ func New(store Store, opts ...Option) *Sessions {
 	}
 	for _, opt := range opts {
 		opt(s)
+	}
+	if !s.secure {
+		// Once every option has been read, so that the name may come after.
+		s.cookie = strings.TrimPrefix(strings.TrimPrefix(s.cookie, "__Host-"), "__Secure-")
 	}
 
 	return s
@@ -506,19 +513,12 @@ var ErrOtherIdentity error = auth.Refusal("authsession: this call was made for a
 // The cookie arrives as ordinary gRPC metadata. A browser cannot speak gRPC, so
 // its call came through `web`'s transcoder, and headers travel across that as
 // metadata -- `cookie` among them, and [IdentityHeader] beside it.
+//
+// Asked again about a stream that is open ([auth.IsRecheck]), it answers the
+// same and neither counts as use nor writes a cookie: a server that asks must
+// not keep an idle browser signed in. So this is the handler `gate.Recheck` is
+// given too.
 func (s *Sessions) Handler() auth.Handler {
-	return s.handler(s.Read, true)
-}
-
-// Recheck reads the same cookie and checks the same identity binding as Handler,
-// without counting the check as use or writing a response cookie. Use it when
-// periodically reauthorizing an open stream: the server asking again must not
-// keep an otherwise idle browser signed in. An ordinary new call uses Handler.
-func (s *Sessions) Recheck() auth.Handler {
-	return s.handler(s.Inspect, false)
-}
-
-func (s *Sessions) handler(read func(context.Context, string) (Session, error), clear bool) auth.Handler {
 	return auth.HandlerFunc(func(ctx context.Context) (auth.Identity, error) {
 		md, ok := metadata.FromIncomingContext(ctx)
 		if !ok {
@@ -530,9 +530,9 @@ func (s *Sessions) handler(read func(context.Context, string) (Session, error), 
 			return auth.Identity{}, auth.ErrNoCredential
 		}
 
-		v, err := read(ctx, key)
+		v, err := s.Read(ctx, key)
 		if err != nil {
-			if clear && errors.Is(err, ErrNoSession) {
+			if !auth.IsRecheck(ctx) && errors.Is(err, ErrNoSession) {
 				// The browser is told to drop it, on the way to the refusal.
 				//
 				// Left alone, a cookie the server has forgotten is presented
@@ -596,6 +596,19 @@ func (s *Sessions) handler(read func(context.Context, string) (Session, error), 
 	})
 }
 
+// Recheck is [Sessions.Handler] asked in a context of [auth.WithRecheck],
+// whatever context it is given: the same cookie and the same identity binding,
+// without counting the check as use or writing a response cookie. It is for a
+// handler of an app's own that asks about its stream itself; `gate.Recheck`
+// takes either.
+func (s *Sessions) Recheck() auth.Handler {
+	h := s.Handler()
+
+	return auth.HandlerFunc(func(ctx context.Context) (auth.Identity, error) {
+		return h.Handle(auth.WithRecheck(ctx))
+	})
+}
+
 // Read is the session a key names, alive, with its idle clock moved if it was
 // time to -- what [Sessions.Handler] does between the cookie and the identity,
 // for an app that has the cookie's value and wants the session rather than the
@@ -604,8 +617,11 @@ func (s *Sessions) handler(read func(context.Context, string) (Session, error), 
 // [ErrNoSession] for a key that names nothing, is expired, or is not one; a
 // store that could not be reached is [auth.ErrUnavailable], which is not the
 // caller's fault and must not read as a bad cookie.
+//
+// In a context of [auth.WithRecheck] it is [Sessions.Inspect]: a handler of an
+// app's own that reads a session here does not renew it by being asked again.
 func (s *Sessions) Read(ctx context.Context, key string) (Session, error) {
-	return s.read(ctx, key, true)
+	return s.read(ctx, key, !auth.IsRecheck(ctx))
 }
 
 // Inspect answers whether the session still stands, with its clocks unchanged.

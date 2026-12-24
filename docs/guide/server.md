@@ -911,7 +911,7 @@ The chain is built in `cmd/serve.go` and the order is readable there:
 limiter := c.Server.Limiter()
 chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 	WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
-	WithStream(gate.Recheck(pd.App, time.Minute, again, Resolver(s.Ungated), s.Public, s.Policy)).
+	WithStream(gate.Recheck(pd.App, time.Minute, h, Resolver(s.Ungated), s.Public, s.Policy)).
 	WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
 	WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
 	WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
@@ -925,9 +925,8 @@ chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 served, and `s.Policy` is nil until a deployment sets one. Both are **fields on the server** rather than
 settings, for the same reason: a mistake in a YAML file must not be able to turn
 authentication off or widen what a caller sees. `gate.Recheck` ends a stream whose
-caller may not have it any more, and `again` is what it reads the credential with:
-`s.Recheck`, or `h` where that is nil ([checking an open stream
-again](signing-in.md#checking-an-open-stream-again)). `s.Policy` also goes to
+caller may not have it any more, and reads the credential with `h` too ([checking an
+open stream again](signing-in.md#checking-an-open-stream-again)). `s.Policy` also goes to
 `c.Server.Guard` further down, which is what applies it to each row a
 `ResourceService.Watch` sends: a read the stream makes for its subscriber, which
 no interceptor sees, since gRPC dispatched the stream rather than the read; see
