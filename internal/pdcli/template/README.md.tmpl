@@ -223,6 +223,11 @@ sense that the table stops growing while the evidence is destroyed.
 `app.yaml` carries a commented example, and `trail.Profiles` carries the
 sentence each number comes from.
 
+Once there is an archive, run `{{.Name}} trail verify` on a schedule, and
+`{{.Name}} trail rows` once `audit.digest.key` is set: each fails when it finds
+something nobody wrote through this app, and `{{.Name}} trail --help` says what
+to do then.
+
 ### Building it for a deployment
 
 ```sh
