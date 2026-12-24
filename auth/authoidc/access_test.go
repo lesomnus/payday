@@ -439,3 +439,70 @@ func TestScopeIsReadFromScpWhenThereIsNoScope(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyJwtLeavesAnOpaqueBearerToTheHandlerAfterIt(t *testing.T) {
+	p := newIdp(t)
+	store := auth.NewMemTokenStore()
+	store.Add("opaque-key", auth.Identity{Id: "robot", Grant: frame.Whole()}, time.Time{})
+	store.Add("one.dot", auth.Identity{Id: "dotted", Grant: frame.Whole()}, time.Time{})
+
+	// The handler after it knows every one of the JWTs below, and is not to be
+	// asked about any.
+	asked := []string{}
+	after := auth.Bearer(auth.TokenStoreFunc(func(ctx context.Context, token string) (auth.Identity, error) {
+		asked = append(asked, token)
+		return store.Lookup(ctx, token)
+	}))
+	h := auth.Seq(authoidc.OnlyJwt(p.accessVerifier(audience, nil)), after)
+
+	good := p.access(t, "at+jwt", accessGood())
+	expired := accessGood()
+	expired["exp"] = time.Now().Add(-time.Minute).Unix()
+	for _, v := range []string{p.access(t, "at+jwt", expired), p.access(t, "JWT", accessGood()), good + "x", "a.b.c", ".."} {
+		store.Add(v, auth.Identity{Id: "somebody", Grant: frame.Whole()}, time.Time{})
+	}
+
+	t.Run("a good JWT is read here", func(t *testing.T) {
+		id, err := h.Handle(with("Bearer " + good))
+		require.NoError(t, err)
+		require.Equal(t, authoidc.Method, id.Method)
+	})
+	for _, tc := range []struct{ token, id string }{{"opaque-key", "robot"}, {"one.dot", "dotted"}} {
+		t.Run(tc.token+" is read by the next", func(t *testing.T) {
+			id, err := h.Handle(with("Bearer " + tc.token))
+			require.NoError(t, err)
+			require.Equal(t, tc.id, id.Id)
+			require.Equal(t, auth.MethodBearer, id.Method)
+		})
+	}
+	for _, v := range []string{"unknown", "", "a.b.c.d.e"} {
+		t.Run("opaque and bad is the next one's to refuse: "+v, func(t *testing.T) {
+			_, err := h.Handle(with("Bearer " + v))
+			require.Error(t, err)
+			require.NotErrorIs(t, err, auth.ErrNoCredential)
+		})
+	}
+
+	asked = asked[:0]
+	for name, v := range map[string]string{
+		"expired":          p.access(t, "at+jwt", expired),
+		"an ID token":      p.access(t, "JWT", accessGood()),
+		"a bad signature":  good + "x",
+		"three parts":      "a.b.c",
+		"three empty ones": "..",
+	} {
+		t.Run("a bad JWT stops the search: "+name, func(t *testing.T) {
+			_, err := h.Handle(with("Bearer " + v))
+			require.Error(t, err)
+			require.NotErrorIs(t, err, auth.ErrNoCredential)
+			require.Empty(t, asked)
+		})
+	}
+
+	t.Run("nothing said is nothing said", func(t *testing.T) {
+		for _, ctx := range []context.Context{context.Background(), with("Basic a.b.c")} {
+			_, err := authoidc.OnlyJwt(p.accessVerifier(audience, nil)).Handle(ctx)
+			require.ErrorIs(t, err, auth.ErrNoCredential)
+		}
+	})
+}

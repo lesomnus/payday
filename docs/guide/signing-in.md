@@ -204,6 +204,26 @@ one.
 **Where it lands.** `next` is a path on this origin and nothing else: an
 absolute URL, `//elsewhere` and `/\elsewhere` land on `/`.
 
+**A sign-in the issuer refused.** `WithRefused` answers every sign-in that did
+not complete, in place of a line of text. One the issuer itself refused is an
+`*authoidc.Refused` there, with the issuer's code and where the browser was going:
+
+```go
+authoidc.WithRefused(func(w http.ResponseWriter, r *http.Request, err error) {
+	var no *authoidc.Refused
+	if errors.As(err, &no) && no.Code == "login_required" {
+		http.Redirect(w, r, no.Next, http.StatusSeeOther) // on, as nobody
+		return
+	}
+	refusedPage(w, r, err) // the app's own
+})
+```
+
+`login_required` is what `prompt=none` is answered when nobody is signed in at the
+issuer. `Page` does not choose `prompt=none` and does not try again without it:
+the app asks for it with `WithAuthParams`, and a page that began the sign-in by
+itself must not begin it again when it is landed on as nobody.
+
 **The issuer.** HTTPS, or HTTP on a loopback address -- and the same of every
 endpoint discovery publishes, since that is where the code, the verifier and
 the secret go. The secret is sent in the `Authorization` header and nowhere
@@ -229,7 +249,11 @@ and nothing else -- and back to `post_logout`. Ended here alone, the next
 sign-in would find the issuer still remembering the browser and come back
 signed in without asking anybody. It is refused from another origin: a cross-site
 POST carries no `Lax` cookie, but its answer would still clear the cookie, which
-is a sign-out any page could cause.
+is a sign-out any page could cause. A deployment whose pages are on other hosts of
+the same site names them: `authoidc.WithPageOrigins("https://console.example.com")`.
+A form posted with `Origin: null`, as a browser does under `Referrer-Policy:
+no-referrer`, is taken when `Sec-Fetch-Site` says it is this origin's; a browser
+sends that header over HTTPS and to a loopback address alone.
 
 ## Signing a terminal in through the issuer
 
@@ -271,7 +295,7 @@ The client is a public one -- a terminal keeps no secret -- registered with the
 authorization code grant and `http://127.0.0.1/callback` (and
 `http://[::1]/callback`) as its redirect, any port, with the device grant, and
 with refresh; the access tokens are for the API, which reads them with
-`Config.AccessToken`.
+[`authoidc.New`](access-tokens.md).
 
 The scopes asked for are `openid offline_access` unless `scopes` says others.
 Hydra's customary word for a refresh token is `offline`, and a client
