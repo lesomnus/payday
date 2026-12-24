@@ -132,6 +132,15 @@ be](runtime.md#7-what-payday-does-not-do).
   does not wrap `auth.ErrUnavailable`, a plain gRPC `Unavailable` among them, is
   read as a bad credential, and a public method is then served as nobody. Wrap it
   in a handler of your own.
+- **`authoidc.Verifier` takes whatever its verifier verifies.** An ID token is
+  among it. Only `authoidc.New` and `AccessVerifier` (`UntypedAccessVerifier` for
+  an issuer that types its access tokens `JWT`) hold a token to the access-token
+  profile. Use [`AccessVerifier`](guide/access-tokens.md) for an API.
+- **`authoidc.New` does not hold the issuer to HTTPS.** It takes an `http://`
+  issuer, and follows a redirect as it fetches the issuer's metadata and keys; the
+  sign-in page and the terminal refuse the first, but on loopback, and do not
+  follow the second. Whoever can answer in the issuer's place can then sign tokens
+  this server believes. Name an `https://` issuer outside a cluster.
 
 ## Tenancy and authorization
 
@@ -143,7 +152,8 @@ be](runtime.md#7-what-payday-does-not-do).
 - **An entity's `Watch` asks the policy once.** `gate.Policy` is asked as the
   stream opens and not again, so a permission taken away since does not end it;
   the rows are still read through the scope the call opened with. The resource
-  stream asks for each row.
+  stream asks for each row, and ends where the policy could not answer rather than
+  refused ([which errors refuse](guide/permissions.md#5-what-a-caller-may-see)).
 - **`gate.Policy` has no default half.** It is asked `May` and `Where` together.
   With no policy a caller sees their own tenant, and a policy that only means to
   refuse methods has to answer that from `Where` itself.
@@ -260,6 +270,10 @@ be](runtime.md#7-what-payday-does-not-do).
   past that, a larger file is written to disk whole and then fails. Have clients
   [ask first](guide/files.md#3-up-told-read-down) and upload to the bucket, which
   refuses one that large before a byte is sent.
+- **A file's download is on no access record.** It names a digest and nobody whose
+  data the bytes are, so no row is written, and `asset.MethodDownload` in
+  `s.Downloads` stops the server as it is built. Hand out a file that has to be on
+  record [by a method of your own](guide/files.md#a-file-download-is-on-no-access-record).
 - **A store has to be able to do what a feature needs.** `asset` takes any flob
   store and finds out as it goes: without a walk, a tenant's files cannot be
   emptied; without signing, or uploads of a namespace, every byte passes through
