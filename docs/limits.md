@@ -129,6 +129,9 @@ be](runtime.md#7-what-payday-does-not-do).
   the request is not asked again, and a caller who may still call it but now sees
   fewer tenants, or holds a narrower grant, goes on as before until the stream is
   opened again.
+- **A handler of your own that counts use counts being asked again.** What payday
+  ships does not, when `gate.Recheck` asks. Yours has to look at `auth.IsRecheck`,
+  or an open stream keeps the credential it renews alive.
 - **payday has no `auth:` block.** The guide's page sign-in and terminal sign-in
   both show `auth.oidc:`, and both are the app's to name: an app with the two gives
   them two keys.
