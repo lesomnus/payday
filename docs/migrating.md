@@ -25,6 +25,31 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## `server.limit` counts the streams a caller opens
+
+**It applies to you** if `cmd/serve.go` has `grpcx.LimitUnary` and no
+`grpcx.LimitStream`, which `pd new` wrote. An app keeps the copy it was made
+with, so nothing fails: until you add the other half, a deployment that sets
+`server.limit` holds a caller to it for calls, and to nothing for the streams it
+opens. `pd doctor` names the file.
+
+In `Server.Grpc`, one limiter for both, since each call of `Limiter` makes
+another:
+
+```go
+limiter := c.Server.Limiter()
+chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
+	// ... as it is, and in place of the LimitUnary there:
+	WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
+	WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
+```
+
+From then on a stream counts against the same budget as the calls: one, as it
+opens, whatever it carries. A tenant whose pages open many at once -- each live
+query is one, and all of them again when a connection comes back -- may need a
+larger `burst`. One past the limit is refused as a call is, `RATE_LIMITED` with
+how long to wait. With no `server.limit` nothing changes.
+
 ## A global entity's generated writes are refused to callers
 
 **It applies to you** if your schema has an entity that says `global: {}` and
