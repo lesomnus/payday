@@ -164,6 +164,11 @@ be](runtime.md#7-what-payday-does-not-do).
   among it. Only `authoidc.New` and `AccessVerifier` (`UntypedAccessVerifier` for
   an issuer that types its access tokens `JWT`) hold a token to the access-token
   profile. Use [`AccessVerifier`](guide/access-tokens.md) for an API.
+- **`authoidc.OnlyJwt` tells tokens apart by shape alone.** Three dot-separated
+  parts are the issuer's and anything else is passed on, so an issuer whose access
+  tokens are opaque is not served by it, and an app's own key with exactly two dots
+  is refused. Keep [a handler that reads
+  bearers](guide/access-tokens.md#beside-opaque-keys-of-your-own) after it.
 - **`authoidc.New` does not hold the issuer to HTTPS.** It takes an `http://`
   issuer, and follows a redirect as it fetches the issuer's metadata and keys; the
   sign-in page and the terminal refuse the first, but on loopback, and do not
