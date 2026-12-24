@@ -43,6 +43,12 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`formerly` keeps an entity's table and word, not its command.** A renamed
   entity's command on the app's binary takes the new name. Add the old one with
   [`Tree.Alias`](guide/commands.md#another-word-for-a-command).
+- **An option that names a field by name alone follows the name.** In `list` a
+  field is `{name, number}` or either half, and `tenanted` and `search` take a name
+  and nothing else. Rename a field and give its old name to another, and such an
+  option reads the other one, with nothing said. Write both halves where an option
+  takes them, as meters and accounts require: `pd gen` then refuses the two when
+  they disagree. For the rest, look at the options when you reuse a name.
 
 ## The wire
 
@@ -92,6 +98,12 @@ be](runtime.md#7-what-payday-does-not-do).
   list or a map kept as JSON, renaming an enum value makes the ones stored under
   the old name read as unset. `rename.Members` moves the names of fields and not of
   values; rewrite those rows in a migration.
+- **Nothing locks the numbers stored rows name a field by.** A `Fact` of the past
+  keeps its entity's domain and the field's number, and a line of the trail the
+  numbers in `Audit.fields` and `Audit.digest_fields`. The past's `past.lock` holds
+  [the event messages](guide/past.md) and none of these: renumber a field, or give
+  its number to another, and the old rows are about the wrong one. Keep an entity's
+  domain and its fields' numbers, and `reserved` the number of a field you drop.
 - **A row of the outbox a build cannot read stops the queue.** The drain goes
   oldest first and does not step over one, so what is behind it waits; it is an
   error in the log, and the queue is said to be late once it is. Let the queue
@@ -120,6 +132,12 @@ be](runtime.md#7-what-payday-does-not-do).
   size; a browser refuses the first and most refuse a cookie past about 4 KiB, and
   the person is then never signed in. Try the cookie in a browser when changing
   either.
+- **A sign-in kept or under way says no version.** Neither the terminal's
+  `login.json` nor the cookie that carries a page's sign-in to the issuer and back,
+  for ten minutes, says which build wrote it. Where a build changed what they hold,
+  the person is asked to sign in again: the terminal says that the login file does
+  not read or that nobody is signed in, and the page that the sign-in did not
+  complete. Signing in again is all there is to do.
 - **A server with no presence verifier answers `Unauthenticated`.** One with a
   verifier refuses a presence with `PermissionDenied`. A page's queue waits on the
   first and gives up on the second, so work queued at a shared device waits for
@@ -251,6 +269,16 @@ be](runtime.md#7-what-payday-does-not-do).
 - **`trail verify` is a command the app writes.** payday's messages name it, and
   what `pd new` writes has none. It is a few lines around `Policy.Verify`
   ([the operator guide](guide/operator.md#6-showing-that-the-archive-is-what-it-was)).
+- **What a pass finds is in the log and a receipt, and in no metric.** One that
+  finds the archive is not what its manifest says warns, writes a receipt
+  (`finding`) and goes on, and no health signal changes. The gauge
+  `payday.trail.checkpoint`, which the `log:` witness records, is the number of the
+  newest checkpoint and does not say that something was found. Run `Policy.Verify`
+  on a schedule as well, and alert when its `Findings` are not empty.
+- **With `log:` as the only witness, nothing is `unheard`.** That finding is of a
+  checkpoint no witness that answers heard, and `log:` answers nothing. Alert when
+  the gauge it records, `payday.trail.checkpoint`, stops moving, or name a `store:`
+  beside it ([witnesses](runtime.md#witnesses)).
 - **The time of a checkpoint is the deployment's own.** It is the clock of the
   process that took it. payday proves that a Rekor log holds the checkpoint and
   does not verify the time the log gives.
@@ -260,10 +288,13 @@ be](runtime.md#7-what-payday-does-not-do).
 
 ## Files
 
-- **payday never reclaims storage.** Bytes no row claimed and bytes an erasure let
-  go of stay until the operator runs flob's `Reclaim`, or a bucket's lifecycle
-  rules do; a file still in a tenant's namespace stays until the app erases it
-  ([when a file goes](guide/files.md#9-when-a-file-goes)).
+- **payday never reclaims the files' storage.** Bytes no row claimed and bytes an
+  erasure let go of stay until the operator runs flob's `Reclaim`, or a bucket's
+  lifecycle rules do; a file still in a tenant's namespace stays until the app
+  erases it ([when a file goes](guide/files.md#9-when-a-file-goes)). Neither
+  `config.AssetsConfig` nor the `asset.Store` it opens hands out the flob store or
+  a reclaim: the app opens the same one itself, `flob.NewOsStores` on `assets.dir`
+  or `flob.NewSqlStores` on its database, and calls `Reclaim` on that.
 - **A `POST` of bytes to a bucket goes through the server's disk.** The digest
   comes first, so the whole file is written to the temporary directory and then
   sent in one `PUT`, which takes 5 GiB. Where `assets.max_upload_size` was raised
@@ -317,6 +348,9 @@ be](runtime.md#7-what-payday-does-not-do).
   tracer and meter. A provider the configuration spells out has the processors it
   names and no others, and the default logger has none: name
   `resource/<service>` among them.
+- **`service.version` is not sent.** What `pd new` writes does not say which version
+  is running. Set `Version` in the `config.Service` that `cli/telemetry.go` hands to
+  `Otel.Build`, and it goes where `service.name` does.
 - **There is no health service.** payday lets `grpc.health.v1` through without a
   credential and keeps it out of the call log, and registers none. Register one in
   `Server.Grpc`, and decide there what being ready means.
@@ -376,6 +410,23 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The two halves of `grpc-dgram` are not compared.** The sandbox has one in Go
   and one from npm. A floor is checked for the page's, and nothing checks that the
   two fit. Move both in one change.
+- **`pd doctor` does not check `@lesomnus/payday` for a sandbox.** It holds the
+  package to the floor of the page `pd new` writes. A sandbox's page has a floor of
+  its own, which only the install command `pd sandbox init` prints knows, and a page
+  below it may not build. Install what that command says.
+- **What a page leaves for another says no version.** Neither a queued write nor a
+  message between the tabs of a shared sandbox says which build wrote it. And a page
+  older than the mirror it finds, as after a deploy was taken back, gets the
+  browser's own `VersionError` from `openDisk` where the newer package had raised the
+  mirror's version; the page `pd new` writes does not catch it and draws nothing.
+  Catch it, and open the store with no `disk`.
+- **Apps on one origin share what is not named for the app.** The developer panel
+  keeps its state in `localStorage` under `payday.devtools`, the page `pd new` writes
+  its credential under `credential`, and every sandbox its module in the cache
+  `payday-sandbox`, by URL. So one app's page signs in with what was typed into the
+  other's, and two served in turn at one address download their modules again. Give
+  each app an origin, a port being enough, or rename the key in `main.tsx` and set
+  `cache` in the sandbox's `opts`.
 
 ## Dependencies
 
