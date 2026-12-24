@@ -194,6 +194,7 @@ type Page struct {
 	session  PageSession
 	params   func(*http.Request) (url.Values, error)
 	refused  func(http.ResponseWriter, *http.Request, error)
+	others   []string
 	log      *slog.Logger
 
 	origin   string
@@ -232,9 +233,50 @@ func WithAuthParams(f func(r *http.Request) (url.Values, error)) PageOption {
 // plain page that says only that. `err` is for the app to tell apart --
 // [ErrSignInRefused], [ErrIssuerUnavailable], or what its [PageSession]
 // answered -- and not to show: which check a callback failed is something to
-// tell whoever forged it least of all.
+// tell whoever forged it least of all. A sign-in the issuer itself refused is
+// a [Refused] besides, which says how and where the browser was going.
 func WithRefused(f func(w http.ResponseWriter, r *http.Request, err error)) PageOption {
 	return func(p *Page) { p.refused = f }
+}
+
+// Refused is the [ErrSignInRefused] of a sign-in that began in this browser and
+// that the issuer answered with an error. [WithRefused]'s hook gets it by
+// [errors.As]:
+//
+//	var no *authoidc.Refused
+//	if errors.As(err, &no) && no.Code == "login_required" {
+//		http.Redirect(w, r, no.Next, http.StatusSeeOther) // on, as nobody
+//		return
+//	}
+//
+// [Page] neither retries nor chooses `prompt=none`. An app that asks for it
+// does so with [WithAuthParams], and sees to it that the page at Next does not
+// begin the same sign-in again, which would go round for ever.
+type Refused struct {
+	// Code is the issuer's `error`: `login_required`, `access_denied`. It is
+	// the issuer's text, to compare and not to put in a page as it is.
+	Code string
+
+	// Next is where the browser was going: a path on this origin, as a sign-in
+	// that completed would have landed on.
+	Next string
+}
+
+func (e *Refused) Error() string { return ErrSignInRefused.Error() + ": the issuer answered " + e.Code }
+
+// Unwrap is [ErrSignInRefused], which is what this is to a hook that asks no
+// more.
+func (e *Refused) Unwrap() error { return ErrSignInRefused }
+
+// WithPageOrigins also takes a sign-out posted from these origins, for a
+// deployment whose pages are served from more than [PageConfig.Origin]. Each
+// is written as Origin is, and one that is not an origin fails [NewPage].
+//
+// They are other hosts of the same site. The session's cookie is `Lax`, so a
+// browser does not send it with a POST from another site, and a sign-out from
+// there would find no session to end.
+func WithPageOrigins(origins ...string) PageOption {
+	return func(p *Page) { p.others = append(p.others, origins...) }
 }
 
 // WithPageClient is the HTTP client the issuer is called with, for an issuer
@@ -336,6 +378,11 @@ func NewPage(c PageConfig, sessions *authsession.Sessions, opts ...PageOption) (
 	}
 	for _, o := range opts {
 		o(p)
+	}
+	for i, v := range p.others {
+		if p.others[i], _, err = pageOrigin(v); err != nil {
+			return nil, err
+		}
 	}
 	if p.log == nil {
 		p.log = slog.Default()
@@ -581,7 +628,8 @@ func (p *Page) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case q.Get("error") != "":
-		p.refuse(w, r, "the issuer answered "+safe(q.Get("error")), ErrSignInRefused)
+		no := &Refused{Code: safe(q.Get("error")), Next: f.Next}
+		p.refuse(w, r, "the issuer answered "+no.Code, no)
 		return
 	case q.Get("code") == "":
 		p.refuse(w, r, "no code", ErrSignInRefused)
@@ -762,11 +810,11 @@ func refusedPage(w http.ResponseWriter, _ *http.Request, err error) {
 // logout is the two hops: this session ends, and the browser is sent on to
 // the issuer to end its own.
 //
-// Only from this app's own origin. The session cookie is Lax, so a POST from
+// Only from this app's own origin, or one [WithPageOrigins] names. The session cookie is Lax, so a POST from
 // another site carries none -- but the answer would still clear the cookie in
 // the browser, which is a sign-out any page can make happen. A browser says
 // where a POST came from in `Origin`, and `Sec-Fetch-Site` where it sends no
-// `Origin`; a request that says neither is not a browser's and has
+// `Origin` or `null`; a request that says neither is not a browser's and has
 // `DELETE /session` for itself.
 func (p *Page) logout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -803,11 +851,17 @@ func (p *Page) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Page) sameOrigin(r *http.Request) bool {
-	if o := r.Header.Get("Origin"); o != "" {
-		return o == p.origin
+	switch o := r.Header.Get("Origin"); o {
+	case "", "null":
+		// `null` is a browser that does not say, and not only another site's:
+		// this app's own form is posted with it under `Referrer-Policy:
+		// no-referrer`. A sandboxed frame's is too, so it is not taken for this
+		// origin by itself; `Sec-Fetch-Site`, which no page can write, is what
+		// tells the two apart.
+		return r.Header.Get("Sec-Fetch-Site") == "same-origin"
+	default:
+		return o == p.origin || slices.Contains(p.others, o)
 	}
-
-	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
 }
 
 // returnPath is where a browser may be sent after signing in: a path on this
