@@ -35,14 +35,14 @@ import (
 // deployment's code publishes.
 type accountNotificationPolicy struct{}
 
-func (accountNotificationPolicy) Publisher(_ context.Context, tenant pdid.Id, _ notify.Topic) (string, error) {
-	if !tenant.IsZero() {
+func (accountNotificationPolicy) Publisher(_ context.Context, req notify.PublisherRequest) (string, error) {
+	if !req.Tenant.IsZero() {
 		return "", status.Error(codes.PermissionDenied, "the account namespace is no tenant's")
 	}
 	return "deployment", nil
 }
 
-func (accountNotificationPolicy) Reader(ctx context.Context, _ pdid.Id) (pdid.Id, error) {
+func (accountNotificationPolicy) Reader(ctx context.Context, _ notify.ReaderRequest) (pdid.Id, error) {
 	a, ok := frame.AccountOf(ctx)
 	if !ok {
 		return pdid.Nil, status.Error(codes.FailedPrecondition, "an account reads these as itself")
@@ -50,8 +50,8 @@ func (accountNotificationPolicy) Reader(ctx context.Context, _ pdid.Id) (pdid.Id
 	return a, nil
 }
 
-func (accountNotificationPolicy) Read(_ context.Context, _, reader pdid.Id, topic notify.Topic) error {
-	if topic.Name == "everyone" || (!topic.Resource.IsZero() && topic.Resource == reader) {
+func (accountNotificationPolicy) Read(_ context.Context, req notify.ReadRequest) error {
+	if req.Topic.Name == "everyone" || (!req.Topic.Resource.IsZero() && req.Topic.Resource == req.Reader) {
 		return nil
 	}
 	return status.Error(codes.PermissionDenied, "not this account's")

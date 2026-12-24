@@ -87,30 +87,30 @@ type announcementPolicy struct {
     publisher pdid.Id
 }
 
-func (p announcementPolicy) Publisher(ctx context.Context, tenant pdid.Id, topic notify.Topic) (string, error) {
+func (p announcementPolicy) Publisher(ctx context.Context, req notify.PublisherRequest) (string, error) {
     f, err := gate.Actor(ctx)
     if err != nil {
         return "", err
     }
-    if f.Tenant != tenant || f.Actor.IsZero() || f.Actor != p.publisher || !announcement(topic) {
+    if f.Tenant != req.Tenant || f.Actor.IsZero() || f.Actor != p.publisher || !announcement(req.Topic) {
         return "", status.Error(codes.PermissionDenied, "cannot publish this announcement")
     }
     return f.Actor.String(), nil
 }
 
-func (p announcementPolicy) Reader(ctx context.Context, tenant pdid.Id) (pdid.Id, error) {
+func (p announcementPolicy) Reader(ctx context.Context, req notify.ReaderRequest) (pdid.Id, error) {
     f, err := gate.Actor(ctx)
     if err != nil {
         return pdid.Nil, err
     }
-    if f.Tenant != tenant || f.Actor.IsZero() {
+    if f.Tenant != req.Tenant || f.Actor.IsZero() {
         return pdid.Nil, status.Error(codes.FailedPrecondition, "a persistent reader is required")
     }
     return f.Actor, nil
 }
 
-func (p announcementPolicy) Read(ctx context.Context, tenant, reader pdid.Id, topic notify.Topic) error {
-    if !announcement(topic) {
+func (p announcementPolicy) Read(ctx context.Context, req notify.ReadRequest) error {
+    if !announcement(req.Topic) {
         return status.Error(codes.PermissionDenied, "cannot read this topic")
     }
     return nil
@@ -120,6 +120,10 @@ func announcement(topic notify.Topic) bool {
     return topic.Resource.IsZero() && (topic.Name == "maintenance" || topic.Name == "allhands")
 }
 ```
+
+`Publisher` is also told the notification's `Kind`. `Read` is told it only where
+one notification is asked for by its identifier; see
+[the reference](../notify.md#the-apps-policy-contract).
 
 The runtime checks tenant scope before invoking Topic policy. This example's
 additional `f.Tenant` check deliberately permits only a caller's own tenant.
@@ -472,29 +476,29 @@ func (p jobPolicy) WithDriver(drv dialect.Driver) (notify.Policy, error) {
     return p, nil
 }
 
-func (p jobPolicy) Read(ctx context.Context, tenant, reader pdid.Id, topic notify.Topic) error {
-    if topic.Resource.IsZero() {
-        return p.announcementPolicy.Read(ctx, tenant, reader, topic)
+func (p jobPolicy) Read(ctx context.Context, req notify.ReadRequest) error {
+    if req.Topic.Resource.IsZero() {
+        return p.announcementPolicy.Read(ctx, req)
     }
-    allowed, err := p.lookup(ctx, tenant, topic.Resource)
+    allowed, err := p.lookup(ctx, req.Tenant, req.Topic.Resource)
     if err != nil {
         return err
     }
-    if reader == allowed.robot || reader == allowed.owner || reader == allowed.issuer {
+    if req.Reader == allowed.robot || req.Reader == allowed.owner || req.Reader == allowed.issuer {
         return nil
     }
     return status.Error(codes.PermissionDenied, "not a reader of this job")
 }
 
-func (p jobPolicy) Publisher(ctx context.Context, tenant pdid.Id, topic notify.Topic) (string, error) {
-    if topic.Resource.IsZero() {
-        return p.announcementPolicy.Publisher(ctx, tenant, topic)
+func (p jobPolicy) Publisher(ctx context.Context, req notify.PublisherRequest) (string, error) {
+    if req.Topic.Resource.IsZero() {
+        return p.announcementPolicy.Publisher(ctx, req)
     }
-    actor, err := p.Reader(ctx, tenant)
+    actor, err := p.Reader(ctx, notify.ReaderRequest{Tenant: req.Tenant})
     if err != nil {
         return "", err
     }
-    allowed, err := p.lookup(ctx, tenant, topic.Resource)
+    allowed, err := p.lookup(ctx, req.Tenant, req.Topic.Resource)
     if err != nil {
         return "", err
     }
@@ -702,11 +706,11 @@ account -- and register it beside the tenant service:
 ```go
 type accountPolicy struct{}
 
-func (accountPolicy) Publisher(_ context.Context, tenant pdid.Id, _ notify.Topic) (string, error) {
+func (accountPolicy) Publisher(_ context.Context, _ notify.PublisherRequest) (string, error) {
     return "deployment", nil // only the app's own code publishes here
 }
 
-func (accountPolicy) Reader(ctx context.Context, _ pdid.Id) (pdid.Id, error) {
+func (accountPolicy) Reader(ctx context.Context, _ notify.ReaderRequest) (pdid.Id, error) {
     a, ok := frame.AccountOf(ctx)
     if !ok {
         return pdid.Nil, status.Error(codes.FailedPrecondition, "an account reads these as itself")
@@ -714,8 +718,8 @@ func (accountPolicy) Reader(ctx context.Context, _ pdid.Id) (pdid.Id, error) {
     return a, nil
 }
 
-func (accountPolicy) Read(_ context.Context, _, reader pdid.Id, topic notify.Topic) error {
-    if topic.Resource == reader || topic.Name == "everyone" {
+func (accountPolicy) Read(_ context.Context, req notify.ReadRequest) error {
+    if req.Topic.Resource == req.Reader || req.Topic.Name == "everyone" {
         return nil // what is addressed to it, and what every account reads
     }
     return status.Error(codes.PermissionDenied, "not this account's")
