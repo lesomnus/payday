@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/http"
 
 	"github.com/lesomnus/otx/log"
 	"github.com/protobuf-orm/ent/dialect"
@@ -463,6 +462,11 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 		s.Files(ctx, s.unary).Mount(h.ServeMux)
 	}
 
+	// What probes this process: whether it runs, and whether to send it calls,
+	// which needs the database and ends as `ctx` does. Both answer anybody.
+	h.Handle("GET /healthz", serve.Live())
+	h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+
 	// Whatever this app serves over HTTP goes here, on the same mux and behind
 	// the same cross-origin answer. Signing a browser in is the one to expect,
 	// and `auth/authsession` is most of it: the endpoint, the cookie and its
@@ -616,7 +620,7 @@ func (s *Server) listenHttp(ctx context.Context, c Config, g *grpc.Server) ([]se
 	log.From(ctx).InfoContext(ctx, "http", slog.String("addr", l.Addr().String()))
 
 	page := serve.Http{
-		Server: &http.Server{Handler: h, TLSConfig: tlsConfig},
+		Server: serve.NewHttp(ctx, h, tlsConfig),
 		On:     []net.Listener{l},
 	}
 
