@@ -8,7 +8,9 @@
 // download and the worker. The worker answers as grpc-dgram's own does --
 // `ready`, or `error` -- to the `start` it is posted, and nothing runs in it.
 
+import { Code } from '@connectrpc/connect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ResourceService } from '../../gen/payday/resource_pb.js'
 import { start, type Boot, type Load, type Server, type StartupLog } from './index.js'
 
 declare const AbortController: { new (): { readonly signal: { readonly aborted: boolean; readonly reason: unknown; addEventListener(t: 'abort', f: () => void, o?: { once?: boolean }): void; removeEventListener(t: 'abort', f: () => void): void }; abort(reason?: unknown): void } }
@@ -180,7 +182,7 @@ describe('start, in a page', () => {
 		const of = (url: string) => FakeWorker.made.find((w) => String((w.url as { href?: string }).href) === url)
 		const [one, two] = [of(worker), of('http://localhost:5173/two/worker.js')]
 		expect(one?.start?.['wasmExec']).toBe('http://localhost:5173/one/wasm_exec.js')
-		expect(two?.start?.['wasmExec']).toBe('/wasm_exec.js')
+		expect(two?.start).not.toHaveProperty('wasmExec')
 
 		a.close()
 		expect(one?.terminated).toBe(true)
@@ -233,6 +235,20 @@ describe('start, in a page', () => {
 		w.dispatch({ data: { paydayStartup: 'after startup' } })
 		expect(lines).toEqual([{ message: 'Checking SQLite' }, record])
 		box.close()
+	})
+
+	it('names the door in the message that hands the worker a port, and none for the app\'s', async () => {
+		page(serve(1, {}))
+		const box = await start({ worker, cache: false })
+		const w = FakeWorker.made[0]!
+		const serves = () => w.posted.filter((m) => (m as { drpc?: string }).drpc === 'serve')
+		expect(serves()).toEqual([{ drpc: 'serve' }])
+
+		const method = ResourceService.method.search
+		const call = box.dev.unary(method, undefined, undefined, undefined, {}).catch((e: unknown) => e)
+		expect(serves()).toEqual([{ drpc: 'serve' }, { drpc: 'serve', door: 'dev' }])
+		box.close()
+		expect(await call).toMatchObject({ code: Code.Unavailable })
 	})
 
 	it('ends the worker it made when the sandbox is closed', async () => {

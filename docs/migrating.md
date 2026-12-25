@@ -25,6 +25,40 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A sandbox closes `Patch` and `Apply`, and `box.dev` has them open
+
+**It applies to you** if your app has a sandbox. Two doors lead to its server now:
+`box.transport`, which serves what your real server serves, and `box.dev`, which is
+the same with `Patch` and `Apply` open ([the guide](guide/client.md#the-two-doors-of-a-sandbox)).
+
+- **A page that writes with `Patch` or `Apply` through `box.transport`** is refused
+  `Unimplemented`, `METHOD_CLOSED`, once `wasm/main.go` closes them as below, as
+  your real server refuses it already. Call an RPC of your own from a screen, and
+  use `box.dev` for a test's setup or the developer panel.
+- **`wasm/main.go` is yours, and has one door until you give it the other.** Until
+  then `box.transport` has the two open and every call on `box.dev` fails
+  `Unavailable`, "the sandbox server has no `dev` door". Move `grpc-dgram` first,
+  with `go get github.com/lesomnus/grpc-dgram@011355bfb7cf` or later. Then make the
+  server in a function of its interceptors, and call it twice:
+
+  ```go
+  door := func(unary ...grpc.UnaryServerInterceptor) *drpc.Server {
+  	srv := drpc.NewServer(gw, drpc.ChainUnaryInterceptor(unary...), /* the stream interceptors */)
+  	// register every service, and the files' bridge
+  	return srv
+  }
+  gw.Door("dev", door(asked...)) // the interceptors there are today
+  log.Fatal(gw.Serve(ctx, door(append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed()))...)))
+  ```
+
+  `internal/apptest/wasm/main.go` in payday is a whole one.
+- **The page needs `@lesomnus/grpc-dgram` 0.1.4 or later**: `cd ts && npm install
+  @lesomnus/grpc-dgram@^0.1.4`. With it `reasonOf`, `violations` and `retryAfter`
+  find in a sandbox what they find against a server.
+- **`<Devtools>` in a sandbox takes `dev`**, or its edits are refused with the page's:
+  `dev={withHeaders(box.dev, { authorization })}`.
+- **A `Sandbox` your tests make by hand** needs a `dev`, or does not compile.
+
 ## `Opts.worker` of the sandbox may be absent
 
 **It applies to you** if your page's code reads `worker` out of an `Opts` of
@@ -97,7 +131,7 @@ gives a starting server less time than a migration takes kills it while it waits
 not take 0.2.0 at an `npm update`, and `go tool pd upgrade` does not move a page
 that is above the floor, 0.1.8. Change the range yourself, after the server is on
 this payday: `cd ts && npm install @lesomnus/payday@^0.2.0`. A page with the
-sandbox needs `@lesomnus/grpc-dgram` 0.1.3 or later beside it.
+sandbox needs `@lesomnus/grpc-dgram` 0.1.4 or later beside it.
 
 What it has that 0.1.15 does not:
 

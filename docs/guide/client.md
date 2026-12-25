@@ -683,8 +683,8 @@ committed before its answer was lost.
 
 Caller cancellation still reports cancellation and ordinary server refusals
 keep their codes. `box.close()` stops the server permanently; reachability
-cannot reopen a closed instance. The switch applies to `box.transport`, not to
-a separate connection an application opens directly from `box.sock`, and to
+cannot reopen a closed instance. The switch applies to `box.transport` and
+`box.dev`, not to a separate connection an application opens directly from `box.sock`, and to
 this tab alone: with the tabs sharing a server, the others keep calling.
 
 A server of the tab's own that stops on its own — a panic, a `log.Fatal` after
@@ -706,6 +706,29 @@ const c = app(withHeaders(box.transport, { authorization: `Plain ${who}` }))
 
 It dials nothing, so a page that changes who it calls as wraps `box.transport`
 again. It takes any Connect transport, not only the sandbox's.
+
+### The two doors of a sandbox
+
+A sandbox's server is reached by two doors, which lead to the same rows, credential,
+gate and policy:
+
+| | |
+| --- | --- |
+| `box.transport` | what your real server serves. `Patch` and `Apply` are closed, [as they are there](server.md#why-patch-and-apply-are-closed-at-the-transport) |
+| `box.dev` | the same with those two open. A verb [the schema closes](server.md#a-verb-only-your-own-operations-call) stays closed |
+
+```ts
+const setup = app(withHeaders(box.dev, { authorization: `Plain ${who}` }))
+await setup.robot.patch({ ref, alias: 'arm-02', dateUpdated })
+```
+
+`dev` is for [the panel](#8-the-panel) and for putting rows in a state you want to
+look at. No real server has it, so a screen that calls it works in the sandbox and
+nowhere else. It connects at its first call, in any tab, and `reachable`, a reset and
+a change of the tab running the server cut it with the other.
+
+The doors are made in `wasm/main.go`. On a server with no `dev` door a call on
+`box.dev` fails `Unavailable` and says there is none.
 
 ### Two people at once: one server for every tab
 
@@ -1315,6 +1338,15 @@ so the panel is the first thing that writes one out. An app with no past has
 | `list` | rows as the wire answered, paged by being scrolled, columns you can turn off, and a search over what is on the screen |
 | `get` | one row as protobuf JSON — read-only, or an editor; see below |
 | `store` | what this browser holds for that entity, which the server was not asked about |
+
+In a sandbox, hand it the `dev` door to edit over. An edit is a `Patch`, which
+`box.transport` refuses as your server does:
+
+```tsx
+<Devtools entities={entities} registry={events} dev={withHeaders(box.dev, { authorization })} />
+```
+
+What it reads still comes over the page's own transport.
 
 Two switches at the bottom. `utc` writes timestamps in UTC rather than in the
 zone you are in — the column holds UTC either way, and the default is yours

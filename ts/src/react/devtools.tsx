@@ -42,6 +42,7 @@ import {
 	type DescMessage,
 	type DescMethodUnary,
 	type DescService,
+	type Message,
 	type Registry,
 } from '@bufbuild/protobuf'
 import { timestampDate } from '@bufbuild/protobuf/wkt'
@@ -60,6 +61,7 @@ import {
 
 import { Dropdown } from './dropdown.js'
 import * as pdid from '../pdid/index.js'
+import { callOver } from '../query/query.js'
 import { bytes, key, type EntityDesc } from '../store/index.js'
 
 import { Code, type MonacoLike } from './code.js'
@@ -98,6 +100,19 @@ export interface Props {
 	 * and different through this.
 	 */
 	ungated?: Transport
+
+	/**
+	 * What the panel writes over: a sandbox's `dev` door, calling as somebody.
+	 *
+	 *     <Devtools entities={entities} dev={withHeaders(box.dev, { authorization })} />
+	 *
+	 * An edit here is a `Patch`, which a server closes to callers, on a
+	 * sandbox's `app` door too. Without this it goes over the page's own
+	 * transport, and is served only where the deployment opened the general
+	 * writes. Reads stay on the page's transport either way, so what is on the
+	 * screen is what the app is answered.
+	 */
+	dev?: Transport
 
 	/**
 	 * An editor for the document a `Get` answers with, which the app brings.
@@ -974,6 +989,12 @@ function Panel(props: Props): ReactNode {
 
 	const names = useNames(props.entities, transport)
 
+	const { dev } = props
+	const send = useCallback<View['write']>(
+		(method, input) => (dev === undefined ? app.queries.call(method, input) : callOver(app.queries, dev, method, input)),
+		[app.queries, dev],
+	)
+
 	/**
 	 * look is what following an edge does: the Get tab, on the row it named.
 	 *
@@ -1182,6 +1203,7 @@ function Panel(props: Props): ReactNode {
 							back={{ go: back, can: trail.length > 0 }}
 							entities={props.entities}
 							registry={props.registry}
+							write={send}
 						/>
 					) : kept.tab === 'get' ? (
 						<Get
@@ -1201,6 +1223,7 @@ function Panel(props: Props): ReactNode {
 							names={names}
 							back={{ go: back, can: trail.length > 0 }}
 							registry={props.registry}
+							write={send}
 							diff={kept.diff}
 							{...(props.monaco === undefined ? {} : { monaco: props.monaco })}
 							{...(looking?.typeName === entity.typeName ? { id: looking.id } : {})}
@@ -1223,6 +1246,7 @@ function Panel(props: Props): ReactNode {
 							names={names}
 							back={{ go: back, can: trail.length > 0 }}
 							registry={props.registry}
+							write={send}
 						/>
 					)}
 				</div>
@@ -1282,6 +1306,9 @@ interface View {
 
 	/** What an `Any` may hold, for writing one out; see [Props.registry]. */
 	registry: Registry | undefined
+
+	/** A write, over [Props.dev] where there is one, that lands in the store. */
+	write: (method: DescMethodUnary<DescMessage, DescMessage>, input: Message) => Promise<Message>
 
 	/** The sidebar above and below the view's own form; see [Pane]. */
 	head: ReactNode
@@ -1523,7 +1550,6 @@ function Pane(props: {
  * trail entry per field per save saying nothing happened.
  */
 function Get(props: View & { transport: Transport; id?: string; monaco?: MonacoLike; diff: boolean }): ReactNode {
-	const app = useApp()
 	const method = props.entity.service?.method.get as DescMethodUnary<DescMessage, DescMessage>
 	const patch = props.entity.service?.method.patch as DescMethodUnary<DescMessage, DescMessage> | undefined
 	const [vals, setVals] = useForm(method.input)
@@ -1638,7 +1664,7 @@ function Get(props: View & { transport: Transport; id?: string; monaco?: MonacoL
 				if (v !== undefined) req[v.jsonName] = was[v.jsonName]
 			}
 
-			await app.queries.call(patch, fromJson(patch.input, req as never, { registry: props.registry }))
+			await props.write(patch, fromJson(patch.input, req as never, { registry: props.registry }))
 			await ask(vals)
 		} catch (e) {
 			setErr(String(e))
@@ -1773,7 +1799,6 @@ function Held(props: View): ReactNode {
  * it meant.
  */
 function Table(props: View & { label: string; rows: Record<string, unknown>[]; onSaved?: () => void }): ReactNode {
-	const app = useApp()
 	const fields = props.entity.schema.fields
 	const hidden = new Set(props.hidden[props.entity.typeName] ?? [])
 	const refs = new Map((props.entity.refs ?? []).map((v) => [v.field, v.to]))
@@ -1903,7 +1928,7 @@ function Table(props: View & { label: string; rows: Record<string, unknown>[]; o
 	/**
 	 * save writes one field of one row, through `Patch`.
 	 *
-	 * Through `Queries.call` rather than the raw transport, which is the
+	 * Through [View.write] rather than the raw transport, which is the
 	 * opposite of every read here and for the same reason: a write is supposed
 	 * to reach the store, so that every screen drawing that row is right
 	 * afterwards. Watching the page change is most of what this is for.
@@ -1922,7 +1947,7 @@ function Table(props: View & { label: string; rows: Record<string, unknown>[]; o
 			}
 			if (props.entity.version !== undefined) req[props.entity.version] = row[props.entity.version]
 
-			await app.queries.call(method, create(method.input, req as never))
+			await props.write(method, create(method.input, req as never))
 			props.onSaved?.()
 
 			return true

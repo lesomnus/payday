@@ -647,6 +647,17 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The URL of a sandbox's module has to be the same in every build.** With a
   content hash in it, a tab of the old build never hears of the new one, and each
   build's module stays in the cache.
+- **`box.dev` cannot tell a worker from before there were doors.** One built with
+  `@lesomnus/grpc-dgram` older than 0.1.4 reads past the door's name and serves the
+  `app` door: a `Patch` there is refused `METHOD_CLOSED`, or served where that server
+  closes nothing. The worker says nothing of its version, and what tells it of the Go
+  program's (`drpcServe.doors`) stays in the worker. Build and deploy the page and its
+  worker together. Any other server with no `dev` door is told: the call fails
+  `Unavailable` and says so.
+- **The page package dials `app` and `dev` and no other door.** For one an app adds,
+  dial it on `box.sock`, which only the tab running the server has. Nothing carries it
+  to the other tabs of a shared sandbox.
+- **A door is no protection.** Any code in the page can dial `dev`.
 - **A sandbox server is not told to stop.** The page terminates its worker. The next
   one may find the directory still held for a moment, and has to try again.
 

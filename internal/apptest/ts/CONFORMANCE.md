@@ -74,25 +74,25 @@ start `src/sandbox-server.ts`, which names both, and one of them starts it twice
 under two names (`internal/apptest/ts/two.html`).
 
 The messages below are `@lesomnus/grpc-dgram`'s, which versions neither them nor
-the wire (its `docs/PROTOCOL.md`); the lines named are 0.1.3's `dist`.
+the wire (its `docs/PROTOCOL.md`); the lines named are 0.1.4's `dist`.
 
-- **The worker** is a module worker (`ts/src/sandbox/index.ts:782`) and listens
+- **The worker** is a module worker (`ts/src/sandbox/index.ts:801`) and listens
   before it waits for anything. What it imports, Vite has to resolve from where
   the script lies.
 - **`{drpc: 'start', app, readyTimeoutMs, env?}`** comes once: `app` is the
-  compiled `WebAssembly.Module`, `env` the variables. `wasmExec` and
-  `entryPoint` come too, for the Go worker; another ignores them
-  (`wasm/worker.mjs:17`, `ts/src/sandbox/index.ts:793`).
+  compiled `WebAssembly.Module`, `env` the variables. `wasmExec` is for the Go
+  worker, and comes only where the page gave one
+  (`wasm/worker.mjs:17`, `ts/src/sandbox/index.ts:812`).
 - **It answers one of** `{drpc: 'ready'}`, once a call would be served and the
   first rows are in, or `{drpc: 'error', message}`, which it also says when
   `readyTimeoutMs` has passed: the page has no clock of its own. If the server
-  stops later, `{drpc: 'exited', message}` (`wasm/worker.mjs:32`, `wasm.mjs:135`).
-- **`{drpc: 'serve'}` with a `MessagePort`** is one connection, any number of
+  stops later, `{drpc: 'exited', message}` (`wasm/worker.mjs:32`, `wasm.mjs:147`).
+- **`{drpc: 'serve', door?}` with a `MessagePort`** is one connection, any number of
   times and before `ready` as well (`wasm/worker.mjs:52`,
-  `ts/src/sandbox/index.ts:834`). Each message on the port is one drpc envelope
+  `ts/src/sandbox/index.ts:853`). Each message on the port is one drpc envelope
   in a `Uint8Array`; an empty one is the goodbye
-  (`ts/src/sandbox/shared.ts:459`).
-- **`PAYDAY_SANDBOX_DIR`** (`ts/src/sandbox/shared.ts:390`): absent, everything is
+  (`ts/src/sandbox/shared.ts:470`).
+- **`PAYDAY_SANDBOX_DIR`** (`ts/src/sandbox/shared.ts:394`): absent, everything is
   in memory and the origin's private file system is left as it was. Set, it is a
   directory there: the rows and the files are kept under it and nowhere else,
   the first rows are written only when it holds none, and a directory the last
@@ -103,8 +103,16 @@ the wire (its `docs/PROTOCOL.md`); the lines named are 0.1.3's `dist`.
   `ts/src/sandbox/assets.ts:115`). At most 64 MiB a file, and more is 413
   (`internal/apptest/ts/sandbox.html:218`).
 - **The services** of the same schema with `ResourceService`, its `Watch`es and
-  its `Search`, under the same rules (`internal/apptest/sandbox/serve.go:79`).
-  The suite calls neither `Patch` nor `Apply`.
+  its `Search`, under the same rules (`internal/apptest/sandbox/serve.go:89`).
+- **Two doors** ([section 3 of the contract](../../../docs/conformance.md#3-doors)).
+  With no `door`, `Patch` and `Apply` are refused `Unimplemented` for
+  `METHOD_CLOSED`, and on `dev` they are served, over the same rows. On both,
+  a call with no caller is `Unauthenticated` first, and a Stint's `Add`, which
+  the schema closes, is refused `METHOD_CLOSED`. A port for any other name gets
+  the goodbye, and nothing before it
+  (`internal/apptest/sandbox/serve_test.go`, `TestThePageHasTwoDoors`).
+- **A refusal carries its details** in the frame: the field and the reason are
+  read off one with `pderr`.
 - **The caller** is who `authorization: Plain @acme/<holder>` says
   (`internal/apptest/ts/shared.html:41`), and a holder that is not there is
   `Unauthenticated`. The pages pass no `env`, so nothing tells the server who

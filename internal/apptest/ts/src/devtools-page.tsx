@@ -14,9 +14,11 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import type { Transport } from '@connectrpc/connect'
+
 import { Queries } from '@lesomnus/payday/query'
 import { Provider, type App } from '@lesomnus/payday/react'
-import type { Load } from '@lesomnus/payday/sandbox'
+import { withHeaders, type Load } from '@lesomnus/payday/sandbox'
 import { Devtools, type MonacoLike } from '@lesomnus/payday/react/devtools'
 
 import { Store } from '@lesomnus/payday/store'
@@ -34,7 +36,13 @@ import { start } from './sandbox.js'
  * databases, and a cleanup that closes the one still being used. So the start
  * is module state rather than effect state, which is what "once per page" is.
  */
-let once: Promise<App> | undefined
+let once: Promise<Booted> | undefined
+
+/** Booted is the app, and the sandbox's `dev` door for the panel to write over. */
+interface Booted {
+	readonly app: App
+	readonly dev: Transport
+}
 
 /** watching is whoever is drawing the wait, for the same reason `once` exists. */
 const watching = new Set<(v: Load) => void>()
@@ -85,7 +93,7 @@ function editor(): Promise<MonacoLike> {
 }
 
 function Page(): React.ReactNode {
-	const [app, setApp] = useState<App>()
+	const [on, setOn] = useState<Booted>()
 	const [err, setErr] = useState<string>()
 	const [got, setGot] = useState<Load>()
 	const [edit, setEdit] = useState<MonacoLike>()
@@ -116,7 +124,7 @@ function Page(): React.ReactNode {
 		// looking at.
 		watching.add(setGot)
 		once ??= boot()
-		once.then(setApp, (e: unknown) => setErr(String(e)))
+		once.then(setOn, (e: unknown) => setErr(String(e)))
 
 		return () => void watching.delete(setGot)
 	}, [])
@@ -130,14 +138,14 @@ function Page(): React.ReactNode {
 				The whole app is running in this page — the same schema, the same wall, the same server compiled
 				to wasm. The handle is at the bottom.
 			</p>
-			{app === undefined ? <Starting got={got} /> : (
-				<Provider app={app}>
+			{on === undefined ? <Starting got={got} /> : (
+				<Provider app={on.app}>
 					{/*
 						The registry, though this transport needs none: it
 						speaks binary, where an event's value is bytes. The
 						panel is what writes one out as JSON.
 					*/}
-					<Devtools entities={entities} registry={events} {...(edit === undefined ? {} : { monaco: edit })} />
+					<Devtools entities={entities} registry={events} dev={on.dev} {...(edit === undefined ? {} : { monaco: edit })} />
 				</Provider>
 			)}
 		</main>
@@ -225,7 +233,7 @@ function Starting(props: { got: Load | undefined }): React.ReactNode {
 }
 
 /** boot starts the app and seeds it with something to look at. */
-async function boot(): Promise<App> {
+async function boot(): Promise<Booted> {
 	const box = await start({
 		onProgress: (v) => {
 			for (const w of watching) w(v)
@@ -234,29 +242,13 @@ async function boot(): Promise<App> {
 
 	// `Plain` believes what the caller writes, which is what a sandbox is:
 	// there is nobody else in the page to lie to.
-	const raw = box.transport as unknown as {
-		unary: (...v: unknown[]) => unknown
-		stream: (...v: unknown[]) => unknown
-	}
-
-	const who = (h: unknown): Headers => {
-		const out = new Headers(h as HeadersInit)
-		out.set('authorization', 'Plain @acme/admin')
-
-		return out
-	}
-
-	const transport = {
-		unary: (m: unknown, s: unknown, t: unknown, h: unknown, i: unknown, o: unknown) =>
-			raw.unary(m, s, t, who(h), i, o),
-		stream: (m: unknown, s: unknown, t: unknown, h: unknown, i: unknown, o: unknown) =>
-			raw.stream(m, s, t, who(h), i, o),
-	}
+	const who = { authorization: 'Plain @acme/admin' }
+	const transport = withHeaders(box.transport, who)
 
 	// Something for the panel to look at, since a fresh sandbox has only what
 	// `wasm/main.go` seeds. Through the **wrapped** transport: `box.app` says
 	// who it is to nobody, and the wall answers "who is asking?" to that.
-	const c = client(transport as never)
+	const c = client(transport)
 	const t = await c.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } })
 	for (const alias of ['arm-01', 'arm-02', 'arm-03']) {
 		await c.robot.add({ tenant: { key: { case: 'id', value: t.id } }, alias })
@@ -264,7 +256,7 @@ async function boot(): Promise<App> {
 
 	const store = Store.open(entities, { name: 'apptest', identity: 'admin' })
 
-	return { store, queries: new Queries(store, transport as never, entities) }
+	return { app: { store, queries: new Queries(store, transport, entities) }, dev: withHeaders(box.dev, who) }
 }
 
 createRoot(document.getElementById('root') as HTMLElement).render(

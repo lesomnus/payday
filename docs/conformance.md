@@ -196,11 +196,14 @@ connection, by the `door` of the `serve` that hands its port over.
 
 - What is closed answers `Unimplemented` for `METHOD_CLOSED`, on either kind of
   closure. It is asked after the caller and the policy, so a call with no caller is
-  `Unauthenticated` first. (`grpcx/closed.go`)
+  `Unauthenticated` first, and one the policy refuses `PermissionDenied`.
+  (`grpcx/closed.go`; **P** `sandbox.browser.test.ts`; **G** `sandbox/serve_test.go`)
 - **A verb the schema closes stays closed on `dev`**
   ([`closed:`](guide/schema.md#closed--when-a-write-is-your-operations-and-no-callers)).
 - **A door the server does not have is refused**: nothing is served on the port, and
-  it gets the goodbye. It is not served as another door.
+  it gets the goodbye. It is not served as another door. The page takes a goodbye
+  with nothing before it for this, and says so to whoever called; the code is
+  `Unavailable`. (**P** `sandbox.browser.test.ts`)
 - A name is a string, so an app may add a door of its own, for an operator say.
 - **`dev` is in a sandbox only.** A real server never has it. It is for the developer
   panel, and an app's own screens stay on `box.transport`: what works there works
@@ -532,12 +535,11 @@ answers for it by reading:
 
 - **Connect from TypeScript.** The server suites speak gRPC from Node, so nothing on
   the page's side tries what a page speaks to a real server.
-- **What only Go tests hold**: closed methods; cursors, orders, ranges and maps of a
-  `List`; the depth of a `select`; the order of versions; `ResourceService/Watch`; all
+- **What only Go tests hold**: a policy asked before a closure; cursors, orders, ranges
+  and maps of a `List`; the depth of a `select`; the order of versions; `ResourceService/Watch`; all
   of notifications; the limits of a search; Connect's JSON, statuses and CORS; the
   session's codes, an issuer's sign-in, accounts and representing.
-- **A worker's own duties** past a plain start: the time limit, `exited`, and a door
-  that is not there.
+- **A worker's own duties** past a plain start: the time limit and `exited`.
 
 ## 9. What payday does not do yet
 
@@ -545,7 +547,4 @@ A row goes when the work lands.
 
 | | today | tracked in |
 | --- | --- | --- |
-| the descriptor | `start` takes `url`, `worker` and `name` one by one. A page that asks for no cache, no progress and no steps hands the worker the module's URL and not the module | payday#598 |
-| doors | payday's sandbox has one door, and it serves `Patch` and `Apply` open. There is no `box.dev`. It waits for a release of the transport | payday#596 |
-| details of a refusal in a sandbox | the published transport drops them on the page's side, so `violations`, `reasonOf` and `retryAfter` find nothing there. Files are not affected. Fixed on the transport's main and not released; the browser suite has a case that is expected to fail until it is | lesomnus/grpc-dgram#54 |
 | the templates | what `pd sandbox init` writes has no descriptor and no doors. It waits for a release of the page package | payday#596 |

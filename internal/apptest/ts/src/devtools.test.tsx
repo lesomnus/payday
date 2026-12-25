@@ -115,7 +115,7 @@ afterEach(() => {
 const surface = () => document.querySelector('[data-payday="devtools"]')!.shadowRoot!.querySelector('div')!
 const panel = () => within(surface())
 
-async function mount(given: { entities?: readonly EntityDesc[]; ungated?: Transport; registry?: Registry } = {}): Promise<void> {
+async function mount(given: { entities?: readonly EntityDesc[]; ungated?: Transport; dev?: Transport; registry?: Registry } = {}): Promise<void> {
 	await act(async () =>
 		void render(
 			<Provider app={app}>
@@ -358,6 +358,29 @@ describe('what a Patch may set', () => {
 		const req = toJson(RobotService.method.patch.input, sent?.req as never) as Record<string, unknown>
 		expect(req.alias).toBe('arm-02')
 		expect(req.dateUpdated, 'the precondition travels with the write').toBeDefined()
+	})
+
+	it('writes over the `dev` door it was given, and the answer still lands in the store', async () => {
+		const over: string[] = []
+		const patched = create(RobotSchema, { id, alias: 'arm-02', dateUpdated: timestampFromDate(new Date('2026-01-02T00:00:00Z')) })
+		const dev = {
+			async unary(method: { name: string }) {
+				over.push(method.name)
+				return { stream: false, service: RobotService, method, header: new Headers(), message: patched, trailer: new Headers() }
+			},
+		} as never
+
+		await mount({ dev })
+		await pick(Robot.typeName)
+		expect(asked.some((v) => v.method === 'List'), 'reads stay on the page\'s transport').toBe(true)
+
+		await act(async () => void fireEvent.doubleClick(panel().getByText('arm-01')))
+		fireEvent.change(panel().getByLabelText('editing'), { target: { value: 'arm-02' } })
+		await act(async () => void fireEvent.click(panel().getByText('save')))
+
+		expect(over).toEqual(['Patch'])
+		expect(asked.some((v) => v.method === 'Patch')).toBe(false)
+		expect(store.get<RobotMsg>(Robot.typeName, id)?.alias).toBe('arm-02')
 	})
 
 	it('edits one value at a time, so a half-typed one cannot be left behind', async () => {

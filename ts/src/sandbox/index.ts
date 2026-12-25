@@ -67,7 +67,9 @@
  *     default is the origin's root: see [Opts.wasmExec].
  *
  *   - **The worker is the app's**, and it has to be. See [start].
- *   - **`@lesomnus/grpc-dgram` is 0.1.3 or later.** An older one says the
+ *   - **`@lesomnus/grpc-dgram` is 0.1.4 or later.** An older one drops the
+ *     details of a refusal, so `reasonOf` finds nothing, and its worker takes
+ *     [Sandbox.dev] for [Sandbox.transport]. One before 0.1.3 also says the
  *     module that makes the worker serve has no side effects, so a build drops
  *     it, and the symptom is a page that waits at "starting the server".
  *
@@ -76,7 +78,7 @@
 
 import type { Transport } from '@connectrpc/connect'
 import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
-import { open, type WasmApp, type WasmSock, type WasmWorker } from '@lesomnus/grpc-dgram/wasm'
+import { open, type ServeMessage, type WasmApp, type WasmSock, type WasmWorker } from '@lesomnus/grpc-dgram/wasm'
 import type { Assets } from './assets.js'
 import { abortable, begin, dirName, KEPT, type AbortSignal, type Boot, type Channel, type Host, type Keep, type Kept, type Locks, type Mode, type Module, type State, type Validator } from './shared.js'
 
@@ -161,6 +163,23 @@ export interface Sandbox {
 	 * other -- there is no cast and nothing above it knows which one it got.
 	 */
 	readonly transport: Transport
+
+	/**
+	 * The same server by its `dev` door, where `Patch` and `Apply` are open and
+	 * nothing else differs: the same rows, credential, gate and policy, and what
+	 * the schema closes stays closed.
+	 *
+	 *     <Devtools entities={entities} dev={withHeaders(box.dev, { authorization })} />
+	 *
+	 * It is for the developer panel and for a test's setup. An app's own screens
+	 * stay on [Sandbox.transport], since a real server has no such door.
+	 *
+	 * Connected by the first call made on it, from any tab, and cut with
+	 * [Sandbox.transport] by whatever cuts that. On a server that has no `dev`
+	 * door every call fails `Unavailable`, saying so, and none is sent to the
+	 * `app` door instead.
+	 */
+	readonly dev: Transport
 
 	/**
 	 * What a page's `AssetClient` takes to reach the files of this server, in
@@ -831,7 +850,7 @@ async function boot(opts: Settled, app: WasmApp, validator: Validator | undefine
 		// The message grpc-dgram's worker answers by serving the port it came
 		// with as a peer of its own -- what `sock.dial()` posts, with the end
 		// another tab's frames are relayed into instead of one this tab dials.
-		serve: (port) => sock.worker?.postMessage({ drpc: 'serve' }, [port]),
+		serve: (port, door) => sock.worker?.postMessage({ drpc: 'serve', ...(door === undefined ? {} : { door }) } satisfies ServeMessage, [port]),
 
 		close: () => {
 			sock.close()

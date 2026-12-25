@@ -20,6 +20,8 @@ import (
 	"github.com/lesomnus/payday/config/searchtest"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/gate"
+	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/pdtest"
@@ -34,7 +36,11 @@ import (
 // than a message port and on the process's SQLite rather than the page's.
 type page struct {
 	*cmd.Server
+
+	// conn is the `app` door and dev the `dev` one: `box.transport` and
+	// `box.dev` in a page.
 	conn *grpc.ClientConn
+	dev  *grpc.ClientConn
 
 	// acme is the tenant the page signs in to, as the script made it.
 	acme []byte
@@ -71,10 +77,13 @@ func servedWith(t *testing.T, set func(*cmd.Server)) *page {
 	x.NoError(sandbox.Load(ctx, s.Db))
 	set(s)
 
-	g := grpc.NewServer(sandbox.Chain(s).ServerOptions()...)
-	x.NoError(sandbox.Register(ctx, g, s, c))
+	door := func(chain grpcx.Chain) *grpc.ClientConn {
+		g := grpc.NewServer(chain.ServerOptions()...)
+		x.NoError(sandbox.Register(ctx, g, s, c))
+		return pdtest.Serve(t, g)
+	}
 
-	w := &page{Server: s, conn: pdtest.Serve(t, g)}
+	w := &page{Server: s, conn: door(sandbox.Chain(s, c)), dev: door(sandbox.DevChain(s))}
 	tenant, err := s.Ungated.Tenant().Get(ctx, app.TenantGetRequest_builder{
 		Ref: app.TenantRef_builder{Alias: proto.String("acme")}.Build(),
 	}.Build())
@@ -324,7 +333,8 @@ func TestThePageClaimsAFileInsideAColumn(t *testing.T) {
 	w := served(t, nil)
 	original, variant := []byte("an original, embedded"), []byte("a variant, embedded")
 
-	robots := app.NewRobotServiceClient(w.conn)
+	// On `dev`, where the Apply below reaches the gate.
+	robots := app.NewRobotServiceClient(w.dev)
 	v, err := robots.Add(admin(ctx), app.RobotAddRequest_builder{
 		Tenant: app.TenantRef_builder{Id: w.acme}.Build(),
 		Alias:  "arm-01",
@@ -354,4 +364,71 @@ func TestThePageClaimsAFileInsideAColumn(t *testing.T) {
 		))),
 	}.Build())
 	x.Equal(codes.Unimplemented, status.Code(err), err)
+	x.NotEqual(pderr.MethodClosed, pderr.ReasonOf(err), "refused by the gate, and not for being closed")
+}
+
+// TestThePageHasTwoDoors: the `app` door closes the general writes as the
+// process does, the `dev` one serves them, and that is the whole of the
+// difference: one server and its rows, the same caller, the same policy, and
+// what the schema closes closed on both.
+func TestThePageHasTwoDoors(t *testing.T) {
+	x := require.New(t)
+	ctx := t.Context()
+	w := served(t, nil)
+
+	closed := func(err error, what string) {
+		t.Helper()
+		x.Equal(codes.Unimplemented, status.Code(err), "%s: %v", what, err)
+		x.Equal(pderr.MethodClosed, pderr.ReasonOf(err), what)
+	}
+
+	r := w.robot(t, "arm-07")
+	ref := app.RobotRef_builder{Id: r.GetId()}.Build()
+	patched := app.RobotPatchRequest_builder{Ref: ref, Alias: proto.String("arm-08"), DateUpdated: r.GetDateUpdated()}.Build()
+	applied := app.RobotApplyRequest_builder{Ref: ref, Patch: patch.MustNewUntyped(patch.Target(patch.Name("alias")).Assign(patch.Str("arm-08")))}.Build()
+	page, dev := app.NewRobotServiceClient(w.conn), app.NewRobotServiceClient(w.dev)
+
+	_, err := page.Patch(admin(ctx), patched)
+	closed(err, "Patch on app")
+	_, err = page.Apply(admin(ctx), applied)
+	closed(err, "Apply on app")
+
+	// Who is asking comes first, on either.
+	for _, c := range []app.RobotServiceClient{page, dev} {
+		_, err := c.Patch(ctx, patched)
+		x.Equal(codes.Unauthenticated, status.Code(err), "%v", err)
+		x.Empty(pderr.ReasonOf(err))
+	}
+
+	_, err = dev.Patch(admin(ctx), patched)
+	x.NoError(err)
+	got, err := page.Get(admin(ctx), app.RobotGetRequest_builder{Ref: ref}.Build())
+	x.NoError(err)
+	x.Equal("arm-08", got.GetAlias(), "a write on dev is a row on app")
+
+	for _, c := range []*grpc.ClientConn{w.conn, w.dev} {
+		_, err := app.NewStintServiceClient(c).Add(admin(ctx), app.StintAddRequest_builder{
+			Tenant:  app.TenantRef_builder{Id: w.acme}.Build(),
+			RobotId: r.GetId(),
+			EventId: r.GetId(),
+		}.Build())
+		closed(err, "what the schema closes")
+	}
+}
+
+// TestThePagesDoorsHaveOnePolicy: a method the policy refuses is refused on
+// both doors, and on `app` before it is said to be closed.
+func TestThePagesDoorsHaveOnePolicy(t *testing.T) {
+	x := require.New(t)
+	w := served(t, refusing{app.RobotService_Patch_FullMethodName: true})
+	r := w.robot(t, "arm-07")
+
+	for _, c := range []*grpc.ClientConn{w.conn, w.dev} {
+		_, err := app.NewRobotServiceClient(c).Patch(admin(t.Context()), app.RobotPatchRequest_builder{
+			Ref:         app.RobotRef_builder{Id: r.GetId()}.Build(),
+			Alias:       proto.String("arm-08"),
+			DateUpdated: r.GetDateUpdated(),
+		}.Build())
+		x.Equal(codes.PermissionDenied, status.Code(err), "%v", err)
+	}
 }
