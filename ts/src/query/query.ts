@@ -543,9 +543,19 @@ export class Queries {
 		input: MessageInitShape<I>,
 		opts: CallOpts = {},
 	): Promise<MessageShape<O>> {
+		return this.made(method, input, opts)
+	}
+
+	/** made is [Queries.call], over `over` where it is not these queries' own transport. */
+	private async made<I extends DescMessage, O extends DescMessage>(
+		method: DescMethodUnary<I, O>,
+		input: MessageInitShape<I>,
+		opts: CallOpts,
+		over?: Transport,
+	): Promise<MessageShape<O>> {
 		const reason = reasonOf(opts.reason)
 		const req = create(method.input, input) as Message
-		const res = (await this.invoke(method as DescMethod, req, saying(this.said(), reason))) as Message
+		const res = (await this.invoke(method as DescMethod, req, saying(this.said(), reason), over)) as Message
 
 		if (this.closed || this.store.writes.closed) throw new ConnectError('query: this operator is done', Code.Canceled)
 		const touched = this.landed(method as DescMethod, req, res)
@@ -1184,9 +1194,9 @@ export class Queries {
 		return this.representation ? `payday-queue/${this.representation.device.name}/writes` : `payday/${this.store.name}/writes`
 	}
 
-	private async invoke(method: DescMethod, input: Message, headers = this.said()): Promise<unknown> {
+	private async invoke(method: DescMethod, input: Message, headers = this.said(), over?: Transport): Promise<unknown> {
 		if (this.closed) throw new ConnectError('query: these queries are closed', Code.Canceled)
-		let client = this.clients.get(method.parent)
+		let client = over === undefined ? this.clients.get(method.parent) : createClient(method.parent, over) as unknown as Record<string, unknown>
 		if (client === undefined) {
 			client = createClient(method.parent, this.transport) as unknown as Record<string, unknown>
 			this.clients.set(method.parent, client)
@@ -1812,6 +1822,23 @@ export class Queries {
 		this.resubscribe(v)
 		void this.run(v)
 	}
+}
+
+/**
+ * callOver is [Queries.call] made over another transport than the queries' own:
+ * the answer lands in the store and the lists are read again as after any
+ * write, and the writes kept for later still go where they always did.
+ *
+ * It is the developer panel's, for the sandbox's `dev` door, and is not
+ * exported from the package.
+ */
+export function callOver<I extends DescMessage, O extends DescMessage>(
+	queries: Queries,
+	over: Transport,
+	method: DescMethodUnary<I, O>,
+	input: MessageInitShape<I>,
+): Promise<MessageShape<O>> {
+	return queries['made'](method, input, {}, over)
 }
 
 /**
