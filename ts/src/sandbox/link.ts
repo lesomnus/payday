@@ -24,9 +24,16 @@ const disconnected = (cause: unknown) => {
  */
 export class SandboxLink {
 	readonly transport: Transport
+
+	/**
+	 * The same over the server's `dev` door. One link for both, since what ends
+	 * the calls of one ends the calls of the other.
+	 */
+	readonly dev: Transport
 	private online = true
 	private closed = false
 	private inner: Transport | undefined
+	private innerDev: Transport | undefined
 	private cause: unknown
 	private readonly calls = new Set<Flight>()
 
@@ -34,11 +41,18 @@ export class SandboxLink {
 	 * Without an inner transport the link starts detached, and every call
 	 * fails `Unavailable` at once until [attach].
 	 */
-	constructor(inner?: Transport) {
+	constructor(inner?: Transport, dev?: Transport) {
 		this.inner = inner
-		this.transport = {
+		this.innerDev = dev
+		this.transport = this.over(() => this.inner)
+		this.dev = this.over(() => this.innerDev)
+	}
+
+	/** over is a transport on whichever connection `of` answers at each call. */
+	private over(of: () => Transport | undefined): Transport {
+		return {
 			unary: async (method, signal, timeout, headers, input, context) => {
-				const [call, inner] = this.begin(signal)
+				const [call, inner] = this.begin(of(), signal)
 				try {
 					return await call.run(() => inner.unary(method, call.signal, timeout, headers, input, context))
 				} finally {
@@ -46,7 +60,7 @@ export class SandboxLink {
 				}
 			},
 			stream: async (method, signal, timeout, headers, input, context) => {
-				const [call, inner] = this.begin(signal)
+				const [call, inner] = this.begin(of(), signal)
 				try {
 					const response = await call.run(() => inner.stream(method, call.signal, timeout, headers, input, context))
 					return { ...response, message: messages(response.message, call) }
@@ -70,9 +84,10 @@ export class SandboxLink {
 	 * attach puts a connection underneath. Calls made from here on use it;
 	 * calls that already failed stay failed, because nothing here is resent.
 	 */
-	attach(inner: Transport): void {
+	attach(inner: Transport, dev?: Transport): void {
 		if (this.closed) return
 		this.inner = inner
+		this.innerDev = dev
 		this.cause = undefined
 	}
 
@@ -89,6 +104,7 @@ export class SandboxLink {
 	 */
 	detach(cause?: unknown): void {
 		this.inner = undefined
+		this.innerDev = undefined
 		this.cause = cause
 		this.abortAll(disconnected(cause))
 	}
@@ -97,15 +113,15 @@ export class SandboxLink {
 		this.closed = true
 		this.reachable = false
 		this.inner = undefined
+		this.innerDev = undefined
 	}
 
 	private abortAll(reason: ConnectError): void {
 		for (const call of this.calls) call.abort(reason)
 	}
 
-	private begin(signal: Signal | undefined): [Flight, Transport] {
+	private begin(inner: Transport | undefined, signal: Signal | undefined): [Flight, Transport] {
 		if (!this.online) throw unreachable()
-		const inner = this.inner
 		if (inner === undefined) throw disconnected(this.cause)
 		if (signal?.aborted) throw ConnectError.from(signal.reason, Code.Canceled)
 		const call = new Flight(signal, () => this.calls.delete(call))
