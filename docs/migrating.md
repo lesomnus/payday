@@ -38,7 +38,8 @@ the same with `Patch` and `Apply` open ([the guide](guide/client.md#the-two-door
 - **`wasm/main.go` is yours, and has one door until you give it the other.** Until
   then `box.transport` has the two open and every call on `box.dev` fails
   `Unavailable`, "the sandbox server has no `dev` door". Move `grpc-dgram` first,
-  with `go get github.com/lesomnus/grpc-dgram@011355bfb7cf` or later. Then make the
+  with `go get github.com/lesomnus/grpc-dgram@011355bfb7cf` or later, the commit
+  npm's `@lesomnus/grpc-dgram` 0.1.4 was built from. Then make the
   server in a function of its interceptors, and call it twice:
 
   ```go
@@ -54,7 +55,9 @@ the same with `Patch` and `Apply` open ([the guide](guide/client.md#the-two-door
   `internal/apptest/wasm/main.go` in payday is a whole one.
 - **The page needs `@lesomnus/grpc-dgram` 0.1.4 or later**: `cd ts && npm install
   @lesomnus/grpc-dgram@^0.1.4`. With it `reasonOf`, `violations` and `retryAfter`
-  find in a sandbox what they find against a server.
+  find in a sandbox what they find against a server. Its Go half is
+  `github.com/lesomnus/grpc-dgram` at `011355bfb7cf`: move the two together, whether
+  or not you add the door.
 - **`<Devtools>` in a sandbox takes `dev`**, or its edits are refused with the page's:
   `dev={withHeaders(box.dev, { authorization })}`.
 - **A `Sandbox` your tests make by hand** needs a `dev`, or does not compile.
@@ -74,7 +77,11 @@ under no tenant; it is now filed under the tenant of the newest line about the r
 the database, so the tenant reads it, and a purge or an export of the tenant's trail
 takes it. Nothing fails. To keep a line the deployment's alone, frame the context
 as no tenant: `frame.Into(ctx, frame.New(pdid.Nil, pdid.Nil, frame.Grant{}))`. A
-call with a frame is as it was.
+call with a frame is as it was: an app whose operator stands in a frame of no
+tenant, and which frames the context as that operator in the `RecordErased` it
+hands `trailcmd`, still has the lines of `trail rows --accept` filed under no
+tenant. Pass `RecordErased` a context with no frame there, or one framed as the
+row's tenant, for the tenant to read them.
 
 ## Telemetry says `service.version`
 
@@ -86,26 +93,34 @@ every resource attribute splits at each release. Group by `service.name`, or set
 
 ## `pd sandbox build` refuses a sandbox that links the migration engine
 
-**It applies to you** if your app has a sandbox and `wasm/main.go`, or what it
-imports, reaches `internal/ent/migrate`, `payday/valid`, or a database driver for
-a process. A `wasm/main.go` that `pd sandbox init` wrote before `wasm/schema`
-existed does: it makes its tables with `entmigrate.NewSchema(s.Drv).Create`. The
-build then ends before the compiler runs, with the imports that lead there.
+**It applies to you** if you build a sandbox with `pd sandbox build` and its
+`wasm/main.go`, or what that imports, reaches `internal/ent/migrate`,
+`payday/valid`, or a database driver for a process; an app that never runs `pd
+sandbox build` is refused nothing. A `wasm/main.go` that `pd sandbox init` wrote
+before `wasm/schema` existed does reach them: it makes its tables with
+`entmigrate.NewSchema(s.Drv).Create`. The build then ends before the compiler
+runs, with the imports that lead there.
 
-`pd sandbox init` does not write over a sandbox, so have it write another and take
-the script from there:
+Have the tables as a script instead:
 
 ```sh
-go tool pd new "$(go list -m)" /tmp/fresh
-go tool pd sandbox init /tmp/fresh
-cp -r /tmp/fresh/wasm/schema wasm/
-PDTEST_UPDATE=1 go test ./wasm/schema
+go tool pd sandbox init --schema .    # writes wasm/schema and nothing else
+go mod tidy
+PDTEST_UPDATE=1 go test ./wasm/schema # writes wasm/schema/schema.sql from your schema
 ```
 
 In `wasm/main.go`, call `schema.Load(ctx, s.Db)` where the tables are made,
 without `valid.Migrate` around it, and import `<your module>/wasm/schema` in place
-of `internal/ent/migrate`. `go build` with `GOOS=js GOARCH=wasm` builds the old
-one still.
+of `internal/ent/migrate`.
+
+- **Write the script again after every change to the schema**, once `pd gen` has
+  run: `PDTEST_UPDATE=1 go test ./wasm/schema`. Until you do, `go test ./...` fails
+  and the sandbox has the old tables.
+- **A build script of yours that calls `go build` never sees the refusal**: `go
+  build` with `GOOS=js GOARCH=wasm` builds a sandbox that links the engine as it
+  did, megabytes larger. Have the script call `go tool pd sandbox build .` in its
+  place, with `-o DIR` where the files do not go to `ts/public`, for the imports to
+  be checked.
 
 ## Two migrations of one PostgreSQL database take turns
 
@@ -125,13 +140,50 @@ A second process that starts meanwhile logs `valid: another process is migrating
 this database; waiting for it` and goes on when the first is done. A probe that
 gives a starting server less time than a migration takes kills it while it waits.
 
+## `valid.Ready` is every check before serving, in one call
+
+**It applies to you** if your app calls `valid.Store`, `entschema.Check` or
+`valid.Indexes` itself before it serves, as an app `pd new` wrote earlier does, or
+makes none of these checks. Nothing fails to compile. A check payday adds is one
+you do not make until you add it, and `valid.Ready` makes it with the version.
+
+- **A server that starts without migrating** (`db.migrate` off) asks `valid.Ready`,
+  in place of all of them. An error is a server that must not start, and a warning
+  is for the log:
+
+  ```go
+  warnings, err := valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)
+  if err != nil {
+  	return err
+  }
+  for _, v := range warnings {
+  	log.From(ctx).WarnContext(ctx, "db: serving over what a migration would refuse", slog.Any("err", v))
+  }
+  ```
+
+  Keep your own checks, `s.Assets.Check` among them, after it. If you go on calling
+  them by hand, add `valid.Columns` after `entschema.Check`: it refuses a column an
+  earlier build declared that takes no row without a value, which `entschema.Check`
+  passes and which fails every write to its table.
+- **Every app's migration** asks `valid.Columns` too, since `valid.Migrate` does not
+  ask it for you: beside `valid.Indexes` and before `Create` ([the
+  order](#a-rename-is-moved-before-the-migration-looks-for-it)), or after `Apply`
+  where you migrate with files, since a file may be what drops the column.
+- **An app whose every server runs `valid.Migrate` before it serves** needs no
+  `valid.Ready`. `pd doctor` cannot tell that it is one, and names the call once;
+  its finding says so.
+
 ## The page package's next release is 0.2.0
 
 **It applies to you** if your app has a page. `^0.1.x` in `ts/package.json` does
 not take 0.2.0 at an `npm update`, and `go tool pd upgrade` does not move a page
 that is above the floor, 0.1.8. Change the range yourself, after the server is on
 this payday: `cd ts && npm install @lesomnus/payday@^0.2.0`. A page with the
-sandbox needs `@lesomnus/grpc-dgram` 0.1.4 or later beside it.
+sandbox needs `@lesomnus/grpc-dgram` 0.1.4 or later beside it, and its server the Go
+half of that one: `go get github.com/lesomnus/grpc-dgram@011355bfb7cf`.
+
+`npm install` of a named package does not run the page's own `postinstall`. If your
+`ts/package.json` has one, run `npm ci` after it.
 
 What it has that 0.1.15 does not:
 
@@ -716,7 +768,11 @@ a new entity, `StoreMark`, with one row: your app, the number of what payday
 stores (`version.Store`, 1), which payday last migrated the store, and when.
 
 1. **Move `buf.lock`, then generate**: `go tool pd upgrade --payday VERSION` does
-   both. After a `go get` of your own, run `go tool pd buf dep update` beside
+   both. **In an app with a page, `cd ts && npm ci` first**: the page's generator is
+   one of its packages. Without it `pd upgrade --payday` stops before it moves
+   anything, "protoc-gen-es is not installed", and `pd gen --ts` writes the Go half,
+   leaves `ts/gen` as it was and fails with the same words.
+   After a `go get` of your own, run `go tool pd buf dep update` beside
    `buf.yaml` and then `go tool pd gen`; on the old pin that stops at ``cannot find
    `OWN_STORE_MARK` in this scope``. The table `storemark` is in your schema, and
    your next migration makes it -- plan a file for it if you migrate with files.
@@ -734,14 +790,11 @@ stores (`version.Store`, 1), which payday last migrated the store, and when.
    ([the server guide](guide/server.md#which-payday-the-store-was-migrated-by)).
    A sandbox made by `pd sandbox init` may do the same around its `Create`;
    nothing asks its store.
-3. **Ask before serving**, in `serve`, where `db.migrate` is off, before
-   `entschema.Check`:
-
-   ```go
-   if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
-   	return err
-   }
-   ```
+3. **Ask before serving**, in `serve`, where `db.migrate` is off:
+   [`valid.Ready`](#validready-is-every-check-before-serving-in-one-call),
+   which asks `valid.Store` first and then the rest, in place of the
+   `entschema.Check` there. A command that opens the store and serves nothing asks
+   `valid.Store` alone.
 
    An app with a second binary that serves asks in each: `pd doctor` is content
    with one.
@@ -758,13 +811,14 @@ in `valid.Migrate`, which fails if what it ran made no `storemark` there, and as
 names the app and not which of its databases it is, so two given the wrong way
 round are not refused by it.
 
-`pd doctor` says which of `valid.Migrate` and `valid.Store` your app does not
-call. Without them it migrates and serves as before, and its store says nothing:
+`pd doctor` says so of an app that does not call `valid.Migrate`, or calls neither
+`valid.Ready` nor `valid.Store`. Without them it migrates and serves as before, and
+its store says nothing:
 do both in this upgrade, since a store that says nothing is marked with the
 number of whichever payday first makes the call, and no step from an earlier
 number runs on it. An app whose every server runs `valid.Migrate` before it serves
-needs no `valid.Store`: the migration refuses a newer payday's store and another
-app's, and migrates the rest. `pd doctor` names the missing call there too, and
+needs neither `valid.Ready` nor `valid.Store`: the migration refuses a newer
+payday's store and another app's, and migrates the rest. `pd doctor` names the missing call there too, and
 does not fail for it.
 
 **Migrate each deployment once before it serves this build.** With `db.migrate`
@@ -1584,6 +1638,9 @@ if err := valid.Columns(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
 }
 return entmigrate.NewSchema(s.Drv).Create(ctx)
 ```
+
+`valid.Columns` is yours to add if your `Migrate` is older than it: `valid.Migrate`
+runs what you hand it and does not ask it itself.
 
 All of it is what `valid.Migrate` runs, so a store of another app's or a newer
 payday's is refused before anything is moved.
