@@ -33,12 +33,14 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import type { Client, Transport } from "@connectrpc/connect";
 import type { AssetClient } from "@lesomnus/payday/asset";
 import type { Asset } from "@lesomnus/payday/pdpb";
 import type { Boot, Opts, Server, State } from "@lesomnus/payday/sandbox";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { StintService } from "../gen/app/stint_svc_pb.js";
 import type { App } from "./client.js";
 import type { Sandbox } from "./sandbox.js";
 
@@ -426,15 +428,11 @@ describe.runIf(enabled)("the sandbox", () => {
   }, 300_000);
 
   // A refusal with everything a page reads off one: a row written with a file
-  // nobody uploaded, which says the field and the reason beside its code. In
-  // two, so that a call that went wrong some other way is not what the second
-  // one takes for the failure it expects.
-  let refused: { code: string; fields: string[]; reason: string | undefined } | undefined;
-
-  it("refuses a file nobody uploaded with its code", async () => {
+  // nobody uploaded, which says the field and the reason beside its code.
+  it("refuses a file nobody uploaded with its code, the field and the reason", async () => {
     const page = await booting();
     expect(await begin(page)).toMatchObject({ first: "acme" });
-    refused = await page.evaluate(async () => {
+    const refused = await page.evaluate(async () => {
       const { __app: c, __pderr: pderr } = window as never as BootWin;
       try {
         await c.robot.add({
@@ -451,15 +449,69 @@ describe.runIf(enabled)("the sandbox", () => {
         };
       }
     });
-    expect(refused.code).toBe("failed_precondition");
+    expect(refused).toEqual({ code: "failed_precondition", fields: ["manual.ref.digest"], reason: "FILE_NOT_UPLOADED" });
     await page.close();
   }, 300_000);
 
-  // lesomnus/grpc-dgram#54: the transport drops a status's details. Drop `.fails` once a fixed one is installed.
-  it.fails("and with the field and the reason, which a page reads with `pderr`", () => {
-    expect(refused?.fields).toEqual(["manual.ref.digest"]);
-    expect(refused?.reason).toBe("FILE_NOT_UPLOADED");
+  // The two doors of one server, from a tab: what each answers to one Patch,
+  // to an Add the schema closes, and to a Patch with no caller; then what the
+  // `app` door reads. An answer that did not come is `hung`.
+  const doors = (page: Page, alias: string) =>
+    page.evaluate(async (alias) => {
+      const { __app: c, __dev: dev, __box: box, __pderr: pderr, __client: client, __stint: Stint } = window as never as BootWin;
+      const said = (p: Promise<unknown>) =>
+        Promise.race([
+          p.then(
+            () => "served",
+            (e: unknown) => `${String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)} ${pderr.reasonOf(e) ?? ""}`.trim(),
+          ),
+          new Promise<string>((r) => setTimeout(() => r("hung"), 30_000)),
+        ]);
+      const row = await c.robot.add({ tenant: { key: { case: "alias", value: "acme" } }, alias });
+      const ref = { key: { case: "id" as const, value: row.id } };
+      const patch = { ref, alias: `${alias}-patched`, dateUpdated: row.dateUpdated! };
+      const stint = { tenant: { key: { case: "alias" as const, value: "acme" } }, robotId: row.id, eventId: row.id };
+      return {
+        nobody: [await said(client(box.transport).robot.patch(patch)), await said(client(box.dev).robot.patch(patch))],
+        closed: [await said(c.robot.apply({ ref })), await said(c.robot.patch(patch))],
+        schema: [await said(Stint(box.transport).add(stint)), await said(Stint(box.dev).add(stint))],
+        dev: await said(dev.robot.patch(patch)),
+        reads: (await c.robot.get({ ref })).alias,
+      };
+    }, alias);
+  const answers = (alias: string) => ({
+    nobody: ["unauthenticated", "unauthenticated"],
+    closed: ["unimplemented METHOD_CLOSED", "unimplemented METHOD_CLOSED"],
+    schema: ["unimplemented METHOD_CLOSED", "unimplemented METHOD_CLOSED"],
+    dev: "served",
+    reads: `${alias}-patched`,
   });
+
+  it("closes the general writes on `box.transport` and serves them on `box.dev`", async () => {
+    const page = await booting();
+    expect(await begin(page)).toMatchObject({ first: "acme" });
+    expect(await doors(page, "door")).toEqual(answers("door"));
+
+    // A door it does not have is refused, and at once: the connection ends.
+    expect(await page.evaluate(() => (window as never as BootWin).__knock("nowhere"))).toBe("goodbye");
+    await page.close();
+  }, 300_000);
+
+  it("has both doors in every tab of a shared sandbox", async () => {
+    const ctx = await browser.newContext();
+    const [one, two] = [await booting(ctx), await booting(ctx)];
+    const shared: Begin = { mode: "shared", name: "doors" };
+    expect(await begin(one, shared)).toMatchObject({ role: "leader" });
+    expect(await begin(two, shared)).toMatchObject({ role: "follower" });
+
+    expect(await doors(two, "by-two")).toEqual(answers("by-two"));
+    expect(await doors(one, "by-one")).toEqual(answers("by-one"));
+
+    // One server: what the second wrote over `dev` is the first's to read.
+    const read = await one.evaluate(async () => (await (window as never as BootWin).__app.robot.list({ filters: [] })).items.map((v) => v.alias).sort());
+    expect(read).toEqual(["by-one-patched", "by-two-patched"]);
+    await ctx.close();
+  }, 300_000);
 
   // Two servers in one document, of different names: what one is told the
   // other never hears of, and starting one's data again leaves the other's.
@@ -1501,6 +1553,13 @@ type BootWin = {
   __ready?: boolean;
   __box: Sandbox;
   __app: App;
+  // The same client over `box.dev`, a client over any transport calling as
+  // nobody, and one of the entity whose Add the schema closes, as the admin.
+  __dev: App;
+  __client: (t: Transport) => App;
+  __stint: (t: Transport) => Client<typeof StintService>;
+  // What the server answers on a port handed to it for a door by that name.
+  __knock(door: string): Promise<"goodbye" | "a message" | "nothing">;
   __pderr: typeof import("@lesomnus/payday/pderr");
   __start(o: Begin): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
 };

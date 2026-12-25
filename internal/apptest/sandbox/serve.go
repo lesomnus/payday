@@ -16,8 +16,19 @@ import (
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
 )
 
-// Chain is what every call the page answers passes through, in the order it
-// passes.
+// Chain is what a call on the page's `app` door passes through: [DevChain], and
+// then what the deployment closes, which for a sandbox that configures nothing
+// is `Patch` and `Apply`. So a screen that works in the page works against the
+// process, which closes them at the same place, last, once the caller and the
+// policy have been asked.
+func Chain(s *cmd.Server, c cmd.Config) grpcx.Chain {
+	return DevChain(s).WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+}
+
+// DevChain is what a call on the page's `dev` door passes through, in the order
+// it passes: everything [Chain] asks, and nothing closed. It is for the
+// developer panel, and a real server has no such door. What the schema closes
+// is refused behind it all the same, by a layer of the stack (`pd.Closed`).
 //
 // Here rather than written out in `wasm/main.go`, which is where `pd sandbox
 // init` writes it into an app, because that file compiles only for a page and
@@ -46,10 +57,9 @@ import (
 //     server, which is exactly what that broker is right for.
 //
 // What the process has and this does not: no access record, whose writer is a
-// loop of [cmd.Server.Spin] and the page runs none of them; no limiter and no
-// deadline -- one person, one page; and nothing closed, since a sandbox
-// configures nothing.
-func Chain(s *cmd.Server) grpcx.Chain {
+// loop of [cmd.Server.Spin] and the page runs none of them; and no limiter and
+// no deadline -- one person, one page.
+func DevChain(s *cmd.Server) grpcx.Chain {
 	r := cmd.Resolver(s.Ungated)
 
 	return grpcx.Chain{}.

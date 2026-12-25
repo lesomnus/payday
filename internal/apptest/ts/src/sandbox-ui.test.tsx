@@ -38,6 +38,7 @@ function box(s: Partial<State> = {}): Box {
 	const watchers = new Set<(s: State) => void>()
 	return {
 		transport: {} as never,
+		dev: {} as never,
 		assets: {} as never,
 		reachable: true,
 		sock: undefined,

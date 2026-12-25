@@ -219,46 +219,52 @@ func main() {
 	// rather than here so that a test serves it natively, which nothing can do
 	// with this file; `pd sandbox init` writes the same lines into an app's
 	// own main.
-	chain := sandbox.Chain(s)
-
-	// One value, which the server and the files are both served through --
-	// as the process's are, through `s.unary` -- rather than each chaining
-	// the same interceptors again.
-	unary := grpcx.ChainUnary(chain.Unary)
+	chain := sandbox.Chain(s, c)
 
 	// The files, to the page: the handler the process mounts at
 	// `assets.path`, served over the connection the calls take, since a page
 	// has no listener. Each request on it is a call of
-	// `/payday.AssetService/Upload` or `/Download` through `unary`, as over
-	// HTTP; the stream that carries it passes the stream interceptors by
+	// `/payday.AssetService/Upload` or `/Download` through the unary chain, as
+	// over HTTP; the stream that carries it passes the stream interceptors by
 	// (`asset.SkipBridge`), as the connection an HTTP request arrives on is
 	// asked nothing either. Without it, a page's `AssetClient` given
 	// `box.assets` is refused `unimplemented`, and says why.
-	files := s.Files(ctx, unary)
+	files := s.Files(ctx, grpcx.ChainUnary(chain.Unary))
 
-	srv := drpc.NewServer(gw,
-		// The request log, which is the line per call in the console. It is
-		// the same handler `grpcx` puts on the process's server; what differs
-		// is that a message port has no `grpc.ServerOption`, so it is named
-		// here rather than through `grpcx.ServerOptions`.
-		drpc.WithStatsHandler(otxgrpc.NewServerLogger(o)),
+	// One door of the server: the same services on the same `s`, so the same
+	// data, behind the chain it is given.
+	door := func(chain grpcx.Chain) *drpc.Server {
+		srv := drpc.NewServer(gw,
+			// The request log, which is the line per call in the console. It is
+			// the same handler `grpcx` puts on the process's server; what differs
+			// is that a message port has no `grpc.ServerOption`, so it is named
+			// here rather than through `grpcx.ServerOptions`.
+			drpc.WithStatsHandler(otxgrpc.NewServerLogger(o)),
 
-		drpc.UnaryInterceptor(unary),
-		drpc.ChainStreamInterceptor(asset.SkipBridge(chain.Stream...)...),
-	)
+			drpc.ChainUnaryInterceptor(chain.Unary...),
+			drpc.ChainStreamInterceptor(asset.SkipBridge(chain.Stream...)...),
+		)
 
-	// The app's services and payday's ResourceService, as the process
-	// assembles the second -- a search here is the one with no engine.
-	if err := sandbox.Register(ctx, srv, s, c); err != nil {
-		log.Fatal(err)
+		// The app's services and payday's ResourceService, as the process
+		// assembles the second -- a search here is the one with no engine.
+		if err := sandbox.Register(ctx, srv, s, c); err != nil {
+			log.Fatal(err)
+		}
+		if files != nil {
+			files.RegisterBridge(srv)
+		}
+		return srv
 	}
-	if files != nil {
-		files.RegisterBridge(srv)
-	}
+
+	// Two of them (docs/conformance.md, "Doors"). The unnamed one is the app's,
+	// `box.transport` in the page, and serves what the process serves. `dev` is
+	// `box.dev`, with `Patch` and `Apply` open, for the developer panel.
+	app := door(chain)
+	gw.Door("dev", door(sandbox.DevChain(s)))
 
 	// Publishing the entry point is the readiness signal, so nothing may be
 	// published before the registration above is done -- and it blocks, because
 	// a main that returns takes the instance down and the page sees its calls
 	// start failing.
-	log.Fatal(gw.Serve(ctx, srv))
+	log.Fatal(gw.Serve(ctx, app))
 }
