@@ -128,12 +128,6 @@ func (s Sandbox) Init() ([]string, error) {
 		return nil, err
 	}
 
-	data := struct{ Module, Pkg, Name string }{
-		Module: l.Module,
-		Pkg:    l.Pkg,
-		Name:   name(l.Module),
-	}
-
 	// The vite configuration is decided before anything is written, so that a
 	// working copy this cannot finish is one nothing was written into.
 	vite, viteWhy, err := s.vite()
@@ -149,13 +143,99 @@ func (s Sandbox) Init() ([]string, error) {
 		return nil, err
 	}
 
-	err = fs.WalkDir(sandboxTree, "template-sandbox", func(p string, d fs.DirEntry, err error) error {
+	if err := s.write("template-sandbox", func(rel string) bool {
+		return (rel != "ts/vite.config.ts" || vite) && (rel != "ts/.gitignore" || ignore)
+	}); err != nil {
+		return nil, err
+	}
+
+	if page != nil {
+		if err := os.WriteFile(l.Path("ts", "src", "main.tsx"), page, 0o644); err != nil {
+			return nil, err
+		}
+	}
+
+	vs := s.steps(viteWhy)
+	if pageWhy != "" {
+		vs = append(vs, "", "# "+strings.ReplaceAll(pageWhy, "\n", "\n# "))
+	}
+	if ignoreWhy != "" {
+		vs = append(vs, "", "# "+strings.ReplaceAll(ignoreWhy, "\n", "\n# "))
+	}
+
+	return vs, nil
+}
+
+// InitSchema is `pd sandbox init --schema`: [DirSchema] alone, into an app
+// whose sandbox was written before there was one, and what is left to type.
+//
+// `wasm/main.go` is the app's and is not edited: the line that loads the
+// script is said. Without one it is refused, since what it would leave is a
+// `wasm/` that [Sandbox.Init] takes for a sandbox.
+func (s Sandbox) InitSchema() ([]string, error) {
+	l := s.Layout
+
+	if _, err := os.Stat(l.Path(DirWasm, "main.go")); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+
+		return nil, ErrSandbox{
+			What: fmt.Sprintf("%s is not there, so this app has no sandbox to give a schema", l.Rel(DirWasm, "main.go")),
+			Fix:  "`pd sandbox init` without --schema writes the whole of one",
+		}
+	}
+	if _, err := os.Stat(l.Path(DirSchema)); err == nil {
+		return nil, ErrSandbox{
+			What: fmt.Sprintf("%s is already there", l.Rel(DirSchema)),
+			Fix:  fmt.Sprintf("delete %s to have it written again", l.Rel(DirSchema)),
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	if err := s.write("template-sandbox/"+DirSchema, func(string) bool { return true }); err != nil {
+		return nil, err
+	}
+
+	return []string{
+		"go mod tidy",
+		"",
+		"# the tables, as a script. Again after every change to the schema; `go test",
+		"# ./...` fails until it is.",
+		writeSchema,
+		"",
+		"# then, in " + l.Rel(DirWasm, "main.go") + ", import " + l.Module + "/" + DirSchema + " in place of",
+		"# " + l.Module + "/" + DirEnt + "/migrate, and make the tables with",
+		"#",
+		"#     schema.Load(ctx, s.Db)",
+		"go tool pd sandbox build .",
+	}, nil
+}
+
+// DirSchema is the sandbox's tables, as one SQL script and what loads it.
+const DirSchema = DirWasm + "/schema"
+
+// writeSchema is what writes the script from the app's schema.
+const writeSchema = "PDTEST_UPDATE=1 go test ./" + DirSchema
+
+// write writes the files under `root` of [sandboxTree] that `keep` says, each
+// where the app has it.
+func (s Sandbox) write(root string, keep func(rel string) bool) error {
+	l := s.Layout
+	data := struct{ Module, Pkg, Name string }{
+		Module: l.Module,
+		Pkg:    l.Pkg,
+		Name:   name(l.Module),
+	}
+
+	return fs.WalkDir(sandboxTree, root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 
 		rel := strings.TrimPrefix(p, "template-sandbox/")
-		if rel == "ts/vite.config.ts" && !vite || rel == "ts/.gitignore" && !ignore {
+		if !keep(rel) {
 			return nil
 		}
 
@@ -186,25 +266,6 @@ func (s Sandbox) Init() ([]string, error) {
 
 		return os.WriteFile(out, b, 0o644)
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	if page != nil {
-		if err := os.WriteFile(l.Path("ts", "src", "main.tsx"), page, 0o644); err != nil {
-			return nil, err
-		}
-	}
-
-	vs := s.steps(viteWhy)
-	if pageWhy != "" {
-		vs = append(vs, "", "# "+strings.ReplaceAll(pageWhy, "\n", "\n# "))
-	}
-	if ignoreWhy != "" {
-		vs = append(vs, "", "# "+strings.ReplaceAll(ignoreWhy, "\n", "\n# "))
-	}
-
-	return vs, nil
 }
 
 // ignore reports whether `ts/.gitignore` may be written, and what to say when
@@ -370,7 +431,7 @@ func (s Sandbox) steps(viteWhy string) []string {
 		"# the sandbox's tables, as a script in wasm/schema/schema.sql: a page links",
 		"# no migration engine. Again after every change to the schema; `go test",
 		"# ./...` fails until it is.",
-		"PDTEST_UPDATE=1 go test ./" + DirWasm + "/schema",
+		writeSchema,
 		"",
 		"cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor + " sqlite3-wasm-go @lesomnus/payday@^" + PageFloor + " && cd ..",
 		"",

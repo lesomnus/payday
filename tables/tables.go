@@ -72,6 +72,9 @@ const (
 	// `trail.Policy.PurgeTenant`. The rest are the deployment's: the archive's
 	// manifest (`archived`), what is owed an erasure (`owed`), the store's mark
 	// (`storemark`), and two queues their loops empty, the outbox (`outbox`)
-	// and the search queue (`searchstale`).
+	// and the search queue (`searchstale`). A row of the outbox has a tenant_id
+	// and is no exception: an app deletes none, since one deleted before it is
+	// published is a change a subscriber may never be told of. The loop that
+	// drains the queue deletes each once it is published.
 	OfPayday
 )

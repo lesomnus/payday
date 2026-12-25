@@ -87,6 +87,13 @@ func TestAStoreThatIsNotMarkedOrAskedIsSaid(t *testing.T) {
 	x.Contains(v, "nothing asks valid.Ready or valid.Store before serving")
 	x.NotContains(v, "nothing runs the migration")
 
+	// Said once, though it asks nothing of the columns either: one call is the
+	// answer to both. And it says which app it is not for, since whether every
+	// server migrates before it serves is not read.
+	x.Equal(1, strings.Count(v, "valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)"))
+	x.NotContains(v, "nothing asks valid.Columns")
+	x.Contains(v, "not for an app whose every server runs valid.Migrate before it serves")
+
 	// One that asks by hand and leaves out the columns is told of them.
 	v = marked(t, map[string]string{"cli/cli.go": bringing("package cli", callsMigrate, callsStore)})
 	x.Contains(v, "nothing asks valid.Columns")
