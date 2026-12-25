@@ -274,6 +274,11 @@ for _, t := range pd.Tables { // slices.Backward(pd.Tables) to write them back
 }
 ```
 
+The outbox is among payday's own, though its rows have a `tenant_id`: deleting a
+tenant's rows of `outbox` is not supported, since one deleted before it is published
+is a change a subscriber may never be told of. Leave them to the loop that drains it, which
+deletes each once it is published.
+
 payday lists them and does not remove them. How a row says its tenant, by a column
 or by a path of edges, is what your schema declared; a table you made beside the
 schema is not in the list; and what you keep is your contract's to say
