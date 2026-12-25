@@ -259,7 +259,8 @@ has none:
 - **`ts/public/wasm_exec.js` byte-equal to the toolchain's**, since it is the JS
   half of the Go runtime and is version-coupled to the compiler that built the
   module
-- **`@lesomnus/grpc-dgram` at 0.1.3 or later**, the first that says its worker
+- **`@lesomnus/grpc-dgram` at 0.1.3 or later** (`box.dev` wants 0.1.4, which the
+  page package asks for), the first that says its worker
   module has side effects: through 0.1.2 a `vite build` of the page drops the
   import that makes the worker serve, and the page waits at *Starting the
   server* for good
@@ -348,6 +349,12 @@ a header. A second transport is a second connection nobody asked for, and if
 by path, say — the socket and the transport come from different ones. That is
 not a type error. It is a refusal arriving with no status, so `NotFound` reads
 as `Unknown` and nothing else in the run looks wrong.
+
+**`box.dev` is the same server with `Patch` and `Apply` open**, for the developer
+panel. `box.transport` closes them, as the real server does, so a screen that works in
+the sandbox is not one that fails deployed. See [the
+guide](guide/client.md#the-two-doors-of-a-sandbox), and
+[conformance.md](conformance.md#3-doors) for what any server owes it.
 
 ### Two servers on one page
 
@@ -952,7 +959,8 @@ The store half cannot be written outside payday at all.
 
 ### It goes through the wire, not around it
 
-It holds a `Transport` and calls `List` and `Get` like anything else. It does
+It holds a `Transport` and calls `List` and `Get` like anything else, and writes a
+cell with `Patch`, over a sandbox's `dev` door when it is given one. It does
 not read the database, and the sandbox is exactly where that would have been
 easy — the engine is right there in the page.
 
