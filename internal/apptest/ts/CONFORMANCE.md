@@ -111,7 +111,7 @@ the wire (its `docs/PROTOCOL.md`); the lines named are 0.1.3's `dist`.
   its callers are.
 - **The first rows**: `acme`, and in it the holders `admin` and `op-000` to
   `op-199` and no robot, with the **same ids every time** they are written
-  (`internal/apptest/ts/src/sandbox.browser.test.ts:1304`, `:1343`).
+  (`internal/apptest/ts/src/sandbox.browser.test.ts:1309`, `:1348`).
   `internal/apptest/sandbox/sandbox.sql` is them, with the Go server's tables.
 
 With another server the suite does not ask what only the stock one can answer;

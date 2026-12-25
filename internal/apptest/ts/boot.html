@@ -30,8 +30,9 @@ window.__pderr = await import('@lesomnus/payday/pderr')
 const code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
 
 // A start of this app's server with `o` beside it, and `o.server` laid over the
-// server itself, and what it was told on the way: every step and every count, in one list in the order they came. With
-// `abortOn`, the start is abandoned the moment that step is told.
+// server itself, and what it was told on the way: every step and every count,
+// in one list in the order they came. With `abortOn`, the start is abandoned the
+// moment that step is told.
 //
 // What it answers is the steps, how it ended, and -- for a start that answered
 // -- the first call made on its transport in the same turn, with nothing

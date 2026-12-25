@@ -35,7 +35,7 @@ import { brotliCompress, constants } from "node:zlib";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { AssetClient } from "@lesomnus/payday/asset";
 import type { Asset } from "@lesomnus/payday/pdpb";
-import type { State } from "@lesomnus/payday/sandbox";
+import type { Boot, Opts, Server, State } from "@lesomnus/payday/sandbox";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -330,8 +330,13 @@ describe.runIf(enabled)("the sandbox", () => {
     await page.waitForFunction(() => (window as never as BootWin).__ready === true, null, { timeout: 60_000 });
     return page;
   };
-  const begin = (page: Page, o: Record<string, unknown> = {}) =>
-    page.evaluate((o) => (window as never as BootWin).__start(o), o);
+  // A start that ended before its first step was refused for what it was
+  // given, which no test here asks for: it fails with the reason.
+  const begin = async (page: Page, o: Begin = {}) => {
+    const got = await page.evaluate((o) => (window as never as BootWin).__start(o), o);
+    expect(got.told, `start was refused: ${got.failed}`).not.toEqual([]);
+    return got;
+  };
 
   // What a page is told while a sandbox starts, on the module the template's
   // build deploys: a `.br`, whose length no count can reach. `starting` has
@@ -368,7 +373,7 @@ describe.runIf(enabled)("the sandbox", () => {
       expect(missing.told).toEqual(["loading", "bytes n", "compiling", "starting"]);
     }
 
-    const hurried = await begin(page, { url: "/app.wasm", readyTimeoutMs: 1 });
+    const hurried = await begin(page, { readyTimeoutMs: 1 });
     expect(hurried.failed).toBeTruthy();
     expect(hurried.told.at(-1)).toBe("starting");
     if (stock) expect(hurried.failed).toContain("after 1 ms");
@@ -376,7 +381,7 @@ describe.runIf(enabled)("the sandbox", () => {
     // Neither left a worker behind.
     await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
 
-    const patient = await begin(page, { url: "/app.wasm", readyTimeoutMs: 120_000 });
+    const patient = await begin(page, { readyTimeoutMs: 120_000 });
     expect(patient).toMatchObject({ first: "acme", role: "solo" });
     expect(page.workers().length).toBeGreaterThan(0);
     await page.close();
@@ -397,11 +402,11 @@ describe.runIf(enabled)("the sandbox", () => {
     await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
 
     // Shared too: the lock it held is let go, so this start takes it.
-    expect(await begin(page, { url: "/app.wasm", mode: "shared", name: "abandoned", abortOn: "starting" })).toMatchObject({ failed: "abandoned" });
+    expect(await begin(page, { mode: "shared", name: "abandoned", abortOn: "starting" })).toMatchObject({ failed: "abandoned" });
     await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
     // Its worker, and the ones SQLite starts from it for the origin's file
     // system: none of them the abandoned start's, which were all gone above.
-    expect(await begin(page, { url: "/app.wasm", mode: "shared", name: "abandoned" })).toMatchObject({ first: "acme", role: "leader" });
+    expect(await begin(page, { mode: "shared", name: "abandoned" })).toMatchObject({ first: "acme", role: "leader" });
     expect(page.workers().length).toBeGreaterThan(0);
     await ctx.close();
   }, 300_000);
@@ -413,7 +418,7 @@ describe.runIf(enabled)("the sandbox", () => {
     const ctx = await browser.newContext();
     const one = await booting(ctx);
     const two = await booting(ctx);
-    const shared = { url: "/app.wasm", mode: "shared", name: "first-call" };
+    const shared: Begin = { mode: "shared", name: "first-call" };
 
     expect(await begin(one, shared)).toMatchObject({ told: ["waiting", "loading", "bytes n", "compiling", "starting", "ready"], first: "acme", role: "leader" });
     expect(await begin(two, shared)).toMatchObject({ told: ["waiting", "ready"], first: "acme", role: "follower" });
@@ -428,7 +433,7 @@ describe.runIf(enabled)("the sandbox", () => {
 
   it("refuses a file nobody uploaded with its code", async () => {
     const page = await booting();
-    expect(await begin(page, { url: "/app.wasm" })).toMatchObject({ first: "acme" });
+    expect(await begin(page)).toMatchObject({ first: "acme" });
     refused = await page.evaluate(async () => {
       const { __app: c, __pderr: pderr } = window as never as BootWin;
       try {
@@ -1484,13 +1489,20 @@ type Win = {
   __upEnded?: Promise<string>;
 };
 
+// What a test asks of `boot.html`'s start: what differs of the server goes in
+// `server`, since `start` refuses it beside one.
+type Begin = Pick<Opts, "cache" | "mode" | "name" | "readyTimeoutMs"> & {
+  server?: Partial<Server>;
+  abortOn?: Boot["step"];
+};
+
 // What `boot.html` leaves on its window.
 type BootWin = {
   __ready?: boolean;
   __box: Sandbox;
   __app: App;
   __pderr: typeof import("@lesomnus/payday/pderr");
-  __start(o: Record<string, unknown>): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
+  __start(o: Begin): Promise<{ told: string[]; failed?: string; first?: string; role?: string }>;
 };
 
 // What `two.html` leaves on its window: each server, as it is asked.

@@ -61,7 +61,7 @@ export interface Sandbox extends Instance {
  * the two is happening, which is worth putting on the screen -- see
  * `Opts.cache`, and why the browser's own cache is not what keeps it.
  */
-export async function start(opts: Omit<Opts, 'server'> = {}): Promise<Sandbox> {
+export async function start(opts: Omit<Opts, 'server' | 'url' | 'worker' | 'wasmExec'> = {}): Promise<Sandbox> {
 	const box = await open({ ...opts, server })
 
 	// `box.transport` is a Connect `Transport` like any other, which is the
