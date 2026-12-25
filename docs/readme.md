@@ -42,6 +42,7 @@ comments, which are where the detail actually lives.
 | [Migrating](migrating.md) | what an app that was not moved together with payday has to change, how a rename is carried, and [what is experimental](migrating.md#what-is-experimental) |
 | [Known limits](limits.md) | how far each supported part goes: what payday does not do or promise, what that means for an app, and what to do instead |
 | [The browser](client.md) | the transports, the sandbox, and the client replica |
+| [What a server owes a page](conformance.md) | what another implementation of payday has to keep, so that a page runs on it unchanged, and how that is judged |
 | [Notifications](notify.md) | Topic keys, app policies, lazy receipts, and the notification RPCs |
 
 ---
