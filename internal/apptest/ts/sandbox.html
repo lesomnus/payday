@@ -71,7 +71,7 @@ try {
 	// from. Only the shape is asserted -- that it rises and lands on the
 	// length the response declared -- because the bytes are the build's.
 	const seen = []
-	const sb = await start('/app.wasm', v => seen.push(v))
+	const sb = await start({ onProgress: v => seen.push(v) })
 	say('served')
 
 	// Where they came from. A second visit reads the module out of the Cache

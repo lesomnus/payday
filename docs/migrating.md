@@ -25,6 +25,13 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## `Opts.worker` of the sandbox may be absent
+
+**It applies to you** if your page's code reads `worker` out of an `Opts` of
+`@lesomnus/payday/sandbox`: its type now has `undefined`, since a start may be
+given `server` instead, and that code stops compiling. A page that only passes
+`worker` to `start` or `SandboxScreen` is as it was.
+
 ## `pd.RecordErased` with no frame files a line under the row's tenant
 
 **It applies to you** if your app calls `pd.RecordErased` with a context that has no

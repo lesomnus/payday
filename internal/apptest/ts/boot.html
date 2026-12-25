@@ -20,7 +20,7 @@ const el = document.getElementById('out')
 const say = (...v) => { el.textContent += '\n' + v.join(' ') }
 const { start } = await import('@lesomnus/payday/sandbox')
 const { app } = await import('/src/client.ts')
-const { default: worker } = await import('/src/sandbox-worker.ts?worker&url')
+const { server } = await import('/src/sandbox-server.ts')
 
 // What a page reads a refusal with, for the test to: a bare import resolves in
 // a module the dev server serves, and not in what the test evaluates.
@@ -29,9 +29,10 @@ window.__pderr = await import('@lesomnus/payday/pderr')
 // The short form of a ConnectError, which is what the test compares.
 const code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
 
-// A start with `o` laid over this app's worker, and what it was told on the
-// way: every step and every count, in one list in the order they came. With
-// `abortOn`, the start is abandoned the moment that step is told.
+// A start of this app's server with `o` beside it, and `o.server` laid over the
+// server itself, and what it was told on the way: every step and every count,
+// in one list in the order they came. With `abortOn`, the start is abandoned the
+// moment that step is told.
 //
 // What it answers is the steps, how it ended, and -- for a start that answered
 // -- the first call made on its transport in the same turn, with nothing
@@ -42,8 +43,8 @@ window.__start = async (o = {}) => {
 	let box
 	try {
 		box = await start({
-			worker,
 			...o,
+			server: { ...server, ...o.server },
 			signal: stop.signal,
 			// One line for a run of them: `?` when the length is not
 			// knowable, `n` when it is.

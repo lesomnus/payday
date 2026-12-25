@@ -552,6 +552,34 @@ func TestABuildWritesWhatThePageRuns(t *testing.T) {
 	x.NotContains(found(t, l), "wasm_exec.js")
 }
 
+// TestABuildGoesWhereItIsSent: both files into the directory named, which is
+// made and is the working directory's to name, and nothing in the app's own.
+func TestABuildGoesWhereItIsSent(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	standIn(t, x, dir, "func main() {}\n")
+
+	page := t.TempDir()
+	t.Chdir(page)
+
+	var out, errOut strings.Builder
+	got, err := (pdcli.Sandbox{Layout: l, Out: "public/fleet"}).Build(t.Context(), &out, &errOut)
+	x.NoError(err, "%s", errOut.String())
+	x.Equal("public/fleet/wasm_exec.js", got.Exec)
+	x.Equal("public/fleet/app.wasm", got.Module)
+
+	fi, err := os.Stat(filepath.Join(page, "public", "fleet", "app.wasm"))
+	x.NoError(err)
+	x.Equal(fi.Size(), got.Size)
+	x.FileExists(filepath.Join(page, "public", "fleet", "wasm_exec.js"))
+
+	x.NoFileExists(filepath.Join(dir, "ts", "public", "app.wasm"))
+	x.NoFileExists(filepath.Join(dir, "ts", "public", "wasm_exec.js"))
+}
+
 // TestABuildThatFailsSaysWhyAndFails. The compiler's own words, on the stream
 // it was given, and an exit status that is not 0 -- which is all an install
 // step is read by.

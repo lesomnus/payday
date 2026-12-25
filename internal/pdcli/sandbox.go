@@ -73,6 +73,10 @@ type Sandbox struct {
 	// Deny is what else [Sandbox.Build] refuses to link, beside [engines]: an
 	// import path each, where `...` is any part of one, as `go list` has it.
 	Deny []string
+
+	// Out is the directory [Sandbox.Build] writes into, as the working
+	// directory names it, or empty for the app's `ts/public`.
+	Out string
 }
 
 // ErrSandbox is a working copy this cannot be written into.
@@ -411,6 +415,11 @@ type Built struct {
 // -- the toolchain's `wasm_exec.js` copied into `ts/public/`, and the app's
 // [DirWasm] entry point compiled for `js/wasm` to `ts/public/app.wasm`.
 //
+// Both go into [Sandbox.Out] instead when it is set, which is for a page that
+// is not this app's: one that starts this app's sandbox beside another's, whose
+// `ts/public` has an `app.wasm` already. A directory and not a file, since the
+// two are one build and the second app's `wasm_exec.js` may be another Go's.
+//
 // What it would link is looked at first ([Sandbox.links]), and a sandbox that
 // carries an engine of a process is not built. It is a command because a tool that starts the
 // page itself runs an install step and then the dev server, and two lines
@@ -449,9 +458,22 @@ func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) 
 		return Built{}, err
 	}
 
+	dir := l.Path("ts", "public")
 	out := Built{
 		Exec:   l.Rel("ts", "public", "wasm_exec.js"),
 		Module: l.Rel("ts", "public", "app.wasm"),
+	}
+	if s.Out != "" {
+		// Absolute, because the compiler is run in the app's directory and
+		// this was said in another.
+		v, err := filepath.Abs(s.Out)
+		if err != nil {
+			return Built{}, err
+		}
+
+		dir = v
+		out.Exec = filepath.ToSlash(filepath.Join(s.Out, "wasm_exec.js"))
+		out.Module = filepath.ToSlash(filepath.Join(s.Out, "app.wasm"))
 	}
 
 	env := exec.CommandContext(ctx, "go", "env", "GOROOT")
@@ -466,10 +488,10 @@ func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) 
 	if err != nil {
 		return Built{}, err
 	}
-	if err := os.MkdirAll(l.Path("ts", "public"), 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Built{}, err
 	}
-	if err := os.WriteFile(l.Path("ts", "public", "wasm_exec.js"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "wasm_exec.js"), b, 0o644); err != nil {
 		return Built{}, err
 	}
 
@@ -481,7 +503,7 @@ func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) 
 	// It renders its page with `html/template`, which is most of the 1.4 MB
 	// it costs.
 	build := exec.CommandContext(ctx, "go", "build", "-tags", sandboxTags,
-		"-o", l.Path("ts", "public", "app.wasm"), "./"+DirWasm)
+		"-o", filepath.Join(dir, "app.wasm"), "./"+DirWasm)
 	build.Dir = l.Root
 	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	build.Stdout = stdout
@@ -490,7 +512,7 @@ func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) 
 		return Built{}, goFailed("go build", err)
 	}
 
-	fi, err := os.Stat(l.Path("ts", "public", "app.wasm"))
+	fi, err := os.Stat(filepath.Join(dir, "app.wasm"))
 	if err != nil {
 		return Built{}, err
 	}

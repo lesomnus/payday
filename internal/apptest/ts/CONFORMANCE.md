@@ -69,25 +69,27 @@ server: passing says nothing about it.
 ## The browser suite
 
 `src/sandbox.browser.test.ts`, in Chromium. Vite serves the pages, the worker
-script from where it lies and a copy of the module at `/app.wasm`.
+script from where it lies and a copy of the module at `/app.wasm`. The pages
+start `src/sandbox-server.ts`, which names both, and one of them starts it twice
+under two names (`internal/apptest/ts/two.html`).
 
 The messages below are `@lesomnus/grpc-dgram`'s, which versions neither them nor
 the wire (its `docs/PROTOCOL.md`); the lines named are 0.1.3's `dist`.
 
-- **The worker** is a module worker (`ts/src/sandbox/index.ts:706`) and listens
+- **The worker** is a module worker (`ts/src/sandbox/index.ts:782`) and listens
   before it waits for anything. What it imports, Vite has to resolve from where
   the script lies.
 - **`{drpc: 'start', app, readyTimeoutMs, env?}`** comes once: `app` is the
   compiled `WebAssembly.Module`, `env` the variables. `wasmExec` and
   `entryPoint` come too, for the Go worker; another ignores them
-  (`wasm/worker.mjs:17`, `ts/src/sandbox/index.ts:718`).
+  (`wasm/worker.mjs:17`, `ts/src/sandbox/index.ts:793`).
 - **It answers one of** `{drpc: 'ready'}`, once a call would be served and the
   first rows are in, or `{drpc: 'error', message}`, which it also says when
   `readyTimeoutMs` has passed: the page has no clock of its own. If the server
   stops later, `{drpc: 'exited', message}` (`wasm/worker.mjs:32`, `wasm.mjs:135`).
 - **`{drpc: 'serve'}` with a `MessagePort`** is one connection, any number of
   times and before `ready` as well (`wasm/worker.mjs:52`,
-  `ts/src/sandbox/index.ts:758`). Each message on the port is one drpc envelope
+  `ts/src/sandbox/index.ts:834`). Each message on the port is one drpc envelope
   in a `Uint8Array`; an empty one is the goodbye
   (`ts/src/sandbox/shared.ts:459`).
 - **`PAYDAY_SANDBOX_DIR`** (`ts/src/sandbox/shared.ts:390`): absent, everything is
@@ -109,7 +111,7 @@ the wire (its `docs/PROTOCOL.md`); the lines named are 0.1.3's `dist`.
   its callers are.
 - **The first rows**: `acme`, and in it the holders `admin` and `op-000` to
   `op-199` and no robot, with the **same ids every time** they are written
-  (`internal/apptest/ts/src/sandbox.browser.test.ts:1263`, `:1302`).
+  (`internal/apptest/ts/src/sandbox.browser.test.ts:1309`, `:1348`).
   `internal/apptest/sandbox/sandbox.sql` is them, with the Go server's tables.
 
 With another server the suite does not ask what only the stock one can answer;

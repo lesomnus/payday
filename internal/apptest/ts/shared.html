@@ -31,7 +31,7 @@ try {
 	const { start } = await import('/src/sandbox.ts')
 	const { app } = await import('/src/client.ts')
 
-	const sb = await start('/app.wasm', undefined, 'shared')
+	const sb = await start({ mode: 'shared' })
 	window.__states.push(sb.state)
 	sb.watch(s => { window.__states.push(s); say('state:', JSON.stringify(s)) })
 

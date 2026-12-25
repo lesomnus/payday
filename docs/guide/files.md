@@ -1274,7 +1274,7 @@ a `fetch`, which the page gives its client in place of the server's -- where
 it chooses `box.transport` in place of a Connect transport:
 
 ```ts
-const box = await start({ worker })
+const box = await start({ server })
 const files = new AssetClient({ ...box.assets, headers: { authorization: `Plain ${who}` } })
 ```
 

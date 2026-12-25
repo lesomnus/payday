@@ -101,6 +101,34 @@ export default defineConfig({ plugins: [react(), payday()] })
 	x.NotContains(got, "pre-bundled")
 }
 
+// TestASandboxStartedThroughAServerIsClean: the worker is named in a file of
+// its own, `sandbox-server.ts`, and `sandbox.ts` names the server. What is asked
+// is still the worker's, wherever it is imported from.
+func TestASandboxStartedThroughAServerIsClean(t *testing.T) {
+	x := require.New(t)
+	dir, l := sandboxed(t, x)
+
+	x.NoError(os.WriteFile(filepath.Join(dir, "ts", "src", "sandbox-server.ts"), []byte(`import type { Server } from '@lesomnus/payday/sandbox'
+import worker from './sandbox-worker.ts?worker&url'
+
+export const server: Server = { name: 'fleet', worker, url: '/app.wasm' }
+`), 0o644))
+	x.NoError(os.WriteFile(filepath.Join(dir, "ts", "src", "sandbox.ts"), []byte(`import { start } from '@lesomnus/payday/sandbox'
+import { server } from './sandbox-server.js'
+
+export const box = await start({ server })
+`), 0o644))
+
+	got := found(t, l)
+	x.NotContains(got, "sandbox")
+	x.NotContains(got, "realm")
+	x.NotContains(got, "grpc-dgram")
+
+	// And the check is not loosened by it.
+	x.NoError(os.Remove(filepath.Join(dir, "ts", "src", "sandbox-worker.ts")))
+	x.Contains(found(t, l), "is not there to run it")
+}
+
 // TestTheFiveWaysASandboxGoesQuietlyWrong.
 //
 // Every one of these compiles, links and serves. What each produces is a

@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>two sandboxes</title>
+<style>
+	:root { color-scheme: light dark; }
+	body { font: 13px/1.5 ui-monospace, monospace; margin: 1rem; }
+	pre { margin: 0; white-space: pre-wrap; }
+</style>
+<!--
+	Two sandbox servers in one document, which is a UI of two apps. They are the
+	same server twice, since what is asked here is whether the names keep them
+	apart, and the module they share is the same bytes for both. `?mode=` is
+	theirs both.
+-->
+<pre id="out">…</pre>
+<script type="module">
+const el = document.getElementById('out')
+const say = (...v) => { el.textContent += '\n' + v.join(' ') }
+const mode = new URLSearchParams(location.search).get('mode') ?? 'tab'
+
+window.__ready = false
+
+try {
+	const { start } = await import('/src/sandbox.ts')
+	const { app } = await import('/src/client.ts')
+	const { withHeaders } = await import('@lesomnus/payday/sandbox')
+
+	const open = async (name) => {
+		const box = await start({ name, mode })
+		const c = app(withHeaders(box.transport, { authorization: 'Plain @acme/admin' }))
+		return {
+			box,
+			add: async (alias) => {
+				const t = await c.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } })
+				await c.robot.add({ tenant: { key: { case: 'id', value: t.id } }, alias })
+			},
+			robots: async () => (await c.robot.list({ filters: [] })).items.map((v) => v.alias).sort(),
+		}
+	}
+
+	// At once, as two screens mounted side by side would.
+	const [one, two] = await Promise.all([open('two-one'), open('two-two')])
+	window.__one = one
+	window.__two = two
+	say('ready')
+	window.__ready = true
+} catch (e) {
+	say('FAILED:', String(e))
+	window.__failed = String(e)
+}
+</script>

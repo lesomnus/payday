@@ -226,8 +226,10 @@ function Starting(props: { got: Load | undefined }): React.ReactNode {
 
 /** boot starts the app and seeds it with something to look at. */
 async function boot(): Promise<App> {
-	const box = await start('/app.wasm', (v) => {
-		for (const w of watching) w(v)
+	const box = await start({
+		onProgress: (v) => {
+			for (const w of watching) w(v)
+		},
 	})
 
 	// `Plain` believes what the caller writes, which is what a sandbox is:
