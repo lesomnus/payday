@@ -198,6 +198,64 @@ func TestASecondSandboxIsRefused(t *testing.T) {
 	x.ErrorContains(err, "already there")
 }
 
+// TestTheSchemaIsWrittenIntoASandboxThatHasNone: `--schema` writes the files
+// `init` would, where a sandbox from before them is, and nothing else of it.
+func TestTheSchemaIsWrittenIntoASandboxThatHasNone(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	run := func(args ...string) (string, error) {
+		var out strings.Builder
+		c := pdcli.NewCmdRoot()
+		c.Writer, c.ErrWriter = &out, io.Discard
+		err := c.Run(t.Context(), append(append([]string{"sandbox", "init"}, args...), l.Root))
+		return out.String(), err
+	}
+
+	// An app with no sandbox is refused, or what is left would be taken for one.
+	_, err := run("--schema")
+	x.ErrorContains(err, "has no sandbox")
+	x.NoDirExists(filepath.Join(dir, "wasm"))
+
+	_, err = run()
+	x.NoError(err)
+
+	schema := filepath.Join(dir, "wasm", "schema")
+	files := func() map[string]string {
+		vs := map[string]string{}
+		es, err := os.ReadDir(schema)
+		x.NoError(err)
+		for _, e := range es {
+			b, err := os.ReadFile(filepath.Join(schema, e.Name()))
+			x.NoError(err)
+			vs[e.Name()] = string(b)
+		}
+		return vs
+	}
+	want := files()
+	x.Len(want, 3)
+
+	x.NoError(os.RemoveAll(schema))
+	standIn(t, x, dir, "func main() {}\n")
+	x.NoError(os.Remove(filepath.Join(dir, "ts", "src", "sandbox.ts")))
+
+	out, err := run("--schema")
+	x.NoError(err)
+	x.Equal(want, files())
+	x.Contains(out, "PDTEST_UPDATE=1 go test ./wasm/schema\n", "what writes the script")
+	x.Contains(out, "github.com/acme/thing/wasm/schema", "what main.go is to import")
+
+	// The rest is the app's.
+	b, err := os.ReadFile(filepath.Join(dir, "wasm", "main.go"))
+	x.NoError(err)
+	x.Contains(string(b), "func main() {}")
+	x.NoFileExists(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+
+	// And a script that is there is not written over.
+	_, err = run("--schema")
+	x.ErrorContains(err, "already there")
+}
+
 // TestAViteConfigSomebodyEditedIsLeftAlone.
 //
 // The one file here that already exists is the app's, and payday does not edit

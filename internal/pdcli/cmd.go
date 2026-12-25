@@ -496,8 +496,14 @@ func NewCmdSandboxInit() *xli.Command {
 	return &xli.Command{
 		Name:  "init",
 		Brief: "write the second entry point and the page's half of it",
-		Synop: "pd sandbox init [DIR]",
+		Synop: "pd sandbox init [--schema] [DIR]",
 
+		Flags: flg.Flags{
+			&flg.Switch{
+				Name:  "schema",
+				Brief: "write only wasm/schema, the tables as a script, into an app that has a sandbox without it",
+			},
+		},
 		Args: arg.Args{
 			&arg.String{Name: "DIR", Brief: "the app; the working directory by default", Optional: true},
 		},
@@ -508,12 +514,17 @@ func NewCmdSandboxInit() *xli.Command {
 				return err
 			}
 
-			vs, err := (Sandbox{Layout: l}).Init()
+			init, where := Sandbox{Layout: l}.Init, fmt.Sprintf("the sandbox is in %s and %s", l.Rel(DirWasm), l.Rel("ts", "src"))
+			if v, _ := flg.Find[bool](cmd, "schema"); v {
+				init, where = Sandbox{Layout: l}.InitSchema, "the sandbox's tables are in "+l.Rel(DirSchema)
+			}
+
+			vs, err := init()
 			if err != nil {
 				return err
 			}
 
-			cmd.Printf("pd: the sandbox is in %s and %s\n\n", l.Rel(DirWasm), l.Rel("ts", "src"))
+			cmd.Printf("pd: %s\n\n", where)
 			for _, v := range vs {
 				cmd.Printf("    %s\n", v)
 			}
