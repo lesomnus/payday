@@ -367,7 +367,8 @@ export interface SubscribeOpts {
 	 * The shortest interval of those drawing a query is the one it is read at.
 	 * Nothing is read while the page is hidden, and once when it is shown again.
 	 * A read that fails leaves the answer as it was, says `error`, and is
-	 * followed by the next, which waits longer where the refusal says how long.
+	 * followed by the next, which waits longer where the refusal says how long
+	 * -- a page shown again before that is over included.
 	 * Left out, or not above zero, is none.
 	 */
 	readonly every?: number
@@ -860,21 +861,26 @@ export class Queries {
 	 * Called whenever what it goes by has moved: a read began or was over, or
 	 * who is drawing it changed. While a read is on its way there is nothing to
 	 * plan, so a server slower than the interval is asked one read at a time.
+	 *
+	 * A page shown again is read at once, unless the last read was refused with
+	 * a wait that is not over: then the next is where it would have been had the
+	 * page stayed.
 	 */
 	private pace(v: Live): void {
 		v.pacing?.()
 		v.pacing = undefined
 
 		const every = Math.min(...v.listeners.values())
-		if (v.read === undefined || every === Infinity) return
+		const read = v.read
+		if (read === undefined || every === Infinity) return
 
 		const again = () => {
 			if (!this.store.writes.closed) void this.run(v, true)
 		}
 		const page = typeof document === 'undefined' ? undefined : document
 		const hidden = page?.visibilityState === 'hidden'
-		const id = hidden ? undefined : setTimeout(again, Math.min(Math.max(v.read + every - Date.now(), 0), MAX_WAIT))
-		const turned = () => (hidden ? again() : this.pace(v))
+		const id = hidden ? undefined : setTimeout(again, Math.min(Math.max(read + every - Date.now(), 0), MAX_WAIT))
+		const turned = () => (hidden && Date.now() >= read ? again() : this.pace(v))
 
 		page?.addEventListener('visibilitychange', turned)
 		v.pacing = () => {

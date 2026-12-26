@@ -268,7 +268,8 @@ That is a read 5 seconds after the last answer, whatever the read was made for,
 so a slow server is asked one at a time. A read that fails leaves `data` as it
 was with `error` beside it, and the next is made as usual, later where the
 refusal says how long to wait. Nothing is read while the page is hidden, and
-once when it is shown again.
+once when it is shown again: at once, or, where a refusal said how long to wait
+and that is not over, when the next read was due anyway.
 
 Components drawing one query share its reads: the shortest interval among them
 is the one, and it goes when the component that asked for it does. Outside
