@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -145,4 +146,132 @@ func TestStreamOnAnyOtherPrefixHearsWhatItCovers(t *testing.T) {
 
 		require.Equal(t, []Interest{{}}, b.opened)
 	})
+}
+
+// leaving is a context whose caller leaves as soon as no more than `left`
+// events are queued, seen from either way of asking: it puts the cancellation
+// between two receives of one Next, which nothing outside of it can time.
+type leaving struct {
+	context.Context
+	cancel context.CancelFunc
+	events <-chan Event
+	left   int
+}
+
+func (c leaving) look() {
+	if len(c.events) <= c.left {
+		c.cancel()
+	}
+}
+func (c leaving) Done() <-chan struct{} { c.look(); return c.Context.Done() }
+func (c leaving) Err() error            { c.look(); return c.Context.Err() }
+
+const jobs = "/app.JobService/"
+
+// queuedUp is a channel that holds `n` events and has room for no more.
+func queuedUp(n int, at func(i int) Event) chan Event {
+	c := make(chan Event, n)
+	for i := range n {
+		c <- at(i)
+	}
+	return c
+}
+
+func TestNextEndsWithItsCallerWhateverIsQueued(t *testing.T) {
+	x := require.New(t)
+	events := queuedUp(10, func(int) Event { return wrote(jobs+"Patch", pdid.New(3)) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// The first is taken, and the caller leaves before the second.
+	_, err := Next(leaving{ctx, cancel, events, 9}, events, jobs)
+	x.ErrorIs(err, context.Canceled)
+	x.Len(events, 9, "it went on taking changes for a caller who had left")
+
+	// One who had left already is told so, and not only when the channel is
+	// empty. Repeated because a select picks either of two that are ready.
+	for range 9 {
+		_, err := Next(ctx, events, jobs)
+		x.ErrorIs(err, context.Canceled)
+	}
+}
+
+// TestNextAnswersWhileChangesGoOn: the channel is never found empty before the
+// last call, as it is not while changes arrive as fast as they are taken.
+func TestNextAnswersWhileChangesGoOn(t *testing.T) {
+	method := func(i int) string { return fmt.Sprintf("%s%d", jobs, i) }
+
+	t.Run("one row, as it was last", func(t *testing.T) {
+		x := require.New(t)
+		job := pdid.New(3)
+		events := queuedUp(2*Backlog+10, func(i int) Event { return wrote(method(i), job) })
+		for _, last := range []int{Backlog - 1, 2*Backlog - 1, 2*Backlog + 9} {
+			ks, err := Next(t.Context(), events, jobs)
+			x.NoError(err)
+			x.Equal(map[pdid.Id]string{job: method(last)}, ks)
+			x.Len(events, 2*Backlog+10-last-1)
+		}
+	})
+	t.Run("counted in changes, and an event is taken whole", func(t *testing.T) {
+		x := require.New(t)
+		job := pdid.New(3)
+		const rows = 1000
+		events := queuedUp(7, func(i int) Event {
+			v := Event{Method: method(i)}
+			for range rows {
+				v.Changes = append(v.Changes, Change{By: jobs + "Patch", Key: job})
+			}
+			return v
+		})
+		// The fifth is the one that passes the bound.
+		for _, last := range []int{4, 6} {
+			ks, err := Next(t.Context(), events, jobs)
+			x.NoError(err)
+			x.Equal(map[pdid.Id]string{job: method(last)}, ks)
+			x.Len(events, 7-last-1)
+		}
+	})
+	t.Run("of nothing but another service it answers nothing", func(t *testing.T) {
+		x := require.New(t)
+		job := pdid.New(3)
+		events := queuedUp(2*Backlog+1, func(i int) Event {
+			if i == 2*Backlog {
+				return wrote(jobs+"Patch", job)
+			}
+			return wrote("/app.RobotService/Patch", job)
+		})
+		ks, err := Next(t.Context(), events, jobs)
+		x.NoError(err)
+		x.Equal(map[pdid.Id]string{job: jobs + "Patch"}, ks)
+	})
+}
+
+// TestNextTakesAllThatWaits: as much as a subscriber may have waiting is one
+// answer, each row once.
+func TestNextTakesAllThatWaits(t *testing.T) {
+	x := require.New(t)
+	rows := []pdid.Id{pdid.New(3), pdid.New(3), pdid.New(3)}
+	events := queuedUp(Backlog, func(i int) Event { return wrote(jobs+"Patch", rows[i%len(rows)]) })
+	ks, err := Next(t.Context(), events, jobs)
+	x.NoError(err)
+	x.Len(ks, len(rows))
+	x.Empty(events)
+}
+
+func TestNextOfAClosedChannelIsBehind(t *testing.T) {
+	x := require.New(t)
+	for _, n := range []int{0, 1, 10} {
+		events := queuedUp(n, func(int) Event { return wrote(jobs+"Patch", pdid.New(3)) })
+		close(events)
+		_, err := Next(t.Context(), events, jobs)
+		x.ErrorIs(err, ErrBehind)
+	}
+
+	// Past the bound the end is the next call's to reach.
+	events := queuedUp(Backlog+1, func(int) Event { return wrote(jobs+"Patch", pdid.New(3)) })
+	close(events)
+	_, err := Next(t.Context(), events, jobs)
+	x.NoError(err)
+	_, err = Next(t.Context(), events, jobs)
+	x.ErrorIs(err, ErrBehind)
 }

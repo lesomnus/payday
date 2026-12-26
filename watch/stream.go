@@ -156,9 +156,18 @@ func stream(ctx context.Context, w *Watch, interest Interest, prefix string,
 // it once answers with the last of the three -- so a stream that is behind gets
 // **cheaper** rather than more expensive, which is what a stream of state buys
 // and a stream of deltas cannot.
+//
+// One call takes no more than [Backlog] changes, those about something else
+// counted too, and then answers with the rows it has: what is published while
+// it reads would otherwise put the answer off for as long as it goes on. That
+// is as much as may wait at once, so a stream that is behind still catches up
+// in a call or two. An event is taken whole, so the last may go past it.
+//
+// It ends with the context's error once the caller has left, whatever is still
+// queued, and with [ErrBehind] on reaching the end of a closed channel.
 func Next(ctx context.Context, events <-chan Event, service string) (map[pdid.Id]string, error) {
 	ks := map[pdid.Id]string{}
-	take := func(v Event) {
+	take := func(v Event) int {
 		for _, c := range v.Changes {
 			// The service is named for the entity it is about, so the name of
 			// the RPC that made the write says which entity this was. It is
@@ -170,9 +179,12 @@ func Next(ctx context.Context, events <-chan Event, service string) (map[pdid.Id
 
 			ks[c.Key] = v.Method
 		}
+
+		return max(1, len(v.Changes))
 	}
 
 	for {
+		n := 0
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -181,19 +193,27 @@ func Next(ctx context.Context, events <-chan Event, service string) (map[pdid.Id
 				return nil, ErrBehind
 			}
 
-			take(v)
+			n = take(v)
 		}
 
-		// And whatever else is already here.
+		// And whatever else is already here. The context is asked each time
+		// and not in the select, which picks either of two that are ready.
 	drained:
 		for {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if n >= Backlog {
+				break
+			}
+
 			select {
 			case v, ok := <-events:
 				if !ok {
 					return nil, ErrBehind
 				}
 
-				take(v)
+				n += take(v)
 			default:
 				break drained
 			}
