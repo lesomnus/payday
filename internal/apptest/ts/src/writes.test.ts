@@ -13,7 +13,7 @@
 
 import { createGrpcTransport } from '@connectrpc/connect-node'
 import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import 'fake-indexeddb/auto'
 
@@ -491,6 +491,96 @@ describe('a write the server has no room for yet', () => {
 		expect(Date.now() - from).toBeGreaterThanOrEqual(390)
 		expect(calls).toEqual(['Add', 'Add', 'Add'])
 		for (const id of ids) expect((await robot(id)).id).toEqual(id)
+	})
+
+	/** twoTabs is two pages on one store with a cell waiting, and a robot that names it behind it. */
+	async function twoTabs() {
+		const ref = await tenantRef()
+		const cell = pdid.newId(CellDomain).bytes
+		const id = pdid.newId(RobotDomain).bytes
+
+		offline = true
+		const a = await opened()
+		await a.queries.send(CellService.method.add, { id: cell, tenant: ref, alias: named('c') })
+		await a.queries.send(RobotService.method.add, {
+			id,
+			tenant: ref,
+			alias: named('w'),
+			cell: { key: { case: 'id', value: cell } },
+		})
+		const b = await opened()
+		expect(b.queries.writes()).toHaveLength(2)
+		offline = false
+
+		return { a, b, cell, id }
+	}
+
+	it('waits in every page on the store, and goes from one that is left', async () => {
+		const { a, b, cell, id } = await twoTabs()
+
+		refusals = [exhausted(Reason.RateLimited, 900)]
+		const from = Date.now()
+		await Promise.all([a.queries.flush(), b.queries.flush()])
+		expect(calls).toEqual(['Add'])
+
+		// The one that was told is gone, and the other knows what it was told.
+		a.queries.close()
+		a.store.close()
+		await b.queries.flush()
+		expect(calls).toEqual(['Add'])
+		expect(b.queries.writes().map((w) => w.state)).toEqual(['waiting', 'waiting'])
+
+		// Another store is not held up by it.
+		const here = at
+		at = { name: 'writes', identity: `t${n++}` }
+		await deleteDisk(at)
+		const other = await opened()
+		await other.queries.send(RobotService.method.add, { id: pdid.newId(RobotDomain).bytes, tenant: await tenantRef(), alias: named('w') })
+		await other.queries.flush()
+		at = here
+		expect(other.queries.writes()).toEqual([])
+		expect(calls).toEqual(['Add', 'Add'])
+		expect(Date.now() - from).toBeLessThan(890)
+
+		// Nobody asks again. The robot is refused if it goes before its cell.
+		await until(() => b.queries.writes().length === 0)
+		expect(Date.now() - from).toBeGreaterThanOrEqual(890)
+		expect(calls).toEqual(['Add', 'Add', 'Add', 'Add'])
+		expect((await robot(id)).cell?.id).toEqual(cell)
+	})
+
+	it('waits on when the write that was told to is let go', async () => {
+		const { a, b } = await twoTabs()
+
+		refusals = [exhausted(Reason.RateLimited, 900)]
+		await a.queries.flush()
+		a.queries.close()
+		a.store.close()
+
+		// By a page that has not heard of the wait, and read by one opened after.
+		await b.queries.dismiss(b.queries.writes()[0]!.id)
+		const c = await opened()
+		await c.queries.flush()
+		expect(c.queries.writes().map((w) => w.state)).toEqual(['waiting'])
+		expect(calls).toEqual(['Add'])
+	})
+
+	it('does not wait for a clock that was set back', async () => {
+		const { a, b } = await twoTabs()
+
+		refusals = [exhausted(Reason.RateLimited, 900)]
+		await a.queries.flush()
+		a.queries.close()
+		a.store.close()
+
+		const now = Date.now
+		const back = vi.spyOn(Date, 'now').mockImplementation(() => now() - 3_600_000)
+		try {
+			await b.queries.flush()
+		} finally {
+			back.mockRestore()
+		}
+		expect(b.queries.writes()).toEqual([])
 	})
 
 	it('waits as well when it is the question of whether it landed that is refused', async () => {

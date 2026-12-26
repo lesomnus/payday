@@ -25,7 +25,7 @@
  * @module
  */
 
-import type { Queue, Queued, Refusal } from './disk.js'
+import type { Hold, Queue, Queued, Refusal } from './disk.js'
 
 /** Writes is one store's queue, in memory and, when there is one, on disk. */
 export class Writes {
@@ -102,8 +102,48 @@ export class Writes {
 		this.set(this.list.map((w) => (w.id === id ? v : w)))
 	}
 
-	/** drop lets one go, on disk first. */
+	/**
+	 * hold keeps the wait a server asked for, for whoever is about to send, in
+	 * this page or another on the mirror.
+	 *
+	 * On a write that is waiting, the first, rather than in a record beside
+	 * them: it is there for as long as there is something to hold back, it goes
+	 * with [Writes.clear], and a page that knows nothing of it reads the same
+	 * queue. Nothing waiting is nothing to hold.
+	 */
+	hold(v: Hold): Promise<void> {
+		return this.holdBut(v, undefined)
+	}
+
+	/** wait is how much of the longest such wait is left, in milliseconds, and zero when there is none. */
+	wait(): number {
+		const now = Date.now()
+
+		return Math.max(0, ...this.list.map((w) => (w.refused === undefined ? left(w.held, now) : 0)))
+	}
+
+	private async holdBut(held: Hold, but: string | undefined): Promise<void> {
+		const was = this.list.find((w) => w.refused === undefined && w.id !== but)
+		if (was === undefined) return
+
+		const gen = this.gen
+		const v: Queued = { ...was, held }
+		await this.disk?.put(v)
+		if (gen !== this.gen) return
+
+		this.set(this.list.map((w) => (w.id === v.id ? v : w)))
+	}
+
+	/**
+	 * drop lets one go, on disk first.
+	 *
+	 * A wait it carries that is not over is the queue's, so the next one waiting
+	 * takes it, before this one goes.
+	 */
 	async drop(id: string): Promise<void> {
+		const held = this.list.find((w) => w.id === id)?.held
+		if (held !== undefined && left(held, Date.now()) > 0) await this.holdBut(held, id)
+
 		await this.disk?.drop(id)
 
 		this.set(this.list.filter((w) => w.id !== id))
@@ -154,6 +194,11 @@ export class Writes {
 		this.list = v
 		this.told()
 	}
+}
+
+/** left is how much of a wait is left at `now`; see [Hold] for why it has a beginning. */
+function left(v: Hold | undefined, now: number): number {
+	return v === undefined || now < v.from ? 0 : Math.max(0, v.until - now)
 }
 
 function byId(a: Queued, b: Queued): number {
