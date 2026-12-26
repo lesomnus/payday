@@ -346,6 +346,40 @@ func TestDoctorHoldsTheSchemaToItsLockWithoutWritingIt(t *testing.T) {
 		still(t, l, b)
 	})
 
+	t.Run("of no oneof", func(t *testing.T) {
+		x := require.New(t)
+		l := genApp(t)
+
+		// A lock that does not record them, and has everything else.
+		_, v := lockOf(t, l)
+		v.Version = 0
+		b := v.Marshal()
+		x.NoError(os.WriteFile(filepath.Join(l.Root, l.DirPd(), pdcli.LockFile), b, 0o644))
+
+		f := findingOf(t, l, "past.lock")
+		x.False(f.Fatal, "pd gen adds it, and goes on")
+		x.Contains(f.What, "proto/app/payday/past.lock does not hold all this schema declares")
+		x.Equal("go tool pd gen app\n\nwhich adds\n\n  the `oneof` each field is in", f.Fix)
+		still(t, l, b)
+	})
+
+	t.Run("a field out of its oneof", func(t *testing.T) {
+		x := require.New(t)
+		l := genApp(t)
+
+		_, v := lockOf(t, l)
+		held := v.Messages["app.MachineServiced"][2]
+		held.Oneof = "who"
+		v.Messages["app.MachineServiced"][2] = held
+		b := v.Marshal()
+		x.NoError(os.WriteFile(filepath.Join(l.Root, l.DirPd(), pdcli.LockFile), b, 0o644))
+
+		f := findingOf(t, l, "past.lock")
+		x.False(f.Fatal, "pd gen writes it, and goes on")
+		x.Equal("go tool pd gen app\n\nwhich adds\n\n  app.MachineServiced (2): \"by\", out of the `oneof` \"who\"", f.Fix)
+		still(t, l, b)
+	})
+
 	t.Run("not there", func(t *testing.T) {
 		x := require.New(t)
 		l := genApp(t)

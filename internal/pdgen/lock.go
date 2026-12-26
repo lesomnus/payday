@@ -27,9 +27,9 @@ import (
 // that wrote it. So a kind is never dropped and never moved to another
 // message, a message its rows hold is never deleted, a field of one is never
 // removed and keeps its JSON name, its kind and whether it is a list or a
-// map, and a value of an enum one holds is never renamed: each of those is
-// every row written before it no longer reading, or reading as something
-// else.
+// map, two that were apart are never put in one `oneof`, and a value of an
+// enum one holds is never renamed: each of those is every row written before
+// it no longer reading, or reading as something else.
 //
 // `buf breaking` says some of that, and forgets it: it compares one change
 // with the one before, so a deletion that lands is the new baseline, and the
@@ -46,10 +46,20 @@ import (
 // did. A field is recorded by number with its JSON name and not its name, so
 // renaming one that keeps its `json_name` is not a change here, as it is not
 // to a row. Its kind is protobuf's, and its type the full name of the message
-// or enum it holds. Every message an event message holds is recorded as it
+// or enum it holds. Its `oneof` is there because protobuf's JSON refuses two
+// members of one together, and a row written while they were apart may hold
+// both (payday#603). Every message an event message holds is recorded as it
 // is, and every enum one of them holds, by number, with the name a row is
 // written with -- protobuf's own types excepted, which protobuf keeps.
 type Lock struct {
+	// Version is which record this is, [LockVersion] in one `pd gen` writes.
+	// It is what tells a field recorded in no `oneof` from one whose `oneof`
+	// was never recorded: a lock with no version says nothing of any, so a
+	// field of it that is in one now may always have been, and is not held to
+	// where it was ([Lock.Admit]). Once for the lock and not for each field,
+	// because a generation records every field there is.
+	Version int `json:"version,omitempty"`
+
 	// Kinds is every kind of event, with the full name of the event message
 	// its rows hold.
 	Kinds map[string]string `json:"kinds,omitempty"`
@@ -61,6 +71,9 @@ type Lock struct {
 	// Enums is every enum one of those messages holds, by full name.
 	Enums map[string]LockEnum `json:"enums,omitempty"`
 }
+
+// LockVersion is the version of a lock that records the `oneof` of each field.
+const LockVersion = 1
 
 // LockMessage is a message's fields, by number.
 type LockMessage map[int32]LockField
@@ -82,6 +95,11 @@ type LockField struct {
 	// a field that is not one.
 	List bool   `json:"list,omitempty"`
 	Map  string `json:"map,omitempty"`
+
+	// Oneof is the name of the `oneof` it is in, and empty for a field in
+	// none. The one protobuf makes up for a proto3 `optional` field is none:
+	// nothing else is ever in it.
+	Oneof string `json:"oneof,omitempty"`
 }
 
 // LockEnum is an enum's values: by number, the name a row is written with.
@@ -94,6 +112,7 @@ type LockEnum map[int32]string
 // lock never records an event message that holds an Any or a person.
 func EventsLock(s *Schema) *Lock {
 	l := &Lock{
+		Version:  LockVersion,
 		Kinds:    map[string]string{},
 		Messages: map[string]LockMessage{},
 		Enums:    map[string]LockEnum{},
@@ -129,6 +148,9 @@ func (l *Lock) message(m protoreflect.MessageDescriptor) {
 			held = f.MapValue()
 		case f.IsList():
 			v.List = true
+		}
+		if o := f.ContainingOneof(); o != nil && !o.IsSynthetic() {
+			v.Oneof = string(o.Name())
 		}
 
 		v.Kind = held.Kind().String()
@@ -186,7 +208,7 @@ func (e *ErrLock) Error() string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\nPut back what went. A field may be renamed if its `json_name` stays what it was, " +
-		"and anything may be added -- a field, a message, a kind of a message; nothing in the lock is " +
+		"a `oneof` keeps its name and may take a new field, a field may be taken out of one, and anything may be added -- a field, a message, a kind of a message; nothing in the lock is " +
 		"otherwise taken back, and a kind is never moved to another message. A type or a kind no " +
 		"deployment ever wrote a row of is taken out of the lock by hand, in a change a reviewer " +
 		"sees: https://github.com/lesomnus/payday/blob/main/docs/guide/past.md#4-the-lock")
@@ -200,9 +222,19 @@ func (e *ErrLock) Error() string {
 // Lost is a kind no message declares now -- its message gone, no longer an
 // event message, or no longer holding it -- or one another message declares
 // now; a message one of them holds gone; a field removed or changed in its
-// JSON name, its kind, its type or whether it is a list or a map; and an enum
+// JSON name, its kind, its type or whether it is a list or a map; a field now
+// in a `oneof` it was not in, whether it was in none or in another; and an enum
 // value removed or renamed. Everything else is added: a kind, a message, a
 // field, a value.
+//
+// A field taken out of its `oneof` is admitted, and recorded as in none: a row
+// written before holds one member of it at most, by its own name, which reads
+// the same out of it. Rows written since may hold it beside the others, so it
+// does not go back in.
+//
+// The `oneof` is compared by name, so renaming one is refused although no row
+// says its name. Telling that from a field moved would be a rule about all its
+// members at once, for a name that costs nothing to keep.
 //
 // The answer is a union and never a replacement, so that whatever the lock
 // holds stays in it even where nothing here refuses its absence.
@@ -247,6 +279,9 @@ func (l *Lock) Admit(next *Lock) (*Lock, error) {
 			}
 			if g.List != f.List || g.Map != f.Map {
 				lost = append(lost, fmt.Sprintf("%s: %q was %s, and is %s now", at, f.JSON, f.shape(), g.shape()))
+			}
+			if l.Version > 0 && g.Oneof != "" && g.Oneof != f.Oneof {
+				lost = append(lost, fmt.Sprintf("%s: %q was in %s, and is in %s now", at, f.JSON, f.place(), g.place()))
 			}
 		}
 	}
@@ -296,8 +331,18 @@ func (f LockField) shape() string {
 	return "one value"
 }
 
+func (f LockField) place() string {
+	if f.Oneof == "" {
+		return "no `oneof`"
+	}
+
+	return fmt.Sprintf("the `oneof` %q", f.Oneof)
+}
+
 func (l *Lock) union(next *Lock) *Lock {
 	v := &Lock{
+		// Of `next`, whose fields are written over the ones `l` has.
+		Version:  next.Version,
 		Kinds:    maps.Clone(l.Kinds),
 		Messages: map[string]LockMessage{},
 		Enums:    map[string]LockEnum{},
@@ -349,6 +394,9 @@ func ReadLock(b []byte) (*Lock, error) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("holds more than one JSON value")
+	}
+	if v.Version < 0 || v.Version > LockVersion {
+		return nil, fmt.Errorf("is of version %d, and this payday knows none past %d", v.Version, LockVersion)
 	}
 
 	return v, nil
