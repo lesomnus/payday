@@ -391,6 +391,106 @@ func TestMembers(t *testing.T) {
 		x.ErrorContains(rename.Members(t.Context(), db, d, []rename.Member{expires}), "WITHOUT ROWID")
 	})
 
+	t.Run("a column of SQLite's named as the rowid is not what a row is found by", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			cols string
+			// set is the columns both rows hold 7 in.
+			set []string
+		}{
+			{"rowid", `rowid integer`, []string{"rowid"}},
+			{"in another case", `RowID integer`, []string{"RowID"}},
+			{"rowid and _rowid_", `rowid integer, _rowid_ integer`, []string{"rowid", "_rowid_"}},
+			{"rowid and oid", `rowid integer, oid integer`, []string{"rowid", "oid"}},
+			{"generated", `n integer, rowid integer GENERATED ALWAYS AS (n) VIRTUAL`, []string{"n"}},
+			{"all three, one of them the key", `rowid integer, _rowid_ integer, oid INTEGER PRIMARY KEY`, []string{"rowid", "_rowid_"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				x := require.New(t)
+				db, d := open(t)
+				if d != dialect.SQLite {
+					t.Skip("PostgreSQL finds every row by its ctid")
+				}
+				exec(t, db, `CREATE TABLE plan (id text NOT NULL, v json NULL, `+tc.cols+`)`)
+				into := `INSERT INTO plan (id, v, ` + strings.Join(tc.set, ", ") + `) VALUES (`
+				sevens := strings.Repeat(", 7", len(tc.set)) + `)`
+				exec(t, db, into+`'a', '{"dateExpires":"x","name":"a"}'`+sevens)
+				exec(t, db, into+`'b', '{ "name" : "b" }'`+sevens)
+				exec(t, db, into+`'c', '{"dateExpires":"z","name":"c"}'`+sevens)
+
+				want := map[string]string{
+					"a": `{"dateExpired":"x","name":"a"}`,
+					"b": `{ "name" : "b" }`,
+					"c": `{"dateExpired":"z","name":"c"}`,
+				}
+				// In batches of one, so that rows found by a value they share
+				// would be passed over as well. The second changes nothing.
+				defer rename.Batch(1)()
+				for range 2 {
+					x.NoError(rename.Members(t.Context(), db, d, []rename.Member{expires}))
+					x.Equal(want, texts(t, db, "plan", "v"))
+				}
+			})
+		}
+	})
+
+	t.Run("a table of SQLite's that leaves the rowid no name is refused before any is changed", func(t *testing.T) {
+		for _, tc := range []struct{ name, cols string }{
+			{"three ordinary columns", `rowid integer, _rowid_ integer, oid integer`},
+			// Which SQLite does not make the rowid, for all its type says.
+			{"a descending key", `rowid INTEGER PRIMARY KEY DESC, _rowid_ integer, oid integer`},
+			{"a key of two columns", `rowid integer, _rowid_ integer, oid integer, PRIMARY KEY (rowid, oid)`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				x := require.New(t)
+				db, d := open(t)
+				if d != dialect.SQLite {
+					t.Skip("PostgreSQL finds every row by its ctid")
+				}
+				plans(t, db, "json", map[string]string{"a": lit(`{"dateExpires":"x"}`)})
+				exec(t, db, `CREATE TABLE taken (id text NOT NULL, v json NULL, `+tc.cols+`)`)
+				exec(t, db, `INSERT INTO taken (id, v, rowid, _rowid_, oid) VALUES ('a', '{"dateExpires":"x"}', 7, 7, 7)`)
+
+				taken := expires
+				taken.Table = "taken"
+				err := rename.Members(t.Context(), db, d, []rename.Member{expires, taken})
+				x.ErrorContains(err, "column v of taken")
+				x.ErrorContains(err, "rowid, _rowid_ and oid")
+
+				was := map[string]string{"a": `{"dateExpires":"x"}`}
+				x.Equal(was, texts(t, db, "taken", "v"))
+				x.Equal(was, texts(t, db, "plan", "v"), "the table before it was changed")
+			})
+		}
+	})
+
+	t.Run("a row of SQLite's is carried whatever the sign of its key", func(t *testing.T) {
+		// All in one batch, and with 0 the last of a batch, the first of one,
+		// and one of its own.
+		for _, n := range []int{1000, 3, 2, 1} {
+			t.Run(fmt.Sprintf("in batches of %d", n), func(t *testing.T) {
+				x := require.New(t)
+				defer rename.Batch(n)()
+				db, d := open(t)
+				if d != dialect.SQLite {
+					t.Skip("PostgreSQL finds every row by its ctid")
+				}
+				exec(t, db, `CREATE TABLE plan (id INTEGER PRIMARY KEY, v json NULL)`)
+				want := map[string]string{}
+				for _, id := range []string{"-9223372036854775808", "-1", "0", "1", "9223372036854775807"} {
+					exec(t, db, `INSERT INTO plan (id, v) VALUES (`+id+`, '{"dateExpires":"`+id+`"}')`)
+					want[id] = `{"dateExpired":"` + id + `"}`
+				}
+
+				// The second changes nothing.
+				for range 2 {
+					x.NoError(rename.Members(t.Context(), db, d, []rename.Member{expires}))
+					x.Equal(want, texts(t, db, "plan", "v"))
+				}
+			})
+		}
+	})
+
 	t.Run("a database of another kind is refused", func(t *testing.T) {
 		x := require.New(t)
 		db, _ := open(t)
