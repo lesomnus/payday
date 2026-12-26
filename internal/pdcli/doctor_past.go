@@ -315,9 +315,14 @@ func doctorLock(l Layout, s *pdgen.Schema) []Finding {
 // kind and its message, a message an event message holds, a field of a
 // message the lock holds, an enum, a value of an enum the lock holds. A
 // message or an enum the lock does not hold is said once, and not field by
-// field -- an event message by its kinds.
+// field -- an event message by its kinds. And the `oneof` of each field, once
+// for a lock that records none, or a field taken out of the one it was in.
 func lacking(was, now *pdgen.Lock) []string {
 	var vs []string
+	unplaced := was.Version < pdgen.LockVersion
+	if unplaced && len(was.Messages) > 0 {
+		vs = append(vs, "  the `oneof` each field is in")
+	}
 	events := map[string]bool{}
 	for _, kind := range slices.Sorted(maps.Keys(now.Kinds)) {
 		events[now.Kinds[kind]] = true
@@ -336,8 +341,13 @@ func lacking(was, now *pdgen.Lock) []string {
 
 		m := now.Messages[name]
 		for _, n := range slices.Sorted(maps.Keys(m)) {
-			if _, ok := held[n]; !ok {
+			f, ok := held[n]
+			switch {
+			case !ok:
 				vs = append(vs, fmt.Sprintf("  %s (%d): %q", name, n, m[n].JSON))
+			case !unplaced && f.Oneof != m[n].Oneof:
+				// Out of it: into one is refused, and not lacking.
+				vs = append(vs, fmt.Sprintf("  %s (%d): %q, out of the `oneof` %q", name, n, f.JSON, f.Oneof))
 			}
 		}
 	}

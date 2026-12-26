@@ -165,6 +165,11 @@ func TestTheLockRefusesWhatARowCouldNotBeReadBackWithout(t *testing.T) {
 			[]string{"  map<string, Part> swapped = 5;\n", "  map<int32, Part> swapped = 5;\n"},
 			`app.MachineServiced (5): "swapped" was a map keyed by string, and is a map keyed by int32 now`,
 		},
+		"two fields put in one oneof": {
+			[]string{"  bytes by = 2;\n\n  Mode mode = 3;\n", "  oneof who {\n    bytes by = 2;\n    Mode mode = 3;\n  }\n"},
+			"app.MachineServiced (2): \"by\" was in no `oneof`, and is in the `oneof` \"who\" now\n" +
+				"  app.MachineServiced (3): \"mode\" was in no `oneof`, and is in the `oneof` \"who\" now",
+		},
 		"a message it holds renamed": {
 			[]string{
 				"  repeated Part parts = 4;\n", "  repeated Piece parts = 4;\n",
