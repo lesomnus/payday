@@ -7,8 +7,7 @@ compiled to WebAssembly and run beside the page; sections 5 and 6 are what a rea
 server owes the page as well. A rule says where it is defined and what holds it:
 **P** is one of payday's page-side suites, which run against any server
 ([section 8](#8-how-it-is-judged)), and **G** is a Go test, which runs against
-payday's alone. What payday itself does not do yet is in
-[section 9](#9-what-payday-does-not-do-yet).
+payday's alone.
 
 - [1. What compatible means](#1-what-compatible-means)
 - [2. A sandbox server](#2-a-sandbox-server)
@@ -18,7 +17,6 @@ payday's alone. What payday itself does not do yet is in
 - [6. What the page package relies on](#6-what-the-page-package-relies-on)
 - [7. Optional parts](#7-optional-parts)
 - [8. How it is judged](#8-how-it-is-judged)
-- [9. What payday does not do yet](#9-what-payday-does-not-do-yet)
 
 ## 1. What compatible means
 
@@ -540,11 +538,3 @@ answers for it by reading:
   of notifications; the limits of a search; Connect's JSON, statuses and CORS; the
   session's codes, an issuer's sign-in, accounts and representing.
 - **A worker's own duties** past a plain start: the time limit and `exited`.
-
-## 9. What payday does not do yet
-
-A row goes when the work lands.
-
-| | today | tracked in |
-| --- | --- | --- |
-| the templates | what `pd sandbox init` writes has no descriptor and no doors. It waits for a release of the page package | payday#596 |

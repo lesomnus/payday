@@ -28,46 +28,92 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
-## v0.2.0 (2026-12-24)
+## v0.2.0 (2026-12-26)
 
 Every entry below is in this release.
 
-## A sandbox closes `Patch` and `Apply`, and `box.dev` has them open
+## A sandbox has a descriptor and two doors
 
-**It applies to you** if your app has a sandbox. Two doors lead to its server now:
-`box.transport`, which serves what your real server serves, and `box.dev`, which is
-the same with `Patch` and `Apply` open ([the guide](guide/client.md#the-two-doors-of-a-sandbox)).
+**It applies to you** if your app has a sandbox, a `wasm/main.go`. What `pd
+sandbox init` wrote is yours, and it refuses an app that has one, so these are
+changes by hand. `pd doctor` names the two npm packages below their floors and
+none of the rest.
+
+**1. The packages**, the two halves of `grpc-dgram` in one change:
+
+```sh
+go get github.com/lesomnus/grpc-dgram@011355bfb7cf  # or later: what npm's 0.1.4 was built from
+go mod tidy
+cd ts && npm install @lesomnus/payday@^0.2.0 @lesomnus/grpc-dgram@^0.1.4
+```
+
+`npm install` of a named package does not run the page's own `postinstall`. If your
+`ts/package.json` has one, run `npm ci` after it. From here on `reasonOf`,
+`violations` and `retryAfter` find in a sandbox what they find against a server.
+
+**2. The doors**, in `wasm/main.go`. `box.transport` is to serve what your real
+server serves, with `Patch` and `Apply` closed, and `box.dev` the same with the two
+open ([the guide](guide/client.md#the-two-doors-of-a-sandbox)). Make the server in a
+function of its unary chain, and call it twice:
+
+```go
+asked := []grpc.UnaryServerInterceptor{ /* what is in grpcx.ChainUnary today */ }
+unary := grpcx.ChainUnary(append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed())))
+files := s.Files(ctx, unary)
+
+door := func(unary grpc.UnaryServerInterceptor) *drpc.Server {
+	srv := drpc.NewServer(gw /* and its interceptors, as today */)
+	// Every registration there is today: the services, the files' bridge, ResourceService.
+	return srv
+}
+gw.Door("dev", door(grpcx.ChainUnary(asked)))
+log.Fatal(gw.Serve(ctx, door(unary)))
+```
 
 - **A page that writes with `Patch` or `Apply` through `box.transport`** is refused
-  `Unimplemented`, `METHOD_CLOSED`, once `wasm/main.go` closes them as below, as
-  your real server refuses it already. Call an RPC of your own from a screen, and
-  use `box.dev` for a test's setup or the developer panel.
-- **`wasm/main.go` is yours, and has one door until you give it the other.** Until
-  then `box.transport` has the two open and every call on `box.dev` fails
-  `Unavailable`, "the sandbox server has no `dev` door". Move `grpc-dgram` first,
-  with `go get github.com/lesomnus/grpc-dgram@011355bfb7cf` or later, the commit
-  npm's `@lesomnus/grpc-dgram` 0.1.4 was built from. Then make the
-  server in a function of its interceptors, and call it twice:
+  `Unimplemented`, `METHOD_CLOSED`, from then on, as your real server refuses it
+  already. Call an RPC of your own from a screen, and use `box.dev` for a test's
+  setup or the developer panel.
+- **Until you do it**, `box.transport` has the two open and every call on `box.dev`
+  fails `Unavailable`, "the sandbox server has no `dev` door".
 
-  ```go
-  door := func(unary ...grpc.UnaryServerInterceptor) *drpc.Server {
-  	srv := drpc.NewServer(gw, drpc.ChainUnaryInterceptor(unary...), /* the stream interceptors */)
-  	// register every service, and the files' bridge
-  	return srv
-  }
-  gw.Door("dev", door(asked...)) // the interceptors there are today
-  log.Fatal(gw.Serve(ctx, door(append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed()))...)))
-  ```
+**3. The descriptor**, a new `ts/src/sandbox-server.ts`, which takes from
+`sandbox.ts` everything that says which server it is:
 
-  `internal/apptest/wasm/main.go` in payday is a whole one.
-- **The page needs `@lesomnus/grpc-dgram` 0.1.4 or later**: `cd ts && npm install
-  @lesomnus/grpc-dgram@^0.1.4`. With it `reasonOf`, `violations` and `retryAfter`
-  find in a sandbox what they find against a server. Its Go half is
-  `github.com/lesomnus/grpc-dgram` at `011355bfb7cf`: move the two together, whether
-  or not you add the door.
-- **`<Devtools>` in a sandbox takes `dev`**, or its edits are refused with the page's:
-  `dev={withHeaders(box.dev, { authorization })}`.
-- **A `Sandbox` your tests make by hand** needs a `dev`, or does not compile.
+```ts
+import type { Server } from '@lesomnus/payday/sandbox'
+
+import worker from './sandbox-worker.ts?worker&url'
+
+export const server: Server = {
+	name: 'your-app', // the `name` in `opts` today: another one starts a shared sandbox's data empty
+	worker,
+	url: import.meta.env.BASE_URL + 'app.wasm',
+	wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js',
+}
+```
+
+In `sandbox.ts`, drop the import of the worker, import `server` from
+`./sandbox-server.js`, and leave in `opts` only `server` and the `mode` that is there.
+`url`, `worker` and `wasmExec` beside a `server` are refused as it starts, so take the
+`url` parameter out of `start` there too. A page that calls the package's `start`
+itself says `start({ server })`. Nothing fails if you leave this for later:
+`start({ worker, url, name })` is the same start.
+
+**4. The developer panel**, if the page draws one, takes `dev`, or its edits are
+refused as the page's own are:
+
+```tsx
+<Devtools entities={entities} registry={events} dev={withHeaders(box.dev, { authorization })} />
+```
+
+`withHeaders` is from `@lesomnus/payday/sandbox`. A new app's page draws the panel in
+the sandbox. To have it in yours, give `Backend` in `main.tsx` a `panel?(who: string):
+ReactNode`, draw `{b.panel?.(who)}` after `<Page>`, and answer it from
+`sandbox-page.tsx`.
+
+A `Sandbox` your tests make by hand needs a `dev`, or does not compile. To see each
+file whole, run `pd new` and `pd sandbox init` into a scratch directory.
 
 ## `Opts.worker` of the sandbox may be absent
 
@@ -185,9 +231,8 @@ you do not make until you add it, and `valid.Ready` makes it with the version.
 **It applies to you** if your app has a page. `^0.1.x` in `ts/package.json` does
 not take 0.2.0 at an `npm update`. 0.2.0 is the floor, so `go tool pd upgrade`
 moves the page to `^0.2.0`, and `pd doctor` names one that is below it. Deploy the
-server on this payday before the page. A page with the sandbox needs
-`@lesomnus/grpc-dgram` 0.1.4 or later beside it, and its server the Go half of that
-one: `go get github.com/lesomnus/grpc-dgram@011355bfb7cf`.
+server on this payday before the page. A page with a sandbox needs
+`@lesomnus/grpc-dgram` 0.1.4 beside it, and [more](#a-sandbox-has-a-descriptor-and-two-doors).
 
 What it has that 0.1.15 does not:
 
@@ -287,7 +332,8 @@ sandbox (`VITE_PAYDAY_SANDBOX=shared`) is called `payday`, and so is every other
 app's: of two served in turn at `localhost:5173`, each starts the other's data
 again, and while a tab of the first is open a tab of the second reaches the
 first's server. `pd sandbox init` writes the name now, and refuses an app that
-has a sandbox, so add the line:
+has a sandbox, so say it in [the descriptor](#a-sandbox-has-a-descriptor-and-two-doors),
+or until you have one in `opts`:
 
 ```ts
 export const opts: Opts = {
@@ -1316,23 +1362,20 @@ change for a page that already has a sandbox:
 Nothing makes a page written before take them, and `pd doctor` does not look.
 `pd sandbox init` refuses an app that has a sandbox, so to have them, run `pd
 new` and `pd sandbox init` into a scratch directory and take from it:
-`ts/src/sandbox-page.tsx` as it is; `opts` and `follow` from `ts/src/sandbox.ts`,
-with `start` calling `follow`; and from `ts/src/main.tsx` the `Backend`
-interface, `direct`, the `backend` line and the three places `boot` reads it
--- the transport, `...b.files` and `b.store(...)`. The page needs
-`@lesomnus/payday` 0.1.14, the first with `@lesomnus/payday/react/sandbox`.
+`ts/src/sandbox-server.ts` and `ts/src/sandbox-page.tsx` as they are; `opts` and
+`follow` from `ts/src/sandbox.ts`, with `start` calling `follow`; and from
+`ts/src/main.tsx` the `Backend` interface, `direct`, the `backend` line and the
+four places `boot` reads it -- the transport, `...b.files`, `b.store(...)` and
+`b.panel?.(who)`. [The entry above](#a-sandbox-has-a-descriptor-and-two-doors) has
+the packages it needs.
 
 A sandbox page built with `vite build` never ran: the worker was named with
 `new URL('./sandbox-worker.ts', import.meta.url)`, which `vite build` inlines
 as the file's TypeScript, and the worker's build dropped
 `@lesomnus/grpc-dgram/wasm/worker`, whose package said through 0.1.2 that it
-has no side effects. The dev server showed neither. For a build, take from the
-same scratch app the `import worker from './sandbox-worker.ts?worker&url'` in
-`sandbox.ts` in place of the `new URL(...)`, and install
-`@lesomnus/grpc-dgram` 0.1.3 or later (`cd ts && npm install
-@lesomnus/grpc-dgram@^0.1.3`), the first that says that module has side
-effects. `vite.config.ts` needs nothing new. `pd doctor` names a page below
-0.1.3.
+has no side effects. The dev server showed neither. The `import worker from
+'./sandbox-worker.ts?worker&url'` in `sandbox-server.ts` and the packages' floors
+are what a build needs, and `vite.config.ts` needs nothing new.
 
 ## `ReadAccess` reads `scp` when there is no `scope`
 

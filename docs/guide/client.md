@@ -727,8 +727,9 @@ look at. No real server has it, so a screen that calls it works in the sandbox a
 nowhere else. It connects at its first call, in any tab, and `reachable`, a reset and
 a change of the tab running the server cut it with the other.
 
-The doors are made in `wasm/main.go`. On a server with no `dev` door a call on
-`box.dev` fails `Unavailable` and says there is none.
+The doors are made in `wasm/main.go`, and `pd sandbox init` writes both. On a
+server with no `dev` door a call on `box.dev` fails `Unavailable` and says there is
+none.
 
 ### Two people at once: one server for every tab
 
@@ -918,11 +919,12 @@ const backend: Promise<Backend> = import.meta.env.VITE_PAYDAY_SANDBOX ? import('
 ```
 
 `sandboxed()` starts the sandbox behind `SandboxScreen`, in a React root of its
-own beside the page's, and answers the three things a page on it has that a
-page against a server does not: the transport, calling as whoever signed in;
-`box.assets` for the file client; and the store's name with the generation in
-it. The screen covers the window until there is a server, so the page renders
-as it does against one. `main.tsx` is replaced only when it is still what
+own beside the page's, and answers the four things a page on it has that a
+page against a server does not: `box.transport`, calling as whoever signed in;
+`box.assets` for the file client; the store's name with the generation in
+it; and [the panel](#8-the-panel), writing over `box.dev`, which `main.tsx` draws
+inside its `Provider`. The screen covers the window until there is a server, so
+the page renders as it does against one. `main.tsx` is replaced only when it is still what
 `pd new` wrote; otherwise `pd sandbox init` prints the line. Write
 `import.meta.env.VITE_PAYDAY_SANDBOX` and not `import.meta.env['…']`: Vite
 replaces the property and not the index, and a branch on an index is one the
@@ -952,7 +954,8 @@ if (import.meta.env.VITE_PAYDAY_SANDBOX) {
 }
 ```
 
-**We recommend mounting [Devtools](#8-the-panel) in sandbox builds.** Put it
+**We recommend mounting [Devtools](#8-the-panel) in sandbox builds**, as the page
+`pd sandbox init` wires does. In a page of your own, put it
 inside the app’s Payday `Provider`, alongside the page. If the sandbox screen
 and overlay use a separate React root, keep Devtools in the root that owns
 the store. Open the **payday** handle at the bottom to compare the current
@@ -1049,9 +1052,8 @@ is one variable for both questions:
 - [ ] A demo is a static build on the sandbox: `VITE_PAYDAY_SANDBOX=shared npm
   run build`, and `dist/` served with the headers below — `npm run preview`
   sends them. The worker is a build of its own there, so the template names it
-  with `?worker&url`, and `@lesomnus/grpc-dgram` is 0.1.3 or later, the first
-  that keeps its worker module in that build; below it the page waits at
-  *Starting the server* for good.
+  with `?worker&url` in `sandbox-server.ts`, and `@lesomnus/grpc-dgram` is 0.1.4
+  or later, which keeps its worker module in that build.
 - [ ] `start()` in `sandbox.ts`, for a page or a script that starts the sandbox
   itself, reads only the mode: anything but `shared` is a server per tab.
 
@@ -1094,7 +1096,7 @@ new` writes does not open.
   kept out of pre-bundling, or for [the plugin](#the-vite-settings-as-a-plugin)
   that sets both; it does not ask a host what it sends. Its other
   three checks are the worker's two imports in one file, `ts/public/wasm_exec.js`
-  being the toolchain's, and `@lesomnus/grpc-dgram` at 0.1.3 or later
+  being the toolchain's, and `@lesomnus/grpc-dgram` at 0.1.4 or later
   ([getting one](../client.md#getting-one)).
 
 **When the data is kept, and when it starts again** (`shared`;
@@ -1285,21 +1287,23 @@ A window on the rows the server answers with and on what the store believes,
 in the page, without a network tab — which a sandbox does not have, since its
 calls travel a message port to a Worker.
 
-We recommend including the panel whenever you build a sandbox. Add it to the
-page yourself after `pd sandbox init`. Use the same build flag that starts the
-sandbox so the ordinary build can drop the panel. The generated Vite setup
-uses `VITE_PAYDAY_SANDBOX`.
+We recommend including the panel whenever you build a sandbox. The page `pd
+sandbox init` wires has it, in `ts/src/sandbox-page.tsx`, and a build for a real
+server has none of it. In a page of your own, use the same build flag that starts
+the sandbox, so that the ordinary build can drop the panel; `box` here is the
+started sandbox, and `who` who the page calls as:
 
 ```tsx
 import { Provider } from '@lesomnus/payday/react'
 import { Devtools } from '@lesomnus/payday/react/devtools'
+import { withHeaders } from '@lesomnus/payday/sandbox'
 import { entities } from '../gen/entities.js'
 import { events } from '../gen/events.js'
 
 <Provider app={app}>
 	<Page />
 	{import.meta.env.VITE_PAYDAY_SANDBOX && (
-		<Devtools entities={entities} registry={events} />
+		<Devtools entities={entities} registry={events} dev={withHeaders(box.dev, { authorization: `Plain ${who}` })} />
 	)}
 </Provider>
 ```
