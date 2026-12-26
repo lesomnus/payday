@@ -396,7 +396,7 @@ export class Queries {
 	private flushing: Promise<void> = Promise.resolve()
 	private next: Promise<void> | undefined
 
-	/** The wait a server asked for, while there is one; see [Queries.hold]. */
+	/** The timer of the wait a server asked for, while there is one; see [Queries.later]. */
 	private held: unknown
 
 	/** What [Queries.writes] last answered, and what it was answered from. */
@@ -707,7 +707,9 @@ export class Queries {
 	 * sent.
 	 *
 	 * Nothing is sent while a wait the server asked for is on: the queue is sent
-	 * when it is over, whoever asks in between.
+	 * when it is over, whoever asks in between. The wait is kept with the queue,
+	 * so it holds for every page on the store, whichever of them was told, and
+	 * one that asked meanwhile sends the queue when that page has closed.
 	 *
 	 * Rejects only when the mirror does. What the server says lands in
 	 * [Queries.writes], not here.
@@ -731,10 +733,15 @@ export class Queries {
 	 * one taken back before it was sent.
 	 *
 	 * Under the same lock as sending, so a write is either sent or let go and
-	 * never both.
+	 * never both. And read back first, as for sending: another page may have
+	 * been told to wait since, and the write may be the one that says so; see
+	 * [Writes.drop].
 	 */
 	dismiss(id: string): Promise<void> {
-		return exclusive(this.lockName(), () => this.queue.drop(id))
+		return exclusive(this.lockName(), async () => {
+			await this.queue.reload()
+			await this.queue.drop(id)
+		})
 	}
 
 	/**
@@ -922,11 +929,19 @@ export class Queries {
 		// who it would be sending as.
 		if (this.closed || q.closed) return
 
-		// The server said when to ask again, and [Queries.hold] does.
+		// The server said when to ask again, and [Queries.later] does.
 		if (this.held !== undefined) return
 
 		// Another page on this store may have sent some of these, or kept more.
 		await q.reload()
+
+		// Or been told to wait, which holds for this one too. It asks again
+		// then as well, since the page that was told may be gone by that time.
+		const wait = q.wait()
+		if (wait > 0) {
+			this.later(wait)
+			return
+		}
 
 		const touched = new Set<string>()
 		let sent = false
@@ -1005,7 +1020,7 @@ export class Queries {
 			return (await this.invoke(method, req, saying(headers, reason))) as Message
 		} catch (err) {
 			if (unjudged(err)) {
-				this.hold(err)
+				await this.hold(err)
 				return undefined
 			}
 
@@ -1064,7 +1079,7 @@ export class Queries {
 		} catch (err) {
 			if (!unjudged(err)) return undefined
 
-			this.hold(err)
+			await this.hold(err)
 			return null
 		}
 	}
@@ -1073,12 +1088,27 @@ export class Queries {
 	 * hold keeps the queue where it is for as long as the refusal says to wait,
 	 * and sends it after.
 	 *
+	 * Kept with the queue, because the next to send may be another page; see
+	 * [Writes.hold].
+	 */
+	private async hold(err: unknown): Promise<void> {
+		const asked = retryAfter(err)
+		if (asked === undefined) return
+
+		const ms = Math.min(asked, MAX_WAIT)
+		const from = Date.now()
+		this.later(ms)
+		await this.queue.hold({ from, until: from + ms })
+	}
+
+	/**
+	 * later sends the queue in `ms`, and nothing from here before that.
+	 *
 	 * On a timer and not on the next call that comes back, as [Queries.resume]
 	 * is: a page that is rate-limited is online, and may make no other call.
 	 */
-	private hold(err: unknown): void {
-		const ms = retryAfter(err)
-		if (ms === undefined || this.closed || this.held !== undefined) return
+	private later(ms: number): void {
+		if (this.closed || this.held !== undefined) return
 
 		this.held = setTimeout(() => {
 			this.held = undefined
