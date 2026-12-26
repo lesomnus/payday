@@ -28,6 +28,21 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## The past's lock records the `oneof` of each field
+
+**It applies to you** if your app declares a past: `pd gen` writes
+`proto/<pkg>/payday/past.lock` again, with a `version` and the `oneof` of each
+field in one, and `pd gen --check` fails until that is committed. Run `pd gen` on
+this payday before you change an event message, and commit the lock: the
+generation that first writes the `oneof`s has nothing to compare them with, so it
+does not refuse a field moved into one in the same change.
+
+After it, a field of an event message put in a `oneof` it was not in is refused,
+and so is a `oneof` renamed; a new field in a `oneof`, and a field taken out of one,
+are not. If you put two existing fields in one `oneof` earlier, nothing says so: a
+row that holds both does not read. Take them out of it again, which is allowed
+([the lock](guide/past.md#4-the-lock)).
+
 ## v0.2.0 (2026-12-26)
 
 Every entry below is in this release.

@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "kinds": {
     "app.MachineStarted": "app.MachineStarted",
     "correct": "app.Corrected",

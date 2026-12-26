@@ -216,6 +216,12 @@ which is longer than any version of the code. So:
   bytes moved_by = 2 [json_name = "by"];
   ```
 
+- **A field never goes into a `oneof` it was not in**, whether it was in none or
+  in another. A row written while two fields were apart may hold both, and
+  protobuf refuses the JSON of a message that holds two members of one `oneof`.
+  A `oneof` may take a field that is new, and a field may be taken out of one: a
+  row holds one member of it at most, which reads the same out of it. It does
+  not go back in, since a row written since may hold it beside the others.
 - **A value of an enum one holds is never renamed or removed.** JSON writes an
   enum by its name.
 - **A kind is never dropped, nor moved to another message.** Its rows were
@@ -243,6 +249,7 @@ hold, and of what a row of each message holds. In part:
 
 ```json
 {
+  "version": 1,
   "kinds": {
     "robot.move": "app.RobotMoved",
     "robot.park": "app.RobotParked",
@@ -255,7 +262,8 @@ hold, and of what a row of each message holds. In part:
     },
     "app.RobotParked": {
       "1": {"json": "robot", "kind": "bytes"},
-      "2": {"json": "bay", "kind": "bytes"}
+      "2": {"json": "bay", "kind": "bytes", "oneof": "where"},
+      "3": {"json": "road", "kind": "string", "oneof": "where"}
     }
   },
   "enums": {
@@ -266,8 +274,9 @@ hold, and of what a row of each message holds. In part:
 
 Each kind with the full name of its message; each message once, however many
 kinds hold it, and each of its fields by number, with its JSON name, its kind,
-the message or enum it holds, and whether it is a list or a map -- of a map,
-the kind of its key; every message an event message holds, recorded the same
+the message or enum it holds, whether it is a list or a map -- of a map, the
+kind of its key -- and the name of the `oneof` it is in, if it is in one (a
+proto3 `optional` field is in none); every message an event message holds, recorded the same
 way; and every enum one holds, by number, with the name a row is written with.
 Protobuf's own types are named and not looked inside.
 
@@ -279,10 +288,12 @@ what is new added. It **only adds**:
 | a kind, a message, a field, an enum's value | added |
 | a kind a message takes beside the ones it holds | added: the rows of the others read as they did |
 | a field renamed, its `json_name` kept | no change, as it is none to a row |
+| a field taken out of its `oneof` | recorded as in none |
 | a kind dropped -- by its message, or with it, or by naming kinds where it named none | refused |
 | a kind another message declares now | refused: its rows hold the one it was |
 | a message an event message held, gone | refused |
 | a field removed, or changed in its JSON name, its kind, its type, or whether it is a list or a map | refused |
+| a field in a `oneof` it was not in: it was in none, or in another, or the `oneof` was renamed | refused |
 | an enum's value removed or renamed | refused |
 
 A schema refused is refused before any code is generated from it, with a line
@@ -296,6 +307,12 @@ what this schema no longer declares as it was. ...
   app.RobotMoved (2): was written as "from", and is "origin" now
   kind "robot.unpark": its rows hold app.RobotParked, and no message declares it now
 ```
+
+**A lock with no `version` does not say which `oneof` a field is in**, so a field
+that was always in its `oneof` and one put there in this change look alike. So the generation that reads it checks everything above but
+that, and writes the `oneof` of every field as the schema has it then, which
+every generation after is held to. Run `pd gen` once with the event messages as
+they are, and commit the lock, before a change that touches a `oneof`.
 
 A key the lock does not know is refused rather than dropped: the lock is
 written back, and one dropped on the way in is a record gone without a word.
