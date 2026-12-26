@@ -763,6 +763,50 @@ describe('when a stream is opened again', () => {
 			expect(at.list).toHaveLength(4)
 		})
 
+		it('is not read for being shown again before the wait it was told of is over', async () => {
+			const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+			vi.stubGlobal('document', page)
+			const turn = (to: string) => {
+				page.visibilityState = to
+				page.dispatchEvent(new Event('visibilitychange'))
+			}
+			const later = new ConnectError('too many', Code.ResourceExhausted, undefined, [
+				{ desc: RetryInfoSchema, value: { retryDelay: { seconds: 30n, nanos: 0 } } },
+			])
+
+			lists = [later, later, 'ok']
+			every(5_000)
+			await pass(1_000)
+			turn('hidden')
+			await pass(1_000)
+			turn('visible')
+			expect(vi.getTimerCount()).toBe(1)
+
+			// Back and forth plans it anew each time, and it is still one read.
+			turn('hidden')
+			expect(vi.getTimerCount()).toBe(0)
+			turn('visible')
+			await pass(32_999)
+			expect(reads()).toEqual([0])
+
+			// Shown the moment the planned one is due, it is that one.
+			vi.setSystemTime(Date.now() + 1)
+			turn('hidden')
+			turn('visible')
+			await pass(1_000)
+			expect(reads()).toEqual([0, 35_000])
+
+			// Shown once the wait is over, though not yet the interval after it,
+			// it is read at once, as with no wait at all.
+			turn('hidden')
+			await pass(30_000)
+			turn('visible')
+			await pass(0)
+			expect(reads()).toEqual([0, 35_000, 66_000])
+			await pass(4_999)
+			expect(at.list).toHaveLength(3)
+		})
+
 		it('is not read once nobody draws it, or its caller has signed out', async () => {
 			every(5_000)()
 			await pass(60_000)
