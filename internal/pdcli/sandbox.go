@@ -37,19 +37,20 @@ var sandboxTree embed.FS
 const DirWasm = "wasm"
 
 // DgramFloor is the oldest `@lesomnus/grpc-dgram` a sandbox's page may have:
-// the first whose `package.json` says `@lesomnus/grpc-dgram/wasm/worker` has
-// side effects. Through 0.1.2 it said `"sideEffects": false` of the whole
-// package, and that module is nothing but a side effect -- importing it is what
-// makes the worker serve -- so `vite build` with VITE_PAYDAY_SANDBOX set drops
-// the import `sandbox-worker.ts` is for, and the page waits at "starting the
-// server" for a worker that never answers, with nothing in either console. The
-// dev server does not shake modules and does not show it. Until 0.1.3 the
-// template's `vite.config.ts` carried a plugin that said it for that one
-// module; the package says it now, and the plugin is gone.
+// the first whose worker knows doors, and the one `@lesomnus/payday` at
+// [PageFloor] asks for. On an older one `box.dev` is served by the `app` door,
+// which refuses the panel's edits, and a refusal arrives without its details,
+// so `violations` and `reasonOf` find nothing in a sandbox.
+//
+// Every version from here on also says in its `package.json` that
+// `@lesomnus/grpc-dgram/wasm/worker` has side effects, which 0.1.2 did not:
+// importing that module is what makes the worker serve, and a `vite build` that
+// drops the import leaves a page waiting at "starting the server" for good. The
+// template's `vite.config.ts` has no plugin that keeps it because of this floor.
 //
 // `pd doctor` checks for it; it is not in [Floors], which are held to the page
 // `pd new` writes, and that page has no sandbox.
-const DgramFloor = "0.1.3"
+const DgramFloor = "0.1.4"
 
 // PageFloor is the `@lesomnus/payday` the steps of `pd sandbox init` install,
 // and the oldest a sandbox's page is held to. What `ts/src/sandbox-page.tsx`
@@ -364,8 +365,10 @@ make it:
     %s
 
 src/sandbox-page.tsx is the rest: payday's loading screen and corner overlay,
-and the transport, the file client's address and the store's name a page on the
-sandbox has. A main.tsx with no `+"`Backend`"+` is from before it; see docs/migrating.md.`,
+and the transport, the file client's address, the store's name and the developer
+panel a page on the sandbox has. The panel is drawn where main.tsx says
+`+"`{b.panel?.(who)}`"+`, inside its Provider. A main.tsx with no `+"`Backend`"+`, or
+with no `+"`panel`"+` in it, is from before one of them; see docs/migrating.md.`,
 		s.Layout.Rel("ts", "src", "main.tsx"), pageSandbox), nil
 }
 

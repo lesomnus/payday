@@ -188,28 +188,26 @@ func TestTheFiveWaysASandboxGoesQuietlyWrong(t *testing.T) {
 		x.Contains(got, "one realm")
 	})
 
-	t.Run("a grpc-dgram whose worker a build drops", func(t *testing.T) {
+	t.Run("a grpc-dgram from before there were doors", func(t *testing.T) {
 		x := require.New(t)
 		dir, l := sandboxed(t, x)
 
-		// 0.1.2 says its worker module has no side effects: a `vite build` of
-		// the page never serves. Declared and not installed: read at the
-		// lowest the range admits.
+		// The worker of 0.1.3 reads past a door's name. Declared and not
+		// installed: read at the lowest the range admits.
 		p := filepath.Join(dir, "ts", "package.json")
 		b, err := os.ReadFile(p)
 		x.NoError(err)
 		b = []byte(strings.Replace(string(b), `"dependencies": {`, `"dependencies": {
-		"@lesomnus/grpc-dgram": "^0.1.2",`, 1))
+		"@lesomnus/grpc-dgram": "^0.1.3",`, 1))
 		x.NoError(os.WriteFile(p, b, 0o644))
 
 		got := found(t, l)
-		x.Contains(got, "@lesomnus/grpc-dgram 0.1.2")
-		x.Contains(got, "no side effects")
-		x.Contains(got, "starting the server")
+		x.Contains(got, "@lesomnus/grpc-dgram 0.1.3, older than "+pdcli.DgramFloor)
+		x.Contains(got, "`box.dev` by the `app` door")
 		x.Contains(got, "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor)
 
 		// And the floor is not reported of a page at it.
-		x.NoError(os.WriteFile(p, []byte(strings.Replace(string(b), "^0.1.2", "^"+pdcli.DgramFloor, 1)), 0o644))
+		x.NoError(os.WriteFile(p, []byte(strings.Replace(string(b), "^0.1.3", "^"+pdcli.DgramFloor, 1)), 0o644))
 		x.NotContains(found(t, l), "grpc-dgram")
 	})
 

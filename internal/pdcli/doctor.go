@@ -260,10 +260,9 @@ func doctorVersions(ctx context.Context, l Layout) []Finding {
 //     half of the Go runtime and is version-coupled to the compiler, so a copy
 //     that was right once goes wrong at the next toolchain bump -- silently,
 //     since nothing about it is checked at build time.
-//   - a `@lesomnus/grpc-dgram` older than [DgramFloor], which says the module
-//     that makes the worker serve has no side effects. A `vite build` with
-//     VITE_PAYDAY_SANDBOX set drops it, and the symptom is a page that waits
-//     at "starting the server" for good.
+//   - a `@lesomnus/grpc-dgram` older than [DgramFloor], whose worker reads past
+//     the name of a door. The symptom is a developer panel whose edits are
+//     refused as the page's own would be, on a server that has the door.
 //
 // None of it runs for an app with no sandbox, which is most of them.
 func doctorSandbox(ctx context.Context, l Layout) []Finding {
@@ -331,8 +330,8 @@ func doctorSandbox(ctx context.Context, l Layout) []Finding {
 		if h, ok := page["@lesomnus/grpc-dgram"]; ok {
 			if v := h.Version(); v != "" && older(v, DgramFloor) {
 				vs = append(vs, Finding{
-					What: fmt.Sprintf("%s has @lesomnus/grpc-dgram %s, which says @lesomnus/grpc-dgram/wasm/worker has no side effects: a `vite build` with VITE_PAYDAY_SANDBOX set drops the worker's import of it, and the page waits at \"starting the server\" for good",
-						l.Rel("ts", "package.json"), v),
+					What: fmt.Sprintf("%s has @lesomnus/grpc-dgram %s, older than %s: its worker serves `box.dev` by the `app` door, so the developer panel's edits are refused, and a refusal in the sandbox arrives without its details",
+						l.Rel("ts", "package.json"), v, DgramFloor),
 					Fix: "cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor,
 				})
 			}
