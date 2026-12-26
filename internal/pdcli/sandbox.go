@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 )
@@ -68,6 +70,14 @@ const PageFloor = "0.2.0"
 // question with no answer.
 type Sandbox struct {
 	Layout Layout
+
+	// Deny is what else [Sandbox.Build] refuses to link, beside [engines]: an
+	// import path each, where `...` is any part of one, as `go list` has it.
+	Deny []string
+
+	// Out is the directory [Sandbox.Build] writes into, as the working
+	// directory names it, or empty for the app's `ts/public`.
+	Out string
 }
 
 // ErrSandbox is a working copy this cannot be written into.
@@ -119,12 +129,6 @@ func (s Sandbox) Init() ([]string, error) {
 		return nil, err
 	}
 
-	data := struct{ Module, Pkg, Name string }{
-		Module: l.Module,
-		Pkg:    l.Pkg,
-		Name:   name(l.Module),
-	}
-
 	// The vite configuration is decided before anything is written, so that a
 	// working copy this cannot finish is one nothing was written into.
 	vite, viteWhy, err := s.vite()
@@ -140,13 +144,99 @@ func (s Sandbox) Init() ([]string, error) {
 		return nil, err
 	}
 
-	err = fs.WalkDir(sandboxTree, "template-sandbox", func(p string, d fs.DirEntry, err error) error {
+	if err := s.write("template-sandbox", func(rel string) bool {
+		return (rel != "ts/vite.config.ts" || vite) && (rel != "ts/.gitignore" || ignore)
+	}); err != nil {
+		return nil, err
+	}
+
+	if page != nil {
+		if err := os.WriteFile(l.Path("ts", "src", "main.tsx"), page, 0o644); err != nil {
+			return nil, err
+		}
+	}
+
+	vs := s.steps(viteWhy)
+	if pageWhy != "" {
+		vs = append(vs, "", "# "+strings.ReplaceAll(pageWhy, "\n", "\n# "))
+	}
+	if ignoreWhy != "" {
+		vs = append(vs, "", "# "+strings.ReplaceAll(ignoreWhy, "\n", "\n# "))
+	}
+
+	return vs, nil
+}
+
+// InitSchema is `pd sandbox init --schema`: [DirSchema] alone, into an app
+// whose sandbox was written before there was one, and what is left to type.
+//
+// `wasm/main.go` is the app's and is not edited: the line that loads the
+// script is said. Without one it is refused, since what it would leave is a
+// `wasm/` that [Sandbox.Init] takes for a sandbox.
+func (s Sandbox) InitSchema() ([]string, error) {
+	l := s.Layout
+
+	if _, err := os.Stat(l.Path(DirWasm, "main.go")); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+
+		return nil, ErrSandbox{
+			What: fmt.Sprintf("%s is not there, so this app has no sandbox to give a schema", l.Rel(DirWasm, "main.go")),
+			Fix:  "`pd sandbox init` without --schema writes the whole of one",
+		}
+	}
+	if _, err := os.Stat(l.Path(DirSchema)); err == nil {
+		return nil, ErrSandbox{
+			What: fmt.Sprintf("%s is already there", l.Rel(DirSchema)),
+			Fix:  fmt.Sprintf("delete %s to have it written again", l.Rel(DirSchema)),
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	if err := s.write("template-sandbox/"+DirSchema, func(string) bool { return true }); err != nil {
+		return nil, err
+	}
+
+	return []string{
+		"go mod tidy",
+		"",
+		"# the tables, as a script. Again after every change to the schema; `go test",
+		"# ./...` fails until it is.",
+		writeSchema,
+		"",
+		"# then, in " + l.Rel(DirWasm, "main.go") + ", import " + l.Module + "/" + DirSchema + " in place of",
+		"# " + l.Module + "/" + DirEnt + "/migrate, and make the tables with",
+		"#",
+		"#     schema.Load(ctx, s.Db)",
+		"go tool pd sandbox build .",
+	}, nil
+}
+
+// DirSchema is the sandbox's tables, as one SQL script and what loads it.
+const DirSchema = DirWasm + "/schema"
+
+// writeSchema is what writes the script from the app's schema.
+const writeSchema = "PDTEST_UPDATE=1 go test ./" + DirSchema
+
+// write writes the files under `root` of [sandboxTree] that `keep` says, each
+// where the app has it.
+func (s Sandbox) write(root string, keep func(rel string) bool) error {
+	l := s.Layout
+	data := struct{ Module, Pkg, Name string }{
+		Module: l.Module,
+		Pkg:    l.Pkg,
+		Name:   name(l.Module),
+	}
+
+	return fs.WalkDir(sandboxTree, root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 
 		rel := strings.TrimPrefix(p, "template-sandbox/")
-		if rel == "ts/vite.config.ts" && !vite || rel == "ts/.gitignore" && !ignore {
+		if !keep(rel) {
 			return nil
 		}
 
@@ -177,25 +267,6 @@ func (s Sandbox) Init() ([]string, error) {
 
 		return os.WriteFile(out, b, 0o644)
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	if page != nil {
-		if err := os.WriteFile(l.Path("ts", "src", "main.tsx"), page, 0o644); err != nil {
-			return nil, err
-		}
-	}
-
-	vs := s.steps(viteWhy)
-	if pageWhy != "" {
-		vs = append(vs, "", "# "+strings.ReplaceAll(pageWhy, "\n", "\n# "))
-	}
-	if ignoreWhy != "" {
-		vs = append(vs, "", "# "+strings.ReplaceAll(ignoreWhy, "\n", "\n# "))
-	}
-
-	return vs, nil
 }
 
 // ignore reports whether `ts/.gitignore` may be written, and what to say when
@@ -357,6 +428,12 @@ func (s Sandbox) steps(viteWhy string) []string {
 		// The new wasm entry point also imports payday's SQLite wasm driver;
 		// its transitive dependencies may not be in the app's sums yet.
 		"go mod tidy",
+		"",
+		"# the sandbox's tables, as a script in wasm/schema/schema.sql: a page links",
+		"# no migration engine. Again after every change to the schema; `go test",
+		"# ./...` fails until it is.",
+		writeSchema,
+		"",
 		"cd ts && npm install @lesomnus/grpc-dgram@^" + DgramFloor + " sqlite3-wasm-go @lesomnus/payday@^" + PageFloor + " && cd ..",
 		"",
 		"# the module, in ts/public/app.wasm, and beside it wasm_exec.js: the JS",
@@ -400,8 +477,13 @@ type Built struct {
 // -- the toolchain's `wasm_exec.js` copied into `ts/public/`, and the app's
 // [DirWasm] entry point compiled for `js/wasm` to `ts/public/app.wasm`.
 //
-// It is the two lines `pd sandbox init` used to print, and nothing more: the
-// same tag, the same paths. It is a command because a tool that starts the
+// Both go into [Sandbox.Out] instead when it is set, which is for a page that
+// is not this app's: one that starts this app's sandbox beside another's, whose
+// `ts/public` has an `app.wasm` already. A directory and not a file, since the
+// two are one build and the second app's `wasm_exec.js` may be another Go's.
+//
+// What it would link is looked at first ([Sandbox.links]), and a sandbox that
+// carries an engine of a process is not built. It is a command because a tool that starts the
 // page itself runs an install step and then the dev server, and two lines
 // with a `$(...)` in them are a script every app wrote for itself, or did
 // not.
@@ -434,9 +516,26 @@ func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) 
 		}
 	}
 
+	if err := s.links(ctx, stderr); err != nil {
+		return Built{}, err
+	}
+
+	dir := l.Path("ts", "public")
 	out := Built{
 		Exec:   l.Rel("ts", "public", "wasm_exec.js"),
 		Module: l.Rel("ts", "public", "app.wasm"),
+	}
+	if s.Out != "" {
+		// Absolute, because the compiler is run in the app's directory and
+		// this was said in another.
+		v, err := filepath.Abs(s.Out)
+		if err != nil {
+			return Built{}, err
+		}
+
+		dir = v
+		out.Exec = filepath.ToSlash(filepath.Join(s.Out, "wasm_exec.js"))
+		out.Module = filepath.ToSlash(filepath.Join(s.Out, "app.wasm"))
 	}
 
 	env := exec.CommandContext(ctx, "go", "env", "GOROOT")
@@ -451,10 +550,10 @@ func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) 
 	if err != nil {
 		return Built{}, err
 	}
-	if err := os.MkdirAll(l.Path("ts", "public"), 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Built{}, err
 	}
-	if err := os.WriteFile(l.Path("ts", "public", "wasm_exec.js"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "wasm_exec.js"), b, 0o644); err != nil {
 		return Built{}, err
 	}
 
@@ -465,28 +564,132 @@ func (s Sandbox) Build(ctx context.Context, stdout io.Writer, stderr io.Writer) 
 	// `grpc-dgram` rather than `grpc.Server` -- so the code is never reached.
 	// It renders its page with `html/template`, which is most of the 1.4 MB
 	// it costs.
-	build := exec.CommandContext(ctx, "go", "build", "-tags", "grpcnotrace",
-		"-o", l.Path("ts", "public", "app.wasm"), "./"+DirWasm)
+	build := exec.CommandContext(ctx, "go", "build", "-tags", sandboxTags,
+		"-o", filepath.Join(dir, "app.wasm"), "./"+DirWasm)
 	build.Dir = l.Root
 	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	build.Stdout = stdout
 	build.Stderr = stderr
 	if err := build.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.Exited() {
-			return Built{}, exitStatus(exit.ExitCode())
-		}
-
-		return Built{}, fmt.Errorf("go build: %w", err)
+		return Built{}, goFailed("go build", err)
 	}
 
-	fi, err := os.Stat(l.Path("ts", "public", "app.wasm"))
+	fi, err := os.Stat(filepath.Join(dir, "app.wasm"))
 	if err != nil {
 		return Built{}, err
 	}
 	out.Size = fi.Size()
 
 	return out, nil
+}
+
+// sandboxTags is what the module is built with, and so what its imports are
+// read with. [Sandbox.Build] says what the tag is for.
+const sandboxTags = "grpcnotrace"
+
+// goFailed is what a `go` that did not do it is to whoever ran `pd`: its own
+// exit status, since it has said why on the stderr it was given.
+func goFailed(what string, err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.Exited() {
+		return exitStatus(exit.ExitCode())
+	}
+
+	return fmt.Errorf("%s: %w", what, err)
+}
+
+// engines is what a process opens and a page cannot, written as
+// [Sandbox.Deny] is: the migration engine, which the app's own
+// `internal/ent/migrate` brings, and the databases payday has a driver of for a
+// process. The page opens `config/dbsqlite3wasm`.
+var engines = []string{
+	"ariga.io/atlas/...",
+	"github.com/lesomnus/payday/config/dbsqlite3",
+	"github.com/ncruces/go-sqlite3/...",
+	"github.com/lesomnus/payday/config/dbpgx",
+	"github.com/jackc/pgx/...",
+}
+
+// links refuses a sandbox that would carry [engines] or what [Sandbox.Deny]
+// names, saying which imports lead there.
+//
+// Nothing else would. An import is linked whether or not anything calls it, the
+// page works with all of them, and what shows is a download that is megabytes
+// larger. So the graph is read as the build is about to follow it: the same
+// platform, the same tag.
+//
+// The graph, and not what the linker made of it: that is known only from a
+// build with its dump.
+func (s Sandbox) links(ctx context.Context, stderr io.Writer) error {
+	l := s.Layout
+
+	list := exec.CommandContext(ctx, "go", "list", "-tags", sandboxTags, "-deps",
+		"-f", `{{.ImportPath}}{{range .Imports}} {{.}}{{end}}`, "./"+DirWasm)
+	list.Dir = l.Root
+	list.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
+	list.Stderr = stderr
+	b, err := list.Output()
+	if err != nil {
+		return goFailed("go list", err)
+	}
+
+	// The last is the package asked for: `-deps` lists one after everything it
+	// imports.
+	imports := map[string][]string{}
+	root := ""
+	for v := range strings.Lines(string(b)) {
+		vs := strings.Fields(v)
+		root = vs[0]
+		imports[root] = vs[1:]
+	}
+
+	denied := []*regexp.Regexp{}
+	for _, v := range slices.Concat(engines, []string{l.Module + "/" + DirEnt + "/migrate"}, s.Deny) {
+		denied = append(denied, imported(v))
+	}
+
+	// Breadth first, so that the way to a package is a shortest one. What is
+	// behind a denied package is not looked at: it is there because of it.
+	from := map[string]string{root: ""}
+	ways := []string{}
+	for queue := []string{root}; len(queue) > 0; queue = queue[1:] {
+		at := queue[0]
+		if slices.ContainsFunc(denied, func(p *regexp.Regexp) bool { return p.MatchString(at) }) {
+			way := []string{}
+			for v := at; v != ""; v = from[v] {
+				way = append(way, v)
+			}
+			slices.Reverse(way)
+			ways = append(ways, strings.Join(way, "\n      -> "))
+			continue
+		}
+		for _, v := range imports[at] {
+			if _, ok := from[v]; !ok {
+				from[v] = at
+				queue = append(queue, v)
+			}
+		}
+	}
+	if len(ways) == 0 {
+		return nil
+	}
+
+	return ErrSandbox{
+		What: "the sandbox links what a page is not to carry, and was not built:\n\n    " + strings.Join(ways, "\n    "),
+		Fix: "An import is linked whether anything calls it or not. Write it in a package only the\n" +
+			"process imports, as cli/ is in what `pd new` writes; payday's docs/client.md says more.",
+	}
+}
+
+// imported is a pattern of import paths as `go list` reads one: `...` is any
+// text, and `a/...` is `a` as well.
+func imported(pattern string) *regexp.Regexp {
+	re := strings.ReplaceAll(regexp.QuoteMeta(pattern), `\.\.\.`, `.*`)
+	if v, ok := strings.CutSuffix(re, `/.*`); ok {
+		re = v + `(/.*)?`
+	}
+
+	return regexp.MustCompile(`^` + re + `$`)
 }
 
 // name is a module's last segment, folded the way [New] folds it.

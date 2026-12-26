@@ -47,10 +47,11 @@ table is for finding the right one.
 | [`auth`](../auth) | reads a credential and resolves it to a frame: `Plain`, `MTls`, `Bearer`, `Seq`. It does not issue one |
 | [`auth/authoidc`](../auth/authoidc) | reads the token an external provider issued — signature, issuer, audience, expiry — and turns its claims into an identity |
 | [`auth/authsession`](../auth/authsession) | the browser's half: a `POST /session` that sets an opaque cookie, and the handler that reads it back. The app supplies a `Verify` and a `Store` |
-| [`gate`](../gate) | whether a caller may make a call, and which tenants it sees: a `Policy`'s `May` and `Where`. Most of the rule is stated here and enforced in the query. The generated layer over it refuses, whatever a policy says, a generated write of a `global` entity whose schema does not say `writes` (`gate.ErrGlobal`) |
+| [`gate`](../gate) | whether a caller may make a call, and which tenants it sees: a `Policy`'s `May` and `Where`. `Recheck` asks again of a stream that is open. Most of the rule is stated here and enforced in the query. The generated layer over it refuses, whatever a policy says, a generated write of a `global` entity whose schema does not say `writes` (`gate.ErrGlobal`) |
 | [`relation`](../relation) | what a relationship engine (SpiceDB, OpenFGA) says the caller may do to each object: the one-method `Checker` an adapter implements, the `Guard` generated code asks it through, and `pd.RelationNames`, what each entity is called to the engine. It only narrows; a failure is never a yes |
 | [`relation/relationspicedb`](../relation/relationspicedb) | `relation`'s adapter for SpiceDB: a `Checker` that asks one bulk check a call, a `Lister` by its reverse lookup, and a `frame.Sets` for the set at field 3, in the default names. A module of its own, so SpiceDB's client is in no other `go.mod`; [the guide](guide/relationships.md#spicedb-the-reference-adapter) installs it |
 | [`account`](../account) | for an app whose holders are memberships of accounts: a call resolved to the membership of the tenant it names, or the account's only one, and served as the account itself for the methods that are its own. With `pd.AccountResolver`, `pd.Memberships` and `pd.AccountReads` an app is generated |
+| [`tx`](../tx) | several writes in one transaction: `Do` begins one, puts the stack on it, and commits or rolls back |
 | [`seen`](../seen) | what a transaction has already asked about the rows it names, so the gate and the sink ask each question once rather than once per write |
 | [`audit`](../audit) | the trail. A recorder inside the transaction, and a layer serving the trail's own RPCs |
 | [`access`](../access) | the access record: who read or wrote whose personal data, from where, and how it ended. An interceptor, and the writer it hands rows to |
@@ -77,7 +78,8 @@ table is for finding the right one.
 | [`serve`](../serve) | answers on an app's listeners and stops them when it is told to: no new call, what is being answered let end, streams cut, the access record written once more, the loops and the closing bounded beside it |
 | [`config`](../config) | the blocks every app is configured with. An app's own struct holds them, and `xli`'s `cfg` fills it in from the file, the environment and the flags. A block refuses what it cannot do as told -- a negative size or duration, a setting that does nothing without another -- as it is loaded (`Validate`). Opening what they name waits a moment, at start, for a database that cannot be reached yet |
 | [`rename`](../rename) | the tables, columns and indexes an earlier build made under another name -- an entity's the schema renamed -- moved to this build's before a migration looks for them |
-| [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is. And a store that says a newer payday wrote it, or that it is another app's, refused by the migration and by a server; the migration writes what it says |
+| [`valid`](../valid) | an index the schema declares that PostgreSQL left invalid -- a build `CONCURRENTLY` that did not finish -- refused before a migration takes it for made; and a column an earlier build declared that is NOT NULL with no default, refused before every write to its table is. And a store that says a newer payday wrote it, or that it is another app's, refused by the migration and by a server; the migration writes what it says. `valid.Ready` is all a server that does not migrate asks, in one call |
+| [`tables`](../tables) | whose the rows of each table are -- a tenant's, nobody's, or payday's own records -- which `pd gen` writes as `pd.Tables`, a table before every one it refers to, for an app that purges, exports or restores a tenant |
 | [`spin`](../spin) | background work a layer has, found rather than declared |
 | [`asset`](../asset) | the files rows refer to: uploaded over HTTP to a tenant's namespace -- or straight to the bucket, on a store that signs URLs, after the client asked -- claimed for the row's tenant by digest as a write refers to one, from the tenant's own namespace or its own upload to the bucket and nowhere else, downloaded through the app's own interceptors -- or from the bucket -- and erased when the app says so |
 | [`meter`](../meter) | what each tenant holds, measured on a schedule and on request, and handed to the app's sink: the readings of `pd.Meters` and of the app's own meters, and the convention for flows |
@@ -89,11 +91,12 @@ table is for finding the right one.
 | [`page`](../page) | walks a generated `List` page by page, fetching the next only when the iteration needs it |
 | [`resource`](../resource) | the shared Watch service, the guard each row it sends is held to, and the event both of a change's delivery paths carry |
 | [`resource/resourcecel`](../resource/resourcecel) | CEL, the language a Watch filter is written in. A process imports it; a sandbox does not, and is 10 MB lighter for it |
-| [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` an adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
+| [`search`](../search) | how a search compares text -- folded (NFKC, lower case), matched in a mode, an identifier by its hex -- and the two-method `Engine` payday's OpenSearch adapter implements: it is handed documents, and answers candidates -- identifiers, never rows. Every condition of a query is nothing until it says otherwise, and nothing in it counts. And the `Indexer`, the loop that keeps an engine's index from the app's queue, with the versions that make it safe |
 | [`search/searchopensearch`](../search/searchopensearch) | `search`'s engine on OpenSearch with nori, the Korean analyzer: an index of each type behind an alias, every condition of a query a filter, a removal kept as a document so that a late put does not bring a row back, and every ability beside `Engine` -- making the index again and swapping it in, counting, removing a tenant's documents and every index. A module of its own that needs only the standard library and payday; [the guide](guide/search.md#15-opensearch-the-adapter-payday-ships) installs it, and `deploy/opensearch` is its image |
 | [`pderr`](../pderr) | the shape of a refusal: which field, and why; and the reason beside a code that is several causes |
 | [`version`](../version) | what build is running, read from what the toolchain already stamps |
 | [`pdcmd`](../pdcmd) | the commands every app has, ready to mount on your binary |
+| [`pdcmd/trailcmd`](../pdcmd/trailcmd) | `trail`: the archive and the rows checked against what the trail says of them, and what a check found accepted by an operator who looked |
 | [`trail`](../trail) | how long the audit table keeps a row, per kind of thing, and where it goes when it leaves |
 | [`pdtest`](../pdtest) | the half of a test harness that does not know what app it is for |
 
@@ -210,8 +213,9 @@ Everything payday enforces is placed as far left as it goes.
 | the spin lease is named | required config field, for the same reason: without one every process runs every loop — every sweep twice once there are two |
 | a loop one process of a deployment runs has a name of its own | `spin.Run` refuses it under a lease, before anything starts — the name is what the processes agree on |
 | generated code and linked payday agree | `version.SameIn`, refused at `NewSink` |
-| the database is this app's, and no newer payday wrote it | `valid.Store`, before anything is served on it, and `valid.Migrate`, before anything of it is migrated |
-| the database is not behind the schema | `entschema.Check`, before anything is served on it |
+| the database is this app's, and no newer payday wrote it | `valid.Ready`, before anything is served on it, and `valid.Migrate`, before anything of it is migrated |
+| the database is not behind the schema | `valid.Ready` again, which asks `entschema.Check` |
+| two processes do not migrate one PostgreSQL database at once | the lock `valid.Migrate` holds: the second waits |
 | the runtime assumes no file system | CI builds `GOOS=js GOARCH=wasm` |
 | a sandbox links no engine only a process uses | `TestTheSandboxCarriesNoEngine` lists payday's own sandbox under `GOOS=js` — no driver, migration engine or filter language — and `pd new`'s tests hold the template's `cmd` to naming none of them |
 | a sandbox keeps only the methods it calls | `TestTheSandboxLetsTheLinkerPruneMethods` links payday's own sandbox with the linker's dump and fails on any function in it that calls a method by index — which makes the linker keep every exported method of every type converted to an interface, and was 24 MB of it (payday#170) |
@@ -573,7 +577,10 @@ be the one an operator learns to ignore. These make sure there is none:
   it and nothing of what it holds. One it removes on purpose -- what a person
   forgotten took with them -- is `pd.RecordErased`, with a digest that says the
   row went. They are the ways onto the trail that are not a write through the
-  servers.
+  servers. `pd.RecordErased` files each line under the tenant the context is
+  framed as; with no frame, which is what a background sweep has, under the tenant
+  the newest line about that row in the database is filed under, and a row of a
+  `global` kind under none.
 - **A kind no server writes says how its writes reach the trail.** One with no
   `Add`, `AddMany` or `Patch` is written by the app's own code, and declares
   which of two it is: `trail: {recorded: {}}`, each write recorded with
@@ -1920,6 +1927,9 @@ And how far what it does goes is in [known limits](limits.md).
 - **Jobs and schedules.** `spin` is a background loop a layer owns; a job queue
   is a durable list of work. `spin` makes a place for one to sit and is not one.
 - **A superuser.** See above.
+- **A search engine of the app's own.** payday provides one, OpenSearch, and
+  `search.Engine` is the seam to its adapter, not an extension point
+  ([known limits](limits.md#search-and-notifications)).
 - **A runtime schema-compatibility probe.** Breaking the wire is a migration and
   `buf breaking` is what says so, at build time where there is enough
   information to tell a breaking change from a compatible one.

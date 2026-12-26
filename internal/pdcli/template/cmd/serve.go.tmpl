@@ -6,7 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/http"
+	"os"
+	"time"
 
 	"github.com/lesomnus/otx/log"
 	"github.com/protobuf-orm/ent/dialect"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/lesomnus/payday/access"
 	"github.com/lesomnus/payday/asset"
+	"github.com/lesomnus/payday/audit"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/gate"
@@ -125,6 +127,12 @@ type Server struct {
 	// `access.Config.Downloads`, which takes no file method. Which they are is
 	// the app's to know.
 	Downloads []string
+
+	// Contents is what the trail keeps of each kind's writes, as the recorder
+	// was given it, and Trail the policy the retention below applies. They are
+	// here for what works on the trail without serving, `cli/trail.go`.
+	Contents audit.Contents
+	Trail    trail.Policy
 
 	// Assets is where the files rows refer to are kept, and nil when the
 	// `assets` block names nowhere. The gate claims a file a request sets
@@ -243,11 +251,13 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	// The stack a caller reaches. `pd.Gate` is outermost, so nothing behind it
+	// The stack a caller reaches. `pd.Closed` refuses the writes the schema says
+	// are not for callers (`closed: {add: {why: ...}}`), and none until it says
+	// one; beneath it, `pd.Gate` is over everything else, so nothing behind it
 	// asks again; and a field declared `(payday.field).secret` is cleared
 	// directly beneath it, out of everything it answers, so a layer of this
 	// app's added to this list reads a secret as it is stored.
-	stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
+	stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)), pd.ClosedBuild())
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -264,7 +274,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Assets: assets}
+	s := &Server{Db: db, Ent: client, Drv: drv, Dialect: dialect, Watch: w, Walled: stacked, Ungated: ungated, Public: auth.PublicDefault, Contents: content, Assets: assets}
 
 	// The access record's reads are written a second at a time, by a loop of
 	// each process's own that writes what it holds once more as it stops.
@@ -311,6 +321,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 			return nil, err
 		}
 	}
+	s.Trail = p
 	if p.On() {
 		log.From(ctx).InfoContext(ctx, "trail: retention", "policy", p.String())
 
@@ -347,6 +358,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	limiter := c.Server.Limiter()
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 		WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
+		WithStream(gate.Recheck(pd.App, time.Minute, h, Resolver(s.Ungated), s.Public, s.Policy)).
 		WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
 		WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
 		WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
@@ -455,6 +467,11 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 		s.Files(ctx, s.unary).Mount(h.ServeMux)
 	}
 
+	// What probes this process: whether it runs, and whether to send it calls,
+	// which needs the database and ends as `ctx` does. Both answer anybody.
+	h.Handle("GET /healthz", serve.Live())
+	h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+
 	// Whatever this app serves over HTTP goes here, on the same mux and behind
 	// the same cross-origin answer. Signing a browser in is the one to expect,
 	// and `auth/authsession` is most of it: the endpoint, the cookie and its
@@ -487,6 +504,11 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 	// A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide
 	// with one -- and `ServeMux` panics rather than shadowing if one somehow
 	// does.
+
+	// The page `npm run build` leaves in `ts/dist`, from the directory this was
+	// started in, at every path no route above takes. Until it is built that
+	// is a 503 saying so; an app with no page deletes this line.
+	h.Handle("/", web.Page(os.DirFS("ts/dist")))
 
 	return h, nil
 }
@@ -608,7 +630,7 @@ func (s *Server) listenHttp(ctx context.Context, c Config, g *grpc.Server) ([]se
 	log.From(ctx).InfoContext(ctx, "http", slog.String("addr", l.Addr().String()))
 
 	page := serve.Http{
-		Server: &http.Server{Handler: h, TLSConfig: tlsConfig},
+		Server: serve.NewHttp(ctx, h, tlsConfig),
 		On:     []net.Listener{l},
 	}
 

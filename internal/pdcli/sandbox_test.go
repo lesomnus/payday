@@ -3,6 +3,7 @@ package pdcli_test
 import (
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,6 +103,20 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 	x.Contains(got, `"github.com/acme/thing/cmd"`, "the app's own wiring")
 	x.NotContains(got, "apptest")
 
+	// The tables, from the script and not from ent's migration engine, which
+	// is 9 MB of Atlas in the page. CI's fresh-app job reads the whole graph.
+	x.Contains(got, `"github.com/acme/thing/wasm/schema"`)
+	x.Contains(got, "schema.Load(ctx, s.Db)")
+	x.NotContains(got, "ent/migrate")
+	x.NotContains(got, "payday/valid", "which imports the engine as well")
+	for _, v := range []string{"schema.go", "schema_test.go"} {
+		p := filepath.Join(dir, "wasm", "schema", v)
+		_, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+		x.NoError(err)
+	}
+	x.FileExists(filepath.Join(dir, "wasm", "schema", "schema.sql"), "embedded, so a build without it does not compile")
+	x.Contains(strings.Join(steps, "\n"), "PDTEST_UPDATE=1 go test ./wasm/schema\n", "what writes the script")
+
 	// The build tag, without which `go build ./...` compiles a main that names
 	// a driver only wasm has.
 	x.Contains(got, "//go:build js && wasm")
@@ -181,6 +196,64 @@ func TestASecondSandboxIsRefused(t *testing.T) {
 	x.NoError(err)
 
 	_, err = (pdcli.Sandbox{Layout: l}).Init()
+	x.ErrorContains(err, "already there")
+}
+
+// TestTheSchemaIsWrittenIntoASandboxThatHasNone: `--schema` writes the files
+// `init` would, where a sandbox from before them is, and nothing else of it.
+func TestTheSchemaIsWrittenIntoASandboxThatHasNone(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	run := func(args ...string) (string, error) {
+		var out strings.Builder
+		c := pdcli.NewCmdRoot()
+		c.Writer, c.ErrWriter = &out, io.Discard
+		err := c.Run(t.Context(), append(append([]string{"sandbox", "init"}, args...), l.Root))
+		return out.String(), err
+	}
+
+	// An app with no sandbox is refused, or what is left would be taken for one.
+	_, err := run("--schema")
+	x.ErrorContains(err, "has no sandbox")
+	x.NoDirExists(filepath.Join(dir, "wasm"))
+
+	_, err = run()
+	x.NoError(err)
+
+	schema := filepath.Join(dir, "wasm", "schema")
+	files := func() map[string]string {
+		vs := map[string]string{}
+		es, err := os.ReadDir(schema)
+		x.NoError(err)
+		for _, e := range es {
+			b, err := os.ReadFile(filepath.Join(schema, e.Name()))
+			x.NoError(err)
+			vs[e.Name()] = string(b)
+		}
+		return vs
+	}
+	want := files()
+	x.Len(want, 3)
+
+	x.NoError(os.RemoveAll(schema))
+	standIn(t, x, dir, "func main() {}\n")
+	x.NoError(os.Remove(filepath.Join(dir, "ts", "src", "sandbox.ts")))
+
+	out, err := run("--schema")
+	x.NoError(err)
+	x.Equal(want, files())
+	x.Contains(out, "PDTEST_UPDATE=1 go test ./wasm/schema\n", "what writes the script")
+	x.Contains(out, "github.com/acme/thing/wasm/schema", "what main.go is to import")
+
+	// The rest is the app's.
+	b, err := os.ReadFile(filepath.Join(dir, "wasm", "main.go"))
+	x.NoError(err)
+	x.Contains(string(b), "func main() {}")
+	x.NoFileExists(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+
+	// And a script that is there is not written over.
+	_, err = run("--schema")
 	x.ErrorContains(err, "already there")
 }
 
@@ -543,6 +616,34 @@ func TestABuildWritesWhatThePageRuns(t *testing.T) {
 	x.NotContains(found(t, l), "wasm_exec.js")
 }
 
+// TestABuildGoesWhereItIsSent: both files into the directory named, which is
+// made and is the working directory's to name, and nothing in the app's own.
+func TestABuildGoesWhereItIsSent(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	standIn(t, x, dir, "func main() {}\n")
+
+	page := t.TempDir()
+	t.Chdir(page)
+
+	var out, errOut strings.Builder
+	got, err := (pdcli.Sandbox{Layout: l, Out: "public/fleet"}).Build(t.Context(), &out, &errOut)
+	x.NoError(err, "%s", errOut.String())
+	x.Equal("public/fleet/wasm_exec.js", got.Exec)
+	x.Equal("public/fleet/app.wasm", got.Module)
+
+	fi, err := os.Stat(filepath.Join(page, "public", "fleet", "app.wasm"))
+	x.NoError(err)
+	x.Equal(fi.Size(), got.Size)
+	x.FileExists(filepath.Join(page, "public", "fleet", "wasm_exec.js"))
+
+	x.NoFileExists(filepath.Join(dir, "ts", "public", "app.wasm"))
+	x.NoFileExists(filepath.Join(dir, "ts", "public", "wasm_exec.js"))
+}
+
 // TestABuildThatFailsSaysWhyAndFails. The compiler's own words, on the stream
 // it was given, and an exit status that is not 0 -- which is all an install
 // step is read by.
@@ -575,4 +676,64 @@ func TestAnAppWithNoSandboxIsNotBuilt(t *testing.T) {
 
 	_, err = os.Stat(filepath.Join(dir, "ts", "public"))
 	x.True(os.IsNotExist(err), "a refusal wrote something")
+}
+
+// linking is a sandbox whose main imports `via`, a package of the app, and
+// `via` the migration package of an app that was generated.
+func linking(t *testing.T, x *require.Assertions) (string, pdcli.Layout) {
+	t.Helper()
+
+	dir, l := scaffold(t, x)
+	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	standIn(t, x, dir, "import _ \"github.com/acme/thing/via\"\n\nfunc main() {}\n")
+
+	for p, src := range map[string]string{
+		"via/via.go":                      "package via\n\nimport _ \"github.com/acme/thing/internal/ent/migrate\"\n",
+		"internal/ent/migrate/migrate.go": "package migrate\n",
+	} {
+		p = filepath.Join(dir, filepath.FromSlash(p))
+		x.NoError(os.MkdirAll(filepath.Dir(p), 0o755))
+		x.NoError(os.WriteFile(p, []byte(src), 0o644))
+	}
+
+	return dir, l
+}
+
+// TestASandboxThatLinksTheMigrationIsNotBuilt, and is told which import brings
+// it. The page would work, and be 9 MB of Atlas larger, which nothing else says.
+func TestASandboxThatLinksTheMigrationIsNotBuilt(t *testing.T) {
+	x := require.New(t)
+	dir, l := linking(t, x)
+
+	var out, errOut strings.Builder
+	_, err := (pdcli.Sandbox{Layout: l}).Build(t.Context(), &out, &errOut)
+	x.ErrorContains(err, strings.Join([]string{
+		"github.com/acme/thing/wasm",
+		"github.com/acme/thing/via",
+		"github.com/acme/thing/internal/ent/migrate",
+	}, "\n      -> "))
+
+	_, err = os.Stat(filepath.Join(dir, "ts", "public"))
+	x.True(os.IsNotExist(err), "a refusal wrote something")
+}
+
+// TestASandboxIsNotBuiltOverWhatTheAppDenies: `--deny`, as often as it is
+// given, and in the patterns `go list` takes.
+func TestASandboxIsNotBuiltOverWhatTheAppDenies(t *testing.T) {
+	x := require.New(t)
+	dir, l := linking(t, x)
+	x.NoError(os.WriteFile(filepath.Join(dir, "via", "via.go"), []byte("package via\n\nimport _ \"text/template/parse\"\n"), 0o644))
+
+	run := func(args ...string) error {
+		c := pdcli.NewCmdRoot()
+		c.Writer, c.ErrWriter = io.Discard, io.Discard
+		return c.Run(t.Context(), append(append([]string{"sandbox", "build"}, args...), l.Root))
+	}
+
+	x.NoError(run())
+	x.NoError(run("--deny", "text/template", "--deny", "github.com/acme"))
+	for _, v := range []string{"text/template/parse", "text/template/...", "text/...", "github.com/acme/thing/via/...", ".../parse"} {
+		x.ErrorContains(run("--deny", "example.com/none", "--deny", v), "-> github.com/acme/thing/via", v)
+	}
 }

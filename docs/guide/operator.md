@@ -257,7 +257,35 @@ got, err := policy.PurgeTenant(ctx, pd.TrailStore(db), tenant)
 It refuses while a hold is on, and answers what another tenant's hold kept of
 the rows the two of them share.
 
-Or it **retires**, `trail.Policy.RetireTenant`, which is the same but for what
+That is its trail. Its rows are the app's to remove, and `pd.Tables` is which
+tables they are in: every table of the schema, payday's own among them, in the
+order rows can be deleted in. `pd gen` writes it, so a table payday or you add is
+in it without a list of yours to keep.
+
+```go
+for _, t := range pd.Tables { // slices.Backward(pd.Tables) to write them back
+	switch t.Of {
+	case tables.OfTenant:
+		// Remove the tenant's rows of t.Name, and put them on the trail with
+		// pd.RecordErased. The last of these is the tenant's own table.
+	case tables.Global: // no tenant's
+	case tables.OfPayday: // payday's own records: PurgeTenant takes what is the tenant's
+	}
+}
+```
+
+The outbox is among payday's own, though its rows have a `tenant_id`: deleting a
+tenant's rows of `outbox` is not supported, since one deleted before it is published
+is a change a subscriber may never be told of. Leave them to the loop that drains it, which
+deletes each once it is published.
+
+payday lists them and does not remove them. How a row says its tenant, by a column
+or by a path of edges, is what your schema declared; a table you made beside the
+schema is not in the list; and what you keep is your contract's to say
+([limits](../limits.md#tenancy-and-authorization)).
+
+Or the tenant **retires**, `trail.Policy.RetireTenant`, which does to its trail
+what `PurgeTenant` does, but for what
 the deployment's floors are on: `audit.min` and `audit.by.<kind>.min` are what
 the deployment owes whoever it answers to — the access record PIPA has a
 processor keep for a year — and a purge takes that with the tenant. A
@@ -322,6 +350,74 @@ master's private half (`audit.keys.identity`).
 
 ## 6. Showing that the archive is what it was
 
+The commands for this are payday's, `pdcmd/trailcmd`, and `pd new` mounts them
+as `trail` (`cli/trail.go`):
+
+| | |
+| --- | --- |
+| `trail verify` | the archive against the account the database keeps of it; `--full` reads every blob |
+| `trail accept` | what `verify` found, accepted as it is |
+| `trail rows` | the live rows against the digests the trail keeps of them; `--accept` accepts what that found |
+| `trail owed` | the erasures not done yet, and whose hold keeps them |
+
+```sh
+acme trail verify --full
+acme trail accept --of sha256:… --full --by somebody --why 'the disk lost it; restored from Tuesday'
+```
+
+Run `verify` and `rows` on a schedule, and have it page somebody when one
+fails. A check that found something fails with an error whose `ExitCode()` is 3,
+which is what a `main` that asks [`pdcmd.ExitCode`](commands.md#9-what-a-command-exits-with)
+exits with; any other error is a check that did not run, which is worth a page
+as well. What the trail logs as a warning while a command runs
+is on stderr. The text is for a person and its wording changes; a script reads
+`-o json`.
+
+An app `pd new` did not write mounts them by what its trail is:
+
+```go
+trailcmd.New(trailcmd.Options{
+	Open: func(ctx context.Context) (*trailcmd.Deployment, error) {
+		s, err := cmd.Build(ctx, *c) // what `serve` builds, and serves nothing here
+		// ...
+		return &trailcmd.Deployment{
+			Store:  pd.TrailStore(s.Ent),
+			Policy: s.Trail, // the one `serve` sweeps by, with its lease and its tenants
+			Rows: func(ctx context.Context) (audit.Rows, error) {
+				return pd.Digests(ctx, s.Ent, s.Contents.Digest, s.Trail)
+			},
+			Record: func(ctx context.Context, action string, ids []pdid.Id) (int, error) {
+				return pd.Record(ctx, s.Ent, s.Contents, action, ids)
+			},
+			RecordErased: func(ctx context.Context, action string, ids []pdid.Id) (int, error) {
+				return pd.RecordErased(ctx, s.Ent, s.Contents, action, ids)
+			},
+			Close: s.Close,
+		}, nil
+	},
+})
+```
+
+What stays the app's:
+
+- **Who accepts.** `--by` is believed as it is typed. An app that knows its
+  operators hands over `Options.Who`, and there is no `--by`. The lines that
+  `rows --accept` writes say who in their reason and name no actor; to name one,
+  frame the context in `Record` and `RecordErased`.
+- **Who may run them.** They open the database and the archive with the
+  deployment's own configuration, so it is whoever may read that. To put them
+  behind an operator's RPC, call what they call -- `Policy.Verify`,
+  `Policy.Accept`, `Policy.Owing` and `trailcmd.AcceptRows` -- and print on the
+  other side.
+- **Every other act on the trail**: reading it, pruning, purging and exporting.
+
+`trail accept` takes the trail's turn on the deployment's lease, as a pass does.
+With `spin.lease: local` or `none` that reaches no other process, so stop the
+serving process first, or name a lease that does.
+
+The rest of this section is what the commands do, for reading what they print
+and for calling it yourself.
+
 What a customer or an auditor asks of an archive after *was it deleted* is *has
 it changed*. The database keeps an account of every blob of the archive, and
 `trail.Policy.Verify` answers the second question:
@@ -331,13 +427,12 @@ v, err := policy.Verify(ctx, pd.TrailStore(db), full)
 // v.Findings: a chunk missing, one nobody wrote, bytes that are not their
 // digest, a checkpoint the manifest no longer adds up to. Empty is the
 // archive as the database says it is. v.Digest is the findings as one
-// digest, and v.Accepted the latest acceptances: print both.
+// digest, and v.Accepted the latest acceptances.
 ```
 
 Keep checkpoints apart from the archive, on a store that refuses deletion —
 `audit.checkpoints.dir` — so that somebody who can write the database and the
-archive both cannot rewrite what the archive held, and give the operator a
-command that runs this, `full` on a schedule. They are signed with
+archive both cannot rewrite what the archive held. They are signed with
 `audit.checkpoints.key`, and an archive is refused without one: a key mounted as
 a secret, to start with, which `openssl genpkey -algorithm ed25519` or
 `trail.GenerateKey` makes; a key the process cannot give away — a TPM, an HSM,
@@ -354,17 +449,19 @@ trail keeps a keyed digest of the row its write left. The key is a file of
 `openssl rand -base64 32`, mounted as a secret, as the checkpoint key is. The
 generated `pd.Digests`, handed the policy so that it reads the archive too,
 finds a row somebody changed in the database past the servers, one somebody
-added there and one somebody removed: give the operator a command that runs
-it, on a schedule too, and that fails on every list it answers with and prints
-the kinds it skipped, and the findings as one digest, `audit.Rows.Digest`. And
-one that accepts what an operator has looked at -- rows a migration rewrote,
-rows written before the trail could say anything about them, rows of a kind
-written before it declared a field personal (`audit.Rows.Unsealed`, which are
-listed and no finding) -- by recording them,
-`pd.Record(ctx, db, contents, action, ids)`, which seals each as it is, or
-`pd.RecordErased` for ones that are gone: given the digest the operator looked
-at, and refused when a check now answers another, so that a row found after
-they looked is not recorded with the rest. See
+added there and one somebody removed. `trail rows` runs it, prints the kinds it
+skipped, and the findings as one digest, `audit.Rows.Digest`.
+
+`trail rows --accept` takes that digest back and accepts what an operator has
+looked at -- rows a migration rewrote, rows written before the trail could say
+anything about them, rows of a kind written before it declared a field personal
+(`audit.Rows.Unsealed`, which are listed and no finding). It checks again, is
+refused when that answers another digest, and then puts a line on the trail for
+each row, as the act `payday.trail.rows.accept` with who and why as its reason:
+`pd.Record`, which seals each as it is, or `pd.RecordErased` for ones that are
+gone. A row whose line keeps a digest not its own (`forged`), or one under a key
+not held (`key-not-held`), is not accepted, and neither is anything beside it:
+look at the line, or give the key. See
 [a digest of the row the write left](../runtime.md#a-digest-of-the-row-the-write-left).
 
 A deployment that was given its digest key after its first write says when, in
@@ -393,15 +490,15 @@ checkpoint's digest to a transparency log (`config/witnessrekor`,
 your own, or public Sigstore only by choice, after the runtime docs' part on
 it — and with a monitor of the log set to the deployment's key, which is what
 watches the head there. A verification lists what each heard last
-(`Verified.Heard`): print it.
+(`Verified.Heard`).
 
 Every act that changes the archive ends in a checkpoint, as a pass does. Once
 the rows no longer add up to the latest one, none is taken — every act says so
 in its error, after doing what it does — until an operator who has looked
-accepts. Have the command that runs `Verify` page somebody rather than log.
+accepts.
 
 An acceptance is of what the operator looked at, by the digest the
-verification printed, and says who and why:
+verification printed, and says who and why. `trail accept` is:
 
 ```go
 v, err := policy.Accept(ctx, pd.TrailStore(db), trail.Acceptance{
@@ -412,13 +509,13 @@ v, err := policy.Accept(ctx, pd.TrailStore(db), trail.Acceptance{
 ```
 
 It verifies again and is refused (`trail.ErrUnreviewed`) when that finds
-anything else, so give the operator the digest with the findings and take it
-back from them, never from a verification of your command's own. The
+anything else. Where you call it yourself, take the digest from the operator,
+and never from a verification of your own. The
 acceptance ends in a signed checkpoint that keeps who, why, the digest and what
 was accepted, and in a receipt (`accept`). A database restored from a backup
-older than the latest checkpoint is accepted only as that: the command takes
-the checkpoint the backup holds and passes it as `Restored`, and the operator
-looks first at what `Verify` lists as `lost` — what the newest checkpoint says
+older than the latest checkpoint is accepted only as that: `--restored` names
+the checkpoint the backup holds (`Acceptance.Restored`), and the operator looks
+first at what `Verify` lists as `lost` — what the newest checkpoint says
 the archive held, and it no longer does.
 
 An export of a tenant's trail — a tenant leaving, a person asking what is kept
@@ -598,7 +695,8 @@ changes that in a way the tables do not show. `payday` is a version, or
 `(devel)` for a build that links a payday it cannot name. On SQLite the times
 are nanoseconds since the epoch. The app's migration writes the row
 ([the server guide](server.md#which-payday-the-store-was-migrated-by)), and no
-one else needs to.
+one else needs to: `<app> migrate` in what `pd new` writes, or `serve` with
+`db.migrate: true`.
 
 A process refuses to start, with one of these, and changes nothing:
 
@@ -606,7 +704,7 @@ A process refuses to start, with one of these, and changes nothing:
 | --- | --- | --- |
 | `a newer payday wrote this store: its format is 2, last migrated by payday v0.3.0, and this build (payday v0.2.0) knows none past 1` | serving, and migrating | this is an older build than the one that last migrated: roll forward, or restore the backup from before that migration. There is no way back from a format |
 | `this store is another app's: it says it is "roster"'s, and this app is "fleet"` | serving, and migrating | `db.dsn` names the wrong database |
-| `this store is not migrated to this build's payday: its format is 1, and this build's (payday v0.3.0) is 2` | serving with `db.migrate` off | migrate, then serve |
+| `this store is not migrated to this build's payday: its format is 1, and this build's (payday v0.3.0) is 2` | serving with `db.migrate` off | `<app> migrate`, then serve |
 | `this store is not migrated to this build's payday: nothing in it says which payday wrote it` | serving with `db.migrate` off | the same: a database that is new, or that was last migrated before payday wrote the row, or by a tool that is not the app |
 
 So where the format goes up, a rolling deploy does not roll back past the

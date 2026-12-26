@@ -32,13 +32,162 @@ and how a rename is carried.
 
 Every entry below is in this release.
 
+## A sandbox closes `Patch` and `Apply`, and `box.dev` has them open
+
+**It applies to you** if your app has a sandbox. Two doors lead to its server now:
+`box.transport`, which serves what your real server serves, and `box.dev`, which is
+the same with `Patch` and `Apply` open ([the guide](guide/client.md#the-two-doors-of-a-sandbox)).
+
+- **A page that writes with `Patch` or `Apply` through `box.transport`** is refused
+  `Unimplemented`, `METHOD_CLOSED`, once `wasm/main.go` closes them as below, as
+  your real server refuses it already. Call an RPC of your own from a screen, and
+  use `box.dev` for a test's setup or the developer panel.
+- **`wasm/main.go` is yours, and has one door until you give it the other.** Until
+  then `box.transport` has the two open and every call on `box.dev` fails
+  `Unavailable`, "the sandbox server has no `dev` door". Move `grpc-dgram` first,
+  with `go get github.com/lesomnus/grpc-dgram@011355bfb7cf` or later, the commit
+  npm's `@lesomnus/grpc-dgram` 0.1.4 was built from. Then make the
+  server in a function of its interceptors, and call it twice:
+
+  ```go
+  door := func(unary ...grpc.UnaryServerInterceptor) *drpc.Server {
+  	srv := drpc.NewServer(gw, drpc.ChainUnaryInterceptor(unary...), /* the stream interceptors */)
+  	// register every service, and the files' bridge
+  	return srv
+  }
+  gw.Door("dev", door(asked...)) // the interceptors there are today
+  log.Fatal(gw.Serve(ctx, door(append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed()))...)))
+  ```
+
+  `internal/apptest/wasm/main.go` in payday is a whole one.
+- **The page needs `@lesomnus/grpc-dgram` 0.1.4 or later**: `cd ts && npm install
+  @lesomnus/grpc-dgram@^0.1.4`. With it `reasonOf`, `violations` and `retryAfter`
+  find in a sandbox what they find against a server. Its Go half is
+  `github.com/lesomnus/grpc-dgram` at `011355bfb7cf`: move the two together, whether
+  or not you add the door.
+- **`<Devtools>` in a sandbox takes `dev`**, or its edits are refused with the page's:
+  `dev={withHeaders(box.dev, { authorization })}`.
+- **A `Sandbox` your tests make by hand** needs a `dev`, or does not compile.
+
+## `Opts.worker` of the sandbox may be absent
+
+**It applies to you** if your page's code reads `worker` out of an `Opts` of
+`@lesomnus/payday/sandbox`: its type now has `undefined`, since a start may be
+given `server` instead, and that code stops compiling. A page that only passes
+`worker` to `start` or `SandboxScreen` is as it was.
+
+## `pd.RecordErased` with no frame files a line under the row's tenant
+
+**It applies to you** if your app calls `pd.RecordErased` with a context that has no
+frame: a background sweep, or `trail rows --accept`, which does. Each line was filed
+under no tenant; it is now filed under the tenant of the newest line about the row in
+the database, so the tenant reads it, and a purge or an export of the tenant's trail
+takes it. Nothing fails. To keep a line the deployment's alone, frame the context
+as no tenant: `frame.Into(ctx, frame.New(pdid.Nil, pdid.Nil, frame.Grant{}))`. A
+call with a frame is as it was: an app whose operator stands in a frame of no
+tenant, and which frames the context as that operator in the `RecordErased` it
+hands `trailcmd`, still has the lines of `trail rows --accept` filed under no
+tenant. Pass `RecordErased` a context with no frame there, or one framed as the
+row's tenant, for the tenant to read them.
+
+## Telemetry says `service.version`
+
+**It applies to you** if your app sends telemetry and its `config.Service` has no
+`Version`: the resource of its traces and metrics now has `service.version`, the
+version the binary was stamped with, so a dashboard or an alert that groups by
+every resource attribute splits at each release. Group by `service.name`, or set
+`Version` in `cli/telemetry.go` to what you want sent.
+
+## `pd sandbox build` refuses a sandbox that links the migration engine
+
+**It applies to you** if you build a sandbox with `pd sandbox build` and its
+`wasm/main.go`, or what that imports, reaches `internal/ent/migrate`,
+`payday/valid`, or a database driver for a process; an app that never runs `pd
+sandbox build` is refused nothing. A `wasm/main.go` that `pd sandbox init` wrote
+before `wasm/schema` existed does reach them: it makes its tables with
+`entmigrate.NewSchema(s.Drv).Create`. The build then ends before the compiler
+runs, with the imports that lead there.
+
+Have the tables as a script instead:
+
+```sh
+go tool pd sandbox init --schema .    # writes wasm/schema and nothing else
+go mod tidy
+PDTEST_UPDATE=1 go test ./wasm/schema # writes wasm/schema/schema.sql from your schema
+```
+
+In `wasm/main.go`, call `schema.Load(ctx, s.Db)` where the tables are made,
+without `valid.Migrate` around it, and import `<your module>/wasm/schema` in place
+of `internal/ent/migrate`.
+
+- **Write the script again after every change to the schema**, once `pd gen` has
+  run: `PDTEST_UPDATE=1 go test ./wasm/schema`. Until you do, `go test ./...` fails
+  and the sandbox has the old tables.
+- **A build script of yours that calls `go build` never sees the refusal**: `go
+  build` with `GOOS=js GOARCH=wasm` builds a sandbox that links the engine as it
+  did, megabytes larger. Have the script call `go tool pd sandbox build .` in its
+  place, with `-o DIR` where the files do not go to `ts/public`, for the imports to
+  be checked.
+
+## Two migrations of one PostgreSQL database take turns
+
+**It applies to you** if your app migrates PostgreSQL through `valid.Migrate` and
+one of these is so:
+
+- **It holds a lock of its own around the migration.** Take it out: `valid.Migrate`
+  holds one from before it reads the store's mark until it has written it.
+- **What it hands `valid.Migrate` calls `valid.Migrate` again on the same
+  database**, another schema of it included. The inner call waits for the outer
+  one for as long as its context lets it. Call one after the other.
+- **It reaches the database through a pooler in transaction mode.** Migrate through
+  an address that reaches the database directly: [the
+  limit](limits.md#configuration-serving-and-operations).
+
+A second process that starts meanwhile logs `valid: another process is migrating
+this database; waiting for it` and goes on when the first is done. A probe that
+gives a starting server less time than a migration takes kills it while it waits.
+
+## `valid.Ready` is every check before serving, in one call
+
+**It applies to you** if your app calls `valid.Store`, `entschema.Check` or
+`valid.Indexes` itself before it serves, as an app `pd new` wrote earlier does, or
+makes none of these checks. Nothing fails to compile. A check payday adds is one
+you do not make until you add it, and `valid.Ready` makes it with the version.
+
+- **A server that starts without migrating** (`db.migrate` off) asks `valid.Ready`,
+  in place of all of them. An error is a server that must not start, and a warning
+  is for the log:
+
+  ```go
+  warnings, err := valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)
+  if err != nil {
+  	return err
+  }
+  for _, v := range warnings {
+  	log.From(ctx).WarnContext(ctx, "db: serving over what a migration would refuse", slog.Any("err", v))
+  }
+  ```
+
+  Keep your own checks, `s.Assets.Check` among them, after it. If you go on calling
+  them by hand, add `valid.Columns` after `entschema.Check`: it refuses a column an
+  earlier build declared that takes no row without a value, which `entschema.Check`
+  passes and which fails every write to its table.
+- **Every app's migration** asks `valid.Columns` too, since `valid.Migrate` does not
+  ask it for you: beside `valid.Indexes` and before `Create` ([the
+  order](#a-rename-is-moved-before-the-migration-looks-for-it)), or after `Apply`
+  where you migrate with files, since a file may be what drops the column.
+- **An app whose every server runs `valid.Migrate` before it serves** needs no
+  `valid.Ready`. `pd doctor` cannot tell that it is one, and names the call once;
+  its finding says so.
+
 ## The page package's next release is 0.2.0
 
 **It applies to you** if your app has a page. `^0.1.x` in `ts/package.json` does
 not take 0.2.0 at an `npm update`. 0.2.0 is the floor, so `go tool pd upgrade`
 moves the page to `^0.2.0`, and `pd doctor` names one that is below it. Deploy the
 server on this payday before the page. A page with the sandbox needs
-`@lesomnus/grpc-dgram` 0.1.3 or later beside it.
+`@lesomnus/grpc-dgram` 0.1.4 or later beside it, and its server the Go half of that
+one: `go get github.com/lesomnus/grpc-dgram@011355bfb7cf`.
 
 What it has that 0.1.15 does not:
 
@@ -75,7 +224,8 @@ gone and what it turned on is the default.
   - Callers that send an ID token should send the access token of the same
     sign-in, issued for this API's `Audience`.
   - Callers that send an access token an issuer types `JWT`, as Ory Hydra does,
-    need `UntypedAccessToken: true`, once you have read
+    need `UntypedAccessToken: true`, or every one of them is refused. The API's
+    `Audience` must then be no client's id at that issuer: read
     [what it asks of the deployment](guide/access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
   - An endpoint that is called with ID tokens on purpose says
     `AcceptIdToken: true`, and is what it was.
@@ -318,6 +468,10 @@ and in `cli/serve.go`, after `cmd.Build`, what the app reads -- or, for
 development alone, `s.Auth = auth.Plain()`. A test that calls `Grpc` sets it as
 well. `auth.InterceptorUnary`, `InterceptorStream` and `Interceptor` panic with
 the same error, as the chain is built, when they are given a nil handler.
+
+Code of yours that reads `s.Auth == nil` as "no issuer is configured, so `Plain`",
+with a warning or without, has to say `auth.Plain()` itself in that branch, before
+`Grpc` is called: a nil left for `Grpc` to fill is refused.
 
 The server an app runs inside its own process, on a `bufconn`, for its commands or
 for another app in it, had the fallback as well. Its handler is
@@ -618,7 +772,11 @@ a new entity, `StoreMark`, with one row: your app, the number of what payday
 stores (`version.Store`, 1), which payday last migrated the store, and when.
 
 1. **Move `buf.lock`, then generate**: `go tool pd upgrade --payday VERSION` does
-   both. After a `go get` of your own, run `go tool pd buf dep update` beside
+   both. **In an app with a page, `cd ts && npm ci` first**: the page's generator is
+   one of its packages. Without it `pd upgrade --payday` stops before it moves
+   anything, "protoc-gen-es is not installed", and `pd gen --ts` writes the Go half,
+   leaves `ts/gen` as it was and fails with the same words.
+   After a `go get` of your own, run `go tool pd buf dep update` beside
    `buf.yaml` and then `go tool pd gen`; on the old pin that stops at ``cannot find
    `OWN_STORE_MARK` in this scope``. The table `storemark` is in your schema, and
    your next migration makes it -- plan a file for it if you migrate with files.
@@ -636,29 +794,36 @@ stores (`version.Store`, 1), which payday last migrated the store, and when.
    ([the server guide](guide/server.md#which-payday-the-store-was-migrated-by)).
    A sandbox made by `pd sandbox init` may do the same around its `Create`;
    nothing asks its store.
-3. **Ask before serving**, in `serve`, where `db.migrate` is off, before
-   `entschema.Check`:
-
-   ```go
-   if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
-   	return err
-   }
-   ```
+3. **Ask before serving**, in `serve`, where `db.migrate` is off:
+   [`valid.Ready`](#validready-is-every-check-before-serving-in-one-call),
+   which asks `valid.Store` first and then the rest, in place of the
+   `entschema.Check` there. A command that opens the store and serves nothing asks
+   `valid.Store` alone.
 
    An app with a second binary that serves asks in each: `pd doctor` is content
    with one.
 4. **Tell your own code of the table**, where it lists payday's. It has no
    `tenant_id` and its row is no tenant's: a purge, an export or a restore of yours
    that decides for every table says so of `storemark`. A list of the kinds the
-   trail holds no lines about has `store-mark`, `pd.StoreMarkDomain`. And the
-   generated `Server` interface has a `StoreMark()`, which a fake of it written by
-   hand needs too.
+   trail holds no lines about, or that are never a fact of the past, has
+   `store-mark`, `pd.StoreMarkDomain`. And the generated `Server` interface has a
+   `StoreMark()`, which a fake of it written by hand needs too.
 
-`pd doctor` says which of `valid.Migrate` and `valid.Store` your app does not
-call. Without them it migrates and serves as before, and its store says nothing:
+**An app with a second database** has a mark in each: wrap the migration of each
+in `valid.Migrate`, which fails if what it ran made no `storemark` there, and ask
+`valid.Store` of each one that is served without being migrated first. The mark
+names the app and not which of its databases it is, so two given the wrong way
+round are not refused by it.
+
+`pd doctor` says so of an app that does not call `valid.Migrate`, or calls neither
+`valid.Ready` nor `valid.Store`. Without them it migrates and serves as before, and
+its store says nothing:
 do both in this upgrade, since a store that says nothing is marked with the
 number of whichever payday first makes the call, and no step from an earlier
-number runs on it.
+number runs on it. An app whose every server runs `valid.Migrate` before it serves
+needs neither `valid.Ready` nor `valid.Store`: the migration refuses a newer
+payday's store and another app's, and migrates the rest. `pd doctor` names the missing call there too, and
+does not fail for it.
 
 **Migrate each deployment once before it serves this build.** With `db.migrate`
 off, `serve` answers
@@ -795,12 +960,12 @@ In `cli/serve.go`:
 In `cli/telemetry.go`, answer `func() { cmd.Stop.Telemetry(ctx, o) }`. Shut down
 with the context the signal ended, an exporter gives up its last batch.
 
-**A stop of your own may stay** where `Stop.Serve` does not fit. It closes every
-listener at once, so there is no phase in which readiness fails and calls are
-still taken; it waits for the servers it is handed, and not for a server or a
-consumer embedded beside them; and each `Plane` wants a gRPC server, which a door
-that is HTTP alone may not have. `pd doctor` goes on naming the gRPC server such a
-package stops, and does not fail for it. It asks nothing of a package that imports
+**A stop of your own may stay** where `Stop.Serve` does not fit: it waits for the
+servers it is handed, and not for a server or a consumer embedded beside them. A
+phase in which readiness fails and calls are still taken is `Stop.Drain`, and a
+door that is HTTP alone is a `Plane` with no `Grpc`. `pd doctor` goes on naming
+the gRPC server such a package stops, and does not fail for it. It asks nothing of
+a package that imports
 `payday/serve`, and does not see one that stops an `http.Server` and has no gRPC
 server, so look for those yourself. Such an app still takes the rest of this
 upgrade: [one limiter for calls and
@@ -857,7 +1022,9 @@ an order by its place and now by its name. `ref` written first and a `tenant` at
 page, the command line, and any app that links your generated Go. A binary you
 have handed out, a command line somebody downloaded, sends the old numbers until
 it is replaced, and so does an app that imports another app's generated client
-until it is built with that app's new one: move the two together. A client that
+until it is built with that app's new one: deploy the two together. An agent or a
+host of your own that runs for weeks and lists with a filter is such a binary as
+well, and may find none of its rows until it is rebuilt and restarted. A client that
 sends JSON by the fields' names is not affected. Nothing fails to compile, and a
 client generated before asks the server something else:
 
@@ -871,7 +1038,10 @@ client generated before asks the server something else:
 
 `buf breaking` in your CI refuses the contract once (`FIELD_NO_DELETE`,
 `FIELD_SAME_NAME`, `FIELD_SAME_JSON_NAME`, `ENUM_VALUE_NO_DELETE` on
-`*_svc.g.proto`): except those files for the one change.
+`*_svc.g.proto`): except those files for the one change. Where a number now
+belongs to a field of another type it says `FIELD_SAME_TYPE` too, and
+`FIELD_SAME_CARDINALITY` where one of the two is a reference or `labels` and the
+other is not.
 
 `pd gen` now refuses three entries of `by`: the key (say `{name: "ref"}`), a
 field numbered 1000 or above, and one said twice. [The
@@ -904,6 +1074,11 @@ DROP INDEX CONCURRENTLY IF EXISTS outbox_queue;
 ```
 
 An app that writes its migrations as files gets a `DROP INDEX` in the next one.
+**Once the index is dropped, the build before this one does not start** where it
+checks the database before it serves: its schema still declares the index. To go
+back, stop the app and run `CREATE INDEX outbox_queue ON outbox (id);`, on
+PostgreSQL or SQLite, or restore the backup, which loses what was written since.
+This build starts over the index again.
 
 ## The resource stream's projector is made by the walled sink alone
 
@@ -1178,7 +1353,8 @@ Before, such a token was read with no scopes, and a mapper like the one in
   tokens, where it was read with no scopes.
 
 An issuer that types its access tokens `JWT`, as Hydra does, is now taken with
-`Config.UntypedAccessToken`; nothing is asked of an app that does not set it.
+`Config.UntypedAccessToken`, and [refused without
+it](#an-oidc-id-token-is-refused-as-a-credential-unless-the-app-accepts-it).
 See [an issuer that does not type its access tokens](guide/access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
 
 ## A Watch takes a `ref` and nothing beside it
@@ -1314,7 +1490,6 @@ list, [known limits](limits.md).
 
 | | packages | guide |
 | --- | --- | --- |
-| **A search engine of your own**: `search.Engine` and the interfaces beside it (`Reindexer`, `Fill`, `Counter`, `IndexRemover`, `TenantRemover`), as something to implement. Searching, and the OpenSearch adapter payday ships, are not on this list | `search` | [For somebody writing an engine](guide/search.md#5-for-somebody-writing-an-engine) |
 | **The NATS broker**, `watch.broker: nats` | `watch/watchnats`, `config/brokernats` | [Route live subscriptions with NATS](guide/nats.md) |
 | **Checkpoints signed in a device**: a PKCS #11 token, a TPM, Vault's Transit, AWS KMS. A key in a file is not on this list | `trail/trailpkcs11`, `trail/trailtpm`, `trail/trailvault`, `trail/trailawskms`, `config/signerpkcs11`, `config/signertpm`, `config/signervault` | [Keys in a device](runtime.md#keys-in-a-device) |
 | **The Rekor witness**, `rekor:`. The other witnesses are not on this list | `trail/witnessrekor`, `config/witnessrekor` | [Witnesses](runtime.md#witnesses) |
@@ -1467,6 +1642,9 @@ if err := valid.Columns(ctx, s.Db, s.Dialect, entmigrate.Tables); err != nil {
 }
 return entmigrate.NewSchema(s.Drv).Create(ctx)
 ```
+
+`valid.Columns` is yours to add if your `Migrate` is older than it: `valid.Migrate`
+runs what you hand it and does not ask it itself.
 
 All of it is what `valid.Migrate` runs, so a store of another app's or a newer
 payday's is refused before anything is moved.

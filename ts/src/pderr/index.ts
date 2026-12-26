@@ -166,6 +166,8 @@ export const Reason = {
 	CredentialChanged: 'CREDENTIAL_CHANGED',
 	/** `Unimplemented`: this deployment publishes no changes. Do not ask again. */
 	NoBroker: 'NO_BROKER',
+	/** `Unimplemented`: the server writes through the method itself, and no caller may call it. */
+	MethodClosed: 'METHOD_CLOSED',
 } as const
 
 export type Reason = (typeof Reason)[keyof typeof Reason]

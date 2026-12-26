@@ -71,7 +71,7 @@ type Row struct {
 // TenantRemover is an [Engine] that can take out every document of a tenant at
 // once: what a line saying a tenant was taken out of the deployment whole
 // ([StaleTenantErased]) asks, whose rows are gone and cannot be named one by
-// one. An adapter implements it beside Engine, and what keeps the index finds
+// one. The adapter implements it beside Engine, and what keeps the index finds
 // it by asserting for it. Without it, the index is made again instead, if the
 // engine can ([Reindexer]); and if it cannot, the line is put off in the
 // queue a minute at a time and said in the log as an error until an operator

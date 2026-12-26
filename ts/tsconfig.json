@@ -31,8 +31,10 @@
 		"gen"
 	],
 	// The panel is a browser and is checked by `tsconfig.dom.json`, which is
-	// the only place `DOM` is in `lib`.
+	// the only place `DOM` is in `lib`. The Vite plugin is Node and is checked
+	// by `tsconfig.node.json`.
 	"exclude": [
+		"src/vite",
 		"src/react/devtools.tsx",
 		"src/react/form.tsx",
 		"src/react/dropdown.tsx",

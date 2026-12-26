@@ -6,7 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/http"
+	"time"
 
 	"github.com/lesomnus/otx/log"
 	"github.com/protobuf-orm/ent/dialect"
@@ -139,6 +139,10 @@ type Server struct {
 	// redaction of a reason, `pd.Record` -- so that its digest is the one a
 	// check of the rows makes again.
 	Contents audit.Contents
+
+	// Trail is the policy the retention applies, for what works on the trail
+	// without serving: `cli/trail.go`.
+	Trail trail.Policy
 
 	// Access is the access record's writer (payday#111): what a read's row
 	// waits in to be written with the others of its second, and what writes a
@@ -328,8 +332,9 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		return nil, err
 	}
 
-	// The stack a caller reaches. `pd.Gate` is outermost, so nothing behind it
-	// asks again.
+	// The stack a caller reaches. `pd.Gate` is over everything that answers, so
+	// nothing behind it asks again; over it is only `pd.Closed`, which refuses
+	// the writes the schema says are not for callers.
 	//
 	// `core` is innermost of the layers, so what this app wrote is decided by
 	// the gate and narrowed by the wall like anything else, and the write it
@@ -353,7 +358,8 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 		core.Build(drv, content),
 		pd.AuditBuild(),
 		pd.InterceptBuild([]grpc.UnaryServerInterceptor{Slow(slowCall)}, nil),
-		pd.GateBuild(pd.GateAssets(assets)))
+		pd.GateBuild(pd.GateAssets(assets)),
+		pd.ClosedBuild())
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -469,6 +475,7 @@ func Build(ctx context.Context, c Config) (*Server, error) {
 	// alone while any such process runs and makes it again once the last is
 	// gone.
 	s.Spin = append(s.Spin, s.Searcher.Loops(p.Lease)...)
+	s.Trail = p
 	if p.On() {
 		log.From(ctx).InfoContext(ctx, "trail: retention", "policy", p.String())
 
@@ -539,6 +546,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 	// finds it too.
 	chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 		WithUnary(auth.InterceptorUnary(pd.App, h, r, s.Public)).
+		WithStream(gate.Recheck(pd.App, time.Minute, h, r, s.Public, s.Policy)).
 		WithStream(auth.InterceptorStream(pd.App, h, r, s.Public)).
 		WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
 		WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
@@ -660,6 +668,11 @@ func (s *Server) Http(ctx context.Context, c Config, g *grpc.Server) (*web.Mux, 
 		// call of `HolderService/Get`; see [Server.portrait].
 		h.Handle("GET /holders/{id}/portrait", s.portrait(ctx))
 	}
+
+	// What probes this process: whether it runs, and whether to send it calls,
+	// which needs the database and ends as `ctx` does. Both answer anybody.
+	h.Handle("GET /healthz", serve.Live())
+	h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
 
 	// Whatever this app serves over HTTP goes here, on the same mux and behind
 	// the same cross-origin answer. A login endpoint is the case payday left a
@@ -801,7 +814,7 @@ func (s *Server) listenHttp(ctx context.Context, c Config, g *grpc.Server) ([]se
 	log.From(ctx).InfoContext(ctx, "http", slog.String("addr", l.Addr().String()))
 
 	page := serve.Http{
-		Server: &http.Server{Handler: h, TLSConfig: tlsConfig},
+		Server: serve.NewHttp(ctx, h, tlsConfig),
 		On:     []net.Listener{l},
 	}
 

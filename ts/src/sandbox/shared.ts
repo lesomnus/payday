@@ -73,6 +73,7 @@ import { PortTransport, type PortLike } from '@lesomnus/grpc-dgram/transport/por
 import type { WasmSock } from '@lesomnus/grpc-dgram/wasm'
 import { random } from '../random.js'
 import { assets } from './assets.js'
+import { DEV, knock } from './door.js'
 import type { Sandbox } from './index.js'
 import { SandboxLink } from './link.js'
 
@@ -91,6 +92,8 @@ declare const AbortController: { new (): { readonly signal: AbortSignal; abort(r
 interface MessagePortLike {
 	postMessage(v: unknown): void
 	onmessage: ((ev: { data: unknown }) => void) | null
+	addEventListener(type: string, fn: (ev: unknown) => void): void
+	removeEventListener(type: string, fn: (ev: unknown) => void): void
 	start(): void
 	close(): void
 }
@@ -257,9 +260,10 @@ export interface Host {
 
 	/**
 	 * serve hands the server one end of a channel to serve as a peer of its
-	 * own -- the end another tab's frames are relayed into.
+	 * own -- the end another tab's frames are relayed into -- at `door`, or at
+	 * the `app` one without it.
 	 */
-	serve(port: MessagePortLike): void
+	serve(port: MessagePortLike, door?: string): void
 
 	close(): void
 }
@@ -434,6 +438,13 @@ export type Message =
 	/** A tab asking the leader for a connection to the server. */
 	| { pdsandbox: 'open'; leader: string; tab: string; conn: number }
 	/**
+	 * The same, to a door of the server's by name. A kind of its own and not a
+	 * field of `open`, which a leader of an earlier build would read past and
+	 * connect the tab to the `app` door: this one it drops, and it says goodbye
+	 * to the frames that follow, as to any connection it does not have.
+	 */
+	| { pdsandbox: 'door'; leader: string; tab: string; conn: number; door: string }
+	/**
 	 * One posted message of one connection, toward the leader (`up`) or the
 	 * tab (`down`). A 0-byte one is the goodbye, relayed like any other, and
 	 * whoever sees it forgets the connection.
@@ -448,7 +459,7 @@ export type Message =
 	 */
 	| { pdsandbox: 'reset'; leader: string; generation: string }
 
-const kinds = new Set(['who', 'starting', 'up', 'going', 'open', 'frame', 'stale', 'reset'])
+const kinds = new Set(['who', 'starting', 'up', 'going', 'open', 'door', 'frame', 'stale', 'reset'])
 
 function isMessage(v: unknown): v is Message {
 	if (typeof v !== 'object' || v === null) return false
@@ -478,7 +489,9 @@ function fresh(): string {
 	}
 }
 
-let warned = false
+// The sandboxes said to be running alone: once each, since a page may start
+// several and one of them saying it says nothing of the next.
+const warned = new Set<string>()
 
 /**
  * How is what a page asks of a start beyond the module and the mode:
@@ -519,8 +532,8 @@ export async function begin(mode: Mode, name: string, deps: Deps, env?: Record<s
 		// has no Web Locks, and a sandbox that works there alone is more use
 		// than one that does not start. `state.role` says it too, for a page
 		// that wants to show it.
-		if (!warned) {
-			warned = true
+		if (!warned.has(name)) {
+			warned.add(name)
 			deps.warn('payday sandbox: `shared` needs Web Locks, BroadcastChannel, localStorage and the origin private file system, and this page has not all of them (an insecure context?) -- running a server of its own, in memory')
 		}
 	}
@@ -589,6 +602,13 @@ export function abortable<T>(p: Promise<T>, signal: AbortSignal | undefined, dro
 	})
 }
 
+/** devOf is a transport on the `dev` door of a server this tab runs. */
+const devOf = (host: Host): Transport => knock(DEV, () => {
+	const ch = new MessageChannel()
+	host.serve(ch.port2, DEV)
+	return ch.port1
+})
+
 /** solo is a server of this tab's own, which is what `tab` always was. */
 async function solo(deps: Deps, env: Record<string, string> | undefined, how: How): Promise<Sandbox> {
 	const told = new Told(how.onBoot)
@@ -606,7 +626,7 @@ async function solo(deps: Deps, env: Record<string, string> | undefined, how: Ho
 		throw e
 	}
 
-	const link = new SandboxLink(host.dial())
+	const link = new SandboxLink(host.dial(), devOf(host))
 	const watchers = new Set<(s: State) => void>()
 	let state: State = { role: 'solo', connected: true, generation: fresh(), error: undefined }
 	let closed = false
@@ -662,13 +682,14 @@ async function solo(deps: Deps, env: Record<string, string> | undefined, how: Ho
 		}
 		serving = host
 		watchExit(host)
-		link.attach(host.dial())
+		link.attach(host.dial(), devOf(host))
 		set({ connected: true, generation: fresh(), error: undefined })
 		told.say({ step: 'ready' })
 	}
 
 	return {
 		transport: link.transport,
+		dev: link.dev,
 		assets: assets(link.transport),
 		get reachable() { return link.reachable },
 		set reachable(value: boolean) { link.reachable = value },
@@ -777,6 +798,8 @@ class Shared {
 	// whether the new server started.
 	private followed: string | undefined
 	private conn: { relay: Relay; conn: Conn } | undefined
+	// And its connection to the `dev` door, once a call was made on it.
+	private dev: Relay | undefined
 	private conns = 0
 	private probed = false
 
@@ -863,6 +886,7 @@ class Shared {
 		const link = s.link
 		return {
 			transport: link.transport,
+			dev: link.dev,
 			assets: assets(link.transport),
 			get reachable() { return link.reachable },
 			set reachable(value: boolean) { link.reachable = value },
@@ -930,7 +954,8 @@ class Shared {
 				return
 			}
 			case 'open':
-				if (this.term !== undefined && m.leader === this.term.id) this.accept(this.term, m.tab, m.conn)
+			case 'door':
+				if (this.term !== undefined && m.leader === this.term.id) this.accept(this.term, m.tab, m.conn, m.pdsandbox === 'door' ? m.door : undefined)
 				return
 			case 'frame':
 				if (!(m.data instanceof Uint8Array)) return
@@ -970,7 +995,12 @@ class Shared {
 		// on every frame.
 		const conn = new Conn(new PortTransport(relay, { transfer: false }))
 		this.conn = { relay, conn }
-		this.link.attach(createDrpcTransport(conn))
+		this.link.attach(createDrpcTransport(conn), knock(DEV, () => {
+			const relay = new Relay(this.channel, leader, this.id, ++this.conns)
+			this.dev = relay
+			this.post({ pdsandbox: 'door', leader, tab: this.id, conn: relay.conn, door: DEV })
+			return relay
+		}))
 		this.set({ role: 'follower', connected: true, generation, error: undefined })
 
 		// Once per tab, and by the tab that arrived: it is the one that may
@@ -992,8 +1022,11 @@ class Shared {
 		this.set({ connected: false, ...(error === undefined ? {} : { error }) })
 	}
 
-	/** drop forgets this tab's connection, saying nothing to a leader that is gone. */
+	/** drop forgets this tab's connections, saying nothing to a leader that is gone. */
 	private drop(): void {
+		if (this.dev !== undefined) this.dev.silent = true
+		this.dev = undefined
+
 		const c = this.conn
 		if (c === undefined) return
 		this.conn = undefined
@@ -1003,6 +1036,14 @@ class Shared {
 
 	/** toTab is a frame from the leader, for this tab. */
 	private toTab(leader: string, tab: string, conn: number, data: Uint8Array): void {
+		const dev = this.dev
+		if (tab === this.id && dev?.conn === conn && dev.leader === leader) {
+			// The goodbye too: it is that door's to have refused, and says
+			// nothing of the connection the app is on.
+			dev.deliver(data)
+			return
+		}
+
 		const c = this.conn
 		if (tab !== this.id || c === undefined || c.relay.conn !== conn || c.relay.leader !== leader) return
 		c.relay.deliver(data)
@@ -1137,7 +1178,7 @@ class Shared {
 		term.host = host
 		term.generation = generation
 		this.failures = 0
-		this.link.attach(direct)
+		this.link.attach(direct, devOf(host))
 		this.set({ role: 'leader', connected: true, generation, error: undefined })
 		this.announce(term)
 
@@ -1327,7 +1368,7 @@ class Shared {
 	}
 
 	/** accept is a tab asking for a connection to the server this tab runs. */
-	private accept(term: Term, tab: string, conn: number): void {
+	private accept(term: Term, tab: string, conn: number, door?: string): void {
 		const host = term.host
 		const key = `${tab}/${conn}`
 		if (host === undefined || term.conns.has(key)) return
@@ -1341,7 +1382,7 @@ class Shared {
 			if (data.byteLength === 0) this.forget(term, key)
 		}
 		ch.port1.start()
-		host.serve(ch.port2)
+		host.serve(ch.port2, door)
 		this.watchTab(term, tab)
 	}
 
@@ -1427,6 +1468,8 @@ class Shared {
 		const c = this.conn
 		this.conn = undefined
 		c?.conn.close()
+		this.dev?.postMessage(GOODBYE)
+		this.dev = undefined
 
 		this.releaseTab?.()
 		this.channel.close()

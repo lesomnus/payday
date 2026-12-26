@@ -14,6 +14,7 @@ import (
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/internal/apptest/server/bare"
 	"github.com/lesomnus/payday/internal/apptest/server/pd"
+	"github.com/lesomnus/payday/tx"
 )
 
 // A layer may finish a generated verb, and docs/guide/server.md § Completing a
@@ -115,35 +116,30 @@ func (s jointsJoint) Add(ctx context.Context, req *app.JointAddRequest) (*app.Jo
 }
 
 func (s jointsRobot) Add(ctx context.Context, req *app.RobotAddRequest) (*app.Robot, error) {
-	drv, tx, err := dialect.BeginTx(ctx, s.drv)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
+	var v *app.Robot
+	if err := tx.Do(ctx, s.drv, s.Next(), func(next app.Server, drv dialect.Driver) error {
+		at := newJoints(next, drv)
 
-	next, err := enttx.Rebind(s.Next(), drv)
-	if err != nil {
-		return nil, err
-	}
-	at := newJoints(next, drv)
+		// The row itself goes to the server **below**: `at.Robot().Add` is this
+		// method again.
+		var err error
+		if v, err = next.Robot().Add(ctx, req); err != nil {
+			return err
+		}
 
-	// The row itself goes to the server **below**: `at.Robot().Add` is this
-	// method again.
-	v, err := next.Robot().Add(ctx, req)
-	if err != nil {
-		return nil, err
-	}
+		// And the rest through this layer, so the rule above meets the joint
+		// this method wrote as well as one a caller sends.
+		_, err = at.Joint().Add(ctx, app.JointAddRequest_builder{
+			Robot: app.RobotRef_builder{Id: v.GetId()}.Build(),
+			Alias: v.GetAlias() + "-base",
+		}.Build())
 
-	// And the rest through this layer, so the rule above meets the joint this
-	// method wrote as well as one a caller sends.
-	if _, err := at.Joint().Add(ctx, app.JointAddRequest_builder{
-		Robot: app.RobotRef_builder{Id: v.GetId()}.Build(),
-		Alias: v.GetAlias() + "-base",
-	}.Build()); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
 
-	return v, tx.Commit()
+	return v, nil
 }
 
 // composed is the stack these tests call: the layer, and the servers under it.

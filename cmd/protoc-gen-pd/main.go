@@ -266,6 +266,7 @@ func run(ctx context.Context, p *protogen.Plugin, o opts) error {
 	pdgen.EmitTableRenames(out, s)
 	pdgen.EmitColumnRenames(out, s)
 	pdgen.EmitIndexRenames(out)
+	pdgen.EmitTables(out, s)
 	pdgen.EmitMinter(out, s, paths)
 	pdgen.EmitWall(out, s, paths)
 	pdgen.EmitGrouped(out, s, paths)
@@ -275,6 +276,7 @@ func run(ctx context.Context, p *protogen.Plugin, o opts) error {
 
 	pdgen.EmitSink(out, s, paths, root)
 	pdgen.EmitGate(out, s, paths, root)
+	pdgen.EmitClosed(out, s, root)
 	pdgen.EmitAssets(out, s, paths)
 	pdgen.EmitAudit(out, s, paths, root)
 	pdgen.EmitSecret(out, s, paths, root)

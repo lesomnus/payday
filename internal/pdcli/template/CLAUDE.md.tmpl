@@ -150,10 +150,18 @@ flag to check; the wiring is the whole of the control.
 instead -- and an `AddMany`, each item as an `Add`. If you are reasoning about
 who may create something, that is where it is decided.
 
+## Testing
+
+`cmd/serve_test.go` is the pattern: `setup(t)` serves the app in the test, on a
+database of its own, and answers with a client, and a call says who it is from
+with `auth.PlainProvider("@acme/admin")`. Start a new test from it rather than
+from a listener and a DSN written by hand.
+
 ## Running
 
 ```sh
 go run ./cmd/{{.Name}} init          # the first tenant, and somebody in it
+go run ./cmd/{{.Name}} migrate       # the schema, on a database that is there already
 go run ./cmd/{{.Name}} serve
 go run ./cmd/{{.Name}} config env    # every variable this can be told through
 
@@ -179,7 +187,9 @@ frame of the origin, its data kept in the browser over a reload; `tab` is a
 server for each, from the seed at every reload. A person can keep the line in
 `ts/.env.development.local` instead, which `vite build` does not read. Run
 `go tool pd sandbox build .` again after changing the Go; in `shared` that
-starts the data again.
+starts the data again. After changing the schema, write the sandbox's tables
+first, `PDTEST_UPDATE=1 go test ./wasm/schema`: `go test ./...` fails until it is
+done.
 
 The dev server takes its port from `PORT` where it is set, strictly: a port in
 use fails the start rather than moving to the next, and a value that is not a

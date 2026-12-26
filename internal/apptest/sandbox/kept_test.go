@@ -49,7 +49,7 @@ func kept(t *testing.T, x *require.Assertions, dir string) (*cmd.Server, app.Rob
 	t.Cleanup(func() { s.Close() })
 	x.NoError(sandbox.Prepare(ctx, s))
 
-	g := grpc.NewServer(sandbox.Chain(s).ServerOptions()...)
+	g := grpc.NewServer(sandbox.Chain(s, c).ServerOptions()...)
 	x.NoError(sandbox.Register(ctx, g, s, c))
 
 	return s, app.NewRobotServiceClient(pdtest.Serve(t, g))

@@ -27,8 +27,14 @@
  * that file is what knows them -- so the sandbox and the real server differ by
  * the argument and by nothing above it:
  *
- *     const box = await start({ worker: new URL('./sandbox-worker.ts', import.meta.url) })
+ *     import { server } from './sandbox-server.js'
+ *
+ *     const box = await start({ server })
  *     const c = app(box.transport)
+ *
+ * [Server] is the one thing that names an implementation, so the code that
+ * starts one is the same whichever built it. A page may start several, of
+ * different names.
  *
  * Code that only ever ran against a fake is code that has never run. This is
  * the same code, with a different transport under it.
@@ -61,7 +67,9 @@
  *     default is the origin's root: see [Opts.wasmExec].
  *
  *   - **The worker is the app's**, and it has to be. See [start].
- *   - **`@lesomnus/grpc-dgram` is 0.1.3 or later.** An older one says the
+ *   - **`@lesomnus/grpc-dgram` is 0.1.4 or later.** An older one drops the
+ *     details of a refusal, so `reasonOf` finds nothing, and its worker takes
+ *     [Sandbox.dev] for [Sandbox.transport]. One before 0.1.3 also says the
  *     module that makes the worker serve has no side effects, so a build drops
  *     it, and the symptom is a page that waits at "starting the server".
  *
@@ -70,11 +78,12 @@
 
 import type { Transport } from '@connectrpc/connect'
 import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
-import { open, type WasmApp, type WasmSock, type WasmWorker } from '@lesomnus/grpc-dgram/wasm'
+import { open, type ServeMessage, type WasmApp, type WasmSock, type WasmWorker } from '@lesomnus/grpc-dgram/wasm'
 import type { Assets } from './assets.js'
 import { abortable, begin, dirName, KEPT, type AbortSignal, type Boot, type Channel, type Host, type Keep, type Kept, type Locks, type Mode, type Module, type State, type Validator } from './shared.js'
 
 export type { Assets } from './assets.js'
+export { withHeaders } from './headers.js'
 export type { AbortSignal, Boot, Mode, State } from './shared.js'
 
 // The two globals this module needs from a page, declared rather than by
@@ -154,6 +163,23 @@ export interface Sandbox {
 	 * other -- there is no cast and nothing above it knows which one it got.
 	 */
 	readonly transport: Transport
+
+	/**
+	 * The same server by its `dev` door, where `Patch` and `Apply` are open and
+	 * nothing else differs: the same rows, credential, gate and policy, and what
+	 * the schema closes stays closed.
+	 *
+	 *     <Devtools entities={entities} dev={withHeaders(box.dev, { authorization })} />
+	 *
+	 * It is for the developer panel and for a test's setup. An app's own screens
+	 * stay on [Sandbox.transport], since a real server has no such door.
+	 *
+	 * Connected by the first call made on it, from any tab, and cut with
+	 * [Sandbox.transport] by whatever cuts that. On a server that has no `dev`
+	 * door every call fails `Unavailable`, saying so, and none is sent to the
+	 * `app` door instead.
+	 */
+	readonly dev: Transport
 
 	/**
 	 * What a page's `AssetClient` takes to reach the files of this server, in
@@ -291,10 +317,57 @@ function isStartupLog(value: unknown): value is StartupLog {
 			&& Object.values(attrs).every(v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')))
 }
 
-/** Opts is where the build landed and which worker runs it. */
-export interface Opts {
+/**
+ * Server is a sandbox server a page can start: a worker that boots a server,
+ * and where its module is. What runs behind the worker -- one module or
+ * several, which SQLite, which language -- is its implementation's business.
+ *
+ * It is a file of the app's own, `sandbox-server.ts`, beside the worker it
+ * names, and whatever starts the sandbox imports it:
+ *
+ *     import type { Server } from '@lesomnus/payday/sandbox'
+ *     import worker from './sandbox-worker.ts?worker&url'
+ *
+ *     export const server: Server = { name: 'fleet', worker, url: '/app.wasm' }
+ *
+ * What a page wants of a start -- the mode, the progress, a timeout -- is not
+ * here: it is said beside it, in [Opts].
+ */
+export interface Server {
+	/** The app's name, unique among the sandboxes of the origin: see [Opts.name]. */
+	readonly name: string
+
+	/** The script of a module worker that boots the server: see [Opts.worker]. */
+	readonly worker: URL | string
+
 	/**
-	 * The module, as the page serves it.
+	 * The main wasm module, which the page fetches, counts and keeps, and hands
+	 * the worker compiled. It has to be the same URL in every build, with no
+	 * content hash: a rebuilt module is told by asking this URL again.
+	 */
+	readonly url: URL | string
+
+	/**
+	 * For a server written in Go alone: see [Opts.wasmExec]. It is here because
+	 * the worker that needs it takes no options of its own, and the code that
+	 * starts a server should not have to know it is Go's.
+	 */
+	readonly wasmExec?: URL | string
+}
+
+/**
+ * Opts is which server to start and how. `start({ server })` is a whole call.
+ *
+ * A server that has no [Server] is said with `worker`, and `url`, `wasmExec`
+ * and `name` where the defaults are not right. Beside `server`, the first
+ * three are refused, and `name` is laid over the server's.
+ */
+export interface Opts {
+	/** The server to start. */
+	server?: Server
+
+	/**
+	 * The module, as the page serves it: `/app.wasm` unless said.
 	 *
 	 *     GOOS=js GOARCH=wasm go build -o ts/public/app.wasm ./wasm
 	 */
@@ -319,13 +392,19 @@ export interface Opts {
 	 *     import 'sqlite3-wasm-go'
 	 *     import '@lesomnus/grpc-dgram/wasm/worker'
 	 *
-	 * It is required rather than defaulted because a default would resolve
+	 * It has no default because one would resolve
 	 * against **this** module's URL, which is inside `node_modules` -- so the
 	 * app's worker would not be found and the failure would be about a file
 	 * nobody wrote. It is also the app's choice: no SQLite at all, for a
 	 * server that keeps its data some other way.
+	 *
+	 * With Vite, it is what importing the file with `?worker&url` answers: the
+	 * URL of the worker built, in `vite build` as on the dev server. Named with
+	 * `new URL('./sandbox-worker.ts', import.meta.url)` it runs on the dev
+	 * server alone, since `vite build` takes that for an asset and inlines the
+	 * file's TypeScript.
 	 */
-	worker: URL | string
+	worker?: URL | string
 
 	/**
 	 * Told how much of the module has arrived, so a page can say so.
@@ -355,10 +434,7 @@ export interface Opts {
 	 * again.
 	 *
 	 * It is the bytes' companion and not their replacement: [Opts.onProgress]
-	 * is still how many, and is told between `loading` and `compiling`. And it
-	 * is why a page given only this still has the module fetched by payday --
-	 * the end of the bytes is a step, and only the fetch that counts them can
-	 * see it.
+	 * is still how many, and is told between `loading` and `compiling`.
 	 */
 	onBoot?: (v: Boot) => void
 
@@ -435,9 +511,8 @@ export interface Opts {
 	 * init` writes that is the schema and the **seed**, which go before it,
 	 * since a server that answered before its first rows were in would answer
 	 * about data that is not there yet. An app with a large seed raises this.
-	 * Where payday hands the worker a URL rather than a compiled module -- no
-	 * cache, no [Opts.onProgress] and no [Opts.onBoot] -- the download and
-	 * the compile are in it too.
+	 * The main module's download and compile are not in it, and whatever else
+	 * the worker fetches is.
 	 *
 	 * Past it [start] rejects with grpc-dgram's `no globalThis.drpcServe
 	 * after ... ms`, which says nothing about a seed: a start that fails
@@ -462,7 +537,7 @@ export interface Opts {
 	 *
 	 *     useEffect(() => {
 	 *         const stop = new AbortController()
-	 *         const box = start({ worker, signal: stop.signal })
+	 *         const box = start({ server, signal: stop.signal })
 	 *         box.then(setBox, (e) => { if (!stop.signal.aborted) setFailed(e) })
 	 *         return () => { stop.abort(); void box.then((b) => b.close(), () => {}) }
 	 *     }, [])
@@ -533,13 +608,15 @@ export interface Opts {
 
 	/**
 	 * Which sandbox of the origin this is, for `shared`: tabs share a server
-	 * only with tabs that name the same one. `payday` unless said; the
-	 * `sandbox.ts` `pd sandbox init` writes says the app's name.
+	 * only with tabs that name the same one. [Server.name] unless said, and
+	 * `payday` where there is no [Opts.server]; the `sandbox.ts` `pd sandbox
+	 * init` writes says the app's name.
 	 *
 	 * Two apps served from one origin, or one app mounted twice, are two
-	 * sandboxes and want two names -- otherwise the first tab of one serves
-	 * the other's pages. The lock and channel names are made from it:
-	 * `payday-sandbox:<name>`.
+	 * sandboxes and want two names, in two pages or in one -- otherwise the
+	 * first of them serves the other's callers. The lock and channel names are
+	 * made from it, `payday-sandbox:<name>`, and so are the record of the
+	 * generation and the directory of the data.
 	 */
 	name?: string
 
@@ -648,15 +725,14 @@ export interface Load {
  * [Opts.onBoot] say -- rather than waiting on nobody.
  */
 export async function start(opts: Opts): Promise<Sandbox> {
-	const mode = opts.mode ?? 'tab'
-	const url = opts.url ?? '/app.wasm'
+	const at = settle(opts)
 
 	return begin(
-		mode,
-		opts.name ?? 'payday',
+		opts.mode ?? 'tab',
+		at.name,
 		{
-			load: (how) => loaded(opts, mode, how?.compiling, how?.signal),
-			probe: (v) => probe(url, v),
+			load: (how) => loaded(at, how?.compiling, how?.signal),
+			probe: (v) => probe(at.url, v),
 			sharing,
 			warn: (m) => console.warn(m),
 		},
@@ -668,19 +744,47 @@ export async function start(opts: Opts): Promise<Sandbox> {
 	)
 }
 
+/** Settled is [Opts] with the server's own said and nothing left to default. */
+type Settled = Opts & Required<Pick<Opts, 'name' | 'url' | 'worker'>>
+
+/**
+ * settle is the one place that knows a server can be said in two ways.
+ *
+ * What it refuses, the types allow or a page written in JavaScript does not
+ * ask them. A name left out most of all: two servers with none would be one
+ * server, and nothing would say so.
+ */
+function settle(opts: Opts): Settled {
+	const { server, ...rest } = opts
+	if (server === undefined) {
+		if (rest.worker === undefined) throw new Error('payday sandbox: start needs `server`, or the `worker` to run one in')
+		return { ...rest, name: rest.name ?? 'payday', url: rest.url ?? '/app.wasm', worker: rest.worker }
+	}
+
+	const twice = (['url', 'worker', 'wasmExec'] as const).filter((k) => rest[k] !== undefined)
+	if (twice.length > 0) throw new Error(`payday sandbox: ${twice.join(', ')} given beside \`server\`, which says it: start({ server: { ...server, ... } }) is another one`)
+
+	const lacks = (['name', 'worker', 'url'] as const).filter((k) => !server[k])
+	if (lacks.length > 0) throw new Error(`payday sandbox: the server given says no ${lacks.join(', ')}`)
+
+	return {
+		...rest,
+		name: rest.name ?? server.name,
+		url: String(server.url),
+		worker: server.worker,
+		...(server.wasmExec === undefined ? {} : { wasmExec: server.wasmExec }),
+	}
+}
+
 /** loaded is the module, ready to start a server of as many times as asked. */
-async function loaded(opts: Opts, mode: Mode, compiling: (() => void) | undefined, signal: AbortSignal | undefined): Promise<Module> {
-	// Only `shared` asks for the validator: a leader has to say which build it
-	// runs, and decides by it which data it starts on. `tab` keeps the
-	// shortcut it always had, where `open` does the fetching when there is no
-	// cache and no progress to report.
-	const { app, validator } = await load(opts, mode === 'shared', compiling, signal)
+async function loaded(opts: Settled, compiling: (() => void) | undefined, signal: AbortSignal | undefined): Promise<Module> {
+	const { app, validator } = await load(opts, compiling, signal)
 
 	return { validator, start: (env, signal) => boot(opts, app, validator, env, signal) }
 }
 
 /** boot starts a server of the module in a worker. */
-async function boot(opts: Opts, app: WasmApp | string, validator: Validator | undefined, env: Record<string, string> | undefined, signal: AbortSignal | undefined): Promise<Host> {
+async function boot(opts: Settled, app: WasmApp, validator: Validator | undefined, env: Record<string, string> | undefined, signal: AbortSignal | undefined): Promise<Host> {
 	if (signal?.aborted) throw signal.reason
 
 	// Made here rather than left to `open`, which would make the same one
@@ -746,7 +850,7 @@ async function boot(opts: Opts, app: WasmApp | string, validator: Validator | un
 		// The message grpc-dgram's worker answers by serving the port it came
 		// with as a peer of its own -- what `sock.dial()` posts, with the end
 		// another tab's frames are relayed into instead of one this tab dials.
-		serve: (port) => sock.worker?.postMessage({ drpc: 'serve' }, [port]),
+		serve: (port, door) => sock.worker?.postMessage({ drpc: 'serve', ...(door === undefined ? {} : { door }) } satisfies ServeMessage, [port]),
 
 		close: () => {
 			sock.close()
@@ -870,18 +974,15 @@ async function probe(url: string, v: Validator): Promise<boolean> {
 
 /**
  * load answers with the module, from wherever it is, and the validator of the
- * build it is when that was asked for.
+ * build it is.
  *
- * Nothing here happens for a caller that asked for neither progress nor a
- * cache: a URL handed to `open` is fetched by `open`, which is one fewer thing
- * between the page and the compiler. A caller that needs the validator
- * (`shared`) is the exception, because only the response says what it is.
+ * Compiled here whatever the page asked for, and never left to the worker by
+ * its URL: a worker resolves one against its own script and not the document,
+ * and a server that is not grpc-dgram's Go one need only take a module.
  */
-async function load(opts: Opts, validated: boolean, compiling: (() => void) | undefined, signal: AbortSignal | undefined): Promise<{ app: WasmApp | string; validator: Validator | undefined }> {
-	const url = opts.url ?? '/app.wasm'
+async function load(opts: Settled, compiling: (() => void) | undefined, signal: AbortSignal | undefined): Promise<{ app: WasmApp; validator: Validator | undefined }> {
+	const { url } = opts
 	const store = opts.cache === false ? undefined : await opened(opts.cache ?? 'payday-sandbox')
-	if (store === undefined && opts.onProgress === undefined && opts.onBoot === undefined && !validated) return { app: url, validator: undefined }
-
 	const kept = store === undefined ? undefined : await store.match(url).catch(() => undefined)
 
 	const res = await fetch(url, {

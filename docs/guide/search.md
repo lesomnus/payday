@@ -7,11 +7,12 @@ text is compared, and what a search engine is asked and must answer. And a
 schema says what each entity is found by, which is what a row's document is
 made of.
 
-payday builds no index and no engine. An engine is an adapter's: it
-implements `search.Engine`, and sections 5 and 6 are what it is handed and
-held to. A caller searches with `ResourceService.Search`, which narrows what
-it asks an engine to what the caller may read and reads every row back through
-the caller's own reads -- or, with no engine, reads each type's `List` itself;
+payday provides one engine, OpenSearch, through an adapter that implements
+`search.Engine`; an app installs it and does not write one. Section 5 is what
+the adapter is handed and held to, and section 6 the engine a test has. A
+caller searches with `ResourceService.Search`, which narrows what it asks
+an engine to what the caller may read and reads every row back through the
+caller's own reads -- or, with no engine, reads each type's `List` itself;
 sections 7 to 9. Section 10 is what an app writes to serve it, the browser
 sandbox included, and section 11 the command. Section 12 is the queue an app
 keeps for an engine's index, section 13 the engine a deployment names and the
@@ -259,10 +260,14 @@ it holds is in the document, and a field a read did not select, or an app's own
 layer cleared, is not. Which message a document is made from is its caller's to
 decide.
 
-## 5. For somebody writing an engine
+## 5. What an engine is held to
 
-[Experimental](../migrating.md#what-is-experimental): what is asked of an engine you
-write may change or go away in a minor release.
+This is the contract payday's OpenSearch adapter and `pdtest`'s engine keep,
+written down so that the adapter can be read against it. It is not something an
+app implements ([known limits](../limits.md#search-and-notifications)). An app
+that asks the engine from an RPC of its own
+([section 13](#asking-the-engine-from-an-apps-own-rpc)) reads here what a query
+says and what the answer means.
 
 `search.Engine` is two methods -- `Write(ctx, ops []Op) error` and
 `Find(ctx, q Query) (hits []Candidate, more bool, err error)` -- and gets no
@@ -1210,11 +1215,12 @@ once nothing on its way can undo that.
 
 ### Naming one
 
-An engine is an adapter's, in a module of its own, which registers a name when
-it is imported -- as a broker or a lease does:
+The engine is linked in by importing its adapter, a module of its own, which
+registers a name as it is imported -- as a broker or a lease does. payday
+provides one, for OpenSearch (section 15):
 
 ```go
-import _ "example.com/searchadapter" // calls config.RegisterSearch("name", build)
+import _ "github.com/lesomnus/payday/search/searchopensearch" // registers "opensearch"
 ```
 
 The app's configuration carries the block:
@@ -1230,11 +1236,12 @@ prefix of its indexes' names, each the adapter's own to define and to read
 
 ```yaml
 search:
-  engine: name
+  engine: opensearch
   options:
     addrs: [https://search-0:9200]
     username: app
     password: ${env:SEARCH_PASSWORD}
+    index: app
 ```
 
 **Nothing named is no engine**: a search reads each type's `List` (section 8),
@@ -1262,21 +1269,19 @@ search.options.password: ${file:/run/secrets/search}: a file is only read into a
 ```
 
 The configuration reads a file only into a field declared for one, and
-`options` is a map, whose fields are the adapter's. So an adapter that takes a
-secret gives it an option that names its file beside it -- `password_file`
-beside `password`, as the OpenSearch adapter does (section 15) -- reads the
-file itself as the engine is built, and reads it as the configuration would:
-without one trailing newline. `config/search_test.go` pins the refusal.
+`options` is a map, whose fields are the adapter's. So the OpenSearch adapter
+has an option that names the secret's file, `password_file` beside `password`
+(section 15). It reads the file itself as the engine is built, as the
+configuration would: without one trailing newline. `config/search_test.go` pins
+the refusal.
 
 The options are the adapter's, so the rule sees only the names the adapter
 chose, and two shapes it does not see are printed as written: a secret under a
 name in camel case (`apiKey`, `accessToken`), and a password inside an address
-(`addrs: [https://app:hunter2@search-0:9200]`). **Whoever writes an adapter**
-names each secret it reads so the rule sees it (`password`, `token`,
-`api_key`, a `credentials:` block), tells a deployment to write them as
-`${env:NAME}` or name their files by an option of its own (`password_file`),
-and refuses an address that carries credentials, naming the option they go
-in. `config/search_test.go` pins both sides of the rule.
+(`addrs: [https://app:hunter2@search-0:9200]`). The OpenSearch adapter has
+neither: its one secret is `password`, which the rule sees, and it refuses an
+address that carries credentials, naming the options they go in.
+`config/search_test.go` pins both sides of the rule.
 
 The browser sandbox names none and can name none: it links no adapter, and
 `sandbox.Register` refuses a server that has an engine.
@@ -1795,8 +1800,9 @@ than rows, and `search reindex` is what clears it.
 ### What the engine has to be able to do
 
 An engine is two methods (section 5). Each ability more is an interface of its
-own, which an adapter implements beside `Engine` and payday asserts for; the
-package comment of each says what the adapter guarantees.
+own, implemented beside `Engine`, which payday asserts for; the comment on each
+says what it guarantees. The OpenSearch adapter and `pdtest`'s engine have all
+four; the last column is what a test that hides one sees.
 
 | interface | | without it |
 | --- | --- | --- |
@@ -1845,7 +1851,7 @@ lease and the shape are the ones the serving processes have.
 
 ## 15. OpenSearch: the adapter payday ships
 
-payday builds no engine; it ships an adapter for one.
+payday builds no engine; it ships an adapter for one, and this is the only one.
 [`search/searchopensearch`](../../search/searchopensearch) keeps the index in
 OpenSearch with nori, the Korean analyzer -- what finds `회의실의자` by `의자`,
 `웹서버` by `서버`, `의자를` as `의자` and `김민수` by `민수` -- and implements

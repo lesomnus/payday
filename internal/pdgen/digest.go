@@ -2,6 +2,7 @@ package pdgen
 
 import (
 	"strconv"
+	"strings"
 
 	"google.golang.org/protobuf/compiler/protogen"
 
@@ -447,9 +448,15 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("// row and is not, which is what a row somebody removed past the servers is.")
 	g.P("//")
 	g.P("// There is no row to file it under, so it is filed under the tenant `ctx`")
-	g.P("// is framed as, as the recorder files an erase that took its row. One that")
-	g.P("// is still a row is an error -- that is [Record]'s -- and one of a kind kept")
-	g.P("// off the trail is passed over. It answers how many it recorded.")
+	g.P("// is framed as, as the recorder files an erase that took its row. A `ctx`")
+	g.P("// with no frame is a sweep's, whose rows are of many tenants: each line is")
+	g.P("// then filed where the newest line about its row is, which is the tenant the")
+	g.P("// row was last in, and says nobody did it. A row of a `global` kind is filed")
+	g.P("// under no tenant, and so is one whose every line has left the database for")
+	g.P("// the archive: frame `ctx` as the tenant for a row that may have outlived them.")
+	g.P("//")
+	g.P("// One that is still a row is an error -- that is [Record]'s -- and one of a")
+	g.P("// kind kept off the trail is passed over. It answers how many it recorded.")
 	if queued(s) {
 		g.P("//")
 		g.P("// A row of an entity that declares a search is a line on the search queue")
@@ -505,14 +512,20 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("			if !there && len(rows) > 0 {")
 	g.P("				return n, ", pkgFmt.Ident("Errorf"), "(\"%s is still a row\", rows[0].Object)")
 	g.P("			}")
+	g.P("			var filed map[", pkgPdid.Ident("Id"), "]", pkgUuid.Ident("UUID"))
 	g.P("			if !there {")
+	g.P("				if _, ok := ", pkgFrame.Ident("From"), "(ctx); !ok {")
+	g.P("					if filed, err = lastFiled(ctx, db, page); err != nil {")
+	g.P("						return n, err")
+	g.P("					}")
+	g.P("				}")
 	g.P("				rows = make([]", pkgAudit.Ident("Live"), ", len(page))")
 	g.P("				for i, id := range page {")
 	g.P("					rows[i] = ", pkgAudit.Ident("Live"), "{Object: id}")
 	g.P("				}")
 	g.P("			}")
 	g.P("")
-	g.P("			if err := recordRows(ctx, db, s, action, content, rows); err != nil {")
+	g.P("			if err := recordRows(ctx, db, s, action, content, rows, filed); err != nil {")
 	g.P("				return n, err")
 	g.P("			}")
 	g.P("			n += len(rows)")
@@ -543,9 +556,11 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("")
 
 	a := s.Own(pdpb.Own_OWN_AUDIT)
+	emitLastFiled(g, s, p, a, kinds)
 	g.P("// recordRows writes the line [Record] says for each of `rows`, and the one")
-	g.P("// [RecordErased] says for each of them that has no row.")
-	g.P("func recordRows(ctx ", pkgCtx.Ident("Context"), ", db *", p.Ent.Ident("Client"), ", s ", p.Bare.Ident("Server"), ", action string, content ", pkgAudit.Ident("Contents"), ", rows []", pkgAudit.Ident("Live"), ") error {")
+	g.P("// [RecordErased] says for each of them that has no row, which `filed` says the")
+	g.P("// tenant of when nobody is framed.")
+	g.P("func recordRows(ctx ", pkgCtx.Ident("Context"), ", db *", p.Ent.Ident("Client"), ", s ", p.Bare.Ident("Server"), ", action string, content ", pkgAudit.Ident("Contents"), ", rows []", pkgAudit.Ident("Live"), ", filed map[", pkgPdid.Ident("Id"), "]", pkgUuid.Ident("UUID"), ") error {")
 	if keepsTrail(s) {
 		g.P("	qs := make([]*", p.Ent.Ident(a.GoName()+"Create"), ", 0, len(rows))")
 	}
@@ -572,6 +587,9 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	g.P("		}")
 	g.P("		if tenant == ", pkgUuid.Ident("Nil"), "() {")
 	g.P("			tenant = ", pkgUuid.Ident("UUID"), "(w.Tenant)")
+	g.P("		}")
+	g.P("		if v, ok := filed[v.Object]; ok {")
+	g.P("			tenant = v")
 	g.P("		}")
 	g.P("		seals = append(seals, sealing.in(tenant))")
 	g.P("		domain := uint32(v.Object.Domain())")
@@ -641,6 +659,59 @@ func emitRecord(g *protogen.GeneratedFile, s *Schema, p Paths, root protogen.GoI
 	}
 
 	emitCarry(g, s, p, root, kinds)
+}
+
+// emitLastFiled writes `lastFiled`, which is how [RecordErased] knows the tenant
+// of a row that is gone when nobody is framed.
+//
+// From the trail, rather than from the caller: every write of the row filed its
+// line under the tenant it was in, a sweep hands over what it deleted, and an
+// argument for it would be a second answer to what a frame says already.
+//
+// Not of a `global` kind. Its lines are filed under whoever wrote each, so the
+// newest names the tenant of the last person to touch the row, whose it never
+// was.
+func emitLastFiled(g *protogen.GeneratedFile, s *Schema, p Paths, a *Entity, kinds []*Entity) {
+	trailPkg := p.EntPkg(a)
+	global := []string{}
+	for _, v := range kinds {
+		if v.IsGlobal {
+			global = append(global, v.GoName()+"Domain")
+		}
+	}
+
+	g.P("// lastFiled is the tenant the newest line of the trail in the database about")
+	g.P("// each of `ids`, all of one kind, is filed under: none for one with no line")
+	g.P("// there, and for no row of a `global` kind, whose lines are filed under")
+	g.P("// whoever wrote them.")
+	g.P("func lastFiled(ctx ", pkgCtx.Ident("Context"), ", db *", p.Ent.Ident("Client"), ", ids []", pkgPdid.Ident("Id"), ") (map[", pkgPdid.Ident("Id"), "]", pkgUuid.Ident("UUID"), ", error) {")
+	if len(global) > 0 {
+		g.P("	switch ids[0].Domain() {")
+		g.P("	case ", strings.Join(global, ", "), ":")
+		g.P("		return nil, nil")
+		g.P("	}")
+		g.P("")
+	}
+	g.P("	vs, err := db.", a.GoName(), ".Query().")
+	g.P("		Where(", trailPkg.Ident("ObjectIdIn"), "(uuids(ids)...)).")
+	g.P("		Order(", trailPkg.Ident("ByDateCreated"), "(", pkgEntSql.Ident("OrderDesc"), "()), ", trailPkg.Ident("ById"), "(", pkgEntSql.Ident("OrderDesc"), "())).")
+	g.P("		Select(", trailPkg.Ident("FieldObjectId"), ", ", trailPkg.Ident("FieldTenantId"), ").")
+	g.P("		All(ctx)")
+	g.P("	if err != nil {")
+	g.P("		return nil, err")
+	g.P("	}")
+	g.P("")
+	g.P("	out := make(map[", pkgPdid.Ident("Id"), "]", pkgUuid.Ident("UUID"), ", len(ids))")
+	g.P("	for _, v := range vs {")
+	g.P("		k := ", pkgPdid.Ident("Id"), "(v.ObjectId)")
+	g.P("		if _, ok := out[k]; !ok {")
+	g.P("			out[k] = v.TenantId")
+	g.P("		}")
+	g.P("	}")
+	g.P("")
+	g.P("	return out, nil")
+	g.P("}")
+	g.P("")
 }
 
 // emitCarry writes the trail store's [trail.Store.Carry]: the lines a pass

@@ -28,7 +28,7 @@ import (
 // is stood in for: the `cli` and `cmd` of a whole app do not compile until it
 // has been generated, which takes the network and minutes, so CI's `new` job is
 // where that is stopped, and here `cli` is a command that waits for its context
-// and says so. What is between the signal and that context is all `main`'s.
+// and says so, and payday is the one function `main` calls when that fails. What is between the signal and that context is all `main`'s.
 func TestAnAppIsStoppedByEitherSignal(t *testing.T) {
 	x := require.New(t)
 
@@ -44,7 +44,10 @@ func TestAnAppIsStoppedByEitherSignal(t *testing.T) {
 	main, err := os.ReadFile(filepath.Join(app, "cmd", "thing", "main.go"))
 	x.NoError(err)
 	write("cmd/thing/main.go", string(main))
-	write("go.mod", "module github.com/acme/thing\n\ngo 1.27\n")
+	write("go.mod", "module github.com/acme/thing\n\ngo 1.27\n\n"+
+		"require github.com/lesomnus/payday v0.0.0\n\nreplace github.com/lesomnus/payday => ./payday\n")
+	write("payday/go.mod", "module github.com/lesomnus/payday\n\ngo 1.27\n")
+	write("payday/pdcmd/exit.go", "package pdcmd\n\nfunc ExitCode(error) int { return 1 }\n")
 	write("cmd/config.go", "package cmd\n\ntype Config struct{}\n")
 	write("cli/cli.go", `package cli
 
@@ -57,7 +60,7 @@ import (
 
 type command struct{}
 
-func Cmd(*cmd.Config) command { return command{} }
+func Cmd(*cmd.Config) (command, error) { return command{}, nil }
 
 func (command) Run(ctx context.Context, _ []string) error {
 	fmt.Println("serving")
@@ -143,12 +146,16 @@ func TestTheTemplateAndTheTestAppStopThroughServe(t *testing.T) {
 	}{
 		{dir, "cmd/serve.go", "Grpc", []string{"g := Stop.NewServer(os...)"}},
 		{dir, "cmd/serve.go", "Serve", []string{"return Stop.Serve(ctx, serve.Plane{", "Http: h", "Access: s.Access"}},
-		{dir, "cli/serve.go", "NewCmdServe", []string{"defer done()", "defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{dir, "cli/serve.go", "NewCmdServe", []string{"defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{dir, "cli/cli.go", "Cmd", []string{"observed(c, version, conf)"}},
+		{dir, "cli/telemetry.go", "observed", []string{"Telemetry(ctx, c)", "defer done()"}},
 		{dir, "cli/telemetry.go", "Telemetry", []string{"cmd.Stop.Telemetry(ctx, o)"}},
 
 		{tried, "cmd/serve.go", "Grpc", []string{"g := Stop.NewServer(os...)"}},
 		{tried, "cmd/serve.go", "Serve", []string{"return Stop.Serve(ctx, serve.Plane{", "Http: h", "Access: s.Access"}},
-		{tried, "cli/cli.go", "NewCmdServe", []string{"defer done()", "defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{tried, "cli/cli.go", "NewCmdServe", []string{"defer cmd.Stop.Close(ctx, s.Close)", "return cmd.Stop.Beside(ctx,"}},
+		{tried, "cli/cli.go", "Cmd", []string{"observed(c, version, conf)"}},
+		{tried, "cli/cli.go", "observed", []string{"Telemetry(ctx, c)", "defer done()"}},
 		{tried, "cli/cli.go", "Telemetry", []string{"cmd.Stop.Telemetry(ctx, o)"}},
 	} {
 		p := filepath.Join(v.app, filepath.FromSlash(v.file))

@@ -65,6 +65,8 @@ func check(ctx context.Context, s *cmd.Server) error {
 const (
 	callsMigrate = `return valid.Migrate(ctx, s.Db, s.Dialect, pd.App, nil)`
 	callsStore   = `return valid.Store(ctx, s.Db, s.Dialect, pd.App)`
+	callsColumns = `return valid.Columns(ctx, s.Db, s.Dialect, entmigrate.Tables)`
+	callsReady   = `return valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)`
 )
 
 // TestAStoreThatIsNotMarkedOrAskedIsSaid: an app made before `valid.Migrate`
@@ -73,16 +75,30 @@ const (
 func TestAStoreThatIsNotMarkedOrAskedIsSaid(t *testing.T) {
 	x := require.New(t)
 
-	x.Empty(marked(t, map[string]string{"cli/cli.go": bringing("package cli", callsMigrate, callsStore)}))
+	x.Empty(marked(t, map[string]string{"cli/cli.go": bringing("package cli", callsMigrate, callsStore+"\n"+callsColumns)}))
+	x.Empty(marked(t, map[string]string{"cli/cli.go": bringing("package cli", callsMigrate, callsReady)}))
 
 	v := marked(t, map[string]string{"cli/cli.go": bringing("package cli", "", callsStore)})
 	x.Contains(v, "nothing runs the migration inside valid.Migrate")
 	x.Contains(v, "return valid.Migrate(ctx, s.Db, s.Dialect, pd.App, ")
-	x.NotContains(v, "nothing asks valid.Store")
+	x.NotContains(v, "nothing asks valid.Ready or valid.Store")
 
 	v = marked(t, map[string]string{"cli/cli.go": bringing("package cli", callsMigrate, "")})
-	x.Contains(v, "nothing asks valid.Store before serving")
+	x.Contains(v, "nothing asks valid.Ready or valid.Store before serving")
 	x.NotContains(v, "nothing runs the migration")
+
+	// Said once, though it asks nothing of the columns either: one call is the
+	// answer to both. And it says which app it is not for, since whether every
+	// server migrates before it serves is not read.
+	x.Equal(1, strings.Count(v, "valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)"))
+	x.NotContains(v, "nothing asks valid.Columns")
+	x.Contains(v, "not for an app whose every server runs valid.Migrate before it serves")
+
+	// One that asks by hand and leaves out the columns is told of them.
+	v = marked(t, map[string]string{"cli/cli.go": bringing("package cli", callsMigrate, callsStore)})
+	x.Contains(v, "nothing asks valid.Columns")
+	x.Contains(v, "valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)")
+	x.NotContains(v, "nothing asks valid.Ready or valid.Store")
 
 	// A test's calls are not what the app does, nor are a page's, which its
 	// `main` alone makes.
@@ -93,7 +109,7 @@ func TestAStoreThatIsNotMarkedOrAskedIsSaid(t *testing.T) {
 		"wasm/main.go":    page,
 	})
 	x.Contains(v, "nothing runs the migration")
-	x.Contains(v, "nothing asks valid.Store")
+	x.Contains(v, "nothing asks valid.Ready or valid.Store")
 
 	// And an app whose Go brings no store up is asked nothing, a page aside.
 	x.Empty(marked(t, map[string]string{"cli/cli.go": "package cli\n", "wasm/main.go": bringing("//go:build js && wasm\n\npackage main", "", "")}))

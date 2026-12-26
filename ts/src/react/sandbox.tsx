@@ -18,7 +18,7 @@
  *
  *     import { SandboxOverlay, SandboxScreen } from '@lesomnus/payday/react/sandbox'
  *
- *     <SandboxScreen opts={{ worker }}>
+ *     <SandboxScreen opts={{ server }}>
  *         {(box, phase) => <App box={box} overlay={<SandboxOverlay sandbox={box} boot={phase.boot} />} />}
  *     </SandboxScreen>
  *
@@ -151,9 +151,9 @@ const none: Omit<Phase, 'retry'> = { boot: undefined, startupLog: [], load: unde
  *
  * **The options are read once per attempt** -- when the component mounts and
  * on each [Phase.retry] -- and not compared. A page writes them inline, as
- * `{ worker: new URL(...) }`, so they are a new object every render, and
+ * `{ server, onBoot: (v) => ... }`, so they are a new object every render, and
  * restarting on identity would restart on every render; comparing them deeply
- * would have to know what is equal about a `URL` and a function. And a start
+ * would have to know what is equal about two functions. And a start
  * is not cheap to repeat: it is a server, its seed and in `shared` a lock. So
  * a change takes effect at the next attempt, and a page that wants one now
  * calls `retry()` or remounts with a `key`.

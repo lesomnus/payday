@@ -237,11 +237,11 @@ SQLite in a Worker cancels work with a `SharedArrayBuffer`, which does not exist
 without cross-origin isolation. The symptom is "it works on the other dev
 server".
 
-**A worker of your own**, which `start()` does not take yet and which nothing
-above said. Two things have to be in the same realm and neither package can put
-them there for the other: `sqlite3-wasm-go` installs the global the Go driver
-looks for, and `@lesomnus/grpc-dgram` runs the module that looks for it.
-Importing the driver on the main thread installs it in the wrong realm.
+**A worker of your own**, which `sandbox-server.ts` names. Two things have to
+be in the same realm and neither package can put them there for the other:
+`sqlite3-wasm-go` installs the global the Go driver looks for, and
+`@lesomnus/grpc-dgram` runs the module that looks for it. Importing the driver
+on the main thread installs it in the wrong realm.
 
 ```ts
 // sandbox-worker.ts
@@ -250,13 +250,28 @@ import '@lesomnus/grpc-dgram/wasm/worker'
 ```
 
 ```ts
-const sock = await open('/app.wasm', { workerUrl: new URL('./sandbox-worker.ts', import.meta.url) })
+// sandbox-server.ts
+import type { Server } from '@lesomnus/payday/sandbox'
+import worker from './sandbox-worker.ts?worker&url'
+
+export const server: Server = { name: 'apptest', worker, url: '/app.wasm' }
 ```
+
+```ts
+import { start } from '@lesomnus/payday/sandbox'
+import { server } from './sandbox-server.js'
+
+const box = await start({ server })
+```
+
+`two.html` starts two of them in one page, of different names, and `npm run
+test:sandbox` checks that neither hears of the other's rows or its reset.
+
+Both are on npm, and in this directory's `package.json`.
 
 **And with vite, `optimizeDeps: { exclude: ['@lesomnus/grpc-dgram'] }`.** The
 worker is `new URL("./wasm/worker.mjs", import.meta.url)`, and pre-bundling
 rewrites the module into `.vite/deps/` where that relative URL does not resolve.
 
-> `sqlite3-wasm-go` is **not on npm** -- the Go module carries its source and
-> `npm i` cannot reach it. Until it is published, the sandbox is built from a
-> checkout. That is what stops this being a test rather than a note.
+A server that is not this one is started by the same pages, and
+[CONFORMANCE.md](CONFORMANCE.md) says what it owes them.

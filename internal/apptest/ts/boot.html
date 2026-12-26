@@ -18,15 +18,35 @@
 <script type="module">
 const el = document.getElementById('out')
 const say = (...v) => { el.textContent += '\n' + v.join(' ') }
-const { start } = await import('@lesomnus/payday/sandbox')
+const { start, withHeaders } = await import('@lesomnus/payday/sandbox')
 const { app } = await import('/src/client.ts')
+const { server } = await import('/src/sandbox-server.ts')
+
+// What a page reads a refusal with, for the test to: a bare import resolves in
+// a module the dev server serves, and not in what the test evaluates.
+window.__pderr = await import('@lesomnus/payday/pderr')
+const { createClient } = await import('@connectrpc/connect')
+const { StintService } = await import('/gen/app/stint_svc_pb.ts')
+const admin = { authorization: 'Plain @acme/admin' }
+window.__client = app
+window.__stint = (t) => createClient(StintService, withHeaders(t, admin))
+
+// A port of its own, handed to the server for the door named, as the package
+// hands one over: the first thing that comes back on it.
+window.__knock = (door) => new Promise((resolve) => {
+	const ch = new MessageChannel()
+	ch.port1.onmessage = (ev) => resolve(ev.data.byteLength === 0 ? 'goodbye' : 'a message')
+	setTimeout(() => resolve('nothing'), 30_000)
+	window.__box.sock.worker.postMessage({ drpc: 'serve', door }, [ch.port2])
+})
 
 // The short form of a ConnectError, which is what the test compares.
 const code = (e) => String(e).match(/\[(\w+)\]/)?.[1] ?? String(e)
 
-// A start with `o` laid over this app's worker, and what it was told on the
-// way: every step and every count, in one list in the order they came. With
-// `abortOn`, the start is abandoned the moment that step is told.
+// A start of this app's server with `o` beside it, and `o.server` laid over the
+// server itself, and what it was told on the way: every step and every count,
+// in one list in the order they came. With `abortOn`, the start is abandoned the
+// moment that step is told.
 //
 // What it answers is the steps, how it ended, and -- for a start that answered
 // -- the first call made on its transport in the same turn, with nothing
@@ -37,8 +57,8 @@ window.__start = async (o = {}) => {
 	let box
 	try {
 		box = await start({
-			worker: new URL('/src/sandbox-worker.ts', location.href),
 			...o,
+			server: { ...server, ...o.server },
 			signal: stop.signal,
 			// One line for a run of them: `?` when the length is not
 			// knowable, `n` when it is.
@@ -56,17 +76,14 @@ window.__start = async (o = {}) => {
 		return { told, failed: String(e?.message ?? e) }
 	}
 
-	const raw = box.transport
-	const who = (h) => new Headers({ ...Object.fromEntries(new Headers(h)), authorization: 'Plain @acme/admin' })
-	const c = app({
-		unary: (m, s, t, h, i, x) => raw.unary(m, s, t, who(h), i, x),
-		stream: (m, s, t, h, i, x) => raw.stream(m, s, t, who(h), i, x),
-	})
+	const c = app(withHeaders(box.transport, admin))
 	const began = performance.now()
 	const first = await c.tenant.get({ ref: { key: { case: 'alias', value: 'acme' } } }, { timeoutMs: 10_000 }).then((t) => t.alias, code)
 	say('first call:', first, `${Math.round(performance.now() - began)}ms`)
 
 	window.__box = box
+	window.__app = c
+	window.__dev = app(withHeaders(box.dev, admin))
 	return { told, first, role: box.state.role }
 }
 

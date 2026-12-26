@@ -9,7 +9,8 @@
  *     page can count to (`/encoded/app.wasm`, `/chunked/app.wasm`);
  *   - `mode` and `name` -- `shared`, for two tabs on one server;
  *   - `fail` -- the first start points at a `wasm_exec.js` that is not there,
- *     and the next one, the Retry, does not;
+ *     and the next one, the Retry, does not. `fail=ready` is the same with a
+ *     ready timeout no server meets, for one that has no `wasm_exec.js`;
  *   - `real` -- no sandbox at all, as a page built for a real server: the
  *     sandbox's UI is behind a dynamic `import()` this page never makes;
  *   - `holder` -- a detail page: the holder of that id, read by the id in the
@@ -36,6 +37,7 @@ import { from, parse } from '@lesomnus/payday/pdid'
 import type { Mode, Opts, Sandbox } from '@lesomnus/payday/sandbox'
 
 import { app as client, type App } from './client.js'
+import { server } from './sandbox-server.js'
 
 const q = new URLSearchParams(location.search)
 const w = window as unknown as { __seen: string[]; __read: boolean; __app?: App; __box?: Sandbox; __generations: string[]; __idOf: (b: Uint8Array) => string }
@@ -124,9 +126,9 @@ async function main(): Promise<void> {
 	const { start } = await import('@lesomnus/payday/sandbox')
 
 	let failing = q.has('fail')
+	const broken: Partial<Opts> = q.get('fail') === 'ready' ? { readyTimeoutMs: 1 } : { server: { ...server, wasmExec: '/nowhere/wasm_exec.js' } }
 	const opts: Opts & { start: typeof start } = {
-		url: q.get('url') ?? '/app.wasm',
-		worker: new URL('./sandbox-worker.ts', import.meta.url),
+		server: { ...server, url: q.get('url') ?? server.url },
 		mode: (q.get('mode') ?? 'tab') as Mode,
 		...(q.has('name') ? { name: q.get('name')! } : {}),
 		// The seam the hook has for a test, used here to fail the first start
@@ -137,7 +139,7 @@ async function main(): Promise<void> {
 		// would be a page whose start never fails.
 		start: (o) => {
 			if (!failing) return start(o)
-			return start({ ...o, wasmExec: '/nowhere/wasm_exec.js' }).catch((e: unknown) => {
+			return start({ ...o, ...broken }).catch((e: unknown) => {
 				if (o.signal?.aborted !== true) failing = false
 				throw e
 			})

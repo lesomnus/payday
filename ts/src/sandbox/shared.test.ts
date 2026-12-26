@@ -22,7 +22,7 @@ import { createDrpcTransport } from '@lesomnus/grpc-dgram/transport/connect'
 import { PortGateway, PortTransport } from '@lesomnus/grpc-dgram/transport/port'
 import { fromMethod, fromService } from '@lesomnus/grpc-dgram/transport/protobuf-es'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ResourceService, SearchResponseSchema } from '../../gen/payday/resource_pb.js'
+import { ResourceService, SearchResponseSchema, type SearchRequest } from '../../gen/payday/resource_pb.js'
 import { WatchEventSchema } from '../../gen/payday/watch_pb.js'
 import { CHUNK, METHOD } from './assets.js'
 import type { Sandbox } from './index.js'
@@ -250,6 +250,8 @@ class Origin {
 	// How many of the next servers fail to start, as `failing` does for all.
 	failNext = 0
 	hanging = false
+	// A server with no `dev` door, as one built before there were doors.
+	doorless = false
 	// A load that never answers until it is abandoned.
 	stalling = false
 	boots = 0
@@ -291,6 +293,15 @@ class Origin {
 		const gw = new PortGateway()
 		const server = new Server(gw)
 		const live: Live = { n: this.servers.length + 1, host: undefined as never, env, watches: [], closed: false, die: () => {} }
+		// Its `dev` door is another server on the same rows, which says of
+		// itself that it is one. A door it does not have gets the goodbye.
+		const dev = new Server(gw)
+		const serve = (port: Port, door?: string) => {
+			this.ports.push(port)
+			if (door === undefined) void gw.servePeer(server, port)
+			else if (door === 'dev' && !this.doorless) void gw.servePeer(dev, port)
+			else port.postMessage(new Uint8Array(0))
+		}
 		const caller = (ctx: ServerContext) => ctx.metadata?.['authorization']?.[0] ?? 'nobody'
 
 		// The server's database: in the directory it was handed, which
@@ -304,12 +315,14 @@ class Origin {
 		// "hang" is a call that never answers, to be in flight when the
 		// leader goes. `write:x` puts a row in the database and `read`
 		// answers them, in the same field.
-		server.register(methods.search, async (req, ctx) => {
+		const search = (at: string) => async (req: SearchRequest, ctx: ServerContext) => {
 			if (req.query === 'hang') await new Promise(() => {})
 			if (req.query.startsWith('write:')) rows().push(req.query.slice('write:'.length))
 			if (req.query === 'read') return create(SearchResponseSchema, { incomplete: rows().map((type) => ({ type })) })
-			return create(SearchResponseSchema, { incomplete: [{ type: `${caller(ctx)}@${live.n}` }] })
-		})
+			return create(SearchResponseSchema, { incomplete: [{ type: `${caller(ctx)}@${live.n}${at}` }] })
+		}
+		server.register(methods.search, search(''))
+		dev.register(methods.search, search('/dev'))
 		// The files' bridge answers what it was sent and which server read
 		// it: the method, the path, the caller the request's own headers
 		// say, and how many bytes of body. `/hang` holds a request after its
@@ -353,10 +366,7 @@ class Origin {
 				void gw.servePeer(server, ch.port2)
 				return createDrpcTransport(new Conn(new PortTransport(ch.port1)))
 			},
-			serve: (port) => {
-				this.ports.push(port as Port)
-				void gw.servePeer(server, port)
-			},
+			serve: (port, door) => serve(port as Port, door),
 			close: () => {
 				if (live.closed) return
 				live.closed = true
@@ -764,6 +774,91 @@ describe('a sandbox shared by tabs', () => {
 	})
 })
 
+describe('the dev door', () => {
+	const at = async (t: Transport) => (await createClient(ResourceService, as(t, 'Plain @acme/me')).search({ query: 'x' })).incomplete[0]?.type
+
+	it('is the same server by another door, from every tab, and dialled only when used', async () => {
+		const o = origin()
+		const leader = await o.tab().ready()
+		const follower = await o.tab().ready()
+		const solo = await begin('tab', 'alone', o.deps())
+
+		const doors = () => o.hub.seen.filter((m) => m.pdsandbox === 'door').length
+		await whoAnswered(follower, 'Plain @acme/me')
+		expect(doors()).toBe(0)
+
+		expect(await at(leader.dev)).toBe('Plain @acme/me@1/dev')
+		expect(await at(follower.dev)).toBe('Plain @acme/me@1/dev')
+		expect(await at(solo.dev)).toBe('Plain @acme/me@2/dev')
+		expect(await at(follower.transport)).toBe('Plain @acme/me@1')
+
+		// The same rows, and one connection however many calls.
+		await createClient(ResourceService, follower.dev).search({ query: 'write:by-dev' })
+		expect(await read(leader)).toEqual(['seed', 'by-dev'])
+		expect(doors()).toBe(1)
+	})
+
+	it('is refused by a server that has none, and says so, and the app door is as it was', async () => {
+		const o = origin()
+		o.doorless = true
+		const leader = await o.tab().ready()
+		const follower = await o.tab().ready()
+
+		for (const b of [leader, follower]) {
+			for (let i = 0; i < 2; i++) {
+				await expect(within(at(b.dev), 'the call')).rejects.toMatchObject({ code: Code.Unavailable, rawMessage: 'the sandbox server has no `dev` door' })
+			}
+			expect(b.state.connected).toBe(true)
+			expect(await at(b.transport)).toBe('Plain @acme/me@1')
+		}
+	})
+
+	it('is refused by a leader of a build that knows no doors, and never served as `app`', async () => {
+		// A tab opened before a deploy: it drops a kind it does not know, and
+		// says goodbye to a frame of a connection it does not have.
+		const o = origin()
+		const old = o.hub.channel(channelName('payday'), new Owner())
+		const conns = new Set<number>()
+		old.addEventListener('message', (ev) => {
+			const m = ev.data as Message
+			if (m.pdsandbox === 'who') old.postMessage({ pdsandbox: 'up', leader: 'old', generation: 'g1' } satisfies Message)
+			if (m.pdsandbox === 'open') conns.add(m.conn)
+			if (m.pdsandbox === 'frame' && !conns.has(m.conn) && m.data.byteLength !== 0) old.postMessage({ ...m, to: 'tab', data: new Uint8Array(0) } satisfies Message)
+		})
+		void o.locks.for(new Owner()).request(leaderLock('payday'), {}, () => new Promise(() => {}))
+
+		const follower = await o.tab().ready()
+		await expect(within(at(follower.dev), 'the call')).rejects.toMatchObject({ code: Code.Unavailable, rawMessage: 'the sandbox server has no `dev` door' })
+		expect(follower.state).toMatchObject({ role: 'follower', connected: true })
+		follower.close()
+	})
+
+	it('is cut and brought back with the app door', async () => {
+		const o = origin()
+		const leader = await o.tab().ready()
+		const follower = await o.tab().ready()
+		const hang = (b: Sandbox) => within(createClient(ResourceService, b.dev).search({ query: 'hang' }), 'the call')
+
+		const cut = hang(follower)
+		follower.reachable = false
+		await expect(cut).rejects.toMatchObject({ code: Code.Unavailable })
+		await expect(at(follower.dev)).rejects.toMatchObject({ code: Code.Unavailable })
+		follower.reachable = true
+		expect(await at(follower.dev)).toBe('Plain @acme/me@1/dev')
+
+		// A reset, and then the leader gone: each is another server's door.
+		const reset = hang(follower)
+		void reset.catch(() => {})
+		await follower.reset()
+		await expect(reset).rejects.toMatchObject({ code: Code.Unavailable })
+		expect(await at(follower.dev)).toBe('Plain @acme/me@2/dev')
+
+		leader.close()
+		await until('the follower to lead', () => follower.state.role === 'leader' && follower.state.connected)
+		expect(await at(follower.dev)).toBe('Plain @acme/me@3/dev')
+	})
+})
+
 describe('what a shared sandbox keeps', () => {
 	// kept is data a server came up on before, as an earlier visit leaves it.
 	const kept = (o: Origin, generation: string, rows: string[], v: Partial<Kept> = {}) => {
@@ -1024,6 +1119,10 @@ describe('a sandbox of its own', () => {
 
 		expect(warn).toHaveBeenCalledTimes(1)
 		expect(warn.mock.calls[0]?.[0]).toContain('shared')
+
+		// Once each: another sandbox of the page is told of its own.
+		await begin('shared', 'another', deps)
+		expect(warn).toHaveBeenCalledTimes(2)
 		expect(o.servers[0]?.env).toBeUndefined()
 	})
 })

@@ -38,10 +38,11 @@ import './style.css'
  * transport and the file client below are both given this.
  *
  * `npm run dev` is a different origin from the server, so the server has to say
- * this page may call it -- `origins:` under `server.http`. A build served by
- * the app itself is same-origin and needs none of that.
+ * this page may call it -- `origins:` under `server.http`. A build calls the
+ * origin it is served from, so one served by the app itself needs none of that;
+ * `VITE_ADDR` names another address to either.
  */
-const ADDR = import.meta.env['VITE_ADDR'] ?? 'http://localhost:8080'
+const ADDR = import.meta.env['VITE_ADDR'] ?? (import.meta.env.DEV ? 'http://localhost:8080' : location.origin)
 
 const root = createRoot(document.getElementById('root') as HTMLElement)
 

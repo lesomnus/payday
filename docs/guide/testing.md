@@ -10,6 +10,23 @@ for: a database for one test, a clock, assertions that know about gRPC, and a
 connection that never leaves the process. What stays yours is the stack and who
 a test travels as, because those are the things your app decides.
 
+**Start from the test `pd new` wrote.** `cmd/serve_test.go` has one `setup(t)`:
+the app's own `cmd.Build` on a database of the test's own, `cli.Migrate`, a tenant
+and a holder put there through `Ungated`, and a client of the whole of it,
+interceptors and wall included, over [a connection that never leaves the
+process](#4-through-a-real-connection). A test calls as somebody:
+
+```go
+c := setup(t)
+ctx := auth.PlainProvider("@acme/admin").Provide(t.Context())
+
+v, err := c.Thing().Add(ctx, req)
+```
+
+`setup` reads callers with `auth.PlainInProcess`, which believes a call made in
+this process and no other, so it does not change when `cli/serve.go` stops
+believing its callers. The rest of this page is what to reach for past that.
+
 - [1. The harness](#1-the-harness)
 - [2. Travelling as somebody](#2-travelling-as-somebody)
 - [3. Asserting on a refusal](#3-asserting-on-a-refusal)
@@ -21,6 +38,7 @@ a test travels as, because those are the things your app decides.
 - [9. Relationships](#9-relationships)
 - [10. A search engine for a test](#10-a-search-engine-for-a-test)
 - [11. An issuer for a test](#11-an-issuer-for-a-test)
+- [12. A session store of your own](#12-a-session-store-of-your-own)
 
 ## 1. The harness
 
@@ -182,11 +200,10 @@ When what you are testing is the interceptors — auth, limits, what is closed �
 calling the server directly skips the thing under test.
 
 ```go
-g := grpc.NewServer(pdtest.Logging(t), /* your chain */)
-app.RegisterServer(g, s.Walled)
+g, err := s.Grpc(ctx, c, pdtest.Logging(t))   // the server `cmd.Build` made, as it serves
+x.NoError(err)
 
-conn := pdtest.Serve(t, g)
-c := app.NewRobotServiceClient(conn)
+robots := app.NewClient(pdtest.Serve(t, g)).Robot()
 ```
 
 `pdtest.Serve` gives a `*grpc.ClientConn` over an in-process listener — a
@@ -201,6 +218,11 @@ a failure comes with the server's side of it — including a recovered panic and
 its stack, which is otherwise an `Internal` error and no hint of where.
 `pdtest.Logger(t)` is the same thing as an `*slog.Logger` if you need to hand one
 somewhere else.
+
+What only a real listener shows — `server.tls`, the HTTP listener, a client that
+dials TLS — needs a certificate. `pdtest.Cert(t)` is one for 127.0.0.1, ::1 and
+localhost, good for an hour: `CertFile` and `KeyFile` for a configuration, `Pair`
+and `Pool` for a `tls.Config` that serves and one that dials.
 
 ## 5. The two seams that make an answer comparable
 
@@ -384,6 +406,9 @@ wasm build says the app still compiles for the browser; this says the binary it
 built actually runs, and that the two halves are the same program. Why that
 distinction is worth paying for, and what a sandbox costs measured, are in
 [the browser](../client.md#2-the-whole-app-in-a-page).
+
+What a server that is not the Go one owes these suites, to be judged by them, is
+in [`internal/apptest/ts/CONFORMANCE.md`](../../internal/apptest/ts/CONFORMANCE.md).
 
 ## 9. Relationships
 
@@ -617,7 +642,8 @@ on such a service, added later, needs a line of its own. A method of an
 entity's service that the walk does not know is reported as such: either
 payday generates it and `pdtest` must learn it, or it is yours. Each generated
 write of an entity whose schema says `global: {}` and not `writes` is excepted
-too: the gate refuses it before the relations are asked.
+too: the gate refuses it before the relations are asked. So is each write the
+schema names in `closed`, which `pd.Closed` refuses.
 
 ```go
 var except = map[string]string{
@@ -677,7 +703,7 @@ schema: your walk is what holds your generated code.
 `pdtest.SearchEngine` is a `search.Engine` -- not the relationship `Engine` of
 section 9 -- that keeps the documents it is written, answers from them, and
 keeps every op and query it was handed. Until it is told otherwise it is
-honest, to the contract in [the search guide](search.md#5-for-somebody-writing-an-engine):
+honest, to the contract in [the search guide](search.md#5-what-an-engine-is-held-to):
 a write older than what it holds of a row is dropped, a removal's included, and
 a query is answered by `search.Line.Match`, held to each kind's tenants,
 readable rows, fields and keys, and to the limit, with `more` true exactly when
@@ -743,7 +769,7 @@ given it ([the search guide](search.md#13-the-engine-and-the-index-it-keeps)).
 
 ## 11. An issuer for a test
 
-`auth/authoidc/oidctest` is an OpenID Connect issuer on an `httptest` server:
+`auth/authoidc/oidctest` is an OpenID Connect issuer on a loopback address:
 discovery, a key set, the authorization code grant with PKCE, the device
 authorization grant (RFC 8628), refresh, revocation (RFC 7009) and
 RP-initiated logout. It is what a relying party -- `authoidc`'s sign-ins, or
@@ -771,6 +797,26 @@ with a code for that subject, so a test drives the round trip with an
 `http.Client`. A device code waits for `Approve(userCode)` -- or for its
 verification address to be opened -- or approves itself after
 `ApproveAfter(n)` polls; `SlowDown(n)` answers the next polls `slow_down`.
+`SignInAs("")` is nobody signed in: a request with `prompt=none` is then
+answered `login_required`.
+
+**A token of the test's own** is `Sign(typ, claims)`: exactly these claims, with
+nothing filled in, under the key the issuer signs with, for what no sign-in here
+would be issued. `KeyFetches()` is how many times the key set was fetched, for a
+test of what a verifier keeps.
+
+**A process of its own.** A browser test runs its issuer outside the test, where
+there is no `testing.TB`:
+
+```go
+is, err := oidctest.Start("127.0.0.1:5556") // and is.Close() when it is done
+```
+
+`Start` takes a loopback IP and refuses every other address, and a name,
+`localhost` too: this issuer signs in whoever it is told to, so an app that trusts it
+lets in everybody who can reach it. payday has no command for it and no login
+form. The program that calls `Start` is the test's, and so is the way the test
+reaches `SignInAs` in it, an endpoint on loopback say.
 
 **Misbehaving.** `Fault(...)` bends every token from then on until `Clear()`:
 `WrongNonce`, `WrongAudience`, `WrongIssuer`, `WrongParty` (the client among
@@ -786,6 +832,37 @@ a new key published beside the old, `Retire()` drops the old,
 `Authorizations()`, `DeviceAuthorizations()`, `TokenRequests()`,
 `Revocations()` and `Logouts()` are what it was sent; `Live(refreshToken)`
 and `Revoked(token)` what became of a token.
+
+## 12. A session store of your own
+
+An app that keeps [its sessions](signing-in.md#where-sessions-live) in a table
+implements `authsession.Store`, and `auth/authsession/storetest` holds that store to
+every rule the interface states:
+
+```go
+func TestSessions(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) (authsession.Store, authsession.Session) {
+		b := setup(t)
+
+		return session.Store{Db: b.Ent}, authsession.Session{
+			Id:       b.Holder.String(),
+			TenantId: b.Tenant.String(),
+		}
+	})
+}
+```
+
+The function is called once per rule and answers a store, and who signs in: an `Id`
+the store can keep, which is a holder that is there where the row points at one, and
+the `TenantId` your `Verify` sets, if it sets one. The rules are that a session comes
+back as it was kept, `Key`, `Grant` and `DateAuthenticated` included; that an expired
+one is forgotten or comes back expired; that `Renew` moves the idle deadline, moves
+nothing else and never makes a row, also while a sign-out is under way; and what a
+missing key answers. `Held` may be refused, with `ErrCannotHold`, and not dropped.
+
+What it does not try is the store being down, which has to be any error but
+`ErrNoSession`, and what your store does beside the interface: its sweep, its trail,
+ending every session of one person.
 
 ## Where to go next
 

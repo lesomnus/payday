@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+
+# {{.Name}} as an image: the binary and the built page, and nothing to run a
+# shell with.
+#
+#   docker build --build-arg VERSION="$(git describe --tags --always --dirty)" \
+#     --build-arg REVISION="$(git rev-parse HEAD)" -t {{.Name}} .
+#
+# It builds what is committed and generates nothing, so `ts/gen` and
+# `ts/package-lock.json` have to be there: `go tool pd gen --ts .` and
+# `npm install` write them.
+
+# The page. An app with none drops this stage, the line below that copies it and
+# the one in `cmd/serve.go` that serves it.
+FROM node:24-slim AS page
+WORKDIR /src/ts
+COPY ts/ ./
+RUN --mount=type=cache,target=/root/.npm npm ci && npm run build
+
+FROM golang:1.27 AS build
+# go.mod's toolchain line says which Go builds this, as it does everywhere else:
+# one newer than the image's is fetched. The image alone would say `local`, and
+# build with its own.
+ENV GOTOOLCHAIN=auto CGO_ENABLED=0
+WORKDIR /src
+COPY . .
+# What `{{.Name}} version` answers. `.git` is not in the build's context, so the
+# toolchain has no commit to record and these two are all there is.
+ARG VERSION=
+ARG REVISION=
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+	go build -trimpath -tags grpcnotrace \
+	-ldflags "-s -w -X github.com/lesomnus/payday/version.version=${VERSION} -X github.com/lesomnus/payday/version.revision=${REVISION}" \
+	-o /out/{{.Name}} ./cmd/{{.Name}}
+
+# Certificates, time zones and the user `nonroot` (65532), whose home is where
+# this starts.
+FROM gcr.io/distroless/static-debian13:nonroot
+COPY --from=build /out/{{.Name}} /usr/local/bin/{{.Name}}
+# Under the working directory, `/home/nonroot`, which is where the server looks
+# for it: `ts/dist` in `cmd/serve.go`. Another WORKDIR goes above this line.
+COPY --from=page /src/ts/dist ts/dist
+# The configuration is not in here. `{{.Name}}.yaml` is read from the working
+# directory, `--config` names another, and the environment goes over either. The
+# one in the repository listens on 127.0.0.1, which in a container nobody
+# reaches; it says what to replace before that changes.
+ENTRYPOINT ["/usr/local/bin/{{.Name}}"]
+CMD ["serve"]

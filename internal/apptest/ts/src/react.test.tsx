@@ -118,6 +118,77 @@ describe('a component draws what a query answered', () => {
 	})
 })
 
+describe('a query that is read again and fails', () => {
+	it('keeps its answer, with the failure beside it, until a read succeeds', async () => {
+		function List(): React.ReactNode {
+			const { state, data, error } = useQuery(RobotService.method.list, { filters: [] }, { watch: false })
+
+			return <span data-testid="a">{`${state} ${data?.items[0]?.alias} ${String(error)}`}</span>
+		}
+		render(
+			<Provider app={app}>
+				<List />
+			</Provider>,
+		)
+		await flush()
+		expect(screen.getByTestId('a').textContent).toBe('ok arm-01 undefined')
+
+		refuse = true
+		app.queries.forget()
+		await flush()
+		expect(screen.getByTestId('a').textContent).toBe('error arm-01 Error: no')
+
+		refuse = false
+		app.queries.forget()
+		await flush()
+		expect(screen.getByTestId('a').textContent).toBe('ok arm-01 undefined')
+	})
+})
+
+describe('a query a component asks to have read every so often', () => {
+	afterEach(() => vi.useRealTimers())
+
+	it('is, at an interval that may change, and is not once the component goes', async () => {
+		vi.useFakeTimers()
+		const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+		function Polled(props: { every?: number }): React.ReactNode {
+			const { every } = props
+			const { data } = useQuery(RobotService.method.list, { filters: [] }, every === undefined ? {} : { every })
+
+			return <span data-testid="p">{data?.items[0]?.alias ?? '...'}</span>
+		}
+		const at = (every?: number) => (
+			<Provider app={app}>
+				<Alias at="a" />
+				<Polled {...(every === undefined ? {} : { every })} />
+			</Provider>
+		)
+
+		const { rerender, unmount } = render(at(5_000))
+		await pass(0)
+		answer = robot('renamed', new Date('2026-01-02T00:00:00Z'))
+		await pass(5_000)
+		expect(screen.getByTestId('p').textContent).toBe('renamed')
+		expect(screen.getByTestId('a').textContent).toBe('renamed')
+		expect(asked).toHaveLength(2)
+
+		rerender(at(1_000))
+		await pass(1_000)
+		expect(asked).toHaveLength(3)
+
+		rerender(at())
+		await pass(60_000)
+		expect(asked).toHaveLength(3)
+
+		rerender(at(5_000))
+		unmount()
+		const was = asked.length
+		await pass(60_000)
+		expect(asked).toHaveLength(was)
+	})
+})
+
 describe('one row, two places, one change', () => {
 	it('re-renders both, with nothing joining them up', async () => {
 		render(

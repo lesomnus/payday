@@ -57,16 +57,13 @@ import (
 // gives them, and two shapes it does not see are printed in the clear: a
 // secret under a name in camel case -- `apiKey`, `accessToken` -- and a
 // password inside an address under a name that is not a DSN's -- `addrs:
-// [https://app:hunter2@search-0:9200]`. So whoever writes an adapter:
+// [https://app:hunter2@search-0:9200]`. So payday's OpenSearch adapter:
 //
-//   - names each secret it reads so that the rule sees it: `password`,
-//     `token`, `api_key`, `credentials: {...}`;
-//   - says in its documentation that a deployment writes them as
-//     `${env:SEARCH_PASSWORD}`, and gives each an option that names its file
-//     beside it -- `password_file` beside `password` -- which it reads
-//     itself as the engine is built, as the library reads a file into a
-//     `ref.String`: without one trailing newline;
-//   - and refuses an address that carries credentials, naming the option
+//   - names its one secret so that the rule sees it: `password`;
+//   - has an option that names the secret's file beside it, `password_file`,
+//     which it reads itself as the engine is built, as the library reads a
+//     file into a `ref.String`: without one trailing newline;
+//   - and refuses an address that carries credentials, naming the options
 //     they go in instead.
 //
 // A value read through a reference, or from a file an adapter names, is read
@@ -89,10 +86,14 @@ var searchers = map[string]func(ctx context.Context, c SearchConfig) (search.Eng
 // RegisterSearch records how to build the engine named `name`, so that a
 // deployment selects it by naming it in `search.engine`. It is
 // [RegisterBroker]'s shape and for its reason: an engine's client is linked in
-// whether or not anything searches with it, so each adapter is a package --
+// whether or not anything searches with it, so the adapter is a package --
 // a module -- of its own, which an app blank imports:
 //
 //	import _ "github.com/lesomnus/payday/search/searchopensearch"
+//
+// That import is how an app links the engine payday provides. The adapter
+// calls this function, and so does `config/searchtest` for a test's engine; it
+// is not there for an app to register an engine of its own.
 //
 // `build` is told the context the server is built under -- what it dials under
 // and the log it says things in later, held on to for its values and not its
@@ -144,8 +145,8 @@ func (c SearchConfig) Build(ctx context.Context) (search.Engine, error) {
 		}
 		return nil, fmt.Errorf(
 			"search.engine: %q is not one this binary has; it has %s.\n\n"+
-				"    an engine is linked in, like a database driver: import the package "+
-				"that registers this name, or see config.RegisterSearch to write one",
+				"    an engine is linked in, like a database driver: payday's is \"opensearch\", "+
+				"which `import _ \"github.com/lesomnus/payday/search/searchopensearch\"` registers",
 			c.Engine, has)
 	}
 

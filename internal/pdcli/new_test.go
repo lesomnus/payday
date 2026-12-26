@@ -56,6 +56,7 @@ func TestTheTemplateIsWhatAPersonWrites(t *testing.T) {
 		"cmd/serve.go",
 		"cmd/config.go",
 		"cli/cli.go",
+		"cli/client.go",
 		"cli/driver.go",
 		"cli/filter.go",
 		"cli/telemetry.go",
@@ -65,6 +66,10 @@ func TestTheTemplateIsWhatAPersonWrites(t *testing.T) {
 		"thing.yaml",
 		"ts/src/client.ts",
 		"renovate.json",
+		"cmd/serve_test.go",
+		"Dockerfile",
+		".dockerignore",
+		".github/workflows/ci.yml",
 	} {
 		x.Contains(vs, want)
 	}

@@ -1070,6 +1070,9 @@ func (s *Schema) check() error {
 	if err := s.checkGlobal(); err != nil {
 		return err
 	}
+	if err := s.checkClosed(); err != nil {
+		return err
+	}
 
 	for _, v := range s.Entities {
 		if err := s.checkAssets(v); err != nil {

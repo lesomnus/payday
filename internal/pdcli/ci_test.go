@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lesomnus/payday/internal/pdcli"
 )
 
 // TestEveryJobThatSharesACacheKeepsAllOfIt.
@@ -76,4 +79,51 @@ func TestEveryJobThatSharesACacheKeepsAllOfIt(t *testing.T) {
 		}
 	}
 	x.NotZero(cached, "no job sets up Go with its cache, so this asserted nothing")
+}
+
+// TestTheWorkflowAnAppStartsWithUsesPaydaysActions: each action in the
+// workflow `pd new` writes is at a commit payday's own CI runs it at.
+//
+// Renovate reads both, the template's by its path, and proposes them together.
+// One moved by hand in one place would start every new app on an action
+// nothing here has run.
+func TestTheWorkflowAnAppStartsWithUsesPaydaysActions(t *testing.T) {
+	x := require.New(t)
+
+	uses := regexp.MustCompile(`(?m)uses: ([^.\s]\S*@\S+ # \S+)$`)
+
+	var ours []string
+	for _, p := range []string{"workflows", "actions/*"} {
+		vs, err := filepath.Glob(filepath.Join("..", "..", ".github", filepath.FromSlash(p), "*.y*ml"))
+		x.NoError(err)
+		for _, v := range vs {
+			b, err := os.ReadFile(v)
+			x.NoError(err)
+			for _, m := range uses.FindAllStringSubmatch(string(b), -1) {
+				// The action within a repository does not matter to its pin:
+				// payday runs `actions/cache/restore`, an app `actions/cache`.
+				ours = append(ours, pin(m[1]))
+			}
+		}
+	}
+
+	dir := filepath.Join(t.TempDir(), "app")
+	x.NoError((pdcli.New{Dir: dir, Module: "github.com/acme/thing"}).Write())
+	b, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "ci.yml"))
+	x.NoError(err)
+
+	ms := uses.FindAllStringSubmatch(string(b), -1)
+	x.Len(ms, strings.Count(string(b), "uses: "), "an action is not at a commit with its release beside it")
+	for _, m := range ms {
+		x.Contains(ours, pin(m[1]), "payday's CI does not run %s", m[1])
+	}
+}
+
+// pin is `owner/repo@commit # release`, without the path of an action within
+// the repository.
+func pin(v string) string {
+	action, at, _ := strings.Cut(v, "@")
+	parts := strings.SplitN(action, "/", 3)
+
+	return strings.Join(parts[:min(2, len(parts))], "/") + "@" + at
 }

@@ -226,6 +226,21 @@ its `go.mod` and retracts itself. The go command takes no retracted tag for a
 commit's version or for the base of a pseudo-version, so a commit with no
 release before it is `v0.0.0-<time>-<hash>`.
 
+### A page on an unreleased `@lesomnus/payday`
+
+To try a page against a payday that is not on npm yet, pack it from a checkout of
+payday, and install the file in the app's `ts`:
+
+```sh
+(cd <payday>/ts && npm ci && npm pack --pack-destination /tmp)
+cd ts && npm install /tmp/lesomnus-payday-*.tgz
+```
+
+`npm pack` checks, tests and builds the package first (`prepack`), and a test
+reads `internal/vectors` beside `ts`, so it needs the whole checkout and not a
+copy of `ts` alone. The install writes the file's path into `package.json` and
+`package-lock.json`: do not commit either.
+
 ## 5. What it does not do
 
 - **Commit.** What moved stays in the working tree: `go.mod`, `go.sum`,

@@ -120,7 +120,16 @@ database driver, the migration engine, and CEL, the language a Watch filter is
 written in. CEL was 10 MB on its own when the generated code brought it in
 through `payday/resource` (payday#163); it is `resource/resourcecel` now, which an
 app's `cli` imports and its sandbox does not. `TestTheSandboxCarriesNoEngine`
-lists this app's sandbox under `GOOS=js` and fails on any of them.
+lists this app's sandbox under `GOOS=js` and fails on any of them. In your app
+`pd sandbox build` does: it lists the sandbox the same way before it compiles, and
+does not build one that imports Atlas, your `internal/ent/migrate`, or payday's
+SQLite or PostgreSQL driver for a process, saying which imports lead there. What
+else yours is not to carry it is told, each an import path in the patterns of `go
+list`:
+
+```sh
+$ go tool pd sandbox build --deny 'cel.dev/...' --deny github.com/acme/app/billing .
+```
 
 **A method called by index costs every method, and no list of packages shows
 it.** A program that can reach `reflect.Type.Method`, or `MethodByName` with a
@@ -183,7 +192,8 @@ and never run says nothing at all.**
 $ go tool pd sandbox init .
 ```
 
-It writes `wasm/main.go` — the second entry point — and the page's half:
+It writes `wasm/main.go` — the second entry point — with the sandbox's tables
+beside it in `wasm/schema`, and the page's half:
 `ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox-page.tsx`, a `ts/vite.config.ts`
 carrying the two settings the page needs plus the compression a demo build
 wants, and a `ts/.gitignore` for what the build below writes. Then it prints
@@ -198,9 +208,21 @@ $ go tool pd sandbox build .
 It copies the toolchain's `wasm_exec.js` into `ts/public/` and compiles
 `wasm/` for `js/wasm` to `ts/public/app.wasm`, with `-tags grpcnotrace`, using
 the `go` the app's directory resolves; the compiler's output is its own, and a
-build that fails is a non-zero exit. It is the second half of an install step,
+build that fails, or [is refused](#what-it-costs-measured), is a non-zero exit. It is the second half of an install step,
 after the page's packages ([a tool that starts the
 page](guide/client.md#a-tool-that-starts-the-page)).
+
+**The tables are a script**, `wasm/schema/schema.sql`, and not ent's `Create`,
+which would link the migration engine into the page: 9 MB of Atlas in a fresh app.
+The script is written from the app's schema by the test beside it, once before
+the first build and again after every change to the schema:
+
+```sh
+$ PDTEST_UPDATE=1 go test ./wasm/schema
+```
+
+`go test ./...` fails while the script is not the schema ent would create.
+A sandbox built before it is written says so as it starts.
 
 **`pd new` does not write it, and that is a decision.** `wasm/main.go` imports
 `github.com/lesomnus/grpc-dgram`, which becomes a *direct* requirement of your
@@ -237,7 +259,8 @@ has none:
 - **`ts/public/wasm_exec.js` byte-equal to the toolchain's**, since it is the JS
   half of the Go runtime and is version-coupled to the compiler that built the
   module
-- **`@lesomnus/grpc-dgram` at 0.1.3 or later**, the first that says its worker
+- **`@lesomnus/grpc-dgram` at 0.1.3 or later** (`box.dev` wants 0.1.4, which the
+  page package asks for), the first that says its worker
   module has side effects: through 0.1.2 a `vite build` of the page drops the
   import that makes the worker serve, and the page waits at *Starting the
   server* for good
@@ -252,11 +275,12 @@ loaded by URL and the default is the origin's root, so the copy that went to
 instance looks. Say where:
 
 ```ts
-start({
+export const server: Server = {
+	name: 'fleet',
+	worker,
 	url: import.meta.env.BASE_URL + 'app.wasm',
-	worker: new URL('./sandbox-worker.ts', import.meta.url),
 	wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js',
-})
+}
 ```
 
 Leaving it out fails the start at once, in the worker, and in a way that does
@@ -272,9 +296,47 @@ the worker reading HTML as JavaScript.
 ```ts
 import { start } from '@lesomnus/payday/sandbox'
 
-const box = await start({ worker: new URL('./sandbox-worker.ts', import.meta.url) })
+import { server } from './sandbox-server.js'
+
+const box = await start({ server })
 const c = app(box.transport)          // the same `app()` the real server gets
 ```
+
+**`server` is the one thing that names an implementation.** A sandbox server is a
+worker that boots a server, and what is behind the worker is its implementation's
+business, so the module that describes one is small, and the code that starts it
+is the same for any:
+
+```ts
+// sandbox-server.ts
+import type { Server } from '@lesomnus/payday/sandbox'
+import worker from './sandbox-worker.ts?worker&url'
+
+export const server: Server = { name: 'fleet', worker, url: '/app.wasm' }
+```
+
+| | |
+| --- | --- |
+| `name` | the app's, which keeps its shared data, lock and channel from another sandbox's of the origin |
+| `worker` | the script of a module worker that boots the server |
+| `url` | the main wasm module, which the page fetches and hands the worker compiled |
+| `wasmExec` | for a server in Go alone: where `wasm_exec.js` is, when not at the origin's root |
+
+`wasmExec` is there because Go's worker has no other way to be told, and the page
+that starts a server should not have to know it is Go's. The mode, the callbacks
+and `readyTimeoutMs` are the page's wishes and stay beside `server`. `name` may be
+given there too, to run one server twice.
+
+The file is an implementation's to write. The `sandbox.ts` that `pd sandbox init`
+writes today names its worker itself, `start({ worker, url, name })`, which is the
+same start; an app that wants the file adds it. What the worker has to do is in
+[conformance.md](conformance.md).
+
+**The worker is imported with `?worker&url`**, which Vite answers with the URL of
+the worker built, its imports bundled, in `vite build` as on the dev server.
+`new URL('./sandbox-worker.ts', import.meta.url)` runs on the dev server alone:
+to `vite build` it is an asset, so the file's own TypeScript is inlined as a
+`data:` URL and the worker fails at once.
 
 It answers with a `Transport` and not a client, because payday cannot name your
 services — `client.ts` is what knows them, and it takes a `Transport` like any
@@ -288,6 +350,36 @@ by path, say — the socket and the transport come from different ones. That is
 not a type error. It is a refusal arriving with no status, so `NotFound` reads
 as `Unknown` and nothing else in the run looks wrong.
 
+**`box.dev` is the same server with `Patch` and `Apply` open**, for the developer
+panel. `box.transport` closes them, as the real server does, so a screen that works in
+the sandbox is not one that fails deployed. See [the
+guide](guide/client.md#the-two-doors-of-a-sandbox), and
+[conformance.md](conformance.md#3-doors) for what any server owes it.
+
+### Two servers on one page
+
+A UI of two apps starts both, each with its own `name`, worker and module, and
+they share nothing: a lock, a channel, a generation, a directory and a worker
+each.
+
+```ts
+import { server as fleet } from './fleet/sandbox-server.js'
+import { server as billing } from './billing/sandbox-server.js'
+
+const [a, b] = await Promise.all([start({ server: fleet }), start({ server: billing })])
+```
+
+The second app's module goes beside the first's, from the second's checkout:
+
+```sh
+$ go tool pd sandbox build -o ../fleet/ts/public/billing .
+```
+
+which writes `app.wasm` and that Go's `wasm_exec.js` there, for `url:
+'/billing/app.wasm'` and `wasmExec: '/billing/wasm_exec.js'`. In React each app
+has a `<Provider>` over its own subtree, and one component reads one of them. What
+is left to do by hand is in [limits.md](limits.md#the-browser).
+
 ### Saying how far along it is, and not fetching it twice
 
 The module is 68 MB raw and about 11 MB compressed, so a cold load is seconds
@@ -295,19 +387,17 @@ in which the page has nothing to show, and a reload should not repeat it.
 
 ```ts
 const box = await start({
-	worker: new URL('./sandbox-worker.ts', import.meta.url),
+	server,
 	onProgress: (v) => setGot(v),        // { loaded, total, from, keeping }
 	onBoot: (v) => setStep(v),           // { step, error?, at? }
 })
 ```
 
-Given `onProgress`, `onBoot` or a cache — and the cache is on by default —
-payday fetches the module itself; otherwise the worker does and payday asks for
-nothing.
-Either way it is compiled from the stream as it arrives, so watching costs only
-the counter, and what reaches the worker is a compiled `WebAssembly.Module`,
-which is structured-cloned by sharing the compiled code rather than copying
-68 MB.
+payday fetches the module itself and compiles it from the stream as it arrives,
+so watching costs only the counter. What reaches the worker is always a compiled
+`WebAssembly.Module`, which is structured-cloned by sharing the compiled code
+rather than copying 68 MB, and never a URL, which a worker would resolve against
+its own script.
 
 **The browser's own HTTP cache does not keep a module this size.** A cache
 backend drops any single entry over a fraction of the whole cache, so it is
@@ -455,8 +545,8 @@ backend.
 ### One server for every tab
 
 `start({ mode: 'shared' })` gives every tab of an origin that names the same
-sandbox (`name`: the app's in what `pd sandbox init` writes, `payday` when not
-said) one server, so two tabs can be two people
+sandbox (`name`: the server's, or the app's in what `pd sandbox init` writes, and
+`payday` when neither says) one server, so two tabs can be two people
 using one app: a row one writes is a row the other reads, and a `Watch` in one
 hears it. `tab`, the default, is a server per tab and is what the sandbox always
 was.
@@ -524,14 +614,17 @@ The store's own layout is flob's (`opfs.md` in flob); payday names only the
 directory, `files`, which is its own so that the store's names and SQLite's
 never meet.
 
-**payday tells the server one thing**, as it starts it: the environment
-variable `PAYDAY_SANDBOX_DIR`, the directory of the generation —
+**payday tells the server one thing about its data**, as it starts it: the
+environment variable `PAYDAY_SANDBOX_DIR`, the directory of the generation —
 `/payday-sandbox/payday/3f9c0a1e5b2d4c87`. Absent or empty, the server keeps
 everything in memory, which is `tab` mode and every sandbox before this. Set,
 it opens `file:<dir>/sandbox.db?vfs=opfs`, puts the schema and the first
 rows only into a database with no table in it, and keeps its files under
-`<dir>/files`. That is the whole of payday's contract with a server, and every
-server honours it — one that is not Go, Paydirt, reads the same variable;
+`<dir>/files`. Every
+server honours it — one that is not Go, Paydirt, reads the same variable. It is
+not the whole of what a server owes the page: the worker's messages, the wire on
+a port, the files' bridge, the credential and the first rows are the rest, in
+[conformance.md](conformance.md). For this part
 `config/dbsqlite3wasm` has the three things a Go server needs, `SandboxDsn`,
 `SandboxFiles` and `Empty`. The page owns the generations and everything above them; the server
 owns what is inside the directory it is given.
@@ -866,7 +959,8 @@ The store half cannot be written outside payday at all.
 
 ### It goes through the wire, not around it
 
-It holds a `Transport` and calls `List` and `Get` like anything else. It does
+It holds a `Transport` and calls `List` and `Get` like anything else, and writes a
+cell with `Patch`, over a sandbox's `dev` door when it is given one. It does
 not read the database, and the sandbox is exactly where that would have been
 easy — the engine is right there in the page.
 

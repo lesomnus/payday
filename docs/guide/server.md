@@ -50,12 +50,15 @@ layer of its own and adds one when it has a rule to put there.
 The stacking itself is in `cmd/serve.go`, in your repository:
 
 ```go
-stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)))
+stacked, err := app.Build(walled.WithWatch(w), pd.AuditBuild(), pd.GateBuild(pd.GateAssets(assets)), pd.ClosedBuild())
 ```
 
 `app.Build` takes the innermost server and then each builder in turn, so **the
-last one given handles the request first**. `pd.GateBuild()` is last, which puts
-the gate outermost: nothing behind it has to ask again.
+last one given handles the request first**. `pd.GateBuild()` is over every layer
+that answers, so nothing behind it has to ask again. Over it is only
+`pd.ClosedBuild()`, which refuses the writes your schema says
+[no caller makes](#a-verb-only-your-own-operations-call), and none until it says
+one.
 
 `pd.GateAssets` is the store the gate claims files in: an entity's
 `payday.Asset` field is claimed by the gate, for the tenant of the row, on every
@@ -306,38 +309,40 @@ Then the verb itself:
 
 ```go
 func (s coreRobot) Add(ctx context.Context, req *api.RobotAddRequest) (*api.Robot, error) {
-	drv, tx, err := dialect.BeginTx(ctx, s.drv)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
+	var v *api.Robot
+	if err := tx.Do(ctx, s.drv, s.Next(), func(next api.Server, drv dialect.Driver) error {
+		// This layer again, over the rebound one below it.
+		at := New(next, drv)
 
-	// This layer again, over a rebound one below it.
-	next, err := enttx.Rebind(s.Next(), drv)
-	if err != nil {
-		return nil, err
-	}
-	at := New(next, drv)
+		// The row itself goes to the server **below** this layer. Sending it
+		// back through `at.Robot()` would be this method calling itself.
+		var err error
+		if v, err = next.Robot().Add(ctx, req); err != nil {
+			return err
+		}
 
-	// The row itself goes to the server **below** this layer. Sending it back
-	// through `at.Robot()` would be this method calling itself.
-	v, err := next.Robot().Add(ctx, req)
-	if err != nil {
-		return nil, err
-	}
+		// And the rest go back through the layer, so a rule this layer holds
+		// about a joint meets the one this method writes as well as one a
+		// caller sends.
+		_, err = at.Joint().Add(ctx, api.JointAddRequest_builder{
+			Robot: api.RobotRef_builder{Id: v.GetId()}.Build(),
+			Alias: v.GetAlias() + "-base",
+		}.Build())
 
-	// And the rest go back through the layer, so a rule this layer holds about
-	// a joint meets the one this method writes as well as one a caller sends.
-	if _, err := at.Joint().Add(ctx, api.JointAddRequest_builder{
-		Robot: api.RobotRef_builder{Id: v.GetId()}.Build(),
-		Alias: v.GetAlias() + "-base",
-	}.Build()); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
 
-	return v, tx.Commit()
+	return v, nil
 }
 ```
+
+`tx.Do` (`github.com/lesomnus/payday/tx`) begins the transaction with
+`dialect.BeginTx`, puts the server it is given on it with `enttx.Rebind`, and
+commits when the function answers nil; an error or a panic rolls back. Any
+operation that writes more than one row is written the same way, with
+`ent.NewClient(ent.Driver(drv))` where it needs the client itself.
 
 Three things make it safe rather than surprising, and a reviewer will look for
 each:
@@ -437,7 +442,7 @@ drifts later into a compile error rather than another refusal at run time.
 | | Where |
 | --- | --- |
 | "only an admin may erase a Robot" | your layer, or a `gate.Policy` |
-| "only our own operations write a History row" | your `gate.Policy`, or a layer in front -- see [a verb only your own operations call](#a-verb-only-your-own-operations-call) |
+| "only our own operations write a History row" | the schema, `closed: {add: {}}` -- see [a verb only your own operations call](#a-verb-only-your-own-operations-call) |
 | "only the `past` package writes payday's Event and Fact" | **not yours** — the generated `Audit` layer, in an app that keeps a past; see [the past's, which payday seals](#except-the-pasts-which-payday-seals) |
 | "an alias is lowercased before it is stored" | your layer |
 | "a Robot is only visible inside its tenant" | **not yours** — declare `tenanted:` and it is generated |
@@ -479,15 +484,41 @@ ledger line, a booking's allocation. Each still needs its generated `Add` and
 wall, the trail and the watch are all on it. What it does not want is a caller
 reaching those methods directly.
 
-Which verbs are internal is a property of your app, not of the schema, so payday
-leaves it to you -- all but the past's, which it decides
-([below](#except-the-pasts-which-payday-seals)). There are two ways.
+**Say it in the schema**, with what writes the row instead:
 
-**Leave them out of your `gate.Policy`.** A policy that answers from a list of
-what each caller may do refuses every method the list does not name. A verb
-nobody listed is then closed to every caller, since the interceptor asks the
-policy for each call. It also fails closed: an entity added later starts with no
-callers until somebody lists them.
+```proto
+option (payday.entity) = {
+  domain: 12
+  closed: {
+    add: {why: "a release makes one"}
+    erase: {why: "a revision is superseded, and never erased"}
+  }
+};
+```
+
+`pd.ClosedBuild()`, last in the list `pd new` writes, refuses those to whoever
+asks and before anything is read, with `Unimplemented` and the reason
+[`METHOD_CLOSED`](errors.md):
+
+> `/app.RevisionService/Add` is not served; it is how the servers write, not how
+> a caller asks: a release makes one
+
+The command line has no command for them. `closed` takes `add` (an `AddMany` with
+it), `patch`, `apply` and `erase`, on an entity of any tenancy, and only a verb
+the entity's `rpc` has.
+
+Your operations sit **below** that layer and write through their own `Next()`, so
+they never pass it; a caller enters at the top. The layer refuses on the stack it
+is in and on no other. `Ungated`, as `pd new` writes it, does not have it, so what
+the deployment does its own work through still writes such a row. Add
+`pd.ClosedBuild()` to that stack too if nothing but your operations should, and
+hand each of them the servers beneath. A service of your own that holds `Walled`
+is in front of the layer, and is refused: make it a layer, or give it `Ungated`.
+
+**Or, for a verb some callers may use, leave it out of your `gate.Policy`.** The
+schema closes a verb to everybody; who may is a policy's to say. One that answers
+from a list of what each caller may do refuses every method the list does not
+name, and an entity added later starts with no callers until somebody lists them.
 
 ```go
 func (p policy) May(ctx context.Context, c gate.Call) error {
@@ -502,33 +533,6 @@ func (p policy) May(ctx context.Context, c gate.Call) error {
 }
 ```
 
-**Or refuse them in a layer above the one that writes them.** The layer answers
-those methods with `PermissionDenied`, or `Unimplemented` if you would rather not
-say they exist. The operations that write the rows sit **below** it and write
-through their own `Next()`, so they never pass it. A caller enters at the top.
-
-```go
-type sealedHistory struct {
-	Sealed
-	api.HistoryServiceServer
-}
-
-func (s Sealed) History() api.HistoryServiceServer {
-	return sealedHistory{s, s.Next().History()}
-}
-
-func (sealedHistory) Add(context.Context, *api.HistoryAddRequest) (*api.History, error) {
-	return nil, status.Error(codes.PermissionDenied, "history is written by the operations that make it")
-}
-
-// Later in the list is further out: a caller's call meets Sealed before the
-// domain layer, which writes history below it, through its own Next().
-stacked, _ := app.Build(walled.WithWatch(w), domain.Build(), sealed.Build(), pd.AuditBuild(), pd.GateBuild())
-```
-
-`Sealed` is a layer like any other, so it embeds `api.Overlay` and writes its own
-`WithDriver` ([the one thing that is easy to forget](#the-one-thing-that-is-easy-to-forget)).
-
 What does **not** work:
 
 - **`rpc: {add: {disabled: true}}`.** It removes the method from the generated
@@ -539,7 +543,7 @@ What does **not** work:
 #### Except the past's, which payday seals
 
 payday's own Event and Fact, in an app that keeps a past (payday#151), are
-the exception: which of their verbs are internal is not left to you. The
+the exception: which of their verbs are internal is not yours to say. The
 generated `Audit` layer refuses every write of either that the `past`
 package did not make -- `Add` and `AddMany` of both, and the `Patch` of a
 fact -- from a caller over the wire, through `Ungated`, or from your own
@@ -909,6 +913,7 @@ The chain is built in `cmd/serve.go` and the order is readable there:
 limiter := c.Server.Limiter()
 chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 	WithUnary(auth.InterceptorUnary(pd.App, h, Resolver(s.Ungated), s.Public)).
+	WithStream(gate.Recheck(pd.App, time.Minute, h, Resolver(s.Ungated), s.Public, s.Policy)).
 	WithStream(auth.InterceptorStream(pd.App, h, Resolver(s.Ungated), s.Public)).
 	WithUnary(grpcx.LimitUnary(limiter, gate.ByTenant(), pd.Cost)).
 	WithStream(grpcx.LimitStream(limiter, gate.ByTenant())).
@@ -921,7 +926,9 @@ chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 `h` is `s.Auth`, without which `Grpc` answers `auth.ErrNoHandler` and nothing is
 served, and `s.Policy` is nil until a deployment sets one. Both are **fields on the server** rather than
 settings, for the same reason: a mistake in a YAML file must not be able to turn
-authentication off or widen what a caller sees. `s.Policy` also goes to
+authentication off or widen what a caller sees. `gate.Recheck` ends a stream whose
+caller may not have it any more, and reads the credential with `h` too ([checking an
+open stream again](signing-in.md#checking-an-open-stream-again)). `s.Policy` also goes to
 `c.Server.Guard` further down, which is what applies it to each row a
 `ResourceService.Watch` sends: a read the stream makes for its subscriber, which
 no interceptor sees, since gRPC dispatched the stream rather than the read; see
@@ -1312,7 +1319,7 @@ turns only when it names one, so a test that builds a server has nothing to name
 
 Both are built on the context the process logs into — `c.Watch.Build(ctx, c.Db)`
 and the trail's `c.Spin.Build(ctx, c.Db)` in `cmd.Build`, the loops' in the
-serve command, after `Telemetry` — because what a broker or a lease says later,
+serve command — because what a broker or a lease says later,
 a listener that stopped or a hold lost with its connection, is said there. A
 registration made with `config.RegisterBroker` or `config.RegisterLease` is
 handed that context first. Each dials as it is built, and that first dial is
@@ -1361,8 +1368,10 @@ type Spinner interface {
 `cmd/serve.go` that is `s.Spin`, so something that spins without being a layer
 is passed the same way. Nothing declares that it has background work; the ones
 that do are found. An error from `Spin` takes the process down and nil stops
-nothing else, so a pass that should be tolerated logs and answers nil. Why it is
-found rather than declared, and why giving up is fatal, is in
+nothing else, so a pass that should be tolerated logs and answers nil:
+`spin.Tolerate("acme: a sweep", sweep)` is `sweep` doing that, silent about a
+shutdown. Without it one failed query ends the process. Why it is found rather
+than declared, and why giving up is fatal, is in
 [background work](../runtime.md#6-background-work).
 
 The serve command passes `spin.WithLease` with the lease `spin.lease` built, and
@@ -1371,7 +1380,7 @@ its own, and one that is each process's own work says so:
 
 ```go
 s.Spin = append(s.Spin,
-	spin.Called("acme.sweep", spin.Every(time.Minute, sweep)),
+	spin.Called("acme.sweep", spin.Every(time.Minute, spin.Tolerate("acme: a sweep", sweep))),
 	spin.InEveryProcess(cache), // this process's own, in every process
 )
 ```
@@ -1626,6 +1635,13 @@ func Migrate(ctx context.Context, s *cmd.Server) error {
   payday has raised the number since, the step from each number to the next runs
   first, in that transaction, once however many processes migrate at the same
   moment. There is no step yet: the number is 1.
+- **Around all of it, on PostgreSQL, a lock**, so that replicas that start
+  together with `db.migrate: true` take turns: the second logs that it waits,
+  waits for as long as its context lets it, and finds everything done. It is a
+  session's advisory lock on a connection of its own, for which the pool is let
+  open one more than `db.max_open_conns` meanwhile. It does not hold through a
+  pooler in transaction mode, and SQLite has none: see [the
+  limits](../limits.md#configuration-serving-and-operations).
 
 `app` is your proto package. An app that changes its package is another app to
 its own store: `UPDATE storemark SET app = '<the new one>'` as part of that
@@ -1648,20 +1664,27 @@ err := valid.Migrate(ctx, s.Db, s.Dialect, pd.App, func(ctx context.Context) err
 
 Files applied by anything else -- the Atlas CLI, a statement by hand -- leave
 the row as it was, and `serve` refuses a store with none. Run the command that
-makes this call after them: with nothing left to apply, the row is all it
-writes.
+makes this call (`<app> migrate`) after them: with nothing left to apply, the
+row is all it writes.
 
 ### And a check before serving
 
 ```go
 if c.Db.Migrate {
 	err := Migrate(ctx, s)               // development
-} else if err := valid.Store(ctx, s.Db, s.Dialect, pd.App); err != nil {
-	return err
 } else {
-	err := entschema.Check(ctx, s.Db, s.Dialect, entmigrate.Tables)
+	warnings, err := valid.Ready(ctx, s.Db, s.Dialect, pd.App, entmigrate.Tables)
 }
 ```
+
+`valid.Ready` is every check payday has for a server that does not migrate, in
+one call, so that one a later payday adds reaches your app with the version. It
+writes nothing. An error is a server that must not start; the warnings are for
+the log. In order it asks `valid.Store`, `entschema.Check`, `valid.Columns` and
+`valid.Indexes`, each of which you may still call by itself. What is yours to ask
+goes after it, as `s.Assets.Check` does in what `pd new` writes. `pd doctor` says
+where an app that makes the checks by hand leaves out `valid.Store` or
+`valid.Columns`.
 
 `valid.Store` reads the row and writes nothing. It refuses what `valid.Migrate`
 does, and a store this payday has not migrated: one with a lower number, or with
@@ -1681,15 +1704,15 @@ does not start; the other two moments it is caught at are in
 [the cost](../schema.md#the-cost).
 
 An index is a name to it, so a database holding one PostgreSQL left invalid
-passes. `pd new`'s `serve` asks `valid.Indexes` after it, and logs what it is
-told rather than refusing: an invalid index costs every write and the reads
+passes. `valid.Ready` asks `valid.Indexes` too, and what that says is its
+warning rather than its error: an invalid index costs every write and the reads
 that wanted it, which is a thing to fix and not a reason to stop serving -- a
 server that refused would make its next restart an outage until somebody had
 built the index again. Migrating is what refuses it.
 
-A column it does not ask after either, since it asks only what is missing. It
-asks `valid.Columns` too, and that one it refuses: a column nothing writes that
-takes no row without a value is not a cost to every write but the end of every
+Nor does `entschema.Check` ask after a column the schema does not declare,
+since it asks only what is missing. `valid.Columns` does, and what it finds is
+refused: a column nothing writes that takes no row without a value is not a cost to every write but the end of every
 write to its table, and a server that started on it would fail in whichever
 handler wrote there first.
 
@@ -1700,14 +1723,14 @@ deployment.
 
 | | |
 | --- | --- |
-| `pd new <module> [dir]` | writes an app: schema, server, config, and a React page. `--name` when it is not called by the module's last segment; `--setup` fetches the generators and buf's dependencies as well, which needs the network |
+| `pd new <module> [dir]` | writes an app: schema, server, config, a React page, one test, a CI workflow and a Dockerfile. `--name` when it is not called by the module's last segment; `--setup` fetches the generators and buf's dependencies as well, which needs the network |
 | `pd gen [dir]` | regenerates everything from the schema. `--ts` for the client half |
 | `pd gen --check` | generates in a copy, names each file a generation would change — `buf.lock` among them, when nothing has pinned it — and exits non-zero if there is one. It writes nothing in the app: `pd gen` is what brings the tree in step. `--ts` for the client half as well. This is the CI step |
 | `pd entity add <Name>` | a new entity, with a free domain number picked and the tenancy stated |
 | `pd entity list [dir]` | which entity holds which domain number |
-| `pd sandbox init [dir]` | the second entry point and the page's half of it, so the app runs inside the page it serves — see [the whole app in a page](../client.md#2-the-whole-app-in-a-page) |
-| `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it |
-| `pd doctor` | what would go wrong: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`, an app that falls back to `auth.Plain`, `server.allow_reflection` on in a file and nothing registering the service, a limit on calls that does not count streams, an access record, a search queue or a notification expirer that is not wired, a page's package below what this payday needs, and another app's generated package that does not fit this payday; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
+| `pd sandbox init [dir]` | the second entry point and the page's half of it, so the app runs inside the page it serves — see [the whole app in a page](../client.md#2-the-whole-app-in-a-page). `--schema` writes only `wasm/schema`, into an app whose sandbox has none |
+| `pd sandbox build [dir]` | what that page runs: the app compiled for `js/wasm` to `ts/public/app.wasm`, and the toolchain's `wasm_exec.js` beside it. A sandbox that imports the migration engine or a process's database driver is not built, and `--deny PATTERN`, as often as it is given, names more: see [what a page cannot use](../client.md#what-it-costs-measured) |
+| `pd doctor [dir]` | what would go wrong. It exits non-zero on what stops a generation, and with `--strict`, for CI, on anything; `--strict --accept FILE` leaves out the findings whose first line is a line of the file (`#` starts a comment), and says which lines no finding matches. It looks for: missing tools, missing buf deps, an overlay for nothing, a layer that cannot be bound, a sandbox that will not run, a field that may hold a person and says nothing, a server the app stops itself rather than through `payday/serve`, an app that falls back to `auth.Plain`, `server.allow_reflection` on in a file and nothing registering the service, a limit on calls that does not count streams, an access record, a search queue or a notification expirer that is not wired, a page's package below what this payday needs, and another app's generated package that does not fit this payday; and of an app that keeps a past, a lock out of step with its schema, a column named for an event that does not say it names one, an event message's field named for a person, and a page whose transport cannot read an event |
 | `pd upgrade [dir]` | moves each package of the page that is below what this payday needs. `--payday VERSION` first moves the app to that payday: `go.mod`, `buf.lock` and what `pd gen` writes. `--dry-run` says what would run. See [Upgrading](upgrading.md) |
 | `pd versions [dir]` | the page's packages: the oldest version this payday builds with, what `pd upgrade` moves to, and what the app has. `--json` for a script |
 | `pd buf [args...]` | the buf every generation runs, for what your app does with buf itself — a module of its own to lint, format or check for breaks. The arguments are buf's as written, and so are the streams and the exit status |
@@ -1718,14 +1741,19 @@ your app can hand over:
 | | |
 | --- | --- |
 | `<app> serve` | the stack above |
+| `<app> migrate` | brings the database into this build's shape, and serves nothing: what an init container runs, or somebody at a terminal, before a `serve` with `db.migrate` off. It opens the database and no key, broker or directory |
 | `<app> init` | the first tenant, and somebody in it. It cannot come in through the API — there is no tenant to be in |
 | `<app> config` / `config env` | needs your config struct to walk |
 | `<app> version` | what build is running |
 
+Each of them but `config` and `version` logs where `serve` does, on stderr or
+where `otel:` sends it: the telemetry is built once, on the root (`observed`, in
+`cli/telemetry.go`), and shut down when the command returns.
+
 The last two come ready-made — `cfg.NewCmdConfig(l)` from xli's `cfg`, beside
-what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first two
-are written into your repository by `pd new`, because their bodies are the stack
-and the first row.
+what reads the configuration, and `pdcmd.NewCmdVersion()` — and the first three
+are written into your repository by `pd new`, because their bodies are the stack,
+your migration and the first row.
 
 The same package builds `get`, `list`, `watch`, `add`, `patch` and `erase` for
 every entity you have, against a deployment it is told how to reach, and
@@ -1736,8 +1764,9 @@ t, err := pdcmd.New(to)
 err = t.Mount(root)
 ```
 
-`to` is a `pdcmd.Connector` — which address, as whom — and it is asked when a
-command actually runs rather than when the tree is built, since the address is
+`pd new` writes that much, on a connector over the `client:` block. `to` is a
+`pdcmd.Connector` — which address, as whom — and it is asked when a command
+actually runs rather than when the tree is built, since the address is
 in a configuration file the root has not read yet. A connection you already hold
 is `pdcmd.Static(conn)`, which is what a test and an embedded server over
 `bufconn` pass. The whole of why is in
@@ -1797,13 +1826,65 @@ TLS-terminating proxy. A deployment with required client certificates requires
 them on the browser port too; a cookie does not bypass the TLS handshake.
 
 An app that opens the listener in code of its own resolves
-`c.Server.Tls.Server()` before `net.Listen`, returns its error, and sets the
-result on the `http.Server.TLSConfig` it hands to `Stop.Serve`
-([stopping](#11-stopping)), which serves TLS where there is one and plain text
-where there is none.
+`c.Server.Tls.Server()` before `net.Listen`, returns its error, and makes its
+server with the result, `serve.NewHttp(ctx, h, tlsConfig)`, which it hands to
+`Stop.Serve` ([stopping](#11-stopping)): TLS where there is a configuration and
+plain text where it is nil.
+
+`serve.NewHttp` is an `http.Server` for a listener anybody can reach. A client
+has ten seconds to send a header and a connection nothing is asked on is closed
+after two minutes; a body and an answer have no bound, because uploads and
+streams pass here. A route's `r.Context()` carries what `ctx` does, so
+`log.From(r.Context())` reaches the app's log: on a plain `http.Server` with no
+`BaseContext`, what a route logs is discarded. The fields are yours to change
+before it is served.
+
+Two of the routes `pd new` writes are for whatever probes the process:
+
+```go
+h.Handle("GET /healthz", serve.Live())
+h.Handle("GET /readyz", serve.Ready(ctx, s.Db.PingContext))
+```
+
+`serve.Live` answers 200 for as long as the process answers, and is what to
+restart it by. `serve.Ready` answers 200 when every check you hand it passes, and
+503 when one does not or once the stop has begun, and is what to send it calls
+by. Keep them apart: a process restarted because its database is away comes back
+to the same database. Why a check failed is in the log, as it begins to fail and
+as it passes again, and never in the answer. Whether anything sees the 503 of a
+stop is `Stop.Drain` ([stopping](#11-stopping)).
 
 A gRPC path is `/<service>/<method>`, so an ordinary route cannot collide with
 one — and `ServeMux` panics rather than shadowing if one somehow does.
+
+### The page itself
+
+`web.Page` serves what `npm run build` made, from a directory or from an
+`embed.FS`, and what `pd new` writes mounts it:
+
+```go
+h.Handle("/", web.Page(os.DirFS("ts/dist")))
+```
+
+A file under `assets/`, where Vite puts what it names by content, is kept by a
+browser for a year; every other file, and `index.html`, is asked about before
+each use, by an ETag of its content. A path that is no file is answered with
+`index.html`, for the page's router, except under `assets/`, where it is 404. So
+a page has no route of its own under `/assets/`: a build that keeps its files
+elsewhere says where with `web.PageAssets("static")`. A page not built yet is a
+503 that says so, and is served once it is there.
+
+Mount it at `/` and not at `GET /`, which `ServeMux` refuses beside pprof's
+routes. It takes every path no other route does, so a `GET` of one that does not
+exist is the page and no longer a 404.
+
+A build that runs [the sandbox](client.md#what-the-sandbox-needs-checked) takes
+`web.PageIsolated()`, which sends the two headers it needs. Any other header is
+yours, set on the response before `web.Page` is called: a
+`Content-Security-Policy`, who may frame the page, a `Referrer-Policy`. A
+`Cache-Control` set there replaces the one above.
+
+### Signing in
 
 Logging in is the case this seam was left for, and most of it is payday's.
 `auth/authsession` is both halves of a browser credential: the endpoint that
@@ -1942,8 +2023,9 @@ is that package's behaviour: true of every app that serves through it, and of no
 other. `pd new` writes one that does; what yours has to call is
 [below](#what-your-app-calls).
 
-It has one grace of five seconds from the signal, `serve.ShutdownGrace`, for
-everything it is doing, on however many listeners:
+It has one grace of five seconds from the signal (or from the end of [a
+drain](#a-drain), where the app says one), `serve.ShutdownGrace`, for everything
+it is doing, on however many listeners:
 
 1. **It takes no new call.** Every listener closes at once, and a call on a gRPC
    connection that was already open is refused `Unavailable`, which a client
@@ -2004,7 +2086,7 @@ One value in your `cmd/serve.go`, and five calls on it:
 | | |
 | --- | --- |
 | `Stop.NewServer(opts...)` | in `Grpc`, in place of `grpc.NewServer`: your interceptors, in your order, with what a stop needs beside them. `Stop.Serve` refuses to start with a server made any other way |
-| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in |
+| `Stop.Serve(ctx, plane...)` | in `Serve`: each gRPC server with its listeners, the HTTP servers in front of it, and the writer its access record waits in; or an HTTP server alone |
 | `Stop.Beside(ctx, loops, serve)` | in your `cli/serve.go`: `spin.Run` and `Serve`, together |
 | `defer Stop.Close(ctx, s.Close)` | there too: your own `Close`, bounded |
 | `Stop.Telemetry(ctx, o)` | in your `cli/telemetry.go` |
@@ -2023,12 +2105,55 @@ is taken from another or from whoever sends the signal: this one is twenty-four
 and a half seconds in all, which `docker stop` does not wait unless it is told
 to (`--time`), and Kubernetes does.
 
+### A drain
+
+Every listener closes at the signal, so whatever sends calls to the process
+finds out by being refused. Behind a load balancer, with another process to send
+them to, say how long it takes to notice:
+
+```go
+var Stop = serve.Stop{Drain: 15 * time.Second}
+```
+
+For that long from the signal the process goes on as it was: it takes new calls
+and new connections, its loops run, and only `serve.Ready` answers otherwise,
+503. Then the stop above begins, and the loops are told with it. The time is the
+prober's: its interval times the failures it goes by, and what it takes to act
+on them.
+
+It is zero unless you say it, and for one process it does nothing but delay the
+stop. It is in `Stop.Limit()` and `Stop.Total()` -- twenty-four and a half
+seconds here -- so whoever sends the signal has to wait that long.
+
+A gRPC listener that fails, the last HTTP one that does, or a loop that does
+ends it at once. A second signal does not: with the signals taken as `pd new`
+writes `main.go`, only the first says anything, and whoever cannot wait kills.
+
+A client that holds a connection is not moved by it. gRPC keeps one and goes on
+calling over it until the drain is over and the server closes it.
+
+### More than one server
+
 A second gRPC server -- operators on an address of their own -- is a second
 `serve.Plane` in the same call, and both stop within the one grace. An HTTP
 server of your own that calls into the gRPC server in the process goes in that
 plane's `Http`, so that it is drained first. One that reaches it over a
 connection, as a client does, is refused once the stop has begun, as every
 client is.
+
+A server that is HTTP alone -- a webhook, an operators' page -- is a plane with
+no `Grpc`:
+
+```go
+return Stop.Serve(ctx,
+	serve.Plane{Grpc: g, On: []net.Listener{l}, Http: h, Access: s.Access},
+	serve.Plane{Http: []serve.Http{{Server: serve.NewHttp(ctx, hooks, nil), On: []net.Listener{hl}}}},
+)
+```
+
+It has the same grace, and a handler that is cut has the same second to end. An
+HTTP listener that fails is said in the log while anything else answers; with no
+gRPC listener, the last to fail ends `Serve` and is what it answers with.
 
 `pd doctor` names an app that stops a server itself, and what to change is in
 [migrating](../migrating.md#an-app-stops-when-it-is-told-to-and-the-stop-ends).

@@ -25,6 +25,7 @@ import {
 	useSandboxReset,
 	useSandboxStart,
 	type Phase,
+	type StartOpts,
 } from '@lesomnus/payday/react/sandbox'
 
 afterEach(cleanup)
@@ -37,6 +38,7 @@ function box(s: Partial<State> = {}): Box {
 	const watchers = new Set<(s: State) => void>()
 	return {
 		transport: {} as never,
+		dev: {} as never,
 		assets: {} as never,
 		reachable: true,
 		sock: undefined,
@@ -604,5 +606,37 @@ describe('the hooks, with no look', () => {
 		const b = calls[0]!.resolve()
 		await settle()
 		expect(seen.at(-1)?.sandbox).toBe(b)
+	})
+})
+
+// Two apps in one UI: a subtree each, and nothing of one reaches the other.
+describe('two sandboxes in one document', () => {
+	it('starts, resets and cuts each on its own', async () => {
+		const one = starts()
+		const two = starts()
+		const Side = (props: { start: StartOpts['start']; name: string }) => (
+			<SandboxScreen opts={{ server: { name: props.name, worker, url: '/app.wasm' }, start: props.start! }}>
+				{(b, phase) => <SandboxOverlay sandbox={b} boot={phase.boot} labels={{ toggle: props.name }} />}
+			</SandboxScreen>
+		)
+		render(<><Side name="one" start={one.start} /><Side name="two" start={two.start} /></>)
+		const at = (i: number) => within(document.querySelectorAll('[data-payday]')[i]!.shadowRoot!.querySelector('div')!)
+
+		two.calls[0]!.boot({ step: 'starting' })
+		expect(at(0).getByRole('status').textContent).toBe(defaultScreenLabels.begin)
+		expect(at(1).getByRole('status').textContent).toBe(defaultScreenLabels.starting)
+
+		const [a, b] = [one.calls[0]!.resolve(), two.calls[0]!.resolve()]
+		await settle()
+		fireEvent.click(at(0).getByRole('button', { name: 'one' }))
+		fireEvent.click(at(1).getByRole('button', { name: 'two' }))
+		fireEvent.click(at(1).getByRole('switch'))
+		expect([a.reachable, b.reachable]).toEqual([true, false])
+
+		fireEvent.click(at(0).getByRole('button', { name: defaultOverlayLabels.reset }))
+		fireEvent.click(at(0).getByRole('button', { name: defaultOverlayLabels.confirm }))
+		await settle()
+		expect(a.reset).toHaveBeenCalledTimes(1)
+		expect(b.reset).not.toHaveBeenCalled()
 	})
 })

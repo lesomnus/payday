@@ -103,7 +103,7 @@ assets:
 
 The same namespaces, in tables beside the app's (`flob_blob`, `flob_chunk`,
 `flob_ref`, `flob_meta`), made where the app's are: by `cli.Migrate`, which
-`<app> init` runs and `serve` runs with `db.migrate: true`. A serving process
+`<app> init` and `<app> migrate` run, and `serve` with `db.migrate: true`. A serving process
 that may not create a table has them made by whatever migrates its database,
 as the app's own are. `dir` and `database` together are refused as the server
 starts.
@@ -114,7 +114,7 @@ layout this build does not know, it does not start, and says which tables and
 what makes them --
 
 ```
-assets: the files' tables are not this build's (sql tables not initialized: tables flob_blob, flob_chunk, flob_ref, flob_meta are missing; Init makes them); the app's own migration makes them: `init`, or `serve` with `db.migrate: true`
+assets: the files' tables are not this build's (sql tables not initialized: tables flob_blob, flob_chunk, flob_ref, flob_meta are missing; Init makes them); a migration of the app's makes them: `init` on a new store, `serve` with `db.migrate: true`, or the app's own command that migrates (`migrate`, where `pd new` wrote it)
 ```
 
 -- which is what a deployment that took `database: true` on a database it
@@ -1274,7 +1274,7 @@ a `fetch`, which the page gives its client in place of the server's -- where
 it chooses `box.transport` in place of a Connect transport:
 
 ```ts
-const box = await start({ worker })
+const box = await start({ server })
 const files = new AssetClient({ ...box.assets, headers: { authorization: `Plain ${who}` } })
 ```
 

@@ -1,0 +1,67 @@
+package cmd_test
+
+import (
+	"testing"
+
+	"github.com/lesomnus/payday/auth"
+	"github.com/lesomnus/payday/config"
+	"github.com/lesomnus/payday/pdtest"
+
+	app "{{.Module}}"
+	"{{.Module}}/cli"
+	"{{.Module}}/cmd"
+)
+
+// setup is this app as it is served -- the interceptors, the gate, the wall --
+// on a database of this test's own, with the tenant `acme` and `admin` in it.
+// What it answers with is a client: a call through it is one a deployment would
+// be sent, except that the connection never leaves the process.
+func setup(t *testing.T) app.Client {
+	x := pdtest.NewX(t)
+	ctx := t.Context()
+
+	c := cmd.Config{Watch: config.WatchConfig{Broker: config.BrokerMemory}}
+	c.Db.Driver, c.Db.Dsn = pdtest.DB(t)
+
+	s, err := cmd.Build(ctx, c)
+	x.NoError(err)
+	t.Cleanup(func() { s.Close() })
+	x.NoError(cli.Migrate(ctx, s))
+
+	// Through `Ungated`, as `init` does it: a tenant is not put up from inside
+	// one. What a test is about goes through the client.
+	tenant, err := s.Ungated.Tenant().Add(ctx, app.TenantAddRequest_builder{Alias: "acme"}.Build())
+	x.NoError(err)
+	_, err = s.Ungated.Holder().Add(ctx, app.HolderAddRequest_builder{
+		Tenant: app.TenantRef_builder{Id: tenant.GetId()}.Build(),
+		Alias:  "admin",
+	}.Build())
+	x.NoError(err)
+
+	// Believes a caller of this process and no other, so that a test says who
+	// it is whatever `cli/serve.go` reads.
+	s.Auth = auth.PlainInProcess()
+
+	g, err := s.Grpc(ctx, c, pdtest.Logging(t))
+	x.NoError(err)
+
+	return app.NewClient(pdtest.Serve(t, g))
+}
+
+func TestAThingIsReadBackAsItWasAdded(t *testing.T) {
+	x := pdtest.NewX(t)
+	c := setup(t)
+	ctx := auth.PlainProvider("@acme/admin").Provide(t.Context())
+
+	v, err := c.Thing().Add(ctx, app.ThingAddRequest_builder{
+		Tenant: app.TenantRef_builder{Alias: new("acme")}.Build(),
+		Alias:  "arm-01",
+		Desc:   "the one by the door",
+	}.Build())
+	x.NoError(err)
+
+	got, err := c.Thing().Get(ctx, app.ThingGetById(v.GetId()))
+	x.NoError(err)
+	x.Equal("arm-01", got.GetAlias())
+	x.Equal("the one by the door", got.GetDesc())
+}

@@ -65,8 +65,14 @@ go tool pd doctor .       # what would go wrong before it does
 ```
 
 `pd gen --check` writes nothing and fails if a generation would change
-anything, naming each file. Run it in your CI, which is yours to write: a
-generated file that was not regenerated compiles perfectly and is wrong. `pd gen` is what fixes it.
+anything, naming each file: a generated file that was not regenerated compiles
+perfectly and is wrong. `pd gen` is what fixes it.
+
+`.github/workflows/ci.yml` runs it, with `--ts`, and then `pd doctor`, gofmt,
+vet, the tests and the page's build. It reads what is committed, so commit what
+a generation wrote and `ts/package-lock.json`. The workflow is yours, as
+everything `pd new` wrote is: it pushes no image, deploys nothing and tests on
+SQLite alone.
 
 `pd gen` also pins the buf dependencies the first time, and that is not a
 convenience. `buf dep update` compiles the workspace before it writes the lock,
@@ -81,9 +87,10 @@ built against, and payday's own options to the newest under `dev`.
 The buf `pd` runs is the one payday pins, and never one on the `PATH`: it is
 fetched from GitHub's releases into your cache (`~/.cache/payday/buf/<version>`
 on Linux) the first time, checked against its digest, and found there after. A
-CI runner starts with an empty cache, so keep that directory between runs,
-keyed on the version of payday this app requires -- or every job fetches it
-again, from a server that answers 504 now and then. `PD_BUF` names a buf to run
+CI runner starts with an empty cache, so the workflow keeps that directory
+between runs, keyed on the version of payday this app requires -- or every job
+fetches it again, from a server that answers 504 now and then. A job you add
+that runs `pd` wants the same two steps. `PD_BUF` names a buf to run
 instead, for a machine with no route to GitHub.
 
 Whatever this app does with buf itself -- a module of its own that it lints,
@@ -159,7 +166,7 @@ So three things refuse rather than trusting anyone to remember:
   migrated it, in the one row of `storemark`, which `Migrate` writes. `serve`
   refuses one that is another app's, one a newer payday wrote, and one that says
   nothing -- so run `Migrate` once even where you write the SQL yourself, after
-  it: `{{.Name}} serve` with `db.migrate: true`, or a command of yours.
+  it: `{{.Name}} migrate`, or `{{.Name}} serve` with `db.migrate: true`.
 
 The first says nothing when it cannot: a `replace` to a checkout, a workspace, a
 build with no version — all of those are somebody developing, and a guard that
@@ -195,6 +202,7 @@ go run ./cmd/{{.Name}} init          # the first tenant, and somebody in it
 go run ./cmd/{{.Name}} config        # what this deployment is configured with
 go run ./cmd/{{.Name}} config env    # every variable it can be told through
 go run ./cmd/{{.Name}} serve
+go run ./cmd/{{.Name}} thing list    # from another terminal: a command for each RPC of an entity
 ```
 
 `init` is there because there is nowhere else it could be. A tenant is not put
@@ -223,6 +231,11 @@ sense that the table stops growing while the evidence is destroyed.
 `app.yaml` carries a commented example, and `trail.Profiles` carries the
 sentence each number comes from.
 
+Once there is an archive, run `{{.Name}} trail verify` on a schedule, and
+`{{.Name}} trail rows` once `audit.digest.key` is set: each fails when it finds
+something nobody wrote through this app, and `{{.Name}} trail --help` says what
+to do then.
+
 ### Building it for a deployment
 
 ```sh
@@ -242,6 +255,22 @@ changed rather than that it happened.
 A build flag rather than something payday decides, because it has to be: a
 library cannot set the tags its consumers build with.
 
+`Dockerfile` is that build as an image, with the built page beside the binary:
+
+```sh
+docker build --build-arg VERSION="$(git describe --tags --always --dirty)" \
+  --build-arg REVISION="$(git rev-parse HEAD)" -t {{.Name}} .
+```
+
+`{{.Name}} version` answers with that `VERSION` and that `REVISION`, and with
+nothing else: `.git` is not in the build, so there is no commit for the toolchain
+to record, and only the `--dirty` says of uncommitted changes. The page is
+at `ts/dist` in its working directory (`/home/nonroot`), and `serve` serves it
+from there, so do not start it in another or mount a volume over that one. No
+configuration is in the image, and it does not serve without one: mount
+`{{.Name}}.yaml` as a file in the same directory, or name one with `--config`.
+Replace `auth.Plain` before it listens where anybody else can reach it.
+
 Stop it with `SIGTERM`, as `docker stop` and every orchestrator do, or with
 Ctrl-C. It takes no new call, answers what it holds for five seconds at most,
 cuts what is still open and exits 0. At the worst it is gone nine and a half
@@ -249,6 +278,12 @@ seconds after the signal, which is under the ten `docker stop` waits before it
 kills. An image whose entrypoint is a script ends it with `exec`, so that the
 signal reaches the app. payday's `docs/guide/server.md` section 11 is what
 happens in between.
+
+## Testing
+
+`cmd/serve_test.go` is the test to copy. Its `setup` serves this app inside the
+test, on a database of the test's own, and answers with a client; a test then
+says who it is and makes calls. payday's `docs/guide/testing.md` is the rest.
 
 ## The page
 
@@ -279,6 +314,10 @@ React is a **peer** dependency of payday and an optional one. `payday/store` and
 `payday/query` know nothing about it; `payday/react` is twenty lines of
 `useSyncExternalStore` over them under five exports, and the same file for Vue
 or Svelte is the same length.
+
+`npm run build` writes the page to `ts/dist`, and `serve` serves it at
+`http://127.0.0.1:8080/`, beside the calls: `web.Page` in `cmd/serve.go`. The
+directory is looked for under the one the server is started in.
 
 ## A browser
 
