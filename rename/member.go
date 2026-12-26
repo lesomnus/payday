@@ -84,8 +84,12 @@ var batch = 1000
 // functions differ, and neither renames a member inside a list simply. A row
 // is found again by its address, which needs nothing of the table's key:
 // `ctid` on PostgreSQL, read `FOR UPDATE` in the transaction that writes it,
-// and `rowid` on SQLite, where a table `WITHOUT ROWID` is refused. The rows
-// are taken a thousand at a time by address, each batch one transaction, so a
+// and the rowid on SQLite, whatever its sign. SQLite calls that `rowid`,
+// `_rowid_` and `oid`, and a column a table declares under one of them takes
+// the name from it, unless it is the table's `INTEGER PRIMARY KEY`, which is
+// the rowid; one the table leaves is used. A table `WITHOUT ROWID` is
+// refused, and so is one that takes all three names, both before a row of any
+// table of `vs` is changed. The rows are taken a thousand at a time by address, each batch one transaction, so a
 // pass that stops halfway leaves the rest for the next call, which is the
 // same call. On PostgreSQL a value is written back as the column's own type:
 // `jsonb`, `json`, or text; a column of any other type is refused.
@@ -124,7 +128,11 @@ func Members(ctx context.Context, db *sql.DB, d string, vs []Member) error {
 	case dialect.Postgres:
 		s = pgStore{}
 	case dialect.SQLite:
-		s = sqliteStore{}
+		v, err := newSqliteStore(ctx, db, vs)
+		if err != nil {
+			return err
+		}
+		s = v
 	default:
 		return fmt.Errorf("nothing here rewrites the members of a %q database", d)
 	}
@@ -156,7 +164,8 @@ type store interface {
 	// column `db` does not hold.
 	kind(ctx context.Context, db *sql.DB, table, column string) (string, bool, error)
 
-	// start is the address before every row's.
+	// start is what `after` is for the first batch, which reads from the
+	// first row on.
 	start() string
 
 	// read is up to `n` rows after the address `after` whose text holds one
@@ -167,8 +176,9 @@ type store interface {
 	// write puts `v` back into the row at `addr`, as `kind`.
 	write(ctx context.Context, tx *sql.Tx, table, column, kind, addr, v string) error
 
-	// address is what the row's address is called, for an error.
-	address() string
+	// address is what the address of a row of `table` is called, for an
+	// error.
+	address(table string) string
 }
 
 type row struct {
@@ -229,7 +239,7 @@ func pass(ctx context.Context, db *sql.DB, s store, table, column, kind, after s
 		v, err := decode(r.v)
 		if err != nil {
 			// Not the decoder's error, which quotes what it could not read.
-			return 0, "", fmt.Errorf("the row at %s %s holds what is not JSON", s.address(), r.addr)
+			return 0, "", fmt.Errorf("the row at %s %s holds what is not JSON", s.address(table), r.addr)
 		}
 
 		changed := false
@@ -244,10 +254,10 @@ func pass(ctx context.Context, db *sql.DB, s store, table, column, kind, after s
 
 		out, err := encode(v)
 		if err != nil {
-			return 0, "", fmt.Errorf("the row at %s %s: %w", s.address(), r.addr, err)
+			return 0, "", fmt.Errorf("the row at %s %s: %w", s.address(table), r.addr, err)
 		}
 		if err := s.write(ctx, tx, table, column, kind, r.addr, out); err != nil {
-			return 0, "", fmt.Errorf("write the row at %s %s: %w", s.address(), r.addr, err)
+			return 0, "", fmt.Errorf("write the row at %s %s: %w", s.address(table), r.addr, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -375,8 +385,8 @@ func (pgStore) kind(ctx context.Context, db *sql.DB, table, column string) (stri
 	}
 }
 
-func (pgStore) start() string   { return "(0,0)" }
-func (pgStore) address() string { return "ctid" }
+func (pgStore) start() string         { return "(0,0)" }
+func (pgStore) address(string) string { return "ctid" }
 
 func (pgStore) read(ctx context.Context, tx *sql.Tx, table, column, after string, needles []string, n int) ([]row, error) {
 	col := quote(column) + "::text"
@@ -408,43 +418,91 @@ func (pgStore) write(ctx context.Context, tx *sql.Tx, table, column, kind, addr,
 	return err
 }
 
-type sqliteStore struct{}
+// sqliteStore is, by table, the name its rowid is read and written by.
+type sqliteStore map[string]string
+
+// newSqliteStore finds that name for each table of `vs` that `db` holds with
+// its column. It is done for all of them before any is changed, so that a
+// table refused is refused with nothing changed.
+func newSqliteStore(ctx context.Context, db *sql.DB, vs []Member) (sqliteStore, error) {
+	s := sqliteStore{}
+	for _, v := range vs {
+		if _, ok := s[v.Table]; ok {
+			continue
+		}
+		_, ok, err := s.kind(ctx, db, v.Table, v.Column)
+		if err == nil && ok {
+			s[v.Table], err = sqliteRowid(ctx, db, v.Table)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("members of column %s of %s: %w", v.Column, v.Table, err)
+		}
+	}
+
+	return s, nil
+}
+
+// sqliteRowid is a name that means the rowid of `table`, and not a column that
+// has nothing to do with it: two rows can hold one value in such a column, and
+// a write by it would put one row's value into the other.
+func sqliteRowid(ctx context.Context, db *sql.DB, table string) (string, error) {
+	wr := 0
+	if err := db.QueryRowContext(ctx, `SELECT wr FROM pragma_table_list(?) WHERE schema = 'main'`, table).Scan(&wr); err != nil {
+		return "", fmt.Errorf("find the table: %w", err)
+	}
+	if wr != 0 {
+		return "", errors.New("the table is WITHOUT ROWID, and nothing here can find its rows again without knowing its key")
+	}
+
+	for _, name := range []string{"rowid", "_rowid_", "oid"} {
+		// `table_xinfo` and not `table_info`, which leaves out a generated
+		// column. A primary key is the rowid itself exactly where SQLite made
+		// no index for it; its type does not say, since an `INTEGER PRIMARY
+		// KEY DESC` is an ordinary column.
+		n := 0
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_xinfo(?) WHERE lower(name) = ?
+			AND (pk = 0 OR EXISTS (SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk'))`,
+			table, name, table).Scan(&n); err != nil {
+			return "", fmt.Errorf("find the table's columns: %w", err)
+		}
+		if n == 0 {
+			return name, nil
+		}
+	}
+
+	return "", errors.New("the table has columns of its own named rowid, _rowid_ and oid, which leaves no name for the address of a row, and nothing here can find its rows again without one")
+}
 
 func (sqliteStore) kind(ctx context.Context, db *sql.DB, table, column string) (string, bool, error) {
 	n := 0
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n); err != nil {
 		return "", false, fmt.Errorf("find the column: %w", err)
 	}
-	if n == 0 {
-		return "", false, nil
-	}
 
-	wr := 0
-	if err := db.QueryRowContext(ctx, `SELECT wr FROM pragma_table_list(?) WHERE schema = 'main'`, table).Scan(&wr); err != nil {
-		return "", false, fmt.Errorf("find the table: %w", err)
-	}
-	if wr != 0 {
-		return "", false, errors.New("the table is WITHOUT ROWID, and nothing here can find its rows again without knowing its key")
-	}
-
-	return "text", true, nil
+	return "text", n > 0, nil
 }
 
-func (sqliteStore) start() string   { return "0" }
-func (sqliteStore) address() string { return "rowid" }
+// start is no address: a rowid is any 64-bit integer, so none is before every
+// row's.
+func (sqliteStore) start() string                 { return "" }
+func (s sqliteStore) address(table string) string { return s[table] }
 
-func (sqliteStore) read(ctx context.Context, tx *sql.Tx, table, column, after string, needles []string, n int) ([]row, error) {
+func (s sqliteStore) read(ctx context.Context, tx *sql.Tx, table, column, after string, needles []string, n int) ([]row, error) {
 	col := quote(column)
-	q := "SELECT rowid, " + col + " FROM " + quote(table) +
-		" WHERE rowid > ? AND typeof(" + col + ") = 'text' AND " +
-		holds(len(needles), 0, func(int) string { return "instr(" + col + ", ?) > 0" }) +
-		" ORDER BY rowid LIMIT " + strconv.Itoa(n)
-
-	from, err := strconv.ParseInt(after, 10, 64)
-	if err != nil {
-		return nil, err
+	id := s[table]
+	q := "SELECT " + id + ", " + col + " FROM " + quote(table) + " WHERE "
+	args := []any{}
+	if after != "" {
+		from, err := strconv.ParseInt(after, 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		q += id + " > ? AND "
+		args = append(args, from)
 	}
-	args := []any{from}
+	q += "typeof(" + col + ") = 'text' AND " +
+		holds(len(needles), 0, func(int) string { return "instr(" + col + ", ?) > 0" }) +
+		" ORDER BY " + id + " LIMIT " + strconv.Itoa(n)
 	for _, v := range needles {
 		args = append(args, v)
 	}
@@ -460,14 +518,14 @@ func (sqliteStore) read(ctx context.Context, tx *sql.Tx, table, column, after st
 	})
 }
 
-func (sqliteStore) write(ctx context.Context, tx *sql.Tx, table, column, _, addr, v string) error {
+func (s sqliteStore) write(ctx context.Context, tx *sql.Tx, table, column, _, addr, v string) error {
 	id, err := strconv.ParseInt(addr, 10, 64)
 	if err != nil {
 		return err
 	}
 
 	// A string, which SQLite keeps as text, as the row was.
-	_, err = tx.ExecContext(ctx, "UPDATE "+quote(table)+" SET "+quote(column)+" = ? WHERE rowid = ?", v, id)
+	_, err = tx.ExecContext(ctx, "UPDATE "+quote(table)+" SET "+quote(column)+" = ? WHERE "+s[table]+" = ?", v, id)
 	return err
 }
 
