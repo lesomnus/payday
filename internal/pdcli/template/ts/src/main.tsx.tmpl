@@ -20,7 +20,7 @@
 
 import type { Transport } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
-import { StrictMode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { AssetClient, type Options as FileOptions } from '@lesomnus/payday/asset'
@@ -69,6 +69,13 @@ export interface Backend {
 	 * of data a reset took away is not the one the page opens next.
 	 */
 	store(identity: string): string
+
+	/**
+	 * panel is drawn beside the page, inside its `Provider`, where the store is:
+	 * payday's developer panel under the sandbox, and nothing against a real
+	 * server.
+	 */
+	panel?(who: string): ReactNode
 }
 
 /** direct is the app at [ADDR]: what `npm run dev` beside `serve` reaches. */
@@ -160,13 +167,7 @@ async function boot(): Promise<void> {
 	// `b.files` is `sb.assets` in place of `baseUrl: ADDR`, and the rest is
 	// this: the same call answers a `blob:` URL there. See
 	// docs/guide/files.md.
-	//
-	// The options are a value of their own rather than written in the call,
-	// so that a page on a `@lesomnus/payday` before `blobSrc` -- the floor
-	// `pd versions` names -- still builds: a literal written in the call is
-	// refused for a property the type does not have, and a value is not.
-	const fileOptions = { ...b.files, headers: { authorization: `Plain ${who}` }, blobSrc: true }
-	const files = new AssetClient(fileOptions)
+	const files = new AssetClient({ ...b.files, headers: { authorization: `Plain ${who}` }, blobSrc: true })
 
 	const app = await open(transport, b.store(await identityOf(who)))
 
@@ -200,6 +201,7 @@ async function boot(): Promise<void> {
 		<StrictMode>
 			<Provider app={app}>
 				<Page who={who} files={files} onSignOut={out} />
+				{b.panel?.(who)}
 			</Provider>
 		</StrictMode>,
 	)

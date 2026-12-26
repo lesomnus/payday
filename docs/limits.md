@@ -605,10 +605,6 @@ be](runtime.md#7-what-payday-does-not-do).
   what `--deny` names. What makes the linker keep more of a package it was given,
   such as [a method called by index](client.md#what-it-costs-measured), it does not
   see, nor the module's size. A build with `go build` itself is not checked.
-- **`pd doctor` does not check `@lesomnus/payday` for a sandbox.** It holds the
-  package to the floor of the page `pd new` writes. A sandbox's page has a floor of
-  its own, which only the install command `pd sandbox init` prints knows, and a page
-  below it may not build. Install what that command says.
 - **What a page leaves for another says no version.** Neither a queued write nor a
   message between the tabs of a shared sandbox says which build wrote it. And a page
   older than the mirror it finds, as after a deploy was taken back, gets the
@@ -647,13 +643,6 @@ be](runtime.md#7-what-payday-does-not-do).
 - **The URL of a sandbox's module has to be the same in every build.** With a
   content hash in it, a tab of the old build never hears of the new one, and each
   build's module stays in the cache.
-- **`box.dev` cannot tell a worker from before there were doors.** One built with
-  `@lesomnus/grpc-dgram` older than 0.1.4 reads past the door's name and serves the
-  `app` door: a `Patch` there is refused `METHOD_CLOSED`, or served where that server
-  closes nothing. The worker says nothing of its version, and what tells it of the Go
-  program's (`drpcServe.doors`) stays in the worker. Build and deploy the page and its
-  worker together. Any other server with no `dev` door is told: the call fails
-  `Unavailable` and says so.
 - **The page package dials `app` and `dev` and no other door.** For one an app adds,
   dial it on `box.sock`, which only the tab running the server has. Nothing carries it
   to the other tabs of a shared sandbox.
@@ -668,6 +657,7 @@ be](runtime.md#7-what-payday-does-not-do).
   take a newer one than payday was tested with. `pd doctor` compares
   `protocompile` and `protobuf-patch` and not this. Keep the commit payday's test
   app has.
-- **Dependencies by the same author have no releases.** payday requires them by
-  commit, Go picks the newest anything in the app asks for, and that may be one
-  payday never ran with. Keep to the ones in payday's `go.mod`.
+- **Dependencies by the same author are required by commit.** Only
+  `protobuf-patch` is required by a release, v0.1.0, and that one promises nothing
+  about its schema. Go picks the newest anything in the app asks for, and that may
+  be one payday never ran with. Keep to the ones in payday's `go.mod`.

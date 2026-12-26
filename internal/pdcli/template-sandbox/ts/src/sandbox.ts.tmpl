@@ -1,11 +1,11 @@
 /**
  * The whole app, in the page.
  *
- * Almost all of this is `@lesomnus/payday/sandbox`. What is left is the two
- * things payday cannot know: which services this app has, and where this app's
- * worker file is -- and what the page does when the data is not the data any
- * more, [follow]. `sandbox-page.tsx` beside it is the page's half, the screen
- * and the corner `main.tsx` reaches the app through.
+ * Almost all of this is `@lesomnus/payday/sandbox`. What is left is what payday
+ * cannot know: which services this app has, and what the page does when the
+ * data is not the data any more, [follow]. Which server it is is
+ * `sandbox-server.ts` beside it, and `sandbox-page.tsx` is the page's half, the
+ * screen and the corner `main.tsx` reaches the app through.
  *
  * A reload is a fresh server: new instance, new database, nothing left over.
  * Somebody working on the front end starts no backend, migrates nothing, and
@@ -26,10 +26,10 @@
  * @module
  */
 
-import { start as open, type Load, type Opts, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
+import { start as open, type Opts, type Sandbox as Instance } from '@lesomnus/payday/sandbox'
 
 import { app, type App } from './client.js'
-import worker from './sandbox-worker.ts?worker&url'
+import { server } from './sandbox-server.js'
 
 /**
  * Whether the tabs of this origin share one server, from the dev
@@ -61,27 +61,12 @@ const SHARED = import.meta.env['VITE_PAYDAY_SANDBOX'] === 'shared'
 
 /**
  * opts is how this app's sandbox starts, for whatever starts it: [start]
- * below, and `SandboxScreen` in `sandbox-page.tsx`.
- *
- * The worker is this file's to know and not the package's, because
- * `sandbox-worker.ts` sits beside it: a default inside `@lesomnus/payday`
- * would resolve against `node_modules`. It is imported with `?worker&url`,
- * which Vite answers with the URL of the worker **built** -- its imports
- * bundled -- in `vite build` as on the dev server. `new URL('./sandbox-worker.ts',
- * import.meta.url)`, which this was, is an asset to `vite build`: the file's
- * own TypeScript, inlined as a `data:video/mp2t` URL, and a worker that fails
- * at once.
+ * below, and `SandboxScreen` in `sandbox-page.tsx`. Which server it is is
+ * `server`'s to say, and what the page wants of the start is said beside it.
  */
 export const opts: Opts = {
-	url: '/app.wasm',
-	worker,
+	server,
 	mode: SHARED ? 'shared' : 'tab',
-
-	// Which sandbox of the origin this is. Every dev server is
-	// `localhost:5173`, so another app's shared sandbox is on this one's
-	// origin: by one name, a tab of either reaches whichever server is up, and
-	// each starts the other's data again. Changed, the data starts empty.
-	name: '{{.Name}}',
 }
 
 /**
@@ -120,7 +105,9 @@ export interface Sandbox extends Instance {
 
 	/**
 	 * The transport underneath, for a page that wants to wrap it -- to say who
-	 * is calling, say.
+	 * is calling, say (`withHeaders`). It serves what the real server serves,
+	 * so `Patch` and `Apply` are refused on it; [Sandbox.dev] has the two open,
+	 * for the developer panel and a test's setup.
 	 *
 	 * Wrap this rather than calling `createDrpcTransport` on [Sandbox.sock]
 	 * again. A second transport is a second connection nobody asked for, and if
@@ -141,29 +128,23 @@ export interface Sandbox extends Instance {
 }
 
 /**
- * start compiles the app into the page and answers with a client for it, for
- * a page that draws its own wait or none -- a script, a test. The page
- * `main.tsx` reaches through `sandbox-page.tsx` draws payday's.
+ * start starts [server] and answers with a client for it, for a page that draws
+ * its own wait or none -- a script, a test. The page `main.tsx` reaches through
+ * `sandbox-page.tsx` draws payday's.
  *
- * `onProgress` is how far the module has got. A payday app compiled to wasm is
- * tens of megabytes, and that is long enough that a page saying only "starting"
- * is indistinguishable from a page that has hung -- so a page with somewhere to
- * draw should pass this. `Load.from` says whether the bytes are the server's or
- * the last visit's, which is worth showing: reading a module off a disk fills a
- * bar exactly like downloading it does.
+ * `wants` is laid over [opts], and says nothing of which server it is.
+ * `onProgress` is the one to pass from a page with somewhere to draw: a payday
+ * app compiled to wasm is tens of megabytes, and a page saying only "starting"
+ * for that long is indistinguishable from one that has hung. `Load.from` says
+ * whether the bytes are the server's or the last visit's, which is worth
+ * showing: reading a module off a disk fills a bar exactly like downloading it
+ * does.
  *
  * See `Opts` in `@lesomnus/payday/sandbox` for `Load.total` being 0, and for
  * why the module is kept in the Cache API rather than the browser's own.
  */
-export async function start(url = opts.url, onProgress?: (v: Load) => void): Promise<Sandbox> {
-	const box = await open({
-		...opts,
-		...(url === undefined ? {} : { url }),
-
-		// Passed on rather than defaulted, because a sandbox with nowhere to
-		// draw has no use for the count.
-		...(onProgress === undefined ? {} : { onProgress }),
-	})
+export async function start(wants: Omit<Opts, 'server' | 'url' | 'worker' | 'wasmExec'> = {}): Promise<Sandbox> {
+	const box = await open({ ...opts, ...wants })
 
 	follow(box)
 

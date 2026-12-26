@@ -846,14 +846,15 @@ jobs:
 
       # And the page it wires, built both ways. For a real server the branch on
       # VITE_PAYDAY_SANDBOX is dropped, so none of the sandbox is in the build:
-      # not its page, not the runtime, not the glue. Looked for by what each
-      # of those says, since a build that kept it would still pass. With the
-      # variable set, the sandbox's page is a chunk of its own, and its worker.
+      # not its page, not the developer panel, not the runtime, not the glue.
+      # Looked for by what each of those says, since a build that kept it would
+      # still pass. With the variable set, the sandbox's page is a chunk of its
+      # own, and its worker.
       - name: and the page on it
         working-directory: widget/ts
         run: |
-          npm install "@lesomnus/grpc-dgram@^0.1.3" sqlite3-wasm-go
-          sandbox='Reset sandbox|app\.wasm|sandboxed|payday-sandbox|wasm_exec'
+          npm install "@lesomnus/grpc-dgram@^0.1.4" sqlite3-wasm-go
+          sandbox='Reset sandbox|app\.wasm|sandboxed|payday-sandbox|wasm_exec|payday\.devtools'
           npm run build
           if grep -rlE "$sandbox" dist; then echo 'a build for a real server carries the sandbox' >&2; exit 1; fi
           rm -rf dist

@@ -195,11 +195,11 @@ func TestAnUpgradeMovesWhatIsBelowItsFloorToItsFloor(t *testing.T) {
 	x.Equal("^5.9.3", got["typescript"].To, "the floor, in TypeScript 5")
 	x.False(got["typescript"].Partner)
 
-	// A page from before 0.1.8 has no file client to import, so such a page
-	// moves there: to the floor, in its major.
+	// payday's own package is before 1.0, where a minor is a major: 0.1.1 has
+	// one to cross to 0.2.0, and goes to what `pd new` writes.
 	x.Equal("dependencies", got["@lesomnus/payday"].Section)
 	x.Equal("0.1.1", got["@lesomnus/payday"].From)
-	x.Equal("^0.1.8", got["@lesomnus/payday"].To)
+	x.Equal("^0.2.0", got["@lesomnus/payday"].To)
 	x.False(got["@lesomnus/payday"].Partner)
 
 	_, moved := got["@bufbuild/protoc-gen-es"]
@@ -217,14 +217,14 @@ func TestAnUpgradeCrossesAMajorOnlyToTheTemplates(t *testing.T) {
 	x := require.New(t)
 
 	l := page(t, app(t, "github.com/acme/thing"),
-		map[string]string{"@lesomnus/payday": "^0.0.5"},
+		map[string]string{"@lesomnus/payday": "^0.1.15"},
 		map[string]string{
 			"typescript":           "^4.9.5",
 			"vite":                 "^6.3.0",
 			"@vitejs/plugin-react": "^5.2.0",
 		},
 		map[string]string{
-			"@lesomnus/payday":     "0.0.5",
+			"@lesomnus/payday":     "0.1.15",
 			"typescript":           "4.9.5",
 			"vite":                 "6.3.0",
 			"@vitejs/plugin-react": "5.2.0",
@@ -244,7 +244,7 @@ func TestAnUpgradeCrossesAMajorOnlyToTheTemplates(t *testing.T) {
 	x.Equal(targets["vite"].Range, got["vite"].To, "Vite 6 is below 7.2.0, a later major")
 	x.Equal(targets["@vitejs/plugin-react"].Range, got["@vitejs/plugin-react"].To, "with Vite")
 	x.True(got["@vitejs/plugin-react"].Partner, "5.2.0 is above its own floor, and moves only because Vite does")
-	x.Equal("^0.1.8", got["@lesomnus/payday"].To, "0.0.5 is below 0.1.8, in the same major")
+	x.Equal(targets["@lesomnus/payday"].Range, got["@lesomnus/payday"].To, "0.1.15 is below 0.2.0, which `^0.1.15` does not take")
 }
 
 // TestAnUpgradeIsOneResolution: what moves is set in package.json by npm, each
@@ -282,20 +282,21 @@ func TestAnUpgradeIsOneResolution(t *testing.T) {
 		x.Contains(log.String(), "npm install")
 	})
 
-	// payday#415: a page on 0.1.7, which every app's caret took until 0.1.8,
-	// is told why it moves, in a sentence.
-	t.Run("and a page with no file client to import is moved", func(t *testing.T) {
+	// A page on 0.1.15, the last every app's `^0.1.x` takes, is moved past what
+	// that range takes, and told why in a sentence.
+	t.Run("and a page on 0.1 is moved to 0.2", func(t *testing.T) {
 		x := require.New(t)
 		npm := fake(t, "npm")
 
 		l := page(t, app(t, "github.com/acme/thing"),
-			map[string]string{"@lesomnus/payday": "^0.1.7"}, nil, map[string]string{"@lesomnus/payday": "0.1.7"})
+			map[string]string{"@lesomnus/payday": "^0.1.15"}, nil, map[string]string{"@lesomnus/payday": "0.1.15"})
 		var log bytes.Buffer
 		x.NoError(pdcli.Upgrade{Layout: l, Log: &log}.Run(context.Background()))
 		dir := filepath.Join(l.Root, "ts")
-		x.Equal([]string{dir + " pkg set dependencies[@lesomnus/payday]=^0.1.8", dir + " install"}, npm())
-		x.Contains(log.String(), "pd: @lesomnus/payday 0.1.7 -> ^0.1.8: below 0.1.8, payday's half of the page: "+
-			"on an older one there is no `@lesomnus/payday/asset`, the file client the page `pd new` writes imports\n")
+		x.Equal([]string{dir + " pkg set dependencies[@lesomnus/payday]=^0.2.0", dir + " install"}, npm())
+		x.Contains(log.String(), "pd: @lesomnus/payday 0.1.15 -> ^0.2.0: below 0.2.0, payday's half of the page: "+
+			"on an older one files are sent to `/assets/`, where a server on its default serves them at `/files/`, "+
+			"and there is no `pdid.formerly`, which `ts/gen/domains.ts` calls where the schema has a `formerly:`\n")
 	})
 
 	t.Run("and a page at its floors is left alone", func(t *testing.T) {

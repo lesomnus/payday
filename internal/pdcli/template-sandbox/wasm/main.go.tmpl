@@ -45,6 +45,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 
 	drpc "github.com/lesomnus/grpc-dgram"
 	"github.com/lesomnus/grpc-dgram/transport/jsport"
@@ -194,7 +195,7 @@ func main() {
 	// `cmd`: the two entry points are separate on purpose. What is served to
 	// nobody is `s.Public`, the value `s.Resources` tells the guard, so the
 	// page's stream answers nobody what its chain does.
-	unary := grpcx.ChainUnary([]grpc.UnaryServerInterceptor{
+	asked := []grpc.UnaryServerInterceptor{
 		pdauth.InterceptorUnary(pd.App, pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
 		gate.Unary(s.Policy),
 
@@ -205,7 +206,12 @@ func main() {
 		// ever -- a stream that looks healthy and is silent. Unary only, as in
 		// the process: a stream writes nothing.
 		s.Watch.Unary(),
-	})
+	}
+
+	// And then what the deployment closes, which for a sandbox that configures
+	// nothing is `Patch` and `Apply`: the process closes them at the same place,
+	// last, so a screen that works in the page works against the process.
+	unary := grpcx.ChainUnary(append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed())))
 
 	// The files, to the page: the handler `serve.go` mounts at
 	// `assets.path`, served over the connection the calls take, since a page
@@ -217,35 +223,48 @@ func main() {
 	// asked nothing either.
 	files := s.Files(ctx, unary)
 
-	srv := drpc.NewServer(gw,
-		drpc.UnaryInterceptor(unary),
-		drpc.ChainStreamInterceptor(asset.SkipBridge(
-			pdauth.InterceptorStream(pd.App, pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
-			gate.Stream(s.Policy),
-		)...),
-	)
-	app.RegisterServer(srv, s.Walled)
-	if files != nil {
-		files.RegisterBridge(srv)
+	// One door of the server: the same services on the same `s`, so the same
+	// data, behind the chain it is given.
+	door := func(unary grpc.UnaryServerInterceptor) *drpc.Server {
+		srv := drpc.NewServer(gw,
+			drpc.UnaryInterceptor(unary),
+			drpc.ChainStreamInterceptor(asset.SkipBridge(
+				pdauth.InterceptorStream(pd.App, pdauth.Plain(), cmd.Resolver(s.Ungated), s.Public),
+				gate.Stream(s.Policy),
+			)...),
+		)
+		app.RegisterServer(srv, s.Walled)
+		if files != nil {
+			files.RegisterBridge(srv)
+		}
+
+		// payday's ResourceService -- what changed, as a stream, and a search --
+		// as the process assembles it, held to the same policy. A search here is
+		// given no engine and reads each type's List; a Watch with a filter is
+		// refused, since the page links no language for one. Until this app
+		// declares a search and hands `pd.Search` to `pd.Resources`
+		// (docs/guide/search.md), its Search answers Unimplemented.
+		resources, err := s.Resources(ctx, c)
+		if err != nil {
+			log.Fatal(err)
+		}
+		pdpb.RegisterResourceServiceServer(srv, resources)
+
+		return srv
 	}
 
-	// payday's ResourceService -- what changed, as a stream, and a search --
-	// as the process assembles it, held to the same policy. A search here is
-	// given no engine and reads each type's List; a Watch with a filter is
-	// refused, since the page links no language for one. Until this app
-	// declares a search and hands `pd.Search` to `pd.Resources`
-	// (docs/guide/search.md), its Search answers Unimplemented.
-	resources, err := s.Resources(ctx, c)
-	if err != nil {
-		log.Fatal(err)
-	}
-	pdpb.RegisterResourceServiceServer(srv, resources)
+	// Two of them. `dev` is `box.dev` in the page, for the developer panel:
+	// everything the other asks, with `Patch` and `Apply` open. A verb the schema
+	// closes is refused on both, by a layer of the stack. The unnamed one, served
+	// below, is `box.transport`, which the app's own screens call through. See
+	// payday's docs/conformance.md, "Doors".
+	gw.Door("dev", door(grpcx.ChainUnary(asked)))
 
 	// Publishing the entry point is the readiness signal, so nothing may be
 	// published before the registration above is done -- and it blocks, because
 	// a main that returns takes the instance down and the page sees its calls
 	// start failing.
-	log.Fatal(gw.Serve(ctx, srv))
+	log.Fatal(gw.Serve(ctx, door(unary)))
 }
 
 // seed puts a tenant and somebody in it, so the page has an app to look at.

@@ -1,6 +1,7 @@
 package pdcli_test
 
 import (
+	"encoding/json"
 	"go/parser"
 	"go/token"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/mod/semver"
 
 	"github.com/lesomnus/payday/internal/pdcli"
 )
@@ -31,7 +33,7 @@ func TestTheSandboxIsNotWrittenByNew(t *testing.T) {
 	_, err := os.Stat(filepath.Join(dir, "wasm"))
 	x.True(os.IsNotExist(err), "pd new wrote a sandbox")
 
-	for _, v := range []string{"src/sandbox.ts", "src/sandbox-worker.ts", "src/sandbox-page.tsx"} {
+	for _, v := range []string{"src/sandbox.ts", "src/sandbox-server.ts", "src/sandbox-worker.ts", "src/sandbox-page.tsx"} {
 		_, err := os.Stat(filepath.Join(dir, "ts", v))
 		x.True(os.IsNotExist(err), "pd new wrote %s", v)
 	}
@@ -136,11 +138,18 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 	// the stream interceptors. Without them a page's `AssetClient` given
 	// `box.assets` is refused `unimplemented`.
 	x.Contains(got, "files := s.Files(ctx, unary)")
+	x.Contains(got, "door(unary)")
 	x.Contains(got, "drpc.UnaryInterceptor(unary)")
 	x.Contains(got, "asset.SkipBridge(")
 	x.Contains(got, "files.RegisterBridge(srv)")
 	x.Contains(string(serve), "func (s *Server) Files(ctx context.Context, chain grpc.UnaryServerInterceptor) *asset.Handler")
 	x.Contains(string(serve), "s.Files(ctx, s.unary).Mount(h.ServeMux)")
+
+	// The two doors: `box.dev` has what every call is asked, and
+	// `box.transport` what the deployment closes as well.
+	x.Contains(got, "append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed()))")
+	x.Contains(got, `gw.Door("dev", door(grpcx.ChainUnary(asked)))`)
+	x.Contains(got, "gw.Serve(ctx, door(unary))")
 
 	// And the two lines that must be in one file, in one file.
 	w, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox-worker.ts"))
@@ -170,18 +179,54 @@ func TestTheSandboxIsNamedForItsApp(t *testing.T) {
 		_, err := (pdcli.Sandbox{Layout: must(pdcli.Discover(dir))}).Init()
 		x.NoError(err)
 
-		b, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+		b, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox-server.ts"))
 		x.NoError(err)
 		x.NotContains(string(b), "{{")
-		_, opts, ok := strings.Cut(string(b), "export const opts: Opts = {\n")
+		_, server, ok := strings.Cut(string(b), "export const server: Server = {\n")
 		x.True(ok)
-		opts, _, _ = strings.Cut(opts, "\n}\n")
+		server, _, _ = strings.Cut(server, "\n}\n")
 
-		return opts
+		return server
 	}
 
 	x.Contains(named("github.com/acme/thing"), "\n\tname: 'thing',")
 	x.Contains(named("github.com/acme/Other_App"), "\n\tname: 'other-app',")
+}
+
+// TestThePageIsToldItsServerInOneFile: what names the worker, the module and
+// the Go runtime's script is the descriptor, `start({ server })` is given it,
+// and no other file of the page knows which implementation it starts
+// (docs/conformance.md, section 2).
+func TestThePageIsToldItsServerInOneFile(t *testing.T) {
+	x := require.New(t)
+
+	dir, l := scaffold(t, x)
+	_, err := (pdcli.Sandbox{Layout: l}).Init()
+	x.NoError(err)
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, "ts", "src", name))
+		x.NoError(err)
+
+		return statements(string(b))
+	}
+
+	server := read("sandbox-server.ts")
+	x.Contains(server, "import worker from './sandbox-worker.ts?worker&url'")
+	x.NotContains(server, "worker: new URL(", "an asset to vite build, and not a worker")
+	x.Contains(server, "\nworker,\n")
+	x.Contains(server, "url: import.meta.env.BASE_URL + 'app.wasm',")
+	x.Contains(server, "wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js',")
+
+	opts := read("sandbox.ts")
+	x.Contains(opts, "import { server } from './sandbox-server.js'")
+	x.Contains(opts, "export const opts: Opts = {\nserver,\nmode: SHARED ? 'shared' : 'tab',\n}\n")
+
+	for _, name := range []string{"sandbox.ts", "sandbox-page.tsx", "main.tsx"} {
+		got := read(name)
+		x.NotContains(got, "app.wasm", name)
+		x.NotContains(got, "wasm_exec", name)
+		x.NotContains(got, "sandbox-worker", name)
+	}
 }
 
 // TestASecondSandboxIsRefused. There is one of these, which is why the verb is
@@ -281,9 +326,9 @@ func TestAViteConfigSomebodyEditedIsLeftAlone(t *testing.T) {
 	joined := strings.Join(steps, "\n")
 	x.Contains(joined, "optimizeDeps")
 	x.Contains(joined, "Cross-Origin-Embedder-Policy")
-	// Two again, and not the worker plugin a third was until grpc-dgram 0.1.3
-	// said its worker module has side effects: the floor installed is what
-	// a `vite build` needs now, and asks nothing of somebody's configuration.
+	// Two, and no plugin for grpc-dgram's worker module: at the floor
+	// installed the package says it has side effects, which is what a `vite
+	// build` needs, and asks nothing of somebody's configuration.
 	x.NotContains(joined, "dgramWorker")
 	x.NotContains(joined, "worker: {")
 	x.Contains(joined, "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor+" ")
@@ -318,18 +363,21 @@ func TestAnUntouchedViteConfigIsReplaced(t *testing.T) {
 	x.Contains(string(b), "brotli()")
 
 	// And a build with the variable set runs. The worker's own build keeps
-	// grpc-dgram's worker module because the package says, from 0.1.3, that
-	// it has side effects -- so that is the version installed, and the plugin
-	// that said it here before is not written. CI's fresh-app job builds it
-	// and looks, and a browser was what found it. Its other half is how
-	// sandbox.ts names the worker.
+	// grpc-dgram's worker module because the package at the floor says it has
+	// side effects, so no plugin here says it. CI's fresh-app job builds it and
+	// looks. Its other half is how sandbox-server.ts names the worker.
 	x.NotContains(string(b), "dgramWorker")
 	x.Contains(strings.Join(steps, "\n"), "npm install @lesomnus/grpc-dgram@^"+pdcli.DgramFloor+" ")
-	x.Equal("0.1.3", pdcli.DgramFloor, "the first grpc-dgram that keeps its worker module in a build; lower, and the plugin has to come back")
-	s, err := os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
+
+	// The floor is the one the page package has for it, so what the step
+	// installs side by side resolves.
+	pkg, err := os.ReadFile(filepath.Join("..", "..", "ts", "package.json"))
 	x.NoError(err)
-	x.Contains(string(s), "import worker from './sandbox-worker.ts?worker&url'")
-	x.NotContains(string(s), "worker: new URL(", "an asset to vite build, and not a worker")
+	var page struct {
+		PeerDependencies map[string]string `json:"peerDependencies"`
+	}
+	x.NoError(json.Unmarshal(pkg, &page))
+	x.Equal("^"+pdcli.DgramFloor, page.PeerDependencies["@lesomnus/grpc-dgram"])
 }
 
 // TestWhatASandboxBuildWritesIsIgnored, by git itself where there is one: the
@@ -443,6 +491,13 @@ func TestAnUntouchedPageIsWiredToTheSandbox(t *testing.T) {
 	// are not what a reload draws.
 	x.Contains(page, "store: (identity) => `${identity}@${box.state.generation ?? ''}`")
 
+	// The page's own calls are on the door a real server has, and the panel's
+	// edits on the other; and the panel is drawn where the store is.
+	x.Contains(page, "transport: (who) => withHeaders(box.transport, ")
+	x.Contains(page, "dev={withHeaders(box.dev, ")
+	x.Equal(1, strings.Count(page, "box.transport,"))
+	x.Contains(string(got), "<Page who={who} files={files} onSignOut={out} />\n				{b.panel?.(who)}\n			</Provider>")
+
 	// One place goes to the root on a new generation, and the page uses it.
 	b, err = os.ReadFile(filepath.Join(dir, "ts", "src", "sandbox.ts"))
 	x.NoError(err)
@@ -456,6 +511,11 @@ func TestAnUntouchedPageIsWiredToTheSandbox(t *testing.T) {
 	joined := strings.Join(steps, "\n")
 	x.Contains(joined, "VITE_PAYDAY_SANDBOX=tab > ts/.env.development.local")
 	x.Contains(joined, "@lesomnus/payday@^"+pdcli.PageFloor)
+	for _, f := range pdcli.Floors {
+		if f.Name == "@lesomnus/payday" {
+			x.GreaterOrEqual(semver.Compare("v"+pdcli.PageFloor, "v"+f.Minimum), 0, "the step takes the page below its floor, %s", f.Minimum)
+		}
+	}
 	x.NotContains(joined, "onProgress", "the advice from before payday drew the wait")
 	x.NotContains(joined, "main.tsx", "a page that was replaced is not one to change")
 }

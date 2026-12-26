@@ -194,9 +194,10 @@ $ go tool pd sandbox init .
 
 It writes `wasm/main.go` — the second entry point — with the sandbox's tables
 beside it in `wasm/schema`, and the page's half:
-`ts/src/sandbox.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox-page.tsx`, a `ts/vite.config.ts`
-carrying the two settings the page needs plus the compression a demo build
-wants, and a `ts/.gitignore` for what the build below writes. Then it prints
+`ts/src/sandbox-server.ts`, `ts/src/sandbox-worker.ts`, `ts/src/sandbox.ts`,
+`ts/src/sandbox-page.tsx`, a `ts/vite.config.ts` carrying the two settings the
+page needs plus the compression a demo build wants, and a `ts/.gitignore` for
+what the build below writes. Then it prints
 what is left to type, the build among it, which is not run for you because it
 fetches a module and writes tens of megabytes. The build is a command of its
 own, run again after every change to the Go:
@@ -242,9 +243,9 @@ you to add — payday does not edit a file a person wrote. `ts/src/main.tsx` is
 held to the same rule, and what differs is one line: how the page reaches the
 app, which with a sandbox is `ts/src/sandbox-page.tsx` when the page is served
 with `VITE_PAYDAY_SANDBOX` set — payday's screen and overlay, a transport that
-calls as whoever signed in, the file client's `box.assets`, and the store named
-for the generation — and the server otherwise. It is a dynamic `import()` on a
-value Vite writes into the build, so a build for a real server drops it, and
+calls as whoever signed in, the file client's `box.assets`, the store named
+for the generation, and the developer panel writing over `box.dev` — and the
+server otherwise. It is a dynamic `import()` on a value Vite writes into the build, so a build for a real server drops it, and
 none of the sandbox is in it: CI builds the page both ways and looks. See [the
 guide](guide/client.md#what-the-sandbox-needs-checked) for the variable.
 
@@ -259,11 +260,9 @@ has none:
 - **`ts/public/wasm_exec.js` byte-equal to the toolchain's**, since it is the JS
   half of the Go runtime and is version-coupled to the compiler that built the
   module
-- **`@lesomnus/grpc-dgram` at 0.1.3 or later** (`box.dev` wants 0.1.4, which the
-  page package asks for), the first that says its worker
-  module has side effects: through 0.1.2 a `vite build` of the page drops the
-  import that makes the worker serve, and the page waits at *Starting the
-  server* for good
+- **`@lesomnus/grpc-dgram` at 0.1.4 or later**, which the page package asks for: an
+  older worker serves `box.dev` by the `app` door, so the panel's edits are refused,
+  and a refusal in the sandbox arrives without its details
 
 Each of the five fails in a way that does not name its cause, which is why they
 are checked and not merely written down.
@@ -272,18 +271,9 @@ A page mounted under a path -- a console at `/console/`, say -- has a sixth,
 which is not checkable because only the page knows its base. `wasm_exec.js` is
 loaded by URL and the default is the origin's root, so the copy that went to
 `/console/wasm_exec.js` with everything else in `public/` is not where the
-instance looks. Say where:
-
-```ts
-export const server: Server = {
-	name: 'fleet',
-	worker,
-	url: import.meta.env.BASE_URL + 'app.wasm',
-	wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js',
-}
-```
-
-Leaving it out fails the start at once, in the worker, and in a way that does
+instance looks. The [`sandbox-server.ts`](#what-the-page-needs-from-the-app) that
+`pd sandbox init` writes says where, by Vite's `BASE_URL`, and one of your own has
+to. Leaving it out fails the start at once, in the worker, and in a way that does
 not say "base": a host that answers the root's 404 is reported as `GET
 /wasm_exec.js failed`, with the line to copy it, and a dev server that answers
 an unknown path with the page is reported as `Unexpected token '<'`, which is
@@ -312,7 +302,12 @@ is the same for any:
 import type { Server } from '@lesomnus/payday/sandbox'
 import worker from './sandbox-worker.ts?worker&url'
 
-export const server: Server = { name: 'fleet', worker, url: '/app.wasm' }
+export const server: Server = {
+	name: 'fleet',
+	worker,
+	url: import.meta.env.BASE_URL + 'app.wasm',
+	wasmExec: import.meta.env.BASE_URL + 'wasm_exec.js',
+}
 ```
 
 | | |
@@ -327,10 +322,8 @@ that starts a server should not have to know it is Go's. The mode, the callbacks
 and `readyTimeoutMs` are the page's wishes and stay beside `server`. `name` may be
 given there too, to run one server twice.
 
-The file is an implementation's to write. The `sandbox.ts` that `pd sandbox init`
-writes today names its worker itself, `start({ worker, url, name })`, which is the
-same start; an app that wants the file adds it. What the worker has to do is in
-[conformance.md](conformance.md).
+The file is an implementation's to write, and `pd sandbox init` writes the one
+above for the app. What the worker has to do is in [conformance.md](conformance.md).
 
 **The worker is imported with `?worker&url`**, which Vite answers with the URL of
 the worker built, its imports bundled, in `vite build` as on the dev server.
