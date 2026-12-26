@@ -268,7 +268,8 @@ That is a read 5 seconds after the last answer, whatever the read was made for,
 so a slow server is asked one at a time. A read that fails leaves `data` as it
 was with `error` beside it, and the next is made as usual, later where the
 refusal says how long to wait. Nothing is read while the page is hidden, and
-once when it is shown again.
+once when it is shown again: at once, or, where a refusal said how long to wait
+and that is not over, when the next read was due anyway.
 
 Components drawing one query share its reads: the shortest interval among them
 is the one, and it goes when the component that asked for it does. Outside
@@ -490,7 +491,8 @@ is sent. After that it is tried, and what happens depends on the answer:
 - **Told to wait** (the rate limit's refusal, which says how long): it waits, and
   so does everything behind it, and the queue is sent again when the wait is
   over. A queue sent all at once, when the network is back, is what meets a rate
-  limit.
+  limit. The wait is kept with the queue, so it holds in every tab on the store
+  and across a reload, and not for another store's queue.
 - **Refused:** it stays, with the error a `call` would have thrown, details
   included, so `pderr` reads it as it reads any other refusal.
 
@@ -554,7 +556,9 @@ Six things are worth knowing before relying on it:
   here, so keep those out of `send` yourself.
 - **One tab sends.** Two tabs on one store both hold its queue. The one sending
   takes a Web Lock and re-reads the queue from the mirror first, so a write is
-  sent once.
+  sent once, and a wait one tab was told of is every tab's. A tab that tried
+  during the wait sends the queue when it is over, also when the tab that was
+  told has closed.
 - **A service no entity answers** has to be named:
   `new Queries(store, transport, entities, { services: [ReportService] })`.
   Otherwise a write to it kept by an earlier page waits until this page sends

@@ -115,6 +115,27 @@ export interface Queued {
 	 * caller did that did not happen, and that is worth a line on a screen.
 	 */
 	readonly refused?: Refusal
+
+	/**
+	 * How long the server said to wait before asking again, when it said so of
+	 * this. The whole queue waits for it and not this one alone; see
+	 * [Writes.hold].
+	 */
+	readonly held?: Hold
+}
+
+/**
+ * Hold is a wait the server asked for, in milliseconds of this browser's clock,
+ * which every page on the mirror reads.
+ *
+ * Both ends of it, because that clock can be set back meanwhile -- a device
+ * that was offline is corrected as its network returns -- and a wait of half a
+ * minute would then be one of however far it moved. Before `from` there is no
+ * wait.
+ */
+export interface Hold {
+	readonly from: number
+	readonly until: number
 }
 
 /** Refusal is a refused write's answer, in a shape a mirror can hold. */
