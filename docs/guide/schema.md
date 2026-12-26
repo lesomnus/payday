@@ -1030,7 +1030,9 @@ is rows rather than a predicate — an equality on a field names a set that move
 and a row that came to match it after the stream opened would be one nothing had
 ever told the stream about. Resolving the references at the open is also what
 makes a name that names nothing an answer rather than a stream quietly watching
-none, and what keeps a row renamed mid-stream the row that was asked for.
+none, and what keeps a row renamed mid-stream the row that was asked for. What the
+stream begins with is read by those same identifiers, so it is of the rows the
+stream then follows, also where a name moved while the stream was being opened.
 
 And a filter that names its row and says something beside it — an edge, a map,
 a range bound, whatever else the entity's filter has:

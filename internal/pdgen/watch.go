@@ -72,7 +72,7 @@ func emitWatch(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoIm
 	g.P("")
 	g.P("	var snapshot func(", pkgWatch.Ident("Seen"), ") error")
 	g.P("	if !req.GetSkipSnapshot() {")
-	g.P("		snapshot = func(sent ", pkgWatch.Ident("Seen"), ") error { return s.watchNow(ctx, req, out, sent) }")
+	g.P("		snapshot = func(sent ", pkgWatch.Ident("Seen"), ") error { return s.watchNow(ctx, watching, out, sent) }")
 	g.P("	}")
 	g.P("")
 	g.P("	return ", pkgWatch.Ident("StreamScope"), "(ctx, s.w, ", pkgWatch.Ident("Interest"), "{Service:", e, "Service,Keys:watching}, snapshot,")
@@ -106,19 +106,35 @@ func emitWatch(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoIm
 	g.P("}")
 	g.P("")
 
-	// The snapshot, through the same List a caller would have called.
+	// The snapshot, through the same List a caller would have called, and of
+	// the identifiers the stream was opened on rather than of the request's own
+	// filters. Those are names, and a name can move to another row between the
+	// two reads: the List would then answer with a row the stream does not
+	// follow. A filter of a watch is a ref and nothing beside it, so what it
+	// resolved to is all of it.
 	g.P("// watchNow sends what matches right now, through the same List a caller")
 	g.P("// would have called -- so what a stream begins with and what a list answers")
 	g.P("// cannot disagree, and a client does not have to do both and race them.")
+	g.P("//")
+	g.P("// It asks for the rows the stream follows by identifier, and not by what the")
+	g.P("// request called them: a row renamed since they were resolved is still sent,")
+	g.P("// and one that took its name is not.")
 	g.P("func (s sink", e, ") watchNow(")
-	g.P("	ctx ", pkgCtx.Ident("Context"), ", req *", root.Ident(e+"WatchRequest"),
+	g.P("	ctx ", pkgCtx.Ident("Context"), ", watching []", pkgPdid.Ident("Id"),
 		", out ", pkgGrpc.Ident("ServerStreamingServer"), "[", root.Ident(e+"WatchResponse"), "],")
 	g.P("	sent ", pkgWatch.Ident("Seen"), ",")
 	g.P(") error {")
+	g.P("	fs := make([]*", root.Ident(e+"Filter"), ", 0, len(watching))")
+	g.P("	for _, k := range watching {")
+	g.P("		fs = append(fs, ", root.Ident(e+"Filter_builder"), "{")
+	g.P("			Ref: ", root.Ident(e+"Ref_builder"), "{Id: k.Bytes()}.Build(),")
+	g.P("		}.Build())")
+	g.P("	}")
+	g.P("")
 	g.P("	after := \"\"")
 	g.P("	for {")
 	g.P("		res, err := s.List(ctx, ", root.Ident(e+"ListRequest_builder"), "{")
-	g.P("			Filters: req.GetFilters(),")
+	g.P("			Filters: fs,")
 	g.P("			After:   after,")
 	g.P("		}.Build())")
 	g.P("		if err != nil {")
@@ -200,7 +216,8 @@ func emitWatch(g *protogen.GeneratedFile, v *Entity, p Paths, root protogen.GoIm
 	g.P("// is an identifier against an identifier, a name that names nothing is")
 	g.P("// refused when the stream opens rather than silently watching nothing, and a")
 	g.P("// row renamed while the stream is open goes on being the row that was asked")
-	g.P("// for -- which is what somebody watching a thing meant.")
+	g.P("// for -- which is what somebody watching a thing meant. The snapshot is of")
+	g.P("// these same rows, so what a stream begins with is what it follows.")
 	g.P("//")
 	g.P("// Each is read through the Get, so a row the relations refuse this caller a")
 	g.P("// read of refuses the stream as the Get refuses it: PermissionDenied.")

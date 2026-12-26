@@ -27,6 +27,7 @@ require (
 	github.com/lesomnus/payday v0.0.0-20261205203612-ab9964b4c9db
 	github.com/lesomnus/payday/internal/apptest v0.0.0-00010101000000-000000000000
 	github.com/lesomnus/protobuf-patch v0.1.0
+	github.com/lesomnus/z v0.0.0-20260531102454-3f1853bb4278
 	github.com/protobuf-orm/ent v0.0.0-20261203085750-c79547f25d0a
 	github.com/protobuf-orm/protobuf-orm v0.0.0-20261202191731-2dc3819c8430
 	github.com/protobuf-orm/protoc-gen-orm-ent/runtime v0.0.0-20261214031950-348288ed9ecf
@@ -64,7 +65,6 @@ require (
 	github.com/lesomnus/otx/otxgrpc v0.0.0-20261013182912-d2af55df512e // indirect
 	github.com/lesomnus/xli v0.0.0-20261009121920-4ce270c7448c // indirect
 	github.com/lesomnus/xli/cfg v0.1.4-0.20261123042429-3e6291b33598 // indirect
-	github.com/lesomnus/z v0.0.0-20260531102454-3f1853bb4278 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.23 // indirect
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect

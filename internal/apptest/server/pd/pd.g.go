@@ -3976,7 +3976,7 @@ func (s sinkHolder) Watch(req *apptest.HolderWatchRequest, out grpc.ServerStream
 
 	var snapshot func(watch.Seen) error
 	if !req.GetSkipSnapshot() {
-		snapshot = func(sent watch.Seen) error { return s.watchNow(ctx, req, out, sent) }
+		snapshot = func(sent watch.Seen) error { return s.watchNow(ctx, watching, out, sent) }
 	}
 
 	return watch.StreamScope(ctx, s.w, watch.Interest{Service: HolderService, Keys: watching}, snapshot,
@@ -4012,14 +4012,25 @@ func (s sinkHolder) Watch(req *apptest.HolderWatchRequest, out grpc.ServerStream
 // watchNow sends what matches right now, through the same List a caller
 // would have called -- so what a stream begins with and what a list answers
 // cannot disagree, and a client does not have to do both and race them.
+//
+// It asks for the rows the stream follows by identifier, and not by what the
+// request called them: a row renamed since they were resolved is still sent,
+// and one that took its name is not.
 func (s sinkHolder) watchNow(
-	ctx context.Context, req *apptest.HolderWatchRequest, out grpc.ServerStreamingServer[apptest.HolderWatchResponse],
+	ctx context.Context, watching []pdid.Id, out grpc.ServerStreamingServer[apptest.HolderWatchResponse],
 	sent watch.Seen,
 ) error {
+	fs := make([]*apptest.HolderFilter, 0, len(watching))
+	for _, k := range watching {
+		fs = append(fs, apptest.HolderFilter_builder{
+			Ref: apptest.HolderRef_builder{Id: k.Bytes()}.Build(),
+		}.Build())
+	}
+
 	after := ""
 	for {
 		res, err := s.List(ctx, apptest.HolderListRequest_builder{
-			Filters: req.GetFilters(),
+			Filters: fs,
 			After:   after,
 		}.Build())
 		if err != nil {
@@ -4098,7 +4109,8 @@ func (s sinkHolder) watchRead(
 // is an identifier against an identifier, a name that names nothing is
 // refused when the stream opens rather than silently watching nothing, and a
 // row renamed while the stream is open goes on being the row that was asked
-// for -- which is what somebody watching a thing meant.
+// for -- which is what somebody watching a thing meant. The snapshot is of
+// these same rows, so what a stream begins with is what it follows.
 //
 // Each is read through the Get, so a row the relations refuse this caller a
 // read of refuses the stream as the Get refuses it: PermissionDenied.
@@ -7591,7 +7603,7 @@ func (s sinkRobot) Watch(req *apptest.RobotWatchRequest, out grpc.ServerStreamin
 
 	var snapshot func(watch.Seen) error
 	if !req.GetSkipSnapshot() {
-		snapshot = func(sent watch.Seen) error { return s.watchNow(ctx, req, out, sent) }
+		snapshot = func(sent watch.Seen) error { return s.watchNow(ctx, watching, out, sent) }
 	}
 
 	return watch.StreamScope(ctx, s.w, watch.Interest{Service: RobotService, Keys: watching}, snapshot,
@@ -7627,14 +7639,25 @@ func (s sinkRobot) Watch(req *apptest.RobotWatchRequest, out grpc.ServerStreamin
 // watchNow sends what matches right now, through the same List a caller
 // would have called -- so what a stream begins with and what a list answers
 // cannot disagree, and a client does not have to do both and race them.
+//
+// It asks for the rows the stream follows by identifier, and not by what the
+// request called them: a row renamed since they were resolved is still sent,
+// and one that took its name is not.
 func (s sinkRobot) watchNow(
-	ctx context.Context, req *apptest.RobotWatchRequest, out grpc.ServerStreamingServer[apptest.RobotWatchResponse],
+	ctx context.Context, watching []pdid.Id, out grpc.ServerStreamingServer[apptest.RobotWatchResponse],
 	sent watch.Seen,
 ) error {
+	fs := make([]*apptest.RobotFilter, 0, len(watching))
+	for _, k := range watching {
+		fs = append(fs, apptest.RobotFilter_builder{
+			Ref: apptest.RobotRef_builder{Id: k.Bytes()}.Build(),
+		}.Build())
+	}
+
 	after := ""
 	for {
 		res, err := s.List(ctx, apptest.RobotListRequest_builder{
-			Filters: req.GetFilters(),
+			Filters: fs,
 			After:   after,
 		}.Build())
 		if err != nil {
@@ -7713,7 +7736,8 @@ func (s sinkRobot) watchRead(
 // is an identifier against an identifier, a name that names nothing is
 // refused when the stream opens rather than silently watching nothing, and a
 // row renamed while the stream is open goes on being the row that was asked
-// for -- which is what somebody watching a thing meant.
+// for -- which is what somebody watching a thing meant. The snapshot is of
+// these same rows, so what a stream begins with is what it follows.
 //
 // Each is read through the Get, so a row the relations refuse this caller a
 // read of refuses the stream as the Get refuses it: PermissionDenied.
