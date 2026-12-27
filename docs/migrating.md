@@ -28,6 +28,12 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## v0.2.1 (2026-12-27)
+
+The entry below is in this release, and `@lesomnus/payday` 0.2.1 with it. The rest
+of it is fixes that ask nothing of an app (payday#604 to payday#609); a generated
+Watch takes its fix when `pd gen` is run again.
+
 ## The past's lock records the `oneof` of each field
 
 **It applies to you** if your app declares a past: `pd gen` writes
