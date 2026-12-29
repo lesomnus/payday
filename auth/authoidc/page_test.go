@@ -449,6 +449,35 @@ func TestASignInLandsOnThisOriginOnly(t *testing.T) {
 	x.Equal("alice at /", body)
 }
 
+func TestThePageChecksTheSealedReturnAddressBeforeRedirecting(t *testing.T) {
+	x := require.New(t)
+	a := defaultApp(t)
+	normal := "/reports?filter=" + strings.Repeat("a", 1800)
+	status, body := a.signIn(a.browser(), normal)
+	x.Equal(http.StatusOK, status)
+	x.Equal("alice at "+normal, body)
+
+	// Report filters can expand during JSON and base64 encoding. A
+	// limit on next alone would miss the shorter of these two addresses.
+	for _, path := range []string{
+		"/reports?filter=" + strings.Repeat("a", 3000),
+		"/reports?a=" + strings.Repeat("x&", 550),
+	} {
+		resp, err := stopped(nil).Get(a.srv.URL + "/oidc/login?next=" + url.QueryEscape(path))
+		x.NoError(err)
+		b, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		x.NoError(err)
+		x.Equal(http.StatusRequestURITooLong, resp.StatusCode)
+		x.Empty(resp.Header.Values("Set-Cookie"))
+		x.Empty(resp.Header.Get("Location"))
+		x.Equal("no-store", resp.Header.Get("Cache-Control"))
+		x.Contains(string(b), "shorter")
+		x.NotContains(string(b), "/reports")
+		x.NotContains(a.logs.String(), "/reports")
+	}
+}
+
 func TestThePagesCookies(t *testing.T) {
 	x := require.New(t)
 	sessions := authsession.New(authsession.NewMemStore())

@@ -231,8 +231,8 @@ func WithAuthParams(f func(r *http.Request) (url.Values, error)) PageOption {
 
 // WithRefused answers a sign-in that did not end in a session, in place of a
 // plain page that says only that. `err` is for the app to tell apart --
-// [ErrSignInRefused], [ErrIssuerUnavailable], or what its [PageSession]
-// answered -- and not to show: which check a callback failed is something to
+// [ErrPageFlowTooLarge], [ErrSignInRefused], [ErrIssuerUnavailable], or what
+// its [PageSession] answered -- and not to show: which check a callback failed is something to
 // tell whoever forged it least of all. A sign-in the issuer itself refused is
 // a [Refused] besides, which says how and where the browser was going.
 func WithRefused(f func(w http.ResponseWriter, r *http.Request, err error)) PageOption {
@@ -294,6 +294,11 @@ func WithPageLogger(l *slog.Logger) PageOption { return func(p *Page) { p.log = 
 // ErrSignInRefused is a callback that is not one: no flow, somebody else's
 // state, an issuer that said no, a token that did not verify.
 var ErrSignInRefused = errors.New("authoidc: the sign-in was refused")
+
+// ErrPageFlowTooLarge means the sealed sign-in would exceed the browser's
+// cookie budget. A shorter return address can fit. The default response is
+// HTTP 414 and the browser has yet to visit the issuer.
+var ErrPageFlowTooLarge = fmt.Errorf("%w: the sign-in cookie is too large", ErrSignInRefused)
 
 // ErrIssuerUnavailable is an issuer that could not be asked.
 var ErrIssuerUnavailable = errors.New("authoidc: the issuer cannot be asked")
@@ -531,7 +536,7 @@ func (p *Page) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	http.SetCookie(w, &http.Cookie{
+	cookie := &http.Cookie{
 		Name:  p.cookie,
 		Value: sealed,
 		Path:  "/",
@@ -544,7 +549,14 @@ func (p *Page) login(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		Secure:   p.secure,
 		MaxAge:   int(PageFlowLifetime / time.Second),
-	})
+	}
+	// Count the final Set-Cookie value, including the name and attributes.
+	// A browser that drops this cookie cannot complete the callback.
+	if len(cookie.String()) > 4096 {
+		p.refuse(w, r, "the return address is too long for the sign-in cookie", ErrPageFlowTooLarge)
+		return
+	}
+	http.SetCookie(w, cookie)
 	http.Redirect(w, r, p.oauth(pub).AuthCodeURL(f.State, opts...), http.StatusFound)
 }
 
@@ -796,6 +808,8 @@ func refusedPage(w http.ResponseWriter, _ *http.Request, err error) {
 	status := http.StatusBadRequest
 	text := "The sign-in did not complete. Start again."
 	switch {
+	case errors.Is(err, ErrPageFlowTooLarge):
+		status, text = http.StatusRequestURITooLong, "This address is too long for sign-in. Start from a shorter address."
 	case errors.Is(err, ErrIssuerUnavailable):
 		status, text = http.StatusBadGateway, "The sign-in service is not answering. Try again in a moment."
 	case !errors.Is(err, ErrSignInRefused):
