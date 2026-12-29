@@ -65,39 +65,13 @@ import {
 	type MessageInitShape,
 	type MessageShape,
 } from '@bufbuild/protobuf'
-import { Code, ConnectError, createClient, encodeBinaryHeader, type CallOptions, type Transport } from '@connectrpc/connect'
+import { Code, ConnectError, createClient, type CallOptions, type Transport } from '@connectrpc/connect'
 
 import { Reason, reasonOf as refusedFor, retryAfter } from '../pderr/index.js'
 import { random } from '../random.js'
+import { contextOf, type Meta } from './context.js'
+import type { CallContext } from './engine/context.js'
 import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
-
-/**
- * IDENTITY_HEADER is what every call made here says its store's identity in,
- * and what `auth/authsession` reads it from (`authsession.IdentityHeader`).
- *
- * A server whose credential is not a session has nothing to compare it with
- * and reads nothing here; one that is serves the call only as a session that
- * identity names. See the note on the module.
- */
-export const IDENTITY_HEADER = 'payday-identity'
-
-/**
- * REASON_HEADER is what a write made here says why it is made in, when its
- * caller said: `access.ReasonKey` on the server, whose interceptor hands it to
- * the trail, so it is on every line the write leaves (`Audit.reason`).
- *
- * A `-bin` key, so it is any text a person writes, in any language: the value
- * is the text's UTF-8 in base64, as connect-es's `encodeBinaryHeader` makes it.
- */
-export const REASON_HEADER = 'payday-reason-bin'
-
-/**
- * MAX_REASON is how long a reason may be, in bytes of UTF-8: the server's
- * `access.MaxReason`, past which it refuses the call rather than keep part of
- * the sentence. Checked here as well, so that a write [Queries.send] keeps is
- * not one the server will refuse whatever happens -- see [reasonOf].
- */
-export const MAX_REASON = 1024
 
 /**
  * PATCH is the document a generated `Apply` carries; see
@@ -149,6 +123,8 @@ declare const document:
 	| undefined
 type Page = Record<'addEventListener' | 'removeEventListener', (type: 'online', cb: () => void) => void>
 type Locks = { request<T>(name: string, f: () => Promise<T>): Promise<T> }
+
+export { IDENTITY_HEADER, MAX_REASON, REASON_HEADER } from './context.js'
 
 /** State is where a query has got to. */
 export type State = 'pending' | 'ok' | 'error'
@@ -374,24 +350,11 @@ export interface SubscribeOpts {
 	readonly every?: number
 }
 
-/** Meta is what a kept write remembers beside its request; see [Queued.meta]. */
-interface Meta {
-	/** The original represented person and cache; neither changes when the device changes operators. */
-	readonly presence?: Presence
-	readonly reader?: string
-
-	/**
-	 * Why it was made, as the caller said it, and absent when they said
-	 * nothing. The trail is told what they said when they made it, whoever is
-	 * there when it is sent.
-	 */
-	readonly reason?: string
-}
-
 /** Queries is every read a page has asked for, and what each of them named. */
 export class Queries {
 	private readonly store: Store
 	private readonly representation: Representation | undefined
+	private readonly context: CallContext<Meta, SendOpts>
 	private readonly queue: Writes
 	private closed = false
 	private readonly transport: Transport
@@ -423,6 +386,7 @@ export class Queries {
 		if (opts.representation && store.identity !== opts.representation.identity) {
 			throw new Error('query: a represented person needs the Store identity from DeviceQueue.represent')
 		}
+		this.context = contextOf(store, opts.representation)
 		this.queue = opts.representation?.device.writes ?? store.writes
 		this.transport = transport
 		this.entities = new Map(entities.map((v) => [v.typeName, v]))
@@ -568,9 +532,9 @@ export class Queries {
 		opts: CallOpts,
 		over?: Transport,
 	): Promise<MessageShape<O>> {
-		const reason = reasonOf(opts.reason)
+		const meta = this.context.meta(opts)
 		const req = create(method.input, input) as Message
-		const res = (await this.invoke(method as DescMethod, req, saying(this.said(), reason), over)) as Message
+		const res = (await this.invoke(method as DescMethod, req, this.context.headers({ kind: 'write', meta }), over)) as Message
 
 		if (this.closed || this.store.writes.closed) throw new ConnectError('query: this operator is done', Code.Canceled)
 		const touched = this.landed(method as DescMethod, req, res)
@@ -671,21 +635,17 @@ export class Queries {
 		opts: SendOpts = {},
 	): Promise<Write> {
 		if (this.closed || this.store.writes.closed) throw new Error('query: this operator is done')
-		const reason = reasonOf(opts.reason)
+		const meta = this.context.meta(opts)
 		const req = create(method.input, input)
 		this.refuseSecret(method as DescMethod, req)
 		this.services.set(method.parent.typeName, method.parent)
 
-		const meta: Meta = {
-			...(this.representation ? { presence: this.representation.presence, reader: this.store.identity } : {}),
-			...(reason === undefined ? {} : { reason }),
-		}
 		const v: Queued<Meta> = {
 			id: mint(),
 			method: nameOf(method as DescMethod),
 			input: toBinary(method.input, req),
 			at: Date.now(),
-			...(Object.keys(meta).length === 0 ? {} : { meta }),
+			...(meta === undefined ? {} : { meta }),
 		}
 		await this.queue.add(v)
 
@@ -996,11 +956,17 @@ export class Queries {
 					continue
 				}
 
-				if (this.representation && (!metaOf(w)?.presence || !metaOf(w)?.reader)) {
-					await q.refuse(w.id, { code: Code.DataLoss, message: 'device write has no original presence', details: [] })
+				let headers: Record<string, string>
+				try {
+					headers = this.context.headers({ kind: 'write', meta: metaOf(w), at: w.at })
+				} catch (err) {
+					if (!(err instanceof ConnectError)) throw err
+
+					await q.refuse(w.id, refusalOf(err))
 					continue
 				}
-				const got = await this.attempt(method, req, this.said(w), metaOf(w)?.reason)
+
+				const got = await this.attempt(method, req, headers, w)
 				if (got === undefined) return
 				if (got instanceof ConnectError) {
 					await q.refuse(w.id, refusalOf(got))
@@ -1028,19 +994,17 @@ export class Queries {
 	 * attempt sends one write, and answers with the answer, with the refusal,
 	 * or with nothing when nobody judged it.
 	 *
-	 * The write says why it was made, and only the write: [Queries.already]
-	 * is handed the headers without it, since what it sends is a `Get`: a read,
-	 * which leaves no line for a reason to be kept on, and which the caller did
-	 * not make -- this layer asks it to find out what became of their write.
+	 * [Queries.already] says other headers than the write does: what it sends is
+	 * a `Get`, which the caller did not make; see [Calling].
 	 */
 	private async attempt(
 		method: DescMethod,
 		req: Message,
 		headers: Record<string, string>,
-		reason: string | undefined,
+		w: Queued,
 	): Promise<Message | ConnectError | undefined> {
 		try {
-			return (await this.invoke(method, req, saying(headers, reason))) as Message
+			return (await this.invoke(method, req, headers)) as Message
 		} catch (err) {
 			if (unjudged(err)) {
 				await this.hold(err)
@@ -1050,7 +1014,7 @@ export class Queries {
 			const e = ConnectError.from(err)
 			if (e.code !== Code.AlreadyExists) return e
 
-			const was = await this.already(method, req, headers)
+			const was = await this.already(method, req, this.context.headers({ kind: 'probe', meta: metaOf(w), at: w.at }))
 			if (was === null) return undefined
 
 			return was ?? e
@@ -1237,10 +1201,7 @@ export class Queries {
 	}
 
 	private owns(write: Queued): boolean {
-		const presence = this.representation?.presence
-		const was = metaOf(write)
-		return presence === undefined || (was?.reader === this.store.identity &&
-			was.presence?.reference === presence.reference && was.presence.subject === presence.subject)
+		return this.context.owns?.(metaOf(write)) ?? true
 	}
 
 	/** lockName is what one store's sending is serialized on, across pages. */
@@ -1248,7 +1209,7 @@ export class Queries {
 		return this.representation ? `payday-queue/${this.representation.device.name}/writes` : `payday/${this.store.name}/writes`
 	}
 
-	private async invoke(method: DescMethod, input: Message, headers = this.said(), over?: Transport): Promise<unknown> {
+	private async invoke(method: DescMethod, input: Message, headers = this.context.headers({ kind: 'read' }), over?: Transport): Promise<unknown> {
 		if (this.closed) throw new ConnectError('query: these queries are closed', Code.Canceled)
 		let client = over === undefined ? this.clients.get(method.parent) : createClient(method.parent, over) as unknown as Record<string, unknown>
 		if (client === undefined) {
@@ -1259,19 +1220,6 @@ export class Queries {
 		const f = client[method.localName] as (v: Message, o: CallOptions) => Promise<unknown>
 
 		return f(versioned(method.input, input, this.entities), { headers })
-	}
-
-	/** said is what every call made here says of its store; see [IDENTITY_HEADER]. */
-	private said(write?: Queued): Record<string, string> {
-		const representation = this.representation
-		if (!representation) return { [IDENTITY_HEADER]: this.store.identity }
-		const presence = (write && metaOf(write)?.presence) ?? representation.presence
-		return {
-			[IDENTITY_HEADER]: representation.device.identity,
-			'payday-presence': presence.reference,
-			'payday-subject': presence.subject,
-			...(write ? { 'payday-recorded': new Date(write.at).toISOString() } : {}),
-		}
 	}
 
 	/**
@@ -1565,7 +1513,7 @@ export class Queries {
 				const req = create(m.input, { filters: filtersOf(v) } as never)
 				for await (const res of f(req, {
 					signal: stop.signal,
-					headers: this.said(),
+					headers: this.context.headers({ kind: 'watch' }),
 					onHeader: () => {
 						opened = true
 						if (v.settling === undefined && !stop.signal.aborted) this.show(v, true)
@@ -2053,59 +2001,9 @@ function errorOf(v: Refusal): ConnectError {
 }
 
 /**
- * reasonOf is a reason as it is sent and kept: trimmed, undefined for one that
- * says nothing, and refused `InvalidArgument` for one the server would refuse.
- *
- * Refused here because the server refuses it whole -- a reason is kept whole
- * or the call does not happen -- and a write [Queries.send] kept with one would
- * be refused on every attempt, long after whoever wrote it could have said it
- * shorter. Cutting it to fit was the other way, and the server's own rule is
- * against it: a trail that keeps half a sentence says something nobody said.
- *
- * Trimmed by the language's `trim`, which is not quite Go's `TrimSpace` -- it
- * takes a byte-order mark and leaves U+0085. The server trims again, so what
- * it keeps is never longer than what was measured here, and a reason this
- * lets through is never one it refuses for its length.
- *
- * Not text is a lone surrogate, which `encodeBinaryHeader` -- `TextEncoder`
- * under it -- would send as U+FFFD: a sentence nobody wrote, with nothing to
- * say so. Walked here rather than asked of `isWellFormed`, which is ES2024
- * and newer than this package's floor, and the same walk counts the bytes.
+ * metaOf is what [CallContext.meta] answered when a write was kept, which is
+ * all that is ever kept with one.
  */
-function reasonOf(v: string | undefined): string | undefined {
-	const s = v?.trim()
-	if (s === undefined || s === '') return undefined
-
-	let n = 0
-	for (let i = 0; i < s.length; i++) {
-		const c = s.charCodeAt(i)
-		if (c < 0x80) n += 1
-		else if (c < 0x800) n += 2
-		else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) <= 0xdfff) {
-			n += 4
-			i++
-		} else if (c >= 0xd800 && c <= 0xdfff) {
-			throw new ConnectError(
-				`query: a reason is a sentence of text, and this one has half of a character at ${i} (a lone surrogate)`,
-				Code.InvalidArgument,
-			)
-		} else n += 3
-	}
-	if (n > MAX_REASON) {
-		throw new ConnectError(`query: a reason is ${n} bytes, and the server keeps ${MAX_REASON} at most`, Code.InvalidArgument)
-	}
-
-	return s
-}
-
-/** saying is `headers` with the reason a write says, when it says one; see [REASON_HEADER]. */
-function saying(headers: Record<string, string>, reason: string | undefined): Record<string, string> {
-	if (reason === undefined || reason === '') return headers
-
-	return { ...headers, [REASON_HEADER]: encodeBinaryHeader(reason) }
-}
-
-/** metaOf is what [Queries.send] kept with a write; nothing else keeps one. */
 function metaOf(v: Queued): Meta | undefined {
 	return v.meta as Meta | undefined
 }
