@@ -1330,8 +1330,9 @@ func (g Gen) Ts(ctx context.Context) error {
 }
 
 // tsImport is the `.g` inside a module specifier, which is the same substring
-// that is in the file name and is replaced with it.
-var tsImport = regexp.MustCompile(`_svc\.g(_pb\.js")`)
+// that is in the file name and is replaced with it. protobuf-es quotes a
+// specifier with `"` and protoc-gen-orm-ts with `'`.
+var tsImport = regexp.MustCompile(`_svc\.g(_pb\.js["'])`)
 
 func renameTs(root string) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
