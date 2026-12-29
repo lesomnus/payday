@@ -166,7 +166,7 @@ __name="payday-pdtest-spicedb-${$}"
 # script, so the SpiceDB a desk tries and the one CI tries are one line.
 # Renovate moves it (`renovate.json`, the custom manager for this file).
 __image="authzed/spicedb"
-__tag="v1.57.1"
+__tag="v1.58.0"
 
 # `serve-testing` is SpiceDB's in-memory server for exactly this: a datastore
 # for each bearer token a client presents, so every test writes its schema
