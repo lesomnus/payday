@@ -67,20 +67,16 @@ import {
 } from '@bufbuild/protobuf'
 import { Code, ConnectError, createClient, type CallOptions, type Transport } from '@connectrpc/connect'
 
-import { random } from '../random.js'
 import { contextOf, type Meta } from './context.js'
 import type { CallContext } from './engine/context.js'
 import { comesBack, errorOf, refusalOf, type Faults } from './engine/faults.js'
 import type { Change, LiveSource, LiveStream, Signal } from './engine/live.js'
+import { exclusive, mint, nameOf, queueOf, type Keepable, type WriteQueue } from './engine/queue.js'
+import { deviceQueue } from './device.js'
 import { faults } from './faults.js'
+import { keepsNoSecret } from './secret.js'
 import { watches } from './watch.js'
-import { WRITES, key, type EntityDesc, type Key, type Queued, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
-
-/**
- * PATCH is the document a generated `Apply` carries; see
- * [Queries.refuseSecret] for why a queued one is read by it.
- */
-const PATCH = 'patch.Patch'
+import { key, type EntityDesc, type Key, type Queued, type Representation, type Presence, type Selected, type Store } from '../store/index.js'
 
 /** MAX_WAIT is the longest a timer takes; one asked for more fires at once. */
 const MAX_WAIT = 2 ** 31 - 1
@@ -112,10 +108,8 @@ declare function clearTimeout(id: unknown): void
 type Aborter = { readonly signal: Signal; abort(): void }
 declare const AbortController: { new (): Aborter }
 
-// Web Locks, which is what makes "one page sends a store's writes" true across
-// tabs. In a page, a worker and Node; absent is a realm of one, see [exclusive].
 // `onLine` is a page's and a worker's; Node has none, and is never offline.
-declare const navigator: { readonly locks?: Locks; readonly onLine?: boolean } | undefined
+declare const navigator: { readonly onLine?: boolean } | undefined
 // A page has a `document` and says there whether anybody can see it. A worker
 // and Node have none, and are never hidden.
 declare const document:
@@ -124,7 +118,6 @@ declare const document:
 	  })
 	| undefined
 type Page = Record<'addEventListener' | 'removeEventListener', (type: 'online', cb: () => void) => void>
-type Locks = { request<T>(name: string, f: () => Promise<T>): Promise<T> }
 
 export { IDENTITY_HEADER, MAX_REASON, REASON_HEADER } from './context.js'
 
@@ -355,11 +348,11 @@ export interface SubscribeOpts {
 /** Queries is every read a page has asked for, and what each of them named. */
 export class Queries {
 	private readonly store: Store
-	private readonly representation: Representation | undefined
 	private readonly context: CallContext<Meta, SendOpts>
 	private readonly faults: Faults = faults
 	private readonly source: LiveSource = watches
-	private readonly queue: Writes
+	private readonly queue: WriteQueue
+	private readonly keepable: Keepable
 	private closed = false
 	private readonly transport: Transport
 	private readonly live = new Map<string, Live>()
@@ -386,14 +379,14 @@ export class Queries {
 
 	constructor(store: Store, transport: Transport, entities: readonly EntityDesc[], opts: QueriesOpts = {}) {
 		this.store = store
-		this.representation = opts.representation
 		if (opts.representation && store.identity !== opts.representation.identity) {
 			throw new Error('query: a represented person needs the Store identity from DeviceQueue.represent')
 		}
 		this.context = contextOf(store, opts.representation)
-		this.queue = opts.representation?.device.writes ?? store.writes
+		this.queue = opts.representation === undefined ? queueOf(store, 'payday') : deviceQueue(opts.representation)
 		this.transport = transport
 		this.entities = new Map(entities.map((v) => [v.typeName, v]))
+		this.keepable = keepsNoSecret(entities)
 
 		for (const v of entities) if (v.service !== undefined) this.services.set(v.service.typeName, v.service)
 		for (const v of opts.services ?? []) this.services.set(v.typeName, v)
@@ -641,7 +634,7 @@ export class Queries {
 		if (this.closed || this.store.writes.closed) throw new Error('query: this operator is done')
 		const meta = this.context.meta(opts)
 		const req = create(method.input, input)
-		this.refuseSecret(method as DescMethod, req)
+		this.keepable(method as DescMethod, req)
 		this.services.set(method.parent.typeName, method.parent)
 
 		const v: Queued<Meta> = {
@@ -651,7 +644,7 @@ export class Queries {
 			at: Date.now(),
 			...(meta === undefined ? {} : { meta }),
 		}
-		await this.queue.add(v)
+		await this.queue.writes.add(v)
 
 		void this.flush().catch(() => {})
 
@@ -663,7 +656,7 @@ export class Queries {
 	 * made, **now** -- the same array until one is kept, sent or refused.
 	 */
 	writes(): readonly Write[] {
-		const of = this.queue.all()
+		const of = this.queue.writes.all()
 		if (this.seen?.of === of) return this.seen.v
 
 		const v = of.filter((w) => this.owns(w)).map((w) => this.writeOf(w))
@@ -674,7 +667,7 @@ export class Queries {
 
 	/** subscribeWrites tells `cb` when [Queries.writes] would answer differently. */
 	subscribeWrites(cb: () => void): () => void {
-		return this.representation?.device.subscribe(cb) ?? this.store.subscribe([WRITES], cb)
+		return this.queue.subscribe(cb)
 	}
 
 	/**
@@ -702,7 +695,7 @@ export class Queries {
 		const next = this.flushing.then(() => {
 			this.next = undefined
 
-			return exclusive(this.lockName(), () => this.drain())
+			return exclusive(this.queue.lock, () => this.drain())
 		})
 		this.next = next
 		this.flushing = next.catch(() => {})
@@ -720,9 +713,9 @@ export class Queries {
 	 * [Writes.drop].
 	 */
 	dismiss(id: string): Promise<void> {
-		return exclusive(this.lockName(), async () => {
-			await this.queue.reload()
-			await this.queue.drop(id)
+		return exclusive(this.queue.lock, async () => {
+			await this.queue.writes.reload()
+			await this.queue.writes.drop(id)
 		})
 	}
 
@@ -909,7 +902,7 @@ export class Queries {
 	 * re-read of each list on screen, not two hundred.
 	 */
 	private async drain(): Promise<void> {
-		const q = this.queue
+		const q = this.queue.writes
 
 		// The caller is done, and whatever another page left on the mirror
 		// since is theirs to send, not this page's -- which no longer knows
@@ -1089,7 +1082,7 @@ export class Queries {
 		const ms = Math.min(asked, MAX_WAIT)
 		const from = Date.now()
 		this.later(ms)
-		await this.queue.hold({ from, until: from + ms })
+		await this.queue.writes.hold({ from, until: from + ms })
 	}
 
 	/**
@@ -1108,62 +1101,11 @@ export class Queries {
 	}
 
 	/**
-	 * refuseSecret throws for a request that sets a field the method's entity
-	 * declares a secret; see [Queries.send].
-	 *
-	 * By name, because that is what a request has of its entity: the contract
-	 * carries an entity's fields under their own names, and not their options.
-	 *
-	 * Except for a patch, which is refused by what it is. A `patch.Patch` names
-	 * what it writes by field number, by name, by JSON name, as whichever member
-	 * of a oneof happens to be set, or as a whole message assigned at once --
-	 * and the server's `Apply` maps every one of those onto the entity's
-	 * columns, the secret ones included. Telling here that a document leaves a
-	 * secret alone would be reading it as the server does, and a reading that
-	 * misses one shape keeps a secret on disk; so a patch to an entity that
-	 * keeps one waits for nobody, and goes with [Queries.call].
-	 */
-	private refuseSecret(method: DescMethod, req: Message): void {
-		// An `AddMany` carries the request of an `Add` for each row it writes,
-		// and a secret one of them sets would wait on disk the same as one a
-		// request of its own did.
-		const many = itemsOf(method, req)
-		const asked: [DescMessage, Message][] =
-			many === undefined ? [[method.input, req]] : many.items.map((v) => [many.desc, v])
-
-		const patch = method.input.fields.find((f) => f.fieldKind === 'message' && f.message.typeName === PATCH)
-
-		for (const e of this.entities.values()) {
-			if (e.service?.typeName !== method.parent.typeName) continue
-
-			const secrets = e.secrets ?? []
-			if (secrets.length > 0 && patch !== undefined && isFieldSet(req, patch)) {
-				throw new Error(
-					`query: ${nameOf(method)} carries a patch, and ${e.typeName} keeps ${secrets.join(', ')} secret; ` +
-						'a write that waits is kept on disk, so this one goes with call()',
-				)
-			}
-
-			for (const [desc, m] of asked) {
-				for (const name of secrets) {
-					const f = desc.fields.find((v) => v.localName === name)
-					if (f === undefined || !isFieldSet(m, f)) continue
-
-					throw new Error(
-						`query: ${nameOf(method)} sets ${name}, which ${e.typeName} keeps secret; ` +
-							'a write that waits is kept on disk, so this one goes with call()',
-					)
-				}
-			}
-		}
-	}
-
-	/**
 	 * resume sends what is waiting, once a call has shown there is somebody to
 	 * send it to.
 	 */
 	private resume(): void {
-		if (!this.queue.all().some((w) => w.refused === undefined)) return
+		if (!this.queue.writes.all().some((w) => w.refused === undefined)) return
 
 		void this.flush().catch(() => {})
 	}
@@ -1206,11 +1148,6 @@ export class Queries {
 
 	private owns(write: Queued): boolean {
 		return this.context.owns?.(metaOf(write)) ?? true
-	}
-
-	/** lockName is what one store's sending is serialized on, across pages. */
-	private lockName(): string {
-		return this.representation ? `payday-queue/${this.representation.device.name}/writes` : `payday/${this.store.name}/writes`
 	}
 
 	private async invoke(method: DescMethod, input: Message, headers = this.context.headers({ kind: 'read' }), over?: Transport): Promise<unknown> {
@@ -1853,7 +1790,7 @@ function stable(v: unknown): string {
  * By name and shape, as `Erase` and `Watch` are found: the ORM generates an
  * `AddMany` beside an entity's `Add` taking its `Add` requests as `items`.
  */
-function itemsOf(method: DescMethod, req: Message): { desc: DescMessage; items: Message[] } | undefined {
+export function itemsOf(method: DescMethod, req: Message): { desc: DescMessage; items: Message[] } | undefined {
 	if (method.name !== 'AddMany') return undefined
 
 	const f = method.input.fields.find((v) => v.localName === 'items')
@@ -1875,56 +1812,6 @@ export function messageOf(f: DescField): DescMessage | undefined {
  */
 function metaOf(v: Queued): Meta | undefined {
 	return v.meta as Meta | undefined
-}
-
-/** nameOf is how a kept write names its method. */
-function nameOf(method: DescMethod): string {
-	return `${method.parent.typeName}/${method.name}`
-}
-
-/**
- * mint is a kept write's name, which sorts in the order writes were made: the
- * time, then a count for two in one millisecond, then enough randomness that
- * two pages minting at once do not collide.
- */
-function mint(): string {
-	const at = Date.now()
-	count = at === last ? count + 1 : 0
-	last = at
-
-	const tail = Array.from(random(6), (b) => b.toString(16).padStart(2, '0')).join('')
-
-	return `${at.toString(36).padStart(9, '0')}-${count.toString(36).padStart(4, '0')}-${tail}`
-}
-
-let last = 0
-let count = 0
-
-/** One holder at a time per name, within this realm, where there are no Web Locks. */
-const held = new Map<string, Promise<void>>()
-
-/**
- * exclusive runs `f` holding `name`: across every page of the origin where
- * the platform has Web Locks, and across everything in this realm where it
- * does not -- which is a realm with no other page to be exclusive of.
- */
-async function exclusive<T>(name: string, f: () => Promise<T>): Promise<T> {
-	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
-	if (locks !== undefined) return locks.request(name, f)
-
-	const before = held.get(name) ?? Promise.resolve()
-	const run = before.then(f, f)
-	const tail = run.then(
-		() => {},
-		() => {},
-	)
-	held.set(name, tail)
-
-	try {
-		return await run
-	} finally {
-		if (held.get(name) === tail) held.delete(name)
-	}
 }
 
 /**
