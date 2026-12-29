@@ -112,7 +112,7 @@
 		"gen": "cd .. && buf generate --template buf.gen.ts.yaml && buf generate --template buf.gen.ts.rpc.yaml buf.build/googleapis/googleapis --path google/rpc/error_details.proto"
 	},
 	"dependencies": {
-		"@protobuf-orm/runtime": "github:protobuf-orm/protoc-gen-orm-ts#47bb89ac676223e43018734288b60ecc65a86ba8"
+		"@protobuf-orm/runtime": "github:protobuf-orm/protoc-gen-orm-ts#21993790f175c9e04f4eef015ca0ecfa83d0675f"
 	},
 	"bundleDependencies": [
 		"@protobuf-orm/runtime"

@@ -109,7 +109,7 @@ require (
 	github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261214031950-348288ed9ecf // indirect
 	github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828 // indirect
 	github.com/protobuf-orm/protoc-gen-orm-service v0.0.0-20261203111537-fbd22dfecfd7 // indirect
-	github.com/protobuf-orm/protoc-gen-orm-ts v0.0.0-20261229104758-47bb89ac6762 // indirect
+	github.com/protobuf-orm/protoc-gen-orm-ts v0.0.0-20261229113158-21993790f175 // indirect
 	github.com/tidwall/btree v1.8.1 // indirect
 	github.com/zclconf/go-cty v1.19.0 // indirect
 	github.com/zclconf/go-cty-yaml v1.2.0 // indirect
