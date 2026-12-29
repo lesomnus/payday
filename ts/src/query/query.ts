@@ -67,11 +67,12 @@ import {
 } from '@bufbuild/protobuf'
 import { Code, ConnectError, createClient, type CallOptions, type Transport } from '@connectrpc/connect'
 
-import { Reason, reasonOf as refusedFor, retryAfter } from '../pderr/index.js'
 import { random } from '../random.js'
 import { contextOf, type Meta } from './context.js'
 import type { CallContext } from './engine/context.js'
-import { WRITES, key, type EntityDesc, type Key, type Queued, type Refusal, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
+import { comesBack, errorOf, refusalOf, type Faults } from './engine/faults.js'
+import { faults } from './faults.js'
+import { WRITES, key, type EntityDesc, type Key, type Queued, type Representation, type Presence, type Selected, type Store, type Writes } from '../store/index.js'
 
 /**
  * PATCH is the document a generated `Apply` carries; see
@@ -201,7 +202,7 @@ interface Live<O extends Message = Message> {
 	/** What has been tried once since a stream was last [STEADY]; see [Queries.lost]. */
 	tried: { credential: boolean; atOnce: boolean }
 
-	/** Its `Watch` was refused in a way asking again does not change; see [fateOf]. */
+	/** Its `Watch` was refused in a way asking again does not change; see [Fate]. */
 	over: 'refused' | 'absent' | undefined
 
 	/** Which read is the current one; see [Queries.run]. */
@@ -355,6 +356,7 @@ export class Queries {
 	private readonly store: Store
 	private readonly representation: Representation | undefined
 	private readonly context: CallContext<Meta, SendOpts>
+	private readonly faults: Faults = faults
 	private readonly queue: Writes
 	private closed = false
 	private readonly transport: Transport
@@ -810,7 +812,7 @@ export class Queries {
 			this.watch(v)
 		} catch (err) {
 			if (gen !== v.gen) return
-			wait = retryAfter(err) ?? 0
+			wait = this.faults.retryAfter(err) ?? 0
 
 			// Only a read nothing is open behind, and only the server's failure:
 			// a stream that is still open says when it ends, and an answer this
@@ -821,7 +823,7 @@ export class Queries {
 			// server that is restarting, and says it is not live. Replacing it
 			// with an error for each read a deploy refuses would blank a page
 			// every time one goes out.
-			if (!(mine && v.entry.live === false && fateOf(err) === 'wait')) this.settle(v, 'error', err)
+			if (!(mine && v.entry.live === false && comesBack(this.faults.fate(err)))) this.settle(v, 'error', err)
 			if (mine) this.lost(v, err, true)
 		} finally {
 			if (gen === v.gen) {
@@ -1006,7 +1008,7 @@ export class Queries {
 		try {
 			return (await this.invoke(method, req, headers)) as Message
 		} catch (err) {
-			if (unjudged(err)) {
+			if (this.faults.unjudged(err)) {
 				await this.hold(err)
 				return undefined
 			}
@@ -1064,7 +1066,7 @@ export class Queries {
 
 			return (await this.invoke(get, ref, headers)) as Message
 		} catch (err) {
-			if (!unjudged(err)) return undefined
+			if (!this.faults.unjudged(err)) return undefined
 
 			await this.hold(err)
 			return null
@@ -1079,7 +1081,7 @@ export class Queries {
 	 * [Writes.hold].
 	 */
 	private async hold(err: unknown): Promise<void> {
-		const asked = retryAfter(err)
+		const asked = this.faults.retryAfter(err)
 		if (asked === undefined) return
 
 		const ms = Math.min(asked, MAX_WAIT)
@@ -1559,7 +1561,7 @@ export class Queries {
 	 * was down is seen: the read says which rows are in the answer, and the
 	 * snapshot what happened between the read and the stream.
 	 *
-	 * How soon is by the rule `watch --retry` has; see [fateOf] and [LEAST]. Two
+	 * How soon is by the rule `watch --retry` has; see [Fate] and [LEAST]. Two
 	 * endings are asked about once without it, and once only until a stream has
 	 * been [STEADY] again, since either could follow every stream there is:
 	 *
@@ -1583,7 +1585,7 @@ export class Queries {
 			return
 		}
 
-		const fate = fateOf(err)
+		const fate = this.faults.fate(err)
 
 		// A refused read says nothing about the stream: the next read that is
 		// answered opens it.
@@ -1602,9 +1604,9 @@ export class Queries {
 				return
 			}
 			v.tried.credential = true
-		} else if (fate !== 'wait') return
+		} else if (!comesBack(fate)) return
 
-		if (refusedFor(err) === Reason.FellBehind && !v.tried.atOnce) {
+		if (fate === 'now' && !v.tried.atOnce) {
 			v.tried.atOnce = true
 			this.after(v, 0)
 			return
@@ -1614,7 +1616,7 @@ export class Queries {
 		// it refused was told the same number.
 		const ms = v.wait * (0.5 + Math.random() / 2)
 		v.wait = Math.min(v.wait * 2, MOST)
-		this.after(v, (retryAfter(err) ?? 0) + ms)
+		this.after(v, (this.faults.retryAfter(err) ?? 0) + ms)
 	}
 
 	/**
@@ -1899,105 +1901,6 @@ function messageOf(f: DescField): DescMessage | undefined {
 	if (f.fieldKind === 'list' && f.listKind === 'message') return f.message
 
 	return undefined
-}
-
-/**
- * unjudged is whether a failed call is one the server did not judge the write
- * by -- the only kind worth sending again.
- *
- * Unanswered, mostly. `Unavailable` is a proxy or the transport saying so.
- * `Canceled` and `DeadlineExceeded` are this side giving up, which says nothing
- * about whether the server got it. `Unknown` with a cause is a `fetch` that
- * failed, which is how connect-web reports a page with no network: the
- * `TypeError` wrapped in a ConnectError with no code of its own. And something
- * that is not a ConnectError at all is a transport that broke before it could
- * say anything.
- *
- * And `Unauthenticated`, which the server did say -- about the credential, and
- * not about the write. There was none, it had ended, or it was not the one this
- * store is for. A session that idles out while a page is offline is the case a
- * queue exists for, and the write is the same write once its caller signs in
- * again; refused now, it would be a count taken in a basement lost to a
- * timeout.
- *
- * And a refusal that says how long to wait (`google.rpc.RetryInfo`), which is
- * about how many calls there were and not about this one: a queue sent all at
- * once, when the network is back, is what meets a rate limit. The delay is what
- * tells it from the refusals of the same code that no wait answers -- a write
- * larger than the server takes stays refused.
- *
- * Anything else, the server said -- and saying it again changes nothing.
- */
-function unjudged(err: unknown): boolean {
-	if (!(err instanceof ConnectError)) return true
-	if (retryAfter(err) !== undefined) return true
-
-	switch (err.code) {
-		case Code.Unavailable:
-		case Code.Canceled:
-		case Code.DeadlineExceeded:
-		case Code.Unauthenticated:
-			return true
-		case Code.Unknown:
-			return err.cause !== undefined && !(err.cause instanceof ConnectError)
-		default:
-			return false
-	}
-}
-
-/**
- * fateOf is what a watched query does about the way its stream ended, or about
- * a read of it that failed.
- *
- * It is `worthRetrying` of `pdcmd/verb.go`, which says why: a status the
- * request itself caused is not fixed by asking again with the same words, and
- * everything else is about the server or the way to it, which come back. A
- * stream that ended with no error is the server closing it, and comes back.
- *
- * Two are told apart that a command does not have to, since it exits:
- *
- *   - `signin`, for `Unauthenticated`: not asked again on a timer, and asked
- *     again once there is another credential.
- *   - `absent`, for `Unimplemented`: this deployment publishes nothing, so the
- *     query is not one that lost its stream but one that has none.
- */
-function fateOf(err: unknown): 'wait' | 'signin' | 'refused' | 'absent' {
-	if (!(err instanceof ConnectError)) return 'wait'
-
-	switch (err.code) {
-		case Code.Unauthenticated:
-			return 'signin'
-		case Code.Unimplemented:
-			return 'absent'
-		case Code.InvalidArgument:
-		case Code.NotFound:
-		case Code.PermissionDenied:
-		case Code.FailedPrecondition:
-			return 'refused'
-		default:
-			return 'wait'
-	}
-}
-
-/** refusalOf is a refusal in the shape a mirror holds. */
-function refusalOf(err: ConnectError): Refusal {
-	return {
-		code: err.code,
-		message: err.rawMessage,
-		details: err.details.map((d) => {
-			if (!('desc' in d)) return { type: d.type, value: d.value }
-
-			return { type: d.desc.typeName, value: toBinary(d.desc, create(d.desc, d.value)) }
-		}),
-	}
-}
-
-/** errorOf is a kept refusal as the error a call would have thrown. */
-function errorOf(v: Refusal): ConnectError {
-	const err = new ConnectError(v.message, v.code)
-	err.details = v.details.map((d) => ({ type: d.type, value: d.value }))
-
-	return err
 }
 
 /**
