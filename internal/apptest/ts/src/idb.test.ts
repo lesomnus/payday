@@ -83,7 +83,7 @@ describe('a reload draws what the last one had', () => {
 		// And the neighbour is its own row, the way it was in memory -- the
 		// mirror copies the store rather than the response.
 		expect(b.all(Tenant.typeName)).toHaveLength(1)
-		expect(b.row(Robot.typeName, v.id)?.['tenantId']).toBeTypeOf('string')
+		expect(b.row(Robot.typeName, v.id)?.['tenant']).toBeTypeOf('string')
 
 		b.close()
 	})
@@ -137,7 +137,7 @@ describe('a reload draws what the last one had', () => {
 		a.put(Robot.typeName, v)
 		await a.flushed()
 
-		a.apply(Robot.typeName, [{ id: v.id }])
+		a.apply(Robot.typeName, [{ key: v.id }])
 		await a.flushed()
 		a.close()
 
@@ -198,12 +198,12 @@ describe('a mirror read after a reply ends as though it had been read first', ()
 
 				// What the reply spoke for: changed, and cleared.
 				expect(row?.alias).toBe('renamed')
-				expect(row).not.toHaveProperty('cellId')
+				expect(row).not.toHaveProperty('cell')
 				expect(row).not.toHaveProperty('dateAttested')
 
 				// What it did not: the mirror's.
 				expect(row?.keeper).toBe('ops@example.com')
-				expect(row?.['tenantId']).toBe(key(v.tenant!.id))
+				expect(row?.['tenant']).toBe(key(v.tenant!.id))
 			}
 			check(b)
 
@@ -225,7 +225,7 @@ describe('a mirror read after a reply ends as though it had been read first', ()
 
 		const row = b.row(Robot.typeName, v.id)
 		expect(row?.alias).toBe('arm-01')
-		expect(row?.['cellId']).toBe(key(v.cell!.id))
+		expect(row?.['cell']).toBe(key(v.cell!.id))
 		expect(row).toHaveProperty('dateAttested')
 		b.close()
 	})
@@ -234,7 +234,7 @@ describe('a mirror read after a reply ends as though it had been read first', ()
 		const v = await kept(t1)
 
 		const b = await unread()
-		b.apply(Robot.typeName, [{ id: v.id }])
+		b.apply(Robot.typeName, [{ key: v.id }])
 		await b.hydrate()
 
 		expect(b.row(Robot.typeName, v.id)).toBeUndefined()
@@ -554,7 +554,7 @@ describe('a mirror nobody will open again', () => {
 
 		// Other apps', including one whose name begins with this one's.
 		expect(left).toContain(`payday/${another.name}:${another.identity}`)
-		expect(left).toContain(`payday/${prefixed.name}:${prefixed.identity}`)
+		expect(left).toContain(`payday/${encodeURIComponent(prefixed.name)}:${prefixed.identity}`)
 
 		for (const o of [another, prefixed]) await deleteDisk(o)
 	})

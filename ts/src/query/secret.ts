@@ -1,9 +1,9 @@
 /** What [Queries.send] will not leave on a disk. */
 
 import { isFieldSet, type DescMessage, type DescMethod, type Message } from '@bufbuild/protobuf'
+import { itemsOf, nameOf, type Keepable } from '@protobuf-orm/runtime/query'
 
 import type { EntityDesc } from '../store/index.js'
-import { itemsOf, nameOf, type Keepable } from './engine/index.js'
 
 /**
  * PATCH is the document a generated `Apply` carries; see [keepsNoSecret] for why

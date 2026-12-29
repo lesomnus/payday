@@ -1,7 +1,7 @@
 /**
- * payday's [Queries]: the engine in `engine/`, told what is payday's.
+ * payday's [Queries]: `@protobuf-orm/runtime`'s, told what is payday's.
  *
- * What the engine does -- one copy of a row, lists read again after a write,
+ * What that does -- one copy of a row, lists read again after a write,
  * writes that wait -- is said there. What is payday's is a file each: what a call
  * says of its caller (`context.ts`), the `Watch` that keeps a query current
  * (`watch.ts`), what a refusal means (`faults.ts`), a device's queue
@@ -29,18 +29,19 @@
 
 import type { DescMessage, DescMethod, DescMethodUnary, DescService, Message, MessageInitShape, MessageShape } from '@bufbuild/protobuf'
 import type { ConnectError, Transport } from '@connectrpc/connect'
+import { Queries as Engine, type QueriesOpts as EngineOpts, type Write as Kept } from '@protobuf-orm/runtime/query'
 
+import type { Meta } from '../store/meta.js'
 import type { EntityDesc, Presence, Representation, Store } from '../store/index.js'
-import { contextOf, type Meta } from './context.js'
+import { contextOf } from './context.js'
 import { deviceQueue } from './device.js'
-import { Queries as Engine, type QueriesOpts as EngineOpts, type Write as Kept } from './engine/index.js'
 import { faults } from './faults.js'
 import { keepsNoSecret } from './secret.js'
 import { watches } from './watch.js'
 
 export { IDENTITY_HEADER, MAX_REASON, REASON_HEADER } from './context.js'
-export { keyOf } from './engine/index.js'
-export type { Entry, QueryOpts, State, SubscribeOpts } from './engine/index.js'
+export { keyOf } from '@protobuf-orm/runtime/query'
+export type { Entry, QueryOpts, State, SubscribeOpts } from '@protobuf-orm/runtime/query'
 
 /** CallOpts is what a write may be told beyond its request. */
 export interface CallOpts {
@@ -143,8 +144,13 @@ export class Queries extends Engine<Meta, SendOpts> {
 	/** What [Queries.writes] last answered, and what it was answered from. */
 	private shown: { of: readonly Kept<Meta>[]; v: readonly Write[] } | undefined
 
+	/**
+	 * `entities` are the ones the store was opened with, and what is read of them
+	 * here is what payday declares: the secrets a write must not wait on a disk
+	 * with. Rows, keys and verbs are read by the store's own.
+	 */
 	constructor(store: Store, transport: Transport, entities: readonly EntityDesc[], opts: QueriesOpts = {}) {
-		super(store, transport, entities, engineOpts(store, entities, opts))
+		super(store, transport, engineOpts(store, entities, opts))
 	}
 
 	/**
@@ -263,7 +269,6 @@ function engineOpts(store: Store, entities: readonly EntityDesc[], opts: Queries
 		live: watches,
 		faults,
 		keepable: keepsNoSecret(entities),
-		prefix: 'payday',
 		...(representation === undefined ? {} : { queue: deviceQueue(representation) }),
 		...(services === undefined ? {} : { services }),
 	}

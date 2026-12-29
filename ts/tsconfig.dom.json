@@ -1,7 +1,7 @@
 {
 	// The files in this package that are a browser and nothing else.
 	//
-	// `lib` has no `DOM` in it on purpose -- `store/idb.ts` says why: this
+	// `lib` has no `DOM` in it on purpose -- `src/sandbox/index.ts` says why: this
 	// package also runs in a worker and in Node, and every browser global
 	// compiling everywhere is how a module ends up using one it cannot have.
 	// What that file does about it is declare the little it needs, and this one

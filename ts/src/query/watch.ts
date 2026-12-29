@@ -6,8 +6,7 @@
 
 import { create, isFieldSet, type DescMessage, type DescMethod, type Message } from '@bufbuild/protobuf'
 import { createClient } from '@connectrpc/connect'
-
-import { messageOf, type LiveSource, type Signal } from './engine/index.js'
+import { messageOf, type LiveSource, type Signal } from '@protobuf-orm/runtime/query'
 
 /**
  * watches finds the sibling `Watch` of a query, and nothing for one that has
@@ -75,7 +74,7 @@ export const watches: LiveSource = {
 					}
 
 					const typeName = entityOf(m)
-					yield items.map((v) => ({ typeName, id: v.id, value: v.value }))
+					yield items.map((v) => ({ typeName, key: v.id, value: v.value }))
 				}
 			},
 		}

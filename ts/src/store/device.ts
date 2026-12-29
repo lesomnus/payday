@@ -1,7 +1,8 @@
 /** A device keeps effects across operator changes; each operator keeps a separate read cache. */
-import { digest } from './digest.js'
-import type { Queue } from './disk.js'
-import { Writes } from './writes.js'
+import { digest, Writes } from '@protobuf-orm/runtime/store'
+
+import type { Meta } from './meta.js'
+import type { Queue } from './store.js'
 
 /** An app-owned, non-secret reference. The server verifies its binding to the device and person. */
 export interface Presence {
@@ -26,7 +27,7 @@ export interface DeviceOpts {
 export class DeviceQueue {
 	readonly name: string
 	readonly identity: string
-	readonly writes: Writes
+	readonly writes: Writes<Meta>
 	private readonly disk: DeviceOpts['disk']
 	private readonly listeners = new Set<() => void>()
 
@@ -34,7 +35,7 @@ export class DeviceQueue {
 		this.name = `${opts.name}:${opts.identity}`
 		this.identity = opts.identity
 		this.disk = opts.disk
-		this.writes = new Writes(opts.disk, () => { for (const f of this.listeners) f() })
+		this.writes = new Writes<Meta>(opts.disk, () => { for (const f of this.listeners) f() })
 	}
 
 	async represent(presence: Presence): Promise<Representation> {

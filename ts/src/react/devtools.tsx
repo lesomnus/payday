@@ -47,6 +47,7 @@ import {
 } from '@bufbuild/protobuf'
 import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { createClient, type Transport } from '@connectrpc/connect'
+import { keyOf, refOf } from '@protobuf-orm/runtime'
 import {
 	useCallback,
 	useEffect,
@@ -429,8 +430,7 @@ function useNames(entities: readonly EntityDesc[], transport: Transport): Names 
 
 			// The store first, and free: a row it already holds is a row
 			// nobody has to be asked about again.
-			const row = app.store.row(typeName, bytes(id)) as Record<string, unknown> | undefined
-			const held = row?.[e.alias]
+			const held = app.store.row(typeName, id)?.[e.alias]
 			if (typeof held === 'string' && held !== '') return held
 
 			return known[`${typeName}:${id}`]
@@ -448,7 +448,7 @@ function useNames(entities: readonly EntityDesc[], transport: Transport): Names 
 				if (e?.alias === undefined || e.service?.method.get === undefined) continue
 
 				asked.current.add(at)
-				void call(e, transport, 'get', { ref: { key: { case: 'id', value: bytes(v.id) } } }).then(
+				void call(e, transport, 'get', { ref: refOf(e, v.id) }).then(
 					(row) => {
 						const name = (row as Record<string, unknown>)[e.alias as string]
 						if (typeof name !== 'string' || name === '') return
@@ -1769,7 +1769,12 @@ function Get(props: View & { transport: Transport; id?: string; monaco?: MonacoL
 /** Held is what the store holds, which is not the same question. */
 function Held(props: View): ReactNode {
 	const app = useApp()
-	const rows = app.store.all(props.entity.typeName) as unknown as Record<string, unknown>[]
+	const rows = app.store.all(props.entity.typeName)
+
+	// An edge is called what is known of it already, and by its identifier
+	// otherwise: asking for its name would be asking the server.
+	const { of } = props.names
+	const names = useMemo(() => ({ of, want: () => {} }), [of])
 
 	return (
 		<>
@@ -1780,7 +1785,7 @@ function Held(props: View): ReactNode {
 			</Pane>
 
 			<div className="results" style={style.seen}>
-				<Table label="held" rows={rows} {...props} />
+				<Table label="held" rows={rows} {...props} names={names} />
 			</div>
 		</>
 	)
@@ -1942,7 +1947,7 @@ function Table(props: View & { label: string; rows: Record<string, unknown>[]; o
 
 		try {
 			const req: Record<string, unknown> = {
-				ref: { key: { case: 'id', value: idBytes(row.id) } },
+				ref: refOf(props.entity, row),
 				[f.localName]: v,
 			}
 			if (props.entity.version !== undefined) req[props.entity.version] = row[props.entity.version]
@@ -2007,7 +2012,7 @@ function Table(props: View & { label: string; rows: Record<string, unknown>[]; o
 				</thead>
 				<tbody>
 					{rows.map((row, i) => {
-						const at = rowAt(row, i)
+						const at = keyOf(props.entity, row) ?? `#${String(i)}`
 
 						return (
 							<tr key={at}>
@@ -2071,18 +2076,6 @@ function Table(props: View & { label: string; rows: Record<string, unknown>[]; o
 
 		</>
 	)
-}
-
-/** rowAt is what names a row on the screen, which is its identifier. */
-function rowAt(row: Record<string, unknown>, i: number): string {
-	const v = row.id
-
-	return v instanceof Uint8Array ? key(v) : typeof v === 'string' && v !== '' ? v : `#${String(i)}`
-}
-
-/** idBytes is a row's identifier, from either shape it arrives in. */
-function idBytes(v: unknown): Uint8Array {
-	return v instanceof Uint8Array ? v : bytes(typeof v === 'string' ? v : '')
 }
 
 /** written is a value as somebody would have typed it into a box. */

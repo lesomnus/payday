@@ -146,8 +146,7 @@ describe('a query names the rows it drew', () => {
 		// join and the answer carries the whole tenant -- which is a second row
 		// here, once, however many robots named it.
 		expect(store.all(Tenant.typeName)).toHaveLength(1)
-		expect(store.row(Robot.typeName, made.id)?.['tenantId']).toBeTypeOf('string')
-		expect(store.row(Robot.typeName, made.id)?.['tenant']).toBeUndefined()
+		expect(store.row(Robot.typeName, made.id)?.['tenant']).toBe(key(await tenantId()))
 	})
 
 	it('asks once for the same question twice', async () => {
@@ -698,14 +697,14 @@ describe('the store writes what a reply was asked', () => {
 	it('keeps what a narrower select did not ask for', { timeout: 30_000 }, async () => {
 		const { robot, cell } = await kept()
 		await read(RobotService.method.get, { ref: ref(robot.id) })
-		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)?.['cell']).toBe(key(cell.id))
 
 		// The list of the console in roster: the alias and nothing else. A
 		// scalar, an edge and a moment it did not ask for are as they were.
 		await read(RobotService.method.list, { filters: [{ ref: ref(robot.id) }], select: { alias: true } })
 		expect(row(robot.id)?.alias).toBe(robot.alias)
 		expect(row(robot.id)?.keeper).toBe('ops@example.com')
-		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)?.['cell']).toBe(key(cell.id))
 		expect(row(robot.id)).toHaveProperty('dateAttested')
 
 		// And newer: somebody renamed it, and the page reads the new name.
@@ -713,7 +712,7 @@ describe('the store writes what a reply was asked', () => {
 		await read(RobotService.method.get, { ref: ref(robot.id), select: { alias: true } })
 		expect(row(robot.id)?.alias).not.toBe(robot.alias)
 		expect(row(robot.id)?.keeper).toBe('ops@example.com')
-		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)?.['cell']).toBe(key(cell.id))
 		expect(row(robot.id)).toHaveProperty('dateAttested')
 	})
 
@@ -725,12 +724,12 @@ describe('the store writes what a reply was asked', () => {
 
 		// Not asked: the store cannot know, and keeps what it held.
 		await read(RobotService.method.get, { ref: ref(robot.id), select: { alias: true } })
-		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)?.['cell']).toBe(key(cell.id))
 		expect(row(robot.id)).toHaveProperty('dateAttested')
 
 		// Asked: the server answered with neither, and that is the answer.
 		await read(RobotService.method.get, { ref: ref(robot.id), select: { cell: {}, dateAttested: true } })
-		expect(row(robot.id)).not.toHaveProperty('cellId')
+		expect(row(robot.id)).not.toHaveProperty('cell')
 		expect(row(robot.id)).not.toHaveProperty('dateAttested')
 		expect(row(robot.id)?.keeper).toBe('ops@example.com')
 	})
@@ -738,13 +737,13 @@ describe('the store writes what a reply was asked', () => {
 	it('clears an edge a write cleared, from its answer alone', { timeout: 30_000 }, async () => {
 		const { robot, cell } = await kept()
 		await read(RobotService.method.get, { ref: ref(robot.id) })
-		expect(row(robot.id)?.['cellId']).toBe(key(cell.id))
+		expect(row(robot.id)?.['cell']).toBe(key(cell.id))
 
 		// No select, and nothing done after it by the caller: the answer is
 		// the row, and the row has no cell.
 		const now = await createClient(RobotService, transport).get({ ref: ref(robot.id) })
 		await queries.call(RobotService.method.patch, { ref: ref(robot.id), cellNull: true, dateUpdated: now.dateUpdated })
-		expect(row(robot.id)).not.toHaveProperty('cellId')
+		expect(row(robot.id)).not.toHaveProperty('cell')
 		expect(row(robot.id)?.keeper).toBe('ops@example.com')
 	})
 
@@ -773,13 +772,13 @@ describe('the store writes what a reply was asked', () => {
 		})
 
 		await read(CellService.method.get, { ref: ref(inner.id) })
-		expect(store.row(Cell.typeName, inner.id)?.['withinId']).toBe(key(outer.id))
+		expect(store.row(Cell.typeName, inner.id)?.['within']).toBe(key(outer.id))
 
 		await read(RobotService.method.get, { ref: ref(robot.id), select: { cell: { alias: true } } })
 		const got = store.row(Cell.typeName, inner.id)
 		expect(got?.alias).toBe(inner.alias)
-		expect(got?.['withinId']).toBe(key(outer.id))
-		expect(got?.['tenantId']).toBe(key(await tenantId()))
+		expect(got?.['within']).toBe(key(outer.id))
+		expect(got?.['tenant']).toBe(key(await tenantId()))
 	})
 })
 

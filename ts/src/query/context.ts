@@ -6,9 +6,10 @@
  */
 
 import { Code, ConnectError, encodeBinaryHeader } from '@connectrpc/connect'
+import type { CallContext } from '@protobuf-orm/runtime/query'
 
-import type { Presence, Representation, Store } from '../store/index.js'
-import type { CallContext } from './engine/index.js'
+import type { Meta } from '../store/meta.js'
+import type { Representation, Store } from '../store/index.js'
 import type { SendOpts } from './query.js'
 
 /**
@@ -38,20 +39,6 @@ export const REASON_HEADER = 'payday-reason-bin'
  * not one the server will refuse whatever happens -- see [reasonOf].
  */
 export const MAX_REASON = 1024
-
-/** Meta is what a kept write remembers beside its request; see [Queued.meta]. */
-export interface Meta {
-	/** The original represented person and cache; neither changes when the device changes operators. */
-	readonly presence?: Presence
-	readonly reader?: string
-
-	/**
-	 * Why it was made, as the caller said it, and absent when they said
-	 * nothing. The trail is told what they said when they made it, whoever is
-	 * there when it is sent.
-	 */
-	readonly reason?: string
-}
 
 /**
  * contextOf is the context of the calls made for one store, and for the person

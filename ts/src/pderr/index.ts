@@ -33,9 +33,9 @@ import { ConnectError, Code } from '@connectrpc/connect'
 
 import { BadRequestSchema, ErrorInfoSchema } from '../../gen/google/rpc/error_details_pb.js'
 
-// Not payday's: the detail is `google.rpc`'s, and the query engine reads it of
+// Not payday's: the detail is `google.rpc`'s, and the query layer reads it of
 // any server's refusal.
-export { retryAfter } from '../query/engine/faults.js'
+export { retryAfter } from '@protobuf-orm/runtime/query'
 
 /** Violation is one field of a request that was not acceptable. */
 export interface Violation {

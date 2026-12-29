@@ -2,9 +2,10 @@
  * The local store, which is layer 3 of the client and the last layer payday
  * takes a position on.
  *
- * It is opened over the declarations `pd gen --ts` writes, and everything it
- * does is written once rather than per entity -- see [EntityDesc] for why that
- * is the whole design.
+ * It is `@protobuf-orm/runtime`'s, opened over the declarations `pd gen --ts`
+ * writes. What is payday's is what is in this directory: what else a declaration
+ * says ([EntityDesc]), whose store it is ([identityOf]), and a device several
+ * people take turns at ([DeviceQueue]).
  *
  *   import { Store } from '@lesomnus/payday/store'
  *   import { entities, Robot } from './gen/entities.js'
@@ -22,15 +23,14 @@
  * @module
  */
 
-export { Store, WRITES, roundtrip } from './store.js'
-export type { Key, Opts } from './store.js'
-export { Writes } from './writes.js'
+export { Store } from './store.js'
+export type { Disk, Opts, Queue, Queued } from './store.js'
 export { identityOf } from './identity.js'
-export { key, bytes } from './desc.js'
-export type { EntityDesc, RefDesc, Row } from './desc.js'
-export { flatten, newer } from './flat.js'
-export type { Selected } from './flat.js'
-export type { Changes, Disk, Held, Hold, Queue, Queued, Refusal } from './disk.js'
+export type { EntityDesc } from './desc.js'
 
 export { DeviceQueue } from './device.js'
 export type { DeviceOpts, Presence, Representation } from './device.js'
+
+// The rest of the ORM's store, as it is.
+export { bytes, flatten, key, newer, roundtrip, Writes, WRITES } from '@protobuf-orm/runtime/store'
+export type { Change, Changes, Held, Hold, Key, KeyValue, RefDesc, Refusal, Row, Selected } from '@protobuf-orm/runtime/store'

@@ -17,6 +17,11 @@ export default defineConfig({
 	resolve: { dedupe: ['react', 'react-dom'] },
 
 	test: {
+		// `@protobuf-orm/runtime` is in the linked package's own `node_modules`,
+		// and vitest leaves what is in one to Node, which dedupes nothing and
+		// looks for React from there. Inlined, its hooks get the one above.
+		server: { deps: { inline: ['@protobuf-orm/runtime'] } },
+
 		// The Go server the two server-backed files send bytes to, built once
 		// before any worker starts rather than by each of them under a
 		// deadline. See `src/testsrv.ts`.

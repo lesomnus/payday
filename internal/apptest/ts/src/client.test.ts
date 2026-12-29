@@ -276,6 +276,6 @@ describe('what the server actually sends', () => {
 
 		// And the reference is kept, which is the other half: the row knows
 		// which tenant it is in without holding a copy of it.
-		expect(store.row(Robot.typeName, made.id)?.['tenantId']).toBeTypeOf('string')
+		expect(store.row(Robot.typeName, made.id)?.['tenant']).toBeTypeOf('string')
 	})
 })

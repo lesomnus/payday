@@ -53,8 +53,7 @@ describe('a store holds rows and not replies', () => {
 		const row = store.row(Robot.typeName, v.id)
 		expect(row).toBeDefined()
 		expect(row?.alias).toBe('arm-01')
-		expect(row?.['tenant']).toBeUndefined()
-		expect(row?.['tenantId']).toBeTypeOf('string')
+		expect(row?.['tenant']).toBe(key(v.tenant!.id))
 
 		// And the tenant is a row of its own, once, in its own table -- which is
 		// what makes a rename land everywhere rather than in one of six copies.
@@ -135,8 +134,8 @@ describe('two answers about one row are put in order', () => {
 
 		const row = store.row(Robot.typeName, v.id)
 		expect(row?.alias).toBe('renamed')
-		expect(row?.['tenantId']).toBeTypeOf('string')
-		expect(row?.['tenantId']).not.toBe('')
+		expect(row?.['tenant']).toBeTypeOf('string')
+		expect(row?.['tenant']).not.toBe('')
 	})
 
 	it('a reference-only neighbour does not replace the whole one', () => {
@@ -196,8 +195,8 @@ describe('a reply says what it was asked', () => {
 			// the message reads there is its default, and the store does not
 			// take that for an answer.
 			expect(row?.keeper).toBe('ops@example.com')
-			expect(row?.['cellId']).toBe(key(v.cell!.id))
-			expect(row?.['tenantId']).toBe(key(v.tenant!.id))
+			expect(row?.['cell']).toBe(key(v.cell!.id))
+			expect(row?.['tenant']).toBe(key(v.tenant!.id))
 			expect(store.get<RobotMsg>(Robot.typeName, v.id)?.dateAttested?.seconds).toBe(v.dateAttested?.seconds)
 		})
 	}
@@ -209,7 +208,7 @@ describe('a reply says what it was asked', () => {
 		store.answer(Robot.typeName, selected({ cell: {}, dateAttested: true, dateUpdated: true }), thin(v, t2))
 
 		const row = store.row(Robot.typeName, v.id)
-		expect(row).not.toHaveProperty('cellId')
+		expect(row).not.toHaveProperty('cell')
 		expect(row).not.toHaveProperty('dateAttested')
 
 		// Read back as the message, they are unset rather than empty.
@@ -219,7 +218,7 @@ describe('a reply says what it was asked', () => {
 
 		// And what it did not ask for is what it was.
 		expect(row?.keeper).toBe('ops@example.com')
-		expect(row?.['tenantId']).toBe(key(v.tenant!.id))
+		expect(row?.['tenant']).toBe(key(v.tenant!.id))
 	})
 
 	it('asks for every column with `all`, and for an edge only as its reference', () => {
@@ -234,7 +233,7 @@ describe('a reply says what it was asked', () => {
 		const row = store.row(Robot.typeName, v.id)
 		expect(row?.alias).toBe('renamed')
 		expect(row?.keeper).toBe('')
-		expect(row).not.toHaveProperty('cellId')
+		expect(row).not.toHaveProperty('cell')
 		expect(row).not.toHaveProperty('dateAttested')
 	})
 
@@ -249,8 +248,8 @@ describe('a reply says what it was asked', () => {
 		const row = store.row(Robot.typeName, v.id)
 		expect(row?.alias).toBe('renamed')
 		expect(row?.keeper).toBe('')
-		expect(row).not.toHaveProperty('cellId')
-		expect(row).not.toHaveProperty('tenantId')
+		expect(row).not.toHaveProperty('cell')
+		expect(row).not.toHaveProperty('tenant')
 		expect(row).not.toHaveProperty('dateAttested')
 	})
 
@@ -261,11 +260,11 @@ describe('a reply says what it was asked', () => {
 		const w = create(RobotSchema, { ...v, dateUpdated: timestampFromDate(t2) })
 		w.dateAttested = undefined
 		w.cell = undefined
-		store.apply(Robot.typeName, [{ id: v.id, value: w }])
+		store.apply(Robot.typeName, [{ key: v.id, value: w }])
 
 		const row = store.row(Robot.typeName, v.id)
 		expect(row).not.toHaveProperty('dateAttested')
-		expect(row).not.toHaveProperty('cellId')
+		expect(row).not.toHaveProperty('cell')
 		expect(row?.keeper).toBe('ops@example.com')
 	})
 
@@ -288,8 +287,8 @@ describe('a reply says what it was asked', () => {
 		// alias and nothing else.
 		const row = store.row(Cell.typeName, c.id)
 		expect(row?.alias).toBe('bay-2')
-		expect(row?.['tenantId']).toBe(key(tenant))
-		expect(row?.['withinId']).toBe(key(outer))
+		expect(row?.['tenant']).toBe(key(tenant))
+		expect(row?.['within']).toBe(key(outer))
 	})
 
 	it('does not write a neighbour that came back as its key alone', () => {
@@ -303,7 +302,7 @@ describe('a reply says what it was asked', () => {
 		v.cell = create(CellSchema, { id: c.id })
 		store.answer(Robot.typeName, selected({ dateUpdated: true, cell: { alias: true } }), v)
 
-		expect(store.row(Robot.typeName, v.id)?.['cellId']).toBe(key(c.id))
+		expect(store.row(Robot.typeName, v.id)?.['cell']).toBe(key(c.id))
 		expect(store.row(Cell.typeName, c.id)?.alias).toBe('bay-1')
 	})
 
@@ -317,14 +316,14 @@ describe('a reply says what it was asked', () => {
 
 		const row = store.row(Robot.typeName, v.id)
 		expect(row?.alias).toBe('arm-01')
-		expect(row?.['cellId']).toBe(key(v.cell!.id))
+		expect(row?.['cell']).toBe(key(v.cell!.id))
 	})
 })
 
 describe('a watch keeps it up to date', () => {
 	it('writes what an item carries', () => {
 		const v = robot('arm-01', new Date())
-		store.apply(Robot.typeName, [{ id: v.id, value: v }])
+		store.apply(Robot.typeName, [{ key: v.id, value: v }])
 
 		expect((store.get<RobotMsg>(Robot.typeName, v.id))?.alias).toBe('arm-01')
 	})
@@ -336,7 +335,7 @@ describe('a watch keeps it up to date', () => {
 		// Which is the whole of how a removal is said: the row is named, the
 		// value is not there, and the RPC that did it says what happened. There
 		// is no tombstone to recognise.
-		store.apply(Robot.typeName, [{ id: v.id }])
+		store.apply(Robot.typeName, [{ key: v.id }])
 
 		expect(store.get(Robot.typeName, v.id)).toBeUndefined()
 	})
@@ -514,7 +513,7 @@ describe('a change tells whoever is drawing it', () => {
 		let told = 0
 		store.subscribe([store.rowKey(Robot.typeName, v.id)], () => told++)
 
-		store.apply(Robot.typeName, [{ id: v.id }])
+		store.apply(Robot.typeName, [{ key: v.id }])
 
 		expect(told).toBe(1)
 		expect(store.get(Robot.typeName, v.id)).toBeUndefined()
@@ -528,7 +527,7 @@ describe('a change tells whoever is drawing it', () => {
 		const off = store.subscribe([store.rowKey(Robot.typeName, v.id)], () => told++)
 		off()
 
-		store.apply(Robot.typeName, [{ id: v.id }])
+		store.apply(Robot.typeName, [{ key: v.id }])
 
 		expect(told).toBe(0)
 	})

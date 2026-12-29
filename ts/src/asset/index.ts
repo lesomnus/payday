@@ -89,7 +89,7 @@ export { pick, type Sized } from './image.js'
 
 // The whole of what this module needs from a browser, declared rather than by
 // putting `DOM` in `lib`: Node and a worker have them too. See
-// `store/idb.ts` for the same reasoning.
+// `sandbox/index.ts` for the same reasoning.
 
 /** BlobLike is a `Blob`, a `File`, or anything else with bytes and a type. */
 export interface BlobLike {

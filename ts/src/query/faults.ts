@@ -1,7 +1,8 @@
 /** How the query engine reads a payday server's refusals. */
 
+import { fateOf, retryAfter, unjudged, type Faults } from '@protobuf-orm/runtime/query'
+
 import { Reason, reasonOf } from '../pderr/index.js'
-import { fateOf, retryAfter, unjudged, type Faults } from './engine/index.js'
 
 /**
  * faults is the engine's own reading, and one thing more: a stream payday ended

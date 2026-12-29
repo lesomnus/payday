@@ -7,9 +7,10 @@
 import { useMemo, useSyncExternalStore } from 'react'
 
 import { create, type DescMessage, type DescMethodUnary, type Message, type MessageInitShape, type MessageShape } from '@bufbuild/protobuf'
+import { keyOf } from '@protobuf-orm/runtime'
 
 import type { Entry, Queries } from '../query/index.js'
-import { key } from '../store/index.js'
+import type { Store } from '../store/index.js'
 import { useApp } from './index.js'
 
 /** Row is a row of what a `List` answers. */
@@ -54,16 +55,16 @@ export function useList<I extends DescMessage, O extends DescMessage>(
 	method: DescMethodUnary<I, O>,
 	input: MessageInitShape<I>,
 ): List<Row<O>> {
-	const { queries } = useApp()
+	const { store, queries } = useApp()
 
 	// Asked for here so that it is the key which says "the same question", as
 	// in [useQuery]. It is the first page's own entry.
 	const { key: at } = queries.get(method, input)
 
 	const [subscribe, snapshot] = useMemo(
-		() => pagesOf(queries, method, input),
+		() => pagesOf(store, queries, method, input),
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[queries, at],
+		[store, queries, at],
 	)
 
 	return useSyncExternalStore(subscribe, snapshot, snapshot) as List<Row<O>>
@@ -77,6 +78,7 @@ interface Page {
 
 /** pagesOf is the pages of one list, as `useSyncExternalStore` takes them. */
 function pagesOf(
+	store: Store,
 	queries: Queries,
 	method: DescMethodUnary,
 	input: MessageInitShape<DescMessage>,
@@ -120,7 +122,8 @@ function pagesOf(
 		const items = new Map<unknown, Message>()
 		for (const p of missing ? [...got, ...whole.slice(got.length - 1)] : got) {
 			for (const v of answerOf(p.entry)?.items ?? []) {
-				const id = key((v as unknown as { id?: Uint8Array }).id) || v
+				const desc = store.entities.get(v.$typeName)
+				const id = (desc && keyOf(desc, v)) ?? v
 				if (!items.has(id)) items.set(id, v)
 			}
 		}
