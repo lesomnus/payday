@@ -20,9 +20,15 @@ import (
 // the runtime from one and packs it into payday's own package
 // (`bundleDependencies`), which is why an app installs nothing from git.
 //
-// Nothing else holds the two to one commit, and one moved alone still builds:
-// the page then reads declarations a later or an earlier generator wrote, and
-// what is wrong with them is found in a browser.
+// Nothing else holds the two to one commit. Where the shape of a declaration
+// changed between them, `tsc` refuses the generated file, which is held to the
+// runtime's `EntityDesc`. Where only what a property means did, everything
+// builds: the page reads what a later or an earlier generator wrote, and what
+// is wrong with it is found in a browser.
+//
+// This holds payday's own two. An app's generator is its own go.mod's, and
+// `go get -tool` with no version takes the newest commit of that repository's
+// main, while the runtime an app has is the one in the payday it installed.
 //
 // To move both to commit <c> of github.com/protobuf-orm/protoc-gen-orm-ts:
 //
