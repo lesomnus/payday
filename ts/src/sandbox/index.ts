@@ -88,9 +88,8 @@ export type { AbortSignal, Boot, Mode, State } from './shared.js'
 
 // The two globals this module needs from a page, declared rather than by
 // putting `DOM` in `lib` -- which would make every browser global compile in a
-// package that also runs in a worker and in Node. `store/idb.ts` does the same
-// with IndexedDB, and the list is also the documentation of how little is being
-// asked for: a way to resolve a relative URL against the document.
+// package that also runs in a worker and in Node. The list is also the
+// documentation of how little is being asked for: a way to resolve a relative URL against the document.
 interface URL {
 	readonly href: string
 }

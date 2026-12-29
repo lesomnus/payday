@@ -76,6 +76,7 @@
         "github.com/protobuf-orm/protoc-gen-orm-ent/runtime",
         "github.com/protobuf-orm/protoc-gen-orm-go",
         "github.com/protobuf-orm/protoc-gen-orm-service",
+        "github.com/protobuf-orm/protoc-gen-orm-ts",
         "github.com/rivo/uniseg",
         "github.com/stretchr/testify",
         "github.com/tidwall/btree",

@@ -158,7 +158,7 @@ describe('a list that grows', () => {
 		act(() => app.store.put(Robot.typeName, robot('renamed', rows[2]!.id)))
 		expect(names()).toBe('a b renamed d')
 
-		act(() => app.store.apply(Robot.typeName, [{ id: rows[0]!.id }]))
+		act(() => app.store.apply(Robot.typeName, [{ key: rows[0]!.id }]))
 		expect(names()).toBe('b renamed d')
 	})
 

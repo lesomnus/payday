@@ -58,7 +58,7 @@ const DgramFloor = "0.1.4"
 // there from 0.1.14; the sandbox's page is the app's page, though, and that one
 // has a floor in [Floors], so this is no lower: the step sets the range in the
 // app's package.json, and a lower one would take the page below it.
-const PageFloor = "0.2.0"
+const PageFloor = "0.3.0"
 
 // Sandbox is `pd sandbox init` -- the files an app needs to run itself in a
 // page, written once and then the app's.

@@ -78,7 +78,7 @@ import type { Sandbox } from './index.js'
 import { SandboxLink } from './link.js'
 
 // What this module needs from a page, declared rather than by putting `DOM` in
-// `lib` -- see `index.ts` and `store/idb.ts` for why. Each is in a page, a
+// `lib` -- see `index.ts` for why. Each is in a page, a
 // worker and Node, and the list is also the documentation of how little is
 // asked for.
 export interface AbortSignal {

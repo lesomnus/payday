@@ -31,7 +31,11 @@
 
 import { ConnectError, Code } from '@connectrpc/connect'
 
-import { BadRequestSchema, ErrorInfoSchema, RetryInfoSchema } from '../../gen/google/rpc/error_details_pb.js'
+import { BadRequestSchema, ErrorInfoSchema } from '../../gen/google/rpc/error_details_pb.js'
+
+// Not payday's: the detail is `google.rpc`'s, and the query layer reads it of
+// any server's refusal.
+export { retryAfter } from '@protobuf-orm/runtime/faults'
 
 /** Violation is one field of a request that was not acceptable. */
 export interface Violation {
@@ -185,19 +189,4 @@ export function reasonOf(err: unknown): Reason | undefined {
 
 	const v = err.findDetails(ErrorInfoSchema).find((v) => v.domain === DOMAIN)
 	return v?.reason as Reason | undefined
-}
-
-/**
- * retryAfter is how long to wait, in milliseconds, before the same call is
- * made again, and undefined for a refusal that waiting does not answer.
- *
- * Rounded up: a call made a fraction of a millisecond early is refused again.
- */
-export function retryAfter(err: unknown): number | undefined {
-	if (!(err instanceof ConnectError)) return undefined
-
-	const d = err.findDetails(RetryInfoSchema)[0]?.retryDelay
-	if (d === undefined) return undefined
-
-	return Math.max(0, Number(d.seconds) * 1000 + Math.ceil(d.nanos / 1e6))
 }

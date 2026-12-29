@@ -24,7 +24,7 @@ whose `src/` holds four TypeScript files, and only the last of them is yours:
 
 | | |
 | --- | --- |
-| `gen/` | messages, service descriptors, `domains.ts`, one `entities.ts` declaration per entity, and `events.ts`, the registry of what the app's events hold |
+| `gen/` | messages, service descriptors, `domains.ts`, one declaration per entity in `entities.ts`, which adds what is payday's to the ORM's in `entities.g.ts`, and `events.ts`, the registry of what the app's events hold |
 | `src/client.ts` | `createClient` per service — for a script, or a one-off call |
 | `src/store.ts` | the store and the queries a page reads through — §2 |
 | `src/main.tsx` | the transport, the credential, the file client beside the transport (§9), and the `Provider` around the page — §2 |
@@ -303,6 +303,30 @@ component is drawing stays; a field a query did ask for and was answered without
 
 `undefined` means nothing has it, which is the cue to go and ask.
 
+A page with no component to draw in reads the same from the store.
+`store.get(Robot.typeName, id)` is the message, and `store.row(Robot.typeName, id)`
+is the row as it is held: every field under its own name, `bytes` as hex, and an
+edge as the key of the row it names, so `row.tenant` is what
+`store.row(Tenant.typeName, row.tenant)` takes.
+
+### Naming a row, and writing a patch
+
+`@lesomnus/payday/orm` has what follows from a declaration and a row, so that a
+page does not write a reference or a version by hand:
+
+```ts
+import { patchOf, refOf } from '@lesomnus/payday/orm'
+
+refOf(Robot, robot) // { key: { case: 'id', value: robot.id } }, a RobotRef
+patchOf(Robot, RobotPatchRequestSchema, robot, { alias: 'arm-02' }, { clear: ['cell'] })
+```
+
+`patchOf` names the row, sets the fields it is given, clears the ones in `clear`,
+and requires the version `robot` was read at; a row read without one is refused
+here. `keyOf`, `refsOf`, `picks`, `versioned` and `uuid` are beside them, and
+`Patch` itself is one of the [general writes](server.md#4-the-interceptors) a server closes to
+callers unless it says otherwise.
+
 ### A list that grows
 
 `useQuery` over a `List` is one page of it. `useList` is as many as were asked
@@ -387,16 +411,12 @@ What happens next is not written down anywhere:
   being drawn; an idle query re-reads when something draws it again.
 - **An `Erase` answers `{ erased: bool }`** — whether this call was the one that
   erased — and never says *what* it erased, so the subject is read from the
-  *request*. A row the request named by `id`, on an entity with a version field,
-  leaves every list drawing it before the round trip is over. A row named by an
-  alias leaves when the re-read answers, one round trip later: an alias says
-  which row to the server and not to this side.
-
-That version field is the same one a `watch:` is refused without, so an entity
-with a list a page draws usually has it. Without one the store cannot tell a row
-it deleted from a row it was never given — a neighbour that arrived as a bare
-reference is exactly that — so it keeps drawing the copy the answer carried
-until the re-read lands.
+  *request*. The row it named leaves every answer drawing it, a `Get` included, as
+  soon as the `Erase` is answered. Named by an alias or a slug, it is the one row
+  held here under that name. When there is none, or more than one, or the answer is
+  `erased: false`, nothing here can say which row it was: no row is taken away, and
+  every query being drawn that has a row of that entity is read again, a `Get`
+  included.
 
 ### A run of writes
 
@@ -621,8 +641,12 @@ holds on all the same, the sweep leaves the mirror for next time, and
 `openDisk` fails saying another page holds it, rather than waiting for as long
 as that tab is open.
 
-The schema stamp is a digest of field numbers, names and kinds, so nobody has to
-remember to bump a version: change the schema and the mirror is discarded.
+The schema stamp is a digest of each entity's key, version and edges, and of its
+fields' numbers, names and types, so nobody has to remember to bump a version:
+change the schema and the mirror is discarded.
+
+The databases are `payday/<name>:<identity>`, and `payday-queue/<name>:<identity>`
+for a `DeviceQueue`, each half escaped as `encodeURIComponent` does it.
 
 ---
 
@@ -647,7 +671,10 @@ being made.
 
 **No entity-specific generated code.** `gen/entities.ts` is declarations only —
 the normalizing, reconciling and watch-applying is one runtime that reads those
-with the protobuf descriptors.
+with the protobuf descriptors. What the ORM's schema says of an entity — its key,
+version, edges and contract — is written by `protoc-gen-orm-ts` in
+`gen/entities.g.ts`; `entities.ts` adds the domain, the alias and the secrets,
+and is the one a page imports.
 
 ---
 

@@ -805,6 +805,12 @@ for `crossOriginIsolated` to be true at all.
 The design's centre of gravity: **the calling code does not know whether an
 answer is local or remote.**
 
+The store, the query layer and the hooks are the ORM's, `@protobuf-orm/runtime`,
+which `@lesomnus/payday` carries inside it. What is payday's on top is what a call
+says of its caller, the `Watch` that keeps a query current, what a refusal means,
+a device's queue, and the panel. An app imports payday's entries and not the
+runtime: two copies of it would be two React contexts.
+
 `payday/query` sits where the call goes, so it knows what was drawn from what.
 When a row changes, everything that drew it re-renders. There are no
 declarations — what a render asked for *is* its dependency.
@@ -826,12 +832,11 @@ lives on any row. So the query layer mirrors its own answers under the same
 identity (`Store.blob`), and restoration is **synchronous** — a reopened page
 draws the list on its first frame.
 
-The mirror is stamped with a digest of each entity's name and version field, and
-of its fields' numbers, names and kinds — scalar, enum, message, list or map. A
-mismatch throws the whole mirror away rather than reinterpreting it: an old
-shape read back as the current one is a screen that is wrong with nothing having
-failed. A change within a kind is not in the digest — an `int64` made a
-`string`, another enum or message type, a field inside a nested message — so a
+The mirror is stamped with a digest of each entity's name, key, version field and
+edges, and of its fields' numbers, names and types. A mismatch throws the whole
+mirror away rather than reinterpreting it: an old shape read back as the current
+one is a screen that is wrong with nothing having failed. A change inside a
+message a row keeps whole, or to the values of an enum, is not in the digest, so a
 mirror written before one is kept.
 
 ### A reply says what it was asked

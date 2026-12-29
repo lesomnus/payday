@@ -97,6 +97,27 @@ the protos its generators were built against, and the generators are built
 against `go.mod` (payday#518). `TestPaydaysBufLockIsTheProtosItsGoModRequires`
 fails when a pinned commit's files are not the Go module's.
 
+`go.mod`'s `github.com/protobuf-orm/protoc-gen-orm-ts` and the commit
+`ts/package.json` installs `@protobuf-orm/runtime` from move together as well.
+The generator writes each entity's declaration and the runtime reads it -- the
+runtime is the page's store, its query engine and the hooks under payday's, and
+`ts/src/store`, `ts/src/query` and `ts/src/react` hold only what payday adds to
+them. Neither has a release while the runtime's API is still moving, so each is
+named at a commit of that one repository, and the runtime is packed into
+payday's own package for an app to install nothing from git.
+`TestThePagesRuntimeIsOfTheGeneratorGoModRequires` fails when the two are not
+one commit, and says how to move both. To try a checkout of that repository
+before a commit of it exists:
+
+```sh
+go work edit -replace github.com/protobuf-orm/protoc-gen-orm-ts=<checkout>   # the generator
+(cd <checkout> && npm ci && npm pack --pack-destination /tmp)                 # the runtime,
+npm --prefix ts install --no-save /tmp/protobuf-orm-runtime-*.tgz             # as it would be installed
+```
+
+`git checkout go.work` and `npm --prefix ts ci` put the pinned ones back, and
+neither is committed as it was tried.
+
 ## Until v1.0.0, nothing is kept for an earlier payday
 
 The owner decided it on 2026-12-22: until v1.0.0 payday keeps nothing for an
@@ -149,8 +170,8 @@ before (`steps` in `valid/store.go`); the comment on the constant says when.
 | `internal/pdcli/` | the `pd` command, and `template/` is what `pd new` writes |
 | everything else at the root | a runtime package; the package comment is its documentation |
 
-Upstream generators are `github.com/protobuf-orm/protoc-gen-orm-service` and
-`protoc-gen-orm-ent`; `internal/apptest` is the app payday is tried against and
+Upstream generators are `github.com/protobuf-orm/protoc-gen-orm-service`,
+`protoc-gen-orm-ent` and, for a page, `protoc-gen-orm-ts`; `internal/apptest` is the app payday is tried against and
 is the one in this repository.
 
 ## Documentation

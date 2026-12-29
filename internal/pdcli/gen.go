@@ -1290,6 +1290,15 @@ func (g Gen) Ts(ctx context.Context) error {
 			ErrBelowFloor, strings.Join(names, ", "))
 	}
 
+	// And protoc-gen-orm-ts, which is a tool of the app's and not of its page:
+	// an app from before `pd gen --ts` ran it has no directive for it, and is
+	// told which one rather than handed what buf makes of `go: no such tool`.
+	if have, err := goTools(ctx, app.Work); err != nil {
+		return err
+	} else if !have[tsTool] {
+		return fmt.Errorf("%w: go get -tool %s", ErrNoTsTool, tsTool)
+	}
+
 	g.say("pd: typescript, with %s", plugin)
 
 	// Into a staging directory, as [Gen.code] does, so that a generation that
@@ -1330,8 +1339,9 @@ func (g Gen) Ts(ctx context.Context) error {
 }
 
 // tsImport is the `.g` inside a module specifier, which is the same substring
-// that is in the file name and is replaced with it.
-var tsImport = regexp.MustCompile(`_svc\.g(_pb\.js")`)
+// that is in the file name and is replaced with it. protobuf-es quotes a
+// specifier with `"` and protoc-gen-orm-ts with `'`.
+var tsImport = regexp.MustCompile(`_svc\.g(_pb\.js["'])`)
 
 func renameTs(root string) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -1360,6 +1370,10 @@ func renameTs(root string) error {
 
 // ErrNoTsPlugin is a working copy with no protobuf-es to generate with.
 var ErrNoTsPlugin = errors.New("protoc-gen-es is not installed")
+
+// ErrNoTsTool is an app that has a page and not the tool that declares its
+// entities to it.
+var ErrNoTsTool = errors.New("protoc-gen-orm-ts, which `pd gen --ts` runs, is not a tool of this app")
 
 // ErrBelowFloor is a page whose generator, or the runtime its code imports, is
 // older than the oldest this payday builds with (see [Floors]).

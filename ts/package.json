@@ -1,6 +1,6 @@
 {
 	"name": "@lesomnus/payday",
-	"version": "0.2.1",
+	"version": "0.3.0",
 	"description": "The client half of a payday app: the identifier and the slug a row is named by, a local store of what one caller may see, and reads that keep themselves up to date",
 	"license": "Apache-2.0",
 	"author": "lesomnus",
@@ -42,6 +42,10 @@
 			"import": "./dist/src/pdpb.js"
 		},
 		"./package.json": "./package.json",
+		"./orm": {
+			"types": "./dist/src/orm.d.ts",
+			"import": "./dist/src/orm.js"
+		},
 		"./store": {
 			"types": "./dist/src/store/index.d.ts",
 			"import": "./dist/src/store/index.js"
@@ -107,6 +111,12 @@
 		"prepack": "npm run check && npm run test && npm run build",
 		"gen": "cd .. && buf generate --template buf.gen.ts.yaml && buf generate --template buf.gen.ts.rpc.yaml buf.build/googleapis/googleapis --path google/rpc/error_details.proto"
 	},
+	"dependencies": {
+		"@protobuf-orm/runtime": "github:protobuf-orm/protoc-gen-orm-ts#21993790f175c9e04f4eef015ca0ecfa83d0675f"
+	},
+	"bundleDependencies": [
+		"@protobuf-orm/runtime"
+	],
 	"devDependencies": {
 		"@bufbuild/protobuf": "^2.12.1",
 		"@bufbuild/protoc-gen-es": "^2.13.0",

@@ -30,8 +30,7 @@ import type { Schema } from './jsonschema.js'
  *
  * A type-only import would be a devDependency on fifteen megabytes for four
  * signatures, and this list is also the documentation of how little is being
- * used -- `store/idb.ts` and `sandbox/index.ts` do the same for the browser
- * globals they need.
+ * used -- `sandbox/index.ts` does the same for the browser globals it needs.
  */
 export interface MonacoLike {
 	/** Monaco base CSS when the page serves it from an unreadable cross-origin sheet. */

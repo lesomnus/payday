@@ -4,7 +4,7 @@
  * @module
  */
 
-import { digest } from './digest.js'
+import { digest } from '@protobuf-orm/runtime/store'
 
 /**
  * identityOf is a credential as a store name: a digest of it, and never it.

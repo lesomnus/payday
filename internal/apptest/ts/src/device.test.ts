@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { create, type MessageShape } from '@bufbuild/protobuf'
+import { create, toBinary, type MessageShape } from '@bufbuild/protobuf'
 import { Code, ConnectError, createRouterTransport, type Transport } from '@connectrpc/connect'
 import { describe, expect, it } from 'vitest'
 import { pdid } from '@lesomnus/payday'
@@ -55,7 +55,7 @@ describe('device-owned effects', () => {
 		await storeA.forget()
 		await storeA.close()
 		expect(device.writes.all()).toHaveLength(1)
-		await expect(queriesA.send(RobotService.method.add, { alias: 'after-signout' })).rejects.toThrow('operator is done')
+		await expect(queriesA.send(RobotService.method.add, { alias: 'after-signout' })).rejects.toThrow('caller is done')
 		device.close()
 
 		device = new DeviceQueue({ ...at, disk: await openQueue(at) })
@@ -111,6 +111,26 @@ describe('device-owned effects', () => {
 		expect(device.writes.all()).toHaveLength(1)
 		expect(device.writes.all()[0]?.refused?.code).toBe(Code.PermissionDenied)
 		expect(qb.writes()).toHaveLength(0)
+		await device.forget()
+	})
+
+	it('refuses a kept write that does not say who made it, and sends the one behind it', async () => {
+		const device = new DeviceQueue({ name: 'unsaid', identity: 'station' })
+		const a = await device.represent({ reference: 'a', subject: 'person-a' })
+		const sent: string[] = []
+		const transport = createRouterTransport((router) => router.service(RobotService, {
+			add(req) { sent.push(req.alias); return create(RobotSchema, { id: req.id, alias: req.alias }) },
+		}))
+		const queries = new Queries(Store.open(entities, { name: 'unsaid', identity: a.identity }), transport, entities, { representation: a })
+		const method = RobotService.method.add
+		const input = toBinary(method.input, create(method.input, { id: pdid.newId(RobotDomain).bytes, alias: 'unsaid' }))
+		await device.writes.add({ id: '0', method: `${RobotService.typeName}/${method.name}`, input, at: Date.now() })
+
+		await queries.send(method, { id: pdid.newId(RobotDomain).bytes, alias: 'said' })
+		await queries.flush()
+		expect(sent).toEqual(['said'])
+		expect(device.writes.all()).toHaveLength(1)
+		expect(device.writes.all()[0]?.refused).toEqual({ code: Code.DataLoss, message: 'device write has no original presence', details: [] })
 		await device.forget()
 	})
 

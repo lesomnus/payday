@@ -100,9 +100,15 @@ var tools = []string{
 	"github.com/protobuf-orm/protoc-gen-orm-service",
 	"github.com/protobuf-orm/protoc-gen-orm-go",
 	"github.com/protobuf-orm/protoc-gen-orm-ent",
+	tsTool,
 	"github.com/lesomnus/payday/cmd/protoc-gen-pd",
 	"github.com/protobuf-orm/ent/cmd/ent",
 }
+
+// tsTool is the one of [tools] that only `pd gen --ts` runs. An app `pd new`
+// writes has it, having a page; a backend that never had one is not told it is
+// missing.
+const tsTool = "github.com/protobuf-orm/protoc-gen-orm-ts"
 
 // deps are the buf modules an app's schema imports.
 var deps = []string{
@@ -127,8 +133,14 @@ func Doctor(ctx context.Context, l Layout) []Finding {
 	if err != nil {
 		vs = append(vs, Finding{What: fmt.Sprintf("cannot read this module's tools: %s", err), Fatal: true})
 	} else {
+		// An unreadable page is told of by [doctorVersions].
+		_, page, _ := Page(l)
+
 		var missing []string
 		for _, v := range tools {
+			if v == tsTool && !page {
+				continue
+			}
 			if !have[v] {
 				missing = append(missing, v)
 			}

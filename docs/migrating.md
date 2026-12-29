@@ -28,6 +28,110 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## The page's store, queries and hooks are the ORM's runtime
+
+**It applies to you** if your app has a page. They are `@protobuf-orm/runtime`'s
+now, which `@lesomnus/payday` carries inside it. The entries and the names a page
+imports are the same; what is different is below. After installing the release,
+`go tool pd gen --ts .` and `npm run build`: `tsc` finds the changes marked with it.
+
+**A row in the store has another shape.** Of `store.row`, `store.all` and the type
+`Row`; a message, from `store.get`, `useRow` or a query, is as it was.
+
+- A neighbour's key is under the edge's own name: `row.tenant`, and not
+  `row.tenantId`. `tsc` does not see this one, since a row's fields are `unknown`:
+  look for `Id` where a row is read.
+- `Row` has no `id` that is known to be there (`tsc`). Read the key with
+  `keyOf(Robot, row)` of `@lesomnus/payday/orm`.
+- `store.apply(typeName, [{ key, value }])`, where it was `{ id, value }` (`tsc`).
+
+**By hand, where you have them** (all `tsc`): `flatten` takes `store.entities` before
+the select, and `key` of an `EntityDesc` you wrote yourself is required.
+
+**Do not install `@protobuf-orm/runtime` beside payday.** Take what you need of it
+from `@lesomnus/payday/orm`. Another copy has a React context of its own, and its
+hooks find no `Provider`. If your `package.json` links payday from a directory,
+have vitest inline the runtime, `server: { deps: { inline: ['@protobuf-orm/runtime'] } }`,
+beside `resolve.dedupe` for `react`.
+
+**Mirrors.** Each one is thrown away the first time it is opened, as at a schema
+change, so the first page after the deploy waits for the server. Writes that were
+waiting stay and are sent. The name and the identity of a store are escaped in the
+name of its database and of its lock, as `encodeURIComponent` does it. An app whose
+`name` holds anything but letters, digits and `-_.!~*'()` therefore opens a new
+database: the old one, with the rows and the unsent writes in it, is neither read
+nor swept. Have pages send what they hold before the deploy, and delete
+`payday/<name>:<identity>` as it was with `indexedDB.deleteDatabase`.
+
+**What a page may see differently**, and was a defect:
+
+- A row that is erased leaves every answer drawing it at once, on an entity with
+  no version field too (payday#620). A drawn `Get` of one had kept it for good.
+- So does one erased by its alias or its slug (payday#627), where the page holds
+  just one row under that name. Where it cannot tell which row it was, every drawn
+  query with a row of that entity is read again, a `Get` included: a test that
+  counts calls sees those.
+- A `Get` that is refused `NotFound` has no `data`, where it kept what it last drew.
+- An entity's `oneof` is kept, where the store dropped it (payday#621).
+- A message inside a row reads its defaults after a reload, and not `undefined`
+  (payday#622).
+- `forget` while `hydrate` is on its way brings nothing back, and a row said to be
+  gone meanwhile and written again is not filled in from the mirror (payday#623).
+- A read answered after `store.forget()` stores nothing, where it put the rows back
+  (payday#626). Its entry is an `error`, a `ConnectError` of `Canceled`: a page that
+  draws errors while it signs out draws that one.
+- After `store.forget()` nothing is sent: a read is that same error, and `call`
+  rejects with it, where the call was made first. The message is
+  `query: this caller is done`, and was `this operator is done`: match the code.
+- A query nobody draws hears of its rows, so one drawn again does not show, for a
+  moment, a row erased meanwhile, an older state of one, or the rows of a caller who
+  signed out (payday#625).
+- Two answers whose versions are under a microsecond apart are put in order.
+
+**`Erase` is the contract's on the entity's own service alone.** One your app
+declares on another service takes no row out by itself: say so with
+`store.apply(typeName, [{ key }])`.
+
+**The panel's store tab** shows the row an edge names, where it showed `—`.
+
+## `pd gen --ts` runs `protoc-gen-orm-ts`
+
+**It applies to you** if your app has a page. What the ORM's schema says of an
+entity -- its key, version, edges, identifiers and contract -- is written by
+`protoc-gen-orm-ts`, in `ts/gen/entities.g.ts`, and `ts/gen/entities.ts` adds
+payday's fields to it. A page imports `entities.ts` as it did, and every
+declaration says what it said.
+
+It is a tool of the app, as the other generators are, and `pd gen --ts` refuses
+without it; `pd upgrade --payday` stops there too, having moved the Go half. The
+page's `@lesomnus/payday` has to be 0.3.0, whose `@lesomnus/payday/orm` the new
+file imports. `^0.2.x` in `ts/package.json` does not take 0.3.0 at an
+`npm update`: it is the floor, so `go tool pd upgrade` moves the page to
+`^0.3.0`, and `pd doctor` names one that is below it.
+
+```sh
+go get -tool github.com/protobuf-orm/protoc-gen-orm-ts
+go mod tidy
+go tool pd upgrade
+go tool pd gen --ts .
+```
+
+That moves `protobuf-orm` and `protoc-gen-orm-service` too where yours are
+older than what it asks for.
+
+## A write kept offline holds who made it and why under `meta`
+
+**It applies to you** if a page of yours uses `Queries.send` and somebody may
+hold a write it has not sent yet when you deploy, or if you read `Queued` from
+`@lesomnus/payday/store` yourself.
+
+`Queued.presence`, `Queued.reader` and `Queued.reason` are `presence`, `reader`
+and `reason` of `Queued.meta`. A page does not read them where an earlier one
+kept them: a write kept with a reason is sent without it, and one a
+`DeviceQueue` kept is refused `DataLoss` and not sent. Have devices send what
+they hold before you deploy the page. What `Queries.writes()` answers with is
+as it was.
+
 ## v0.2.1 (2026-12-27)
 
 The entry below is in this release, and `@lesomnus/payday` 0.2.1 with it. The rest

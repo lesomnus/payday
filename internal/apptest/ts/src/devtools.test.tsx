@@ -286,6 +286,28 @@ describe('the panel over a whole schema', () => {
 		expect(held).toContain('held-by-the-page')
 		expect(held, 'the server said arm-01 and the store did not hear it').not.toContain('arm-01')
 	})
+
+	it('says which row an edge of a held one names, and asks nobody what it is called', async () => {
+		const tenant = pdid.newId(TenantDomain)
+		const put = (alias: string) =>
+			store.put(Robot.typeName, create(RobotSchema, { id, alias: 'arm-01', tenant: create(TenantSchema, { id: tenant.bytes, alias }) }))
+
+		// With nothing but its key the tenant is no row here, so there is no
+		// name to show but the server's.
+		put('')
+		await mount()
+		await pick(Robot.typeName)
+		asked = []
+		await tab('store')
+		await settle()
+		expect(edge(Robot, 'tenant', 'held').textContent).toContain(tenant.toString().slice(-7))
+		expect(asked).toEqual([])
+
+		put('acme')
+		await tab('list')
+		await tab('store')
+		expect(text(Robot, 'tenant', 'held')).toBe('acme')
+	})
 })
 
 describe('the way past the wall', () => {

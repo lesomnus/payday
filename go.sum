@@ -163,6 +163,8 @@ github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828 h1:
 github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828/go.mod h1:dkteKuTW4jEsWi3GcItpwDVgN52XOKrYB7J/1DQb9IY=
 github.com/protobuf-orm/protoc-gen-orm-service v0.0.0-20261203111537-fbd22dfecfd7 h1:pmlNGI96U99qWLDV4j4iWqLp+g2U4t2+YElPmzIl6eA=
 github.com/protobuf-orm/protoc-gen-orm-service v0.0.0-20261203111537-fbd22dfecfd7/go.mod h1:CPaRbx/C/GN3BRjSh8J0RlF4QFUUb/ixg2rH+MJ2J/8=
+github.com/protobuf-orm/protoc-gen-orm-ts v0.0.0-20261229113158-21993790f175 h1:XUjEgbFBCIhkwcdZ1iYJmGomyJZ5CuLpv4vbD9O3cjw=
+github.com/protobuf-orm/protoc-gen-orm-ts v0.0.0-20261229113158-21993790f175/go.mod h1:pSOy/ow8Px0WIYXkV5Fqg7HYCMDsfbbYht+O3ktLB4Q=
 github.com/protocolbuffers/protoscope v0.0.0-20221109213918-8e7a6aafa2c9 h1:arwj11zP0yJIxIRiDn22E0H8PxfF7TsTrc2wIPFIsf4=
 github.com/protocolbuffers/protoscope v0.0.0-20221109213918-8e7a6aafa2c9/go.mod h1:SKZx6stCn03JN3BOWTwvVIO2ajMkb/zQdTceXYhKw/4=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=

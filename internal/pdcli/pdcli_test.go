@@ -383,6 +383,38 @@ func TestDoctorSaysWhatIsMissingBeforeBufDoes(t *testing.T) {
 	// generator: it is payday that pins the buf a generation runs and payday
 	// that fetches it, so there is nothing here for an app to be missing.
 	x.NotContains(said, "bufbuild/buf")
+
+	// And the one only `pd gen --ts` runs is asked of an app with a page.
+	const ts = "go get -tool github.com/protobuf-orm/protoc-gen-orm-ts"
+	x.NotContains(said, ts)
+
+	x.NoError(os.MkdirAll(filepath.Join(root, pdcli.DirTs), 0o755))
+	x.NoError(os.WriteFile(filepath.Join(root, pdcli.DirTs, "package.json"), []byte("{}\n"), 0o644))
+	said = ""
+	for _, v := range pdcli.Doctor(t.Context(), l) {
+		said += v.String() + "\n"
+	}
+	x.Contains(said, ts)
+}
+
+// TestATsGenerationSaysWhichToolIsMissing: an app generated before
+// protoc-gen-orm-ts was run has a page and no directive for it, and buf's word
+// for that is a plugin that failed.
+func TestATsGenerationSaysWhichToolIsMissing(t *testing.T) {
+	x := require.New(t)
+
+	root := app(t, "github.com/acme/thing")
+	entity(t, root, "thing.proto", "github.com/acme/thing")
+	at := filepath.Join(root, pdcli.DirTs, "node_modules", ".bin", "protoc-gen-es")
+	x.NoError(os.MkdirAll(filepath.Dir(at), 0o755))
+	x.NoError(os.WriteFile(at, []byte("#!/bin/sh\nexit 1\n"), 0o755))
+
+	l, err := pdcli.Discover(root)
+	x.NoError(err)
+
+	err = pdcli.Gen{Layout: l}.Ts(t.Context())
+	x.ErrorIs(err, pdcli.ErrNoTsTool)
+	x.ErrorContains(err, "go get -tool github.com/protobuf-orm/protoc-gen-orm-ts")
 }
 
 // TestAnOverlayForNothingIsFound is the one that would otherwise be silent.

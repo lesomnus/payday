@@ -58,7 +58,7 @@ func TestTheDoctorSaysWhatIsBelowAFloor(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "proto", "app"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "ts"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "ts", "package.json"),
-		[]byte(`{"dependencies": {"@lesomnus/payday": "^0.1.15"}, "devDependencies": {"typescript": "~5.8.3", "vite": "^7.2.0"}}`), 0o644))
+		[]byte(`{"dependencies": {"@lesomnus/payday": "^0.2.1"}, "devDependencies": {"typescript": "~5.8.3", "vite": "^7.2.0"}}`), 0o644))
 
 	l, err := Discover(root)
 	require.NoError(t, err)
@@ -77,12 +77,11 @@ func TestTheDoctorSaysWhatIsBelowAFloor(t *testing.T) {
 	require.Contains(t, named[0].What, "typescript 5.8.3, older than 5.9.3")
 	require.Equal(t, "go tool pd upgrade", named[0].Fix)
 
-	// A page on the last 0.1, whose range does not take 0.2.0, is told so, and
+	// A page on the last 0.2, whose range does not take 0.3.0, is told so, and
 	// why, and how to move -- not stopped.
 	require.Len(t, payday, 1, "%+v", payday)
-	require.Equal(t, "ts has @lesomnus/payday 0.1.15, older than 0.2.0 -- payday's half of the page: "+
-		"on an older one files are sent to `/assets/`, where a server on its default serves them at `/files/`, "+
-		"and there is no `pdid.formerly`, which `ts/gen/domains.ts` calls where the schema has a `formerly:`",
+	require.Equal(t, "ts has @lesomnus/payday 0.2.1, older than 0.3.0 -- payday's half of the page: "+
+		"on an older one there is no `@lesomnus/payday/orm`, which `ts/gen/entities.g.ts` imports",
 		payday[0].What)
 	require.Equal(t, "go tool pd upgrade", payday[0].Fix)
 }
