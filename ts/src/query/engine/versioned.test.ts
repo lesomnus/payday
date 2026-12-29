@@ -2,8 +2,8 @@ import { create, createFileRegistry, type DescMessage } from '@bufbuild/protobuf
 import { FileDescriptorProtoSchema } from '@bufbuild/protobuf/wkt'
 import { describe, expect, it } from 'vitest'
 
-import type { EntityDesc } from '../store/index.js'
-import { versioned } from './query.js'
+import type { EntityDesc } from '../../store/desc.js'
+import { versioned } from './shape.js'
 
 // An entity and its select as the generators write them: `Thing` is versioned
 // by `date_updated`, `Owner` is not, and `Thing` has an edge to `Owner`.

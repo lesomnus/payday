@@ -32,9 +32,10 @@
 	],
 	// The panel is a browser and is checked by `tsconfig.dom.json`, which is
 	// the only place `DOM` is in `lib`. The Vite plugin is Node and is checked
-	// by `tsconfig.node.json`.
+	// by `tsconfig.node.json`, and so is a test that reads the engine's files.
 	"exclude": [
 		"src/vite",
+		"src/query/engine/clean.test.ts",
 		"src/react/devtools.tsx",
 		"src/react/form.tsx",
 		"src/react/dropdown.tsx",

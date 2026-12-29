@@ -7,8 +7,7 @@
 import { create, isFieldSet, type DescMessage, type DescMethod, type Message } from '@bufbuild/protobuf'
 import { createClient } from '@connectrpc/connect'
 
-import type { LiveSource, Signal } from './engine/live.js'
-import { messageOf } from './query.js'
+import { messageOf, type LiveSource, type Signal } from './engine/index.js'
 
 /**
  * watches finds the sibling `Watch` of a query, and nothing for one that has
@@ -28,6 +27,9 @@ import { messageOf } from './query.js'
  * one is not, and is current by the re-reads a write of this client's makes.
  * So is one whose filter bounds a range, beside its `ref` or not, which the
  * `Watch` refuses as well.
+ *
+ * And being about the rows that were there when it opened, it does not tell a
+ * list of a row somebody else added; [SubscribeOpts.every] is for that.
  */
 export const watches: LiveSource = {
 	source({ method, input, insist }) {

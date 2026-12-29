@@ -1,7 +1,7 @@
 /** How the query engine reads a payday server's refusals. */
 
 import { Reason, reasonOf } from '../pderr/index.js'
-import { fateOf, retryAfter, unjudged, type Faults } from './engine/faults.js'
+import { fateOf, retryAfter, unjudged, type Faults } from './engine/index.js'
 
 /**
  * faults is the engine's own reading, and one thing more: a stream payday ended
@@ -10,7 +10,9 @@ import { fateOf, retryAfter, unjudged, type Faults } from './engine/faults.js'
  * The engine's is `worthRetrying` of `pdcmd/verb.go`, and the waits it goes by
  * are `watch --retry`'s there, so a page and a terminal come back to a restarted
  * server alike. Two are told apart that a command does not have to, since it
- * exits: `signin` and `absent`; see [Fate].
+ * exits: `signin` and `absent`; see [Fate]. A `signin` that a read met is also
+ * what tells the page: `session.tsx` asks who is signed in when a call is refused
+ * so.
  */
 export const faults: Faults = {
 	retryAfter,

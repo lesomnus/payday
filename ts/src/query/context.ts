@@ -8,7 +8,7 @@
 import { Code, ConnectError, encodeBinaryHeader } from '@connectrpc/connect'
 
 import type { Presence, Representation, Store } from '../store/index.js'
-import type { CallContext } from './engine/context.js'
+import type { CallContext } from './engine/index.js'
 import type { SendOpts } from './query.js'
 
 /**

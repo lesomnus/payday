@@ -1,5 +1,5 @@
 {
-	// The Vite plugin, which is Node and nothing else.
+	// The Vite plugin, which is Node and nothing else, and a test that reads files.
 	//
 	// Apart for the reason `tsconfig.dom.json` gives: the rest of this package
 	// runs in a page, a worker and Node, and sees the globals of none of them.
@@ -10,7 +10,8 @@
 		]
 	},
 	"include": [
-		"src/vite"
+		"src/vite",
+		"src/query/engine/clean.test.ts"
 	],
 	"exclude": []
 }

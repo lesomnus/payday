@@ -3,8 +3,7 @@
 import { isFieldSet, type DescMessage, type DescMethod, type Message } from '@bufbuild/protobuf'
 
 import type { EntityDesc } from '../store/index.js'
-import { nameOf, type Keepable } from './engine/queue.js'
-import { itemsOf } from './query.js'
+import { itemsOf, nameOf, type Keepable } from './engine/index.js'
 
 /**
  * PATCH is the document a generated `Apply` carries; see [keepsNoSecret] for why

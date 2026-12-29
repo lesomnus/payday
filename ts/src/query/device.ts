@@ -1,7 +1,7 @@
 /** The queue of a device's writes, which every person it represents shares. */
 
 import type { Representation } from '../store/index.js'
-import type { WriteQueue } from './engine/queue.js'
+import type { WriteQueue } from './engine/index.js'
 
 /**
  * deviceQueue is where a represented person's writes wait: with the device's,
