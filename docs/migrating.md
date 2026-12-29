@@ -45,11 +45,8 @@ imports are the same; what is different is below. After installing the release,
   `keyOf(Robot, row)` of `@lesomnus/payday/orm`.
 - `store.apply(typeName, [{ key, value }])`, where it was `{ id, value }` (`tsc`).
 
-**`Store` is opened and not constructed or extended**: it is a type and an object
-with `open`, and no class, so `instanceof Store` does not compile. `flatten` takes
-`store.entities` before the select, `key` of an `EntityDesc` written by hand is
-required, and `store.desc` answers the ORM's half of a declaration: read `domain`,
-`alias` and `secrets` off the generated one (all `tsc`).
+**By hand, where you have them** (all `tsc`): `flatten` takes `store.entities` before
+the select, and `key` of an `EntityDesc` you wrote yourself is required.
 
 **Do not install `@protobuf-orm/runtime` beside payday.** Take what you need of it
 from `@lesomnus/payday/orm`. Another copy has a React context of its own, and its
@@ -70,16 +67,25 @@ nor swept. Have pages send what they hold before the deploy, and delete
 
 - A row that is erased leaves every answer drawing it at once, on an entity with
   no version field too (payday#620). A drawn `Get` of one had kept it for good.
+- So does one erased by its alias or its slug (payday#627), where the page holds
+  just one row under that name. Where it cannot tell which row it was, every drawn
+  query with a row of that entity is read again, a `Get` included: a test that
+  counts calls sees those.
+- A `Get` that is refused `NotFound` has no `data`, where it kept what it last drew.
 - An entity's `oneof` is kept, where the store dropped it (payday#621).
 - A message inside a row reads its defaults after a reload, and not `undefined`
   (payday#622).
 - `forget` while `hydrate` is on its way brings nothing back, and a row said to be
   gone meanwhile and written again is not filled in from the mirror (payday#623).
-- A read answered after `store.forget()` stores nothing, where it put the rows back.
-  Its entry is an `error`, a `ConnectError` of `Canceled`: a page that draws errors
-  while it signs out draws that one.
+- A read answered after `store.forget()` stores nothing, where it put the rows back
+  (payday#626). Its entry is an `error`, a `ConnectError` of `Canceled`: a page that
+  draws errors while it signs out draws that one.
+- After `store.forget()` nothing is sent: a read is that same error, and `call`
+  rejects with it, where the call was made first. The message is
+  `query: this caller is done`, and was `this operator is done`: match the code.
 - A query nobody draws hears of its rows, so one drawn again does not show, for a
-  moment, a row erased meanwhile or the rows of a caller who signed out.
+  moment, a row erased meanwhile, an older state of one, or the rows of a caller who
+  signed out (payday#625).
 - Two answers whose versions are under a microsecond apart are put in order.
 
 **`Erase` is the contract's on the entity's own service alone.** One your app

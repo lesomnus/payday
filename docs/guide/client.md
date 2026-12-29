@@ -411,12 +411,12 @@ What happens next is not written down anywhere:
   being drawn; an idle query re-reads when something draws it again.
 - **An `Erase` answers `{ erased: bool }`** — whether this call was the one that
   erased — and never says *what* it erased, so the subject is read from the
-  *request*. A row the request named by `id` leaves every answer drawing it, a
-  `Get` included, before the round trip is over, whether or not its entity has a
-  version field. A row named by an alias leaves the lists when the re-read
-  answers, one round trip later: an alias says which row to the server and not to
-  this side. A drawn `Get` of that row is not read again, and shows it until
-  something reads it.
+  *request*. The row it named leaves every answer drawing it, a `Get` included, as
+  soon as the `Erase` is answered. Named by an alias or a slug, it is the one row
+  held here under that name. When there is none, or more than one, or the answer is
+  `erased: false`, nothing here can say which row it was: no row is taken away, and
+  every query being drawn that has a row of that entity is read again, a `Get`
+  included.
 
 ### A run of writes
 

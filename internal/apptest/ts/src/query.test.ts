@@ -301,6 +301,30 @@ describe('a write lands where everything is reading', () => {
 		expect(store.row(Robot.typeName, made.id)).toBeUndefined()
 		expect(queries.get(RobotService.method.list, req, { watch: false }).data?.items).toHaveLength(0)
 	})
+
+	it('takes one erased by its name off as well, out of a Get too', { timeout: 30_000 }, async () => {
+		const made = await add(named('w5'))
+		const id = { ref: { key: { case: 'id' as const, value: made.id } } }
+
+		const calls: string[] = []
+		queries = new Queries(store, counting((_, method) => calls.push(method)), entities)
+		const list = queries.get(RobotService.method.list, { filters: [id] }, { watch: false })
+		await settled(list.key)
+		const get = queries.get(RobotService.method.get, id, { watch: false })
+		await settled(get.key)
+		expect(queries.get(RobotService.method.get, id, { watch: false }).data?.alias).toBe(made.alias)
+
+		calls.length = 0
+		const slug = { alias: made.alias, tenant: { key: { case: 'id' as const, value: await tenantId() } } }
+		await queries.call(RobotService.method.erase, { key: { case: 'slug', value: slug } }, { revalidate: false })
+
+		// The page holds one robot under that name in that tenant, so that is the
+		// row, and nothing has to be read to find it out.
+		expect(store.row(Robot.typeName, made.id)).toBeUndefined()
+		expect(queries.get(RobotService.method.list, { filters: [id] }, { watch: false }).data?.items).toHaveLength(0)
+		expect(queries.get(RobotService.method.get, id, { watch: false }).data).toBeUndefined()
+		expect(calls).toEqual(['Erase'])
+	})
 })
 
 describe('forget is how somebody says the world moved', () => {
