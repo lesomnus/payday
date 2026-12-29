@@ -28,6 +28,28 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## `pd gen --ts` runs `protoc-gen-orm-ts`
+
+**It applies to you** if your app has a page. What the ORM's schema says of an
+entity -- its key, version, edges, identifiers and contract -- is written by
+`protoc-gen-orm-ts`, in `ts/gen/entities.g.ts`, and `ts/gen/entities.ts` adds
+payday's fields to it. A page imports `entities.ts` as it did, and every
+declaration says what it said.
+
+It is a tool of the app, as the other generators are, and `pd gen --ts` refuses
+without it; `pd upgrade --payday` stops there too, having moved the Go half. The
+page's `@lesomnus/payday` has to be the release after 0.2.1, whose
+`@lesomnus/payday/orm` the new file imports:
+
+```sh
+go get -tool github.com/protobuf-orm/protoc-gen-orm-ts
+go mod tidy
+go tool pd gen --ts .
+```
+
+That moves `protobuf-orm` and `protoc-gen-orm-service` too where yours are
+older than what it asks for.
+
 ## A write kept offline holds who made it and why under `meta`
 
 **It applies to you** if a page of yours uses `Queries.send` and somebody may

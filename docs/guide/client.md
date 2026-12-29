@@ -24,7 +24,7 @@ whose `src/` holds four TypeScript files, and only the last of them is yours:
 
 | | |
 | --- | --- |
-| `gen/` | messages, service descriptors, `domains.ts`, one `entities.ts` declaration per entity, and `events.ts`, the registry of what the app's events hold |
+| `gen/` | messages, service descriptors, `domains.ts`, one declaration per entity in `entities.ts`, which adds what is payday's to the ORM's in `entities.g.ts`, and `events.ts`, the registry of what the app's events hold |
 | `src/client.ts` | `createClient` per service — for a script, or a one-off call |
 | `src/store.ts` | the store and the queries a page reads through — §2 |
 | `src/main.tsx` | the transport, the credential, the file client beside the transport (§9), and the `Provider` around the page — §2 |
@@ -647,7 +647,10 @@ being made.
 
 **No entity-specific generated code.** `gen/entities.ts` is declarations only —
 the normalizing, reconciling and watch-applying is one runtime that reads those
-with the protobuf descriptors.
+with the protobuf descriptors. What the ORM's schema says of an entity — its key,
+version, edges and contract — is written by `protoc-gen-orm-ts` in
+`gen/entities.g.ts`; `entities.ts` adds the domain, the alias and the secrets,
+and is the one a page imports.
 
 ---
 

@@ -385,7 +385,8 @@ once the server serves sessions.
 
 `go tool pd gen --ts .` writes the messages and service descriptors into
 `ts/gen`, along with `entities.ts` — one declaration per entity, which is what
-the local store is built from — and `events.ts`, the registry of the messages
+the local store is built from, on top of what the ORM says of it in
+`entities.g.ts` — and `events.ts`, the registry of the messages
 this app's events hold, which both page starts hand their transport: empty
 until the app keeps a past, and the reason a List of events reads once it does.
 Nothing there is behaviour, and nothing is generated per service:

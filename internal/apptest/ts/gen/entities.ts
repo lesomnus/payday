@@ -8,395 +8,208 @@
  * run time -- and implements reading, writing, normalizing and reconciling
  * once, for every entity there is.
  *
+ * What the ORM's schema says of an entity is in `entities.g.ts`; what is added
+ * here is payday's.
+ *
  * @module
  */
 
 import type { EntityDesc } from '@lesomnus/payday/store'
 
-import { AccessSchema } from './app/payday/access_pb.js'
-import { ArchivedSchema } from './app/payday/archived_pb.js'
-import { AuditSchema } from './app/payday/audit_pb.js'
-import { CellSchema, FleetSchema, JointSchema, PairingSchema, PalletSchema, PlateSchema, ReadingSchema, RobotSchema } from './app/robot_pb.js'
-import { EntitlementSchema } from './app/payday/entitlement_pb.js'
-import { EventSchema } from './app/payday/event_pb.js'
-import { FactSchema } from './app/payday/fact_pb.js'
-import { HolderSchema } from './app/payday/holder_pb.js'
-import { JobSchema } from './app/job_pb.js'
-import { MachineSchema } from './app/machine_pb.js'
-import { NotificationReceiptRecordSchema } from './app/payday/notification_receipt_pb.js'
-import { NotificationRecordSchema } from './app/payday/notification_pb.js'
-import { OutboxSchema } from './app/payday/outbox_pb.js'
-import { OwedSchema } from './app/payday/owed_pb.js'
-import { PulseSchema, TallySchema } from './app/tally_pb.js'
-import { RowSealSchema } from './app/payday/rowseal_pb.js'
-import { SealSchema } from './app/seal_pb.js'
-import { SearchStaleSchema } from './app/payday/searchstale_pb.js'
-import { StintSchema } from './app/stint_pb.js'
-import { StoreMarkSchema } from './app/payday/storemark_pb.js'
-import { TenantSchema } from './app/payday/tenant_pb.js'
-import { ThingSchema } from './shared/thing_pb.js'
-import { AccessService } from './app/payday/access_svc_pb.js'
-import { ArchivedService } from './app/payday/archived_svc_pb.js'
-import { AuditService } from './app/payday/audit_svc_pb.js'
-import { CellService, FleetService, JointService, PairingService, PalletService, PlateService, ReadingService, RobotService } from './app/robot_svc_pb.js'
-import { EntitlementService } from './app/payday/entitlement_svc_pb.js'
-import { EventService } from './app/payday/event_svc_pb.js'
-import { FactService } from './app/payday/fact_svc_pb.js'
-import { HolderService } from './app/payday/holder_svc_pb.js'
-import { JobService } from './app/job_svc_pb.js'
-import { MachineService } from './app/machine_svc_pb.js'
-import { NotificationReceiptRecordService } from './app/payday/notification_receipt_svc_pb.js'
-import { NotificationRecordService } from './app/payday/notification_svc_pb.js'
-import { OutboxService } from './app/payday/outbox_svc_pb.js'
-import { OwedService } from './app/payday/owed_svc_pb.js'
-import { PulseService, TallyService } from './app/tally_svc_pb.js'
-import { RowSealService } from './app/payday/rowseal_svc_pb.js'
-import { SealService } from './app/seal_svc_pb.js'
-import { SearchStaleService } from './app/payday/searchstale_svc_pb.js'
-import { StintService } from './app/stint_svc_pb.js'
-import { StoreMarkService } from './app/payday/storemark_svc_pb.js'
-import { TenantService } from './app/payday/tenant_svc_pb.js'
-import { ThingService } from './shared/thing_svc_pb.js'
+import * as orm from './entities.g.js'
 
 /** app.Access, as the store holds it. */
 export const Access = {
-	typeName: "app.Access",
-	schema: AccessSchema,
+	...orm.Access,
 	domain: 6,
-	key: "id",
-	ids: ["id", "tenantId", "actorId", "actorTenantId", "subjects"],
-	service: AccessService,
 } as const satisfies EntityDesc
 
 /** app.Archived, as the store holds it. */
 export const Archived = {
-	typeName: "app.Archived",
-	schema: ArchivedSchema,
+	...orm.Archived,
 	domain: 5,
-	version: "dateUpdated",
-	key: "id",
-	ids: ["id"],
-	service: ArchivedService,
 } as const satisfies EntityDesc
 
 /** app.Audit, as the store holds it. */
 export const Audit = {
-	typeName: "app.Audit",
-	schema: AuditSchema,
+	...orm.Audit,
 	domain: 3,
-	key: "id",
-	ids: ["id", "tenantId", "actorId", "callerId", "callerTenantId", "objectId", "actorTenantId", "counterpartTenantId"],
-	service: AuditService,
 } as const satisfies EntityDesc
 
 /** app.Cell, as the store holds it. */
 export const Cell = {
-	typeName: "app.Cell",
-	schema: CellSchema,
+	...orm.Cell,
 	domain: 10,
-	refs: [{ field: "tenant", to: "app.Tenant" }, { field: "within", to: "app.Cell" }],
-	alias: "alias",
-	key: "id",
-	ids: ["id"],
-	service: CellService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** app.Entitlement, as the store holds it. */
 export const Entitlement = {
-	typeName: "app.Entitlement",
-	schema: EntitlementSchema,
+	...orm.Entitlement,
 	domain: 43,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }],
-	key: "id",
-	ids: ["id"],
-	service: EntitlementService,
 } as const satisfies EntityDesc
 
 /** app.Event, as the store holds it. */
 export const Event = {
-	typeName: "app.Event",
-	schema: EventSchema,
+	...orm.Event,
 	domain: 17,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }],
-	key: "id",
-	ids: ["id", "actorId", "subjectId", "causeId"],
-	service: EventService,
 } as const satisfies EntityDesc
 
 /** app.Fact, as the store holds it. */
 export const Fact = {
-	typeName: "app.Fact",
-	schema: FactSchema,
+	...orm.Fact,
 	domain: 18,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }],
-	key: "id",
-	ids: ["id", "subjectId", "eventId", "supersededBy"],
-	service: FactService,
 } as const satisfies EntityDesc
 
 /** app.Fleet, as the store holds it. */
 export const Fleet = {
-	typeName: "app.Fleet",
-	schema: FleetSchema,
+	...orm.Fleet,
 	domain: 9,
-	alias: "alias",
-	key: "id",
-	ids: ["id"],
-	service: FleetService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** app.Holder, as the store holds it. */
 export const Holder = {
-	typeName: "app.Holder",
-	schema: HolderSchema,
+	...orm.Holder,
 	domain: 2,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }, { field: "robot", to: "app.Robot" }],
-	alias: "alias",
-	key: "id",
-	ids: ["id", "account"],
-	service: HolderService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** app.Job, as the store holds it. */
 export const Job = {
-	typeName: "app.Job",
-	schema: JobSchema,
+	...orm.Job,
 	domain: 42,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }],
-	key: "id",
-	ids: ["id", "robotId", "issuerId"],
-	service: JobService,
 } as const satisfies EntityDesc
 
 /** app.Joint, as the store holds it. */
 export const Joint = {
-	typeName: "app.Joint",
-	schema: JointSchema,
+	...orm.Joint,
 	domain: 8,
-	refs: [{ field: "robot", to: "app.Robot" }],
-	alias: "alias",
-	key: "id",
-	ids: ["id"],
-	service: JointService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** app.Machine, as the store holds it. */
 export const Machine = {
-	typeName: "app.Machine",
-	schema: MachineSchema,
+	...orm.Machine,
 	domain: 19,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }, { field: "robot", to: "app.Robot" }],
-	alias: "alias",
-	key: "id",
-	ids: ["id", "makerId"],
-	service: MachineService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** app.NotificationReceiptRecord, as the store holds it. */
 export const NotificationReceiptRecord = {
-	typeName: "app.NotificationReceiptRecord",
-	schema: NotificationReceiptRecordSchema,
+	...orm.NotificationReceiptRecord,
 	domain: 41,
-	version: "dateUpdated",
-	key: "id",
-	ids: ["id", "tenantId", "notificationId", "readerId"],
-	service: NotificationReceiptRecordService,
 } as const satisfies EntityDesc
 
 /** app.NotificationRecord, as the store holds it. */
 export const NotificationRecord = {
-	typeName: "app.NotificationRecord",
-	schema: NotificationRecordSchema,
+	...orm.NotificationRecord,
 	domain: 40,
-	version: "dateUpdated",
-	key: "id",
-	ids: ["id", "tenantId", "sourceId"],
-	secrets: ["payloadValue"],
-	service: NotificationRecordService,
+	secrets: ['payloadValue'],
 } as const satisfies EntityDesc
 
 /** app.Outbox, as the store holds it. */
 export const Outbox = {
-	typeName: "app.Outbox",
-	schema: OutboxSchema,
+	...orm.Outbox,
 	domain: 4,
-	key: "id",
-	ids: ["id", "tenantId", "actorId", "objectId"],
-	service: OutboxService,
 } as const satisfies EntityDesc
 
 /** app.Owed, as the store holds it. */
 export const Owed = {
-	typeName: "app.Owed",
-	schema: OwedSchema,
+	...orm.Owed,
 	domain: 254,
-	key: "id",
-	ids: ["id", "object", "heldBy"],
-	service: OwedService,
 } as const satisfies EntityDesc
 
 /** app.Pairing, as the store holds it. */
 export const Pairing = {
-	typeName: "app.Pairing",
-	schema: PairingSchema,
+	...orm.Pairing,
 	domain: 12,
-	refs: [{ field: "lead", to: "app.Robot" }, { field: "follow", to: "app.Robot" }],
-	key: "id",
-	ids: ["id"],
-	service: PairingService,
 } as const satisfies EntityDesc
 
 /** app.Pallet, as the store holds it. */
 export const Pallet = {
-	typeName: "app.Pallet",
-	schema: PalletSchema,
+	...orm.Pallet,
 	domain: 24,
-	refs: [{ field: "robot", to: "app.Robot" }],
-	key: "id",
-	ids: ["id"],
-	service: PalletService,
 } as const satisfies EntityDesc
 
 /** app.Plate, as the store holds it. */
 export const Plate = {
-	typeName: "app.Plate",
-	schema: PlateSchema,
+	...orm.Plate,
 	domain: 23,
-	refs: [{ field: "tenant", to: "app.Tenant" }, { field: "robot", to: "app.Robot" }],
-	alias: "alias",
-	key: "id",
-	ids: ["id"],
-	service: PlateService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** app.Pulse, as the store holds it. */
 export const Pulse = {
-	typeName: "app.Pulse",
-	schema: PulseSchema,
+	...orm.Pulse,
 	domain: 16,
-	key: "id",
-	ids: ["id"],
-	service: PulseService,
 } as const satisfies EntityDesc
 
 /** app.Reading, as the store holds it. */
 export const Reading = {
-	typeName: "app.Reading",
-	schema: ReadingSchema,
+	...orm.Reading,
 	domain: 11,
-	refs: [{ field: "robot", to: "app.Robot" }],
-	key: "id",
-	ids: ["id", "tenantId"],
-	service: ReadingService,
 } as const satisfies EntityDesc
 
 /** app.Robot, as the store holds it. */
 export const Robot = {
-	typeName: "app.Robot",
-	schema: RobotSchema,
+	...orm.Robot,
 	domain: 7,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }, { field: "thing", to: "shared.Thing" }, { field: "cell", to: "app.Cell" }],
-	alias: "alias",
-	key: "id",
-	ids: ["id", "ownerId"],
-	secrets: ["secret"],
-	service: RobotService,
+	alias: 'alias',
+	secrets: ['secret'],
 } as const satisfies EntityDesc
 
 /** app.RowSeal, as the store holds it. */
 export const RowSeal = {
-	typeName: "app.RowSeal",
-	schema: RowSealSchema,
+	...orm.RowSeal,
 	domain: 255,
-	key: "id",
-	ids: ["id", "tenantId"],
-	service: RowSealService,
 } as const satisfies EntityDesc
 
 /** app.Seal, as the store holds it. */
 export const Seal = {
-	typeName: "app.Seal",
-	schema: SealSchema,
+	...orm.Seal,
 	domain: 14,
-	alias: "alias",
-	key: "id",
-	ids: ["id"],
-	secrets: ["secret", "code"],
-	service: SealService,
+	alias: 'alias',
+	secrets: ['secret', 'code'],
 } as const satisfies EntityDesc
 
 /** app.SearchStale, as the store holds it. */
 export const SearchStale = {
-	typeName: "app.SearchStale",
-	schema: SearchStaleSchema,
+	...orm.SearchStale,
 	domain: 44,
-	key: "id",
-	ids: ["id", "objectId"],
-	service: SearchStaleService,
 } as const satisfies EntityDesc
 
 /** app.Stint, as the store holds it. */
 export const Stint = {
-	typeName: "app.Stint",
-	schema: StintSchema,
+	...orm.Stint,
 	domain: 20,
-	refs: [{ field: "tenant", to: "app.Tenant" }],
-	key: "id",
-	ids: ["id", "robotId", "eventId"],
-	service: StintService,
 } as const satisfies EntityDesc
 
 /** app.StoreMark, as the store holds it. */
 export const StoreMark = {
-	typeName: "app.StoreMark",
-	schema: StoreMarkSchema,
+	...orm.StoreMark,
 	domain: 253,
-	key: "id",
-	ids: ["id"],
-	service: StoreMarkService,
 } as const satisfies EntityDesc
 
 /** app.Tally, as the store holds it. */
 export const Tally = {
-	typeName: "app.Tally",
-	schema: TallySchema,
+	...orm.Tally,
 	domain: 15,
-	version: "dateUpdated",
-	refs: [{ field: "tenant", to: "app.Tenant" }],
-	key: "id",
-	ids: ["id"],
-	secrets: ["token"],
-	service: TallyService,
+	secrets: ['token'],
 } as const satisfies EntityDesc
 
 /** app.Tenant, as the store holds it. */
 export const Tenant = {
-	typeName: "app.Tenant",
-	schema: TenantSchema,
+	...orm.Tenant,
 	domain: 1,
-	version: "dateUpdated",
-	alias: "alias",
-	key: "id",
-	ids: ["id"],
-	service: TenantService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** shared.Thing, as the store holds it. */
 export const Thing = {
-	typeName: "shared.Thing",
-	schema: ThingSchema,
+	...orm.Thing,
 	domain: 13,
-	alias: "alias",
-	key: "id",
-	ids: ["id"],
-	service: ThingService,
+	alias: 'alias',
 } as const satisfies EntityDesc
 
 /** Every entity of this app, which is what a store is opened over. */

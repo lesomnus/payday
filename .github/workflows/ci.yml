@@ -659,6 +659,7 @@ jobs:
           github.com/protobuf-orm/protoc-gen-orm-service
           github.com/protobuf-orm/protoc-gen-orm-go
           github.com/protobuf-orm/protoc-gen-orm-ent
+          github.com/protobuf-orm/protoc-gen-orm-ts
           github.com/lesomnus/payday/cmd/protoc-gen-pd
           github.com/protobuf-orm/ent/cmd/ent
           EOF
@@ -918,6 +919,7 @@ jobs:
           github.com/protobuf-orm/protoc-gen-orm-service
           github.com/protobuf-orm/protoc-gen-orm-go
           github.com/protobuf-orm/protoc-gen-orm-ent
+          github.com/protobuf-orm/protoc-gen-orm-ts
           github.com/lesomnus/payday/cmd/protoc-gen-pd
           github.com/protobuf-orm/ent/cmd/ent
           EOF

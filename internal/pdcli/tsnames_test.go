@@ -42,7 +42,8 @@ message Spoke {
 `
 
 // TestThePageNamesAFieldAsProtobufEsDoes: what `pd gen --ts` writes of an
-// entity's fields by name -- the identifiers, the secrets, the edges -- is
+// entity's fields by name -- the identifiers and the edges in
+// `entities.g.ts`, the secrets in `entities.ts` -- is
 // the name protobuf-es gives the property, `$` and all, for a field named as
 // an object's own property.
 //
@@ -81,16 +82,36 @@ func TestThePageNamesAFieldAsProtobufEsDoes(t *testing.T) {
 		x.Contains(string(b), v, "protobuf-es names the property otherwise than this test expects")
 	}
 
-	b, err = os.ReadFile(filepath.Join(l.Root, "ts", "gen", "entities.ts"))
-	x.NoError(err)
-	at := strings.Index(string(b), "export const Spoke = {")
-	x.GreaterOrEqual(at, 0, "entities.ts declares no Spoke")
-	decl := string(b)[at:]
-	decl = decl[:strings.Index(decl, "} as const")]
+	// The ORM's half of the declaration, and payday's on top of it.
+	decl := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(l.Root, "ts", "gen", name))
+		x.NoError(err)
+		_, v, ok := strings.Cut(string(b), "export const Spoke = {")
+		x.True(ok, "%s declares no Spoke", name)
+		v, _, ok = strings.Cut(v, "} as const")
+		x.True(ok)
 
-	x.Contains(decl, `{ field: "toString$", to: "app.Tenant" }`)
-	x.Contains(decl, `ids: ["id", "constructor$"]`)
-	x.Contains(decl, `secrets: ["valueOf$"]`)
-	x.Contains(decl, `version: "dateUpdated"`)
-	x.Contains(decl, `key: "id"`)
+		return v
+	}
+
+	orm := decl("entities.g.ts")
+	x.Contains(orm, `{ field: 'toString$', to: 'app.Tenant' }`)
+	x.Contains(orm, `ids: ['id', 'constructor$']`)
+	x.Contains(orm, `version: 'dateUpdated'`)
+	x.Contains(orm, `key: 'id'`)
+
+	pd := decl("entities.ts")
+	x.Contains(pd, `...orm.Spoke,`)
+	x.Contains(pd, `domain: 144,`)
+	x.Contains(pd, `secrets: ['valueOf$']`)
+	x.NotContains(pd, "alias")
+
+	// And what the ORM's half imports of the contract is the file as it is
+	// named here, without the `.g`.
+	b, err = os.ReadFile(filepath.Join(l.Root, "ts", "gen", "entities.g.ts"))
+	x.NoError(err)
+	x.Contains(string(b), `from './app/spoke_svc_pb.js'`)
+	x.NotContains(string(b), "_svc.g_pb")
+	_, err = os.Stat(filepath.Join(l.Root, "ts", "gen", "app", "spoke_svc_pb.ts"))
+	x.NoError(err)
 }

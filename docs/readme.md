@@ -68,7 +68,7 @@ it.
 | Layer | What | Where | payday |
 | --- | --- | --- | --- |
 | contract | `orm.field`, `orm.message` | `protobuf-orm` | **does not touch it** |
-| generators | service contracts, messages, ent schema, CRUD servers | `protoc-gen-orm-{go,ent,service}` | adds hooks |
+| generators | service contracts, messages, ent schema, CRUD servers, a page's entity declarations | `protoc-gen-orm-{go,ent,service,ts}` | adds hooks, and its own fields to a declaration |
 | runtime for generated code | `enttx`, `entpatch`, `entuuid`, `entpb` | `protoc-gen-orm-ent/runtime` | uses as-is |
 | cross-cutting runtime | `otx`, `xli`, `mkot`, `z` | their own repositories | uses as-is |
 | **app schema and runtime** | Tenant/Holder/Audit, `grpcx`, `config`, `frame`, `auth`, `pdid` | **was empty** | **this** |

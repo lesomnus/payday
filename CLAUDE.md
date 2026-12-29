@@ -149,8 +149,8 @@ before (`steps` in `valid/store.go`); the comment on the constant says when.
 | `internal/pdcli/` | the `pd` command, and `template/` is what `pd new` writes |
 | everything else at the root | a runtime package; the package comment is its documentation |
 
-Upstream generators are `github.com/protobuf-orm/protoc-gen-orm-service` and
-`protoc-gen-orm-ent`; `internal/apptest` is the app payday is tried against and
+Upstream generators are `github.com/protobuf-orm/protoc-gen-orm-service`,
+`protoc-gen-orm-ent` and, for a page, `protoc-gen-orm-ts`; `internal/apptest` is the app payday is tried against and
 is the one in this repository.
 
 ## Documentation

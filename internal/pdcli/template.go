@@ -139,10 +139,18 @@ func yamlPath(p string) string { return fmt.Sprintf("%q", filepath.ToSlash(p)) }
 
 // tmplTs is the pass that writes TypeScript.
 //
-// One plugin, which is worth saying because it looks like it should be two:
-// protobuf-es v2 emits the service descriptors as well as the messages, and
-// Connect's `createClient` takes those descriptors directly. There is no
-// separate client generator to keep in step.
+// One plugin for the messages and the client, which is worth saying because it
+// looks like it should be two: protobuf-es v2 emits the service descriptors as
+// well as the messages, and Connect's `createClient` takes those descriptors
+// directly. There is no separate client generator to keep in step.
+//
+// The other two write what the store reads of each entity: protoc-gen-orm-ts
+// what the ORM's schema says of it, in `entities.g.ts`, and payday's the rest,
+// in the `entities.ts` that builds on it. `import_extension` is said to the
+// first as it is to protobuf-es, whose modules it imports. `runtime` is where it
+// takes the type of a declaration from, and it is payday's package rather than
+// `@protobuf-orm/runtime`: an app depends on `@lesomnus/payday` alone, and the
+// ORM's runtime is one copy, payday's.
 //
 // It is a pass of its own rather than another plugin on the Go one because the
 // two have different audiences: a backend-only app runs `pd gen` and never
@@ -159,6 +167,12 @@ plugins:
       - target=ts
       - import_extension=js
     strategy: all
+  - local: [%[4]s, %[5]s]
+    out: %[3]s
+    opt:
+      - import_extension=js
+      - runtime=@lesomnus/payday/orm
+    strategy: all
   - local: [%[4]s, github.com/lesomnus/payday/cmd/protoc-gen-pd]
     out: %[3]s
     opt:
@@ -169,5 +183,6 @@ plugins:
 		yamlPath(plugin),
 		yamlPath(rel(l.Work, filepath.Join(out, DirTsGen))),
 		goTool(l),
+		tsTool,
 	)
 }

@@ -109,6 +109,7 @@ require (
 	github.com/protobuf-orm/protoc-gen-orm-ent v0.0.0-20261214031950-348288ed9ecf // indirect
 	github.com/protobuf-orm/protoc-gen-orm-go v0.0.0-20261202191629-165acd237828 // indirect
 	github.com/protobuf-orm/protoc-gen-orm-service v0.0.0-20261203111537-fbd22dfecfd7 // indirect
+	github.com/protobuf-orm/protoc-gen-orm-ts v0.0.0-20261229093549-6b103b5f91ef // indirect
 	github.com/tidwall/btree v1.8.1 // indirect
 	github.com/zclconf/go-cty v1.19.0 // indirect
 	github.com/zclconf/go-cty-yaml v1.2.0 // indirect
@@ -135,6 +136,18 @@ tool (
 	github.com/protobuf-orm/protoc-gen-orm-ent
 	github.com/protobuf-orm/protoc-gen-orm-go
 	github.com/protobuf-orm/protoc-gen-orm-service
+	github.com/protobuf-orm/protoc-gen-orm-ts
 	google.golang.org/grpc/cmd/protoc-gen-go-grpc
 	google.golang.org/protobuf/cmd/protoc-gen-go
+)
+
+// What protoc-gen-orm-ts asks for, and does not need: it builds and writes the
+// same with the versions required above. Go takes the highest version any
+// module asks for, so without these, adding that tool would have moved the ORM
+// and its contracts here. They go when those two are moved to these or later.
+// payday is required, never installed by `go install ...@version`, which refuses
+// a module that excludes.
+exclude (
+	github.com/protobuf-orm/protobuf-orm v0.0.0-20261226070251-288c6547cbb0
+	github.com/protobuf-orm/protoc-gen-orm-service v0.0.0-20261226070716-3bd88e11a67b
 )
