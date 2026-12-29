@@ -281,7 +281,8 @@ describe('a kept write says why', () => {
 		offline = true
 		const w = await queries.send(RobotService.method.add, { id: pdid.newId(RobotDomain).bytes, tenant: ref, alias: named('s') }, { reason: '   ' })
 		expect(w.reason).toBeUndefined()
-		expect(store.writes.all()[0]).not.toHaveProperty('reason')
+		expect(store.writes.all()).toHaveLength(1)
+		expect(store.writes.all()[0]).not.toHaveProperty('meta')
 
 		offline = false
 		await queries.flush()

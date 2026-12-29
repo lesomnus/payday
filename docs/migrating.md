@@ -28,6 +28,19 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## A write kept offline holds who made it and why under `meta`
+
+**It applies to you** if a page of yours uses `Queries.send` and somebody may
+hold a write it has not sent yet when you deploy, or if you read `Queued` from
+`@lesomnus/payday/store` yourself.
+
+`Queued.presence`, `Queued.reader` and `Queued.reason` are `presence`, `reader`
+and `reason` of `Queued.meta`. A page does not read them where an earlier one
+kept them: a write kept with a reason is sent without it, and one a
+`DeviceQueue` kept is refused `DataLoss` and not sent. Have devices send what
+they hold before you deploy the page. What `Queries.writes()` answers with is
+as it was.
+
 ## v0.2.1 (2026-12-27)
 
 The entry below is in this release, and `@lesomnus/payday` 0.2.1 with it. The rest

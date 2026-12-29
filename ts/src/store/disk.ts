@@ -55,7 +55,6 @@
  * @module
  */
 
-import type { Presence } from './device.js'
 import type { Row } from './desc.js'
 import type { Key } from './store.js'
 
@@ -80,11 +79,7 @@ export interface Changes {
  * with descriptors of its own, which may be a later deploy's -- and reading the
  * bytes of an older message is what protobuf is for.
  */
-export interface Queued {
-	/** The original represented person and cache; neither changes when the device changes operators. */
-	readonly presence?: Presence
-	readonly reader?: string
-
+export interface Queued<M = unknown> {
 	/** What this write is called: minted when it was made, and ordered by when. */
 	readonly id: string
 
@@ -97,15 +92,15 @@ export interface Queued {
 	readonly at: number
 
 	/**
-	 * Why it was made, as the caller said it, and absent when they said
-	 * nothing.
+	 * What whoever kept it has to say again when it is sent -- who it was made
+	 * as, why it was made -- and absent when there is nothing.
 	 *
-	 * Kept with the write rather than asked for again when it is sent, as its
-	 * presence is: it may be sent by a later page, a later deploy, after the
-	 * person who said it has gone, and what the trail is told is what they
-	 * said when they made it.
+	 * Kept with the write rather than asked for again then: it may be sent by a
+	 * later page, a later deploy, after the person who made it has gone. The
+	 * store reads nothing in it. A mirror holds it as it holds the rest, so it
+	 * has to survive a structured clone.
 	 */
-	readonly reason?: string
+	readonly meta?: M
 
 	/**
 	 * What the server said when it refused this, and absent while it is still

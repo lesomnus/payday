@@ -374,6 +374,20 @@ export interface SubscribeOpts {
 	readonly every?: number
 }
 
+/** Meta is what a kept write remembers beside its request; see [Queued.meta]. */
+interface Meta {
+	/** The original represented person and cache; neither changes when the device changes operators. */
+	readonly presence?: Presence
+	readonly reader?: string
+
+	/**
+	 * Why it was made, as the caller said it, and absent when they said
+	 * nothing. The trail is told what they said when they made it, whoever is
+	 * there when it is sent.
+	 */
+	readonly reason?: string
+}
+
 /** Queries is every read a page has asked for, and what each of them named. */
 export class Queries {
 	private readonly store: Store
@@ -662,13 +676,16 @@ export class Queries {
 		this.refuseSecret(method as DescMethod, req)
 		this.services.set(method.parent.typeName, method.parent)
 
-		const v: Queued = {
+		const meta: Meta = {
+			...(this.representation ? { presence: this.representation.presence, reader: this.store.identity } : {}),
+			...(reason === undefined ? {} : { reason }),
+		}
+		const v: Queued<Meta> = {
 			id: mint(),
 			method: nameOf(method as DescMethod),
 			input: toBinary(method.input, req),
 			at: Date.now(),
-			...(this.representation ? { presence: this.representation.presence, reader: this.store.identity } : {}),
-			...(reason === undefined ? {} : { reason }),
+			...(Object.keys(meta).length === 0 ? {} : { meta }),
 		}
 		await this.queue.add(v)
 
@@ -979,11 +996,11 @@ export class Queries {
 					continue
 				}
 
-				if (this.representation && (!w.presence || !w.reader)) {
+				if (this.representation && (!metaOf(w)?.presence || !metaOf(w)?.reader)) {
 					await q.refuse(w.id, { code: Code.DataLoss, message: 'device write has no original presence', details: [] })
 					continue
 				}
-				const got = await this.attempt(method, req, this.said(w), w.reason)
+				const got = await this.attempt(method, req, this.said(w), metaOf(w)?.reason)
 				if (got === undefined) return
 				if (got instanceof ConnectError) {
 					await q.refuse(w.id, refusalOf(got))
@@ -1212,8 +1229,8 @@ export class Queries {
 			method,
 			input,
 			at: new Date(v.at),
-			presence: v.presence,
-			reason: v.reason,
+			presence: metaOf(v)?.presence,
+			reason: metaOf(v)?.reason,
 			state: v.refused === undefined ? 'waiting' : 'refused',
 			error: v.refused === undefined ? undefined : errorOf(v.refused),
 		}
@@ -1221,8 +1238,9 @@ export class Queries {
 
 	private owns(write: Queued): boolean {
 		const presence = this.representation?.presence
-		return presence === undefined || (write.reader === this.store.identity &&
-			write.presence?.reference === presence.reference && write.presence.subject === presence.subject)
+		const was = metaOf(write)
+		return presence === undefined || (was?.reader === this.store.identity &&
+			was.presence?.reference === presence.reference && was.presence.subject === presence.subject)
 	}
 
 	/** lockName is what one store's sending is serialized on, across pages. */
@@ -1247,7 +1265,7 @@ export class Queries {
 	private said(write?: Queued): Record<string, string> {
 		const representation = this.representation
 		if (!representation) return { [IDENTITY_HEADER]: this.store.identity }
-		const presence = write?.presence ?? representation.presence
+		const presence = (write && metaOf(write)?.presence) ?? representation.presence
 		return {
 			[IDENTITY_HEADER]: representation.device.identity,
 			'payday-presence': presence.reference,
@@ -2085,6 +2103,11 @@ function saying(headers: Record<string, string>, reason: string | undefined): Re
 	if (reason === undefined || reason === '') return headers
 
 	return { ...headers, [REASON_HEADER]: encodeBinaryHeader(reason) }
+}
+
+/** metaOf is what [Queries.send] kept with a write; nothing else keeps one. */
+function metaOf(v: Queued): Meta | undefined {
+	return v.meta as Meta | undefined
 }
 
 /** nameOf is how a kept write names its method. */
