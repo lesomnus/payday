@@ -104,12 +104,15 @@ declaration says what it said.
 
 It is a tool of the app, as the other generators are, and `pd gen --ts` refuses
 without it; `pd upgrade --payday` stops there too, having moved the Go half. The
-page's `@lesomnus/payday` has to be the release after 0.2.1, whose
-`@lesomnus/payday/orm` the new file imports:
+page's `@lesomnus/payday` has to be 0.3.0, whose `@lesomnus/payday/orm` the new
+file imports. `^0.2.x` in `ts/package.json` does not take 0.3.0 at an
+`npm update`: it is the floor, so `go tool pd upgrade` moves the page to
+`^0.3.0`, and `pd doctor` names one that is below it.
 
 ```sh
 go get -tool github.com/protobuf-orm/protoc-gen-orm-ts
 go mod tidy
+go tool pd upgrade
 go tool pd gen --ts .
 ```
 

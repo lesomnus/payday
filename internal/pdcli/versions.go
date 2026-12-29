@@ -75,17 +75,20 @@ var Floors = []Floor{{
 	Why:     "the browser's transport for that client, of connect's release",
 }, {
 	Name:    "@lesomnus/payday",
-	Minimum: "0.2.0",
-	// The reasons said are the newest release's. The earlier ones are still so
-	// of a page below them, and the same move covers them: 0.1.8's -- on an
-	// older one there is no `@lesomnus/payday/asset`, the file client the page
-	// `pd new` writes imports -- 0.1.7's -- on an older one the store empties
+	Minimum: "0.3.0",
+	// The reason said is the newest release's. The earlier ones are still so
+	// of a page below them, and the same move covers them: 0.2.0's -- on an
+	// older one files are sent to `/assets/`, where a server on its default
+	// serves them at `/files/`, and there is no `pdid.formerly`, which
+	// `ts/gen/domains.ts` calls where the schema has a `formerly:` -- 0.1.8's
+	// -- on an older one there is no `@lesomnus/payday/asset`, the file client
+	// the page `pd new` writes imports -- 0.1.7's -- on an older one the store empties
 	// the fields a reply did not ask for and keeps a field the server cleared
 	// -- 0.1.6's -- on an older one a list opens a Watch the server refuses for
 	// every list over a tenant, an edge or a field, and reads each such list
 	// twice -- and 0.1.2's -- the template's store.ts deletes other callers'
 	// mirrors with deleteOtherDisks, which 0.1.2 brought.
-	Why: "payday's half of the page: on an older one files are sent to `/assets/`, where a server on its default serves them at `/files/`, and there is no `pdid.formerly`, which `ts/gen/domains.ts` calls where the schema has a `formerly:`",
+	Why: "payday's half of the page: on an older one there is no `@lesomnus/payday/orm`, which `ts/gen/entities.g.ts` imports",
 }, {
 	Name:    "typescript",
 	Minimum: "5.9.3",
@@ -312,8 +315,8 @@ type Step struct {
 // package whose floor is itself a later major has a major to cross anyway, and
 // that one moves to what `pd new` writes, its [Target], with every package it
 // moves with that the page has: a major of one is a major of the others. For a
-// package before 1.0 that is its minor: a page at `^0.1.15` is a major below a
-// floor of 0.2.0, which its range does not take.
+// package before 1.0 that is its minor: a page at `^0.2.1` is a major below a
+// floor of 0.3.0, which its range does not take.
 func Upgrades(l Layout) ([]Step, error) {
 	page, ok, err := Page(l)
 	if err != nil || !ok {

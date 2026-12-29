@@ -27,8 +27,8 @@ For each page package payday depends on, it knows two versions:
 the app's to make. Only a package whose floor is itself a later major than the
 one it is in moves **to its target**, since it has a major to cross anyway:
 Vite 6 is below 7.2.0, and goes to what `pd new` writes. Before 1.0 a minor
-counts as a major, as it does to npm: `@lesomnus/payday` at `^0.1.15` does not
-take 0.2.0, its floor, and `pd upgrade` moves it to `^0.2.0`.
+counts as a major, as it does to npm: `@lesomnus/payday` at `^0.2.1` does not
+take 0.3.0, its floor, and `pd upgrade` moves it to `^0.3.0`.
 
 A package at or above its floor is left alone, however far behind the target
 it is. A floor is where payday's code stops being something payday has built.
