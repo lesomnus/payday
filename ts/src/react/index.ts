@@ -34,9 +34,7 @@ export { useList, type List } from './list.js'
 declare const AbortController: { new (): { readonly signal: { readonly aborted: boolean; readonly reason?: unknown }; abort(): void } }
 
 /** App is what a page reads through. */
-export interface App extends Base<Queries> {
-	readonly store: Store
-}
+export interface App extends Base<Queries, Store> {}
 
 /** Call is a write, and where it has got to; see `useCall`. */
 export type Call<I extends DescMessage, O extends DescMessage> = OrmCall<I, O, CallOpts>

@@ -43,6 +43,20 @@ describe('a store holds rows and not replies', () => {
 	})
 })
 
+describe('the store is a class of payday\'s', () => {
+	it('is one an app can tell, and answers with what payday declares', () => {
+		const store = Store.open(entities, { name: 'apptest', identity: 'class' })
+		expect(store).toBeInstanceOf(Store)
+		expect(store.desc(Robot.typeName).domain).toBe(Robot.domain)
+		expect(store.entities.get(Tenant.typeName)?.alias).toBe('alias')
+	})
+
+	it('has the prefix it has, whatever it is told', () => {
+		// @ts-expect-error a store and its mirror are under one prefix, and it is not an app's to say
+		expect(Store.open(entities, { name: 'apptest', identity: 'prefix', prefix: 'mine' }).prefix).toBe('payday')
+	})
+})
+
 describe('which columns hold an identifier', () => {
 	// The whole reason `ids` is generated rather than worked out: `bytes` is
 	// all a descriptor says, and every sixteen bytes can be read as a uuid --

@@ -35,7 +35,7 @@ import { BadRequestSchema, ErrorInfoSchema } from '../../gen/google/rpc/error_de
 
 // Not payday's: the detail is `google.rpc`'s, and the query layer reads it of
 // any server's refusal.
-export { retryAfter } from '@protobuf-orm/runtime/query'
+export { retryAfter } from '@protobuf-orm/runtime/faults'
 
 /** Violation is one field of a request that was not acceptable. */
 export interface Violation {

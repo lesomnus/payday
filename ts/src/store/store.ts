@@ -29,12 +29,18 @@ export type Queue = OrmQueue<Meta>
 /** Disk is a mirror of a store; see `@lesomnus/payday/store/idb`. */
 export type Disk = OrmDisk<Meta>
 
-/** Store is every entity of one app, for one caller. */
-export type Store = Orm<Meta>
+/** Store is every entity of one app, for one caller, over what payday declares of them. */
+export class Store extends Orm<Meta, EntityDesc> {
+	protected constructor(entities: readonly EntityDesc[], opts: Opts) {
+		super(entities, { ...opts, prefix: PREFIX })
+	}
 
-export const Store = {
-	/** open is the store of one caller. Told nothing of a disk, it lives as long as the page. */
-	open(entities: readonly EntityDesc[], opts: Opts): Store {
-		return Orm.open<Meta>(entities, { ...opts, prefix: PREFIX })
-	},
+	/**
+	 * open is the store of one caller. Told nothing of a disk, it lives as long
+	 * as the page. It is the ORM's, said again so that a `prefix` is refused and
+	 * not ignored.
+	 */
+	static override open(entities: readonly EntityDesc[], opts: Opts): Store {
+		return new Store(entities, opts)
+	}
 }
