@@ -55,7 +55,7 @@ describe('device-owned effects', () => {
 		await storeA.forget()
 		await storeA.close()
 		expect(device.writes.all()).toHaveLength(1)
-		await expect(queriesA.send(RobotService.method.add, { alias: 'after-signout' })).rejects.toThrow('operator is done')
+		await expect(queriesA.send(RobotService.method.add, { alias: 'after-signout' })).rejects.toThrow('caller is done')
 		device.close()
 
 		device = new DeviceQueue({ ...at, disk: await openQueue(at) })
