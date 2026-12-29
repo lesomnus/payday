@@ -28,6 +28,66 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## The page's store, queries and hooks are the ORM's runtime
+
+**It applies to you** if your app has a page. They are `@protobuf-orm/runtime`'s
+now, which `@lesomnus/payday` carries inside it. The entries and the names a page
+imports are the same; what is different is below. After installing the release,
+`go tool pd gen --ts .` and `npm run build`: `tsc` finds the changes marked with it.
+
+**A row in the store has another shape.** Of `store.row`, `store.all` and the type
+`Row`; a message, from `store.get`, `useRow` or a query, is as it was.
+
+- A neighbour's key is under the edge's own name: `row.tenant`, and not
+  `row.tenantId`. `tsc` does not see this one, since a row's fields are `unknown`:
+  look for `Id` where a row is read.
+- `Row` has no `id` that is known to be there (`tsc`). Read the key with
+  `keyOf(Robot, row)` of `@lesomnus/payday/orm`.
+- `store.apply(typeName, [{ key, value }])`, where it was `{ id, value }` (`tsc`).
+
+**`Store` is opened and not constructed or extended**: it is a type and an object
+with `open`, and no class, so `instanceof Store` does not compile. `flatten` takes
+`store.entities` before the select, `key` of an `EntityDesc` written by hand is
+required, and `store.desc` answers the ORM's half of a declaration: read `domain`,
+`alias` and `secrets` off the generated one (all `tsc`).
+
+**Do not install `@protobuf-orm/runtime` beside payday.** Take what you need of it
+from `@lesomnus/payday/orm`. Another copy has a React context of its own, and its
+hooks find no `Provider`. If your `package.json` links payday from a directory,
+have vitest inline the runtime, `server: { deps: { inline: ['@protobuf-orm/runtime'] } }`,
+beside `resolve.dedupe` for `react`.
+
+**Mirrors.** Each one is thrown away the first time it is opened, as at a schema
+change, so the first page after the deploy waits for the server. Writes that were
+waiting stay and are sent. The name and the identity of a store are escaped in the
+name of its database and of its lock, as `encodeURIComponent` does it. An app whose
+`name` holds anything but letters, digits and `-_.!~*'()` therefore opens a new
+database: the old one, with the rows and the unsent writes in it, is neither read
+nor swept. Have pages send what they hold before the deploy, and delete
+`payday/<name>:<identity>` as it was with `indexedDB.deleteDatabase`.
+
+**What a page may see differently**, and was a defect:
+
+- A row that is erased leaves every answer drawing it at once, on an entity with
+  no version field too (payday#620). A drawn `Get` of one had kept it for good.
+- An entity's `oneof` is kept, where the store dropped it (payday#621).
+- A message inside a row reads its defaults after a reload, and not `undefined`
+  (payday#622).
+- `forget` while `hydrate` is on its way brings nothing back, and a row said to be
+  gone meanwhile and written again is not filled in from the mirror (payday#623).
+- A read answered after `store.forget()` stores nothing, where it put the rows back.
+  Its entry is an `error`, a `ConnectError` of `Canceled`: a page that draws errors
+  while it signs out draws that one.
+- A query nobody draws hears of its rows, so one drawn again does not show, for a
+  moment, a row erased meanwhile or the rows of a caller who signed out.
+- Two answers whose versions are under a microsecond apart are put in order.
+
+**`Erase` is the contract's on the entity's own service alone.** One your app
+declares on another service takes no row out by itself: say so with
+`store.apply(typeName, [{ key }])`.
+
+**The panel's store tab** shows the row an edge names, where it showed `—`.
+
 ## `pd gen --ts` runs `protoc-gen-orm-ts`
 
 **It applies to you** if your app has a page. What the ORM's schema says of an
