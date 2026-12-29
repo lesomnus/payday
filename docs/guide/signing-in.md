@@ -204,6 +204,11 @@ one.
 **Where it lands.** `next` is a path on this origin and nothing else: an
 absolute URL, `//elsewhere` and `/\elsewhere` land on `/`.
 
+The return path travels in the sealed sign-in cookie. If the complete cookie
+would exceed 4096 bytes, the page answers HTTP 414 before redirecting the
+browser. Start from a shorter address. A custom `WithRefused` handler can
+recognize this case with `errors.Is(err, authoidc.ErrPageFlowTooLarge)`.
+
 **A sign-in the issuer refused.** `WithRefused` answers every sign-in that did
 not complete, in place of a line of text. One the issuer itself refused is an
 `*authoidc.Refused` there, with the issuer's code and where the browser was going:
