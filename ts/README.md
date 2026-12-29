@@ -8,7 +8,9 @@ whatever runs outside the server.
 bottom layer of the client side, and the only one that takes nothing with it: no
 protobuf, no transport, no framework, no dependencies. The package's other
 entries -- the store, the queries, the React half, the sandbox, a page's
-session, the Vite plugin -- take what they need. The bottom layer is the same
+session, the Vite plugin -- take what they need, and `@lesomnus/payday/orm` is
+what generated code imports of `@protobuf-orm/runtime`, which this package
+carries inside it. The bottom layer is the same
 rules as the Go half of `pdid` and `slug`, and it is shipped rather than
 rewritten because rules written twice drift, and the way that drift is noticed
 is a row that one side can name and the other cannot find.
