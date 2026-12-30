@@ -65,6 +65,13 @@ type Login struct {
 
 // LoginOf is the app's [Login], made when a command runs -- after its
 // configuration is read, which is where the issuer and the client are.
+//
+// The context carries the command that is running ([xli.From]). An app's
+// `login` has words of its own -- which server, which of several connections --
+// and it appends them to the command [NewCmdLogin] answers; this is where they
+// are read. xli puts no command in a context itself, so without it such a flag
+// would be taken on the line and read by nobody: a sign-in to the server the
+// person did not name.
 type LoginOf func(ctx context.Context) (*Login, error)
 
 // DefaultTokenFile is `<user config dir>/<app>/token`, beside the login file
@@ -271,6 +278,7 @@ func NewCmdLogin(of LoginOf) *xli.Command {
 		},
 
 		Handler: xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
+			ctx = xli.Into(ctx, cmd)
 			res, err := login(ctx, cmd, of)
 			if asJson, _ := flg.Find[bool](cmd, "json"); asJson {
 				if err != nil && res.Status == "" {
@@ -508,6 +516,7 @@ func NewCmdLogout(of LoginOf) *xli.Command {
 		Brief: "sign out, here and at the issuer",
 
 		Handler: xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
+			ctx = xli.Into(ctx, cmd)
 			l, err := of(ctx)
 			if err != nil {
 				return err
@@ -563,6 +572,7 @@ func NewCmdLoginStatus(of LoginOf) *xli.Command {
 		},
 
 		Handler: xli.OnRun(func(ctx context.Context, cmd *xli.Command, next xli.Next) error {
+			ctx = xli.Into(ctx, cmd)
 			asJson, _ := flg.Find[bool](cmd, "json")
 			res, said, err := loginStatus(ctx, of)
 			if asJson {

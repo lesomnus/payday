@@ -1149,6 +1149,11 @@ if err != nil {
 conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(l.Credentials()))
 ```
 
+A word of your own on `login` -- which server, which of several connections -- is a
+flag appended to the command `NewCmdLogin` answers, and read where the `Login` is
+made: the context that function is given carries the running command
+(`xli.From(ctx)`).
+
 What an app does not have it leaves out: with no `Terminal`, `login` takes a
 token alone, and with no `TokenFile` it takes none. How the issuer signs a
 terminal in, and how a command line [learns the issuer from its

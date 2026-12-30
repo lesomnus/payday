@@ -380,7 +380,7 @@ say them, so that a command line is configured with the server's address and
 nothing else. The server mounts the answer:
 
 ```go
-way := authoidc.TerminalWay{Issuer: "https://sso.example.com", ClientId: "widget-cli", Audience: "widget"}
+way := authoidc.TerminalWay{Issuer: "https://sso.example.com", ClientId: "widget-cli", Audience: "urn:example:widget:api"}
 mux.Handle(authoidc.TerminalWayPath, way.Handler()) // /.well-known/payday-terminal
 ```
 

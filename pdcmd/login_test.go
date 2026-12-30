@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lesomnus/xli"
+	"github.com/lesomnus/xli/flg"
 	"github.com/lesomnus/xli/xlitest"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -576,4 +577,39 @@ func TestTheTokenIsKeptBesideTheLogin(t *testing.T) {
 	token, err := pdcmd.DefaultTokenFile("widget")
 	x.NoError(err)
 	x.Equal(filepath.Join(filepath.Dir(login), "token"), token)
+}
+
+// TestTheLoginIsMadeWithTheRunningCommandInHand: an app's `login` has words of
+// its own -- which server -- appended to the command pdcmd answers, and reads
+// them where it makes its [pdcmd.Login]. xli puts no command in a context, so
+// each of the three hands its own over; without that the flag is taken on the
+// line and read as empty, and the person is signed in to a server they did not
+// name.
+func TestTheLoginIsMadeWithTheRunningCommandInHand(t *testing.T) {
+	stop := errors.New("made, and that is all this asks")
+	for _, name := range []string{"login", "logout", "status"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(tokenEnv, "")
+			read := "never asked"
+			of := func(ctx context.Context) (*pdcmd.Login, error) {
+				read, _ = flg.Find[string](xli.From(ctx), "server")
+				return nil, stop
+			}
+			var cmd *xli.Command
+			switch name {
+			case "login":
+				cmd = pdcmd.NewCmdLogin(of)
+			case "logout":
+				cmd = pdcmd.NewCmdLogout(of)
+			case "status":
+				cmd = pdcmd.NewCmdLoginStatus(of)
+			}
+			cmd.Flags = append(cmd.Flags, &flg.String{Name: "server"})
+
+			app := &xli.Command{Name: "widget", Commands: xli.Commands{cmd}}
+			got := xlitest.Harness{Cmd: app, Ctx: t.Context()}.Run(t, name, "--server", "https://widget.example.com")
+			require.ErrorIs(t, got.Err, stop)
+			require.Equal(t, "https://widget.example.com", read)
+		})
+	}
 }
