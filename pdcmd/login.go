@@ -46,7 +46,10 @@ var _ SignIn = (*authoidc.Terminal)(nil)
 // # What a call is sent with
 //
 // The variable, then the kept token, then the sign-in. The variable is first
-// because whoever set it for one command meant that command. The other two are
+// because whoever set it for one command meant that command. Each of the first
+// two is held to what [ParseToken] takes, and one that is there and is not a
+// token is an error: it is not passed over for the next, which would be going
+// on as somebody the command was not meant to be. The other two are
 // not both to be there, since a token under a sign-in, or a sign-in under a
 // token, is a person who believes they are somebody they are not. So
 // [Login.KeepToken] ends the sign-in, and whoever signs a person in calls
@@ -92,8 +95,8 @@ const (
 //
 // [SourceSignIn] is that neither of the other two is there, and not that
 // somebody is signed in: the sign-in says that itself, and nobody is asked
-// here. An error is a kept token that cannot be read safely, which every call
-// fails with too.
+// here. An error is a variable that holds what is not a token, or a kept token
+// that is not one or cannot be read safely, which every call fails with too.
 func (l *Login) Source() (Source, error) {
 	v, _, err := l.held()
 	return v, err
@@ -102,10 +105,14 @@ func (l *Login) Source() (Source, error) {
 // held is [Login.Source], and the token when it is the variable's or the kept
 // one.
 func (l *Login) held() (from Source, token string, err error) {
-	if l.Env != "" {
-		if v := strings.TrimSpace(os.Getenv(l.Env)); v != "" {
-			return SourceEnv, v, nil
+	if v := l.env(); v != "" {
+		v, err := ParseToken(v)
+		if err != nil {
+			// Not what is kept: whoever set it meant it. The value is not
+			// said back, since it may be most of a token.
+			return SourceNone, "", fmt.Errorf("%s: %w", l.Env, err)
 		}
+		return SourceEnv, v, nil
 	}
 	if l.TokenFile != "" {
 		b, err := ReadSecretFile(l.TokenFile)
@@ -117,6 +124,11 @@ func (l *Login) held() (from Source, token string, err error) {
 			return SourceNone, "", fmt.Errorf("the kept token: %w; remove it and sign in again", err)
 		default:
 			if v := strings.TrimSpace(string(b)); v != "" {
+				// A file edited by hand is no safer to send than one others
+				// may read.
+				if v, err = ParseToken(v); err != nil {
+					return SourceNone, "", fmt.Errorf("the kept token: %w; remove it and sign in again", err)
+				}
 				return SourceToken, v, nil
 			}
 		}
@@ -128,9 +140,19 @@ func (l *Login) held() (from Source, token string, err error) {
 	return SourceSignIn, "", nil
 }
 
+// env is the variable's value, trimmed; empty when there is none.
+func (l *Login) env() string {
+	if l.Env == "" {
+		return ""
+	}
+
+	return strings.TrimSpace(os.Getenv(l.Env))
+}
+
 // Token is the bearer token to present: the variable's, the kept one, or the
 // sign-in's, renewed as [SignIn] renews it. [authoidc.ErrNotSignedIn] when
-// there is none of them.
+// there is none of them, and the error [Login.Source] answers when the variable
+// or the kept token is there and is not to be sent.
 func (l *Login) Token(ctx context.Context) (string, error) {
 	from, v, err := l.held()
 	switch {

@@ -1168,9 +1168,10 @@ not have it leaves out: `SignIn`, `TokenFile` and `Env` are each optional.
 | `TokenFile` | or else the kept token: one made elsewhere, such as an API key for a script |
 | `SignIn` | or else the sign-in, renewed when it has to be |
 
-A kept token that others may read fails the call. It is not passed over for the
-sign-in, which may be somebody else's. With none of the three the error is
-`authoidc.ErrNotSignedIn`.
+A kept token that others may read fails the call, and so does a variable or a kept
+token that is not one token and nothing else (`Bearer` before it, a second line).
+None of these is passed over for what is behind it, which may be somebody else's. With none of the
+three the error is `authoidc.ErrNotSignedIn`.
 
 A stream keeps the credential it was opened with and is ended with it, so a `watch`
 that is to outlast an access token is run with

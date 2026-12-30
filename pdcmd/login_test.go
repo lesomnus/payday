@@ -130,6 +130,35 @@ func TestATokenThatCannotBeReadSafelyIsRefused(t *testing.T) {
 	x.True(strings.HasPrefix(sent(t, w.Credentials()), "eyJ"))
 }
 
+// What is not a token is not sent, and not passed over for what is behind it:
+// whoever set the variable meant it, and whoever edited the file meant
+// something.
+func TestWhatIsNotATokenIsNotSent(t *testing.T) {
+	x := require.New(t)
+	w := newWidget(t)
+	w.signIn()
+	w.writeToken("kept")
+
+	t.Setenv(tokenEnv, "Bearer sekret")
+	_, err := w.Token(t.Context())
+	x.ErrorContains(err, tokenEnv)
+	x.NotContains(err.Error(), "sek", "the value is not said back")
+	x.NotErrorIs(err, authoidc.ErrNotSignedIn)
+	_, err = w.Credentials().GetRequestMetadata(t.Context())
+	x.ErrorContains(err, tokenEnv)
+	_, err = w.Source()
+	x.ErrorContains(err, tokenEnv)
+
+	t.Setenv(tokenEnv, "")
+	w.writeToken("sekret\nsekret\n")
+	_, err = w.Token(t.Context())
+	x.ErrorContains(err, "the kept token")
+	x.NotContains(err.Error(), "sek")
+	x.NotErrorIs(err, authoidc.ErrNotSignedIn)
+	_, err = w.Source()
+	x.ErrorContains(err, "the kept token")
+}
+
 func TestALoginWithNoWayInIsNotSignedIn(t *testing.T) {
 	x := require.New(t)
 	l := &pdcmd.Login{}
