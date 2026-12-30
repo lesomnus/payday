@@ -1181,18 +1181,19 @@ that is to outlast an access token is run with
 
 | A command that | calls |
 | --- | --- |
-| signs a person in | the sign-in's own way in — for a `Terminal`, `Login`, or [`Begin` and `Finish`](signing-in.md#signing-a-terminal-in-through-the-issuer), which print nothing — and then `Login.DropToken` |
+| signs a person in | the sign-in's own way in — for a `Terminal`, `Login`, or [`Begin` and `Finish`](signing-in.md#signing-a-terminal-in-through-the-issuer), which print nothing — and then `Login.UseSignIn`, which drops the kept token and says whether `Env` is still ahead |
 | keeps a token made elsewhere | `Login.KeepToken`, which also ends the sign-in |
 | signs out | `Login.DropToken` and the `SignIn`'s `Logout`, each though the other failed |
 | says how it is signed in | `Login.Source`: `SourceEnv`, `SourceToken`, `SourceSignIn`, or `SourceNone` |
 
 **One sign-in at a time.** A token under a sign-in, or a sign-in under a token, is a
 person who believes they are somebody they are not. `KeepToken` sees to its half;
-`DropToken` after a sign-in is yours.
+`UseSignIn` after a sign-in is yours.
 
 **The variable is ahead of whatever is kept.** While `Source` says `SourceEnv`,
 signing in changes nothing that a call is sent with, so refuse to, and say so after
-signing out.
+signing out. `UseSignIn` answers whether it is, for a command that signs in
+anyway.
 
 **`SourceSignIn` is not that somebody is signed in.** It is that neither of the
 others is there. Ask the sign-in: `Token` answers `ErrNotSignedIn`, and a

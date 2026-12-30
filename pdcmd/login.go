@@ -40,8 +40,9 @@ var _ SignIn = (*authoidc.Terminal)(nil)
 // It asks the person nothing and tells them nothing. The commands that do --
 // `login`, `logout`, `status`, by whatever names -- are the app's, or its
 // identity store's, and are written over this: [Login.Source] is what is in
-// force, [Login.KeepToken] keeps a token made elsewhere, and
-// [Login.DropToken] forgets it.
+// force, [Login.KeepToken] keeps a token made elsewhere, [Login.UseSignIn]
+// follows a sign-in that succeeded, and [Login.DropToken] forgets the kept
+// token.
 //
 // # What a call is sent with
 //
@@ -53,7 +54,7 @@ var _ SignIn = (*authoidc.Terminal)(nil)
 // not both to be there, since a token under a sign-in, or a sign-in under a
 // token, is a person who believes they are somebody they are not. So
 // [Login.KeepToken] ends the sign-in, and whoever signs a person in calls
-// [Login.DropToken] once it is done.
+// [Login.UseSignIn] once it is done.
 type Login struct {
 	// SignIn is how a person signs in to the app. Nil is an app with no such
 	// way: its commands are sent with a token alone. A nil *authoidc.Terminal
@@ -242,9 +243,8 @@ func (l *Login) KeepToken(ctx context.Context, token string) error {
 // DropToken forgets the kept token, and says whether there was one. The token
 // is still good: it is whoever made it that ends it.
 //
-// It is half of signing out, [SignIn]'s Logout being the other, and what
-// follows a sign-in that succeeded: a token left there would be what the
-// commands are sent with.
+// It is half of signing out, [SignIn]'s Logout being the other. After a
+// sign-in that succeeded it is [Login.UseSignIn] that does it.
 func (l *Login) DropToken() (bool, error) {
 	if l.TokenFile == "" {
 		return false, nil
@@ -258,4 +258,21 @@ func (l *Login) DropToken() (bool, error) {
 	}
 
 	return true, nil
+}
+
+// UseSignIn is what a command calls once its sign-in has succeeded: the kept
+// token is forgotten, as [Login.DropToken] forgets it, so that the commands
+// are sent as the person who just signed in and not with a token left from
+// before.
+//
+// ahead says that the variable [Login.Env] names is set, and the commands go on
+// being sent with it rather than with the sign-in: the person is to be told so.
+// An error is a kept token that could not be removed, and is still what the
+// commands are sent with.
+func (l *Login) UseSignIn() (ahead bool, err error) {
+	if _, err := l.DropToken(); err != nil {
+		return false, err
+	}
+
+	return l.env() != "", nil
 }

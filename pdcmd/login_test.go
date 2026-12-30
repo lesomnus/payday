@@ -260,6 +260,36 @@ func TestAKeptTokenTakesThePlaceOfTheSignIn(t *testing.T) {
 	x.False(was)
 }
 
+// A sign-in that succeeded is what the commands are sent with after it, and not
+// a token kept before.
+func TestASignInTakesThePlaceOfTheKeptToken(t *testing.T) {
+	x := require.New(t)
+	w := newWidget(t)
+	w.writeToken("kept")
+	w.signIn()
+	x.Equal("kept", sent(t, w.Credentials()), "until the command that signed in says so")
+
+	ahead, err := w.UseSignIn()
+	x.NoError(err)
+	x.False(ahead)
+	x.NoFileExists(w.TokenFile)
+	x.True(strings.HasPrefix(sent(t, w.Credentials()), "eyJ"))
+	x.Equal(pdcmd.SourceSignIn, w.from())
+
+	// The variable is still ahead of it, and the person is to be told.
+	w.writeToken("kept")
+	t.Setenv(tokenEnv, "from-env")
+	ahead, err = w.UseSignIn()
+	x.NoError(err)
+	x.True(ahead)
+	x.NoFileExists(w.TokenFile)
+	x.Equal("from-env", sent(t, w.Credentials()))
+
+	ahead, err = (&pdcmd.Login{}).UseSignIn()
+	x.NoError(err)
+	x.False(ahead)
+}
+
 func TestWhatIsNotATokenIsNotKept(t *testing.T) {
 	for name, in := range map[string]string{
 		"empty":        "",
