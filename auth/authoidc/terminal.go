@@ -116,6 +116,15 @@ const TerminalLoginTimeout = 10 * time.Minute
 // issuer, which its `auth_time` says, and nothing here reads `auth_time` as
 // the start of the login's life.
 //
+// # The device grant in two runs
+//
+// [Terminal.Login] waits for the approval. [Terminal.Begin] and
+// [Terminal.Finish] are the same sign-in with the wait taken out, for whoever
+// shows a command's output only once the command has ended -- an agent running
+// it for a person, above all: one run begins and ends, the person approves, and
+// a later run finishes. What is between them is in a file beside the login
+// file, kept as the login file is.
+//
 // # What it keeps
 //
 // The access token, the refresh token and the ID token, in the login file,
@@ -142,6 +151,11 @@ type Terminal struct {
 	sleep func(context.Context, time.Duration) error
 
 	mu sync.Mutex
+
+	// device is the pending request [Terminal.Begin] answered last here, and
+	// first is when it may first be asked about, where this process began it.
+	device string
+	first  time.Time
 }
 
 // TerminalOption is a choice of the app's about its terminal's sign-in.
@@ -234,18 +248,25 @@ func (t *Terminal) Login(ctx context.Context, o LoginOptions) error {
 	ctx, cancel := context.WithTimeout(ctx, TerminalLoginTimeout)
 	defer cancel()
 
+	if o.Device {
+		d, err := t.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		to := d.VerificationUriComplete
+		if to == "" {
+			to = d.VerificationUri
+		}
+		fmt.Fprintf(o.Out, "Open this address in a browser, anywhere:\n\n  %s\n\nand approve the code %s\n\n", to, d.UserCode)
+
+		return t.Finish(ctx, time.Time{})
+	}
+
 	pub, err := t.disc.get(ctx)
 	if err != nil {
 		return err
 	}
-	var tok *oauth2.Token
-	nonce := ""
-	finish := func(error) {}
-	if o.Device {
-		tok, err = t.device(ctx, pub, o)
-	} else {
-		tok, nonce, finish, err = t.loopback(ctx, pub, o)
-	}
+	tok, nonce, finish, err := t.loopback(ctx, pub, o)
 	if err != nil {
 		return err
 	}
@@ -271,7 +292,11 @@ func (t *Terminal) keep(ctx context.Context, pub *published, tok *oauth2.Token, 
 	}
 	defer unlock()
 
-	return t.file.write(v)
+	if err := t.file.write(v); err != nil {
+		return err
+	}
+	// A code begun before is not to be approved into a second login.
+	return t.file.removePending()
 }
 
 func (t *Terminal) oauth(pub *published, redirect string) *oauth2.Config {
@@ -414,97 +439,6 @@ func (t *Terminal) loopback(ctx context.Context, pub *published, o LoginOptions)
 
 func page(text string) string {
 	return `<!doctype html><meta charset="utf-8"><title>Sign-in</title><p>` + html.EscapeString(text) + "</p>\n"
-}
-
-// device is RFC 8628.
-func (t *Terminal) device(ctx context.Context, pub *published, o LoginOptions) (*oauth2.Token, error) {
-	if pub.endpoint.DeviceAuthURL == "" {
-		return nil, errors.New("authoidc: the issuer publishes no device authorization endpoint")
-	}
-	// The parameters RFC 8628 §3.1 gives the request, and Hydra's audience:
-	// never `max_age`, `prompt` or anything an authorization request takes.
-	form := url.Values{"client_id": {t.config.ClientId}, "scope": {strings.Join(t.config.Scopes, " ")}}
-	if t.config.Audience != "" {
-		form.Set("audience", t.config.Audience)
-	}
-	var da struct {
-		DeviceCode              string `json:"device_code"`
-		UserCode                string `json:"user_code"`
-		VerificationURI         string `json:"verification_uri"`
-		VerificationURIComplete string `json:"verification_uri_complete"`
-		ExpiresIn               int64  `json:"expires_in"`
-		Interval                int64  `json:"interval"`
-	}
-	status, errCode, err := t.post(ctx, pub.endpoint.DeviceAuthURL, form, &da)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK || da.DeviceCode == "" || da.UserCode == "" || da.VerificationURI == "" {
-		return nil, fmt.Errorf("authoidc: the issuer would not begin a device sign-in: %d %s", status, safe(errCode))
-	}
-	// What is printed for the person to act on is held as an endpoint is:
-	// an address they are sent to sign in at is HTTPS, and nothing printed
-	// moves the cursor, rewrites the line or reorders what they read.
-	if err := shownAddress(da.VerificationURI); err != nil {
-		return nil, fmt.Errorf("authoidc: the issuer's verification_uri: %w", err)
-	}
-	if da.VerificationURIComplete != "" {
-		if err := shownAddress(da.VerificationURIComplete); err != nil {
-			return nil, fmt.Errorf("authoidc: the issuer's verification_uri_complete: %w", err)
-		}
-	}
-	if !printable(da.UserCode) {
-		return nil, errors.New("authoidc: the issuer's user_code is not text to show")
-	}
-
-	to := da.VerificationURIComplete
-	if to == "" {
-		to = da.VerificationURI
-	}
-	fmt.Fprintf(o.Out, "Open this address in a browser, anywhere:\n\n  %s\n\nand approve the code %s\n\n", to, da.UserCode)
-
-	interval := time.Duration(da.Interval) * time.Second
-	if da.Interval <= 0 {
-		interval = 5 * time.Second // RFC 8628 §3.2
-	}
-	deadline := t.now().Add(TerminalLoginTimeout)
-	if da.ExpiresIn > 0 {
-		deadline = t.now().Add(time.Duration(da.ExpiresIn) * time.Second)
-	}
-	poll := url.Values{
-		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
-		"device_code": {da.DeviceCode},
-		"client_id":   {t.config.ClientId},
-	}
-	for {
-		if err := t.sleep(ctx, interval); err != nil {
-			return nil, fmt.Errorf("authoidc: nobody approved the code in time: %w", err)
-		}
-		if !t.now().Before(deadline) {
-			return nil, errors.New("authoidc: the code expired before anybody approved it")
-		}
-		var res tokenResponse
-		status, errCode, err := t.post(ctx, pub.endpoint.TokenURL, poll, &res)
-		switch {
-		case err != nil || status >= 500 || errCode == "temporarily_unavailable":
-			// Asked again at the next interval: the person may be approving
-			// it right now, and an issuer that blinked is not a refusal.
-			continue
-		case status == http.StatusOK:
-			return res.token(t.now()), nil
-		case errCode == "authorization_pending":
-			continue
-		case errCode == "slow_down":
-			interval += 5 * time.Second // RFC 8628 §3.5
-			continue
-		case errCode == "access_denied":
-			return nil, errors.New("authoidc: the code was turned away")
-		case errCode == "expired_token":
-			return nil, errors.New("authoidc: the code expired before anybody approved it")
-		default:
-			return nil, fmt.Errorf("authoidc: the issuer answered %d %s", status, safe(errCode))
-		}
-	}
 }
 
 // shownAddress is an address a person may be told to open: absolute, HTTPS or
@@ -721,6 +655,7 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 	if nv.IdToken == "" {
 		nv.IdToken = v.IdToken
 	}
+	nv.Device = v.Device
 	if err := t.file.write(nv); err != nil {
 		return "", err
 	}
@@ -745,7 +680,37 @@ func (t *Terminal) fresh(v login) bool {
 	return v.Expiry.IsZero() || t.now().Add(RefreshMargin).Before(v.Expiry)
 }
 
-// Logout forgets the login, and asks the issuer to revoke it (RFC 7009).
+// LoginState is what a kept login says of itself; nothing in it is a
+// credential.
+type LoginState struct {
+	Issuer, ClientId string
+	Subject          string    // the ID token's `sub`, empty when none was kept
+	Expiry           time.Time // of the access token; zero when the issuer gave none
+	Renews           bool      // a refresh token is kept
+}
+
+// State is the login kept for this terminal, or [ErrNotSignedIn].
+//
+// It is what the file says, and nobody is asked: a login the issuer ended is
+// still here until [Terminal.Token] tries to renew it, and one past its expiry
+// that does not renew is answered with that expiry.
+func (t *Terminal) State() (LoginState, error) {
+	v, err := t.kept()
+	if err != nil {
+		return LoginState{}, err
+	}
+
+	return LoginState{
+		Issuer:   v.Issuer,
+		ClientId: v.ClientId,
+		Subject:  subjectOf(v.IdToken),
+		Expiry:   v.Expiry,
+		Renews:   v.RefreshToken != "",
+	}, nil
+}
+
+// Logout forgets the login, and asks the issuer to revoke it (RFC 7009). A
+// device sign-in begun and not finished is forgotten with it.
 //
 // The file goes first and whatever the issuer says: a sign-out that hung on
 // an issuer that is down, or that left the file because the issuer refused,
@@ -763,7 +728,8 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 	defer unlock()
 
 	v, rerr := t.kept()
-	if err := t.file.remove(); err != nil {
+	// Both are tried: a request that will not go is no reason to stay signed in.
+	if err := errors.Join(t.file.remove(), t.file.removePending()); err != nil {
 		return false, err
 	}
 	if rerr != nil {

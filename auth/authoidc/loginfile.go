@@ -27,6 +27,11 @@ type login struct {
 	RefreshToken string    `json:"refresh_token,omitempty"`
 	IdToken      string    `json:"id_token,omitempty"`
 	Expiry       time.Time `json:"expiry,omitzero"`
+
+	// Device is the [pending] request this login came of, and stays through
+	// renewals: it is how a command that finds the request gone knows whether
+	// another one finished it or it was turned away.
+	Device string `json:"device,omitempty"`
 }
 
 // ErrNotSignedIn is a terminal with no login, or one whose login ended: the
