@@ -299,6 +299,7 @@ func TestAnotherWayInOrOutForgetsThePendingSignIn(t *testing.T) {
 	x.NoError(err)
 	x.NoError(tm.login(term))
 	x.NoFileExists(tm.pendingFile())
+	x.ErrorContains(term.Finish(t.Context(), time.Time{}), "no device sign-in", "it was ended here")
 
 	_, err = term.Begin(t.Context())
 	x.NoError(err)

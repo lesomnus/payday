@@ -295,7 +295,9 @@ func (t *Terminal) keep(ctx context.Context, pub *published, tok *oauth2.Token, 
 	if err := t.file.write(v); err != nil {
 		return err
 	}
-	// A code begun before is not to be approved into a second login.
+	// A code begun before is not to be approved into a second login, and it
+	// is this process that ended it, not another command.
+	t.device, t.first = "", time.Time{}
 	return t.file.removePending()
 }
 
