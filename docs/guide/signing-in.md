@@ -438,6 +438,7 @@ operator decides which of them may ask.
 | --- | --- |
 | who the bearer is | an identifier, or a `tenant`/`alias` pair |
 | which credential it is | the identifier of the store's row for it, opaque to payday |
+| whether it is a sign-in | or a key made to be used without its person; false when the store does not say |
 | what the token was narrowed to | the three axes of a `frame.Grant` |
 | when it stops working | so that a stream is cut by it |
 | **what they may do in your app** | **does not cross.** Your policy decides, unchanged |
@@ -483,6 +484,13 @@ name it back — to end it, say. It is not a secret and must not be the token or
 anything made from it. A store that leaves it empty is one the app reads no
 credential from; see [which credential a call came
 with](permissions.md#which-credential-a-call-came-with).
+
+Whether the token is its person being signed in goes in `Identity.SignIn`: true for
+what signing in at a terminal made, and false for a key somebody made for a script, or
+where the store keeps no such fact. payday reads nothing of it. It is for the calling
+app, whose handler reads it off the `Identity` that `auth.Remote` answers and may
+serve a sign-in that names no method as its person, where a key that names none may
+do nothing. It is not on the frame.
 
 ### It asks on every request
 

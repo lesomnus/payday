@@ -142,6 +142,22 @@ func TestACredentialThatNamesNoAccountIsTheNextResolversAsItCame(t *testing.T) {
 	x.Equal([]auth.Identity{id}, w.holders.asked, "asked as it came, header or none")
 }
 
+// The next resolver is asked about the membership, and told of the credential
+// what this one was.
+func TestTheNextResolverIsToldOfASignIn(t *testing.T) {
+	x := require.New(t)
+	w := newWorld()
+	for _, v := range []bool{true, false} {
+		w.holders.asked = nil
+		id := signedIn(w.one)
+		id.SignIn = v
+		_, err := w.r.Resolve(calling(otherMethod, "acme"), id)
+		x.NoError(err)
+		x.Len(w.holders.asked, 1)
+		x.Equal(v, w.holders.asked[0].SignIn)
+	}
+}
+
 func TestAnAccountsOwnMethodIsServedAsTheAccount(t *testing.T) {
 	x := require.New(t)
 	w := newWorld()

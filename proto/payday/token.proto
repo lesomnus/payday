@@ -166,6 +166,21 @@ message TokenIntrospectResponse {
   // It is the token's and not the actor's, as `scope` is: two keys of one
   // person answer two.
   bytes credential_id = 9;
+
+  // Whether this credential is its person being signed in -- what signing in
+  // at a terminal made, say, and what ends when their sign-ins are ended -- and
+  // not a key made to be used without them, by a script. False is a store that
+  // keeps no such fact, too.
+  //
+  // **payday does not read it.** Nothing is narrowed or allowed by it. It is
+  // for the calling app's handler, on the identity it is answered
+  // (`auth.Identity.SignIn`): a sign-in whose grant names no method may be
+  // served as its person, where a key that names none is nobody's leave to do
+  // anything.
+  //
+  // It is not `date_authenticated`: a key made for a script from a page
+  // somebody had just signed in to may carry that date as well.
+  bool sign_in = 10;
 }
 
 // Grant is `frame.Grant` as it crosses: three axes, each either narrowed to a

@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file payday/token.proto.
  */
 export const file_payday_token: GenFile = /*@__PURE__*/
-  fileDesc("ChJwYXlkYXkvdG9rZW4ucHJvdG8SBnBheWRheSInChZUb2tlbkludHJvc3BlY3RSZXF1ZXN0Eg0KBXRva2VuGAEgASgJIoUCChdUb2tlbkludHJvc3BlY3RSZXNwb25zZRIKCgJpZBgBIAEoDBIRCgl0ZW5hbnRfaWQYAiABKAwSDgoGdGVuYW50GAMgASgJEg0KBWFsaWFzGAQgASgJEhwKBWdyYW50GAUgASgLMg0ucGF5ZGF5LkdyYW50EjAKDGRhdGVfZXhwaXJlZBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNgoSZGF0ZV9hdXRoZW50aWNhdGVkGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVzY29wZRgIIAEoCRIVCg1jcmVkZW50aWFsX2lkGAkgASgMIoABCgVHcmFudBISCgphbnlfdGVuYW50GAEgASgIEhcKB3RlbmFudHMYAiADKAxCBuqCFgIQQBIPCgdhbnlfc2V0GAMgASgIEhQKBHNldHMYBCADKAxCBuqCFgIQQBISCgphbnlfYWN0aW9uGAUgASgIEg8KB2FjdGlvbnMYBiADKAkyXQoMVG9rZW5TZXJ2aWNlEk0KCkludHJvc3BlY3QSHi5wYXlkYXkuVG9rZW5JbnRyb3NwZWN0UmVxdWVzdBofLnBheWRheS5Ub2tlbkludHJvc3BlY3RSZXNwb25zZUImWh9naXRodWIuY29tL2xlc29tbnVzL3BheWRheS9wZHBikgMCCAJiCGVkaXRpb25zcOgH", [file_google_protobuf_timestamp, file_orm]);
+  fileDesc("ChJwYXlkYXkvdG9rZW4ucHJvdG8SBnBheWRheSInChZUb2tlbkludHJvc3BlY3RSZXF1ZXN0Eg0KBXRva2VuGAEgASgJIpYCChdUb2tlbkludHJvc3BlY3RSZXNwb25zZRIKCgJpZBgBIAEoDBIRCgl0ZW5hbnRfaWQYAiABKAwSDgoGdGVuYW50GAMgASgJEg0KBWFsaWFzGAQgASgJEhwKBWdyYW50GAUgASgLMg0ucGF5ZGF5LkdyYW50EjAKDGRhdGVfZXhwaXJlZBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNgoSZGF0ZV9hdXRoZW50aWNhdGVkGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVzY29wZRgIIAEoCRIVCg1jcmVkZW50aWFsX2lkGAkgASgMEg8KB3NpZ25faW4YCiABKAgigAEKBUdyYW50EhIKCmFueV90ZW5hbnQYASABKAgSFwoHdGVuYW50cxgCIAMoDEIG6oIWAhBAEg8KB2FueV9zZXQYAyABKAgSFAoEc2V0cxgEIAMoDEIG6oIWAhBAEhIKCmFueV9hY3Rpb24YBSABKAgSDwoHYWN0aW9ucxgGIAMoCTJdCgxUb2tlblNlcnZpY2USTQoKSW50cm9zcGVjdBIeLnBheWRheS5Ub2tlbkludHJvc3BlY3RSZXF1ZXN0Gh8ucGF5ZGF5LlRva2VuSW50cm9zcGVjdFJlc3BvbnNlQiZaH2dpdGh1Yi5jb20vbGVzb21udXMvcGF5ZGF5L3BkcGKSAwIIAmIIZWRpdGlvbnNw6Ac", [file_google_protobuf_timestamp, file_orm]);
 
 /**
  * @generated from message payday.TokenIntrospectRequest
@@ -173,6 +173,25 @@ export type TokenIntrospectResponse = Message<"payday.TokenIntrospectResponse"> 
    * @generated from field: bytes credential_id = 9;
    */
   credentialId: Uint8Array;
+
+  /**
+   * Whether this credential is its person being signed in -- what signing in
+   * at a terminal made, say, and what ends when their sign-ins are ended -- and
+   * not a key made to be used without them, by a script. False is a store that
+   * keeps no such fact, too.
+   *
+   * **payday does not read it.** Nothing is narrowed or allowed by it. It is
+   * for the calling app's handler, on the identity it is answered
+   * (`auth.Identity.SignIn`): a sign-in whose grant names no method may be
+   * served as its person, where a key that names none is nobody's leave to do
+   * anything.
+   *
+   * It is not `date_authenticated`: a key made for a script from a page
+   * somebody had just signed in to may carry that date as well.
+   *
+   * @generated from field: bool sign_in = 10;
+   */
+  signIn: boolean;
 };
 
 /**

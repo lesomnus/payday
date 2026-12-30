@@ -106,6 +106,7 @@ type TokenIntrospectResponse struct {
 	xxx_hidden_DateAuthenticated *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=date_authenticated,json=dateAuthenticated"`
 	xxx_hidden_Scope             string                 `protobuf:"bytes,8,opt,name=scope"`
 	xxx_hidden_CredentialId      []byte                 `protobuf:"bytes,9,opt,name=credential_id,json=credentialId"`
+	xxx_hidden_SignIn            bool                   `protobuf:"varint,10,opt,name=sign_in,json=signIn"`
 	unknownFields                protoimpl.UnknownFields
 	sizeCache                    protoimpl.SizeCache
 }
@@ -198,6 +199,13 @@ func (x *TokenIntrospectResponse) GetCredentialId() []byte {
 	return nil
 }
 
+func (x *TokenIntrospectResponse) GetSignIn() bool {
+	if x != nil {
+		return x.xxx_hidden_SignIn
+	}
+	return false
+}
+
 func (x *TokenIntrospectResponse) SetId(v []byte) {
 	if v == nil {
 		v = []byte{}
@@ -241,6 +249,10 @@ func (x *TokenIntrospectResponse) SetCredentialId(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_CredentialId = v
+}
+
+func (x *TokenIntrospectResponse) SetSignIn(v bool) {
+	x.xxx_hidden_SignIn = v
 }
 
 func (x *TokenIntrospectResponse) HasGrant() bool {
@@ -354,6 +366,20 @@ type TokenIntrospectResponse_builder struct {
 	// It is the token's and not the actor's, as `scope` is: two keys of one
 	// person answer two.
 	CredentialId []byte
+	// Whether this credential is its person being signed in -- what signing in
+	// at a terminal made, say, and what ends when their sign-ins are ended -- and
+	// not a key made to be used without them, by a script. False is a store that
+	// keeps no such fact, too.
+	//
+	// **payday does not read it.** Nothing is narrowed or allowed by it. It is
+	// for the calling app's handler, on the identity it is answered
+	// (`auth.Identity.SignIn`): a sign-in whose grant names no method may be
+	// served as its person, where a key that names none is nobody's leave to do
+	// anything.
+	//
+	// It is not `date_authenticated`: a key made for a script from a page
+	// somebody had just signed in to may carry that date as well.
+	SignIn bool
 }
 
 func (b0 TokenIntrospectResponse_builder) Build() *TokenIntrospectResponse {
@@ -369,6 +395,7 @@ func (b0 TokenIntrospectResponse_builder) Build() *TokenIntrospectResponse {
 	x.xxx_hidden_DateAuthenticated = b.DateAuthenticated
 	x.xxx_hidden_Scope = b.Scope
 	x.xxx_hidden_CredentialId = b.CredentialId
+	x.xxx_hidden_SignIn = b.SignIn
 	return m0
 }
 
@@ -539,7 +566,7 @@ const file_payday_token_proto_rawDesc = "" +
 	"\n" +
 	"\x12payday/token.proto\x12\x06payday\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\torm.proto\".\n" +
 	"\x16TokenIntrospectRequest\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"\xde\x02\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"\xf7\x02\n" +
 	"\x17TokenIntrospectResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\fR\x02id\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\fR\btenantId\x12\x16\n" +
@@ -549,7 +576,9 @@ const file_payday_token_proto_rawDesc = "" +
 	"\fdate_expired\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vdateExpired\x12I\n" +
 	"\x12date_authenticated\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x11dateAuthenticated\x12\x14\n" +
 	"\x05scope\x18\b \x01(\tR\x05scope\x12#\n" +
-	"\rcredential_id\x18\t \x01(\fR\fcredentialId\"\xb6\x01\n" +
+	"\rcredential_id\x18\t \x01(\fR\fcredentialId\x12\x17\n" +
+	"\asign_in\x18\n" +
+	" \x01(\bR\x06signIn\"\xb6\x01\n" +
 	"\x05Grant\x12\x1d\n" +
 	"\n" +
 	"any_tenant\x18\x01 \x01(\bR\tanyTenant\x12 \n" +

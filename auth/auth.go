@@ -242,6 +242,21 @@ type Identity struct {
 	// identifier of its own, never with the token or anything a token could
 	// be made from.
 	CredentialId []byte
+
+	// SignIn says that this credential is its person being signed in, as at a
+	// terminal, and not a key made to be used without them. Only a
+	// [TokenStore] fills it, with what it keeps of the token: a header and a
+	// certificate have nowhere to carry it, and it is never accepted from a
+	// request. False is a store that does not say as well as one that says no.
+	// A session leaves it false: its Method says what it is.
+	//
+	// payday does not read it, and narrows and allows nothing by it. It is for
+	// the app's [Handler] or [Resolver], which may serve a sign-in whose Grant
+	// names no method as its person, where a key that names none is nobody's
+	// leave to do anything. It is not on the frame, as Scope and CredentialId
+	// are, because it is about how the credential is admitted and not about
+	// what the call then does. See `payday.TokenIntrospectResponse.sign_in`.
+	SignIn bool
 }
 
 // Authentication returns the verified facts that travel with this party.

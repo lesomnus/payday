@@ -79,6 +79,7 @@ func IdentityFrom(v *pdpb.TokenIntrospectResponse) (Identity, error) {
 		Tenant: v.GetTenant(),
 		Alias:  v.GetAlias(),
 		Scope:  v.GetScope(),
+		SignIn: v.GetSignIn(),
 	}
 
 	// Parsed here rather than passed along as bytes, because [Identity.Id] is
@@ -142,6 +143,7 @@ func Introspection(id Identity) (*pdpb.TokenIntrospectResponse, error) {
 		Alias:  id.Alias,
 		Grant:  grantOf(id.Grant),
 		Scope:  id.Scope,
+		SignIn: id.SignIn,
 
 		CredentialId: bytes.Clone(id.CredentialId),
 	}
