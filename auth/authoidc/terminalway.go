@@ -100,7 +100,7 @@ func AskTerminalWay(ctx context.Context, client *http.Client, base string) (Term
 	if w.ClientId == "" {
 		return TerminalWay{}, fmt.Errorf("authoidc: %s names an issuer and no client_id to sign in as", u.Host)
 	}
-	// Both are shown to the person, by `status` for one.
+	// Both are what a command line shows the person of their sign-in.
 	if !printable(w.Issuer) || !printable(w.ClientId) {
 		return TerminalWay{}, fmt.Errorf("authoidc: what %s says of how to sign in is not text to show", u.Host)
 	}

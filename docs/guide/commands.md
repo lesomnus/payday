@@ -128,8 +128,8 @@ What a login keeps is an option of `Dial`'s, in place of `client.auth`:
 conn, err := r.c.Client.Dial(grpc.WithPerRPCCredentials(login.Credentials()))
 ```
 
-`login` is the [`pdcmd.Login`](#10-signing-in-login-logout-and-status) the app's
-sign-in commands are made of.
+`login` is a [`pdcmd.Login`](#10-signing-in), which the app's sign-in commands are
+written over.
 
 An [`authoidc.Terminal`](signing-in.md#signing-a-terminal-in-through-the-issuer)
 sends its token over transport security only, and gRPC takes plaintext for none
@@ -315,8 +315,8 @@ $ app robot watch --retry @acme/arm-01     # reconnection notices go to stderr
 
 `--retry` is about the connection going, and about the credential ending. The
 server ends a stream when the credential it was opened with does, which for [a
-sign-in through an issuer](#10-signing-in-login-logout-and-status) is usually
-within the hour, and `--retry` opens it again with the one there is then. Where
+sign-in through an issuer](#10-signing-in) is usually within the hour, and
+`--retry` opens it again with the one there is then. Where
 there is no other, as with a token in a variable that has ended, the server refuses
 it as it opens, and the command ends on the second time.
 
@@ -986,10 +986,8 @@ Commands: []*xli.Command{version, cfg.NewCmdConfig(l), NewCmdServe(c), NewCmdSea
 each building the server from the deployment's configuration and calling one
 function; see [the search guide](search.md#commands).
 
-`pdcmd.NewCmdLogin`, `pdcmd.NewCmdLogout` and `pdcmd.NewCmdLoginStatus` are three
-of those: a person at the terminal signs in, and the tree's connection carries it.
-The app hands over a `pdcmd.Login`; see
-[signing in](#10-signing-in-login-logout-and-status).
+The commands that sign a person in and out are such, over a `pdcmd.Login` that the
+tree's connection carries; see [signing in](#10-signing-in).
 
 `trailcmd.New` is another, `trail`: the archive and the rows checked against the
 trail, and what a check found accepted. The app hands over how its trail is
@@ -1118,14 +1116,16 @@ how a check says 3.
 
 ---
 
-## 10. Signing in: `login`, `logout` and `status`
+## 10. Signing in
 
-A person who has signed in to one payday app knows how to sign in to the next.
-The three commands are `pdcmd`'s, and an app fills one struct and mounts them
-where it likes:
+payday has no `login` command. What there is to ask a person — which way in, a
+password, a code — is known to whoever signs them in, so the commands are your
+app's to write, or its identity store's to give you. What payday has is what they
+are written over: `pdcmd.Login`, which every other command's calls are sent with.
+It asks nothing and prints nothing.
 
 ```go
-login := func(ctx context.Context) (*pdcmd.Login, error) {
+login := func() (*pdcmd.Login, error) {
 	// c is filled in by now: `cfg.Load` ran on the root.
 	file, err := authoidc.DefaultLoginFile("widget")
 	if err != nil {
@@ -1143,163 +1143,85 @@ login := func(ctx context.Context) (*pdcmd.Login, error) {
 		return nil, err
 	}
 
-	return &pdcmd.Login{Terminal: t, TokenFile: token, Env: "WIDGET_TOKEN", Who: who(c)}, nil
+	return &pdcmd.Login{SignIn: t, TokenFile: token, Env: "WIDGET_TOKEN"}, nil
 }
-root.Commands = append(root.Commands,
-	pdcmd.NewCmdLogin(login), pdcmd.NewCmdLogout(login), pdcmd.NewCmdLoginStatus(login))
 
 // and in the Connector, whose connection every other command is sent on:
-l, err := login(ctx)
+l, err := login()
 if err != nil {
 	return nil, nil, err
 }
 conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(l.Credentials()))
 ```
 
-A word of your own on `login` -- which server, which of several connections -- is a
-flag appended to the command `NewCmdLogin` answers, and read where the `Login` is
-made: the context that function is given carries the running command
-(`xli.From(ctx)`).
+`SignIn` is an interface of two methods, `Token` and `Logout`. An
+[`authoidc.Terminal`](signing-in.md#signing-a-terminal-in-through-the-issuer) is
+one, for an app whose people sign in through an OIDC issuer, and a client of an
+identity store that signs a terminal in some other way is another. What an app does
+not have it leaves out: `SignIn`, `TokenFile` and `Env` are each optional.
 
-What an app does not have it leaves out: with no `Terminal`, `login` takes a
-token alone, and with no `TokenFile` it takes none. How the issuer signs a
-terminal in, and how a command line [learns the issuer from its
-server](signing-in.md#asking-the-server-how-to-sign-in) rather than from its own
-configuration, is in
-[signing a terminal in](signing-in.md#signing-a-terminal-in-through-the-issuer).
-
-### Three ways to be signed in
+### What a call is sent with
 
 | | |
 | --- | --- |
-| `widget login` | through the issuer: in the browser here, or by a code approved elsewhere over SSH and with `--device`. `--no-browser` prints the address and opens nothing |
-| `widget login --with-token` | with a token made elsewhere, such as an API key for a script, read from standard input |
-| `WIDGET_TOKEN=... widget robot list` | with a variable, for automation. Name yours `<APP>_TOKEN` |
+| `Env` | the variable, for automation: `WIDGET_TOKEN=... widget robot list`. Name yours `<APP>_TOKEN`. One that is blank is not set |
+| `TokenFile` | or else the kept token: one made elsewhere, such as an API key for a script |
+| `SignIn` | or else the sign-in, renewed when it has to be |
 
-```sh
-widget login --with-token < key.txt
-```
+A kept token that others may read fails the call. It is not passed over for the
+sign-in, which may be somebody else's. With none of the three the error is
+`authoidc.ErrNotSignedIn`.
 
-`--with-token` takes up to 16 KiB and trims it. At a terminal it asks, and does
-not echo what is typed. There is no flag the token is a value of, since that
-would be in the shell's history. It goes with no other flag.
+A stream keeps the credential it was opened with and is ended with it, so a `watch`
+that is to outlast an access token is run with
+[`--retry`](#watch-and-what-an-ending-means).
 
-**What a call is sent with** is the variable if it is set, or else the kept
-token, or else the issuer's login, renewed when it has to be. A stream keeps the
-one it was opened with and is ended with it, so a `watch` that is to outlast an
-access token is run with [`--retry`](#watch-and-what-an-ending-means). A variable
-that is blank is not set. While it is set `login` is refused, because the commands
-would go on being sent with the variable whoever signed in.
+### Writing the commands
 
-**One sign-in at a time.** Signing in through the issuer removes a kept token,
-and keeping a token signs the issuer's login out.
+| A command that | calls |
+| --- | --- |
+| signs a person in | the sign-in's own way in — for a `Terminal`, `Login`, or [`Begin` and `Finish`](signing-in.md#signing-a-terminal-in-through-the-issuer), which print nothing — and then `Login.DropToken` |
+| keeps a token made elsewhere | `Login.KeepToken`, which also ends the sign-in |
+| signs out | `Login.DropToken` and the `SignIn`'s `Logout`, each though the other failed |
+| says how it is signed in | `Login.Source`: `SourceEnv`, `SourceToken`, `SourceSignIn`, or `SourceNone` |
+
+**One sign-in at a time.** A token under a sign-in, or a sign-in under a token, is a
+person who believes they are somebody they are not. `KeepToken` sees to its half;
+`DropToken` after a sign-in is yours.
+
+**The variable is ahead of whatever is kept.** While `Source` says `SourceEnv`,
+signing in changes nothing that a call is sent with, so refuse to, and say so after
+signing out.
+
+**`SourceSignIn` is not that somebody is signed in.** It is that neither of the
+others is there. Ask the sign-in: `Token` answers `ErrNotSignedIn`, and a
+`Terminal` has [`State`](signing-in.md#signing-a-terminal-in-through-the-issuer).
+
+**Read a token from standard input, or a prompt that does not echo.** One that is a
+flag's value is in the shell's history and in `ps`. `KeepToken` trims it and refuses
+what is not one token. `pdcmd.ParseToken` is that check alone, for a command that
+asks the server about a token before it keeps it.
+
+**Ask your server who signed in.** An issuer signs in everybody it knows, and your
+app may not know all of them. Ask with the credential the person just got and not
+with `Login.Credentials`, which may still be somebody else's, and undo the sign-in
+when the server refuses it.
 
 **What is kept** is in `<user config dir>/widget/`, each file its owner's alone:
-`login.json`, the issuer's login; `token`, the kept token; and
-`login.json.pending`, a sign-in begun and not yet approved.
-
-### Whom the server takes it for
-
-An issuer signs in everybody it knows, and your app may not know all of them.
-`Who` is how `login` finds out before it says `signed in`:
-
-```go
-func who(c *cmd.Config) func(context.Context, credentials.PerRPCCredentials) (string, error) {
-	return func(ctx context.Context, cred credentials.PerRPCCredentials) (string, error) {
-		conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(cred))
-		if err != nil {
-			return "", err
-		}
-		defer conn.Close()
-
-		// Whichever call of yours answers who is calling.
-		v, err := app.NewAccountServiceClient(conn).Whoami(ctx, &app.WhoamiRequest{})
-		if err != nil {
-			return "", err
-		}
-
-		return v.GetName(), nil
-	}
-}
-```
-
-Ask with the credential it is given and not with `login.Credentials()`, which may
-still be somebody else's. Where it answers a name, `login` ends with `signed in as
-alice`. Where it answers an error, the token is not kept, or the issuer's login is
-signed out again, and `login` exits with what the server's status
-[means](#9-what-a-command-exits-with). That includes a server that is down.
-
-### A sign-in in two runs
-
-An agent that runs a command for a person shows what it printed once it has
-ended. `login --device` prints an address and waits, so that person would see the
-address when it is too late to open it. So the wait can be a run of its own:
-
-```sh
-widget login --no-wait     # says where to approve it, and ends
-widget login --wait 60     # waits up to a minute for the approval
-```
-
-Both take up a sign-in that was begun and is not over, so either can be run again
-and the person has one code to approve. `--wait` begins one where there is none, and
-says where to approve it only then. When the time runs out it exits 7, and the
-sign-in is still there for the next `--wait`.
-
-`--json` prints one object on stdout and nothing else there:
-
-```json
-{"status":"pending","verificationUri":"https://sso.example.com/device","verificationUriComplete":"https://sso.example.com/device?user_code=BCDF-GHJK","userCode":"BCDF-GHJK","expiresAt":"2026-12-30T09:10:00Z"}
-{"status":"signed_in","account":"alice"}
-{"status":"failed","error":"..."}
-```
-
-`account` is there when `Who` is, and `verificationUriComplete` when the issuer
-gives one. A line that does not parse, such as a flag that is not there, is
-refused before there is anything to print it as.
-
-### `logout` and `status`
-
-`logout` removes what is kept, then has the issuer revoke its login. It says
-`signed out`, or that the issuer was not told, or `not signed in`, and exits 0 for
-all three. It cannot unset the variable, and says so when it is set. A token made
-elsewhere is forgotten here and is still good: end it where it was made.
-
-`status` says which of the three ways this command line is signed in by, when the
-issuer's access token ends, and with `Who` whom the server knows it as. It prints
-no token. `--json` prints one object, with what is not known left out:
-
-```json
-{"status":"signed_in","source":"issuer","account":"alice","issuer":"https://sso.example.com","expiresAt":"2026-12-30T10:00:00Z","renews":true}
-{"status":"signed_out"}
-{"status":"failed","source":"token","error":"..."}
-```
-
-`source` is `env`, `token` or `issuer`. `failed` is a server that refused the
-credential or did not answer, or a file that could not be read safely.
-
-### What goes where, and the exit codes
-
-What the person is to do -- the address, the code, the prompt for a token -- goes to
-stderr, and what came of it to stdout. An error is `main`'s to print.
-
-| | |
-| --- | --- |
-| 0 | signed in or out; `--no-wait` began a sign-in; `status` found one |
-| 1 | the sign-in was turned away, or its code expired |
-| 2 | flags that do not go together, a token that is not one, a way to sign in that this app does not have, or `login` with the variable set |
-| 4 | `status`: nobody is signed in. Either: the server refused the credential |
-| 7 | `--wait` ran out, or the server did not answer |
+`token`, the kept token; and a `Terminal`'s `login.json` and, while a sign-in is begun
+and not yet approved, `login.json.pending`.
 
 ---
 
 ## 11. A credential of your own
 
-`pdcmd.NewCmdLogin` keeps what it signs in with itself. An app that signs a
-terminal in some other way keeps what it was given with `pdcmd.WriteSecretFile(path, b)`, and
-reads it with `pdcmd.ReadSecretFile(path)`: a file that is its owner's alone and
+An `authoidc.Terminal` keeps its login itself, and `Login.KeepToken` a token. An app
+that signs a terminal in some other way keeps what it was given with
+`pdcmd.WriteSecretFile(path, b)`, and reads it with `pdcmd.ReadSecretFile(path)`: a file that is its owner's alone and
 is written whole or not at all, and is refused when others may read it or it is
 not a regular file. One that is not there is an `fs.ErrNotExist`. What is in the
-file, and which server it is for, is yours.
+file, and which server it is for, is yours. With a `Token` and a `Logout` over it, it
+is a [`SignIn`](#10-signing-in).
 
 ---
 

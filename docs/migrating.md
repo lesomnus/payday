@@ -28,25 +28,29 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
-## `login` and `logout` are made of a `pdcmd.Login`
+## `pdcmd` has no `login` and `logout`
 
 **It applies to you** if your app mounts `pdcmd.NewCmdLogin` or
-`pdcmd.NewCmdLogout`: it does not compile. `pdcmd.TerminalOf` is gone. Return your
-`authoidc.Terminal` in a `Login`, from a `pdcmd.LoginOf`:
+`pdcmd.NewCmdLogout`: it does not compile. They are gone, and `pdcmd.TerminalOf` with
+them. What there is to ask a person as they sign in is known to whoever signs them
+in, so the commands are your app's, or its identity store's.
+
+Your `authoidc.Terminal` is what it was, and a sign-in it kept is still good. The
+handlers of the two commands were these, `t` being your terminal:
 
 ```go
-return &pdcmd.Login{Terminal: t}, nil
+// login
+if err := t.Login(ctx, authoidc.LoginOptions{Out: cmd.ErrWriter, Device: device || authoidc.Headless(), NoBrowser: noBrowser}); err != nil {
+	return err
+}
+
+// logout
+revoked, err := t.Logout(ctx)
 ```
 
-and dial with `login.Credentials()` in place of `t.Credentials()`, which is what
-takes the variable and the kept token into account once you name them. Mount
-`pdcmd.NewCmdLoginStatus` beside the two. A sign-in kept by the earlier payday is
-still good. `logout` with nobody signed in says `not signed in`, where it said that
-the issuer was not told.
-
 An app that keeps a token of its own beside the login, or tells its command line the
-issuer by an endpoint of its own, has both here now: see [signing
-in](guide/commands.md#10-signing-in-login-logout-and-status) and
+issuer by an endpoint of its own, has both here now: see
+[`pdcmd.Login`](guide/commands.md#10-signing-in) and
 [`TerminalWay`](guide/signing-in.md#asking-the-server-how-to-sign-in).
 
 ## The page's store, queries and hooks are the ORM's runtime

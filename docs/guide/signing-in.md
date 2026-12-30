@@ -262,10 +262,10 @@ sends that header over HTTPS and to a loopback address alone.
 
 ## Signing a terminal in through the issuer
 
-`authoidc.Terminal` is the same sign-in for the app's command line: `<app>
-login`, the login file, the access token every command presents, and `<app>
-logout`. What an app writes is its configuration, three commands, and the
-credentials on the connection its `pdcmd.Connector` makes:
+`authoidc.Terminal` is the same sign-in for the app's command line: signing in, the
+login file, the access token every command presents, and signing out. What an app
+writes is its configuration, the commands a person types, and the credentials on
+the connection its `pdcmd.Connector` makes:
 
 ```go
 // auth:
@@ -275,7 +275,7 @@ credentials on the connection its `pdcmd.Connector` makes:
 //     audience: widget
 var c authoidc.TerminalConfig // read from the app's file, as its other blocks are
 
-login := func(ctx context.Context) (*pdcmd.Login, error) {
+terminal := func() (*authoidc.Terminal, error) {
 	if c.File == "" {
 		f, err := authoidc.DefaultLoginFile("widget") // <user config dir>/widget/login.json
 		if err != nil {
@@ -283,24 +283,25 @@ login := func(ctx context.Context) (*pdcmd.Login, error) {
 		}
 		c.File = f
 	}
-	t, err := authoidc.NewTerminal(c)
-	if err != nil {
-		return nil, err
-	}
-	return &pdcmd.Login{Terminal: t}, nil
+	return authoidc.NewTerminal(c)
 }
-root.Commands = append(root.Commands,
-	pdcmd.NewCmdLogin(login), pdcmd.NewCmdLogout(login), pdcmd.NewCmdLoginStatus(login))
+
+// in the command that signs a person in, `cmd` being the *xli.Command:
+t, err := terminal()
+err = t.Login(ctx, authoidc.LoginOptions{Out: cmd.ErrWriter, Device: authoidc.Headless()})
+
+// in the one that signs them out:
+revoked, err := t.Logout(ctx)
 
 // and where the Connector dials, `c.Client` being a config.ClientConfig:
-l, err := login(ctx)
-conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(l.Credentials()))
+conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(t.Credentials()))
 ```
 
-The commands themselves -- their flags, a token instead of the issuer, asking the
-server who signed in -- are in [the commands
-guide](commands.md#10-signing-in-login-logout-and-status), and this section is what
-happens between the terminal and the issuer.
+payday mounts no such command: they are yours to write, or your identity store's to
+give you. An app that also takes a token in place of the issuer, from a file or a
+variable, puts the terminal in a `pdcmd.Login` and dials with that one's credentials;
+see [the commands guide](commands.md#10-signing-in). This section is what happens
+between the terminal and the issuer.
 
 `Dial` is [TLS, or plaintext to this
 machine](commands.md#the-address-and-the-credential): the token is sent over
@@ -321,29 +322,32 @@ among the client's audiences: without it the access token's `aud` is empty and
 the API refuses it. Its access tokens are
 typed `JWT`, which the API takes with [`UntypedAccessToken`](access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
 
-**Two ways in.** With a browser on this machine, `login` opens it, and the
+**Two ways in.** With a browser on this machine, `Terminal.Login` opens it, and the
 issuer sends it back to a listener on loopback on a port the system chose, with
 a code redeemed by PKCE (RFC 8252). The listener binds `127.0.0.1` or `[::1]`
 and nothing else, answers only its own host name, takes the one callback that
 carries this sign-in's state -- and names the issuer, as the page's must -- and
 closes; the page the browser is shown says signed in -- once the login is
 kept, not when the code arrives -- or not, and nothing more. Over SSH or with
-no display -- or with `--device` -- it is the device grant (RFC 8628): a code
-to approve in a browser anywhere, polled for no faster than the issuer's `interval`, five seconds
-slower each time it says `slow_down`. The address and the code it prints are
+no display -- which `Headless` guesses, and `LoginOptions.Device` asks for -- it is
+the device grant (RFC 8628): a code to approve in a browser anywhere, polled for no
+faster than the issuer's `interval`, five seconds slower each time it says `slow_down`. The address and the code it prints are
 the issuer's answer and are held before they are printed: the address HTTPS
 (or HTTP on loopback), and neither with a control or format character in it,
 or the sign-in is refused. The device authorization is sent
 `client_id`, `scope` and `audience` and nothing else; never `max_age`, which
 the grant has no way to honour.
 
-**The device grant in two runs.** `Terminal.Begin` starts it and answers the
-address and the code to show, or those of one begun before and not yet over;
+**The device grant in two runs.** `Terminal.Begin` starts it, prints
+nothing, and answers the address and the code to show, or those of one begun before
+and not yet over;
 `Terminal.Finish` waits for the approval, until a time it is given, and answers
 `ErrLoginPending` when nobody approved by then. They may be two processes. The
 request is kept between them in `login.json.pending`, held as the login file is,
 since its device code signs in whoever has it. It is forgotten once it is
-approved, refused or expired, and at a sign-out. The issuer's interval holds
+approved, refused or expired, at a sign-out, and by `Terminal.Forget`, which leaves
+the login there is alone: it is for a code that was given in and came to nothing,
+which `Begin` would go on answering. The issuer's interval holds
 between two runs as within one: a run that begins too soon after the last one
 asked waits out the rest of it first.
 
@@ -365,8 +369,8 @@ that detects reuse answers by ending the whole sign-in. A refresh token the
 issuer refuses forgets the login, and the next command says to sign in again.
 
 **Signing out** removes the file first, whatever the issuer says, then revokes
-the refresh token and the access token (RFC 7009) within ten seconds. `logout`
-says whether the issuer took it, since a refresh token it did not take is still
+the refresh token and the access token (RFC 7009) within ten seconds. `Terminal.Logout`
+answers whether the issuer took it, since a refresh token it did not take is still
 good there until it expires.
 
 **The issuer** is held as the page's is: HTTPS or loopback HTTP, every endpoint
@@ -397,7 +401,8 @@ t, err := authoidc.NewTerminal(way.Config(file))
 
 Nothing in it is a secret, and it is answered to anybody. A deployment that signs
 nobody in through an issuer mounts a zero `TerminalWay`, which answers 404, and
-asking is then `ErrNoTerminalWay`: leave `Login.Terminal` nil. The server is held as
+asking is then `ErrNoTerminalWay`: leave the `SignIn` of your
+`pdcmd.Login` out. The server is held as
 the issuer is, HTTPS or HTTP to a loopback address -- `http://127.0.0.1:8080`, and
 not `localhost` -- since its answer decides where the person signs in. Asking is a
 call each time a command runs. Give each server a login file of its own when
