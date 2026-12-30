@@ -505,7 +505,7 @@ be](runtime.md#7-what-payday-does-not-do).
   servers and no switching between them: another deployment is another file, with
   `--config`, or the variables of the block.
 - **`client:` keeps no session.** Its credential is read when a command runs and is
-  neither renewed nor written. `authoidc.Terminal` keeps a login; what another
+  neither renewed nor written. `pdcmd.Login` keeps a login or a token; what another
   sign-in answered is the app's to keep, with `pdcmd.WriteSecretFile`.
 - **A command does not choose between a server and this process.** What `pd new`
   writes dials, and fails where no server answers. An app that would rather run

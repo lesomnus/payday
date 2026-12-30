@@ -46,13 +46,14 @@
 // built where an entity of the app declares what a search finds it by, by the
 // same rule. See [cmdSearch].
 //
-// # login and logout
+// # login, logout and status
 //
-// [NewCmdLogin] and [NewCmdLogout] are a sign-in through the app's issuer for
-// the person at the terminal, kept in a file of their own; the tree's
-// connection carries it with `Terminal.Credentials`. Which issuer, which
-// client, and whether the app signs in this way at all are the app's: it hands
-// over the [authoidc.Terminal], as it hands over a [Connector].
+// [NewCmdLogin], [NewCmdLogout] and [NewCmdLoginStatus] are the sign-in of the
+// person at the terminal, through the app's issuer or with a token made
+// elsewhere, kept in files of their own; the tree's connection carries it with
+// [Login.Credentials]. The shape is payday's, so that it is one shape in every
+// app. Which issuer, which client, and which of the ways in there are at all
+// are the app's: it hands over a [Login], as it hands over a [Connector].
 //
 // # What is not here
 //

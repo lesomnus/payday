@@ -264,7 +264,7 @@ sends that header over HTTPS and to a loopback address alone.
 
 `authoidc.Terminal` is the same sign-in for the app's command line: `<app>
 login`, the login file, the access token every command presents, and `<app>
-logout`. What an app writes is its configuration, two commands, and the
+logout`. What an app writes is its configuration, three commands, and the
 credentials on the connection its `pdcmd.Connector` makes:
 
 ```go
@@ -275,7 +275,7 @@ credentials on the connection its `pdcmd.Connector` makes:
 //     audience: widget
 var c authoidc.TerminalConfig // read from the app's file, as its other blocks are
 
-terminal := func(ctx context.Context) (*authoidc.Terminal, error) {
+login := func(ctx context.Context) (*pdcmd.Login, error) {
 	if c.File == "" {
 		f, err := authoidc.DefaultLoginFile("widget") // <user config dir>/widget/login.json
 		if err != nil {
@@ -283,14 +283,24 @@ terminal := func(ctx context.Context) (*authoidc.Terminal, error) {
 		}
 		c.File = f
 	}
-	return authoidc.NewTerminal(c)
+	t, err := authoidc.NewTerminal(c)
+	if err != nil {
+		return nil, err
+	}
+	return &pdcmd.Login{Terminal: t}, nil
 }
-root.Commands = append(root.Commands, pdcmd.NewCmdLogin(terminal), pdcmd.NewCmdLogout(terminal))
+root.Commands = append(root.Commands,
+	pdcmd.NewCmdLogin(login), pdcmd.NewCmdLogout(login), pdcmd.NewCmdLoginStatus(login))
 
 // and where the Connector dials, `c.Client` being a config.ClientConfig:
-t, err := terminal(ctx)
-conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(t.Credentials()))
+l, err := login(ctx)
+conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(l.Credentials()))
 ```
+
+The commands themselves -- their flags, a token instead of the issuer, asking the
+server who signed in -- are in [the commands
+guide](commands.md#10-signing-in-login-logout-and-status), and this section is what
+happens between the terminal and the issuer.
 
 `Dial` is [TLS, or plaintext to this
 machine](commands.md#the-address-and-the-credential): the token is sent over
@@ -327,9 +337,21 @@ or the sign-in is refused. The device authorization is sent
 `client_id`, `scope` and `audience` and nothing else; never `max_age`, which
 the grant has no way to honour.
 
+**The device grant in two runs.** `Terminal.Begin` starts it and answers the
+address and the code to show, or those of one begun before and not yet over;
+`Terminal.Finish` waits for the approval, until a time it is given, and answers
+`ErrLoginPending` when nobody approved by then. They may be two processes. The
+request is kept between them in `login.json.pending`, held as the login file is,
+since its device code signs in whoever has it. It is forgotten once it is
+approved, refused or expired, and at a sign-out. The issuer's interval holds
+between two runs as within one: a run that begins too soon after the last one
+asked waits out the rest of it first.
+
 **What it keeps.** The access, refresh and ID tokens, in the login file: 0600,
 in a directory held to 0700, written to a temporary file and renamed over the
-old one, and never printed. It is opened once and what was opened is checked:
+old one, and never printed. `Terminal.State` is what can be said of them: the
+issuer, the client, whose login it is, when the access token ends and whether it
+renews. It is opened once and what was opened is checked:
 anything but a regular file -- a link at the path, say -- and a file another
 user could read are refused rather than used. A token that is the ID token, or an ID token that does not verify,
 is for another client, carries another nonce or after a renewal names somebody
@@ -350,6 +372,37 @@ good there until it expires.
 **The issuer** is held as the page's is: HTTPS or loopback HTTP, every endpoint
 it publishes too, a deadline on every call, 1 MiB to an answer, no redirect
 followed, and no token or code in any error.
+
+### Asking the server how to sign in
+
+The issuer, the client and the audience are the deployment's, and its server can
+say them, so that a command line is configured with the server's address and
+nothing else. The server mounts the answer:
+
+```go
+way := authoidc.TerminalWay{Issuer: "https://sso.example.com", ClientId: "widget-cli", Audience: "widget"}
+mux.Handle(authoidc.TerminalWayPath, way.Handler()) // /.well-known/payday-terminal
+```
+
+and the command line makes its terminal of it, where the sample above read a
+configuration:
+
+```go
+way, err := authoidc.AskTerminalWay(ctx, nil, "https://widget.example.com")
+if err != nil {
+	return nil, err
+}
+t, err := authoidc.NewTerminal(way.Config(file))
+```
+
+Nothing in it is a secret, and it is answered to anybody. A deployment that signs
+nobody in through an issuer mounts a zero `TerminalWay`, which answers 404, and
+asking is then `ErrNoTerminalWay`: leave `Login.Terminal` nil. The server is held as
+the issuer is, HTTPS or HTTP to a loopback address -- `http://127.0.0.1:8080`, and
+not `localhost` -- since its answer decides where the person signs in. Asking is a
+call each time a command runs. Give each server a login file of its own when
+the command line reaches more than one: a login is kept for an issuer and a client,
+and a server that names another's would be sent that one's login.
 
 ## Accepting a token another server issued
 
