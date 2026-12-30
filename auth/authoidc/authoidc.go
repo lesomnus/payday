@@ -21,9 +21,10 @@
 // package's is that the round trip is the browser's own and finished once,
 // and that what comes back is checked the way OIDC Core asks a relying party
 // to check it. [Terminal] is the same for a command line: a sign-in on
-// loopback or by device code, a login file, an access token renewed before it
-// ends, and a sign-out that revokes; `pdcmd` mounts it as `login` and
-// `logout`. `oidctest` is an issuer to try both against.
+// loopback or by device code -- which one run may begin and a later one finish
+// -- a login file, an access token renewed before it ends, and a sign-out that
+// revokes; `pdcmd` mounts it as `login`, `logout` and `status`. [TerminalWay]
+// is how a server tells a command line which issuer that is. `oidctest` is an issuer to try both against.
 //
 // # What it does not do
 //
