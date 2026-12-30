@@ -268,6 +268,33 @@ func (t *Terminal) Finish(ctx context.Context, until time.Time) error {
 	}
 }
 
+// Forget drops the device sign-in begun here and not finished, so that the next
+// [Terminal.Begin] asks the issuer for another code. A login that is kept stays
+// as it is, which is what [Terminal.Logout] would not leave. With nothing begun
+// it does nothing.
+//
+// It is for a code that is spent and came to nothing: whoever carries the person
+// through the issuer's pages has given the code in before a password is known to
+// be right, and Begin goes on answering that code until it expires. A command
+// that is waiting for the same request is told that another ended it.
+//
+// The issuer is not told, because there is nothing to tell it with: RFC 8628 has
+// no way to take a device code back, and RFC 7009 revokes tokens. The code is
+// good there until it expires, and nobody has it any more to redeem.
+func (t *Terminal) Forget(ctx context.Context) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	unlock, err := t.file.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	t.device, t.first = "", time.Time{}
+
+	return t.file.removePending()
+}
+
 // askDevice asks the issuer about the pending request once, if it may be asked
 // yet, and answers how long to wait before the next time: zero is a login that
 // is kept.

@@ -123,7 +123,7 @@ const TerminalLoginTimeout = 10 * time.Minute
 // shows a command's output only once the command has ended -- an agent running
 // it for a person, above all: one run begins and ends, the person approves, and
 // a later run finishes. What is between them is in a file beside the login
-// file, kept as the login file is.
+// file, kept as the login file is. [Terminal.Forget] drops it.
 //
 // # What it keeps
 //
@@ -195,7 +195,7 @@ func NewTerminal(c TerminalConfig, opts ...TerminalOption) (*Terminal, error) {
 		config: c,
 		file:   loginFile{path: c.File},
 		disc:   &issuerDiscovery{issuer: c.Issuer, client: issuerClient(nil)},
-		open:   openBrowser,
+		open:   OpenBrowser,
 		now:    time.Now,
 		sleep: func(ctx context.Context, d time.Duration) error {
 			select {
@@ -778,21 +778,29 @@ func (p perRPC) GetRequestMetadata(ctx context.Context, _ ...string) (map[string
 
 func (perRPC) RequireTransportSecurity() bool { return true }
 
-// openBrowser is the system's opener. Waited for, so that nothing it started
-// is left for nobody to reap.
-func openBrowser(u string) error {
+// OpenBrowser opens url with the system's opener: what [Terminal.Login] does
+// unless [WithBrowser] says otherwise. It answers once the opener is started,
+// and an error is that it could not be; whether a browser came of it is not
+// known here.
+//
+// It acts on the desktop of the person at this machine, so whether to is the
+// caller's to decide; see [Headless]. The opener opens what it is given, a file
+// or another program's scheme as well as a page, so give it an address that has
+// been held to be one, as those of a [DeviceLogin] have.
+func OpenBrowser(url string) error {
 	var c *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		c = exec.Command("open", u)
+		c = exec.Command("open", url)
 	case "windows":
-		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	default:
-		c = exec.Command("xdg-open", u)
+		c = exec.Command("xdg-open", url)
 	}
 	if err := c.Start(); err != nil {
 		return err
 	}
+	// Waited for, so that nothing it started is left for nobody to reap.
 	go func() { _ = c.Wait() }()
 
 	return nil

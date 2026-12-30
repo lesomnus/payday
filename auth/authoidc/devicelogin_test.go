@@ -307,6 +307,62 @@ func TestAnotherWayInOrOutForgetsThePendingSignIn(t *testing.T) {
 	x.NoFileExists(tm.pendingFile())
 }
 
+func TestAForgottenDeviceSignInIsBegunAgain(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	term, ft := tm.deviceTerminal()
+	x.NoError(term.Forget(t.Context()), "nothing was begun")
+
+	d, err := term.Begin(t.Context())
+	x.NoError(err)
+	other := tm.another(ft)
+	_, err = other.Begin(t.Context())
+	x.NoError(err)
+	x.NoError(term.Forget(t.Context()))
+	x.NoFileExists(tm.pendingFile())
+	x.ErrorContains(term.Finish(t.Context(), time.Time{}), "no device sign-in")
+	x.ErrorContains(other.Finish(t.Context(), time.Time{}), "ended by another command")
+	x.NoError(term.Forget(t.Context()), "nor is anything left")
+
+	d2, err := term.Begin(t.Context())
+	x.NoError(err)
+	x.True(d2.Fresh)
+	x.NotEqual(d.UserCode, d2.UserCode)
+	x.Len(tm.is.DeviceAuthorizations(), 2)
+	x.True(tm.is.Approve(d2.UserCode))
+	x.NoError(term.Finish(t.Context(), time.Time{}))
+}
+
+// What a sign-out would take with it.
+func TestForgettingADeviceSignInLeavesTheLogin(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	term, ft := tm.deviceTerminal()
+	d, err := term.Begin(t.Context())
+	x.NoError(err)
+	x.True(tm.is.Approve(d.UserCode))
+	x.NoError(term.Finish(t.Context(), time.Time{}))
+	was, err := os.ReadFile(tm.file)
+	x.NoError(err)
+	first, err := term.Token(t.Context())
+	x.NoError(err)
+
+	_, err = term.Begin(t.Context())
+	x.NoError(err)
+	x.NoError(term.Forget(t.Context()))
+	is, err := os.ReadFile(tm.file)
+	x.NoError(err)
+	x.Equal(was, is)
+	x.Empty(tm.is.Revocations())
+
+	st, err := term.State()
+	x.NoError(err)
+	x.NoError(ft.Sleep(t.Context(), st.Expiry.Sub(ft.Now())))
+	second, err := term.Token(t.Context())
+	x.NoError(err)
+	x.NotEqual(first, second, "and it renews")
+}
+
 func TestALoginSaysWhatItIs(t *testing.T) {
 	x := require.New(t)
 	tm := newTerm(t)
