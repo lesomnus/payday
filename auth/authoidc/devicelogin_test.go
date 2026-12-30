@@ -305,6 +305,7 @@ func TestAnotherWayInOrOutForgetsThePendingSignIn(t *testing.T) {
 	_, err = term.Logout(t.Context())
 	x.NoError(err)
 	x.NoFileExists(tm.pendingFile())
+	x.ErrorContains(term.Finish(t.Context(), time.Time{}), "no device sign-in", "it was ended here")
 }
 
 func TestAForgottenDeviceSignInIsBegunAgain(t *testing.T) {

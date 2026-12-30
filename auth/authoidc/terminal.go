@@ -728,6 +728,8 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 	defer unlock()
 
 	v, rerr := t.kept()
+	// The request this process began is ended here, and not by another command.
+	t.device, t.first = "", time.Time{}
 	// Both are tried: a request that will not go is no reason to stay signed in.
 	if err := errors.Join(t.file.remove(), t.file.removePending()); err != nil {
 		return false, err
