@@ -25,7 +25,9 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/auth"
 )
@@ -602,7 +604,10 @@ func subjectOf(raw string) string {
 // Token is the access token to present: the one kept, or a renewed one when
 // it has less than [RefreshMargin] left. [ErrNotSignedIn] when there is no
 // login, or the issuer would not renew it -- in which case the file is
-// removed, since what it holds will not work again.
+// removed, since what it holds will not work again. [ErrIssuerUnavailable]
+// when the issuer could not be asked to renew it just now: it did not answer,
+// or answered 5xx or `temporarily_unavailable`, and the login is kept for the
+// next try.
 func (t *Terminal) Token(ctx context.Context) (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -635,14 +640,20 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 
 	pub, err := t.disc.get(ctx)
 	if err != nil {
-		return "", err
+		if ctx.Err() != nil || errors.Is(err, ErrInsecureIssuer) {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %w", ErrIssuerUnavailable, err)
 	}
 	tok, err := t.oauth(pub, "").TokenSource(t.disc.context(ctx), &oauth2.Token{RefreshToken: v.RefreshToken}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
-		if errors.As(err, &re) && re.ErrorCode == "invalid_grant" {
+		switch {
+		case errors.As(err, &re) && re.ErrorCode == "invalid_grant":
 			_ = t.file.remove()
 			return "", ErrNotSignedIn
+		case renewalUnavailable(ctx, err):
+			return "", fmt.Errorf("%w: the login could not be renewed: %s", ErrIssuerUnavailable, retrieved(err))
 		}
 		return "", errors.New("authoidc: the login could not be renewed: " + retrieved(err))
 	}
@@ -663,6 +674,23 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 	}
 
 	return nv.AccessToken, nil
+}
+
+// renewalUnavailable says whether a renewal that failed failed of the issuer and
+// not of the login: no answer, or one that says to come back. Asked again, it
+// may renew; the other failures say the same each time.
+func renewalUnavailable(ctx context.Context, err error) bool {
+	var re *oauth2.RetrieveError
+	switch {
+	case ctx.Err() != nil || errors.Is(err, ErrInsecureIssuer):
+		return false
+	case !errors.As(err, &re):
+		return true
+	case re.Response != nil && re.Response.StatusCode >= 500:
+		return true
+	}
+
+	return re.ErrorCode == "temporarily_unavailable"
 }
 
 // kept is the login in the file, if it is this terminal's.
@@ -767,14 +795,30 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 // it. They are sent over a connection with transport security only: a bearer
 // token in the clear is anybody's on the way. gRPC counts plaintext to this
 // machine as none; a connection `config.ClientConfig` dials there takes them.
+//
+// A call they cannot be had for fails `Unauthenticated`, as gRPC fails any, and
+// one the issuer could not be asked for is `Unavailable` instead, which a
+// client may try again; see [CredentialsError].
 func (t *Terminal) Credentials() credentials.PerRPCCredentials { return perRPC{t} }
+
+// CredentialsError is err as per-RPC credentials answer it: `Unavailable` where
+// it is [ErrIssuerUnavailable], and err as it is otherwise, which gRPC makes
+// `Unauthenticated`. A status is what gRPC keeps of an error there, and a code
+// it keeps is the only way for a call to say that asking again may work.
+func CredentialsError(err error) error {
+	if errors.Is(err, ErrIssuerUnavailable) {
+		return status.Error(codes.Unavailable, err.Error())
+	}
+
+	return err
+}
 
 type perRPC struct{ t *Terminal }
 
 func (p perRPC) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
 	tok, err := p.t.Token(ctx)
 	if err != nil {
-		return nil, err
+		return nil, CredentialsError(err)
 	}
 
 	return map[string]string{auth.Header: auth.BearerScheme + " " + tok}, nil

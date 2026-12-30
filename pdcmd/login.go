@@ -23,7 +23,11 @@ import (
 type SignIn interface {
 	// Token is the bearer token to present, renewed first when it has to be,
 	// and an error that is [authoidc.ErrNotSignedIn] when nobody is signed in.
-	// It is asked for at every call, and by several at once.
+	// An error that is [authoidc.ErrIssuerUnavailable] is a token that could
+	// not be had just now -- whatever renews it did not answer -- and may be
+	// had if asked again: the call fails `Unavailable`, and `watch --retry`
+	// goes on. Any other is final. It is asked for at every call, and by
+	// several at once.
 	Token(ctx context.Context) (string, error)
 
 	// Logout forgets the sign-in here and ends it where it was made. revoked
@@ -169,7 +173,7 @@ func (l *Login) Token(ctx context.Context) (string, error) {
 }
 
 // Credentials are [Login.Token] on every call, over transport security only,
-// as [authoidc.Terminal.Credentials] are.
+// and fail as [authoidc.Terminal.Credentials] do.
 func (l *Login) Credentials() credentials.PerRPCCredentials { return bearerOf(l.Token) }
 
 type bearerOf func(ctx context.Context) (string, error)
@@ -177,7 +181,7 @@ type bearerOf func(ctx context.Context) (string, error)
 func (f bearerOf) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
 	v, err := f(ctx)
 	if err != nil {
-		return nil, err
+		return nil, authoidc.CredentialsError(err)
 	}
 
 	return map[string]string{auth.Header: auth.BearerScheme + " " + v}, nil

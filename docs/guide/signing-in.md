@@ -366,7 +366,12 @@ on the file and reading it again under the lock: two commands at once spend the
 refresh token once, and the second finds the first's renewal rather than
 presenting a refresh token the issuer has already rotated -- which an issuer
 that detects reuse answers by ending the whole sign-in. A refresh token the
-issuer refuses forgets the login, and the next command says to sign in again.
+issuer refuses forgets the login, and the next command says to sign in again. An
+issuer that cannot be asked just then -- no answer, a 5xx, `temporarily_unavailable`
+-- leaves the login as it is, and `Token` answers `ErrIssuerUnavailable`: the call
+fails `Unavailable` rather than `Unauthenticated`, which a client may try again. A
+`SignIn` of your own says the same by answering an error that is
+`ErrIssuerUnavailable`.
 
 **Signing out** removes the file first, whatever the issuer says, then revokes
 the refresh token and the access token (RFC 7009) within ten seconds. `Terminal.Logout`

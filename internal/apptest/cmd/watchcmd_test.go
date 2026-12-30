@@ -15,11 +15,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/lesomnus/payday/auth"
+	"github.com/lesomnus/payday/auth/authoidc"
+	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pdcmd"
 	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdtest"
@@ -482,6 +486,78 @@ func TestRetryGoesPastTheEndOfTheCredential(t *testing.T) {
 	}.Build())
 	x.NoError(err)
 	w.until(t, w.stdout, "arm-z")
+
+	x.NoError(w.stop())
+}
+
+// away is a sign-in whose next n tokens cannot be had: whatever renews it is
+// not answering.
+type away struct {
+	mu sync.Mutex
+	n  int
+	at int // how many asks found it away
+}
+
+func (a *away) down(n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.n = n
+}
+
+func (a *away) asked() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.at
+}
+
+func (a *away) Token(context.Context) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.n > 0 {
+		a.n--
+		a.at++
+		return "", fmt.Errorf("%w: down for the test", authoidc.ErrIssuerUnavailable)
+	}
+	return "renewed", nil
+}
+
+func (*away) Logout(context.Context) (bool, error) { return true, nil }
+
+// overPipe is a command line's credentials on the test's connection, which has
+// no transport security for them to ask for.
+type overPipe struct{ credentials.PerRPCCredentials }
+
+func (overPipe) RequireTransportSecurity() bool { return false }
+
+// TestRetryGoesPastAnIssuerThatIsAwayAtTheReopening is the end of the credential
+// coming as the issuer blinks: the next token cannot be had when the stream is
+// opened again, and the watch waits for it as for a server that is down.
+func TestRetryGoesPastAnIssuerThatIsAwayAtTheReopening(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	b.sow(ctx, x, b.Tenant, 1, "arm-")
+	opened := b.ends(func(n int64) time.Time {
+		if n == 1 {
+			return time.Now().Add(2 * time.Second)
+		}
+		return time.Now().Add(time.Hour)
+	})
+
+	signIn := &away{}
+	l := &pdcmd.Login{SignIn: signIn}
+	conn, done, err := grpcx.Pipe(b.grpc(t, pdtest.Logging(t)), grpc.WithPerRPCCredentials(overPipe{l.Credentials()}))
+	x.NoError(err)
+	t.Cleanup(func() { _ = done() })
+
+	w := b.watchCmd(t, conn, "robot", "watch", "--retry", "-o", "json", "@acme/arm-a")
+	w.until(t, w.stdout, "arm-a")
+	first := len(w.stdout())
+	signIn.down(3)
+
+	w.until(t, w.stderr, "the credential this stream was opened with has ended")
+	w.until(t, func() string { return w.stdout()[first:] }, "arm-a")
+	x.Equal(3, signIn.asked(), "each try that found it away was one more")
+	x.EqualValues(2, opened.Load(), "and none of them reached the server")
 
 	x.NoError(w.stop())
 }

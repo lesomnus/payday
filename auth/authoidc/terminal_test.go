@@ -17,6 +17,8 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/auth/authoidc"
@@ -607,6 +609,64 @@ func TestALoginTheIssuerEndedIsForgotten(t *testing.T) {
 	x.ErrorIs(err, authoidc.ErrNotSignedIn)
 	_, err = os.Stat(tm.file)
 	x.ErrorIs(err, os.ErrNotExist)
+}
+
+// A renewal the issuer could not answer is to be tried again, and the call it
+// was for says so in a code gRPC keeps; one it refused is the end of the login,
+// and is the error it was.
+func TestARenewalTheIssuerCouldNotAnswerIsTriedAgain(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	tm.is.Lifetime(30 * time.Second)
+	term := tm.terminal()
+	x.NoError(tm.login(term))
+	c := term.Credentials()
+
+	answer := func(code int, body string) {
+		tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/token" {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, body)
+			return true
+		})
+	}
+	for name, a := range map[string]struct {
+		code int
+		body string
+	}{
+		"5xx":                     {http.StatusServiceUnavailable, `{"error":"server_error"}`},
+		"temporarily_unavailable": {http.StatusBadRequest, `{"error":"temporarily_unavailable"}`},
+	} {
+		answer(a.code, a.body)
+		_, err := term.Token(t.Context())
+		x.ErrorIs(err, authoidc.ErrIssuerUnavailable, name)
+		_, err = c.GetRequestMetadata(t.Context())
+		x.Equal(codes.Unavailable, status.Code(err), name)
+		x.FileExists(tm.file, "the login is kept for the next try")
+	}
+
+	// Back, and the same login renews.
+	tm.is.Intercept(nil)
+	_, err := c.GetRequestMetadata(t.Context())
+	x.NoError(err)
+
+	// A refusal is not the issuer being away.
+	tm.is.Lifetime(30 * time.Second)
+	x.NoError(tm.login(term))
+	answer(http.StatusUnauthorized, `{"error":"invalid_client"}`)
+	_, err = c.GetRequestMetadata(t.Context())
+	x.Error(err)
+	x.NotErrorIs(err, authoidc.ErrIssuerUnavailable)
+	_, isStatus := status.FromError(err)
+	x.False(isStatus, "gRPC makes it Unauthenticated")
+	answer(http.StatusBadRequest, `{"error":"invalid_grant"}`)
+	_, err = c.GetRequestMetadata(t.Context())
+	x.ErrorIs(err, authoidc.ErrNotSignedIn)
+	_, isStatus = status.FromError(err)
+	x.False(isStatus)
 }
 
 // An issuer that does not rotate refresh tokens answers none, and the one

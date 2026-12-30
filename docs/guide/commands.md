@@ -316,7 +316,8 @@ $ app robot watch --retry @acme/arm-01     # reconnection notices go to stderr
 `--retry` is about the connection going, and about the credential ending. The
 server ends a stream when the credential it was opened with does, which for [a
 sign-in through an issuer](#10-signing-in) is usually within the hour, and
-`--retry` opens it again with the one there is then. Where
+`--retry` opens it again with the one there is then. An issuer that cannot be asked
+for that one just then is waited for as a server that is down is. Where
 there is no other, as with a token in a variable that has ended, the server refuses
 it as it opens, and the command ends on the second time.
 

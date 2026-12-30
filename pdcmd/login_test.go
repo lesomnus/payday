@@ -3,6 +3,7 @@ package pdcmd_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/auth/authoidc"
@@ -183,10 +186,14 @@ func TestALoginWithNoWayInIsNotSignedIn(t *testing.T) {
 type storeKey struct {
 	key     string
 	stuck   error
+	away    error
 	logouts int
 }
 
 func (s *storeKey) Token(context.Context) (string, error) {
+	if s.away != nil {
+		return "", s.away
+	}
 	if s.key == "" {
 		return "", authoidc.ErrNotSignedIn
 	}
@@ -224,6 +231,24 @@ func TestASignInNeedNotBeAnIssuers(t *testing.T) {
 	// One that could not be removed is said.
 	key.key, key.stuck = "store-key", errors.New("stuck")
 	x.ErrorIs(l.KeepToken(t.Context(), "pasted"), key.stuck)
+}
+
+// A sign-in of any kind says that its token could not be had just now, and the
+// call is one to try again.
+func TestASignInThatCouldNotBeAskedIsTriedAgain(t *testing.T) {
+	x := require.New(t)
+	t.Setenv(tokenEnv, "")
+	key := &storeKey{}
+	l := &pdcmd.Login{SignIn: key, Env: tokenEnv}
+
+	_, err := l.Credentials().GetRequestMetadata(t.Context())
+	x.ErrorIs(err, authoidc.ErrNotSignedIn)
+	_, isStatus := status.FromError(err)
+	x.False(isStatus, "gRPC makes it Unauthenticated")
+
+	key.away = fmt.Errorf("%w: the store", authoidc.ErrIssuerUnavailable)
+	_, err = l.Credentials().GetRequestMetadata(t.Context())
+	x.Equal(codes.Unavailable, status.Code(err))
 }
 
 func TestAKeptTokenTakesThePlaceOfTheSignIn(t *testing.T) {
