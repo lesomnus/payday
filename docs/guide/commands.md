@@ -313,10 +313,17 @@ a script needs, and reconnecting is what somebody watching one wants.
 $ app robot watch --retry @acme/arm-01     # reconnection notices go to stderr
 ```
 
-`--retry` is about the connection going, and only that. A request the server
-refused — a filter naming a row that is not there, a credential that may not
-read it — fails the same way it would without the flag, because asking again
-with the same words is a command that never stops and never works.
+`--retry` is about the connection going, and about the credential ending. The
+server ends a stream when the credential it was opened with does, which for [a
+sign-in through an issuer](#10-signing-in-login-logout-and-status) is usually
+within the hour, and `--retry` opens it again with the one there is then. Where
+there is no other, as with a token in a variable that has ended, the server refuses
+it as it opens, and the command ends on the second time.
+
+A request the server refused for anything else — a filter naming a row that is not
+there, a credential that may not read it — fails the same way it would without the
+flag, because asking again with the same words is a command that never stops and
+never works.
 
 ### `search`
 
@@ -1178,9 +1185,11 @@ not echo what is typed. There is no flag the token is a value of, since that
 would be in the shell's history. It goes with no other flag.
 
 **What a call is sent with** is the variable if it is set, or else the kept
-token, or else the issuer's login, renewed when it has to be. A variable that is
-blank is not set. While it is set `login` is refused, because the commands would
-go on being sent with the variable whoever signed in.
+token, or else the issuer's login, renewed when it has to be. A stream keeps the
+one it was opened with and is ended with it, so a `watch` that is to outlast an
+access token is run with [`--retry`](#watch-and-what-an-ending-means). A variable
+that is blank is not set. While it is set `login` is refused, because the commands
+would go on being sent with the variable whoever signed in.
 
 **One sign-in at a time.** Signing in through the issuer removes a kept token,
 and keeping a token signs the issuer's login out.

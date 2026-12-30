@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/lesomnus/payday/pderr"
 )
 
 // TestAStreamThatEndedCleanlyIsStillAGap.
@@ -55,4 +58,113 @@ func TestAStreamThatEndedCleanlyIsStillAGap(t *testing.T) {
 	// what a decoder in the middle does to it, and a stream that ended is a gap
 	// whichever layer noticed first.
 	x.Contains(ended(fmt.Errorf("decode: %w", io.EOF)).Error(), "backlog")
+}
+
+// TestRetryGoesPastACredentialThatEndedAndNotOneThatHad: the server says the same
+// of a stream it cut when its credential ended and of one opened with a credential
+// that had, and only the first is answered by opening it again.
+func TestRetryGoesPastACredentialThatEndedAndNotOneThatHad(t *testing.T) {
+	const quarter, soon = 250 * time.Millisecond, 10 * time.Millisecond
+	expired := pderr.Refusef(pderr.CredentialExpired, "it has expired")
+	changed := pderr.Refusef(pderr.CredentialChanged, "it changed")
+	down := status.Error(codes.Unavailable, "the connection went")
+
+	type want struct {
+		wait  time.Duration
+		again bool
+	}
+	final := want{}
+	for _, tc := range []struct {
+		what  string
+		tries []opening
+		want  []want
+	}{
+		{
+			"cut every hour, and never slower for it",
+			[]opening{{expired, 3, time.Hour}, {expired, 1, time.Hour}, {expired, 1, time.Hour}},
+			[]want{{quarter, true}, {quarter, true}, {quarter, true}},
+		},
+		{
+			"cut every hour with nothing to say in any of them",
+			[]opening{{expired, 0, time.Hour}, {expired, 0, time.Hour}, {expired, 0, time.Hour}},
+			[]want{{quarter, true}, {quarter, true}, {quarter, true}},
+		},
+		{
+			"short credentials, each of which was served",
+			[]opening{{expired, 1, time.Second}, {expired, 1, time.Second}, {expired, 1, time.Second}},
+			[]want{{quarter, true}, {quarter, true}, {quarter, true}},
+		},
+		{
+			"refused at the door",
+			[]opening{{expired, 0, soon}, {expired, 0, soon}},
+			[]want{{quarter, true}, final},
+		},
+		{
+			"refused at the end of a slow way there",
+			[]opening{{expired, 0, 2 * time.Second}, {expired, 0, 2 * time.Second}},
+			[]want{{quarter, true}, final},
+		},
+		{
+			"cut, with no other credential to go on with",
+			[]opening{{expired, 1, time.Hour}, {expired, 0, soon}, {expired, 0, soon}},
+			[]want{{quarter, true}, {quarter, true}, final},
+		},
+		{
+			"one that ended on its way, now and then",
+			[]opening{{expired, 0, soon}, {expired, 1, time.Hour}, {expired, 0, soon}, {expired, 1, time.Hour}},
+			[]want{{quarter, true}, {quarter, true}, {quarter, true}, {quarter, true}},
+		},
+		{
+			"a server that goes down between two refusals does not take the first back",
+			[]opening{{expired, 0, soon}, {down, 0, soon}, {expired, 0, soon}},
+			[]want{{quarter, true}, {2 * quarter, true}, final},
+		},
+		{
+			"a cut stream is not a connection going, and unwinds what one wound up",
+			[]opening{{down, 0, soon}, {down, 0, soon}, {expired, 0, time.Hour}, {down, 0, soon}},
+			[]want{{quarter, true}, {2 * quarter, true}, {quarter, true}, {quarter, true}},
+		},
+		{
+			"changed while it was open, and changed again at the door",
+			[]opening{{changed, 1, time.Hour}, {changed, 0, soon}, {changed, 0, soon}, {changed, 0, soon}},
+			[]want{{quarter, true}, {quarter, true}, {2 * quarter, true}, {4 * quarter, true}},
+		},
+		{
+			"refused for anything else, however long it was open",
+			[]opening{{status.Error(codes.Unauthenticated, "who is asking?"), 1, time.Hour}},
+			[]want{final},
+		},
+		{
+			"a token the server does not know",
+			[]opening{{pderr.Refusef(pderr.UnknownToken, "no"), 1, time.Hour}},
+			[]want{final},
+		},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			var r reopening
+			got := []want{}
+			for _, o := range tc.tries {
+				wait, again := r.after(o)
+				got = append(got, want{wait, again})
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// Without --retry the command ends, and the server's words do not say that there
+// was a way on.
+func TestAWatchThatEndedWithItsCredentialSaysHowToGoPastIt(t *testing.T) {
+	x := require.New(t)
+	expired := pderr.Refusef(pderr.CredentialExpired, "it has expired")
+
+	err := opening{expired, 1, time.Second}.ended()
+	x.ErrorContains(err, "ended with its credential")
+	x.ErrorContains(err, "--retry")
+	x.ErrorContains(err, "it has expired")
+	x.Equal(4, ExitCode(err), "and is still what the server answered")
+	x.Equal(pderr.CredentialExpired, pderr.ReasonOf(err))
+
+	// Refused at the door, there is nothing for --retry to go past.
+	x.Equal(expired, opening{expired, 0, time.Millisecond}.ended())
 }
