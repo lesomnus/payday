@@ -19,6 +19,8 @@ import (
 //
 // Nothing in it is a secret: the client is a public one, and the rest is what
 // any sign-in shows in the address bar. So it is answered to anybody.
+//
+// What is to be trusted is the server: see [AskTerminalWay].
 type TerminalWay struct {
 	Issuer   string   `json:"issuer"`
 	ClientId string   `json:"client_id"`
@@ -64,6 +66,16 @@ func (w TerminalWay) Handler() http.Handler {
 // An answer no sign-in could begin with -- an issuer that is neither HTTPS nor
 // on loopback, no client id -- is refused here, where the server is the one to
 // blame, rather than by a [Terminal] made of it.
+//
+// The answer is the server's word, and is taken: base is a server the person
+// trusts as they would a sign-in page. One that is not the server they meant
+// can name the real issuer and the audience of another API; the person approves
+// at the real issuer, and the token made for that API is sent to the server
+// that asked. HTTPS holds the answer to the host in base and does nothing about
+// a wrong host. So base is the app's own configuration or the person's, never a
+// link or another server's answer; and an app whose deployment is fixed pins
+// the issuer and the client in its build and takes the answer only where it
+// names those.
 func AskTerminalWay(ctx context.Context, client *http.Client, base string) (TerminalWay, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" {

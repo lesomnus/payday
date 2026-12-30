@@ -404,6 +404,16 @@ if err != nil {
 t, err := authoidc.NewTerminal(way.Config(file))
 ```
 
+**The server is taken at its word.** The command line signs in where the answer
+says, so the address it asks is one the person trusts as they would a sign-in page.
+A server that is not the one they meant can name the real issuer and another API's
+audience: the person approves at the real issuer, and the token made for that API
+is sent to the server that asked. HTTPS holds the answer to that host and does
+nothing about a wrong one. So the address comes from your app's configuration or
+from the person, never from a link or another server's answer; and an app whose
+deployment is fixed pins the issuer and the client in its build and uses the answer
+only where it names those.
+
 Nothing in it is a secret, and it is answered to anybody. A deployment that signs
 nobody in through an issuer mounts a zero `TerminalWay`, which answers 404, and
 asking is then `ErrNoTerminalWay`: leave the `SignIn` of your
