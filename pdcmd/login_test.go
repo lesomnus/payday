@@ -243,8 +243,8 @@ func TestASignInThatCouldNotBeAskedIsTriedAgain(t *testing.T) {
 
 	_, err := l.Credentials().GetRequestMetadata(t.Context())
 	x.ErrorIs(err, authoidc.ErrNotSignedIn)
-	_, isStatus := status.FromError(err)
-	x.False(isStatus, "gRPC makes it Unauthenticated")
+	x.Equal(codes.Unauthenticated, status.Code(err))
+	x.EqualError(err, "not signed in; sign in again")
 
 	key.away = fmt.Errorf("%w: the store", authoidc.ErrIssuerUnavailable)
 	_, err = l.Credentials().GetRequestMetadata(t.Context())
