@@ -1,5 +1,8 @@
 # Putting a login in front of an app
 
+For a command line, start with [who holds the credential](#do-i-need-hydra-or-an-oidc-provider-at-all)
+and [how a terminal stays signed in](#signing-a-terminal-in-through-the-issuer).
+
 A browser has nowhere safe to keep a credential. Script that can read a token is
 script that can send it somewhere else, so what a browser gets is an opaque
 cookie it cannot read, naming a session this server keeps.
@@ -126,9 +129,18 @@ a script is not a browser sign-in and needs none of the redirect flow. What it
 needs is for the app receiving it to find out what it means, which is
 [`payday.TokenService`](#accepting-a-token-another-server-issued).
 
-So the question is not "password or OIDC" and not even "one relying party or
-many". It is **who is holding the credential** — a browser being sent somewhere
-to sign in, or a caller presenting a string.
+Choose by **who holds the credential**. A person may approve two sign-ins
+in the same browser and need a different credential for each.
+
+| Who holds it | What the app uses | How it lasts |
+| --- | --- | --- |
+| A page in a browser | A session cookie, with [`authoidc.Page`](#signing-a-page-in-through-the-issuer) for an OIDC sign-in | When the session ends, send the browser back to the issuer. It may still remember the person. |
+| A person using a command line with an OIDC issuer | [`authoidc.Terminal`](#signing-a-terminal-in-through-the-issuer) presents an access token on each API call | The CLI uses a refresh token to renew access without asking the person again. |
+| A script or CI job given a token | A token supplied through [the environment or a token file](commands.md#what-a-call-is-sent-with) | The token lasts as long as its issuer allows. The job's owner arranges replacement. |
+
+An app without an OIDC issuer can use its identity store's own
+[`pdcmd.SignIn`](commands.md#10-signing-in). Tell the person when that
+credential ends and whether the command can renew it.
 
 ## Signing a page in through the issuer
 
@@ -262,10 +274,18 @@ sends that header over HTTPS and to a loopback address alone.
 
 ## Signing a terminal in through the issuer
 
-`authoidc.Terminal` is the same sign-in for the app's command line: signing in, the
-login file, the access token every command presents, and signing out. What an app
-writes is its configuration, the commands a person types, and the credentials on
-the connection its `pdcmd.Connector` makes:
+Use `authoidc.Terminal` for a person's command line. **Do not save the
+page's session cookie as the CLI login.** When that session expires, the
+page can follow a redirect back to the issuer. A command holding only the
+cookie needs the person to open a browser again. With sessions in server
+memory, even restarting the app would require another sign-in.
+
+The command line should get through ordinary access token expiry without
+human intervention. A revocation or a [request for recent authentication](access-tokens.md#approval-devices-and-refresh)
+can still require the person to sign in again.
+
+Your app supplies its configuration, the commands a person types and the
+credentials on the connection its `pdcmd.Connector` makes.
 
 ```go
 // auth:
@@ -364,22 +384,27 @@ user could read are refused rather than used. A token that is the ID token, or a
 is for another client, carries another nonce or after a renewal names somebody
 else, is refused at sign-in and kept nowhere.
 
-**Renewal.** An access token is renewed a minute before it ends, holding a lock
-on the file and reading it again under the lock: two commands at once spend the
-refresh token once, and the second finds the first's renewal rather than
-presenting a refresh token the issuer has already rotated -- which an issuer
-that detects reuse answers by ending the whole sign-in. A refresh token the
-issuer refuses forgets the login, and the next command says to sign in again. An
+**Renewal.** Check `Renews` on the result of `Terminal.State` after login.
+If the issuer omitted the refresh token, tell the person the login is
+temporary. A successful first API call can hide that until the access
+token is about to expire.
+
+Within a minute of expiry, `Token` locks the file and reads it again.
+Two commands at once spend the refresh token once, and the second finds
+the first's renewal. Reusing a rotated token could end the entire login
+at an issuer that checks for reuse. On
+`invalid_grant`, the terminal forgets the login and returns
+`ErrNotSignedIn` so the command can ask for a new sign-in. An
 issuer that cannot be asked just then -- no answer, a 5xx, `temporarily_unavailable`
 -- leaves the login as it is, and `Token` answers `ErrIssuerUnavailable`: the call
 fails `Unavailable` rather than `Unauthenticated`, which a client may try again. A
 `SignIn` of your own says the same by answering an error that is
 `ErrIssuerUnavailable`.
 
-**Signing out** removes the file first, whatever the issuer says, then revokes
-the refresh token and the access token (RFC 7009) within ten seconds. `Terminal.Logout`
-answers whether the issuer took it, since a refresh token it did not take is still
-good there until it expires.
+**Signing out** removes the local login and any pending request first, then
+tries to revoke the refresh token and the access token (RFC 7009) within
+ten seconds. If `Terminal.Logout` returns `false, nil`, the local sign-out
+succeeded but remote revocation is unconfirmed.
 
 **Signing in again** writes the new login over the one before and, unless the
 app says otherwise, revokes nothing: the one before is held by nobody here and
