@@ -326,6 +326,45 @@ there, a credential that may not read it — fails the same way it would without
 flag, because asking again with the same words is a command that never stops and
 never works.
 
+#### Reopening a stream
+
+For a command that follows a log or a job, use the same `pdcmd.Reopening`
+as `watch --retry`. Keep one per stream across attempts. Here `follow`
+opens the stream once, obtains the current credential, and returns the
+number of messages received on that attempt and the error that ended it.
+
+```go
+var retry pdcmd.Reopening
+for {
+    began := time.Now()
+    n, err := follow(ctx)
+    if ctx.Err() != nil {
+        return ctx.Err()
+    }
+    delay, again := retry.After(pdcmd.Opening{
+        Err: err, Received: n, Lasted: time.Since(began),
+    })
+    if !again {
+        return err
+    }
+    select {
+    case <-ctx.Done():
+        return ctx.Err()
+    case <-time.After(delay):
+    }
+}
+```
+
+Pass a gRPC or Connect v2 error directly. For another transport, supply
+`Code` and `Reason` with its equivalent gRPC code and payday reason.
+After a message or five seconds, either credential reason reopens the
+stream after 250 ms. An earlier expiry with no message gets one retry.
+Repeated early changes back off from 250 ms up to eight seconds.
+
+Your command decides which cursor to resume from and which repeated
+messages to skip. Handle a completed job before calling `After`, which
+treats a clean end as a gap in an ongoing subscription.
+
 ### `search`
 
 One more command, beside the entities rather than under one: `search`, built
@@ -1176,7 +1215,11 @@ not have it leaves out: `SignIn`, `TokenFile` and `Env` are each optional.
 A kept token that others may read fails the call, and so does a variable or a kept
 token that is not one token and nothing else (`Bearer` before it, a second line).
 None of these is passed over for what is behind it, which may be somebody else's. With none of the
-three the error is `authoidc.ErrNotSignedIn`.
+three the error is `authoidc.ErrNotSignedIn`. On a local credential failure,
+both unary and streaming calls keep this error. Use
+`errors.Is(err, authoidc.ErrNotSignedIn)` to suggest your own login command.
+The exit code is 4. A refusal from the server has its own meaning even
+when its gRPC code is also `Unauthenticated`.
 
 A stream keeps the credential it was opened with and is ended with it, so a `watch`
 that is to outlast an access token is run with

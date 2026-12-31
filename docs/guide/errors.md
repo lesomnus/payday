@@ -246,11 +246,17 @@ so nothing should compare one.
 | `TOO_LARGE` | `ResourceExhausted` | the message or the upload is larger than the server takes | send less |
 | `CALL_TOO_COSTLY` | `InvalidArgument` | one call counts as more calls than a caller may make at once | fewer items in each call |
 | `UNKNOWN_TOKEN` | `Unauthenticated` | the bearer token is not one the server knows, or honours any more | sign in again |
-| `CREDENTIAL_EXPIRED` | `Unauthenticated` | the stream outlived the credential it was opened with | get another, and open it again |
-| `CREDENTIAL_CHANGED` | `Unauthenticated` | the credential, or what it is allowed, changed while the call or the stream was served | ask again |
+| `CREDENTIAL_EXPIRED` | `Unauthenticated` | the credential expired before or during the stream | [`pdcmd.Reopening`](commands.md#reopening-a-stream) allows one retry on an immediate refusal and reopens a running stream with a fresh credential |
+| `CREDENTIAL_CHANGED` | `Unauthenticated` | the credential, or what it is allowed, changed while the call or the stream was served | ask again, using [the stream retry policy](commands.md#reopening-a-stream) for repeated changes |
 | `NO_BROKER` | `Unimplemented` | the deployment publishes no changes, so there is nothing to watch | do not ask again; read when you need to |
 | `METHOD_CLOSED` | `Unimplemented` | the server writes through the method itself, and [no caller may call it](server.md#a-verb-only-your-own-operations-call) | call the operation that does it; the message may say which |
-| `METHOD_NOT_GRANTED` | `PermissionDenied` | the credential is good, and its grant does not name this method; what the caller themselves may do was not asked | use a credential made for it. Any other `PermissionDenied` payday answers has no reason |
+| `METHOD_NOT_GRANTED` | `PermissionDenied` | the credential's grant omits this method | use a credential made for it |
+| `TENANT_NOT_GRANTED` | `PermissionDenied` | the credential is bound to one tenant and the call names another or is the account's own | select the bound tenant or use a credential for this call |
+
+These two reasons describe the credential. Neither tells you what the
+person may do or which other tenants they belong to. Other `PermissionDenied`
+answers from payday carry no reason, including a missing membership in the
+bound tenant and refusals by policy.
 
 `ResourceExhausted` always has one of the three, and a delay beside it -- a
 `google.rpc.RetryInfo` -- exactly when waiting is the answer. There is one

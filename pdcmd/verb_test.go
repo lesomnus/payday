@@ -69,6 +69,9 @@ func TestRetryGoesPastACredentialThatEndedAndNotOneThatHad(t *testing.T) {
 	changed := pderr.Refusef(pderr.CredentialChanged, "it changed")
 	down := status.Error(codes.Unavailable, "the connection went")
 
+	attempt := func(err error, n int, d time.Duration) Opening {
+		return Opening{Err: err, Received: n, Lasted: d}
+	}
 	type want struct {
 		wait  time.Duration
 		again bool
@@ -76,75 +79,75 @@ func TestRetryGoesPastACredentialThatEndedAndNotOneThatHad(t *testing.T) {
 	final := want{}
 	for _, tc := range []struct {
 		what  string
-		tries []opening
+		tries []Opening
 		want  []want
 	}{
 		{
 			"cut every hour, and never slower for it",
-			[]opening{{expired, 3, time.Hour}, {expired, 1, time.Hour}, {expired, 1, time.Hour}},
+			[]Opening{attempt(expired, 3, time.Hour), attempt(expired, 1, time.Hour), attempt(expired, 1, time.Hour)},
 			[]want{{quarter, true}, {quarter, true}, {quarter, true}},
 		},
 		{
 			"cut every hour with nothing to say in any of them",
-			[]opening{{expired, 0, time.Hour}, {expired, 0, time.Hour}, {expired, 0, time.Hour}},
+			[]Opening{attempt(expired, 0, time.Hour), attempt(expired, 0, time.Hour), attempt(expired, 0, time.Hour)},
 			[]want{{quarter, true}, {quarter, true}, {quarter, true}},
 		},
 		{
 			"short credentials, each of which was served",
-			[]opening{{expired, 1, time.Second}, {expired, 1, time.Second}, {expired, 1, time.Second}},
+			[]Opening{attempt(expired, 1, time.Second), attempt(expired, 1, time.Second), attempt(expired, 1, time.Second)},
 			[]want{{quarter, true}, {quarter, true}, {quarter, true}},
 		},
 		{
 			"refused at the door",
-			[]opening{{expired, 0, soon}, {expired, 0, soon}},
+			[]Opening{attempt(expired, 0, soon), attempt(expired, 0, soon)},
 			[]want{{quarter, true}, final},
 		},
 		{
 			"refused at the end of a slow way there",
-			[]opening{{expired, 0, 2 * time.Second}, {expired, 0, 2 * time.Second}},
+			[]Opening{attempt(expired, 0, 2*time.Second), attempt(expired, 0, 2*time.Second)},
 			[]want{{quarter, true}, final},
 		},
 		{
 			"cut, with no other credential to go on with",
-			[]opening{{expired, 1, time.Hour}, {expired, 0, soon}, {expired, 0, soon}},
+			[]Opening{attempt(expired, 1, time.Hour), attempt(expired, 0, soon), attempt(expired, 0, soon)},
 			[]want{{quarter, true}, {quarter, true}, final},
 		},
 		{
 			"one that ended on its way, now and then",
-			[]opening{{expired, 0, soon}, {expired, 1, time.Hour}, {expired, 0, soon}, {expired, 1, time.Hour}},
+			[]Opening{attempt(expired, 0, soon), attempt(expired, 1, time.Hour), attempt(expired, 0, soon), attempt(expired, 1, time.Hour)},
 			[]want{{quarter, true}, {quarter, true}, {quarter, true}, {quarter, true}},
 		},
 		{
 			"a server that goes down between two refusals does not take the first back",
-			[]opening{{expired, 0, soon}, {down, 0, soon}, {expired, 0, soon}},
+			[]Opening{attempt(expired, 0, soon), attempt(down, 0, soon), attempt(expired, 0, soon)},
 			[]want{{quarter, true}, {2 * quarter, true}, final},
 		},
 		{
 			"a cut stream is not a connection going, and unwinds what one wound up",
-			[]opening{{down, 0, soon}, {down, 0, soon}, {expired, 0, time.Hour}, {down, 0, soon}},
+			[]Opening{attempt(down, 0, soon), attempt(down, 0, soon), attempt(expired, 0, time.Hour), attempt(down, 0, soon)},
 			[]want{{quarter, true}, {2 * quarter, true}, {quarter, true}, {quarter, true}},
 		},
 		{
 			"changed while it was open, and changed again at the door",
-			[]opening{{changed, 1, time.Hour}, {changed, 0, soon}, {changed, 0, soon}, {changed, 0, soon}},
+			[]Opening{attempt(changed, 1, time.Hour), attempt(changed, 0, soon), attempt(changed, 0, soon), attempt(changed, 0, soon)},
 			[]want{{quarter, true}, {quarter, true}, {2 * quarter, true}, {4 * quarter, true}},
 		},
 		{
 			"refused for anything else, however long it was open",
-			[]opening{{status.Error(codes.Unauthenticated, "who is asking?"), 1, time.Hour}},
+			[]Opening{attempt(status.Error(codes.Unauthenticated, "who is asking?"), 1, time.Hour)},
 			[]want{final},
 		},
 		{
 			"a token the server does not know",
-			[]opening{{pderr.Refusef(pderr.UnknownToken, "no"), 1, time.Hour}},
+			[]Opening{attempt(pderr.Refusef(pderr.UnknownToken, "no"), 1, time.Hour)},
 			[]want{final},
 		},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
-			var r reopening
+			var r Reopening
 			got := []want{}
 			for _, o := range tc.tries {
-				wait, again := r.after(o)
+				wait, again := r.After(o)
 				got = append(got, want{wait, again})
 			}
 			require.Equal(t, tc.want, got)
@@ -158,7 +161,7 @@ func TestAWatchThatEndedWithItsCredentialSaysHowToGoPastIt(t *testing.T) {
 	x := require.New(t)
 	expired := pderr.Refusef(pderr.CredentialExpired, "it has expired")
 
-	err := opening{expired, 1, time.Second}.ended()
+	err := Opening{Err: expired, Received: 1, Lasted: time.Second}.ended()
 	x.ErrorContains(err, "ended with its credential")
 	x.ErrorContains(err, "--retry")
 	x.ErrorContains(err, "it has expired")
@@ -166,5 +169,5 @@ func TestAWatchThatEndedWithItsCredentialSaysHowToGoPastIt(t *testing.T) {
 	x.Equal(pderr.CredentialExpired, pderr.ReasonOf(err))
 
 	// Refused at the door, there is nothing for --retry to go past.
-	x.Equal(expired, opening{expired, 0, time.Millisecond}.ended())
+	x.Equal(expired, Opening{Err: expired, Lasted: time.Millisecond}.ended())
 }
