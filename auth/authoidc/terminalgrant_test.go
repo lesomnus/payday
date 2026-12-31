@@ -108,6 +108,11 @@ func TestTerminalLeavesAStoredLoginWhenThePendingFileCannotBeRemoved(t *testing.
 		x.ErrorContains(err, "pending sign-in")
 		x.ErrorIs(err, authoidc.ErrLoginKept)
 		x.NotErrorIs(err, authoidc.ErrDeviceCodeSpent)
+		if !device {
+			body, _, status := tm.shown()
+			x.Equal(http.StatusOK, status)
+			x.Contains(body, "Signed in.")
+		}
 		var fileError *os.PathError
 		x.ErrorAs(err, &fileError)
 		st, err := terminal.State()

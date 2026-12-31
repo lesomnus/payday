@@ -423,7 +423,7 @@ func (t *Terminal) loopback(ctx context.Context, pub *published, o LoginOptions)
 		case <-r.Context().Done():
 			return
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrLoginKept) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, page(loopbackFailed))
 			return
