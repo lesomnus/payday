@@ -1119,6 +1119,10 @@ how a check says 3.
 
 ## 10. Signing in
 
+For a person's CLI using OIDC, use [`authoidc.Terminal`](signing-in.md#signing-a-terminal-in-through-the-issuer)
+so ordinary token renewal needs no interaction. If you supply your own
+client, follow [the same renewal rules](#11-a-credential-of-your-own).
+
 payday has no `login` command. What there is to ask a person — which way in, a
 password, a code — is known to whoever signs them in, so the commands are your
 app's to write, or its identity store's to give you. What payday has is what they
@@ -1217,6 +1221,33 @@ and not yet approved, `login.json.pending`.
 ---
 
 ## 11. A credential of your own
+
+When implementing an **OIDC command line** yourself, including in another
+language, keep the login renewable across commands and server restarts.
+Use the access token for the API. Leave the page's session cookie in the
+browser.
+
+1. Register the CLI for the `refresh_token` grant and request `openid` and
+   the issuer's offline scope (`offline_access`, or `offline` on some
+   registrations). [Check the registration and API audience](signing-in.md#signing-a-terminal-in-through-the-issuer).
+   Check the **first response** for a refresh token. A successful login
+   alone proves nothing about renewal. If it is missing, tell the person
+   the login will expire. In Go, check `Renews` on the state returned by
+   `Terminal.State`.
+2. Before expiry, lock the login file across processes, read it again and
+   renew only if still necessary. Save the new credentials atomically
+   before unlocking. Replace a rotated refresh token. If the **renewal**
+   response omits one, keep the existing refresh token.
+3. On `invalid_grant`, forget the unusable login and ask the person to sign
+   in again. On a temporary failure such as a timeout, a 5xx response or
+   `temporarily_unavailable`, keep the login for a retry.
+4. On logout, clear the local login and any pending sign-in, and attempt
+   to revoke both the refresh token and the access token. Report local
+   removal and remote revocation separately if the issuer cannot confirm it.
+
+To check your implementation, restart the app and run two commands as the
+access token expires. Both should work after a single refresh, without a
+browser prompt.
 
 An `authoidc.Terminal` keeps its login itself, and `Login.KeepToken` a token. An app
 that signs a terminal in some other way keeps what it was given with

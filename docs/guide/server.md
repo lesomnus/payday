@@ -1586,6 +1586,43 @@ writes the old name again, and nothing refuses it; its rows read as without
 the member until the next migration carries them, so stop it first where that
 matters.
 
+**Previewing a JSON member rename.** Before running `rename.Members`, pass
+the same list to `rename.PreviewMembers` to decide what to back up and
+inspect. It looks for the table and column names as they exist when you
+call it. If either is being renamed too, account for that order when
+interpreting a missing name.
+
+```go
+preview, err := rename.PreviewMembers(ctx, s.Db, s.Dialect, memberRenames)
+if err != nil {
+    return err
+}
+for _, col := range preview {
+    fmt.Printf("%s.%s %s, %d rows\n", col.Table, col.Column, col.Status, col.Rows)
+    for _, m := range col.Members {
+        fmt.Printf("  %q %s -> %s, %d rows, %d matches, %d with both names\n",
+            m.Path, m.From, m.To, m.Rows, m.Matches, m.Coexisting)
+    }
+}
+```
+
+`present` with zero rows means the column exists and none of its rows
+would change. `missing_table` and `missing_column` identify absent names.
+A read failure or invalid JSON in a candidate row returns an error and no
+partial counts. The report contains the names you supplied and counts.
+Stored values stay out of the output.
+
+If two objects in a list and one in a map on the **same row** hold the
+old name, the column has one changed row and three matches. Where both
+names occur in the same object the migration drops the old value and
+keeps the new one, even if it is null. `Coexisting` counts such occurrences
+and `RowsWithBoth` counts the affected rows. Rules run in list order on
+each decoded row, so the first rule may introduce a name the second sees.
+
+The preview is optional. It reads in batches without taking row locks or
+writing anything. A writer running during or after it can change the
+counts. Run the migration separately when ready.
+
 Found under its name is also how an index PostgreSQL has not finished is taken
 for made. A build `CONCURRENTLY` writes the index into the catalog first and
 builds it after, marked invalid, and one that fails -- a timeout, a deadlock, a

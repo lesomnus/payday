@@ -52,6 +52,8 @@ var batch = 1000
 // none. So it is the same call on a database made by any earlier build, by
 // this one, and on an empty one, as often as it is made.
 //
+// [PreviewMembers] counts the changes before a deployment runs this pass.
+//
 // # Why
 //
 // A message a field holds that is not an edge is kept in one column as its
@@ -119,10 +121,29 @@ var batch = 1000
 // is, and after [Tables] and [Columns]: a column is found on its table by the
 // name each has now.
 func Members(ctx context.Context, db *sql.DB, d string, vs []Member) error {
-	if len(vs) == 0 {
-		return nil
+	s, cols, err := memberColumns(ctx, db, d, vs)
+	if err != nil {
+		return err
 	}
+	for _, c := range cols {
+		if err := members(ctx, db, s, c.table, c.column, c.rules); err != nil {
+			return fmt.Errorf("members of column %s of %s: %w", c.column, c.table, err)
+		}
+	}
+	return nil
+}
 
+type memberColumn struct {
+	table, column string
+	rules         []Member
+}
+
+// Both passes must group the same rules in the same order. The first
+// rename in a row can change what the next one finds.
+func memberColumns(ctx context.Context, db *sql.DB, d string, vs []Member) (store, []memberColumn, error) {
+	if len(vs) == 0 {
+		return nil, nil, nil
+	}
 	var s store
 	switch d {
 	case dialect.Postgres:
@@ -130,31 +151,26 @@ func Members(ctx context.Context, db *sql.DB, d string, vs []Member) error {
 	case dialect.SQLite:
 		v, err := newSqliteStore(ctx, db, vs)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		s = v
 	default:
-		return fmt.Errorf("nothing here rewrites the members of a %q database", d)
+		return nil, nil, fmt.Errorf("nothing here rewrites the members of a %q database", d)
 	}
-
 	type at struct{ table, column string }
-	order := []at{}
-	of := map[at][]Member{}
+	var cols []memberColumn
+	index := map[at]int{}
 	for _, v := range vs {
 		k := at{v.Table, v.Column}
-		if _, ok := of[k]; !ok {
-			order = append(order, k)
+		i, ok := index[k]
+		if !ok {
+			i = len(cols)
+			index[k] = i
+			cols = append(cols, memberColumn{table: v.Table, column: v.Column})
 		}
-		of[k] = append(of[k], v)
+		cols[i].rules = append(cols[i].rules, v)
 	}
-
-	for _, k := range order {
-		if err := members(ctx, db, s, k.table, k.column, of[k]); err != nil {
-			return fmt.Errorf("members of column %s of %s: %w", k.column, k.table, err)
-		}
-	}
-
-	return nil
+	return s, cols, nil
 }
 
 // store is what reading and writing a column's rows by address takes on one
@@ -169,9 +185,9 @@ type store interface {
 	start() string
 
 	// read is up to `n` rows after the address `after` whose text holds one
-	// of `needles`, in address order, as addresses and their text, locked
-	// against a write until `tx` ends where the database locks rows.
-	read(ctx context.Context, tx *sql.Tx, table, column, after string, needles []string, n int) ([]row, error)
+	// of `needles`, in address order, as addresses and their text. Only
+	// the writing pass requests row locks, on the transaction that writes.
+	read(ctx context.Context, db querier, table, column, after string, needles []string, n int, lock bool) ([]row, error)
 
 	// write puts `v` back into the row at `addr`, as `kind`.
 	write(ctx context.Context, tx *sql.Tx, table, column, kind, addr, v string) error
@@ -196,19 +212,7 @@ func members(ctx context.Context, db *sql.DB, s store, table, column string, vs 
 		return nil
 	}
 
-	// Each old name in quotes, which is how the text holds it as a member's
-	// name. Looked for as it is, and not as a pattern, so there is nothing to
-	// escape.
-	needles := []string{}
-	seen := map[string]bool{}
-	for _, v := range vs {
-		n := `"` + v.From + `"`
-		if !seen[n] {
-			seen[n] = true
-			needles = append(needles, n)
-		}
-	}
-
+	needles := oldNames(vs)
 	after := s.start()
 	for {
 		n, last, err := pass(ctx, db, s, table, column, kind, after, needles, vs)
@@ -222,6 +226,22 @@ func members(ctx context.Context, db *sql.DB, s store, table, column string, vs 
 	}
 }
 
+func oldNames(vs []Member) []string {
+	// Each old name in quotes, which is how the text holds it as a member's
+	// name. Looked for as it is, and not as a pattern, so there is nothing to
+	// escape.
+	needles := []string{}
+	seen := map[string]bool{}
+	for _, v := range vs {
+		n := `"` + v.From + `"`
+		if !seen[n] {
+			seen[n] = true
+			needles = append(needles, n)
+		}
+	}
+	return needles
+}
+
 // pass carries one batch, in one transaction: how many rows it read, and the
 // address of the last.
 func pass(ctx context.Context, db *sql.DB, s store, table, column, kind, after string, needles []string, vs []Member) (int, string, error) {
@@ -231,7 +251,7 @@ func pass(ctx context.Context, db *sql.DB, s store, table, column, kind, after s
 	}
 	defer tx.Rollback()
 
-	rows, err := s.read(ctx, tx, table, column, after, needles, batch)
+	rows, err := s.read(ctx, tx, table, column, after, needles, batch, true)
 	if err != nil {
 		return 0, "", fmt.Errorf("read the rows: %w", err)
 	}
@@ -273,12 +293,18 @@ func pass(ctx context.Context, db *sql.DB, s store, table, column, kind, after s
 // walk carries the member `from` to `to` in `v`, at `path` below it, and says
 // whether it changed anything.
 func walk(v any, path []string, from, to string) bool {
+	return walkMember(v, path, from, to, nil)
+}
+
+// A count is requested only by PreviewMembers. Count the presence of
+// the two keys before moving either, even when the new value is null.
+func walkMember(v any, path []string, from, to string, count *MemberCounts) bool {
 	switch v := v.(type) {
 	case []any:
 		// A repeated field, gone into without a step: each of its values.
 		changed := false
 		for _, e := range v {
-			if walk(e, path, from, to) {
+			if walkMember(e, path, from, to, count) {
 				changed = true
 			}
 		}
@@ -291,7 +317,14 @@ func walk(v any, path []string, from, to string) bool {
 				return false
 			}
 			// Under both, the new one is what this build has been reading.
-			if _, ok := v[to]; !ok {
+			_, both := v[to]
+			if count != nil {
+				count.Matches++
+				if both {
+					count.Coexisting++
+				}
+			}
+			if !both {
 				v[to] = old
 			}
 			delete(v, from)
@@ -301,7 +334,7 @@ func walk(v any, path []string, from, to string) bool {
 		if path[0] == "*" {
 			changed := false
 			for _, e := range v {
-				if walk(e, path[1:], from, to) {
+				if walkMember(e, path[1:], from, to, count) {
 					changed = true
 				}
 			}
@@ -312,7 +345,7 @@ func walk(v any, path []string, from, to string) bool {
 		if !ok {
 			return false
 		}
-		return walk(e, path[1:], from, to)
+		return walkMember(e, path[1:], from, to, count)
 
 	default:
 		// A null, or a value that is no object where one is looked for.
@@ -388,7 +421,7 @@ func (pgStore) kind(ctx context.Context, db *sql.DB, table, column string) (stri
 func (pgStore) start() string         { return "(0,0)" }
 func (pgStore) address(string) string { return "ctid" }
 
-func (pgStore) read(ctx context.Context, tx *sql.Tx, table, column, after string, needles []string, n int) ([]row, error) {
+func (pgStore) read(ctx context.Context, db querier, table, column, after string, needles []string, n int, lock bool) ([]row, error) {
 	col := quote(column) + "::text"
 	// The address is ordered by as the table's own column, said with the
 	// table: `ctid::text` is an output column PostgreSQL also calls `ctid`,
@@ -398,14 +431,17 @@ func (pgStore) read(ctx context.Context, tx *sql.Tx, table, column, after string
 	q := "SELECT ctid::text AS addr, " + col + " AS held FROM " + quote(table) +
 		" WHERE ctid > $1::text::tid AND " +
 		holds(len(needles), 2, func(p int) string { return "position($" + strconv.Itoa(p) + "::text in " + col + ") > 0" }) +
-		" ORDER BY " + quote(table) + ".ctid LIMIT " + strconv.Itoa(n) + " FOR UPDATE"
+		" ORDER BY " + quote(table) + ".ctid LIMIT " + strconv.Itoa(n)
+	if lock {
+		q += " FOR UPDATE"
+	}
 
 	args := []any{after}
 	for _, v := range needles {
 		args = append(args, v)
 	}
 
-	return scan(ctx, tx, q, args, func(rs *sql.Rows) (row, error) {
+	return scan(ctx, db, q, args, func(rs *sql.Rows) (row, error) {
 		var r row
 		err := rs.Scan(&r.addr, &r.v)
 		return r, err
@@ -487,7 +523,7 @@ func (sqliteStore) kind(ctx context.Context, db *sql.DB, table, column string) (
 func (sqliteStore) start() string                 { return "" }
 func (s sqliteStore) address(table string) string { return s[table] }
 
-func (s sqliteStore) read(ctx context.Context, tx *sql.Tx, table, column, after string, needles []string, n int) ([]row, error) {
+func (s sqliteStore) read(ctx context.Context, db querier, table, column, after string, needles []string, n int, _ bool) ([]row, error) {
 	col := quote(column)
 	id := s[table]
 	q := "SELECT " + id + ", " + col + " FROM " + quote(table) + " WHERE "
@@ -507,7 +543,7 @@ func (s sqliteStore) read(ctx context.Context, tx *sql.Tx, table, column, after 
 		args = append(args, v)
 	}
 
-	return scan(ctx, tx, q, args, func(rs *sql.Rows) (row, error) {
+	return scan(ctx, db, q, args, func(rs *sql.Rows) (row, error) {
 		var id int64
 		var r row
 		if err := rs.Scan(&id, &r.v); err != nil {
@@ -531,8 +567,8 @@ func (s sqliteStore) write(ctx context.Context, tx *sql.Tx, table, column, _, ad
 
 // scan is every row `q` answers, read whole before anything is written: a
 // connection reads one statement's rows at a time.
-func scan(ctx context.Context, tx *sql.Tx, q string, args []any, one func(*sql.Rows) (row, error)) ([]row, error) {
-	rs, err := tx.QueryContext(ctx, q, args...)
+func scan(ctx context.Context, db querier, q string, args []any, one func(*sql.Rows) (row, error)) ([]row, error) {
+	rs, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
