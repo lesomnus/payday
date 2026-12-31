@@ -27,7 +27,9 @@
 // whose name is the storage, so that a field of it renamed reads as never
 // having had a value in every row written before. Nothing is generated for
 // that -- payday knows no member's former name -- so an app that renames one
-// writes its own list for [Members]. In this order:
+// writes its own list for [Members]. [PreviewMembers] can count the rows
+// that list would change and the old values the migration would drop.
+// Run the migration in this order:
 //
 //	if err := rename.Tables(ctx, s.Db, s.Dialect, pd.TableRenames); err != nil {
 //		return err

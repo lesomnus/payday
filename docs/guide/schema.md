@@ -526,7 +526,9 @@ unchanged, and stops finding the old value. `buf breaking` does say so — the
 generated for a column whose type did not change. Its fields' names are what
 the column keeps, so renaming one in a store that has rows is
 `rename.Members`, which you hand the old and new JSON names and call in your
-`Migrate` ([the server guide](server.md#migrations) has where).
+`Migrate`. Use `rename.PreviewMembers` with the same list to check how many
+rows would change and how often both names occur together
+([the server guide](server.md#migrations) shows where to call them).
 
 If you do need to reach inside from SQL, ent's `sqljson` predicates work on the
 column — and the path is protojson's spelling, so `Path("displayName")` and

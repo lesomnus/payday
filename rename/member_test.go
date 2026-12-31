@@ -369,6 +369,8 @@ func TestMembers(t *testing.T) {
 		db, d := open(t)
 		if d == dialect.Postgres {
 			plans(t, db, "bytea", map[string]string{"a": `convert_to('{"dateExpires":"x"}', 'UTF8')`})
+			_, err := rename.PreviewMembers(t.Context(), db, d, []rename.Member{expires})
+			x.ErrorContains(err, "bytea")
 			x.ErrorContains(rename.Members(t.Context(), db, d, []rename.Member{expires}), "nothing here rewrites a member of a bytea column")
 			return
 		}
@@ -376,6 +378,9 @@ func TestMembers(t *testing.T) {
 		// SQLite has no column type to refuse; a value of bytes is not read.
 		plans(t, db, "blob", map[string]string{"a": `CAST('{"dateExpires":"x"}' AS BLOB)`})
 		was := stamps(t, db, d, "plan", "v")
+		preview, err := rename.PreviewMembers(t.Context(), db, d, []rename.Member{expires})
+		x.NoError(err)
+		x.Zero(preview[0].MemberCounts)
 		x.NoError(rename.Members(t.Context(), db, d, []rename.Member{expires}))
 		x.Equal(was, stamps(t, db, d, "plan", "v"))
 	})
@@ -388,6 +393,8 @@ func TestMembers(t *testing.T) {
 		}
 		exec(t, db, `CREATE TABLE plan (id text PRIMARY KEY, v json NULL) WITHOUT ROWID`)
 
+		_, err := rename.PreviewMembers(t.Context(), db, d, []rename.Member{expires})
+		x.ErrorContains(err, "WITHOUT ROWID")
 		x.ErrorContains(rename.Members(t.Context(), db, d, []rename.Member{expires}), "WITHOUT ROWID")
 	})
 
@@ -426,6 +433,9 @@ func TestMembers(t *testing.T) {
 				// In batches of one, so that rows found by a value they share
 				// would be passed over as well. The second changes nothing.
 				defer rename.Batch(1)()
+				preview, err := rename.PreviewMembers(t.Context(), db, d, []rename.Member{expires})
+				x.NoError(err)
+				x.EqualValues(2, preview[0].Rows)
 				for range 2 {
 					x.NoError(rename.Members(t.Context(), db, d, []rename.Member{expires}))
 					x.Equal(want, texts(t, db, "plan", "v"))
@@ -482,6 +492,9 @@ func TestMembers(t *testing.T) {
 					want[id] = `{"dateExpired":"` + id + `"}`
 				}
 
+				preview, err := rename.PreviewMembers(t.Context(), db, d, []rename.Member{expires})
+				x.NoError(err)
+				x.EqualValues(len(want), preview[0].Rows)
 				// The second changes nothing.
 				for range 2 {
 					x.NoError(rename.Members(t.Context(), db, d, []rename.Member{expires}))
