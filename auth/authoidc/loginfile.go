@@ -118,6 +118,22 @@ func (f loginFile) dir() error {
 	return nil
 }
 
+// writable tries the same directory a write will use before a browser is
+// opened. Leave the login and lock alone while the person signs in.
+func (f loginFile) writable() error {
+	if err := f.dir(); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(f.path), filepath.Base(f.path)+".*")
+	if err == nil {
+		err = errors.Join(tmp.Close(), os.Remove(tmp.Name()))
+	}
+	if err != nil {
+		return fmt.Errorf("authoidc: the login file's directory: %w", err)
+	}
+	return nil
+}
+
 // read is the login in the file, or [ErrNotSignedIn]. A file others can read,
 // or one that is not a regular file, is refused; see [secretfile.Read].
 func (f loginFile) read() (login, error) {

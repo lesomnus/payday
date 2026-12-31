@@ -665,8 +665,8 @@ func TestARenewalTheIssuerCouldNotAnswerIsTriedAgain(t *testing.T) {
 	answer(http.StatusBadRequest, `{"error":"invalid_grant"}`)
 	_, err = c.GetRequestMetadata(t.Context())
 	x.ErrorIs(err, authoidc.ErrNotSignedIn)
-	_, isStatus = status.FromError(err)
-	x.False(isStatus)
+	x.Equal(codes.Unauthenticated, status.Code(err))
+	x.EqualError(err, "not signed in; sign in again")
 }
 
 // An issuer that does not rotate refresh tokens answers none, and the one

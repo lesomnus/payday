@@ -26,6 +26,12 @@ var signingAlgs = map[string]bool{
 // provider takes no key set from outside, which is why the verifier is made
 // here out of what discovery found.
 func keyedVerifier(ctx context.Context, p *oidc.Provider, c Config) (*oidc.IDTokenVerifier, error) {
+	return verifierFor(ctx, p, c.Issuer, oidc.Config{ClientID: c.Audience})
+}
+
+// The API checks its audience. A terminal checks the ID token's client and
+// uses its own clock. Both keep the provider's signing algorithms and keys.
+func verifierFor(ctx context.Context, p *oidc.Provider, issuer string, c oidc.Config) (*oidc.IDTokenVerifier, error) {
 	var doc struct {
 		Issuer string   `json:"issuer"`
 		Jwks   string   `json:"jwks_uri"`
@@ -40,22 +46,18 @@ func keyedVerifier(ctx context.Context, p *oidc.Provider, c Config) (*oidc.IDTok
 	// ([oidc.InsecureIssuerURLContext]) -- and only go-oidc can read what it
 	// says. So the verifier is go-oidc's there, and does not tell a key it
 	// could not fetch from one that does not fit.
-	if doc.Issuer != c.Issuer {
-		return p.VerifierContext(ctx, &oidc.Config{ClientID: c.Audience}), nil
+	if doc.Issuer != issuer {
+		return p.VerifierContext(ctx, &c), nil
 	}
 
 	// None that is known is left to go-oidc, whose default is RS256.
-	var algs []string
 	for _, v := range doc.Algs {
 		if signingAlgs[v] {
-			algs = append(algs, v)
+			c.SupportedSigningAlgs = append(c.SupportedSigningAlgs, v)
 		}
 	}
 
-	return oidc.NewVerifier(c.Issuer, keySet{oidc.NewRemoteKeySet(ctx, doc.Jwks)}, &oidc.Config{
-		ClientID:             c.Audience,
-		SupportedSigningAlgs: algs,
-	}), nil
+	return oidc.NewVerifier(issuer, keySet{oidc.NewRemoteKeySet(ctx, doc.Jwks)}, &c), nil
 }
 
 // keySet is a remote key set that records a fetch that failed where
