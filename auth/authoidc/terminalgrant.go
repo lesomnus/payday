@@ -14,6 +14,24 @@ import (
 // renewal could not be kept and the new tokens may still work at the issuer.
 var ErrRevocationUnconfirmed = errors.New("authoidc: revocation was not confirmed. The new tokens may remain valid at the issuer")
 
+// ErrLoginKept accompanies a cleanup error from Login or Finish after the
+// login was saved. The caller can finish its own bookkeeping and report the
+// cleanup problem without asking the person to sign in again.
+var ErrLoginKept = errors.New("authoidc: the login was kept")
+
+// Keep the file error's text and cause. State alone cannot say whether this
+// call wrote the file or whether it was a previous login.
+type keptLoginError struct{ error }
+
+func (e keptLoginError) Unwrap() []error { return []error{ErrLoginKept, e.error} }
+
+func (f loginFile) afterLogin() error {
+	if err := f.removePending(); err != nil {
+		return keptLoginError{err}
+	}
+	return nil
+}
+
 // LoginReplacement is the outcome for the previous login when a terminal
 // successfully stores a new one.
 type LoginReplacement string

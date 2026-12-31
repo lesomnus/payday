@@ -46,6 +46,10 @@ func TestTerminalRevokesANewGrantItCouldNotStore(t *testing.T) {
 		err := terminal.Login(t.Context(), authoidc.LoginOptions{Device: device})
 		x.ErrorContains(err, "login file")
 		x.NotErrorIs(err, authoidc.ErrRevocationUnconfirmed)
+		x.NotErrorIs(err, authoidc.ErrLoginKept)
+		if device {
+			x.ErrorIs(err, authoidc.ErrDeviceCodeSpent)
+		}
 		x.Len(tm.is.TokenRequests(), 1)
 		revoked := tm.is.Revocations()
 		x.Len(revoked, 2)
@@ -86,16 +90,31 @@ func TestTerminalReportsBothTheLockAndTheCleanupFailure(t *testing.T) {
 }
 
 func TestTerminalLeavesAStoredLoginWhenThePendingFileCannotBeRemoved(t *testing.T) {
-	x := require.New(t)
-	tm := newTerm(t)
-	x.NoError(os.MkdirAll(tm.pendingFile(), 0o700))
-	x.NoError(os.WriteFile(filepath.Join(tm.pendingFile(), "entry"), nil, 0o600))
-	terminal := tm.terminal()
-	x.ErrorContains(tm.login(terminal), "pending sign-in")
-	st, err := terminal.State()
-	x.NoError(err)
-	x.Equal("alice", st.Subject)
-	x.Empty(tm.is.Revocations())
+	grantPaths(t, func(t *testing.T, tm *term, terminal *authoidc.Terminal, device bool) {
+		x := require.New(t)
+		// The request has been read already when the ID token arrives.
+		tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path == "/keys" {
+				if (device && os.Remove(tm.pendingFile()) != nil) ||
+					os.Mkdir(tm.pendingFile(), 0o700) != nil ||
+					os.WriteFile(filepath.Join(tm.pendingFile(), "entry"), nil, 0o600) != nil {
+					w.WriteHeader(http.StatusInternalServerError)
+					return true
+				}
+			}
+			return false
+		})
+		err := terminal.Login(t.Context(), authoidc.LoginOptions{Device: device})
+		x.ErrorContains(err, "pending sign-in")
+		x.ErrorIs(err, authoidc.ErrLoginKept)
+		x.NotErrorIs(err, authoidc.ErrDeviceCodeSpent)
+		var fileError *os.PathError
+		x.ErrorAs(err, &fileError)
+		st, err := terminal.State()
+		x.NoError(err)
+		x.Equal("alice", st.Subject)
+		x.Empty(tm.is.Revocations())
+	})
 }
 
 func TestTerminalRetriesTheSigningKeysWithoutSpendingAnotherCode(t *testing.T) {
@@ -166,6 +185,7 @@ func TestTerminalDistinguishesAKeyOutageFromARefusedToken(t *testing.T) {
 				x.Len(tm.is.Revocations(), 2)
 				x.NoFileExists(tm.file)
 				if device {
+					x.ErrorIs(err, authoidc.ErrDeviceCodeSpent)
 					x.ErrorContains(err, "Begin a new sign-in")
 					x.NoFileExists(tm.pendingFile())
 					x.ErrorContains(tm.terminal().Finish(t.Context(), time.Time{}), "no device sign-in")

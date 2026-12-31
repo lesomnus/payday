@@ -383,7 +383,8 @@ An explicit `temporarily_unavailable` stops the current run. Its error matches
 both `ErrIssuerUnavailable` and `ErrLoginPending`. Call `Finish` again later.
 Check for `ErrLoginPending` before suggesting a retry. Once the issuer has
 issued tokens, the code is spent, even if checking or saving the tokens
-fails. Start a new sign-in with `Begin` in that case.
+fails. Start a new sign-in with `Begin` when the error matches
+`ErrDeviceCodeSpent`, including a cancellation during verification.
 
 **What it keeps.** The access, refresh and ID tokens, in the login file: 0600,
 in a directory held to 0700, written to a temporary file and renamed over the
@@ -407,7 +408,9 @@ a revocation attempt with its own ten-second deadline, even if the caller
 canceled. Handle the original error and also check
 `errors.Is(err, authoidc.ErrRevocationUnconfirmed)`. If true, tell the person
 the tokens may still work at the issuer. A failure to remove a pending request
-after the new login has been written leaves that login in place.
+after the new login has been written leaves that login in place. Its error
+matches `ErrLoginKept`. Finish any local bookkeeping and report the cleanup
+problem separately.
 
 **Renewal.** Check `Renews` on the result of `Terminal.State` after login.
 If the issuer omitted the refresh token, tell the person the login is

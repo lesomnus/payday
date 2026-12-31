@@ -20,6 +20,11 @@ import (
 // An explicit temporarily_unavailable also matches [ErrIssuerUnavailable].
 var ErrLoginPending = errors.New("authoidc: the device sign-in is still pending")
 
+// ErrDeviceCodeSpent accompanies a failed check or write after the issuer
+// exchanged a device code. Even a cancellation at that point requires a new
+// sign-in. [Terminal.Finish] cannot resume it.
+var ErrDeviceCodeSpent = errors.New("authoidc: the issuer has spent the device code. Begin a new sign-in")
+
 // DeviceLogin is a sign-in by the device grant that has been begun: where the
 // person approves it, and until when. All of it is to be shown; the device
 // code, which is the half that is redeemed, is not in it.
@@ -401,7 +406,7 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	if t.redeemed(id) {
 		t.device = ""
 		if ok && p.Id == id {
-			return 0, t.file.removePending()
+			return 0, t.file.afterLogin()
 		}
 		return 0, nil
 	}
@@ -474,10 +479,11 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 		}
 	case status == http.StatusOK:
 		if err := t.keep(ctx, pub, res.token(t.now()), "", p.Id); err != nil {
-			return over(fmt.Errorf("authoidc: the issuer has spent the device code. Begin a new sign-in. %w", err))
+			return over(fmt.Errorf("%w. %w", ErrDeviceCodeSpent, err))
 		}
 
-		return over(nil)
+		t.device = ""
+		return 0, t.file.afterLogin()
 	case status >= 500 && errCode == "":
 		// A bare 5xx may be an overloaded intermediary. Give it the
 		// same backoff. An OAuth error takes precedence even on 503.

@@ -347,7 +347,7 @@ func (t *Terminal) keep(ctx context.Context, pub *published, tok *oauth2.Token, 
 	// A code begun before is not to be approved into a second login, and it
 	// is this process that ended it, not another command.
 	t.device, t.first = "", time.Time{}
-	return t.file.removePending()
+	return t.file.afterLogin()
 }
 
 func (t *Terminal) oauth(pub *published, redirect string) *oauth2.Config {
