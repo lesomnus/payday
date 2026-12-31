@@ -174,6 +174,8 @@ export const Reason = {
 	MethodClosed: 'METHOD_CLOSED',
 	/** `PermissionDenied`: the credential is good, and was not made for this method. It is not what the caller may do that was refused. */
 	MethodNotGranted: 'METHOD_NOT_GRANTED',
+	/** `PermissionDenied`: the credential is bound to one tenant and the call is outside it. */
+	TenantNotGranted: 'TENANT_NOT_GRANTED',
 } as const
 
 export type Reason = (typeof Reason)[keyof typeof Reason]

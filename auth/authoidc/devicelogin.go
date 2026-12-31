@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,9 +16,14 @@ import (
 	"github.com/lesomnus/payday/internal/secretfile"
 )
 
-// ErrLoginPending is a device sign-in nobody has approved yet: it is kept, and
-// the next [Terminal.Finish] goes on with it.
-var ErrLoginPending = errors.New("authoidc: nobody has approved the sign-in yet")
+// ErrLoginPending means the code was kept for the next [Terminal.Finish].
+// An explicit temporarily_unavailable also matches [ErrIssuerUnavailable].
+var ErrLoginPending = errors.New("authoidc: the device sign-in is still pending")
+
+// ErrDeviceCodeSpent accompanies a failed check or write after the issuer
+// exchanged a device code. Even a cancellation at that point requires a new
+// sign-in. [Terminal.Finish] cannot resume it.
+var ErrDeviceCodeSpent = errors.New("authoidc: the issuer has spent the device code. Begin a new sign-in")
 
 // DeviceLogin is a sign-in by the device grant that has been begun: where the
 // person approves it, and until when. All of it is to be shown; the device
@@ -53,7 +59,7 @@ type pending struct {
 	VerificationUriComplete string    `json:"verification_uri_complete,omitempty"`
 	Expires                 time.Time `json:"expires"`
 
-	// Interval is the issuer's, and what `slow_down` has added to it.
+	// Interval includes both the issuer's slow_down and our own backoff.
 	Interval time.Duration `json:"interval"`
 
 	// Next is when it may be asked about again, zero before the first time. It
@@ -63,6 +69,12 @@ type pending struct {
 	// until the interval was longer than any one run waits and every ask was
 	// too early: a sign-in that is approved and never finishes.
 	Next time.Time `json:"next,omitzero"`
+}
+
+// A long interval can outlive the code. Saturate so that repeated
+// doubling cannot wrap around to an immediate retry.
+func (p *pending) slowBy(d time.Duration) {
+	p.Interval += min(d, math.MaxInt64-p.Interval)
 }
 
 func (p pending) shown(fresh bool) DeviceLogin {
@@ -242,8 +254,12 @@ func (t *Terminal) authorizeDevice(ctx context.Context, pub *published) (pending
 // [ErrLoginPending] and the request stays for the next call. A zero `until`
 // waits until the code expires.
 //
-// The issuer is asked at its own interval, whichever process asked last. A
-// request nobody has asked about yet is asked about at once when an earlier
+// An unanswered poll or a 5xx without an OAuth error doubles the interval.
+// The issuer's slow_down adds five seconds.
+// Both increases carry over between processes. An explicit
+// temporarily_unavailable stops this run with [ErrIssuerUnavailable] and
+// [ErrLoginPending], so the caller can decide when to try again.
+// A request nobody has asked about yet is asked about at once when an earlier
 // run began it, and an interval after it was begun when this one did.
 //
 // `until` bounds what is waited for and not only the sleep between two asks: an
@@ -381,7 +397,8 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	p, ok := t.pending()
 	if t.device == "" {
 		if !ok {
-			return 0, errors.New("authoidc: no device sign-in has been begun here")
+			return 0, errors.New("authoidc: no device sign-in is pending here. " +
+				"A code already spent by the issuer cannot be reused. Please begin a new sign-in")
 		}
 		t.device, t.first = p.Id, time.Time{}
 	}
@@ -389,7 +406,7 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	if t.redeemed(id) {
 		t.device = ""
 		if ok && p.Id == id {
-			return 0, t.file.removePending()
+			return 0, t.file.afterLogin()
 		}
 		return 0, nil
 	}
@@ -414,7 +431,7 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	}
 	if d := next.Sub(now); d > 0 {
 		// No longer than the interval, whatever a clock set back says.
-		return min(d, p.Interval), nil
+		return min(d, p.Interval, p.Expires.Sub(now)), nil
 	}
 
 	// Before discovery and again before the poll. Nothing has been asked of the
@@ -422,15 +439,23 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	if err := stopped(ctx, within); err != nil {
 		return 0, err
 	}
-	pub, err := t.disc.get(within)
+	// Discovery and a poll waiting for headers can both outlive the code.
+	// Keep this deadline separate so expiry ends the request, while a
+	// caller's shorter wait lets a later run resume it.
+	poll, cancel := context.WithTimeout(within, p.Expires.Sub(now))
+	defer cancel()
+	pub, err := t.disc.get(poll)
 	if why := stopped(ctx, within); why != nil {
 		return 0, why
+	}
+	if poll.Err() != nil || !t.now().Before(p.Expires) {
+		return over(expired)
 	}
 	if err != nil {
 		return 0, err
 	}
 
-	// within ends the wait for an answer, and not the reading of one. The issuer
+	// poll ends the wait for an answer, and not the reading of one. The issuer
 	// spends the device code as it answers 200, so an answer dropped half read
 	// is a login nobody holds and a code that is good for nothing; being late by
 	// the rest of it is the smaller harm, and so everything after the poll goes
@@ -438,33 +463,35 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	// after all, to nobody. It cannot be told from a slow "not yet", and is lost:
 	// the next call is answered `invalid_grant`, and the person begins again.
 	var res tokenResponse
-	status, errCode, err := t.postWithin(ctx, within, pub.endpoint.TokenURL, url.Values{
+	status, errCode, err := t.postWithin(ctx, poll, pub.endpoint.TokenURL, url.Values{
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
 		"device_code": {p.DeviceCode},
 		"client_id":   {t.config.ClientId},
 	}, &res)
 	switch {
-	case err != nil || status >= 500 || errCode == "temporarily_unavailable":
-		// Asked again at the next interval: the person may be approving
-		// it right now, and an issuer that blinked is not a refusal.
+	case err != nil:
+		// RFC 8628 §3.5 requires slowing down on a connection timeout.
+		// Treat a lost connection the same way. The HTTP client's own
+		// timeout leaves poll live. A caller that cut the wait short
+		// must not lengthen the interval on every run.
+		if ctx.Err() == nil && poll.Err() == nil {
+			p.slowBy(p.Interval)
+		}
 	case status == http.StatusOK:
-		v, err := t.accept(ctx, pub, res.token(t.now()), "", "")
-		if err != nil {
-			return over(err)
-		}
-		v.Device = p.Id
-		old, replaces := t.replaced()
-		if err := t.file.write(v); err != nil {
-			return over(err)
-		}
-		if replaces {
-			t.revokeReplaced(ctx, pub, old, v)
+		if err := t.keep(ctx, pub, res.token(t.now()), "", p.Id); err != nil {
+			return over(fmt.Errorf("%w. %w", ErrDeviceCodeSpent, err))
 		}
 
-		return over(nil)
-	case errCode == "authorization_pending":
+		t.device = ""
+		return 0, t.file.afterLogin()
+	case status >= 500 && errCode == "":
+		// A bare 5xx may be an overloaded intermediary. Give it the
+		// same backoff. An OAuth error takes precedence even on 503.
+		p.slowBy(p.Interval)
+	case errCode == "authorization_pending", errCode == "temporarily_unavailable":
+		// Both keep the interval. Only the former continues this run.
 	case errCode == "slow_down":
-		p.Interval += 5 * time.Second // RFC 8628 §3.5
+		p.slowBy(5 * time.Second) // RFC 8628 §3.5
 	case errCode == "access_denied":
 		return over(errors.New("authoidc: the code was turned away"))
 	case errCode == "expired_token":
@@ -473,12 +500,16 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 		return over(fmt.Errorf("authoidc: the issuer answered %d %s", status, safe(errCode)))
 	}
 
-	// A poll that was given up on counts as one: the issuer may have had it, and
-	// one sooner than the interval after it is answered `slow_down`. The interval
-	// is not made longer, as RFC 8628 §3.5 has it for a connection that timed
-	// out, because it was this side that would not wait: lengthened by every run
-	// with a short wait, it would outgrow what any of them waits.
-	p.Next = t.now().Add(p.Interval)
+	// The issuer may have received even an abandoned poll. Keep the
+	// next permitted time under the same file lock before returning.
+	now = t.now()
+	if !now.Before(p.Expires) {
+		if err := ctx.Err(); err != nil {
+			return 0, endedDevice(err)
+		}
+		return over(expired)
+	}
+	p.Next = now.Add(p.Interval)
 	if err := t.file.writePending(p); err != nil {
 		return 0, err
 	}
@@ -486,5 +517,11 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 		return 0, err
 	}
 
-	return p.Interval, nil
+	if errCode == "temporarily_unavailable" {
+		// Only authorization_pending and slow_down allow automatic
+		// polling under §3.5. A later Finish is an explicit retry.
+		return 0, fmt.Errorf("%w (temporarily_unavailable): %w", ErrIssuerUnavailable, ErrLoginPending)
+	}
+
+	return min(p.Interval, p.Expires.Sub(now)), nil
 }

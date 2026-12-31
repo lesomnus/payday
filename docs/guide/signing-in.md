@@ -374,6 +374,18 @@ which `Begin` would go on answering. The issuer's interval holds
 between two runs as within one: a run that begins too soon after the last one
 asked waits out the rest of it first.
 
+The terminal doubles the polling interval after a transport failure, an
+issuer timeout or an HTTP 5xx without an OAuth error. It keeps that interval
+for the next run. Canceling a call or reaching the caller's deadline leaves
+the interval unchanged. Polling stops when the code expires.
+
+An explicit `temporarily_unavailable` stops the current run. Its error matches
+both `ErrIssuerUnavailable` and `ErrLoginPending`. Call `Finish` again later.
+Check for `ErrLoginPending` before suggesting a retry. Once the issuer has
+issued tokens, the code is spent, even if checking or saving the tokens
+fails. Start a new sign-in with `Begin` when the error matches
+`ErrDeviceCodeSpent`, including a cancellation during verification.
+
 **What it keeps.** The access, refresh and ID tokens, in the login file: 0600,
 in a directory held to 0700, written to a temporary file and renamed over the
 old one, and never printed. `Terminal.State` is what can be said of them: the
@@ -383,6 +395,22 @@ anything but a regular file -- a link at the path, say -- and a file another
 user could read are refused rather than used. A token that is the ID token, or an ID token that does not verify,
 is for another client, carries another nonce or after a renewal names somebody
 else, is refused at sign-in and kept nowhere.
+
+**If sign-in fails.** A loopback sign-in checks the login directory before
+opening a browser. If fetching the issuer's signing keys fails, the terminal
+retries verification once with the same ID token while the caller is still
+waiting. A persistent outage returns `ErrIssuerUnavailable`. Cancellation or
+a caller deadline returns the context error. An invalid ID token fails
+verification without a retry.
+
+Once the issuer has sent tokens, a failed check, file lock or write triggers
+a revocation attempt with its own ten-second deadline, even if the caller
+canceled. Handle the original error and also check
+`errors.Is(err, authoidc.ErrRevocationUnconfirmed)`. If true, tell the person
+the tokens may still work at the issuer. A failure to remove a pending request
+after the new login has been written leaves that login in place. Its error
+matches `ErrLoginKept`. Finish any local bookkeeping and report the cleanup
+problem separately.
 
 **Renewal.** Check `Renews` on the result of `Terminal.State` after login.
 If the issuer omitted the refresh token, tell the person the login is
@@ -401,6 +429,11 @@ fails `Unavailable` rather than `Unauthenticated`, which a client may try again.
 `SignIn` of your own says the same by answering an error that is
 `ErrIssuerUnavailable`.
 
+If a renewal cannot be kept, the terminal attempts to revoke the returned
+tokens only when the issuer rotated the refresh token. Otherwise revoking
+either token could also end the grant still in the file. In this case
+the error also matches `ErrRevocationUnconfirmed`.
+
 **Signing out** removes the local login and any pending request first, then
 tries to revoke the refresh token and the access token (RFC 7009) within
 ten seconds. If `Terminal.Logout` returns `false, nil`, the local sign-out
@@ -413,7 +446,21 @@ revoke it once the new one is kept, as a sign-out does, when it is of the same
 issuer and client. It is the app's to say, because how far one token's
 revocation reaches is the issuer's: Hydra ends the one grant's tokens, and an
 issuer that ended every login of the person at the client would end the new one
-too. A revocation the issuer does not take fails nothing and is not said.
+too. The new sign-in succeeds even if revocation fails.
+
+After the terminal stores a new login, check `Terminal.Replacement()` on
+that instance to decide whether to show a warning.
+
+| Result | Meaning |
+| --- | --- |
+| `ReplacementNone` | No previous login to revoke, or the option was off. |
+| `ReplacementRevoked` | The issuer accepted the revocation requests. |
+| `ReplacementUnconfirmed` | The old login may still work at the issuer. |
+| `ReplacementSkipped` | The previous login belonged to another issuer or client. |
+
+Before changing issuer or client, sign out with the previous configuration
+or give each registration its own login file. The terminal never uses a
+server address found in a previous login file to send a revocation request.
 
 **The issuer** is held as the page's is: HTTPS or loopback HTTP, every endpoint
 it publishes too, a deadline on every call, 1 MiB to an answer, no redirect

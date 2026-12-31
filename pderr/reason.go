@@ -115,6 +115,13 @@ const (
 	// another with a credential of its own, and answers its caller with what
 	// that one said, would say it of the wrong one.
 	MethodNotGranted Reason = "METHOD_NOT_GRANTED"
+
+	// TenantNotGranted is a credential bound to one tenant used outside
+	// it, including on a method an account calls as itself. Choose the
+	// tenant the credential names or use a different credential. Like
+	// [MethodNotGranted], it says nothing about the person's permissions
+	// or membership elsewhere.
+	TenantNotGranted Reason = "TENANT_NOT_GRANTED"
 )
 
 // codeOf is the list, and the one code each reason is answered with.
@@ -135,6 +142,7 @@ var codeOf = map[Reason]codes.Code{
 	NoBroker:          codes.Unimplemented,
 	MethodClosed:      codes.Unimplemented,
 	MethodNotGranted:  codes.PermissionDenied,
+	TenantNotGranted:  codes.PermissionDenied,
 }
 
 // Reasons is every reason there is, in alphabetical order.

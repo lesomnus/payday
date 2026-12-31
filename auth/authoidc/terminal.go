@@ -152,6 +152,10 @@ type Terminal struct {
 	now   func() time.Time
 	sleep func(context.Context, time.Duration) error
 
+	verifierOnce sync.Once
+	verifier     *oidc.IDTokenVerifier
+	verifierErr  error
+
 	mu sync.Mutex
 
 	// device is the pending request [Terminal.Begin] answered last here, and
@@ -161,6 +165,7 @@ type Terminal struct {
 
 	// revokesReplaced is [WithReplacedLoginRevoked].
 	revokesReplaced bool
+	replacement     LoginReplacement
 }
 
 // TerminalOption is a choice of the app's about its terminal's sign-in.
@@ -193,9 +198,8 @@ func WithBrowser(open func(url string) error) TerminalOption {
 // would find out at the next renewal. Nothing here can tell which it is
 // talking to; the app, which chose its issuer, can.
 //
-// A revocation the issuer did not take fails nothing and is not said: the
-// person asked to be signed in and is, and what was replaced is where it would
-// have been without this.
+// A refusal leaves the new login in place. [Terminal.Replacement] tells the
+// command whether to warn the person about the previous login.
 func WithReplacedLoginRevoked() TerminalOption {
 	return func(t *Terminal) { t.revokesReplaced = true }
 }
@@ -292,6 +296,9 @@ func (t *Terminal) Login(ctx context.Context, o LoginOptions) error {
 		return t.Finish(ctx, time.Time{})
 	}
 
+	if err := t.file.writable(); err != nil {
+		return err
+	}
 	pub, err := t.disc.get(ctx)
 	if err != nil {
 		return err
@@ -302,37 +309,45 @@ func (t *Terminal) Login(ctx context.Context, o LoginOptions) error {
 	}
 	// The browser is told how it ended once it has: signed in is the login
 	// kept, not the code it carried.
-	err = t.keep(ctx, pub, tok, nonce)
+	err = t.keep(ctx, pub, tok, nonce, "")
 	finish(err)
 
 	return err
 }
 
-func (t *Terminal) keep(ctx context.Context, pub *published, tok *oauth2.Token, nonce string) error {
+// keep commits either grant. The device poll already holds both locks.
+// The rename commits the login, even if deleting a pending request fails.
+func (t *Terminal) keep(ctx context.Context, pub *published, tok *oauth2.Token, nonce, device string) error {
 	v, err := t.accept(ctx, pub, tok, nonce, "")
 	if err != nil {
-		return err
+		return t.unkept(ctx, pub, tok, err)
 	}
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	unlock, err := t.file.lock(ctx)
-	if err != nil {
-		return err
+	if device == "" {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		unlock, err := t.file.lock(ctx)
+		if err != nil {
+			return t.unkept(ctx, pub, tok, err)
+		}
+		defer unlock()
 	}
-	defer unlock()
-
-	old, replaces := t.replaced()
+	v.Device = device
+	var old login
+	var readErr error
+	if t.revokesReplaced {
+		old, readErr = t.file.read()
+	}
 	if err := t.file.write(v); err != nil {
-		return err
+		return t.unkept(ctx, pub, tok, err)
 	}
-	if replaces {
-		t.revokeReplaced(ctx, pub, old, v)
+	t.replacement = t.replace(ctx, pub, old, v, readErr)
+	if device != "" {
+		return nil
 	}
 	// A code begun before is not to be approved into a second login, and it
 	// is this process that ended it, not another command.
 	t.device, t.first = "", time.Time{}
-	return t.file.removePending()
+	return t.file.afterLogin()
 }
 
 func (t *Terminal) oauth(pub *published, redirect string) *oauth2.Config {
@@ -408,7 +423,7 @@ func (t *Terminal) loopback(ctx context.Context, pub *published, o LoginOptions)
 		case <-r.Context().Done():
 			return
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrLoginKept) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, page(loopbackFailed))
 			return
@@ -594,9 +609,9 @@ func (t *Terminal) accept(ctx context.Context, pub *published, tok *oauth2.Token
 		return login{}, errors.New("authoidc: the issuer answered no ID token")
 	}
 	if raw != "" {
-		id, err := pub.provider.Verifier(&oidc.Config{ClientID: t.config.ClientId, Now: t.now}).Verify(ctx, raw)
+		id, err := t.verifyID(ctx, pub, raw)
 		if err != nil {
-			return login{}, errors.New("authoidc: the ID token does not verify")
+			return login{}, err
 		}
 		if err := party(id, t.config.ClientId); err != nil {
 			return login{}, errors.New("authoidc: " + err.Error())
@@ -708,14 +723,14 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 	}
 	nv, err := t.accept(ctx, pub, tok, "", subjectOf(v.IdToken))
 	if err != nil {
-		return "", err
+		return "", t.failedRenewal(ctx, pub, tok, v, err)
 	}
 	if nv.IdToken == "" {
 		nv.IdToken = v.IdToken
 	}
 	nv.Device = v.Device
 	if err := t.file.write(nv); err != nil {
-		return "", err
+		return "", t.failedRenewal(ctx, pub, tok, v, err)
 	}
 
 	return nv.AccessToken, nil
@@ -736,26 +751,6 @@ func renewalUnavailable(ctx context.Context, err error) bool {
 	}
 
 	return re.ErrorCode == "temporarily_unavailable"
-}
-
-// replaced is the login a sign-in is about to write over, where
-// [WithReplacedLoginRevoked] says to revoke it: the one [Terminal.kept]
-// answers, read under the file's lock before the write.
-func (t *Terminal) replaced() (login, bool) {
-	if !t.revokesReplaced {
-		return login{}, false
-	}
-	v, err := t.kept()
-
-	return v, err == nil
-}
-
-// revokeReplaced revokes old once the login now has been written over it.
-// Whether the issuer took it is not said; see [WithReplacedLoginRevoked].
-func (t *Terminal) revokeReplaced(ctx context.Context, pub *published, old, now login) {
-	ctx, cancel := context.WithTimeout(ctx, IssuerTimeout)
-	defer cancel()
-	_ = t.revoke(ctx, pub, old, now)
 }
 
 // revoke asks the issuer to revoke v's tokens (RFC 7009), and says whether it
@@ -879,16 +874,29 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 // client may try again; see [CredentialsError].
 func (t *Terminal) Credentials() credentials.PerRPCCredentials { return perRPC{t} }
 
-// CredentialsError is err as per-RPC credentials answer it: `Unavailable` where
-// it is [ErrIssuerUnavailable], and err as it is otherwise, which gRPC makes
-// `Unauthenticated`. A status is what gRPC keeps of an error there, and a code
-// it keeps is the only way for a call to say that asking again may work.
+// CredentialsError preserves [ErrNotSignedIn] for the command that dialed
+// with these credentials. An issuer outage still reports Unavailable so
+// that a caller can distinguish a retry from a new sign-in.
 func CredentialsError(err error) error {
 	if errors.Is(err, ErrIssuerUnavailable) {
 		return status.Error(codes.Unavailable, err.Error())
 	}
+	if errors.Is(err, ErrNotSignedIn) {
+		return signedOut{}
+	}
 
 	return err
+}
+
+// gRPC passes a status from local credentials through to the command.
+// An ordinary error would become a transport diagnostic and lose its
+// identity. A refusal received from a server must remain distinct.
+type signedOut struct{}
+
+func (signedOut) Error() string { return "not signed in; sign in again" }
+func (signedOut) Unwrap() error { return ErrNotSignedIn }
+func (e signedOut) GRPCStatus() *status.Status {
+	return status.New(codes.Unauthenticated, e.Error())
 }
 
 type perRPC struct{ t *Terminal }

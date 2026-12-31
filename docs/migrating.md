@@ -28,6 +28,26 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## v0.3.0 (2027-01-01)
+
+Upgrade the CLI and generator as described below. Applications with a
+page need `@lesomnus/payday` 0.3.0 or later. Run `go tool pd gen --ts .`
+after upgrading and commit the generated files. This release keeps the
+current store format.
+
+- [Terminal sign-in](guide/signing-in.md#signing-a-terminal-in-through-the-issuer)
+  distinguishes issuer outages from failed verification, backs off after
+  connection timeouts and reports when newly issued credentials could not
+  be kept or their revocation could not be confirmed. Use
+  `Terminal.Replacement()` to report the previous login's outcome.
+- [Commands](guide/commands.md#10-signing-in) can recognise a local
+  signed-out error. Handwritten streams can share the watch retry policy
+  with `pdcmd.Reopening`. Account resolvers now distinguish
+  [tenant and method restrictions](guide/errors.md) with
+  `TENANT_NOT_GRANTED` and `METHOD_NOT_GRANTED`.
+- [JSON member previews](guide/server.md#migrations) are optional.
+  Existing migrations keep their current behaviour.
+
 ## `pdcmd` has no `login` and `logout`
 
 **It applies to you** if your app mounts `pdcmd.NewCmdLogin` or

@@ -11,8 +11,6 @@ import (
 	"github.com/lesomnus/xli"
 	"github.com/lesomnus/xli/arg"
 	"github.com/lesomnus/xli/flg"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -163,7 +161,7 @@ func (r *runner) watch(ctx context.Context, cmd *xli.Command, md protoreflect.Me
 	p := head
 	c := MustConn(ctx)
 
-	var next reopening
+	var next Reopening
 
 	for {
 		began := time.Now()
@@ -194,11 +192,11 @@ func (r *runner) watch(ctx context.Context, cmd *xli.Command, md protoreflect.Me
 		if ctx.Err() != nil {
 			return nil
 		}
-		o := opening{err: err, received: n, lasted: time.Since(began)}
+		o := Opening{Err: err, Received: n, Lasted: time.Since(began)}
 		if !retry {
 			return o.ended()
 		}
-		wait, again := next.after(o)
+		wait, again := next.After(o)
 		if !again {
 			return ended(err)
 		}
@@ -218,7 +216,7 @@ func (r *runner) watch(ctx context.Context, cmd *xli.Command, md protoreflect.Me
 		// A credential that ran its course is said as that. It is on the screen
 		// of somebody whose sign-in renews itself every hour of the day, and
 		// nothing about it is a fault.
-		switch o.outlived() {
+		switch o.outlived(o.refusal()) {
 		case pderr.CredentialExpired:
 			fmt.Fprintln(cmd.ErrWriter, "watch: the credential this stream was opened with has ended; opening it again with the one there is now")
 		case pderr.CredentialChanged:
@@ -237,143 +235,16 @@ func (r *runner) watch(ctx context.Context, cmd *xli.Command, md protoreflect.Me
 	}
 }
 
-// opening is one time a watch was opened, once it is over.
-type opening struct {
-	err      error
-	received int
-	lasted   time.Duration // from asking for it, so with the dialling and the credential in it
-}
-
-// doorstep is how soon an answer is one a server gave as the stream opened,
-// when nothing came before it. See [opening.outlived].
-const doorstep = 5 * time.Second
-
-// outlived is the reason a stream that was open ended for, when that is its
-// credential: [pderr.CredentialExpired] or [pderr.CredentialChanged], and
-// nothing for any other ending.
-//
-// # Cut, or refused at the door
-//
-// The server says `CREDENTIAL_EXPIRED` of both: of a stream whose credential ran
-// out while it was open, and of one opened with a credential that had already
-// ended, where the handler that read it answered the expiry and served it. The
-// first is answered by the next credential. The second, on a command line whose
-// credential is not renewed -- a token in a variable, a kept key with an end --
-// is answered the same way for ever.
-//
-// So it is told by what is seen from here: something arrived, or it lasted.
-// Neither would do alone. A watch usually begins with the rows it is about, but
-// one whose rows are not there to be read begins with silence, and may be silent
-// for the hour its credential lasts; judged by what arrived, that is two
-// refusals after two hours of working. And judged by the clock alone, a
-// credential of a few seconds is never seen to have worked.
-//
-// The clock is generous, because it runs from the asking: a slow way there, or an
-// issuer that took a second to renew the token, is not a stream that was open.
-// What it costs is a silent watch whose credentials each last less than this,
-// which ends after two of them. What the other mistake costs is a loop, but one
-// that goes round no faster than this.
-//
-// Having the server say something else at the door would tell the two apart with
-// no clock. The reason is contract, though, an app's page may read it, and a
-// command line meets servers of other versions than its own.
-func (o opening) outlived() pderr.Reason {
-	if o.received == 0 && o.lasted < doorstep {
-		return ""
-	}
-	switch v := pderr.ReasonOf(o.err); v {
-	case pderr.CredentialExpired, pderr.CredentialChanged:
-		return v
-	}
-
-	return ""
-}
-
 // ended is [ended], and says what to do of a stream its credential ended, which
 // the server's own words do not.
-func (o opening) ended() error {
-	if o.outlived() == "" {
-		return ended(o.err)
+func (o Opening) ended() error {
+	if o.outlived(o.refusal()) == "" {
+		return ended(o.Err)
 	}
 
 	return fmt.Errorf("the stream ended with its credential, and a watch has no backlog: "+
 		"whatever changed after this was not sent to anybody. "+
-		"Run it again, or pass --retry, which carries a watch past this with the credential there is then: %w", o.err)
-}
-
-// reopening is whether `--retry` opens a watch again, and how long it waits
-// first.
-type reopening struct {
-	wait    time.Duration
-	refused int // at the door, for a credential that had ended, in a row
-}
-
-// after is what to do after o.
-//
-// Doubling from a quarter of a second and reset by anything arriving. A server
-// that is down would otherwise be dialled as fast as the loop goes round, and
-// somebody who restarted one wants the first reconnect quick. A stream its
-// credential ended was served until then, so the quarter is all it waits and the
-// next failure starts from there too. It does wait that: an edit to a policy ends
-// every stream of a deployment at once.
-//
-// A credential that had ended before the stream opened is asked with once more
-// and no further. Once, because one can run out between being taken up here and
-// being read there, and the next is then a good one. See [opening.outlived].
-func (r *reopening) after(o opening) (time.Duration, bool) {
-	const least, most = 250 * time.Millisecond, 8 * time.Second
-
-	outlived := o.outlived() != ""
-	if outlived || o.received > 0 || r.wait == 0 {
-		r.wait = least
-	}
-	if o.received > 0 || o.lasted >= doorstep {
-		r.refused = 0
-	}
-
-	switch {
-	case outlived:
-		return least, true
-	case pderr.ReasonOf(o.err) == pderr.CredentialExpired:
-		if r.refused++; r.refused > 1 {
-			return 0, false
-		}
-	case pderr.ReasonOf(o.err) == pderr.CredentialChanged:
-		// Changed again as it was asked with again, which is over once whoever
-		// is changing it is done. It backs off as a server that is down does.
-	case !worthRetrying(o.err):
-		return 0, false
-	}
-
-	wait := r.wait
-	r.wait = min(2*wait, most)
-
-	return wait, true
-}
-
-// worthRetrying says whether the same request could answer differently later.
-//
-// `--retry` is about the connection going, and a status the request itself
-// caused is not that: a filter naming a row that is not there, a credential that
-// may not read it, an entity whose watch this deployment does not serve. None of
-// them are fixed by asking again with the same words, and a loop that tried
-// would be a command that never stops and never works -- which is worse than
-// the failure it was covering, because it looks like it is doing something.
-//
-// A credential that ended is the exception among them, and is asked about before
-// this is: the next one is another word. See [reopening.after].
-func worthRetrying(err error) bool {
-	switch status.Code(err) {
-	case codes.InvalidArgument,
-		codes.NotFound,
-		codes.PermissionDenied,
-		codes.Unauthenticated,
-		codes.FailedPrecondition,
-		codes.Unimplemented:
-		return false
-	}
-
-	return true
+		"Run it again, or pass --retry, which carries a watch past this with the credential there is then: %w", o.Err)
 }
 
 // ended says what a stream that stopped means, because the transport does not.
