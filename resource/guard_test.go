@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -105,10 +106,11 @@ func TestAGuardHoldsADelegationToWhatItCovers(t *testing.T) {
 	f.Delegated = true
 	_, err = g.Allow(frame.Into(ctx, f), getRobot)
 	require.Contains(t, status.Convert(err).Message(), "delegation")
+	require.Empty(t, pderr.ReasonOf(err))
 	f.Covers = only(getRobot)
 	_, err = g.Allow(frame.Into(ctx, f), getRobot)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
-	require.Contains(t, status.Convert(err).Message(), "credential", "the grant, once the delegation covers it")
+	require.Equal(t, pderr.MethodNotGranted, pderr.ReasonOf(err), "the grant, once the delegation covers it")
 
 	// Represented and not delegated: both parties are the gate's to ask, and
 	// what a frame carries of a delegation is not asked of it.

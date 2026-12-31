@@ -271,6 +271,7 @@ page does about each is [the guide's](guide/errors.md#5-why-when-the-code-is-not
 | `InvalidArgument` | `CALL_TOO_COSTLY` |
 | `Unauthenticated` | `UNKNOWN_TOKEN`, `CREDENTIAL_EXPIRED`, `CREDENTIAL_CHANGED` |
 | `Unimplemented` | `NO_BROKER`, `METHOD_CLOSED` |
+| `PermissionDenied` | `METHOD_NOT_GRANTED` |
 
 A server need not have the feature a reason is about. One that refuses for such a
 cause says the reason. Any other refusal of these codes has none.

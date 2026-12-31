@@ -127,6 +127,7 @@ func TestInterceptor(t *testing.T) {
 
 		_, err := serve(auth.Bearer(s), known(), nil, incoming("Bearer read-only"), "/app.RobotService/Erase")
 		x.Equal(codes.PermissionDenied, status.Code(err))
+		x.Equal(pderr.MethodNotGranted, pderr.ReasonOf(err))
 	})
 
 	t.Run("nobody asking is Unauthenticated, unless the method is public", func(t *testing.T) {

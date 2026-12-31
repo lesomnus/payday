@@ -250,6 +250,7 @@ so nothing should compare one.
 | `CREDENTIAL_CHANGED` | `Unauthenticated` | the credential, or what it is allowed, changed while the call or the stream was served | ask again |
 | `NO_BROKER` | `Unimplemented` | the deployment publishes no changes, so there is nothing to watch | do not ask again; read when you need to |
 | `METHOD_CLOSED` | `Unimplemented` | the server writes through the method itself, and [no caller may call it](server.md#a-verb-only-your-own-operations-call) | call the operation that does it; the message may say which |
+| `METHOD_NOT_GRANTED` | `PermissionDenied` | the credential is good, and its grant does not name this method; what the caller themselves may do was not asked | use a credential made for it. Any other `PermissionDenied` payday answers has no reason |
 
 `ResourceExhausted` always has one of the three, and a delay beside it -- a
 `google.rpc.RetryInfo` -- exactly when waiting is the answer. There is one
