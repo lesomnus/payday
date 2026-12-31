@@ -13,6 +13,7 @@ import (
 
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/frame"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -41,7 +42,8 @@ import (
 // served as the account's membership of that tenant, a header naming another
 // is refused rather than followed, and it is not the account's own: a method
 // an account calls as itself is refused to it, since that call is outside
-// every tenant.
+// every tenant. Both refusals carry [pderr.TenantNotGranted]. A missing
+// membership in the bound tenant still answers [ErrNotIn].
 type Resolver struct {
 	// Header is the metadata a call names its tenant in: the app's own word for
 	// it, lower case as gRPC writes a key -- `acme-workspace`. Required.
@@ -99,9 +101,17 @@ func (r Resolver) Resolve(ctx context.Context, id auth.Identity) (*frame.Frame, 
 		return nil, fmt.Errorf("%w: %q names no account", auth.ErrNoCredential, id.Id)
 	}
 
+	var bound pdid.Id
+	if id.TenantId != "" {
+		bound, err = pdid.Parse(id.TenantId)
+		if err != nil || bound.IsZero() {
+			return nil, fmt.Errorf("%w: names its tenant by %q, which is no identifier", auth.ErrNoCredential, id.TenantId)
+		}
+	}
+
 	if m, ok := grpc.Method(ctx); ok && r.Methods != nil && r.Methods(m) {
-		if id.TenantId != "" {
-			return nil, status.Errorf(codes.PermissionDenied,
+		if !bound.IsZero() {
+			return nil, pderr.Refusef(pderr.TenantNotGranted,
 				"%s is the account's own, outside every tenant, and this credential is good in one", m)
 		}
 
@@ -114,13 +124,9 @@ func (r Resolver) Resolve(ctx context.Context, id auth.Identity) (*frame.Frame, 
 	if err != nil {
 		return nil, err
 	}
-	if id.TenantId != "" {
-		bound, err := pdid.Parse(id.TenantId)
-		if err != nil {
-			return nil, fmt.Errorf("%w: names its tenant by %q, which is no identifier", auth.ErrNoCredential, id.TenantId)
-		}
+	if !bound.IsZero() {
 		if !in.Id.IsZero() && in.Id != bound {
-			return nil, status.Errorf(codes.PermissionDenied, "this credential is good in one tenant, and %s is not it", in)
+			return nil, outsideTenant(in)
 		}
 
 		// Both, when the header named the tenant by alias: the membership has
@@ -182,6 +188,16 @@ func (r Resolver) membership(ctx context.Context, a pdid.Id, in Selector) (Membe
 		return vs[0], nil
 
 	case !in.IsZero() && len(vs) == 0:
+		if !in.Id.IsZero() && in.Alias != "" {
+			// The binding contributed the identifier and the caller sent
+			// the alias. A miss can mean the account left the bound tenant.
+			// Ask only about that tenant, so the answer cannot disclose
+			// whether the account belongs to any other one.
+			if _, err := r.membership(ctx, a, Selector{Id: in.Id}); err != nil {
+				return Membership{}, err
+			}
+			return Membership{}, outsideTenant(in)
+		}
 		return Membership{}, ErrNotIn(in)
 
 	case !in.IsZero():
@@ -192,6 +208,10 @@ func (r Resolver) membership(ctx context.Context, a pdid.Id, in Selector) (Membe
 	}
 
 	return Membership{}, ErrNameOne(r.Header)
+}
+
+func outsideTenant(in Selector) error {
+	return pderr.Refusef(pderr.TenantNotGranted, "this credential is good in one tenant, and %s is not it", in)
 }
 
 // check reports what the resolver lacks to resolve an account.

@@ -3,18 +3,24 @@ package account_test
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/lesomnus/payday/account"
 	"github.com/lesomnus/payday/auth"
 	"github.com/lesomnus/payday/frame"
 	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 )
 
@@ -245,6 +251,7 @@ func TestATenantTheAccountIsNotInIsRefusedAndNotRepointed(t *testing.T) {
 			_, err := w.r.Resolve(calling(otherMethod, tc.in), signedIn(tc.of))
 			x.Equal(codes.PermissionDenied, status.Code(err))
 			x.Contains(status.Convert(err).Message(), "this account is not in")
+			x.Empty(pderr.ReasonOf(err))
 			x.Empty(w.holders.asked, "nobody was served")
 		})
 	}
@@ -323,17 +330,107 @@ func TestACredentialBoundToATenantIsGoodThereAlone(t *testing.T) {
 		x.Equal(w.bothHooli, f.Actor)
 	})
 
-	for _, in := range []string{"acme", w.acme.String()} {
-		t.Run("refusing another the account is in: "+in, func(t *testing.T) {
+	for _, in := range []string{"acme", "@acme", w.acme.String(), "globex", "initech"} {
+		t.Run("refusing another tenant: "+in, func(t *testing.T) {
 			_, err := w.r.Resolve(calling(otherMethod, in), bound)
 			require.Equal(t, codes.PermissionDenied, status.Code(err))
+			require.Equal(t, pderr.TenantNotGranted, pderr.ReasonOf(err))
+			require.Contains(t, status.Convert(err).Message(), "this credential")
 		})
 	}
 
 	t.Run("and not the account's own", func(t *testing.T) {
 		_, err := w.r.Resolve(calling(ownMethod), bound)
 		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Equal(t, pderr.TenantNotGranted, pderr.ReasonOf(err))
 	})
+
+	t.Run("the bound membership has gone", func(t *testing.T) {
+		id := signedIn(w.one)
+		id.TenantId = w.hooli.String()
+		for _, selector := range []string{"", "hooli", "@acme", w.hooli.String()} {
+			_, err := w.r.Resolve(calling(otherMethod, selector), id)
+			require.Equal(t, account.ErrNotIn(account.Selector{Id: w.hooli}), err)
+			require.Empty(t, pderr.ReasonOf(err))
+		}
+	})
+
+	t.Run("an invalid binding cannot select a membership", func(t *testing.T) {
+		for _, tenant := range []string{"bad", pdid.Nil.String()} {
+			id := signedIn(w.one)
+			id.TenantId = tenant
+			for _, method := range []string{ownMethod, otherMethod} {
+				_, err := w.r.Resolve(calling(method, "acme"), id)
+				require.ErrorIs(t, err, auth.ErrNoCredential)
+			}
+		}
+	})
+}
+
+type boundOnly struct {
+	d           *directory
+	bound       pdid.Id
+	unavailable error
+}
+
+func (b boundOnly) Of(ctx context.Context, a pdid.Id, in account.Selector, limit int) ([]account.Membership, error) {
+	if in.Id != b.bound {
+		return nil, errors.New("asked about another tenant")
+	}
+	if in.Alias == "" && b.unavailable != nil {
+		return nil, b.unavailable
+	}
+	return b.d.Of(ctx, a, in, limit)
+}
+
+func TestACredentialRefusedByAliasAsksOnlyAboutItsOwnTenant(t *testing.T) {
+	w := newWorld()
+	id := signedIn(w.both)
+	id.TenantId = w.hooli.String()
+	w.r.Memberships = boundOnly{d: w.dir, bound: w.hooli}
+	_, err := w.r.Resolve(calling(otherMethod, "@acme"), id)
+	require.Equal(t, pderr.TenantNotGranted, pderr.ReasonOf(err))
+
+	broken := errors.New("membership lookup unavailable")
+	w.r.Memberships = boundOnly{d: w.dir, bound: w.hooli, unavailable: broken}
+	_, err = w.r.Resolve(calling(otherMethod, "@acme"), id)
+	require.ErrorIs(t, err, broken)
+	require.Empty(t, w.holders.asked)
+}
+
+// The caller needs the reason after the resolver's refusal has travelled
+// through authentication and the wire, for unary and streaming calls alike.
+func TestTenantRefusalReachesTheClient(t *testing.T) {
+	w := newWorld()
+	id := signedIn(w.both)
+	id.TenantId = w.hooli.String()
+	h := auth.HandlerFunc(func(context.Context) (auth.Identity, error) { return id, nil })
+	w.r.Methods = func(m string) bool { return m == grpc_health_v1.Health_Watch_FullMethodName }
+	s := grpc.NewServer(
+		grpc.UnaryInterceptor(auth.InterceptorUnary("app", h, w.r, nil)),
+		grpc.StreamInterceptor(auth.InterceptorStream("app", h, w.r, nil)),
+	)
+	grpc_health_v1.RegisterHealthServer(s, grpc_health_v1.UnimplementedHealthServer{})
+	l := bufconn.Listen(1 << 16)
+	go func() { _ = s.Serve(l) }()
+	t.Cleanup(s.Stop)
+	conn, err := grpc.NewClient("passthrough://bufconn",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return l.DialContext(ctx) }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	client := grpc_health_v1.NewHealthClient(conn)
+	for _, tenant := range []string{w.acme.String(), "acme"} {
+		ctx := metadata.AppendToOutgoingContext(t.Context(), header, tenant)
+		_, err = client.Check(ctx, &grpc_health_v1.HealthCheckRequest{})
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Equal(t, pderr.TenantNotGranted, pderr.ReasonOf(err))
+	}
+	stream, err := client.Watch(t.Context(), &grpc_health_v1.HealthCheckRequest{})
+	require.NoError(t, err)
+	_, err = stream.Recv()
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.Equal(t, pderr.TenantNotGranted, pderr.ReasonOf(err))
 }
 
 func TestACredentialThatNamesNoAccountIsABadOne(t *testing.T) {
