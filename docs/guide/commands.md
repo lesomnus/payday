@@ -125,8 +125,11 @@ where a command goes then is yours to say, before you call `Dial`.
 What a login keeps is an option of `Dial`'s, in place of `client.auth`:
 
 ```go
-conn, err := r.c.Client.Dial(grpc.WithPerRPCCredentials(terminal.Credentials()))
+conn, err := r.c.Client.Dial(grpc.WithPerRPCCredentials(login.Credentials()))
 ```
+
+`login` is a [`pdcmd.Login`](#10-signing-in), which the app's sign-in commands are
+written over.
 
 An [`authoidc.Terminal`](signing-in.md#signing-a-terminal-in-through-the-issuer)
 sends its token over transport security only, and gRPC takes plaintext for none
@@ -310,10 +313,18 @@ a script needs, and reconnecting is what somebody watching one wants.
 $ app robot watch --retry @acme/arm-01     # reconnection notices go to stderr
 ```
 
-`--retry` is about the connection going, and only that. A request the server
-refused — a filter naming a row that is not there, a credential that may not
-read it — fails the same way it would without the flag, because asking again
-with the same words is a command that never stops and never works.
+`--retry` is about the connection going, and about the credential ending. The
+server ends a stream when the credential it was opened with does, which for [a
+sign-in through an issuer](#10-signing-in) is usually within the hour, and
+`--retry` opens it again with the one there is then. An issuer that cannot be asked
+for that one just then is waited for as a server that is down is. Where
+there is no other, as with a token in a variable that has ended, the server refuses
+it as it opens, and the command ends on the second time.
+
+A request the server refused for anything else — a filter naming a row that is not
+there, a credential that may not read it — fails the same way it would without the
+flag, because asking again with the same words is a command that never stops and
+never works.
 
 ### `search`
 
@@ -976,10 +987,8 @@ Commands: []*xli.Command{version, cfg.NewCmdConfig(l), NewCmdServe(c), NewCmdSea
 each building the server from the deployment's configuration and calling one
 function; see [the search guide](search.md#commands).
 
-`pdcmd.NewCmdLogin` and `pdcmd.NewCmdLogout` are two of those: a person at the
-terminal signs in through the app's issuer, and the tree's connection carries it.
-The app hands over the `authoidc.Terminal`; see
-[signing a terminal in](signing-in.md#signing-a-terminal-in-through-the-issuer).
+The commands that sign a person in and out are such, over a `pdcmd.Login` that the
+tree's connection carries; see [signing in](#10-signing-in).
 
 `trailcmd.New` is another, `trail`: the archive and the rows checked against the
 trail, and what a check found accepted. The app hands over how its trail is
@@ -1108,14 +1117,114 @@ how a check says 3.
 
 ---
 
-## 10. A credential of your own
+## 10. Signing in
 
-`pdcmd.NewCmdLogin` keeps its login itself. An app that signs a terminal in some
-other way keeps what it was given with `pdcmd.WriteSecretFile(path, b)`, and
-reads it with `pdcmd.ReadSecretFile(path)`: a file that is its owner's alone and
+payday has no `login` command. What there is to ask a person — which way in, a
+password, a code — is known to whoever signs them in, so the commands are your
+app's to write, or its identity store's to give you. What payday has is what they
+are written over: `pdcmd.Login`, which every other command's calls are sent with.
+It asks nothing and prints nothing.
+
+```go
+login := func() (*pdcmd.Login, error) {
+	// c is filled in by now: `cfg.Load` ran on the root.
+	file, err := authoidc.DefaultLoginFile("widget")
+	if err != nil {
+		return nil, err
+	}
+	token, err := pdcmd.DefaultTokenFile("widget")
+	if err != nil {
+		return nil, err
+	}
+
+	oidc := c.Auth.Oidc // an authoidc.TerminalConfig
+	oidc.File = file
+	t, err := authoidc.NewTerminal(oidc)
+	if err != nil {
+		return nil, err
+	}
+
+	return &pdcmd.Login{SignIn: t, TokenFile: token, Env: "WIDGET_TOKEN"}, nil
+}
+
+// and in the Connector, whose connection every other command is sent on:
+l, err := login()
+if err != nil {
+	return nil, nil, err
+}
+conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(l.Credentials()))
+```
+
+`SignIn` is an interface of two methods, `Token` and `Logout`. An
+[`authoidc.Terminal`](signing-in.md#signing-a-terminal-in-through-the-issuer) is
+one, for an app whose people sign in through an OIDC issuer, and a client of an
+identity store that signs a terminal in some other way is another. What an app does
+not have it leaves out: `SignIn`, `TokenFile` and `Env` are each optional.
+
+### What a call is sent with
+
+| | |
+| --- | --- |
+| `Env` | the variable, for automation: `WIDGET_TOKEN=... widget robot list`. Name yours `<APP>_TOKEN`. One that is blank is not set |
+| `TokenFile` | or else the kept token: one made elsewhere, such as an API key for a script |
+| `SignIn` | or else the sign-in, renewed when it has to be |
+
+A kept token that others may read fails the call, and so does a variable or a kept
+token that is not one token and nothing else (`Bearer` before it, a second line).
+None of these is passed over for what is behind it, which may be somebody else's. With none of the
+three the error is `authoidc.ErrNotSignedIn`.
+
+A stream keeps the credential it was opened with and is ended with it, so a `watch`
+that is to outlast an access token is run with
+[`--retry`](#watch-and-what-an-ending-means).
+
+### Writing the commands
+
+| A command that | calls |
+| --- | --- |
+| signs a person in | the sign-in's own way in — for a `Terminal`, `Login`, or [`Begin` and `Finish`](signing-in.md#signing-a-terminal-in-through-the-issuer), which print nothing — and then `Login.UseSignIn`, which drops the kept token and says whether `Env` is still ahead |
+| keeps a token made elsewhere | `Login.KeepToken`, which also ends the sign-in |
+| signs out | `Login.DropToken` and the `SignIn`'s `Logout`, each though the other failed |
+| says how it is signed in | `Login.Source`: `SourceEnv`, `SourceToken`, `SourceSignIn`, or `SourceNone` |
+
+**One sign-in at a time.** A token under a sign-in, or a sign-in under a token, is a
+person who believes they are somebody they are not. `KeepToken` sees to its half;
+`UseSignIn` after a sign-in is yours.
+
+**The variable is ahead of whatever is kept.** While `Source` says `SourceEnv`,
+signing in changes nothing that a call is sent with, so refuse to, and say so after
+signing out. `UseSignIn` answers whether it is, for a command that signs in
+anyway.
+
+**`SourceSignIn` is not that somebody is signed in.** It is that neither of the
+others is there. Ask the sign-in: `Token` answers `ErrNotSignedIn`, and a
+`Terminal` has [`State`](signing-in.md#signing-a-terminal-in-through-the-issuer).
+
+**Read a token from standard input, or a prompt that does not echo.** One that is a
+flag's value is in the shell's history and in `ps`. `KeepToken` trims it and refuses
+what is not one token. `pdcmd.ParseToken` is that check alone, for a command that
+asks the server about a token before it keeps it.
+
+**Ask your server who signed in.** An issuer signs in everybody it knows, and your
+app may not know all of them. Ask with the credential the person just got and not
+with `Login.Credentials`, which may still be somebody else's, and undo the sign-in
+when the server refuses it.
+
+**What is kept** is in `<user config dir>/widget/`, each file its owner's alone:
+`token`, the kept token; and a `Terminal`'s `login.json` and, while a sign-in is begun
+and not yet approved, `login.json.pending`.
+
+---
+
+## 11. A credential of your own
+
+An `authoidc.Terminal` keeps its login itself, and `Login.KeepToken` a token. An app
+that signs a terminal in some other way keeps what it was given with
+`pdcmd.WriteSecretFile(path, b)`, and reads it with `pdcmd.ReadSecretFile(path)`: a file that is its owner's alone and
 is written whole or not at all, and is refused when others may read it or it is
 not a regular file. One that is not there is an `fs.ErrNotExist`. What is in the
-file, and which server it is for, is yours.
+file, and which server it is for, is yours. With a `Token` and a `Logout` over it, it
+is a [`SignIn`](#10-signing-in).
 
 ---
 

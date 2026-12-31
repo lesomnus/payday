@@ -10,7 +10,8 @@ import "github.com/lesomnus/payday/internal/secretfile"
 // wrote. A directory that is not there is made, 0700; one that is there keeps
 // its mode.
 //
-// A sign-in through an issuer needs none of this: [NewCmdLogin] keeps its own.
+// [Login.KeepToken] keeps a token this way itself, and [authoidc.Terminal] its
+// login. This is for a sign-in that is neither.
 func WriteSecretFile(path string, b []byte) error { return secretfile.Write(path, b) }
 
 // ReadSecretFile is what [WriteSecretFile] kept, and an [io/fs.ErrNotExist] when

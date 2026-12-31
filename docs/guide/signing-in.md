@@ -262,10 +262,10 @@ sends that header over HTTPS and to a loopback address alone.
 
 ## Signing a terminal in through the issuer
 
-`authoidc.Terminal` is the same sign-in for the app's command line: `<app>
-login`, the login file, the access token every command presents, and `<app>
-logout`. What an app writes is its configuration, two commands, and the
-credentials on the connection its `pdcmd.Connector` makes:
+`authoidc.Terminal` is the same sign-in for the app's command line: signing in, the
+login file, the access token every command presents, and signing out. What an app
+writes is its configuration, the commands a person types, and the credentials on
+the connection its `pdcmd.Connector` makes:
 
 ```go
 // auth:
@@ -275,7 +275,7 @@ credentials on the connection its `pdcmd.Connector` makes:
 //     audience: widget
 var c authoidc.TerminalConfig // read from the app's file, as its other blocks are
 
-terminal := func(ctx context.Context) (*authoidc.Terminal, error) {
+terminal := func() (*authoidc.Terminal, error) {
 	if c.File == "" {
 		f, err := authoidc.DefaultLoginFile("widget") // <user config dir>/widget/login.json
 		if err != nil {
@@ -285,12 +285,23 @@ terminal := func(ctx context.Context) (*authoidc.Terminal, error) {
 	}
 	return authoidc.NewTerminal(c)
 }
-root.Commands = append(root.Commands, pdcmd.NewCmdLogin(terminal), pdcmd.NewCmdLogout(terminal))
+
+// in the command that signs a person in, `cmd` being the *xli.Command:
+t, err := terminal()
+err = t.Login(ctx, authoidc.LoginOptions{Out: cmd.ErrWriter, Device: authoidc.Headless()})
+
+// in the one that signs them out:
+revoked, err := t.Logout(ctx)
 
 // and where the Connector dials, `c.Client` being a config.ClientConfig:
-t, err := terminal(ctx)
 conn, err := c.Client.Dial(grpc.WithPerRPCCredentials(t.Credentials()))
 ```
+
+payday mounts no such command: they are yours to write, or your identity store's to
+give you. An app that also takes a token in place of the issuer, from a file or a
+variable, puts the terminal in a `pdcmd.Login` and dials with that one's credentials;
+see [the commands guide](commands.md#10-signing-in). This section is what happens
+between the terminal and the issuer.
 
 `Dial` is [TLS, or plaintext to this
 machine](commands.md#the-address-and-the-credential): the token is sent over
@@ -311,25 +322,43 @@ among the client's audiences: without it the access token's `aud` is empty and
 the API refuses it. Its access tokens are
 typed `JWT`, which the API takes with [`UntypedAccessToken`](access-tokens.md#an-issuer-that-does-not-type-its-access-tokens).
 
-**Two ways in.** With a browser on this machine, `login` opens it, and the
+**Two ways in.** With a browser on this machine, `Terminal.Login` opens it, and the
 issuer sends it back to a listener on loopback on a port the system chose, with
 a code redeemed by PKCE (RFC 8252). The listener binds `127.0.0.1` or `[::1]`
 and nothing else, answers only its own host name, takes the one callback that
 carries this sign-in's state -- and names the issuer, as the page's must -- and
 closes; the page the browser is shown says signed in -- once the login is
 kept, not when the code arrives -- or not, and nothing more. Over SSH or with
-no display -- or with `--device` -- it is the device grant (RFC 8628): a code
-to approve in a browser anywhere, polled for no faster than the issuer's `interval`, five seconds
-slower each time it says `slow_down`. The address and the code it prints are
+no display -- which `Headless` guesses, and `LoginOptions.Device` asks for -- it is
+the device grant (RFC 8628): a code to approve in a browser anywhere, polled for no
+faster than the issuer's `interval`, five seconds slower each time it says `slow_down`. The address and the code it prints are
 the issuer's answer and are held before they are printed: the address HTTPS
 (or HTTP on loopback), and neither with a control or format character in it,
 or the sign-in is refused. The device authorization is sent
 `client_id`, `scope` and `audience` and nothing else; never `max_age`, which
 the grant has no way to honour.
 
+**The device grant in two runs.** `Terminal.Begin` starts it, prints
+nothing, and answers the address and the code to show, or those of one begun before
+and not yet over;
+`Terminal.Finish` waits for the approval, until a time it is given, and answers
+`ErrLoginPending` when nobody approved by then. An issuer that is slow to answer does
+not keep it past that time, and once the time has passed the issuer is not asked, so
+give it a moment rather than now; only an approval that is already arriving is still
+read and kept. They may be two processes. The
+request is kept between them in `login.json.pending`, held as the login file is,
+since its device code signs in whoever has it. It is forgotten once it is
+approved, refused or expired, at a sign-out, and by `Terminal.Forget`, which leaves
+the login there is alone: it is for a code that was given in and came to nothing,
+which `Begin` would go on answering. The issuer's interval holds
+between two runs as within one: a run that begins too soon after the last one
+asked waits out the rest of it first.
+
 **What it keeps.** The access, refresh and ID tokens, in the login file: 0600,
 in a directory held to 0700, written to a temporary file and renamed over the
-old one, and never printed. It is opened once and what was opened is checked:
+old one, and never printed. `Terminal.State` is what can be said of them: the
+issuer, the client, whose login it is, when the access token ends and whether it
+renews. It is opened once and what was opened is checked:
 anything but a regular file -- a link at the path, say -- and a file another
 user could read are refused rather than used. A token that is the ID token, or an ID token that does not verify,
 is for another client, carries another nonce or after a renewal names somebody
@@ -340,16 +369,72 @@ on the file and reading it again under the lock: two commands at once spend the
 refresh token once, and the second finds the first's renewal rather than
 presenting a refresh token the issuer has already rotated -- which an issuer
 that detects reuse answers by ending the whole sign-in. A refresh token the
-issuer refuses forgets the login, and the next command says to sign in again.
+issuer refuses forgets the login, and the next command says to sign in again. An
+issuer that cannot be asked just then -- no answer, a 5xx, `temporarily_unavailable`
+-- leaves the login as it is, and `Token` answers `ErrIssuerUnavailable`: the call
+fails `Unavailable` rather than `Unauthenticated`, which a client may try again. A
+`SignIn` of your own says the same by answering an error that is
+`ErrIssuerUnavailable`.
 
 **Signing out** removes the file first, whatever the issuer says, then revokes
-the refresh token and the access token (RFC 7009) within ten seconds. `logout`
-says whether the issuer took it, since a refresh token it did not take is still
+the refresh token and the access token (RFC 7009) within ten seconds. `Terminal.Logout`
+answers whether the issuer took it, since a refresh token it did not take is still
 good there until it expires.
+
+**Signing in again** writes the new login over the one before and, unless the
+app says otherwise, revokes nothing: the one before is held by nobody here and
+is good at the issuer until it ends. `WithReplacedLoginRevoked` has a sign-in
+revoke it once the new one is kept, as a sign-out does, when it is of the same
+issuer and client. It is the app's to say, because how far one token's
+revocation reaches is the issuer's: Hydra ends the one grant's tokens, and an
+issuer that ended every login of the person at the client would end the new one
+too. A revocation the issuer does not take fails nothing and is not said.
 
 **The issuer** is held as the page's is: HTTPS or loopback HTTP, every endpoint
 it publishes too, a deadline on every call, 1 MiB to an answer, no redirect
 followed, and no token or code in any error.
+
+### Asking the server how to sign in
+
+The issuer, the client and the audience are the deployment's, and its server can
+say them, so that a command line is configured with the server's address and
+nothing else. The server mounts the answer:
+
+```go
+way := authoidc.TerminalWay{Issuer: "https://sso.example.com", ClientId: "widget-cli", Audience: "urn:example:widget:api"}
+mux.Handle(authoidc.TerminalWayPath, way.Handler()) // /.well-known/payday-terminal
+```
+
+and the command line makes its terminal of it, where the sample above read a
+configuration:
+
+```go
+way, err := authoidc.AskTerminalWay(ctx, nil, "https://widget.example.com")
+if err != nil {
+	return nil, err
+}
+t, err := authoidc.NewTerminal(way.Config(file))
+```
+
+**The server is taken at its word.** The command line signs in where the answer
+says, so the address it asks is one the person trusts as they would a sign-in page.
+A server that is not the one they meant can name the real issuer and another API's
+audience: the person approves at the real issuer, and the token made for that API
+is sent to the server that asked. HTTPS holds the answer to that host and does
+nothing about a wrong one. So the address comes from your app's configuration or
+from the person, never from a link or another server's answer; and an app whose
+deployment is fixed pins the issuer and the client in its build and uses the answer
+only where it names those.
+
+Nothing in it is a secret, and it is answered to anybody. A deployment that signs
+nobody in through an issuer mounts a zero `TerminalWay`, which answers 404, and
+asking is then `ErrNoTerminalWay`: leave the `SignIn` of your
+`pdcmd.Login` out. The server is held as
+the issuer is, HTTPS or HTTP to a loopback address -- `http://127.0.0.1:8080`, and
+not `localhost` -- since its answer decides where the person signs in. Asking is a
+call each time a command runs. Give each server a login file of its own when
+the command line reaches more than one: a login is kept for an issuer and a client,
+and a server that names another's would be sent that one's login.
 
 ## Accepting a token another server issued
 
@@ -380,6 +465,7 @@ operator decides which of them may ask.
 | --- | --- |
 | who the bearer is | an identifier, or a `tenant`/`alias` pair |
 | which credential it is | the identifier of the store's row for it, opaque to payday |
+| whether it is a sign-in | or a key made to be used without its person; false when the store does not say |
 | what the token was narrowed to | the three axes of a `frame.Grant` |
 | when it stops working | so that a stream is cut by it |
 | **what they may do in your app** | **does not cross.** Your policy decides, unchanged |
@@ -425,6 +511,13 @@ name it back — to end it, say. It is not a secret and must not be the token or
 anything made from it. A store that leaves it empty is one the app reads no
 credential from; see [which credential a call came
 with](permissions.md#which-credential-a-call-came-with).
+
+Whether the token is its person being signed in goes in `Identity.SignIn`: true for
+what signing in at a terminal made, and false for a key somebody made for a script, or
+where the store keeps no such fact. payday reads nothing of it. It is for the calling
+app, whose handler reads it off the `Identity` that `auth.Remote` answers and may
+serve a sign-in that names no method as its person, where a key that names none may
+do nothing. It is not on the frame.
 
 ### It asks on every request
 

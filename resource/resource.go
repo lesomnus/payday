@@ -208,9 +208,10 @@ func (g Guard) Allow(ctx context.Context, method string) (context.Context, error
 	}
 
 	// The credential next: a token attenuated to some methods says so
-	// without anything being looked up.
+	// without anything being looked up. The interceptor's own question, of a
+	// method it did not see dispatched, and so its answer.
 	if ok && !f.Grant.Allows(method) {
-		return nil, status.Errorf(codes.PermissionDenied, "%s: this credential is not for that", method)
+		return nil, pderr.Refusef(pderr.MethodNotGranted, "%s: this credential is not for that", method)
 	}
 	if g.Closed != nil && g.Closed(method) {
 		return nil, grpcx.ErrClosed(method)

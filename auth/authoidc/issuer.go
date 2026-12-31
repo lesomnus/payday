@@ -144,9 +144,11 @@ type published struct {
 // has not seen, but an endpoint the issuer moves is found by a restart.
 //
 // One question at a time, whose answer everybody waiting shares, success or
-// not; and a failure is kept for [IssuerRetry], so a burst of sign-ins on an
-// issuer that is down is told so at once instead of queueing behind one
-// another's [IssuerTimeout].
+// not. Whoever asked it waits as the others do, no longer than its own ctx, and
+// the question goes on without it: a terminal told to be back by a time is, and
+// its next try finds the answer. And a failure is kept for [IssuerRetry], so a
+// burst of sign-ins on an issuer that is down is told so at once instead of
+// queueing behind one another's [IssuerTimeout].
 type issuerDiscovery struct {
 	issuer string
 	client *http.Client
@@ -192,19 +194,20 @@ func (d *issuerDiscovery) get(ctx context.Context) (*published, error) {
 		d.asking = asking
 		d.mu.Unlock()
 
-		p, err := d.discover(ctx)
+		go func() {
+			p, err := d.discover(ctx)
 
-		d.mu.Lock()
-		d.asking = nil
-		if err == nil {
-			d.found, d.failed = p, nil
-		} else {
-			d.failed, d.failedAt = err, now()
-		}
-		close(asking)
-		d.mu.Unlock()
-
-		return p, err
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.asking = nil
+			if err == nil {
+				d.found, d.failed = p, nil
+			} else {
+				d.failed, d.failedAt = err, now()
+			}
+			close(asking)
+		}()
+		// Around again, to wait for it as anybody else does.
 	}
 }
 

@@ -300,7 +300,10 @@ var ErrSignInRefused = errors.New("authoidc: the sign-in was refused")
 // HTTP 414 and the browser has yet to visit the issuer.
 var ErrPageFlowTooLarge = fmt.Errorf("%w: the sign-in cookie is too large", ErrSignInRefused)
 
-// ErrIssuerUnavailable is an issuer that could not be asked.
+// ErrIssuerUnavailable is an issuer that could not be asked: what may answer
+// otherwise when it is asked again. [Terminal.Token] answers it for a renewal
+// the issuer did not answer, and [CredentialsError] makes it a status a client
+// retries.
 var ErrIssuerUnavailable = errors.New("authoidc: the issuer cannot be asked")
 
 // NewPage is the sign-in for a page. Nothing is asked of the issuer until the

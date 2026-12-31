@@ -98,6 +98,23 @@ const (
 	// MethodClosed is a method the server has and no caller may call: the
 	// app writes through it itself. No credential changes it.
 	MethodClosed Reason = "METHOD_CLOSED"
+
+	// MethodNotGranted is a method the credential was not made for: its grant
+	// lists the methods it may be used for, and this is not one. Use another
+	// credential, or have this one's grant name the method.
+	//
+	// It says the credential is good and whose it is was found, and that it
+	// was the credential that refused. It says nothing of what the caller may
+	// do: neither the policy nor the handler was asked about the method, and
+	// either may refuse it to a wider credential. What those refuse, and a
+	// method a delegation does not cover, is `PermissionDenied` with no reason,
+	// which is how a caller tells a credential that is too narrow from a person
+	// who is not let in.
+	//
+	// It is of the credential the call was made with. A server that calls
+	// another with a credential of its own, and answers its caller with what
+	// that one said, would say it of the wrong one.
+	MethodNotGranted Reason = "METHOD_NOT_GRANTED"
 )
 
 // codeOf is the list, and the one code each reason is answered with.
@@ -117,6 +134,7 @@ var codeOf = map[Reason]codes.Code{
 	CredentialChanged: codes.Unauthenticated,
 	NoBroker:          codes.Unimplemented,
 	MethodClosed:      codes.Unimplemented,
+	MethodNotGranted:  codes.PermissionDenied,
 }
 
 // Reasons is every reason there is, in alphabetical order.

@@ -194,7 +194,7 @@ func TestRecheckEndsAStreamWithWhatACallWouldBeAnswered(t *testing.T) {
 			a.handles(func(context.Context) (auth.Identity, error) {
 				return auth.Identity{Id: actor.String(), Grant: frame.Whole().To("/app.RobotService/Get")}, nil
 			})
-		}, codes.PermissionDenied, ""},
+		}, codes.PermissionDenied, pderr.MethodNotGranted},
 		{"a policy that says no", func(a *asks) {
 			a.allows(func(context.Context) error { return status.Error(codes.PermissionDenied, "not any more") })
 		}, codes.PermissionDenied, ""},

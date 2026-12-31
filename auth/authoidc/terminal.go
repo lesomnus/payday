@@ -25,7 +25,9 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/auth"
 )
@@ -116,6 +118,15 @@ const TerminalLoginTimeout = 10 * time.Minute
 // issuer, which its `auth_time` says, and nothing here reads `auth_time` as
 // the start of the login's life.
 //
+// # The device grant in two runs
+//
+// [Terminal.Login] waits for the approval. [Terminal.Begin] and
+// [Terminal.Finish] are the same sign-in with the wait taken out, for whoever
+// shows a command's output only once the command has ended -- an agent running
+// it for a person, above all: one run begins and ends, the person approves, and
+// a later run finishes. What is between them is in a file beside the login
+// file, kept as the login file is. [Terminal.Forget] drops it.
+//
 // # What it keeps
 //
 // The access token, the refresh token and the ID token, in the login file,
@@ -142,6 +153,14 @@ type Terminal struct {
 	sleep func(context.Context, time.Duration) error
 
 	mu sync.Mutex
+
+	// device is the pending request [Terminal.Begin] answered last here, and
+	// first is when it may first be asked about, where this process began it.
+	device string
+	first  time.Time
+
+	// revokesReplaced is [WithReplacedLoginRevoked].
+	revokesReplaced bool
 }
 
 // TerminalOption is a choice of the app's about its terminal's sign-in.
@@ -157,6 +176,28 @@ func WithTerminalClient(c *http.Client) TerminalOption {
 // when not said. An error is not a failed sign-in: the address was printed.
 func WithBrowser(open func(url string) error) TerminalOption {
 	return func(t *Terminal) { t.open = open }
+}
+
+// WithReplacedLoginRevoked has a sign-in revoke the login it writes over, as
+// [Terminal.Logout] revokes one, when that login is this terminal's: of the
+// same issuer and client. One of another issuer or client is written over and
+// left alone, since it is not this client's to revoke. Without it a sign-in
+// revokes nothing, and the login before it is held by nobody here and is good
+// at the issuer until it ends there.
+//
+// It is the app's to say because how far one token's revocation reaches is
+// the issuer's (RFC 7009 §2.1: it "may cause the revocation of related tokens
+// and the underlying authorization grant"). Hydra ends the tokens of the one
+// grant, which is the login replaced. An issuer that ended every login of the
+// person at this client would end the one just made as well, and the person
+// would find out at the next renewal. Nothing here can tell which it is
+// talking to; the app, which chose its issuer, can.
+//
+// A revocation the issuer did not take fails nothing and is not said: the
+// person asked to be signed in and is, and what was replaced is where it would
+// have been without this.
+func WithReplacedLoginRevoked() TerminalOption {
+	return func(t *Terminal) { t.revokesReplaced = true }
 }
 
 // NewTerminal is the sign-in for a terminal. Nothing is asked of the issuer
@@ -181,7 +222,7 @@ func NewTerminal(c TerminalConfig, opts ...TerminalOption) (*Terminal, error) {
 		config: c,
 		file:   loginFile{path: c.File},
 		disc:   &issuerDiscovery{issuer: c.Issuer, client: issuerClient(nil)},
-		open:   openBrowser,
+		open:   OpenBrowser,
 		now:    time.Now,
 		sleep: func(ctx context.Context, d time.Duration) error {
 			select {
@@ -226,7 +267,10 @@ func Headless() bool {
 	return os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
 }
 
-// Login signs in and keeps the login, replacing whatever was kept.
+// Login signs in and keeps the login, replacing whatever was kept. What it
+// replaces is revoked at the issuer where [WithReplacedLoginRevoked] says so
+// and it was this terminal's; otherwise it is only forgotten here, and stays
+// good at the issuer until it ends there.
 func (t *Terminal) Login(ctx context.Context, o LoginOptions) error {
 	if o.Out == nil {
 		o.Out = io.Discard
@@ -234,18 +278,25 @@ func (t *Terminal) Login(ctx context.Context, o LoginOptions) error {
 	ctx, cancel := context.WithTimeout(ctx, TerminalLoginTimeout)
 	defer cancel()
 
+	if o.Device {
+		d, err := t.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		to := d.VerificationUriComplete
+		if to == "" {
+			to = d.VerificationUri
+		}
+		fmt.Fprintf(o.Out, "Open this address in a browser, anywhere:\n\n  %s\n\nand approve the code %s\n\n", to, d.UserCode)
+
+		return t.Finish(ctx, time.Time{})
+	}
+
 	pub, err := t.disc.get(ctx)
 	if err != nil {
 		return err
 	}
-	var tok *oauth2.Token
-	nonce := ""
-	finish := func(error) {}
-	if o.Device {
-		tok, err = t.device(ctx, pub, o)
-	} else {
-		tok, nonce, finish, err = t.loopback(ctx, pub, o)
-	}
+	tok, nonce, finish, err := t.loopback(ctx, pub, o)
 	if err != nil {
 		return err
 	}
@@ -271,7 +322,17 @@ func (t *Terminal) keep(ctx context.Context, pub *published, tok *oauth2.Token, 
 	}
 	defer unlock()
 
-	return t.file.write(v)
+	old, replaces := t.replaced()
+	if err := t.file.write(v); err != nil {
+		return err
+	}
+	if replaces {
+		t.revokeReplaced(ctx, pub, old, v)
+	}
+	// A code begun before is not to be approved into a second login, and it
+	// is this process that ended it, not another command.
+	t.device, t.first = "", time.Time{}
+	return t.file.removePending()
 }
 
 func (t *Terminal) oauth(pub *published, redirect string) *oauth2.Config {
@@ -416,97 +477,6 @@ func page(text string) string {
 	return `<!doctype html><meta charset="utf-8"><title>Sign-in</title><p>` + html.EscapeString(text) + "</p>\n"
 }
 
-// device is RFC 8628.
-func (t *Terminal) device(ctx context.Context, pub *published, o LoginOptions) (*oauth2.Token, error) {
-	if pub.endpoint.DeviceAuthURL == "" {
-		return nil, errors.New("authoidc: the issuer publishes no device authorization endpoint")
-	}
-	// The parameters RFC 8628 §3.1 gives the request, and Hydra's audience:
-	// never `max_age`, `prompt` or anything an authorization request takes.
-	form := url.Values{"client_id": {t.config.ClientId}, "scope": {strings.Join(t.config.Scopes, " ")}}
-	if t.config.Audience != "" {
-		form.Set("audience", t.config.Audience)
-	}
-	var da struct {
-		DeviceCode              string `json:"device_code"`
-		UserCode                string `json:"user_code"`
-		VerificationURI         string `json:"verification_uri"`
-		VerificationURIComplete string `json:"verification_uri_complete"`
-		ExpiresIn               int64  `json:"expires_in"`
-		Interval                int64  `json:"interval"`
-	}
-	status, errCode, err := t.post(ctx, pub.endpoint.DeviceAuthURL, form, &da)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK || da.DeviceCode == "" || da.UserCode == "" || da.VerificationURI == "" {
-		return nil, fmt.Errorf("authoidc: the issuer would not begin a device sign-in: %d %s", status, safe(errCode))
-	}
-	// What is printed for the person to act on is held as an endpoint is:
-	// an address they are sent to sign in at is HTTPS, and nothing printed
-	// moves the cursor, rewrites the line or reorders what they read.
-	if err := shownAddress(da.VerificationURI); err != nil {
-		return nil, fmt.Errorf("authoidc: the issuer's verification_uri: %w", err)
-	}
-	if da.VerificationURIComplete != "" {
-		if err := shownAddress(da.VerificationURIComplete); err != nil {
-			return nil, fmt.Errorf("authoidc: the issuer's verification_uri_complete: %w", err)
-		}
-	}
-	if !printable(da.UserCode) {
-		return nil, errors.New("authoidc: the issuer's user_code is not text to show")
-	}
-
-	to := da.VerificationURIComplete
-	if to == "" {
-		to = da.VerificationURI
-	}
-	fmt.Fprintf(o.Out, "Open this address in a browser, anywhere:\n\n  %s\n\nand approve the code %s\n\n", to, da.UserCode)
-
-	interval := time.Duration(da.Interval) * time.Second
-	if da.Interval <= 0 {
-		interval = 5 * time.Second // RFC 8628 §3.2
-	}
-	deadline := t.now().Add(TerminalLoginTimeout)
-	if da.ExpiresIn > 0 {
-		deadline = t.now().Add(time.Duration(da.ExpiresIn) * time.Second)
-	}
-	poll := url.Values{
-		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
-		"device_code": {da.DeviceCode},
-		"client_id":   {t.config.ClientId},
-	}
-	for {
-		if err := t.sleep(ctx, interval); err != nil {
-			return nil, fmt.Errorf("authoidc: nobody approved the code in time: %w", err)
-		}
-		if !t.now().Before(deadline) {
-			return nil, errors.New("authoidc: the code expired before anybody approved it")
-		}
-		var res tokenResponse
-		status, errCode, err := t.post(ctx, pub.endpoint.TokenURL, poll, &res)
-		switch {
-		case err != nil || status >= 500 || errCode == "temporarily_unavailable":
-			// Asked again at the next interval: the person may be approving
-			// it right now, and an issuer that blinked is not a refusal.
-			continue
-		case status == http.StatusOK:
-			return res.token(t.now()), nil
-		case errCode == "authorization_pending":
-			continue
-		case errCode == "slow_down":
-			interval += 5 * time.Second // RFC 8628 §3.5
-			continue
-		case errCode == "access_denied":
-			return nil, errors.New("authoidc: the code was turned away")
-		case errCode == "expired_token":
-			return nil, errors.New("authoidc: the code expired before anybody approved it")
-		default:
-			return nil, fmt.Errorf("authoidc: the issuer answered %d %s", status, safe(errCode))
-		}
-	}
-}
-
 // shownAddress is an address a person may be told to open: absolute, HTTPS or
 // HTTP on loopback as [secureURL] holds an endpoint, and printable.
 func shownAddress(v string) error {
@@ -560,6 +530,18 @@ func (r tokenResponse) token(now time.Time) *oauth2.Token {
 // code of an error, and the body read into v when it is not one. Nothing the
 // issuer said beyond the code is passed on.
 func (t *Terminal) post(ctx context.Context, to string, form url.Values, v any) (int, string, error) {
+	return t.postWithin(ctx, ctx, to, form, v)
+}
+
+// postWithin is post that waits for the answer to begin no longer than within
+// lasts. An answer that has begun is read to its end, as ctx and the client's
+// timeout allow: it may be the only copy there is of what it carries.
+func (t *Terminal) postWithin(ctx, within context.Context, to string, form url.Values, v any) (int, string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answered := context.AfterFunc(within, cancel)
+	defer answered()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to, strings.NewReader(form.Encode()))
 	if err != nil {
 		return 0, "", err
@@ -567,6 +549,7 @@ func (t *Terminal) post(ctx context.Context, to string, form url.Values, v any) 
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	res, err := t.disc.client.Do(req)
+	answered()
 	if err != nil {
 		if errors.Is(err, ErrInsecureIssuer) {
 			return 0, "", err
@@ -666,7 +649,10 @@ func subjectOf(raw string) string {
 // Token is the access token to present: the one kept, or a renewed one when
 // it has less than [RefreshMargin] left. [ErrNotSignedIn] when there is no
 // login, or the issuer would not renew it -- in which case the file is
-// removed, since what it holds will not work again.
+// removed, since what it holds will not work again. [ErrIssuerUnavailable]
+// when the issuer could not be asked to renew it just now: it did not answer,
+// or answered 5xx or `temporarily_unavailable`, and the login is kept for the
+// next try.
 func (t *Terminal) Token(ctx context.Context) (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -699,14 +685,20 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 
 	pub, err := t.disc.get(ctx)
 	if err != nil {
-		return "", err
+		if ctx.Err() != nil || errors.Is(err, ErrInsecureIssuer) {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %w", ErrIssuerUnavailable, err)
 	}
 	tok, err := t.oauth(pub, "").TokenSource(t.disc.context(ctx), &oauth2.Token{RefreshToken: v.RefreshToken}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
-		if errors.As(err, &re) && re.ErrorCode == "invalid_grant" {
+		switch {
+		case errors.As(err, &re) && re.ErrorCode == "invalid_grant":
 			_ = t.file.remove()
 			return "", ErrNotSignedIn
+		case renewalUnavailable(ctx, err):
+			return "", fmt.Errorf("%w: the login could not be renewed: %s", ErrIssuerUnavailable, retrieved(err))
 		}
 		return "", errors.New("authoidc: the login could not be renewed: " + retrieved(err))
 	}
@@ -721,11 +713,75 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 	if nv.IdToken == "" {
 		nv.IdToken = v.IdToken
 	}
+	nv.Device = v.Device
 	if err := t.file.write(nv); err != nil {
 		return "", err
 	}
 
 	return nv.AccessToken, nil
+}
+
+// renewalUnavailable says whether a renewal that failed failed of the issuer and
+// not of the login: no answer, or one that says to come back. Asked again, it
+// may renew; the other failures say the same each time.
+func renewalUnavailable(ctx context.Context, err error) bool {
+	var re *oauth2.RetrieveError
+	switch {
+	case ctx.Err() != nil || errors.Is(err, ErrInsecureIssuer):
+		return false
+	case !errors.As(err, &re):
+		return true
+	case re.Response != nil && re.Response.StatusCode >= 500:
+		return true
+	}
+
+	return re.ErrorCode == "temporarily_unavailable"
+}
+
+// replaced is the login a sign-in is about to write over, where
+// [WithReplacedLoginRevoked] says to revoke it: the one [Terminal.kept]
+// answers, read under the file's lock before the write.
+func (t *Terminal) replaced() (login, bool) {
+	if !t.revokesReplaced {
+		return login{}, false
+	}
+	v, err := t.kept()
+
+	return v, err == nil
+}
+
+// revokeReplaced revokes old once the login now has been written over it.
+// Whether the issuer took it is not said; see [WithReplacedLoginRevoked].
+func (t *Terminal) revokeReplaced(ctx context.Context, pub *published, old, now login) {
+	ctx, cancel := context.WithTimeout(ctx, IssuerTimeout)
+	defer cancel()
+	_ = t.revoke(ctx, pub, old, now)
+}
+
+// revoke asks the issuer to revoke v's tokens (RFC 7009), and says whether it
+// took them: false where it publishes no revocation endpoint. A token that
+// keep also carries is not revoked; a sane issuer never answers a new login
+// with a token of the old one, and if it did the comparison is all it costs
+// not to end the login just made.
+func (t *Terminal) revoke(ctx context.Context, pub *published, v, keep login) bool {
+	if pub.revocation == "" {
+		return false
+	}
+	revoked := true
+	// The refresh token first: it is the one that outlives the other.
+	for _, tk := range []struct{ token, hint string }{{v.RefreshToken, "refresh_token"}, {v.AccessToken, "access_token"}} {
+		if tk.token == "" || tk.token == keep.RefreshToken || tk.token == keep.AccessToken {
+			continue
+		}
+		status, _, err := t.post(ctx, pub.revocation, url.Values{
+			"token": {tk.token}, "token_type_hint": {tk.hint}, "client_id": {t.config.ClientId},
+		}, nil)
+		if err != nil || status != http.StatusOK {
+			revoked = false
+		}
+	}
+
+	return revoked
 }
 
 // kept is the login in the file, if it is this terminal's.
@@ -745,7 +801,37 @@ func (t *Terminal) fresh(v login) bool {
 	return v.Expiry.IsZero() || t.now().Add(RefreshMargin).Before(v.Expiry)
 }
 
-// Logout forgets the login, and asks the issuer to revoke it (RFC 7009).
+// LoginState is what a kept login says of itself; nothing in it is a
+// credential.
+type LoginState struct {
+	Issuer, ClientId string
+	Subject          string    // the ID token's `sub`, empty when none was kept
+	Expiry           time.Time // of the access token; zero when the issuer gave none
+	Renews           bool      // a refresh token is kept
+}
+
+// State is the login kept for this terminal, or [ErrNotSignedIn].
+//
+// It is what the file says, and nobody is asked: a login the issuer ended is
+// still here until [Terminal.Token] tries to renew it, and one past its expiry
+// that does not renew is answered with that expiry.
+func (t *Terminal) State() (LoginState, error) {
+	v, err := t.kept()
+	if err != nil {
+		return LoginState{}, err
+	}
+
+	return LoginState{
+		Issuer:   v.Issuer,
+		ClientId: v.ClientId,
+		Subject:  subjectOf(v.IdToken),
+		Expiry:   v.Expiry,
+		Renews:   v.RefreshToken != "",
+	}, nil
+}
+
+// Logout forgets the login, and asks the issuer to revoke it (RFC 7009). A
+// device sign-in begun and not finished is forgotten with it.
 //
 // The file goes first and whatever the issuer says: a sign-out that hung on
 // an issuer that is down, or that left the file because the issuer refused,
@@ -763,7 +849,10 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 	defer unlock()
 
 	v, rerr := t.kept()
-	if err := t.file.remove(); err != nil {
+	// The request this process began is ended here, and not by another command.
+	t.device, t.first = "", time.Time{}
+	// Both are tried: a request that will not go is no reason to stay signed in.
+	if err := errors.Join(t.file.remove(), t.file.removePending()); err != nil {
 		return false, err
 	}
 	if rerr != nil {
@@ -773,38 +862,41 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, IssuerTimeout)
 	defer cancel()
 	pub, err := t.disc.get(ctx)
-	if err != nil || pub.revocation == "" {
+	if err != nil {
 		return false, nil
 	}
-	revoked = true
-	// The refresh token first: it is the one that outlives the other.
-	for _, tk := range []struct{ token, hint string }{{v.RefreshToken, "refresh_token"}, {v.AccessToken, "access_token"}} {
-		if tk.token == "" {
-			continue
-		}
-		status, _, err := t.post(ctx, pub.revocation, url.Values{
-			"token": {tk.token}, "token_type_hint": {tk.hint}, "client_id": {t.config.ClientId},
-		}, nil)
-		if err != nil || status != http.StatusOK {
-			revoked = false
-		}
-	}
 
-	return revoked, nil
+	return t.revoke(ctx, pub, v, login{}), nil
 }
 
 // Credentials are the access token on every call, renewed as [Token] renews
 // it. They are sent over a connection with transport security only: a bearer
 // token in the clear is anybody's on the way. gRPC counts plaintext to this
 // machine as none; a connection `config.ClientConfig` dials there takes them.
+//
+// A call they cannot be had for fails `Unauthenticated`, as gRPC fails any, and
+// one the issuer could not be asked for is `Unavailable` instead, which a
+// client may try again; see [CredentialsError].
 func (t *Terminal) Credentials() credentials.PerRPCCredentials { return perRPC{t} }
+
+// CredentialsError is err as per-RPC credentials answer it: `Unavailable` where
+// it is [ErrIssuerUnavailable], and err as it is otherwise, which gRPC makes
+// `Unauthenticated`. A status is what gRPC keeps of an error there, and a code
+// it keeps is the only way for a call to say that asking again may work.
+func CredentialsError(err error) error {
+	if errors.Is(err, ErrIssuerUnavailable) {
+		return status.Error(codes.Unavailable, err.Error())
+	}
+
+	return err
+}
 
 type perRPC struct{ t *Terminal }
 
 func (p perRPC) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
 	tok, err := p.t.Token(ctx)
 	if err != nil {
-		return nil, err
+		return nil, CredentialsError(err)
 	}
 
 	return map[string]string{auth.Header: auth.BearerScheme + " " + tok}, nil
@@ -812,21 +904,29 @@ func (p perRPC) GetRequestMetadata(ctx context.Context, _ ...string) (map[string
 
 func (perRPC) RequireTransportSecurity() bool { return true }
 
-// openBrowser is the system's opener. Waited for, so that nothing it started
-// is left for nobody to reap.
-func openBrowser(u string) error {
+// OpenBrowser opens url with the system's opener: what [Terminal.Login] does
+// unless [WithBrowser] says otherwise. It answers once the opener is started,
+// and an error is that it could not be; whether a browser came of it is not
+// known here.
+//
+// It acts on the desktop of the person at this machine, so whether to is the
+// caller's to decide; see [Headless]. The opener opens what it is given, a file
+// or another program's scheme as well as a page, so give it an address that has
+// been held to be one, as those of a [DeviceLogin] have.
+func OpenBrowser(url string) error {
 	var c *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		c = exec.Command("open", u)
+		c = exec.Command("open", url)
 	case "windows":
-		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	default:
-		c = exec.Command("xdg-open", u)
+		c = exec.Command("xdg-open", url)
 	}
 	if err := c.Start(); err != nil {
 		return err
 	}
+	// Waited for, so that nothing it started is left for nobody to reap.
 	go func() { _ = c.Wait() }()
 
 	return nil

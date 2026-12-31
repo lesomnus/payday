@@ -7,15 +7,24 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lesomnus/z"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/lesomnus/payday/auth"
+	"github.com/lesomnus/payday/auth/authoidc"
+	"github.com/lesomnus/payday/grpcx"
+	"github.com/lesomnus/payday/pdcmd"
+	"github.com/lesomnus/payday/pderr"
 	"github.com/lesomnus/payday/pdid"
 	"github.com/lesomnus/payday/pdtest"
 
@@ -417,5 +426,186 @@ func TestRetryDoesNotLoopOnARequestTheServerRefused(t *testing.T) {
 		x.NotContains(w.stderr(), "reconnecting", "there was nothing to reconnect to")
 	case <-time.After(5 * time.Second):
 		x.Fail("the command kept asking for something it had been refused")
+	}
+}
+
+// ends has the credential of the n-th watch end at until(n), and answers how many
+// there have been. Of a watch alone, so that a write beside it is not counted.
+//
+// The handler answers the expiry and does not look at it, which is what leaves a
+// credential that has ended to be refused by the interceptor, in the words a cut
+// stream ends with.
+func (b *built) ends(until func(n int64) time.Time) *atomic.Int64 {
+	opened := &atomic.Int64{}
+	plain := auth.Plain()
+	b.Auth = auth.HandlerFunc(func(ctx context.Context) (auth.Identity, error) {
+		id, err := plain.Handle(ctx)
+		if m, _ := grpc.Method(ctx); err == nil && strings.HasSuffix(m, "/Watch") {
+			id.DateExpired = until(opened.Add(1))
+		}
+		return id, err
+	})
+
+	return opened
+}
+
+// TestRetryGoesPastTheEndOfTheCredential is a terminal signed in through an
+// issuer: the token a watch was opened with ends within the hour, and the call
+// after it is sent with the next one.
+func TestRetryGoesPastTheEndOfTheCredential(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	vs := b.sow(ctx, x, b.Tenant, 1, "arm-")
+	opened := b.ends(func(n int64) time.Time {
+		if n == 1 {
+			return time.Now().Add(2 * time.Second)
+		}
+		return time.Now().Add(time.Hour)
+	})
+
+	k, err := pdid.From(vs[0].GetId())
+	x.NoError(err)
+	conn := b.dialed(t, ctx)
+	w := b.watchCmd(t, conn, "robot", "watch", "--retry", "-o", "json", k.String())
+	w.until(t, w.stdout, "arm-a")
+	first := len(w.stdout())
+
+	// Said, and not as something that went wrong.
+	w.until(t, w.stderr, "the credential this stream was opened with has ended")
+	x.NotContains(w.stderr(), "reconnecting")
+	x.NotContains(w.stderr(), "Unauthenticated")
+
+	// The snapshot again, which is the second stream being there.
+	w.until(t, func() string { return w.stdout()[first:] }, "arm-a")
+	x.EqualValues(2, opened.Load())
+
+	_, err = app.NewClient(conn).Robot().Patch(b.travels(ctx), app.RobotPatchRequest_builder{
+		Ref:         app.RobotRef_builder{Id: vs[0].GetId()}.Build(),
+		Alias:       z.Ptr("arm-z"),
+		DateUpdated: vs[0].GetDateUpdated(),
+	}.Build())
+	x.NoError(err)
+	w.until(t, w.stdout, "arm-z")
+
+	x.NoError(w.stop())
+}
+
+// away is a sign-in whose next n tokens cannot be had: whatever renews it is
+// not answering.
+type away struct {
+	mu sync.Mutex
+	n  int
+	at int // how many asks found it away
+}
+
+func (a *away) down(n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.n = n
+}
+
+func (a *away) asked() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.at
+}
+
+func (a *away) Token(context.Context) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.n > 0 {
+		a.n--
+		a.at++
+		return "", fmt.Errorf("%w: down for the test", authoidc.ErrIssuerUnavailable)
+	}
+	return "renewed", nil
+}
+
+func (*away) Logout(context.Context) (bool, error) { return true, nil }
+
+// overPipe is a command line's credentials on the test's connection, which has
+// no transport security for them to ask for.
+type overPipe struct{ credentials.PerRPCCredentials }
+
+func (overPipe) RequireTransportSecurity() bool { return false }
+
+// TestRetryGoesPastAnIssuerThatIsAwayAtTheReopening is the end of the credential
+// coming as the issuer blinks: the next token cannot be had when the stream is
+// opened again, and the watch waits for it as for a server that is down.
+func TestRetryGoesPastAnIssuerThatIsAwayAtTheReopening(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	b.sow(ctx, x, b.Tenant, 1, "arm-")
+	opened := b.ends(func(n int64) time.Time {
+		if n == 1 {
+			return time.Now().Add(2 * time.Second)
+		}
+		return time.Now().Add(time.Hour)
+	})
+
+	signIn := &away{}
+	l := &pdcmd.Login{SignIn: signIn}
+	conn, done, err := grpcx.Pipe(b.grpc(t, pdtest.Logging(t)), grpc.WithPerRPCCredentials(overPipe{l.Credentials()}))
+	x.NoError(err)
+	t.Cleanup(func() { _ = done() })
+
+	w := b.watchCmd(t, conn, "robot", "watch", "--retry", "-o", "json", "@acme/arm-a")
+	w.until(t, w.stdout, "arm-a")
+	first := len(w.stdout())
+	signIn.down(3)
+
+	w.until(t, w.stderr, "the credential this stream was opened with has ended")
+	w.until(t, func() string { return w.stdout()[first:] }, "arm-a")
+	x.Equal(3, signIn.asked(), "each try that found it away was one more")
+	x.EqualValues(2, opened.Load(), "and none of them reached the server")
+
+	x.NoError(w.stop())
+}
+
+// TestRetryEndsWithACredentialThatIsNotRenewed is the loop `--retry` must not be:
+// a token in a variable that has ended is refused at every try there could be.
+func TestRetryEndsWithACredentialThatIsNotRenewed(t *testing.T) {
+	for name, c := range map[string]struct {
+		in     time.Duration
+		opened int64
+	}{
+		"ended before":            {-time.Second, 2},
+		"ended while it was open": {2 * time.Second, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := require.New(t)
+			b, ctx := build(t)
+			b.sow(ctx, x, b.Tenant, 1, "arm-")
+			at := time.Now().Add(c.in)
+			opened := b.ends(func(int64) time.Time { return at })
+
+			w := b.watchCmd(t, b.dialed(t, ctx), "robot", "watch", "--retry", "@acme/arm-a")
+			select {
+			case err := <-w.done:
+				x.Equal(pderr.CredentialExpired, pderr.ReasonOf(err), "the server's own answer: %v", err)
+				x.Equal(c.opened, opened.Load())
+			case <-time.After(10 * time.Second):
+				x.Failf("the command kept asking with a credential that had ended", "%d times\n%s", opened.Load(), w.stderr())
+			}
+		})
+	}
+}
+
+// And without --retry it ends, saying that there was a way on.
+func TestAWatchEndsWithItsCredential(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	b.sow(ctx, x, b.Tenant, 1, "arm-")
+	b.ends(func(int64) time.Time { return time.Now().Add(2 * time.Second) })
+
+	w := b.watchCmd(t, b.dialed(t, ctx), "robot", "watch", "@acme/arm-a")
+	w.until(t, w.stdout, "arm-a")
+	select {
+	case err := <-w.done:
+		x.Equal(codes.Unauthenticated, status.Code(err))
+		x.ErrorContains(err, "ended with its credential")
+		x.ErrorContains(err, "--retry")
+	case <-time.After(10 * time.Second):
+		x.Fail("the credential ended and the command did not")
 	}
 }

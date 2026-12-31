@@ -145,6 +145,7 @@ func (r Resolver) Resolve(ctx context.Context, id auth.Identity) (*frame.Frame, 
 		Scope:       id.Scope,
 
 		CredentialId: id.CredentialId,
+		SignIn:       id.SignIn,
 	})
 	if err != nil {
 		return nil, err

@@ -368,7 +368,7 @@ func authenticate(app string, h Handler, r Resolver, public Public, expired erro
 				// for this, which is a question about the request and not
 				// about the row it is going to touch.
 				if !id.Grant.Allows(method) {
-					return nil, Identity{}, status.Errorf(codes.PermissionDenied,
+					return nil, Identity{}, pderr.Refusef(pderr.MethodNotGranted,
 						"%s: this credential is not for that", method)
 				}
 

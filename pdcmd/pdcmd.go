@@ -46,13 +46,18 @@
 // built where an entity of the app declares what a search finds it by, by the
 // same rule. See [cmdSearch].
 //
-// # login and logout
+// # Signing in
 //
-// [NewCmdLogin] and [NewCmdLogout] are a sign-in through the app's issuer for
-// the person at the terminal, kept in a file of their own; the tree's
-// connection carries it with `Terminal.Credentials`. Which issuer, which
-// client, and whether the app signs in this way at all are the app's: it hands
-// over the [authoidc.Terminal], as it hands over a [Connector].
+// [Login] is what the tree's connection is signed in with: a token in a
+// variable, a token kept in a file, or a [SignIn] that renews itself, such as
+// [authoidc.Terminal]. Its [Login.Credentials] go on the connection an app's
+// [Connector] makes.
+//
+// The commands that sign a person in and out are not here. What there is to ask
+// a person -- which way in, a password, a code -- is known to whoever signs them
+// in, which is the app's identity store, and payday would be asking on behalf of
+// something it cannot see. They are the app's or that store's to write, over
+// [Login], and nothing here reads from a terminal or writes to one for it.
 //
 // # What is not here
 //
