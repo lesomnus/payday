@@ -1,11 +1,15 @@
 package authoidc_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -150,6 +154,257 @@ func TestASlowDownIsKeptForTheNextRun(t *testing.T) {
 	ft.slept = nil
 	x.NoError(tm.another(ft).Finish(t.Context(), time.Time{}))
 	x.Equal([]time.Duration{5 * time.Second}, ft.slept, "a second of the six was waited by the run before")
+}
+
+// shortWait is a wait an issuer that stalls outlasts, with room in it for a loaded
+// machine to get as far as the stall, and wellBefore is what says
+// it was kept: far more than a loaded machine is late by, and less than
+// [authoidc.IssuerTimeout], which is where a call nobody bounded ends.
+//
+// They are of the real clock. The time a request is given is a timer's, and the
+// terminal's own clock stands still under it.
+const (
+	shortWait  = time.Second
+	wellBefore = authoidc.IssuerTimeout / 2
+)
+
+// stall has the issuer receive each request to path and not answer it, until it
+// is let go. asked has one for each that arrived, and left one for each whose
+// caller hung up, which the issuer then does nothing for: one that got to it after
+// all would spend the code on nobody.
+func (tm *term) stall(path string) (asked, left chan struct{}, letGo func()) {
+	asked, left = make(chan struct{}, 16), make(chan struct{}, 16)
+	held := make(chan struct{})
+	tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != path {
+			return false
+		}
+		// The server sees that a caller hung up only once the body is read.
+		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		asked <- struct{}{}
+		select {
+		case <-held:
+			return false
+		case <-r.Context().Done():
+			left <- struct{}{}
+			return true
+		}
+	})
+	letGo = sync.OnceFunc(func() { close(held); tm.is.Intercept(nil) })
+	tm.t.Cleanup(letGo)
+	return asked, left, letGo
+}
+
+const (
+	discoveryPath = "/.well-known/openid-configuration"
+	tokenPath     = "/token"
+)
+
+func TestASlowIssuerDoesNotKeepARunPastItsTime(t *testing.T) {
+	for name, c := range map[string]struct {
+		path string
+		next time.Duration // what the next run waits before it asks
+	}{
+		// Nothing was asked of the token endpoint.
+		"discovery": {discoveryPath, 0},
+		// The issuer may have had it, and is not asked again too soon.
+		"the poll": {tokenPath, 5 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := require.New(t)
+			tm := newTerm(t)
+			tm.is.Interval(5)
+			first, ft := tm.deviceTerminal()
+			d, err := first.Begin(t.Context())
+			x.NoError(err)
+
+			asked, left, letGo := tm.stall(c.path)
+			second := tm.another(ft)
+			began := time.Now()
+			x.ErrorIs(second.Finish(t.Context(), ft.Now().Add(shortWait)), authoidc.ErrLoginPending)
+			x.Less(time.Since(began), wellBefore)
+			x.Len(asked, 1, "it was due, and was asked")
+			x.Zero(tm.is.Polls())
+			x.EqualValues(5*time.Second, tm.pending()["interval"])
+
+			if c.path == tokenPath {
+				<-left
+			}
+			letGo()
+			x.True(tm.is.Approve(d.UserCode))
+			ft.slept = nil
+			x.NoError(tm.another(ft).Finish(t.Context(), time.Time{}))
+			var slept time.Duration
+			for _, v := range ft.slept {
+				slept += v
+			}
+			x.Equal(c.next, slept)
+			x.Equal(1, tm.is.Polls())
+			_, err = first.Token(t.Context())
+			x.NoError(err)
+		})
+	}
+}
+
+// What the files say is answered all the same: nothing is sent for it.
+func TestARunWhoseTimeHasPassedAsksNothing(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	first, ft := tm.deviceTerminal()
+	x.ErrorContains(first.Finish(t.Context(), ft.Now()), "no device sign-in")
+	d, err := first.Begin(t.Context())
+	x.NoError(err)
+	x.True(tm.is.Approve(d.UserCode))
+
+	var sent atomic.Int32
+	tm.is.Intercept(func(http.ResponseWriter, *http.Request) bool { sent.Add(1); return false })
+	was := tm.pending()
+	for _, until := range []time.Time{ft.Now(), ft.Now().Add(-time.Hour)} {
+		x.ErrorIs(tm.another(ft).Finish(t.Context(), until), authoidc.ErrLoginPending)
+	}
+	x.Zero(sent.Load())
+	x.Empty(ft.slept)
+	x.Equal(was, tm.pending())
+
+	x.NoError(tm.another(ft).Finish(t.Context(), time.Time{}))
+	n := sent.Load()
+	x.NoError(first.Finish(t.Context(), ft.Now()), "another command finished it")
+	x.Equal(n, sent.Load())
+}
+
+// A ctx that ends is not a time that ran out, though both have.
+func TestAnInterruptedRunSaysItWasInterrupted(t *testing.T) {
+	for name, path := range map[string]string{"discovery": discoveryPath, "the poll": tokenPath} {
+		for when, wait := range map[string]time.Duration{"with time left": time.Hour, "with none asked for": 0} {
+			t.Run(name+" "+when, func(t *testing.T) {
+				x := require.New(t)
+				tm := newTerm(t)
+				first, ft := tm.deviceTerminal()
+				d, err := first.Begin(t.Context())
+				x.NoError(err)
+
+				asked, left, letGo := tm.stall(path)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go func() { <-asked; cancel() }()
+				var until time.Time
+				if wait > 0 {
+					until = ft.Now().Add(wait)
+				}
+				began := time.Now()
+				err = tm.another(ft).Finish(ctx, until)
+				x.ErrorIs(err, context.Canceled)
+				x.NotErrorIs(err, authoidc.ErrLoginPending)
+				x.Less(time.Since(began), wellBefore)
+
+				if path == tokenPath {
+					<-left
+				}
+				letGo()
+				x.True(tm.is.Approve(d.UserCode))
+				x.NoError(tm.another(ft).Finish(t.Context(), time.Time{}))
+			})
+		}
+	}
+	t.Run("before it asks, its time past too", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		first, ft := tm.deviceTerminal()
+		_, err := first.Begin(t.Context())
+		x.NoError(err)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err = first.Finish(ctx, ft.Now())
+		x.ErrorIs(err, context.Canceled)
+		x.NotErrorIs(err, authoidc.ErrLoginPending)
+		x.FileExists(tm.pendingFile())
+	})
+}
+
+// Another command, or another goroutine of this one, holds the login file for as
+// long as a slow issuer takes to answer it.
+func TestARunWaitingBehindAnotherIsBackInTime(t *testing.T) {
+	for name, same := range map[string]bool{"another command": false, "this one": true} {
+		t.Run(name, func(t *testing.T) {
+			x := require.New(t)
+			tm := newTerm(t)
+			first, ft := tm.deviceTerminal()
+			d, err := first.Begin(t.Context())
+			x.NoError(err)
+
+			asked, _, letGo := tm.stall(tokenPath)
+			holds := tm.another(ft)
+			behind := holds
+			if !same {
+				behind = tm.another(ft)
+			}
+			done := make(chan error, 1)
+			go func() { done <- holds.Finish(t.Context(), time.Time{}) }()
+			<-asked
+
+			began := time.Now()
+			x.ErrorIs(behind.Finish(t.Context(), ft.Now().Add(shortWait)), authoidc.ErrLoginPending)
+			x.Less(time.Since(began), wellBefore)
+			x.Empty(asked)
+
+			x.True(tm.is.Approve(d.UserCode))
+			letGo()
+			x.NoError(<-done)
+		})
+	}
+}
+
+// slowBody is an issuer whose answers from the token endpoint begin at once and
+// are read only well after: longer than the run was to wait.
+type slowBody struct{ after time.Duration }
+
+func (s slowBody) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil && r.URL.Path == tokenPath {
+		res.Body = &lateBody{ReadCloser: res.Body, ctx: r.Context(), after: s.after}
+	}
+	return res, err
+}
+
+type lateBody struct {
+	io.ReadCloser
+	ctx   context.Context
+	after time.Duration
+	once  sync.Once
+}
+
+func (b *lateBody) Read(p []byte) (int, error) {
+	b.once.Do(func() {
+		select {
+		case <-b.ctx.Done():
+		case <-time.After(b.after):
+		}
+	})
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return b.ReadCloser.Read(p)
+}
+
+// The code is spent as the issuer answers, so an answer dropped half read is a
+// login nobody holds.
+func TestAnApprovalThatIsArrivingAsTheTimeEndsIsKept(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	first, ft := tm.deviceTerminal()
+	d, err := first.Begin(t.Context())
+	x.NoError(err)
+	x.True(tm.is.Approve(d.UserCode))
+
+	// Long enough that the answer has begun by then on a loaded machine too.
+	const wait = 2 * time.Second
+	second := tm.terminal(authoidc.WithTerminalClient(&http.Client{Transport: slowBody{after: wait + shortWait}}))
+	authoidc.TerminalClock(second, ft.Now, ft.Sleep)
+	x.NoError(second.Finish(t.Context(), ft.Now().Add(wait)))
+	x.NoFileExists(tm.pendingFile())
+	_, err = first.Token(t.Context())
+	x.NoError(err)
 }
 
 func TestAPendingSignInThatIsNotThisOnesIsReplaced(t *testing.T) {

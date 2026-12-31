@@ -68,13 +68,37 @@ func (f loginFile) lock(ctx context.Context) (func(), error) {
 	if err := f.dir(); err != nil {
 		return nil, err
 	}
-	l := flock.New(f.path+".lock", flock.SetPermissions(0o600))
-	ok, err := l.TryLockContext(ctx, 50*time.Millisecond)
+	l := f.flock()
+	ok, err := l.TryLockContext(ctx, lockRetry)
 	if err != nil {
 		return nil, fmt.Errorf("authoidc: the login file's lock: %w", err)
 	}
 	if !ok {
 		return nil, fmt.Errorf("authoidc: the login file's lock: %w", ctx.Err())
+	}
+
+	return func() { _ = l.Unlock() }, nil
+}
+
+// lockRetry is how long one who finds the lock held waits to try it again.
+const lockRetry = 50 * time.Millisecond
+
+func (f loginFile) flock() *flock.Flock {
+	return flock.New(f.path+".lock", flock.SetPermissions(0o600))
+}
+
+// tryLock is lock without the wait: nil and no error when another holds it.
+func (f loginFile) tryLock() (func(), error) {
+	if err := f.dir(); err != nil {
+		return nil, err
+	}
+	l := f.flock()
+	ok, err := l.TryLock()
+	if err != nil {
+		return nil, fmt.Errorf("authoidc: the login file's lock: %w", err)
+	}
+	if !ok {
+		return nil, nil
 	}
 
 	return func() { _ = l.Unlock() }, nil

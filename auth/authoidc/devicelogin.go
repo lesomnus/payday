@@ -246,10 +246,18 @@ func (t *Terminal) authorizeDevice(ctx context.Context, pub *published) (pending
 // request nobody has asked about yet is asked about at once when an earlier
 // run began it, and an interval after it was begun when this one did.
 //
+// `until` bounds what is waited for and not only the sleep between two asks: an
+// issuer that is slow to answer, or another command that holds the login file,
+// is left at `until`. Once it has passed the issuer is not asked at all, and
+// what the files here say is still answered: a login another command finished,
+// a request that expired or is not there. The one thing that may go on past it
+// is an approval that has begun to arrive, which is read, checked and kept, each
+// call to the issuer within [IssuerTimeout].
+//
 // A ctx that ends leaves the request too, and answers why it ended.
 func (t *Terminal) Finish(ctx context.Context, until time.Time) error {
 	for {
-		wait, err := t.askDevice(ctx)
+		wait, err := t.askDevice(ctx, until)
 		if err != nil || wait <= 0 {
 			return err
 		}
@@ -259,8 +267,12 @@ func (t *Terminal) Finish(ctx context.Context, until time.Time) error {
 		}
 		if left > 0 {
 			if err := t.sleep(ctx, min(wait, left)); err != nil {
-				return fmt.Errorf("authoidc: nobody approved the code in time: %w", err)
+				return endedDevice(err)
 			}
+		}
+		// Both may have ended, and then it is ctx that is said.
+		if err := ctx.Err(); err != nil {
+			return endedDevice(err)
 		}
 		if left < wait {
 			return ErrLoginPending
@@ -295,18 +307,72 @@ func (t *Terminal) Forget(ctx context.Context) error {
 	return t.file.removePending()
 }
 
+func endedDevice(err error) error {
+	return fmt.Errorf("authoidc: nobody approved the code in time: %w", err)
+}
+
+// stopped is why a wait bounded by within, which is of ctx, is over: ctx's
+// error where that ended, [ErrLoginPending] where only the time to wait did,
+// and nil while neither has.
+func stopped(ctx, within context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return endedDevice(err)
+	}
+	if within.Err() != nil {
+		return ErrLoginPending
+	}
+
+	return nil
+}
+
+// lockWithin takes the terminal's lock and the login file's, and gives up when
+// within ends. They are tried once even when it has ended already, since what
+// the files say is answered then too.
+//
+// Both are tried rather than waited on. Another goroutine of this process holds
+// the first for as long as a slow issuer takes, as another process does the
+// second, and a [sync.Mutex] cannot be waited on with a deadline.
+func (t *Terminal) lockWithin(ctx, within context.Context) (func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, endedDevice(err)
+		}
+		if t.mu.TryLock() {
+			unlock, err := t.file.tryLock()
+			if unlock != nil {
+				return func() { unlock(); t.mu.Unlock() }, nil
+			}
+			t.mu.Unlock()
+			if err != nil {
+				return nil, err
+			}
+		}
+		select {
+		case <-within.Done():
+			return nil, stopped(ctx, within)
+		case <-time.After(lockRetry):
+		}
+	}
+}
+
 // askDevice asks the issuer about the pending request once, if it may be asked
 // yet, and answers how long to wait before the next time: zero is a login that
-// is kept.
+// is kept. It is [ErrLoginPending] when until, unless zero, passes first.
 //
 // The lock is held for the ask and not for the wait. Held, a second command
 // finds what the first one made of the request rather than redeeming the code
 // again; let go in between, commands that renew the login there already is do
 // not stand still until the person has got to a browser.
-func (t *Terminal) askDevice(ctx context.Context) (time.Duration, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	unlock, err := t.file.lock(ctx)
+func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duration, error) {
+	// Beside ctx and not in its place: what follows an approval is not to be
+	// cut short by it.
+	within := ctx
+	if !until.IsZero() {
+		w, cancel := context.WithTimeout(ctx, until.Sub(t.now()))
+		defer cancel()
+		within = w
+	}
+	unlock, err := t.lockWithin(ctx, within)
 	if err != nil {
 		return 0, err
 	}
@@ -351,12 +417,28 @@ func (t *Terminal) askDevice(ctx context.Context) (time.Duration, error) {
 		return min(d, p.Interval), nil
 	}
 
-	pub, err := t.disc.get(ctx)
+	// Before discovery and again before the poll. Nothing has been asked of the
+	// token endpoint by either, so Next stays and the next call may ask at once.
+	if err := stopped(ctx, within); err != nil {
+		return 0, err
+	}
+	pub, err := t.disc.get(within)
+	if why := stopped(ctx, within); why != nil {
+		return 0, why
+	}
 	if err != nil {
 		return 0, err
 	}
+
+	// within ends the wait for an answer, and not the reading of one. The issuer
+	// spends the device code as it answers 200, so an answer dropped half read
+	// is a login nobody holds and a code that is good for nothing; being late by
+	// the rest of it is the smaller harm, and so everything after the poll goes
+	// by ctx. What is left is a poll given up on that the issuer answers 200
+	// after all, to nobody. It cannot be told from a slow "not yet", and is lost:
+	// the next call is answered `invalid_grant`, and the person begins again.
 	var res tokenResponse
-	status, errCode, err := t.post(ctx, pub.endpoint.TokenURL, url.Values{
+	status, errCode, err := t.postWithin(ctx, within, pub.endpoint.TokenURL, url.Values{
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
 		"device_code": {p.DeviceCode},
 		"client_id":   {t.config.ClientId},
@@ -391,8 +473,16 @@ func (t *Terminal) askDevice(ctx context.Context) (time.Duration, error) {
 		return over(fmt.Errorf("authoidc: the issuer answered %d %s", status, safe(errCode)))
 	}
 
+	// A poll that was given up on counts as one: the issuer may have had it, and
+	// one sooner than the interval after it is answered `slow_down`. The interval
+	// is not made longer, as RFC 8628 §3.5 has it for a connection that timed
+	// out, because it was this side that would not wait: lengthened by every run
+	// with a short wait, it would outgrow what any of them waits.
 	p.Next = t.now().Add(p.Interval)
 	if err := t.file.writePending(p); err != nil {
+		return 0, err
+	}
+	if err := stopped(ctx, within); err != nil {
 		return 0, err
 	}
 

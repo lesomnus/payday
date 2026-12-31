@@ -342,7 +342,10 @@ the grant has no way to honour.
 nothing, and answers the address and the code to show, or those of one begun before
 and not yet over;
 `Terminal.Finish` waits for the approval, until a time it is given, and answers
-`ErrLoginPending` when nobody approved by then. They may be two processes. The
+`ErrLoginPending` when nobody approved by then. An issuer that is slow to answer does
+not keep it past that time, and once the time has passed the issuer is not asked, so
+give it a moment rather than now; only an approval that is already arriving is still
+read and kept. They may be two processes. The
 request is kept between them in `login.json.pending`, held as the login file is,
 since its device code signs in whoever has it. It is forgotten once it is
 approved, refused or expired, at a sign-out, and by `Terminal.Forget`, which leaves

@@ -530,6 +530,18 @@ func (r tokenResponse) token(now time.Time) *oauth2.Token {
 // code of an error, and the body read into v when it is not one. Nothing the
 // issuer said beyond the code is passed on.
 func (t *Terminal) post(ctx context.Context, to string, form url.Values, v any) (int, string, error) {
+	return t.postWithin(ctx, ctx, to, form, v)
+}
+
+// postWithin is post that waits for the answer to begin no longer than within
+// lasts. An answer that has begun is read to its end, as ctx and the client's
+// timeout allow: it may be the only copy there is of what it carries.
+func (t *Terminal) postWithin(ctx, within context.Context, to string, form url.Values, v any) (int, string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answered := context.AfterFunc(within, cancel)
+	defer answered()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to, strings.NewReader(form.Encode()))
 	if err != nil {
 		return 0, "", err
@@ -537,6 +549,7 @@ func (t *Terminal) post(ctx context.Context, to string, form url.Values, v any) 
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	res, err := t.disc.client.Do(req)
+	answered()
 	if err != nil {
 		if errors.Is(err, ErrInsecureIssuer) {
 			return 0, "", err
