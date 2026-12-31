@@ -133,10 +133,10 @@ func (f *fakeTime) Sleep(ctx context.Context, d time.Duration) error {
 	return ctx.Err()
 }
 
-func (tm *term) deviceTerminal() (*authoidc.Terminal, *fakeTime) {
+func (tm *term) deviceTerminal(opts ...authoidc.TerminalOption) (*authoidc.Terminal, *fakeTime) {
 	ft := &fakeTime{now: time.Now()}
 	tm.is.Clock(ft.Now)
-	t := tm.terminal()
+	t := tm.terminal(opts...)
 	authoidc.TerminalClock(t, ft.Now, ft.Sleep)
 	return t, ft
 }
@@ -772,6 +772,141 @@ func TestSigningOutForgetsTheLoginAndRevokesIt(t *testing.T) {
 		revoked, err := tm.terminal().Logout(t.Context())
 		x.NoError(err)
 		x.False(revoked)
+	})
+}
+
+// tokens are a kept login's refresh token and access token.
+func tokens(v map[string]any) (refresh, access string) {
+	return v["refresh_token"].(string), v["access_token"].(string)
+}
+
+// replaced holds that a second sign-in, the one in the file now, revoked the
+// first.
+func (tm *term) replaced(first map[string]any) {
+	x := require.New(tm.t)
+	r1, a1 := tokens(first)
+	r2, a2 := tokens(tm.kept())
+	x.NotEqual(r1, r2)
+	x.True(tm.is.Revoked(r1), "the first login's refresh token")
+	x.True(tm.is.Revoked(a1), "the first login's access token")
+	x.True(tm.is.Live(r2), "the second login's refresh token")
+	x.False(tm.is.Revoked(a2), "the second login's access token")
+}
+
+func TestASignInRevokesTheLoginItReplacesWhereTheAppSaysSo(t *testing.T) {
+	t.Run("in a browser on loopback", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		term := tm.terminal(authoidc.WithReplacedLoginRevoked())
+		x.NoError(tm.login(term))
+		first := tm.kept()
+
+		x.NoError(tm.login(term))
+		tm.replaced(first)
+		x.Len(tm.is.Revocations(), 2)
+		for _, r := range tm.is.Revocations() {
+			x.Equal(cliClient, r.Get("client_id"))
+		}
+	})
+	t.Run("by the device grant", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		term, _ := tm.deviceTerminal(authoidc.WithReplacedLoginRevoked())
+		tm.is.ApproveAfter(1)
+		signIn := func() {
+			_, err := term.Begin(t.Context())
+			x.NoError(err)
+			x.NoError(term.Finish(t.Context(), time.Time{}))
+		}
+		signIn()
+		first := tm.kept()
+		signIn()
+		tm.replaced(first)
+	})
+	t.Run("and nothing where nothing was kept", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		x.NoError(tm.login(tm.terminal(authoidc.WithReplacedLoginRevoked())))
+		x.Empty(tm.is.Revocations())
+		x.True(tm.is.Live(tm.kept()["refresh_token"].(string)))
+	})
+	t.Run("and not where it does not", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		term := tm.terminal()
+		x.NoError(tm.login(term))
+		first := tm.kept()
+		x.NoError(tm.login(term))
+		x.Empty(tm.is.Revocations())
+		x.True(tm.is.Live(first["refresh_token"].(string)), "held by nobody, and good at the issuer")
+	})
+	t.Run("nor a login of another client", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		tm.is.Register(oidctest.Client{Id: "other-cli", Redirects: []string{"http://127.0.0.1/callback", "http://[::1]/callback"}, Audiences: []string{resource}})
+		c := tm.config()
+		c.ClientId = "other-cli"
+		other, err := authoidc.NewTerminal(c, authoidc.WithBrowser(tm.browser))
+		x.NoError(err)
+		x.NoError(tm.login(other))
+		theirs := tm.kept()
+
+		x.NoError(tm.login(tm.terminal(authoidc.WithReplacedLoginRevoked())))
+		x.Empty(tm.is.Revocations())
+		x.True(tm.is.Live(theirs["refresh_token"].(string)))
+		x.Equal(cliClient, tm.kept()["client_id"])
+	})
+}
+
+// The person asked to be signed in, and is, whether or not the issuer took
+// the revocation of what was replaced.
+func TestASignInWhoseReplacedLoginWasNotRevokedIsASignIn(t *testing.T) {
+	t.Run("the issuer answers 5xx", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		term := tm.terminal(authoidc.WithReplacedLoginRevoked())
+		x.NoError(tm.login(term))
+		first := tm.kept()
+		tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/revoke" {
+				return false
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return true
+		})
+		x.NoError(tm.login(term))
+		second := tm.kept()
+		x.NotEqual(first["access_token"], second["access_token"])
+		x.True(tm.is.Live(second["refresh_token"].(string)))
+		x.True(tm.is.Live(first["refresh_token"].(string)), "where it would have been")
+	})
+	t.Run("the issuer publishes no revocation endpoint", func(t *testing.T) {
+		x := require.New(t)
+		tm := newTerm(t)
+		res, err := http.Get(tm.is.URL + "/.well-known/openid-configuration")
+		x.NoError(err)
+		var doc map[string]any
+		x.NoError(json.NewDecoder(res.Body).Decode(&doc))
+		res.Body.Close()
+		x.Contains(doc, "revocation_endpoint")
+		delete(doc, "revocation_endpoint")
+		tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/.well-known/openid-configuration" {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(doc)
+			return true
+		})
+
+		term := tm.terminal(authoidc.WithReplacedLoginRevoked())
+		x.NoError(tm.login(term))
+		first := tm.kept()
+		x.NoError(tm.login(term))
+		second := tm.kept()
+		x.NotEqual(first["access_token"], second["access_token"])
+		x.Empty(tm.is.Revocations())
+		x.True(tm.is.Live(first["refresh_token"].(string)))
 	})
 }
 

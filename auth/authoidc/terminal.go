@@ -158,6 +158,9 @@ type Terminal struct {
 	// first is when it may first be asked about, where this process began it.
 	device string
 	first  time.Time
+
+	// revokesReplaced is [WithReplacedLoginRevoked].
+	revokesReplaced bool
 }
 
 // TerminalOption is a choice of the app's about its terminal's sign-in.
@@ -173,6 +176,28 @@ func WithTerminalClient(c *http.Client) TerminalOption {
 // when not said. An error is not a failed sign-in: the address was printed.
 func WithBrowser(open func(url string) error) TerminalOption {
 	return func(t *Terminal) { t.open = open }
+}
+
+// WithReplacedLoginRevoked has a sign-in revoke the login it writes over, as
+// [Terminal.Logout] revokes one, when that login is this terminal's: of the
+// same issuer and client. One of another issuer or client is written over and
+// left alone, since it is not this client's to revoke. Without it a sign-in
+// revokes nothing, and the login before it is held by nobody here and is good
+// at the issuer until it ends there.
+//
+// It is the app's to say because how far one token's revocation reaches is
+// the issuer's (RFC 7009 §2.1: it "may cause the revocation of related tokens
+// and the underlying authorization grant"). Hydra ends the tokens of the one
+// grant, which is the login replaced. An issuer that ended every login of the
+// person at this client would end the one just made as well, and the person
+// would find out at the next renewal. Nothing here can tell which it is
+// talking to; the app, which chose its issuer, can.
+//
+// A revocation the issuer did not take fails nothing and is not said: the
+// person asked to be signed in and is, and what was replaced is where it would
+// have been without this.
+func WithReplacedLoginRevoked() TerminalOption {
+	return func(t *Terminal) { t.revokesReplaced = true }
 }
 
 // NewTerminal is the sign-in for a terminal. Nothing is asked of the issuer
@@ -242,7 +267,10 @@ func Headless() bool {
 	return os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
 }
 
-// Login signs in and keeps the login, replacing whatever was kept.
+// Login signs in and keeps the login, replacing whatever was kept. What it
+// replaces is revoked at the issuer where [WithReplacedLoginRevoked] says so
+// and it was this terminal's; otherwise it is only forgotten here, and stays
+// good at the issuer until it ends there.
 func (t *Terminal) Login(ctx context.Context, o LoginOptions) error {
 	if o.Out == nil {
 		o.Out = io.Discard
@@ -294,8 +322,12 @@ func (t *Terminal) keep(ctx context.Context, pub *published, tok *oauth2.Token, 
 	}
 	defer unlock()
 
+	old, replaces := t.replaced()
 	if err := t.file.write(v); err != nil {
 		return err
+	}
+	if replaces {
+		t.revokeReplaced(ctx, pub, old, v)
 	}
 	// A code begun before is not to be approved into a second login, and it
 	// is this process that ended it, not another command.
@@ -693,6 +725,52 @@ func renewalUnavailable(ctx context.Context, err error) bool {
 	return re.ErrorCode == "temporarily_unavailable"
 }
 
+// replaced is the login a sign-in is about to write over, where
+// [WithReplacedLoginRevoked] says to revoke it: the one [Terminal.kept]
+// answers, read under the file's lock before the write.
+func (t *Terminal) replaced() (login, bool) {
+	if !t.revokesReplaced {
+		return login{}, false
+	}
+	v, err := t.kept()
+
+	return v, err == nil
+}
+
+// revokeReplaced revokes old once the login now has been written over it.
+// Whether the issuer took it is not said; see [WithReplacedLoginRevoked].
+func (t *Terminal) revokeReplaced(ctx context.Context, pub *published, old, now login) {
+	ctx, cancel := context.WithTimeout(ctx, IssuerTimeout)
+	defer cancel()
+	_ = t.revoke(ctx, pub, old, now)
+}
+
+// revoke asks the issuer to revoke v's tokens (RFC 7009), and says whether it
+// took them: false where it publishes no revocation endpoint. A token that
+// keep also carries is not revoked; a sane issuer never answers a new login
+// with a token of the old one, and if it did the comparison is all it costs
+// not to end the login just made.
+func (t *Terminal) revoke(ctx context.Context, pub *published, v, keep login) bool {
+	if pub.revocation == "" {
+		return false
+	}
+	revoked := true
+	// The refresh token first: it is the one that outlives the other.
+	for _, tk := range []struct{ token, hint string }{{v.RefreshToken, "refresh_token"}, {v.AccessToken, "access_token"}} {
+		if tk.token == "" || tk.token == keep.RefreshToken || tk.token == keep.AccessToken {
+			continue
+		}
+		status, _, err := t.post(ctx, pub.revocation, url.Values{
+			"token": {tk.token}, "token_type_hint": {tk.hint}, "client_id": {t.config.ClientId},
+		}, nil)
+		if err != nil || status != http.StatusOK {
+			revoked = false
+		}
+	}
+
+	return revoked
+}
+
 // kept is the login in the file, if it is this terminal's.
 func (t *Terminal) kept() (login, error) {
 	v, err := t.file.read()
@@ -771,24 +849,11 @@ func (t *Terminal) Logout(ctx context.Context) (revoked bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, IssuerTimeout)
 	defer cancel()
 	pub, err := t.disc.get(ctx)
-	if err != nil || pub.revocation == "" {
+	if err != nil {
 		return false, nil
 	}
-	revoked = true
-	// The refresh token first: it is the one that outlives the other.
-	for _, tk := range []struct{ token, hint string }{{v.RefreshToken, "refresh_token"}, {v.AccessToken, "access_token"}} {
-		if tk.token == "" {
-			continue
-		}
-		status, _, err := t.post(ctx, pub.revocation, url.Values{
-			"token": {tk.token}, "token_type_hint": {tk.hint}, "client_id": {t.config.ClientId},
-		}, nil)
-		if err != nil || status != http.StatusOK {
-			revoked = false
-		}
-	}
 
-	return revoked, nil
+	return t.revoke(ctx, pub, v, login{}), nil
 }
 
 // Credentials are the access token on every call, renewed as [Token] renews

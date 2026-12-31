@@ -371,8 +371,15 @@ func (t *Terminal) askDevice(ctx context.Context) (time.Duration, error) {
 			return over(err)
 		}
 		v.Device = p.Id
+		old, replaces := t.replaced()
+		if err := t.file.write(v); err != nil {
+			return over(err)
+		}
+		if replaces {
+			t.revokeReplaced(ctx, pub, old, v)
+		}
 
-		return over(t.file.write(v))
+		return over(nil)
 	case errCode == "authorization_pending":
 	case errCode == "slow_down":
 		p.Interval += 5 * time.Second // RFC 8628 §3.5

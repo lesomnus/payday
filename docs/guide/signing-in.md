@@ -378,6 +378,15 @@ the refresh token and the access token (RFC 7009) within ten seconds. `Terminal.
 answers whether the issuer took it, since a refresh token it did not take is still
 good there until it expires.
 
+**Signing in again** writes the new login over the one before and, unless the
+app says otherwise, revokes nothing: the one before is held by nobody here and
+is good at the issuer until it ends. `WithReplacedLoginRevoked` has a sign-in
+revoke it once the new one is kept, as a sign-out does, when it is of the same
+issuer and client. It is the app's to say, because how far one token's
+revocation reaches is the issuer's: Hydra ends the one grant's tokens, and an
+issuer that ended every login of the person at the client would end the new one
+too. A revocation the issuer does not take fails nothing and is not said.
+
 **The issuer** is held as the page's is: HTTPS or loopback HTTP, every endpoint
 it publishes too, a deadline on every call, 1 MiB to an answer, no redirect
 followed, and no token or code in any error.
