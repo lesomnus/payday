@@ -69,14 +69,3 @@ func ErrClosed(method string, why ...string) error {
 
 	return pderr.Refusef(pderr.MethodClosed, "%s", said)
 }
-
-// GeneralWrite reports whether a method is one of the two general writes every
-// generated service has.
-//
-// `Patch` takes a field per property and `Apply` takes a patch document, and
-// between them they can write anything the schema has. That is what makes them
-// useful to a server and wrong as an API: what a caller may change, and under
-// what conditions, is not something a general write can be told.
-func GeneralWrite(method string) bool {
-	return strings.HasSuffix(method, "/Patch") || strings.HasSuffix(method, "/Apply")
-}

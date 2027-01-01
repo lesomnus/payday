@@ -170,8 +170,10 @@ type Guard struct {
 	// this package does not import the one that reads credentials.
 	Public func(method string) bool
 
-	// Closed reports a method no caller may ask for -- what the deployment
-	// closed, `config.ServerConfig.Closed`. Nil closes nothing.
+	// Closed reports a method no caller may ask for. What is asked of it is the
+	// Get or the List a row is read by, so it is for an app that closes one of
+	// those: set it to the function the app gives `grpcx.ClosedUnary`. The
+	// general writes a deployment closes are neither. Nil closes nothing.
 	Closed func(method string) bool
 
 	// Policy is what says whether this subscriber may read the row and what

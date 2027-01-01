@@ -27,7 +27,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lesomnus/payday/grpcx"
 	app "github.com/lesomnus/payday/internal/apptest"
 	"github.com/lesomnus/payday/pdpb"
 	"github.com/lesomnus/payday/pdtest"
@@ -494,4 +493,4 @@ func TestResourceOutboxRetainsFailedPublication(t *testing.T) {
 
 // closedGuard is what a deployment that serves the general writes to nobody
 // holds a Watch's rows to, which is the default.
-var closedGuard = resource.Guard{Closed: grpcx.GeneralWrite}
+var closedGuard = resource.Guard{Closed: pd.GeneralWrite}

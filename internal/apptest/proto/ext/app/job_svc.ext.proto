@@ -1,0 +1,14 @@
+edition = "2023";
+
+package app;
+
+import "app/job.proto";
+
+option go_package = "github.com/lesomnus/payday/internal/apptest";
+
+service JobService {
+  // Apply answers the job named, read through the wall. It is here for its
+  // name: a Job asks for no generated `Apply`, so this one is the app's own,
+  // and a server that closes the general writes serves it all the same.
+  rpc Apply(JobRef) returns (Job);
+}

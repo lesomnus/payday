@@ -426,6 +426,10 @@ be](runtime.md#7-what-payday-does-not-do).
   who is calling from what `auth` put there. Before it, the limiter counts nobody
   and the gate decides nothing, with no error. Keep the order in
   [the server guide](guide/server.md#4-the-interceptors).
+- **`pd.GeneralWrite` knows one app's methods.** A server with the services of two
+  apps closes the general writes of the one whose function it was given, and serves
+  the other's. Give `Closed` [a function that asks
+  both](guide/server.md#why-patch-and-apply-are-closed-at-the-transport).
 - **OTLP is an import.** What `pd new` writes links no OTLP exporter, so `otel:`
   naming one is refused as an unknown type until the app imports mkot's.
 - **`service.name` is on payday's own providers.** payday adds it to the default

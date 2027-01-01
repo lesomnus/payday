@@ -537,8 +537,8 @@ What does **not** work:
 
 - **`rpc: {add: {disabled: true}}`.** It removes the method from the generated
   server, and with it the path your own layer writes through.
-- **`grpcx.GeneralWrite`.** It opens or closes `Patch` and `Apply` for every
-  entity at once. It is not a per-entity switch.
+- **`server.allow_general_writes`.** It opens or closes `Patch` and `Apply` for
+  every entity at once. It is not a per-entity switch.
 
 #### Except the past's, which payday seals
 
@@ -920,7 +920,7 @@ chain := grpcx.Serving(ctx, grpcx.WithDeadline(c.Server.CallTimeout())).
 	With(s.accessed().Interceptor()).
 	With(gate.Interceptor(s.Policy)).
 	With(s.Watch.Interceptor()).
-	WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+	WithUnary(grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))
 ```
 
 `h` is `s.Auth`, without which `Grpc` answers `auth.ErrNoHandler` and nothing is
@@ -970,7 +970,7 @@ Who is calling comes first, because everything after it reads the frame.
 | `access.Config.Interceptor` | the access record: whose personal data the call carried, from where, and how it ended. Before the gate, so a refusal is a row too |
 | `gate.Interceptor` | whether this caller may make the call, and which tenants it sees: `gate.Policy`'s `May` and `Where`. The layer `pd.GateBuild` stacks refuses more, whatever the policy says: a generated write of a `global` entity the schema does not open ([who writes a global entity](permissions.md#who-writes-a-global-entity)) |
 | `Watch.Interceptor` | publishes what the call changed, **after** it answered without error |
-| `grpcx.ClosedUnary` | what is closed to callers entirely — `Patch` and `Apply` by default |
+| `grpcx.ClosedUnary` | what is closed to callers entirely — by default each generated `Patch` and `Apply`, which `pd.GeneralWrite` names |
 
 ### What a file request goes through
 
@@ -1184,6 +1184,24 @@ means nothing anywhere else, and revoking it is a delete.
 `grpcx.Closed` refuses them by method name, before the stack. Closing them in a
 layer instead would close them to the server itself, and the generated code uses
 them.
+
+Which methods they are is generated from the schema, as `pd.GeneralWrite`: the
+`Patch` and the `Apply` of each entity that asks for it, whichever proto package
+it is in. An RPC of your own is not among them, whatever it is called: an
+`Apply` of a service you wrote, or one an overlay gives an entity with no
+generated `Apply`, is served like any other, and who may call it is your
+`gate.Policy`'s to say.
+
+The function knows one app. A server that carries the services of two asks both,
+and the general writes of the one left out are open:
+
+```go
+general := func(method string) bool {
+	return pd.GeneralWrite(method) || otherpd.GeneralWrite(method)
+}
+// ...
+	WithUnary(grpcx.ClosedUnary(c.Server.Closed(general)))
+```
 
 ## 5. Configuration
 
