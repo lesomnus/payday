@@ -271,6 +271,14 @@ Answering nil is the opposite statement — a loop saying it is finished, which 
 not a failure and stops nothing else — so a pass that should be tolerated logs
 and answers nil.
 
+An error that is the app shutting down is not giving up: the context's own, or
+the status a server called with that context answers, `Canceled`. SQLite is the
+limit of that. It says `interrupted` of a statement the shutdown cut short, which
+is neither, so a loop that queries the database itself, not through a generated
+server, has to ask its context before it answers with the error. Any other error
+during a shutdown is a failure, and the process ends in it; but under a lease
+(below) a loop is not asked, and whatever it answers then is the shutdown.
+
 None of it touches a health check, and that is a decision rather than an
 omission: one dead loop should not pull a whole replica out of the load balancer
 while every request it was answering was fine. A deployment that wants otherwise
