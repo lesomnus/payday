@@ -28,6 +28,48 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## The server is told which methods are its general writes
+
+**It applies to you** if your app was made with `pd new`, or calls
+`ServerConfig.Closed` or `grpcx.GeneralWrite`: it does not compile. `Closed` takes
+the function that names the general writes, which `pd gen` writes as
+`pd.GeneralWrite`, and `grpcx.GeneralWrite` is gone.
+
+Run `go tool pd gen .`, and pass it in `cmd/serve.go` and, if your app has a
+sandbox, in `wasm/main.go`:
+
+```go
+grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite))
+```
+
+- **An RPC of your own named `Patch` or `Apply` is now open**, and nothing says so as
+  you build. It answered `METHOD_CLOSED` while `server.allow_general_writes` was off,
+  and its handler is reached now. See that your `gate.Policy` says who may call it.
+  If you turned the setting on for its sake, turn it off.
+- **A server with the services of two apps** passes [a function that asks
+  both](guide/server.md#why-patch-and-apply-are-closed-at-the-transport). The general
+  writes of an app left out are open.
+- `ServerConfig.Guard` leaves `resource.Guard.Closed` unset. It is asked only of
+  reads, so nothing changes unless you read the field.
+
+## `pdcmd.Reopening` ends on an error that is no transport's
+
+**It applies to you** if your app calls `pdcmd.Reopening.After`. An error that is
+not `nil`, `io.EOF`, `context.DeadlineExceeded`, a gRPC status or a Connect error
+ends the stream, where it was opened again. It compiles as it was, and shows as a
+command that ends at the first cut.
+
+- For a transport of your own, give `Opening.Code` the equivalent gRPC code, or
+  `Opening.Reason` the payday reason.
+- In a Connect app, pass the error of obtaining a credential through
+  `authoidc.CredentialsError`. A bare `authoidc.ErrIssuerUnavailable` ends the
+  stream.
+- The code `Canceled` opens the stream again, and only `context.Canceled` ends it.
+  If you cancel a context inside the one your loop checks, check that one too.
+- The delay can be longer than eight seconds, when the server says so.
+
+[Reopening a stream](guide/commands.md#reopening-a-stream) has the whole rule.
+
 ## v0.3.0 (2027-01-01)
 
 Upgrade the CLI and generator as described below. Applications with a
