@@ -81,6 +81,7 @@ var unwalked = map[string]string{
 	"/app.RobotService/Survey":     "this app's own: reads the robot named through the sink's Get",
 	"/app.RobotService/TokenScope": "this app's own: reads the robot named through the sink's Get",
 	"/app.RobotService/Stamp":      "this app's own: reads no row",
+	"/app.JobService/Apply":        "this app's own: reads the job named through the sink's Get",
 	"/app.HolderService/Memberships": "this app's own (server/core/account.go): lists the calling account's holders and tenants through the sink's List " +
 		"with no ref, which is an open List and asks the Lister as one (relationships.md, Selecting Holder or Tenant)",
 
