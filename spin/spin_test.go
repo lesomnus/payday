@@ -3,12 +3,15 @@ package spin_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/lesomnus/payday/spin"
 )
@@ -177,6 +180,59 @@ func TestCanceledOutOfNowhereIsStillAFailure(t *testing.T) {
 		return context.Canceled
 	})))
 	x.ErrorIs(err, context.Canceled)
+}
+
+// TestHowALoopWithNoLeaseStops: what a loop answers as the app shuts down is
+// that shutdown when it is the context ending, as itself or as the status a
+// server called with it answers, and a failure otherwise. It is so without a
+// lease and, where there is one, in a loop that is every process's own.
+func TestHowALoopWithNoLeaseStops(t *testing.T) {
+	gone := errors.New("the table is gone")
+
+	for _, way := range []struct {
+		name string
+		run  func(ctx context.Context, f spin.Func) error
+	}{
+		{"without a lease", func(ctx context.Context, f spin.Func) error {
+			return spin.Run(ctx, seq(f))
+		}},
+		{"in every process", func(ctx context.Context, f spin.Func) error {
+			return spin.Run(ctx, seq(spin.InEveryProcess(f)), spin.WithLease(spin.Local()))
+		}},
+	} {
+		for _, tc := range []struct {
+			name  string
+			ended bool
+			err   error
+			fails bool
+		}{
+			{"the end", true, context.Canceled, false},
+			{"the end, as a server says it", true, status.Error(codes.Canceled, "context canceled"), false},
+			{"the end, as a server says it, wrapped", true, fmt.Errorf("list: %w", status.Error(codes.Canceled, "context canceled")), false},
+			{"another failure while it ends", true, gone, true},
+			{"another status while it ends", true, status.Error(codes.Internal, "the table is gone"), true},
+			{"a server's cancellation out of nowhere", false, status.Error(codes.Canceled, "context canceled"), true},
+		} {
+			t.Run(way.name+"/"+tc.name, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				err := way.run(ctx, func(ctx context.Context) error {
+					if tc.ended {
+						cancel()
+						<-ctx.Done()
+					}
+
+					return tc.err
+				})
+				if tc.fails {
+					require.ErrorIs(t, err, tc.err)
+				} else {
+					require.NoError(t, err)
+				}
+			})
+		}
+	}
 }
 
 // TestEveryRunsAtOnceAndThenWaits.
