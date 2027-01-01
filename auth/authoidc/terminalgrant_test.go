@@ -3,6 +3,7 @@ package authoidc_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -201,7 +202,7 @@ func TestTerminalDistinguishesAKeyOutageFromARefusedToken(t *testing.T) {
 	}
 }
 
-func TestTerminalLeavesAnUnrotatedRefreshGrantAlone(t *testing.T) {
+func TestTerminalRevokesNothingOfARenewalItCouldNotStore(t *testing.T) {
 	for _, rotated := range []bool{true, false} {
 		t.Run(fmt.Sprintf("rotated=%v", rotated), func(t *testing.T) {
 			x := require.New(t)
@@ -210,7 +211,6 @@ func TestTerminalLeavesAnUnrotatedRefreshGrantAlone(t *testing.T) {
 			tm.is.KeepRefreshToken(!rotated)
 			terminal := tm.terminal()
 			x.NoError(tm.login(terminal))
-			before := tm.kept()
 			// After the terminal has read the original file, put a directory in
 			// the way of its rename. Keep the fixture wholly within the test.
 			tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
@@ -226,17 +226,192 @@ func TestTerminalLeavesAnUnrotatedRefreshGrantAlone(t *testing.T) {
 			_, err := terminal.Token(t.Context())
 			x.ErrorContains(err, "login file")
 			x.FileExists(tm.file + ".previous")
-			if !rotated {
+			x.Empty(tm.is.Revocations())
+			x.ErrorIs(err, authoidc.ErrRevocationUnconfirmed)
+		})
+	}
+}
+
+// endingBody calls end as it is first read, or once it has been, and fails as
+// the transport's does when the request it answers was canceled.
+type endingBody struct {
+	io.ReadCloser
+	ctx   context.Context
+	first bool
+	end   func()
+}
+
+func (b endingBody) Read(p []byte) (int, error) {
+	if b.first {
+		b.end()
+	}
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.end()
+	}
+	return n, err
+}
+
+// The issuer has spent the refresh token in the file by the time it answers.
+// Each terminal is a command of its own, which has fetched no keys yet.
+func TestACanceledRenewalKeepsWhatTheIssuerRotated(t *testing.T) {
+	for _, at := range []string{"the answer begins", "the answer ends", "the keys are fetched"} {
+		t.Run(at, func(t *testing.T) {
+			x := require.New(t)
+			tm := newTerm(t)
+			tm.is.Lifetime(30 * time.Second)
+			x.NoError(tm.login(tm.terminal()))
+			before := tm.kept()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			terminal := tm.terminal(authoidc.WithTerminalClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/keys" && at == "the keys are fetched" {
+					cancel()
+				}
+				res, err := http.DefaultTransport.RoundTrip(r)
+				if err == nil && r.URL.Path == "/token" && at != "the keys are fetched" {
+					res.Body = endingBody{res.Body, r.Context(), at == "the answer begins", cancel}
+				}
+				return res, err
+			})}))
+			tok, err := terminal.Token(ctx)
+			x.NoError(err)
+			x.ErrorIs(ctx.Err(), context.Canceled)
+			x.Equal(tm.kept()["access_token"], tok)
+			x.NotEqual(before["refresh_token"], tm.kept()["refresh_token"])
+
+			// Due again at once, so this spends the token that was kept.
+			next, err := tm.terminal().Token(t.Context())
+			x.NoError(err)
+			x.NotEqual(tok, next)
+			x.Empty(tm.is.Revocations())
+			x.Len(tm.is.Authorizations(), 1)
+		})
+	}
+}
+
+func TestARenewalThatCouldNotBeCheckedKeepsTheLogin(t *testing.T) {
+	for _, rotated := range []bool{true, false} {
+		t.Run(fmt.Sprintf("rotated=%v", rotated), func(t *testing.T) {
+			x := require.New(t)
+			tm := newTerm(t)
+			tm.is.Lifetime(30 * time.Second)
+			tm.is.KeepRefreshToken(!rotated)
+			x.NoError(tm.login(tm.terminal()))
+			terminal := tm.terminal()
+			first, err := terminal.State()
+			x.NoError(err)
+
+			// The access token is good for an hour: were it kept, nothing would
+			// be renewed or checked until then.
+			tm.is.Lifetime(time.Hour)
+			tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/keys" {
+					return false
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return true
+			})
+			for range 2 {
+				before := tm.kept()
+				_, err := terminal.Token(t.Context())
+				x.ErrorIs(err, authoidc.ErrIssuerUnavailable)
+				x.NotErrorIs(err, authoidc.ErrRevocationUnconfirmed)
 				x.Empty(tm.is.Revocations())
-				x.ErrorIs(err, authoidc.ErrRevocationUnconfirmed)
-				return
+
+				after := tm.kept()
+				x.Equal(rotated, before["refresh_token"] != after["refresh_token"])
+				delete(before, "refresh_token")
+				delete(after, "refresh_token")
+				x.Equal(before, after, "nothing else of an answer nobody checked")
+				st, err := terminal.State()
+				x.NoError(err)
+				x.Equal(first, st)
+				x.Equal("alice", st.Subject)
 			}
+
+			tm.is.Intercept(nil)
+			tok, err := terminal.Token(t.Context())
+			x.NoError(err)
+			x.Equal(tm.kept()["access_token"], tok)
+			_, err = tm.api().Handle(bearer(tok))
+			x.NoError(err)
+			x.Empty(tm.is.Revocations())
+			x.Len(tm.is.Authorizations(), 1)
+		})
+	}
+}
+
+// What an outage left unchecked is checked by the renewal after it, against
+// whom the login was before.
+func TestARenewalAfterAnOutageIsStillOfTheSamePerson(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	tm.is.Lifetime(30 * time.Second)
+	x.NoError(tm.login(tm.terminal()))
+	terminal := tm.terminal()
+	tm.is.Claims(map[string]any{"sub": "mallory"})
+	tm.is.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/keys" {
+			return false
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	})
+	_, err := terminal.Token(t.Context())
+	x.ErrorIs(err, authoidc.ErrIssuerUnavailable)
+	tm.is.Intercept(nil)
+	_, err = terminal.Token(t.Context())
+	x.ErrorContains(err, "somebody else")
+}
+
+// An answer no login can be made of says nothing against the grant.
+func TestARenewalWithNoAccessTokenOfItsOwnKeepsTheLogin(t *testing.T) {
+	x := require.New(t)
+	tm := newTerm(t)
+	tm.is.Lifetime(30 * time.Second)
+	terminal := tm.terminal()
+	x.NoError(tm.login(terminal))
+	tm.is.Fault(oidctest.IdTokenAsAccess)
+	_, err := terminal.Token(t.Context())
+	x.ErrorContains(err, "its ID token as the access token")
+	x.NotErrorIs(err, authoidc.ErrIssuerUnavailable)
+	x.Empty(tm.is.Revocations())
+	tm.is.Clear()
+	_, err = terminal.Token(t.Context())
+	x.NoError(err)
+}
+
+func TestARenewalWithARefusedIdTokenIsFinal(t *testing.T) {
+	for name, fault := range map[string]oidctest.Fault{
+		"forged": oidctest.UnknownKey, "another client's": oidctest.WrongParty, "of another access token": oidctest.WrongAccessHash,
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := require.New(t)
+			tm := newTerm(t)
+			tm.is.Lifetime(30 * time.Second)
+			terminal := tm.terminal()
+			x.NoError(tm.login(terminal))
+			before := tm.kept()
+			tm.is.Fault(fault)
+			_, err := terminal.Token(t.Context())
+			x.ErrorContains(err, "ID token")
+			x.NotErrorIs(err, authoidc.ErrIssuerUnavailable)
 			x.NotErrorIs(err, authoidc.ErrRevocationUnconfirmed)
-			x.Len(tm.is.Revocations(), 2)
-			for _, r := range tm.is.Revocations() {
+			x.Equal(before, tm.kept(), "nothing written")
+			revoked := tm.is.Revocations()
+			x.Len(revoked, 2)
+			for _, r := range revoked {
 				x.NotEqual(before["refresh_token"], r.Get("token"))
 				x.NotEqual(before["access_token"], r.Get("token"))
 			}
+			tm.is.Clear()
+			_, err = terminal.Token(t.Context())
+			x.ErrorIs(err, authoidc.ErrNotSignedIn)
 		})
 	}
 }

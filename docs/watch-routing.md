@@ -159,4 +159,6 @@ releases it. Overlapping patterns suppress copies by transport publication ID,
 never by resource ID; outbox retries remain separate publications.
 
 The implementation follows [Core NATS publish/subscribe](https://docs.nats.io/learn/core-nats/)
-and its at-most-once live semantics. It adds no durable consumer claim.
+and its at-most-once live semantics. It adds no durable consumer claim. What
+routing saves between three replicas, and what it was not shown to save, is
+[measured](benchmarks/2026-11-22-watch-nats/README.md).

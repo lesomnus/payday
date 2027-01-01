@@ -1693,7 +1693,7 @@ interceptor:
 ...With(gate.Interceptor(s.Policy)).
    With(s.Watch.Interceptor()).
    WithUnary(s.Searcher.Unary()...).
-   WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+   WithUnary(grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))
 ```
 
 Inside the gate, so that only a call that ran is waited on; inside the

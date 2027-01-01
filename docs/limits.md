@@ -160,6 +160,15 @@ be](runtime.md#7-what-payday-does-not-do).
   the person is asked to sign in again: the terminal says that the login file does
   not read or that nobody is signed in, and the page that the sign-in did not
   complete. Signing in again is all there is to do.
+- **A terminal stopped as it renews can lose its login.** A command that is
+  killed, or canceled before the issuer's answer begins, leaves the refresh token it
+  sent in the file, and an issuer that rotates them may have spent it: the person
+  signs in again. An answer that has begun is [read and
+  kept](guide/signing-in.md#signing-a-terminal-in-through-the-issuer) whatever
+  becomes of the call.
+- **A device sign-in that was slowed down stays slow.** Polls the issuer does not
+  answer are spaced out to a minute, and its answering again does not bring them
+  closer. An approval after an outage can take that long to be noticed.
 - **`authoidc.Page` neither retries a sign-in nor chooses `prompt=none`.** The app
   asks for it with `WithAuthParams`, and decides in `WithRefused` what follows [a
   sign-in the issuer refused](guide/signing-in.md#signing-a-page-in-through-the-issuer).
@@ -426,6 +435,10 @@ be](runtime.md#7-what-payday-does-not-do).
   who is calling from what `auth` put there. Before it, the limiter counts nobody
   and the gate decides nothing, with no error. Keep the order in
   [the server guide](guide/server.md#4-the-interceptors).
+- **`pd.GeneralWrite` knows one app's methods.** A server with the services of two
+  apps closes the general writes of the one whose function it was given, and serves
+  the other's. Give `Closed` [a function that asks
+  both](guide/server.md#why-patch-and-apply-are-closed-at-the-transport).
 - **OTLP is an import.** What `pd new` writes links no OTLP exporter, so `otel:`
   naming one is refused as an unknown type until the app imports mkot's.
 - **`service.name` is on payday's own providers.** payday adds it to the default
