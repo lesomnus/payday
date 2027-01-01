@@ -179,17 +179,19 @@ func run(ctx context.Context, s Spinner) error {
 		l.InfoContext(ctx, "spin down")
 		return nil
 
-	case errors.Is(err, ctx.Err()):
+	case isEnd(ctx, err):
 		// What a loop that was in the middle of something when the app was told
 		// to go answers with, and it is the shutdown that was asked for rather
 		// than a failure -- otherwise every clean stop would end in one.
 		//
-		// It is compared against the context rather than against
-		// [context.Canceled] on its own, because `ctx.Err()` is nil while
-		// nothing has been canceled and nothing is `errors.Is` a nil target. So
-		// a Spin that answers Canceled out of nowhere -- a loop that carried the
-		// wrong context, which is a bug and not a shutdown -- still falls
-		// through to the loud case.
+		// The context is asked, and not the error alone: a Spin that answers
+		// Canceled while nothing has been canceled is a loop that carried the
+		// wrong context, which is a bug and not a shutdown, and falls through to
+		// the loud case.
+		//
+		// So does any other failure that comes while the app shuts down, and
+		// there this road and [lead] answer differently: a loop under a lease is
+		// not asked what it stopped for once the app is stopping.
 		l.InfoContext(ctx, "spin down")
 		return nil
 
@@ -278,6 +280,11 @@ func Tolerate(what string, f func(ctx context.Context) error) func(ctx context.C
 
 // isEnd says `err` is `ctx` having ended, as itself or as the status a server
 // called with that context answers, which wraps nothing.
+//
+// What a SQLite driver says of a statement the end interrupted is neither:
+// `interrupted`, in the driver's own error. So a loop that reads the database
+// itself is not told from one that failed. A generated server asks its context
+// and answers the status.
 func isEnd(ctx context.Context, err error) bool {
 	end := ctx.Err()
 	if end == nil {

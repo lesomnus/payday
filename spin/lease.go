@@ -387,6 +387,9 @@ func lead(ctx context.Context, l Lease, s Spinner) error {
 
 		switch {
 		case ctx.Err() != nil:
+			// Whatever the loop answered, a real failure included, which [run]
+			// would count: a loop with no lease that fails as the app stops makes
+			// the process end in an error, and this one does not.
 			lg.InfoContext(ctx, "spin down")
 			return nil
 
