@@ -2,8 +2,11 @@ package authoidc_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +23,14 @@ import (
 // function starts another command with only the files in common.
 func pollingDevice(t *testing.T, poll roundTrip) func() *authoidc.Terminal {
 	t.Helper()
+	run, _ := pollingDeviceOf(t, 5, 120, poll)
+	return run
+}
+
+// pollingDeviceOf is pollingDevice at an interval and for a life, both in
+// seconds, and the file its request is kept in.
+func pollingDeviceOf(t *testing.T, interval, life int, poll roundTrip) (func() *authoidc.Terminal, string) {
+	t.Helper()
 	cfg := authoidc.TerminalConfig{
 		Issuer: "https://issuer.example", ClientId: "device", File: filepath.Join(t.TempDir(), "app", "login.json"),
 	}
@@ -28,7 +39,7 @@ func pollingDevice(t *testing.T, poll roundTrip) func() *authoidc.Terminal {
 		case discoveryPath:
 			return deviceReply(r, 200, `{"issuer":"https://issuer.example","device_authorization_endpoint":"https://issuer.example/device","token_endpoint":"https://issuer.example/token"}`)
 		case "/device":
-			return deviceReply(r, 200, `{"device_code":"device","user_code":"USER","verification_uri":"https://issuer.example/approve","interval":5,"expires_in":120}`)
+			return deviceReply(r, 200, fmt.Sprintf(`{"device_code":"device","user_code":"USER","verification_uri":"https://issuer.example/approve","interval":%d,"expires_in":%d}`, interval, life))
 		case tokenPath:
 			return poll(r)
 		default:
@@ -40,7 +51,15 @@ func pollingDevice(t *testing.T, poll roundTrip) func() *authoidc.Terminal {
 		term, err := authoidc.NewTerminal(cfg, authoidc.WithTerminalClient(client))
 		require.NoError(t, err)
 		return term
+	}, cfg.File + ".pending"
+}
+
+func seconds(vs ...int) []time.Duration {
+	out := make([]time.Duration, len(vs))
+	for i, v := range vs {
+		out[i] = time.Duration(v) * time.Second
 	}
+	return out
 }
 
 func deviceReply(r *http.Request, status int, body string) (*http.Response, error) {
@@ -118,6 +137,118 @@ func TestDeviceBackoffKeepsTheIssuersInstructions(t *testing.T) {
 	})
 }
 
+// An issuer away for the first 380 seconds of a code's 600, and a person who
+// approves at 400.
+func TestADeviceSignInOutlivesAnIssuersOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		x := require.New(t)
+		start := time.Now()
+		var polls []time.Duration
+		run, _ := pollingDeviceOf(t, 5, 600, func(r *http.Request) (*http.Response, error) {
+			at := time.Since(start)
+			polls = append(polls, at)
+			switch {
+			case at < 380*time.Second:
+				return nil, io.EOF
+			case at < 400*time.Second:
+				return deviceReply(r, 400, `{"error":"authorization_pending"}`)
+			}
+			return deviceReply(r, 200, `{"access_token":"approved"}`)
+		})
+		term := run()
+		_, err := term.Begin(t.Context())
+		x.NoError(err)
+		x.NoError(term.Finish(t.Context(), time.Time{}))
+		x.Equal(seconds(5, 15, 35, 75, 135, 195, 255, 315, 375, 435), polls)
+	})
+}
+
+func TestTheDeviceBackoffHasALimitTheIssuersIntervalHasNot(t *testing.T) {
+	const pending, slow = `{"error":"authorization_pending"}`, `{"error":"slow_down"}`
+	for name, tc := range map[string]struct {
+		interval int
+		answers  []string // "" is none; the one after these approves
+		polls    []time.Duration
+	}{
+		"answers do not shorten it":              {5, []string{"", "", "", "", "", pending, pending}, seconds(5, 15, 35, 75, 135, 195, 255, 315)},
+		"slow_down goes past it":                 {5, []string{"", "", "", "", slow, "", slow}, seconds(5, 15, 35, 75, 135, 200, 265, 335)},
+		"an interval the issuer began with":      {90, []string{"", "", pending}, seconds(90, 180, 270, 360)},
+		"slow_down alone, from under it to over": {50, []string{slow, slow, slow, "", pending}, seconds(50, 105, 165, 230, 295, 360)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				x := require.New(t)
+				start := time.Now()
+				var polls []time.Duration
+				run, file := pollingDeviceOf(t, tc.interval, 600, func(r *http.Request) (*http.Response, error) {
+					polls = append(polls, time.Since(start))
+					if len(polls) > len(tc.answers) {
+						return deviceReply(r, 200, `{"access_token":"approved"}`)
+					}
+					if a := tc.answers[len(polls)-1]; a != "" {
+						return deviceReply(r, 400, a)
+					}
+					return nil, io.EOF
+				})
+				_, err := run().Begin(t.Context())
+				x.NoError(err)
+				// Every poll is by a run of its own, which has the file alone to
+				// know the pace from. The first waits nothing by itself.
+				time.Sleep(tc.polls[0])
+				for i := range tc.answers {
+					x.ErrorIs(run().Finish(t.Context(), start.Add(tc.polls[i]+time.Second)), authoidc.ErrLoginPending)
+					b, err := os.ReadFile(file)
+					x.NoError(err)
+					var kept struct{ Interval, Backoff time.Duration }
+					x.NoError(json.Unmarshal(b, &kept))
+					x.LessOrEqual(kept.Backoff, time.Minute)
+					x.Equal(tc.polls[i+1]-tc.polls[i], max(kept.Interval, kept.Backoff))
+				}
+				x.NoError(run().Finish(t.Context(), time.Time{}))
+				x.Equal(tc.polls, polls)
+			})
+		})
+	}
+}
+
+// The code is asked about once more before it expires where only the backoff
+// stands in the way, and not where the issuer's interval does.
+func TestADeviceCodeIsAskedAboutOnceMoreBeforeItExpires(t *testing.T) {
+	const slow = `{"error":"slow_down"}`
+	for name, tc := range map[string]struct {
+		interval, life int
+		answers        []string // as above, and none after these
+		polls          []time.Duration
+	}{
+		"five seconds before":                     {5, 120, nil, seconds(5, 15, 35, 75, 115)},
+		"once, whatever the interval would allow": {1, 60, nil, seconds(1, 3, 7, 15, 31, 55)},
+		"later where the interval says so":        {20, 82, nil, seconds(20, 60, 80)},
+		"not sooner than the interval":            {25, 80, nil, seconds(25, 75)},
+		"not sooner than slow_down allows":        {5, 60, []string{"", slow, slow}, seconds(5, 15, 30, 50)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				x := require.New(t)
+				start := time.Now()
+				var polls []time.Duration
+				run, _ := pollingDeviceOf(t, tc.interval, tc.life, func(r *http.Request) (*http.Response, error) {
+					polls = append(polls, time.Since(start))
+					if len(polls) <= len(tc.answers) && tc.answers[len(polls)-1] != "" {
+						return deviceReply(r, 400, tc.answers[len(polls)-1])
+					}
+					return nil, io.EOF
+				})
+				term := run()
+				_, err := term.Begin(t.Context())
+				x.NoError(err)
+				x.ErrorContains(term.Finish(t.Context(), time.Time{}), "expired")
+				x.Equal(time.Duration(tc.life)*time.Second, time.Since(start))
+				x.Equal(tc.polls, polls)
+			})
+		})
+	}
+}
+
 func TestAnExplicitDeviceErrorStopsPollingEvenOn503(t *testing.T) {
 	for _, code := range []string{"temporarily_unavailable", "access_denied"} {
 		t.Run(code, func(t *testing.T) {
@@ -162,7 +293,7 @@ func TestDeviceBackoffStopsAtTheCodeExpiry(t *testing.T) {
 				x.NoError(err)
 				if resume {
 					// Polls at 5, 15, 35 and 75 leave the next one due at
-					// 155, beyond the code's 120 seconds.
+					// 135, beyond the code's 120 seconds, and so at 115.
 					x.ErrorIs(term.Finish(t.Context(), time.Now().Add(80*time.Second)), authoidc.ErrLoginPending)
 					term = run()
 				}

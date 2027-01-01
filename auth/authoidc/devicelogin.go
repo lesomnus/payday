@@ -59,8 +59,14 @@ type pending struct {
 	VerificationUriComplete string    `json:"verification_uri_complete,omitempty"`
 	Expires                 time.Time `json:"expires"`
 
-	// Interval includes both the issuer's slow_down and our own backoff.
+	// Interval is the least the issuer allows between two asks: what it said as
+	// the request began, and more for each slow_down.
 	Interval time.Duration `json:"interval"`
+
+	// Backoff is the wait of our own making, after asks that got no answer. It
+	// is beside Interval and not in it, because it has a limit
+	// ([maxDeviceBackoff]) and the issuer's has none. The longer one holds.
+	Backoff time.Duration `json:"backoff,omitempty"`
 
 	// Next is when it may be asked about again, zero before the first time. It
 	// is kept because the interval is the issuer's between any two asks, and it
@@ -71,10 +77,47 @@ type pending struct {
 	Next time.Time `json:"next,omitzero"`
 }
 
-// A long interval can outlive the code. Saturate so that repeated
-// doubling cannot wrap around to an immediate retry.
-func (p *pending) slowBy(d time.Duration) {
-	p.Interval += min(d, math.MaxInt64-p.Interval)
+// maxDeviceBackoff is as far as asks without an answer slow a sign-in down. An
+// issuer that was away for a few minutes is asked again within one, while the
+// code the person approves is still good.
+const maxDeviceBackoff = time.Minute
+
+// lastDeviceAsk is how long before the code expires it is asked about for the
+// last time, where the backoff would pass that by. It leaves room for the
+// answer, and for an issuer that began to count the code's life a little sooner.
+const lastDeviceAsk = 5 * time.Second
+
+// pace is the wait between two asks.
+func (p pending) pace() time.Duration { return max(p.Interval, p.Backoff) }
+
+// unanswered is an ask that got no answer: twice the wait, to the limit.
+func (p *pending) unanswered() {
+	p.Backoff = 2 * min(p.pace(), maxDeviceBackoff/2)
+}
+
+// slowDown is the issuer's slow_down: five seconds more than it was just asked
+// at (RFC 8628 §3.5), and that much is the issuer's from then on. Saturated, so
+// that an absurd interval cannot wrap around to an immediate retry.
+func (p *pending) slowDown() {
+	p.Interval = p.pace() + min(5*time.Second, math.MaxInt64-p.pace())
+}
+
+// asked sets when the request may be asked about next, after an ask that ended
+// now. One the backoff would put past the expiry is put just before it instead,
+// if the issuer's own interval allows an ask there. That is done once: an ask
+// that ends in the last moments is followed by none the pace does not give.
+func (p *pending) asked(now time.Time) {
+	p.Next = now.Add(p.pace())
+	if p.Next.Before(p.Expires) {
+		return
+	}
+	last, soonest := p.Expires.Add(-lastDeviceAsk), now.Add(p.Interval)
+	if !now.Before(last) || !soonest.Before(p.Expires) {
+		return
+	}
+	if p.Next = last; soonest.After(last) {
+		p.Next = soonest
+	}
 }
 
 func (p pending) shown(fresh bool) DeviceLogin {
@@ -254,9 +297,13 @@ func (t *Terminal) authorizeDevice(ctx context.Context, pub *published) (pending
 // [ErrLoginPending] and the request stays for the next call. A zero `until`
 // waits until the code expires.
 //
-// An unanswered poll or a 5xx without an OAuth error doubles the interval.
-// The issuer's slow_down adds five seconds.
-// Both increases carry over between processes. An explicit
+// An unanswered poll or a 5xx without an OAuth error doubles the interval, to a
+// minute at most. The issuer's slow_down adds five seconds, with no limit, and
+// an interval the issuer asked for is never shortened to the minute.
+// Both increases carry over between processes, and neither is taken back when
+// the issuer answers again. Where the doubling would put the next poll past the
+// code's expiry, there is one more just before it, if the issuer's own interval
+// allows. An explicit
 // temporarily_unavailable stops this run with [ErrIssuerUnavailable] and
 // [ErrLoginPending], so the caller can decide when to try again.
 // A request nobody has asked about yet is asked about at once when an earlier
@@ -431,7 +478,7 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	}
 	if d := next.Sub(now); d > 0 {
 		// No longer than the interval, whatever a clock set back says.
-		return min(d, p.Interval, p.Expires.Sub(now)), nil
+		return min(d, p.pace(), p.Expires.Sub(now)), nil
 	}
 
 	// Before discovery and again before the poll. Nothing has been asked of the
@@ -475,7 +522,7 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 		// timeout leaves poll live. A caller that cut the wait short
 		// must not lengthen the interval on every run.
 		if ctx.Err() == nil && poll.Err() == nil {
-			p.slowBy(p.Interval)
+			p.unanswered()
 		}
 	case status == http.StatusOK:
 		if err := t.keep(ctx, pub, res.token(t.now()), "", p.Id); err != nil {
@@ -487,11 +534,11 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 	case status >= 500 && errCode == "":
 		// A bare 5xx may be an overloaded intermediary. Give it the
 		// same backoff. An OAuth error takes precedence even on 503.
-		p.slowBy(p.Interval)
+		p.unanswered()
 	case errCode == "authorization_pending", errCode == "temporarily_unavailable":
 		// Both keep the interval. Only the former continues this run.
 	case errCode == "slow_down":
-		p.slowBy(5 * time.Second) // RFC 8628 §3.5
+		p.slowDown()
 	case errCode == "access_denied":
 		return over(errors.New("authoidc: the code was turned away"))
 	case errCode == "expired_token":
@@ -509,7 +556,7 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 		}
 		return over(expired)
 	}
-	p.Next = now.Add(p.Interval)
+	p.asked(now)
 	if err := t.file.writePending(p); err != nil {
 		return 0, err
 	}
@@ -523,5 +570,5 @@ func (t *Terminal) askDevice(ctx context.Context, until time.Time) (time.Duratio
 		return 0, fmt.Errorf("%w (temporarily_unavailable): %w", ErrIssuerUnavailable, ErrLoginPending)
 	}
 
-	return min(p.Interval, p.Expires.Sub(now)), nil
+	return min(p.Next.Sub(now), p.Expires.Sub(now)), nil
 }

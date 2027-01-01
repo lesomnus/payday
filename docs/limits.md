@@ -160,6 +160,15 @@ be](runtime.md#7-what-payday-does-not-do).
   the person is asked to sign in again: the terminal says that the login file does
   not read or that nobody is signed in, and the page that the sign-in did not
   complete. Signing in again is all there is to do.
+- **A terminal stopped as it renews can lose its login.** A command that is
+  killed, or canceled before the issuer's answer begins, leaves the refresh token it
+  sent in the file, and an issuer that rotates them may have spent it: the person
+  signs in again. An answer that has begun is [read and
+  kept](guide/signing-in.md#signing-a-terminal-in-through-the-issuer) whatever
+  becomes of the call.
+- **A device sign-in that was slowed down stays slow.** Polls the issuer does not
+  answer are spaced out to a minute, and its answering again does not bring them
+  closer. An approval after an outage can take that long to be noticed.
 - **`authoidc.Page` neither retries a sign-in nor chooses `prompt=none`.** The app
   asks for it with `WithAuthParams`, and decides in `WithRefused` what follows [a
   sign-in the issuer refused](guide/signing-in.md#signing-a-page-in-through-the-issuer).
