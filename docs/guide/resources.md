@@ -293,8 +293,9 @@ bounds are 16 KiB of expression text (`resource.MaxExpression`, refused before
 any language reads it), parser depth 64 and 100,000 evaluation cost units per
 event (`resourcecel.MaxDepth`, `resourcecel.MaxCost`). Invalid expressions and
 dynamic-field evaluation failures return `InvalidArgument`, and so does an event
-the filter costs more than the budget to evaluate on: write a cheaper one. A
-subscriber that falls behind, or whose broker lost its connection, is ended
+the filter costs more than the budget to evaluate on: write a cheaper one. What
+filters took on payloads up to 256 KiB is
+[measured](../benchmarks/2026-10-15-watch-pwr/README.md). A subscriber that falls behind, or whose broker lost its connection, is ended
 `ResourceExhausted` for `FELL_BEHIND`: subscribe again at once and reconcile.
 Behind is 4096 changes waiting, or 32 MiB of them, on every broker
 ([how far behind](../watch-routing.md#how-far-behind-a-subscriber-may-be)).
