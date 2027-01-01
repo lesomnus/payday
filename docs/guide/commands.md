@@ -355,8 +355,37 @@ for {
 }
 ```
 
-Pass a gRPC or Connect v2 error directly. For another transport, supply
-`Code` and `Reason` with its equivalent gRPC code and payday reason.
+It opens the stream again after a gap, and any other error ends it. A gap is:
+
+- no error, or `io.EOF`, wrapped or not;
+- a gRPC status or a Connect v2 error, passed as it came. The code and the
+  payday reason are read from it, and a refusal that the same request would
+  meet again ends the stream;
+- `context.DeadlineExceeded`;
+- any error you give a `Code` or a `Reason`. Another transport's error is read
+  only through these: supply the equivalent gRPC code and payday reason.
+
+So an error of the command's own, such as a message that could not be written
+to a full disk, can be returned from `follow` as it is. `context.Canceled` ends
+the stream too. The code `Canceled` alone does not, because a proxy that cuts
+the stream or a reset connection is reported with it. gRPC reports a context
+you cancelled the same way, so if `follow` cancels a context of its own, check
+that before calling `After`.
+
+In a Connect app, return the error of obtaining a credential through
+`authoidc.CredentialsError`. It makes an issuer that is away `Unavailable`,
+which is waited for, and a missing sign-in `Unauthenticated`, which ends. Your
+app's gRPC credentials do this already when they are `pdcmd.Login`'s or
+`authoidc.Terminal`'s.
+
+When the server says how long to wait, as it does with `RATE_LIMITED`, the
+delay is at least that long, even past eight seconds. It never turns a refusal
+into a retry. It is read from a gRPC or Connect error only: `Opening` has no
+field for it, so another transport's stream waits the policy's own delay.
+`TOO_LARGE` ends the stream, since waiting does not make the message smaller.
+A reason this version does not know is ignored when there is a code beside it,
+and ends the stream when it was given alone.
+
 After a message or five seconds, either credential reason reopens the
 stream after 250 ms. An earlier expiry with no message gets one retry.
 Repeated early changes back off from 250 ms up to eight seconds.
