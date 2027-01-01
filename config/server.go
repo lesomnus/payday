@@ -71,15 +71,17 @@ type ServerConfig struct {
 	// says of one whose configuration file turns it on.
 	AllowReflection bool `yaml:"allow_reflection"`
 
-	// AllowGeneralWrites serves `Patch` and `Apply`, the two RPCs every
-	// generated service has that can write anything the schema holds. It is
+	// AllowGeneralWrites serves the generated `Patch` and `Apply`, the two RPCs
+	// an entity's schema may ask for that can write anything it holds. It is
 	// **off** unless it is turned on, and turning it on is a decision about the
 	// API rather than about a deployment: what a caller may change, and under
 	// what conditions, is not something a general write can be told.
 	//
 	// It closes them at the transport and not in the server stack, so an RPC
 	// written by hand goes on being implemented with them. That is what they
-	// are for.
+	// are for. And it is about those two alone: which methods they are is the
+	// app's generated `pd.GeneralWrite` ([ServerConfig.Closed]), so an RPC of
+	// the app's own called Patch or Apply is served either way.
 	AllowGeneralWrites bool `yaml:"allow_general_writes"`
 
 	Limit LimitConfig `yaml:"limit"`
@@ -327,13 +329,19 @@ func (c ServerConfig) CallTimeout() time.Duration {
 	return c.Timeout
 }
 
-// Closed names the methods this server does not serve at all.
-func (c ServerConfig) Closed() func(method string) bool {
+// Closed names the methods this server does not serve to a caller: the general
+// writes, unless [ServerConfig.AllowGeneralWrites] serves them.
+//
+// Which methods those are is the schema's to say, so it is handed in: the app's
+// generated `pd.GeneralWrite`. Nil closes nothing. A server with the services
+// of two apps hands in a function that asks both, since each knows its own
+// app's and an app left out has its general writes open.
+func (c ServerConfig) Closed(general func(method string) bool) func(method string) bool {
 	if c.AllowGeneralWrites {
 		return nil
 	}
 
-	return grpcx.GeneralWrite
+	return general
 }
 
 // GrpcOptions is what the configuration says about the server itself, as
@@ -406,13 +414,12 @@ func (c ServerConfig) GrpcOptions() ([]grpc.ServerOption, error) {
 	return opts, nil
 }
 
-// Guard is what a row a Watch sends is held to, read off the same fields the
-// interceptors are built from.
+// Guard is what a row a Watch sends is held to.
 //
 // It exists so that there is **one** place. A stream makes a read on its
 // subscriber's behalf that no interceptor sees, so it checks by hand what the
 // transport checks by interceptor, and the two are only ever in step if they
-// come from the same source -- written out twice they will disagree, and the
+// are given the same values -- written out twice they will disagree, and the
 // direction they disagree in is the one where the stream allows more.
 //
 // The policy is a parameter because it is not configuration: it is a thing an
@@ -423,9 +430,12 @@ func (c ServerConfig) GrpcOptions() ([]grpc.ServerOption, error) {
 // authentication interceptor is given. A second parameter would have broken
 // every app's `serve.go` on upgrade; left unset it names no method, so an app
 // that never sets it reads nothing for a caller with no credential.
+//
+// Nor is [resource.Guard.Closed] filled in. What this configuration closes is
+// writes ([ServerConfig.Closed]), and the guard is asked only of the Get or the
+// List a row is read by. An app that closes one of those to its callers sets
+// the field to the function it gives [grpcx.ClosedUnary], so that no stream or
+// search reads it for them either.
 func (c ServerConfig) Guard(p gate.Policy) resource.Guard {
-	return resource.Guard{
-		Closed: c.Closed(),
-		Policy: p,
-	}
+	return resource.Guard{Policy: p}
 }

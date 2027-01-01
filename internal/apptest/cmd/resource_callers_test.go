@@ -69,7 +69,7 @@ func (b *built) acrossResolved(t *testing.T, r auth.Resolver, public, told auth.
 		With(access.Config{Subjects: pd.Subjects, Refs: pd.SubjectRefs, Address: access.Peer, Downloads: b.Downloads, Writer: b.Access}.Interceptor()).
 		With(gate.Interceptor(b.Policy)).
 		With(b.Watch.Interceptor()).
-		WithUnary(grpcx.ClosedUnary(cmd0.Server.Closed()))
+		WithUnary(grpcx.ClosedUnary(cmd0.Server.Closed(pd.GeneralWrite)))
 	g := grpc.NewServer(chain.ServerOptions()...)
 	app.RegisterServer(g, b.Walled)
 

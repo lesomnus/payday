@@ -38,7 +38,16 @@ func TestServerConfig(t *testing.T) {
 		// deployment that did not ask, and neither of these is served to
 		// somebody who did not.
 		x.False(c.AllowReflection)
-		x.NotNil(c.Closed())
+
+		closed := c.Closed(func(method string) bool { return method == "/app.RobotService/Patch" })
+		x.True(closed("/app.RobotService/Patch"))
+		x.False(closed("/app.RobotService/Get"))
+	})
+	t.Run("the general writes are served where the deployment says so", func(t *testing.T) {
+		x := require.New(t)
+
+		c := config.ServerConfig{AllowGeneralWrites: true}
+		x.Nil(c.Closed(func(string) bool { return true }))
 	})
 	t.Run("what is said is given", func(t *testing.T) {
 		x := require.New(t)

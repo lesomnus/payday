@@ -12,24 +12,9 @@ import (
 	"github.com/lesomnus/payday/grpcx"
 )
 
-func TestGeneralWrite(t *testing.T) {
-	x := require.New(t)
-
-	x.True(grpcx.GeneralWrite("/go_app.HolderService/Patch"))
-	x.True(grpcx.GeneralWrite("/go_app.HolderService/Apply"))
-
-	x.False(grpcx.GeneralWrite("/go_app.HolderService/Add"))
-	x.False(grpcx.GeneralWrite("/go_app.HolderService/Get"))
-	x.False(grpcx.GeneralWrite("/go_app.HolderService/Erase"))
-	x.False(grpcx.GeneralWrite("/go_app.HolderService/List"))
-
-	// The name an app writes by hand for the thing it wants a caller to be
-	// able to do, which is implemented *with* Apply and is not it.
-	x.False(grpcx.GeneralWrite("/go_app.HolderService/Rename"))
-
-	// Not a prefix match on the service, either: a service whose name ends in
-	// the word is still a service.
-	x.False(grpcx.GeneralWrite("/go_app.PatchService/Add"))
+// general is what an app generates as `pd.GeneralWrite`, of one entity.
+func general(method string) bool {
+	return method == "/go_app.HolderService/Patch" || method == "/go_app.HolderService/Apply"
 }
 
 // call runs `method` through the interceptor and reports whether the handler
@@ -38,7 +23,7 @@ func call(t *testing.T, method string) (bool, error) {
 	t.Helper()
 
 	var ran bool
-	_, err := grpcx.ClosedUnary(grpcx.GeneralWrite)(
+	_, err := grpcx.ClosedUnary(general)(
 		t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method},
 		func(context.Context, any) (any, error) {
 			ran = true
@@ -64,6 +49,14 @@ func TestClosed(t *testing.T) {
 		x := require.New(t)
 
 		ran, err := call(t, "/go_app.HolderService/Add")
+		x.True(ran)
+		x.NoError(err)
+	})
+
+	t.Run("what is closed is what was named, and not what is called the same", func(t *testing.T) {
+		x := require.New(t)
+
+		ran, err := call(t, "/go_app.LoanService/Apply")
 		x.True(ran)
 		x.NoError(err)
 	})
