@@ -403,7 +403,7 @@ waiting. A persistent outage returns `ErrIssuerUnavailable`. Cancellation or
 a caller deadline returns the context error. An invalid ID token fails
 verification without a retry.
 
-Once the issuer has sent tokens, a failed check, file lock or write triggers
+Once the issuer has sent tokens for a sign-in, a failed check, file lock or write triggers
 a revocation attempt with its own ten-second deadline, even if the caller
 canceled. Handle the original error and also check
 `errors.Is(err, authoidc.ErrRevocationUnconfirmed)`. If true, tell the person
@@ -423,16 +423,33 @@ the first's renewal. Reusing a rotated token could end the entire login
 at an issuer that checks for reuse. On
 `invalid_grant`, the terminal forgets the login and returns
 `ErrNotSignedIn` so the command can ask for a new sign-in. An
-issuer that cannot be asked just then -- no answer, a 5xx, `temporarily_unavailable`
--- leaves the login as it is, and `Token` answers `ErrIssuerUnavailable`: the call
+issuer that cannot be asked just then -- no answer, a 5xx, `temporarily_unavailable`,
+or signing keys that cannot be fetched -- leaves the person signed in, and `Token` answers `ErrIssuerUnavailable`: the call
 fails `Unavailable` rather than `Unauthenticated`, which a client may try again. A
 `SignIn` of your own says the same by answering an error that is
 `ErrIssuerUnavailable`.
 
-If a renewal cannot be kept, the terminal attempts to revoke the returned
-tokens only when the issuer rotated the refresh token. Otherwise revoking
-either token could also end the grant still in the file. In this case
-the error also matches `ErrRevocationUnconfirmed`.
+Canceling a call ends a renewal the issuer has not begun to answer, and an
+issuer that had already rotated the refresh token may then refuse the one in the
+file. Once the answer has begun, the terminal reads, checks and stores it even
+if the caller has gone. That can hold a canceled command while the signing keys
+are fetched, for up to two calls to the issuer.
+
+What a failure after the answer leaves depends on what failed:
+
+| What failed | The login file | `Token` answers |
+| --- | --- | --- |
+| The signing keys could not be fetched | Keeps the login, with the new refresh token if it was rotated. | `ErrIssuerUnavailable` |
+| The answer is not an access token for the API | The same. | The reason |
+| The ID token was refused: its signature, client, access token or person | Left as it was. A rotated refresh token is revoked with its access token, which ends the login at the issuer: sign in again. | The reason |
+| The file could not be written | Left as it was. Nothing is revoked. | The file's error, and `ErrRevocationUnconfirmed` |
+
+In the first two rows the new access and ID tokens are not kept. `Terminal.State`
+says what it said before, and the next `Token` renews again and checks the ID
+token it gets. Nothing is revoked there because the new tokens and the login in the
+file are one grant, and ending either may end both. For the same reason a
+refused ID token revokes nothing when the refresh token was not rotated, and its
+error also matches `ErrRevocationUnconfirmed`.
 
 **Signing out** removes the local login and any pending request first, then
 tries to revoke the refresh token and the access token (RFC 7009) within

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -78,6 +79,43 @@ func (t *Terminal) replace(ctx context.Context, pub *published, old, now login, 
 	return ReplacementRevoked
 }
 
+// refusedIdToken is an ID token that was read and is not this login's: its
+// signature, or what it says. One whose keys could not be fetched was not
+// judged, and is another error.
+type refusedIdToken string
+
+func (e refusedIdToken) Error() string { return string(e) }
+
+// refresh asks for a renewal. ctx bounds the wait for the answer to begin, and
+// not the reading of it: by then the refresh token may be spent, and the answer
+// is the only copy of what replaces it. A ctx that ends before then may still
+// lose an answer that was on its way.
+func (t *Terminal) refresh(ctx context.Context, pub *published, token string) (*oauth2.Token, error) {
+	asked, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	begun := context.AfterFunc(ctx, cancel)
+	defer begun()
+
+	c := *t.disc.client
+	c.Transport = onAnswer{base: c.Transport, begun: func() { begun() }}
+
+	return t.oauth(pub, "").TokenSource(oidc.ClientContext(asked, &c), &oauth2.Token{RefreshToken: token}).Token()
+}
+
+// onAnswer says when an answer has begun to arrive.
+type onAnswer struct {
+	base  http.RoundTripper
+	begun func()
+}
+
+func (t onAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := t.base.RoundTrip(r)
+	if err == nil {
+		t.begun()
+	}
+	return res, err
+}
+
 // verifyID shares one key set between sign-ins and renewals. The issuer may
 // have spent the code already. Retry only a failed key fetch, once, with
 // the same ID token. A response body from the key endpoint can contain
@@ -103,7 +141,7 @@ func (t *Terminal) verifyID(ctx context.Context, pub *published, raw string) (*o
 			return nil, err
 		}
 		if *unfetched == nil {
-			return nil, errors.New("authoidc: the ID token does not verify")
+			return nil, refusedIdToken("authoidc: the ID token does not verify")
 		}
 		if errors.Is(*unfetched, ErrInsecureIssuer) {
 			return nil, ErrInsecureIssuer
@@ -128,13 +166,39 @@ func (t *Terminal) unkept(ctx context.Context, pub *published, tok *oauth2.Token
 	return t.discard(ctx, pub, tok, old, cause)
 }
 
-// A renewal that keeps the refresh token is still the old grant. Revoking
-// even its new access token can invalidate that grant at some issuers.
+// failedRenewal is what becomes of a renewal whose answer was not accepted. The
+// login in the file is of the same grant as the answer, so revoking the answer
+// can end that login: nothing is revoked, and a rotated refresh token is put in
+// the file in place of the one it spent.
+//
+// Only the refresh token is taken. The access token, its expiry and the ID token
+// stay as they were, and so does what [Terminal.State] says: the login is still
+// due a renewal, and the next [Terminal.Token] makes one and checks its ID token
+// against the last one that verified. With the new access token kept, a login
+// nobody checked would be presented until that token ran out.
+//
+// An ID token that was read and refused is the exception. An issuer that
+// answers one for somebody else, or that is not its own, is not one to keep a
+// login with, and a rotated refresh token is revoked. Where it was not rotated
+// it is the login in the file, which is left alone: revoking even the new access
+// token can end that grant at some issuers.
 func (t *Terminal) failedRenewal(ctx context.Context, pub *published, tok *oauth2.Token, old login, cause error) error {
-	if tok.RefreshToken == old.RefreshToken {
-		return errors.Join(cause, ErrRevocationUnconfirmed)
+	rotated := tok.RefreshToken != old.RefreshToken
+	var refused refusedIdToken
+	switch {
+	case errors.As(cause, &refused):
+		if !rotated {
+			return errors.Join(cause, ErrRevocationUnconfirmed)
+		}
+		return t.discard(ctx, pub, tok, old, cause)
+	case !rotated:
+		return cause
 	}
-	return t.discard(ctx, pub, tok, old, cause)
+	old.RefreshToken = tok.RefreshToken
+	if err := t.file.write(old); err != nil {
+		return errors.Join(cause, err, ErrRevocationUnconfirmed)
+	}
+	return cause
 }
 
 func (t *Terminal) discard(ctx context.Context, pub *published, tok *oauth2.Token, old login, cause error) error {
