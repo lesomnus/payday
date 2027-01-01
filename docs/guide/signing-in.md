@@ -768,7 +768,8 @@ Every `npm run dev` is one. Two things have to line up:
   `Access-Control-Allow-Credentials` for it. Write it as the browser sends it,
   `http://localhost:5173`, with no path and no `/` at the end. A server given
   anything else does not start, and the refusal says what to write. Nor does
-  one given `*`: it would let any page call as whoever is visiting it.
+  one given `*`: every page would be allowed to call with what cookie its
+  visitor's browser sends, and to sign that visitor in.
 - **The page** asks for it, on every call:
 
   ```js

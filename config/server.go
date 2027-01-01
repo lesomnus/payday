@@ -129,8 +129,9 @@ type HttpConfig struct {
 	//
 	// Each is written as a browser sends it, `http://localhost:5173`, and is
 	// compared whole. `*` is refused, and so is whatever no browser sends: a
-	// page on an origin named here calls with its visitor's cookie, so there is
-	// no way to say all of them. See [ServerConfig.Validate].
+	// page on an origin named here may call with the cookie its visitor's
+	// browser sends, and may sign that visitor in, so there is no way to say all
+	// of them. See [ServerConfig.Validate].
 	//
 	// It is not the wall and it is not authentication. It says which page may
 	// make the call; who is calling and what they may see is decided where it

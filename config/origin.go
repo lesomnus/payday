@@ -33,7 +33,7 @@ func checkOrigin(v string) error {
 	case "*":
 		// Not "any origin, without credentials" either: every answer to a named
 		// origin carries them, and that would be a second kind of answer.
-		return fmt.Errorf("%q would let every page on the internet call with its visitor's cookie; write the origin of each page that may call", v)
+		return fmt.Errorf("%q would let every page on the internet call, with whatever cookie the browser sends; write the origin of each page that may call", v)
 	case "null":
 		return fmt.Errorf("%q is what a browser says for any page that has no origin to say, a sandboxed frame of any site among them; write the origin of the page", v)
 	}

@@ -38,9 +38,10 @@ is the scheme's own (`:443`, `:80`). Whatever reads the configuration refuses it
 browser sends it; write "http://localhost:5173"`.
 
 Write what the refusal says. In place of `*`, name the origin of each page that
-calls. `*` let any page call with its visitor's cookie, and `null` any page in a
-sandboxed frame. The others matched no request, so a page on that origin was
-already being refused and begins to work.
+calls. `*` allowed every page to call with what cookie the browser sends -- a `Lax`
+one from another host of the same site, a `None` one from anywhere -- and to post a
+sign-in; `null` allowed the same to any page in a sandboxed frame. The others matched
+no request, so a page on that origin was already being refused and begins to work.
 
 An app that builds its `config.ServerConfig` in code meets the same refusal from
 `GrpcOptions`. In one that calls neither that nor `Validate`, `*` allows nobody.
