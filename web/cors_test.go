@@ -14,11 +14,13 @@ import (
 
 	"github.com/lesomnus/flob"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
 	"github.com/lesomnus/payday/asset"
 	"github.com/lesomnus/payday/auth/authsession"
 	"github.com/lesomnus/payday/config"
 	"github.com/lesomnus/payday/pdid"
+	"github.com/lesomnus/payday/web"
 )
 
 // preflight is what a browser asks before a request from a named origin that
@@ -186,5 +188,25 @@ func TestAPageMaySendEveryHeaderThePagePackageSends(t *testing.T) {
 	for name, at := range sent {
 		_, allowed := preflight(t, s, http.MethodPost, name)
 		x.Contains(allowed, name, "%s sends %s, and a page on a named origin is refused it at the preflight; if it is no header, it goes in notHeaders", at, name)
+	}
+}
+
+// TestAStarIsNoOrigin, in a configuration nothing validated: a page nobody
+// named is given none of the headers, in a preflight or in a call.
+func TestAStarIsNoOrigin(t *testing.T) {
+	m, err := web.New(config.ServerConfig{Http: config.HttpConfig{Origins: []string{"*"}}}, grpc.NewServer())
+	require.NoError(t, err)
+	m.HandleFunc("/hello", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+
+	for _, method := range []string{http.MethodOptions, http.MethodGet, http.MethodPost} {
+		for _, origin := range []string{"https://elsewhere.example", "null"} {
+			r := httptest.NewRequest(method, "/hello", nil)
+			r.Header.Set("Origin", origin)
+			w := httptest.NewRecorder()
+			m.ServeHTTP(w, r)
+			for h := range w.Header() {
+				require.NotContains(t, h, "Access-Control-", "%s from %s", method, origin)
+			}
+		}
 	}
 }
