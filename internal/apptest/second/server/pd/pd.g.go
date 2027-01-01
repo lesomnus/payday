@@ -8148,6 +8148,28 @@ func Cost(method string, req any) int {
 
 var _ grpcx.Cost = Cost
 
+// GeneralWrite reports whether a method is one of this app's general writes:
+// the generated Patch or Apply of an entity that has one. `Patch` takes a field
+// per property and `Apply` a patch document, and between them they can write
+// anything the schema holds, so a deployment closes them to callers unless it
+// says `server.allow_general_writes`:
+//
+//	WithUnary(grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))
+//
+// An RPC of the app's own is none of them, whatever it is called, and neither is
+// one of another app: a server with the services of two apps asks the function of
+// each.
+func GeneralWrite(method string) bool {
+	switch method {
+	case second.HolderService_Patch_FullMethodName,
+		second.NoteService_Patch_FullMethodName,
+		second.TenantService_Patch_FullMethodName:
+		return true
+	}
+
+	return false
+}
+
 // Resources serves the common Watch and Search API. project is required so custom read
 // layers cannot silently disappear from historical reads. The walled sink's
 // Sink.ResourceProjector handles its bare.Scope, its relations and declared

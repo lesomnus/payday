@@ -554,7 +554,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor()).
 		WithUnary(s.Searcher.Unary()...).
-		WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+		WithUnary(grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))
 	s.unary = grpcx.ChainUnary(chain.Unary)
 
 	// A certificate that cannot be read is a server that must not start, which

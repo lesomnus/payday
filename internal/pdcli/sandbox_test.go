@@ -147,7 +147,7 @@ func TestTheSandboxIsGoThatParsesAndNamesThisApp(t *testing.T) {
 
 	// The two doors: `box.dev` has what every call is asked, and
 	// `box.transport` what the deployment closes as well.
-	x.Contains(got, "append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed()))")
+	x.Contains(got, "append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))")
 	x.Contains(got, `gw.Door("dev", door(grpcx.ChainUnary(asked)))`)
 	x.Contains(got, "gw.Serve(ctx, door(unary))")
 
