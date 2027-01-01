@@ -1388,8 +1388,10 @@ is passed the same way. Nothing declares that it has background work; the ones
 that do are found. An error from `Spin` takes the process down and nil stops
 nothing else, so a pass that should be tolerated logs and answers nil:
 `spin.Tolerate("acme: a sweep", sweep)` is `sweep` doing that, silent about a
-shutdown. Without it one failed query ends the process. Why it is found rather
-than declared, and why giving up is fatal, is in
+shutdown. Without it one failed query ends the process. A pass that queries
+SQLite itself, and not through a server, says `interrupted` when a shutdown cuts
+it short, which reads as a failure: have it answer nil where `ctx.Err()` is not
+nil. Why it is found rather than declared, and why giving up is fatal, is in
 [background work](../runtime.md#6-background-work).
 
 The serve command passes `spin.WithLease` with the lease `spin.lease` built, and
