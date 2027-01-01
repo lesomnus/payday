@@ -375,9 +375,17 @@ between two runs as within one: a run that begins too soon after the last one
 asked waits out the rest of it first.
 
 The terminal doubles the polling interval after a transport failure, an
-issuer timeout or an HTTP 5xx without an OAuth error. It keeps that interval
-for the next run. Canceling a call or reaching the caller's deadline leaves
-the interval unchanged. Polling stops when the code expires.
+issuer timeout or an HTTP 5xx without an OAuth error, to 60 seconds at most, so a
+sign-in approved after an outage is found within about a minute. An interval the
+issuer asked for, at the start or with `slow_down`, is kept to even where it is
+longer. The terminal keeps the interval for the next run and does not shorten it
+when the issuer answers again: after an outage, the rest of that sign-in is polled
+at the slower pace. Canceling a call or reaching the caller's deadline leaves the
+interval unchanged.
+
+Polling stops when the code expires. If the doubled interval would skip past
+that, the terminal asks once more about five seconds before, or as soon after as
+the issuer's own interval allows.
 
 An explicit `temporarily_unavailable` stops the current run. Its error matches
 both `ErrIssuerUnavailable` and `ErrLoginPending`. Call `Finish` again later.

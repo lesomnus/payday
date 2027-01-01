@@ -166,6 +166,9 @@ be](runtime.md#7-what-payday-does-not-do).
   signs in again. An answer that has begun is [read and
   kept](guide/signing-in.md#signing-a-terminal-in-through-the-issuer) whatever
   becomes of the call.
+- **A device sign-in that was slowed down stays slow.** Polls the issuer does not
+  answer are spaced out to a minute, and its answering again does not bring them
+  closer. An approval after an outage can take that long to be noticed.
 - **`authoidc.Page` neither retries a sign-in nor chooses `prompt=none`.** The app
   asks for it with `WithAuthParams`, and decides in `WithRefused` what follows [a
   sign-in the issuer refused](guide/signing-in.md#signing-a-page-in-through-the-issuer).
