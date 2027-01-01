@@ -129,8 +129,11 @@ type HttpConfig struct {
 	// means is that a UI somewhere else -- which is every `npm run dev` -- has
 	// to be named.
 	//
-	// `["*"]` is every page on the internet, which is a thing to mean rather
-	// than to reach for.
+	// Each is written as a browser sends it, `http://localhost:5173`, and is
+	// compared whole. `*` is refused, and so is whatever no browser sends: a
+	// page on an origin named here may call with the cookie its visitor's
+	// browser sends, and may sign that visitor in, so there is no way to say all
+	// of them. See [ServerConfig.Validate].
 	//
 	// It is not the wall and it is not authentication. It says which page may
 	// make the call; who is calling and what they may see is decided where it
@@ -149,13 +152,11 @@ func (c HttpConfig) Serves() bool {
 }
 
 // Origin reports whether a browser at this origin may make a grpc-web call,
-// and is nothing when no origin was named.
+// and is nothing when no origin was named. A `*` is an origin no browser is at,
+// also in a configuration nothing validated.
 func (c HttpConfig) Origin() func(origin string) bool {
 	if len(c.Origins) == 0 {
 		return nil
-	}
-	if slices.Contains(c.Origins, "*") {
-		return func(string) bool { return true }
 	}
 
 	return func(v string) bool { return slices.Contains(c.Origins, v) }
@@ -262,6 +263,7 @@ func (c ServerConfig) Validate() error {
 		negative("max_recv_msg_size", c.MaxRecvMsgSize, "gRPC's own limit, 4 MiB"),
 		negative("max_send_msg_size", c.MaxSendMsgSize, "no limit"),
 		c.Limit.check(),
+		checkOrigins(c.Http.Origins),
 		c.Keepalive.check(),
 	)
 }

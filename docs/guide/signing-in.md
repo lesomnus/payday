@@ -790,8 +790,11 @@ of your own loses its `__Host-` the same way: give `WithCookie` the name for TLS
 Every `npm run dev` is one. Two things have to line up:
 
 - **The server** names the origin, in `server.http.origins`. payday then sends
-  `Access-Control-Allow-Credentials` for it. Never `*` — a browser refuses to
-  combine that with credentials, which is why the origin is echoed.
+  `Access-Control-Allow-Credentials` for it. Write it as the browser sends it,
+  `http://localhost:5173`, with no path and no `/` at the end. A server given
+  anything else does not start, and the refusal says what to write. Nor does
+  one given `*`: every page would be allowed to call with what cookie its
+  visitor's browser sends, and to sign that visitor in.
 - **The page** asks for it, on every call:
 
   ```js

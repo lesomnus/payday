@@ -110,6 +110,8 @@ func TestASignInIsPostedFromAPageOfThisApp(t *testing.T) {
 		{"a page with no origin to say", "null", "cross-site", nil, false},
 		{"a page with no origin to say, over plain HTTP", "null", "", nil, false},
 		{"a browser that says no origin", "", "cross-site", nil, false},
+		// Which a server refuses to start with; see [config.ServerConfig.Validate].
+		{"another site, where a star is named", "https://elsewhere.example", "cross-site", []string{"*"}, false},
 	} {
 		t.Run(v.what, func(t *testing.T) {
 			x := require.New(t)
