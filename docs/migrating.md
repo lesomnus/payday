@@ -28,6 +28,23 @@ experimental](#what-is-experimental), [what payday's own schema keeps for a
 client another app generated](#what-paydays-own-schema-keeps-for-a-client-another-app-generated),
 and how a rename is carried.
 
+## `server.http.origins` takes origins and nothing else
+
+**It applies to you** if `server.http.origins` has `*` or `null`, or a value that is
+not written as a browser sends an origin: with no scheme, with a `/`, a path or a
+query after the host, with a user, an upper-case host, a `*.` host, or the port that
+is the scheme's own (`:443`, `:80`). Whatever reads the configuration refuses it,
+`serve` among it: `http.origins: "http://localhost:5173/" is not an origin as a
+browser sends it; write "http://localhost:5173"`.
+
+Write what the refusal says. In place of `*`, name the origin of each page that
+calls. `*` let any page call with its visitor's cookie, and `null` any page in a
+sandboxed frame. The others matched no request, so a page on that origin was
+already being refused and begins to work.
+
+An app that builds its `config.ServerConfig` in code meets the same refusal from
+`GrpcOptions`. In one that calls neither that nor `Validate`, `*` allows nobody.
+
 ## v0.3.0 (2027-01-01)
 
 Upgrade the CLI and generator as described below. Applications with a

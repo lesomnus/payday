@@ -422,6 +422,10 @@ be](runtime.md#7-what-payday-does-not-do).
   span may be renamed with no entry in [Migrating](migrating.md). Alert on the
   gauge `payday.trail.checkpoint` and on what the guides name, and expect to look at
   the others when upgrading.
+- **An origin is named whole.** `server.http.origins` takes no `*`, neither for
+  every page nor for the subdomains of a host (`https://*.example.com`): the server
+  does not start. Name the origin of each page that may call. A page served from the
+  listener's own origin needs none.
 - **The order of the interceptors is not checked.** The limiter and the gate read
   who is calling from what `auth` put there. Before it, the limiter counts nobody
   and the gate decides nothing, with no error. Keep the order in

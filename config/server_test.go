@@ -140,11 +140,12 @@ func TestHttpConfig(t *testing.T) {
 		x.True(is("http://localhost:5173"))
 		x.False(is("https://somewhere.else"))
 	})
-	t.Run("a star is every page on the internet", func(t *testing.T) {
+	t.Run("a star is no page, validated or not", func(t *testing.T) {
 		x := require.New(t)
 
-		is := config.HttpConfig{Origins: []string{"*"}}.Origin()
-		x.True(is("https://anywhere.at.all"))
+		c := config.ServerConfig{Http: config.HttpConfig{Origins: []string{"*"}}}
+		x.ErrorContains(c.Validate(), `http.origins: "*" would let every page`)
+		x.False(c.Http.Origin()("https://anywhere.at.all"))
 	})
 }
 
