@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -125,6 +126,14 @@ func (w *watched) stop() error {
 func (b *built) watchCmd(t *testing.T, conn *grpc.ClientConn, args ...string) *watched {
 	t.Helper()
 
+	return b.watchInto(t, conn, nil, args...)
+}
+
+// watchInto is [built.watchCmd] with its answers written to out, and kept to be
+// read when that is nil.
+func (b *built) watchInto(t *testing.T, conn *grpc.ClientConn, out io.Writer, args ...string) *watched {
+	t.Helper()
+
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 
@@ -132,6 +141,9 @@ func (b *built) watchCmd(t *testing.T, conn *grpc.ClientConn, args ...string) *w
 
 	root := rooted(t, conn)
 	root.Writer = locked{&w.mu, &w.out}
+	if out != nil {
+		root.Writer = out
+	}
 	root.ErrWriter = locked{&w.mu, &w.err}
 	root.ReadCloser = io.NopCloser(strings.NewReader(""))
 
@@ -447,6 +459,30 @@ func (b *built) ends(until func(n int64) time.Time) *atomic.Int64 {
 	})
 
 	return opened
+}
+
+// full is a file on a disk with no room left.
+type full struct{}
+
+func (full) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+// TestRetryEndsWhenItsAnswerCannotBeWritten: the stream is there and the command is
+// what failed, so opening another only brings it back to the same write.
+func TestRetryEndsWhenItsAnswerCannotBeWritten(t *testing.T) {
+	x := require.New(t)
+	b, ctx := build(t)
+	b.sow(ctx, x, b.Tenant, 1, "arm-")
+	opened := b.ends(func(int64) time.Time { return time.Now().Add(time.Hour) })
+
+	w := b.watchInto(t, b.dialed(t, ctx), full{}, "robot", "watch", "--retry", "-o", "json", "@acme/arm-a")
+	select {
+	case err := <-w.done:
+		x.ErrorIs(err, syscall.ENOSPC)
+		x.EqualValues(1, opened.Load())
+		x.Empty(w.stderr())
+	case <-time.After(5 * time.Second):
+		x.Failf("the command kept opening a stream it cannot write", "%d times\n%s", opened.Load(), w.stderr())
+	}
 }
 
 // TestRetryGoesPastTheEndOfTheCredential is a terminal signed in through an

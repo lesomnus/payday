@@ -188,7 +188,8 @@ func (r *runner) watch(ctx context.Context, cmd *xli.Command, md protoreflect.Me
 		}()
 
 		// Stopped rather than ended: a signal or a cancelled context is the one
-		// ending somebody asked for, and the only one that is not a gap.
+		// ending somebody asked for. An answer that could not be printed is not a
+		// gap either, and [Reopening.After] tells it from one.
 		if ctx.Err() != nil {
 			return nil
 		}

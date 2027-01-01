@@ -2,7 +2,10 @@ package pdcmd_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"syscall"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/lesomnus/payday/auth/authoidc"
 	"github.com/lesomnus/payday/pdcmd"
 	"github.com/lesomnus/payday/pderr"
 )
@@ -28,8 +32,7 @@ func TestReopeningNeverRetriesARefusalOrCancellationByAccident(t *testing.T) {
 	for _, err := range []error{
 		context.Canceled,
 		fmt.Errorf("tail: %w", context.Canceled),
-		status.Error(codes.Canceled, "stopped"),
-		connect.NewError(connect.CodeCanceled, "stopped"),
+		connect.NewError(connect.CodeCanceled, "stopped").WithCause(context.Canceled),
 		connect.NewError(connect.CodePermissionDenied, "not allowed"),
 		connect.NewError(connect.CodeUnauthenticated, "credential expired"),
 		refusal(t, connect.CodeUnauthenticated, "app", pderr.CredentialExpired),
@@ -43,6 +46,124 @@ func TestReopeningNeverRetriesARefusalOrCancellationByAccident(t *testing.T) {
 		_, again := policy.After(pdcmd.Opening{Err: err, Received: 1, Lasted: time.Hour})
 		require.False(t, again, "%v", err)
 	}
+}
+
+// What ended is told from who read it: an error that is neither transport's is the
+// command's own, whether or not anything had arrived.
+func TestReopeningReadsOnlyAnEndedStreamAsAGap(t *testing.T) {
+	const quarter = 250 * time.Millisecond
+	plain := errors.New("the connection went")
+	for _, tc := range []struct {
+		what  string
+		o     pdcmd.Opening
+		again bool
+	}{
+		{"an error of the command's", pdcmd.Opening{Err: plain}, false},
+		{"a full disk", pdcmd.Opening{Err: fmt.Errorf("write: %w", syscall.ENOSPC)}, false},
+		{"no sign-in, as it is", pdcmd.Opening{Err: authoidc.ErrNotSignedIn}, false},
+		{"an issuer that is away, as it is", pdcmd.Opening{Err: authoidc.ErrIssuerUnavailable}, false},
+		{"an issuer that is away, as a status", pdcmd.Opening{Err: authoidc.CredentialsError(authoidc.ErrIssuerUnavailable)}, true},
+		{"no error", pdcmd.Opening{}, true},
+		{"EOF", pdcmd.Opening{Err: io.EOF}, true},
+		{"a wrapped EOF", pdcmd.Opening{Err: fmt.Errorf("decode: %w", io.EOF)}, true},
+		{"EOF as Connect says it", pdcmd.Opening{Err: connect.NewError(connect.CodeUnknown, "EOF").WithCause(io.EOF)}, true},
+		{"a deadline", pdcmd.Opening{Err: context.DeadlineExceeded}, true},
+		{"a status", pdcmd.Opening{Err: status.Error(codes.Unavailable, "gone")}, true},
+		{"a Connect error", pdcmd.Opening{Err: connect.NewError(connect.CodeUnavailable, "gone")}, true},
+		{"cut by a peer", pdcmd.Opening{Err: status.Error(codes.Canceled, "RST_STREAM")}, true},
+		{"reset under Connect", pdcmd.Opening{Err: connect.NewError(connect.CodeCanceled, "reset").WithCause(syscall.ECONNRESET)}, true},
+		{"another transport's, with its code", pdcmd.Opening{Err: plain, Code: codes.Unavailable}, true},
+		{"another transport's, with its reason", pdcmd.Opening{Err: plain, Reason: pderr.FellBehind}, true},
+		{"another transport's refusal", pdcmd.Opening{Err: io.EOF, Code: codes.PermissionDenied}, false},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			for _, n := range []int{0, 1} {
+				o := tc.o
+				o.Received = n
+				var policy pdcmd.Reopening
+				wait, again := policy.After(o)
+				require.Equal(t, tc.again, again, "received %d", n)
+				if again {
+					require.Equal(t, quarter, wait)
+				}
+			}
+		})
+	}
+}
+
+// The wait is when and not whether, and both transports carry it.
+func TestReopeningWaitsAsLongAsTheServerSaid(t *testing.T) {
+	const quarter = 250 * time.Millisecond
+	asStatus := func(err error) error { return fmt.Errorf("tail: %w", err) }
+	asConnect := func(err error) error {
+		s := status.Convert(err)
+		e := connect.NewError(connect.Code(s.Code()), s.Message())
+		for _, d := range s.Proto().GetDetails() {
+			v, err := connectproto.NewErrorDetail(d)
+			require.NoError(t, err)
+			e = e.WithDetail(v)
+		}
+		return fmt.Errorf("tail: %w", e)
+	}
+	for name, as := range map[string]func(error) error{"gRPC": asStatus, "Connect": asConnect} {
+		t.Run(name, func(t *testing.T) {
+			x := require.New(t)
+			limited := pderr.Refusef(pderr.RateLimited, "too many calls")
+			first := func(err error, received int) (time.Duration, bool) {
+				var policy pdcmd.Reopening
+				return policy.After(pdcmd.Opening{Err: as(err), Received: received})
+			}
+			again := func(want time.Duration, err error, received int) {
+				t.Helper()
+				wait, ok := first(err, received)
+				x.True(ok)
+				x.Equal(want, wait)
+			}
+			ends := func(err error) {
+				t.Helper()
+				_, ok := first(err, 0)
+				x.False(ok)
+			}
+
+			again(30*time.Second, pderr.After(30*time.Second, limited), 0)
+			again(quarter, pderr.After(100*time.Millisecond, limited), 0)
+			again(quarter, limited, 0)
+			again(30*time.Second, pderr.After(30*time.Second, pderr.Refusef(pderr.CredentialChanged, "changed")), 1)
+
+			// The policy's own goes on doubling under it.
+			var policy pdcmd.Reopening
+			for _, tc := range []struct {
+				err  error
+				want time.Duration
+			}{
+				{limited, quarter},
+				{pderr.After(30*time.Second, limited), 30 * time.Second},
+				{pderr.After(100*time.Millisecond, limited), 4 * quarter},
+			} {
+				wait, ok := policy.After(pdcmd.Opening{Err: as(tc.err)})
+				x.True(ok)
+				x.Equal(tc.want, wait)
+			}
+
+			ends(pderr.After(time.Second, status.Error(codes.PermissionDenied, "no")))
+			ends(pderr.Refusef(pderr.TooLarge, "too large"))
+			ends(pderr.After(time.Second, pderr.Refusef(pderr.TooLarge, "too large")))
+
+			// A reason of a newer server is none, and its code is still read.
+			newer := func(c codes.Code) error {
+				s, err := status.New(c, "newer").WithDetails(&errdetails.ErrorInfo{Reason: "ANOTHER_REASON", Domain: pderr.Domain})
+				x.NoError(err)
+				return s.Err()
+			}
+			again(quarter, newer(codes.Unavailable), 0)
+			again(time.Second, pderr.After(time.Second, newer(codes.Unavailable)), 0)
+			ends(newer(codes.PermissionDenied))
+		})
+	}
+
+	var policy pdcmd.Reopening
+	_, ok := policy.After(pdcmd.Opening{Code: codes.Unavailable, Reason: "ANOTHER_REASON"})
+	require.True(t, ok)
 }
 
 func TestReopeningUsesTheSamePolicyAcrossTransports(t *testing.T) {
