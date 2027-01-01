@@ -241,7 +241,7 @@ so nothing should compare one.
 | `NO_DIRECT_UPLOAD` | `FailedPrecondition` | a file goes straight to the deployment's file store, and [the store will not take it](files.md#a-bucket-that-will-not-sign) | do not ask again, nor send the bytes elsewhere: say that files cannot be uploaded now, and tell whoever runs the server |
 | `NO_TENANT` | `FailedPrecondition` | the caller is in no tenant, and this is served in one | join one, or name the tenant where the call takes a name |
 | `TOO_MANY_READABLE` | `FailedPrecondition` | the caller may read more rows than a `List` that names none [is narrowed by](relationships.md#a-list-that-names-no-rows) | name the rows |
-| `RATE_LIMITED` | `ResourceExhausted` | the caller asks faster than it may | wait as long as it says, and send the same call |
+| `RATE_LIMITED` | `ResourceExhausted` | the caller asks faster than it may | wait as long as it says, and send the same call; [`pdcmd.Reopening`](commands.md#reopening-a-stream) does for a stream |
 | `FELL_BEHIND` | `ResourceExhausted` | the stream was ended, because its subscriber did not keep up or the broker lost its place | open it again at once, and reconcile |
 | `TOO_LARGE` | `ResourceExhausted` | the message or the upload is larger than the server takes | send less |
 | `CALL_TOO_COSTLY` | `InvalidArgument` | one call counts as more calls than a caller may make at once | fewer items in each call |
@@ -295,7 +295,8 @@ if pderr.ReasonOf(err) == pderr.PatchTestFailed {
 ```
 
 A server newer than its caller may answer a reason the caller does not know.
-Treat it as none: the code still says what kind of refusal it is.
+Treat it as none: the code still says what kind of refusal it is. That is what
+[`pdcmd.Reopening`](commands.md#reopening-a-stream) does.
 
 A layer of yours refuses for one of these with `pderr.Refusef(pderr.RowInUse,
 "...")`, which answers the reason's code. For a cause of your app's own, put an
