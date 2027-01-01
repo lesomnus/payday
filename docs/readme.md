@@ -9,6 +9,7 @@ comments, which are where the detail actually lives.
 | | |
 | --- | --- |
 | [Permissions and the wall](guide/permissions.md) | who sees what, and where each part of that answer is enforced. **Start here** |
+| [Read-only method policies](guide/file-policy.md) | roles, groups and bindings read from a file rather than the app's database, reloaded whole, and telling the holders of a role something |
 | [Declaring an entity](guide/schema.md) | the options, the field numbers, `list:` and `watch:`, and everything generation refuses |
 | [Admission](guide/admission.md) | refuse a write using its request, previous row, person and device |
 | [Ask a relationship engine](guide/relationships.md) | SpiceDB, OpenFGA and the like: one adapter for who may read and write which rows, installed on the sink; and where else an answer goes -- the rows of a set, the resource stream, a list with no container -- and what it does not cover |
@@ -18,12 +19,14 @@ comments, which are where the detail actually lives.
 | [Commands on your binary](guide/commands.md) | `get`/`list`/`watch`/`add`/`patch`/`erase` where the schema declared them, mounted wherever the app puts them, the output formats, aliases and hidden commands, and a command for an RPC of your own |
 | [Walk every page in Go](guide/paging.md) | lazy iteration over generated List methods on a server or gRPC client |
 | [Resource events](guide/resources.md) | the shared Watch API, CEL filters and mutation images, and where Search is wired |
+| [Route live subscriptions with NATS](guide/nats.md) | a broker that sends a change only to the replicas that want it: connecting a deployment, recovering after a gap, and its capacity |
 | [More than one proto package](guide/packages.md) | `option (payday.app)`, and two apps linked into one process |
 | [Refusals](guide/errors.md) | a field-level error, from the server to a form field |
 | [Files](guide/files.md) | a file a row refers to: uploaded over HTTP and never through an RPC, claimed by digest for the row's tenant, downloaded by the URL the row keeps; the config, the two methods a policy is asked about, what the requests go through, and the limits that are decisions |
 | [Putting a login in front of an app](guide/signing-in.md) | browser sessions, [command-line sign-in and renewal](guide/signing-in.md#signing-a-terminal-in-through-the-issuer), [implementing a CLI login](guide/commands.md#11-a-credential-of-your-own), and when you need an identity provider |
 | [Accepting an SSO access token](guide/access-tokens.md) | RFC 9068 verification, scopes and external directory subjects |
 | [Requiring a recent sign-in](guide/fresh-authentication.md) | authentication facts, approval freshness and separate person/device evidence |
+| [Work at a shared device, or through an agent](guide/representing.md) | a call made by one credential for somebody else: verifying a presence or a delegation, whose permissions apply, shift changes, and work that arrives late |
 | [One sign-in, many tenants](guide/accounts.md) | holders that are memberships of an account: the field that names it, resolving a call to one membership by the tenant it names, and the methods an account calls as itself, which read what they declare and nothing else |
 | [What the operator keeps about a tenant](guide/operator.md) | a plan, a contract, how long its history lasts: an entity the tenant reads and only the operator writes |
 | [Keeping a past](guide/past.md) | an app's events and facts: declaring them, the messages an event holds, the lock that keeps old events readable, recording an operation and the facts it writes, reading them at a moment as known now or then, saying what happened in the reader's language, correcting them, taking a reason out, and letting them go by the tenant's window |
@@ -31,6 +34,7 @@ comments, which are where the detail actually lives.
 | [Measuring what a tenant holds](guide/meters.md) | meters declared in the schema and what generation holds them to, the ones an app writes, the reader and its schedule, reading a tenant before it is destroyed, the sink, and the convention for flows |
 | [What a tenant is entitled to](guide/entitlements.md) | opting in, what a grant is, reading the copy in the write's transaction -- a limit locked so two writes cannot both pass it -- the follower that keeps it, a source that cannot be reached, the trail, the tenant's lifecycle, and what a source serves |
 | [Testing](guide/testing.md) | the harness, the two seams, and golden files |
+| [Upgrading](guide/upgrading.md) | `pd upgrade`: the versions payday needs of a page's packages, what moves together, moving payday itself, and Renovate |
 
 ## References
 
@@ -44,6 +48,7 @@ comments, which are where the detail actually lives.
 | [The browser](client.md) | the transports, the sandbox, and the client replica |
 | [What a server owes a page](conformance.md) | what another implementation of payday has to keep, so that a page runs on it unchanged, and how that is judged |
 | [Notifications](notify.md) | Topic keys, app policies, lazy receipts, and the notification RPCs |
+| [Routing live changes](watch-routing.md) | what an open stream is promised with and without the outbox, how far behind a subscriber may be, and what a broker may narrow |
 
 ---
 
