@@ -52,6 +52,24 @@ grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite))
 - `ServerConfig.Guard` leaves `resource.Guard.Closed` unset. It is asked only of
   reads, so nothing changes unless you read the field.
 
+## `pdcmd.Reopening` ends on an error that is no transport's
+
+**It applies to you** if your app calls `pdcmd.Reopening.After`. An error that is
+not `nil`, `io.EOF`, `context.DeadlineExceeded`, a gRPC status or a Connect error
+ends the stream, where it was opened again. It compiles as it was, and shows as a
+command that ends at the first cut.
+
+- For a transport of your own, give `Opening.Code` the equivalent gRPC code, or
+  `Opening.Reason` the payday reason.
+- In a Connect app, pass the error of obtaining a credential through
+  `authoidc.CredentialsError`. A bare `authoidc.ErrIssuerUnavailable` ends the
+  stream.
+- The code `Canceled` opens the stream again, and only `context.Canceled` ends it.
+  If you cancel a context inside the one your loop checks, check that one too.
+- The delay can be longer than eight seconds, when the server says so.
+
+[Reopening a stream](guide/commands.md#reopening-a-stream) has the whole rule.
+
 ## v0.3.0 (2027-01-01)
 
 Upgrade the CLI and generator as described below. Applications with a

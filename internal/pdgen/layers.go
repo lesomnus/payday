@@ -562,15 +562,15 @@ func (s *Schema) edgesBehind(v *Entity) bool {
 // row in another tenant.
 //
 // `/Patch` is closed at the transport in most deployments (`pd.GeneralWrite`),
-// and that is not a reason to leave this out. `AllowGeneralWrites`
-// is one line of configuration; an app's own command tree may build a server
-// without the interceptor; and an app that adds a narrow write of its own has a
-// second door onto the same column. This is the reading a rule about a **row**
-// keeps, rather than the one a rule about a *transport* keeps -- and it is the
-// same argument an app on this framework already wrote down about `Role.Patch`
-// and `ApiKey.Patch`, which ask their own question in the layer *precisely so
-// that the setting is a decision about the API rather than about who may become
-// the administrator*.
+// and that is not a reason to leave this out. `AllowGeneralWrites` is one line
+// of configuration; an app's own command tree may build a server without the
+// interceptor; and an app that adds a narrow write of its own has a second
+// door onto the same column. This is the reading a rule about a **row** keeps,
+// rather than the one a rule about a *transport* keeps -- and it is the same
+// argument an app on this framework already wrote down about `Role.Patch` and
+// `ApiKey.Patch`, which ask their own question in the layer *precisely so that
+// the setting is a decision about the API rather than about who may become the
+// administrator*.
 //
 // # Only the ones that can move
 //
