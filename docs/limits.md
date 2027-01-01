@@ -669,6 +669,11 @@ be](runtime.md#7-what-payday-does-not-do).
 
 ## Dependencies
 
+- **The page's package is installed with npm or pnpm, and not with Yarn.**
+  `@lesomnus/payday` carries `@protobuf-orm/runtime` inside it, built from a git
+  commit, because that runtime is not on npm. npm and pnpm use the copy. Yarn
+  looks for the runtime on the registry instead and the install fails. That holds
+  until the runtime is published.
 - **The generators' runtime is not held to the generator.** The generated servers
   use protobuf-orm's ent runtime, a module of its own, and an app's `go.mod` may
   take a newer one than payday was tested with. `pd doctor` compares

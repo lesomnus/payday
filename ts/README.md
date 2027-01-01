@@ -27,6 +27,10 @@ swap back in.
 npm install @lesomnus/payday
 ```
 
+npm and pnpm install it. Yarn does not: the package carries
+`@protobuf-orm/runtime`, which is not on npm, and Yarn looks for it there instead
+of using the copy.
+
 ## The identifier
 
 ```ts

@@ -232,10 +232,12 @@ To try a page against a payday that is not on npm yet, pack it from a checkout o
 payday, and install the file in the app's `ts`:
 
 ```sh
-(cd <payday>/ts && npm ci && npm pack --pack-destination /tmp)
+(cd <payday> && npm --prefix ts ci && ./scripts/pack-ts.sh /tmp)
 cd ts && npm install /tmp/lesomnus-payday-*.tgz
 ```
 
+The script runs `npm pack`, with the runtime the package carries named in its
+manifest by version and not by commit, so that the app's `npm ls --all` passes.
 `npm pack` checks, tests and builds the package first (`prepack`), and a test
 reads `internal/vectors` beside `ts`, so it needs the whole checkout and not a
 copy of `ts` alone. The install writes the file's path into `package.json` and
