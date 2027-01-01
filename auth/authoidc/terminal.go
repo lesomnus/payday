@@ -614,20 +614,20 @@ func (t *Terminal) accept(ctx context.Context, pub *published, tok *oauth2.Token
 			return login{}, err
 		}
 		if err := party(id, t.config.ClientId); err != nil {
-			return login{}, errors.New("authoidc: " + err.Error())
+			return login{}, refusedIdToken("authoidc: " + err.Error())
 		}
 		if nonce != "" && subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(nonce)) != 1 {
-			return login{}, errors.New("authoidc: the ID token's nonce is not this sign-in's")
+			return login{}, refusedIdToken("authoidc: the ID token's nonce is not this sign-in's")
 		}
 		if id.AccessTokenHash != "" && id.VerifyAccessToken(tok.AccessToken) != nil {
-			return login{}, errors.New("authoidc: the ID token's at_hash is not the access token's")
+			return login{}, refusedIdToken("authoidc: the ID token's at_hash is not the access token's")
 		}
 		if id.Subject == "" {
-			return login{}, errors.New("authoidc: the ID token names nobody")
+			return login{}, refusedIdToken("authoidc: the ID token names nobody")
 		}
 		// OIDC Core §12.2: a renewal is of the same person.
 		if subject != "" && id.Subject != subject {
-			return login{}, errors.New("authoidc: the renewed ID token names somebody else")
+			return login{}, refusedIdToken("authoidc: the renewed ID token names somebody else")
 		}
 	}
 
@@ -666,8 +666,13 @@ func subjectOf(raw string) string {
 // login, or the issuer would not renew it -- in which case the file is
 // removed, since what it holds will not work again. [ErrIssuerUnavailable]
 // when the issuer could not be asked to renew it just now: it did not answer,
-// or answered 5xx or `temporarily_unavailable`, and the login is kept for the
-// next try.
+// or answered 5xx or `temporarily_unavailable`, or its signing keys could not be
+// fetched to check what it answered. The login is kept for the next try.
+//
+// A ctx that ends before the issuer answers a renewal ends it. Once the answer
+// has begun, it is read, checked and kept whatever becomes of ctx, each call to
+// the issuer within [IssuerTimeout]: an issuer that rotates refresh tokens has
+// spent the one in the file, and the answer is the only copy of the next.
 func (t *Terminal) Token(ctx context.Context) (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -705,7 +710,7 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 		}
 		return "", fmt.Errorf("%w: %w", ErrIssuerUnavailable, err)
 	}
-	tok, err := t.oauth(pub, "").TokenSource(t.disc.context(ctx), &oauth2.Token{RefreshToken: v.RefreshToken}).Token()
+	tok, err := t.refresh(ctx, pub, v.RefreshToken)
 	if err != nil {
 		var re *oauth2.RetrieveError
 		switch {
@@ -717,6 +722,8 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 		}
 		return "", errors.New("authoidc: the login could not be renewed: " + retrieved(err))
 	}
+	// The issuer has answered: see refresh.
+	ctx = context.WithoutCancel(ctx)
 	// A refresh token the issuer did not rotate is the one there was.
 	if tok.RefreshToken == "" {
 		tok.RefreshToken = v.RefreshToken
@@ -730,7 +737,9 @@ func (t *Terminal) Token(ctx context.Context) (string, error) {
 	}
 	nv.Device = v.Device
 	if err := t.file.write(nv); err != nil {
-		return "", t.failedRenewal(ctx, pub, tok, v, err)
+		// The file still says what it said, and an issuer that lets the token
+		// there be used again renews it. Revoking would end that one too.
+		return "", errors.Join(err, ErrRevocationUnconfirmed)
 	}
 
 	return nv.AccessToken, nil
