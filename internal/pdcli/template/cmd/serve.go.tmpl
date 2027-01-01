@@ -365,7 +365,7 @@ func (s *Server) Grpc(ctx context.Context, c Config, opts ...grpc.ServerOption) 
 		With(s.accessed().Interceptor()).
 		With(gate.Interceptor(s.Policy)).
 		With(s.Watch.Interceptor()).
-		WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+		WithUnary(grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))
 	s.unary = grpcx.ChainUnary(chain.Unary)
 
 	os := append(opts, chain.ServerOptions()...)

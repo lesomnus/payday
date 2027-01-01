@@ -561,8 +561,8 @@ func (s *Schema) edgesBehind(v *Entity) bool {
 // their own with no edge at all, or a harmless one, and then patches it onto a
 // row in another tenant.
 //
-// `/Patch` is closed at the transport by `grpcx.GeneralWrite` in most
-// deployments, and that is not a reason to leave this out. `AllowGeneralWrites`
+// `/Patch` is closed at the transport in most deployments (`pd.GeneralWrite`),
+// and that is not a reason to leave this out. `AllowGeneralWrites`
 // is one line of configuration; an app's own command tree may build a server
 // without the interceptor; and an app that adds a narrow write of its own has a
 // second door onto the same column. This is the reading a rule about a **row**
@@ -581,7 +581,7 @@ func (s *Schema) edgesBehind(v *Entity) bool {
 //
 // # And `Apply`, which is the same door
 //
-// `Apply` writes what a patch document says, and `GeneralWrite` closes it
+// `Apply` writes what a patch document says, and a deployment closes it
 // beside `Patch` for the same reason: between them they can write anything
 // the schema holds. A document names the row an edge points at by its **key**
 // -- `cell.id`, which is the column itself -- and the server behind writes that

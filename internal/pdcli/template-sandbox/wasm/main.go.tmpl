@@ -211,7 +211,7 @@ func main() {
 	// And then what the deployment closes, which for a sandbox that configures
 	// nothing is `Patch` and `Apply`: the process closes them at the same place,
 	// last, so a screen that works in the page works against the process.
-	unary := grpcx.ChainUnary(append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed())))
+	unary := grpcx.ChainUnary(append(slices.Clone(asked), grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite))))
 
 	// The files, to the page: the handler `serve.go` mounts at
 	// `assets.path`, served over the connection the calls take, since a page

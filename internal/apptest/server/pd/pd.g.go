@@ -14478,6 +14478,17 @@ func (s guardedJob) Erase(ctx context.Context, req *apptest.JobRef) (*apptest.Jo
 	return s.JobServiceServer.Erase(ctx, req)
 }
 
+func (s guardedJob) Apply(ctx context.Context, req *apptest.JobRef) (*apptest.Job, error) {
+	if err := gate.Direct(ctx, apptest.JobService_Apply_FullMethodName); err != nil {
+		return nil, err
+	}
+	if err := gate.AsAccount(ctx, apptest.JobService_Apply_FullMethodName, AccountMethod); err != nil {
+		return nil, err
+	}
+
+	return s.JobServiceServer.Apply(ctx, req)
+}
+
 // guardedMachine enforces method declarations on in-process calls too.
 type guardedMachine struct{ apptest.MachineServiceServer }
 
@@ -20200,6 +20211,11 @@ func (s interceptJob) Erase(ctx context.Context, req *apptest.JobRef) (*apptest.
 		apptest.JobService_Erase_FullMethodName, req, s.JobServiceServer.Erase)
 }
 
+func (s interceptJob) Apply(ctx context.Context, req *apptest.JobRef) (*apptest.Job, error) {
+	return grpcx.RunUnary(ctx, s.unary, s.JobServiceServer,
+		apptest.JobService_Apply_FullMethodName, req, s.JobServiceServer.Apply)
+}
+
 func (s Intercept) Machine() apptest.MachineServiceServer {
 	return interceptMachine{s, s.Next().Machine()}
 }
@@ -24218,6 +24234,45 @@ func Cost(method string, req any) int {
 }
 
 var _ grpcx.Cost = Cost
+
+// GeneralWrite reports whether a method is one of this app's general writes:
+// the generated Patch or Apply of an entity that has one. `Patch` takes a field
+// per property and `Apply` a patch document, and between them they can write
+// anything the schema holds, so a deployment closes them to callers unless it
+// says `server.allow_general_writes`:
+//
+//	WithUnary(grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))
+//
+// An RPC of the app's own is none of them, whatever it is called, and neither is
+// one of another app: a server with the services of two apps asks the function of
+// each.
+func GeneralWrite(method string) bool {
+	switch method {
+	case apptest.CellService_Apply_FullMethodName,
+		apptest.FactService_Patch_FullMethodName,
+		apptest.FleetService_Patch_FullMethodName,
+		apptest.FleetService_Apply_FullMethodName,
+		apptest.HolderService_Patch_FullMethodName,
+		apptest.HolderService_Apply_FullMethodName,
+		apptest.JobService_Patch_FullMethodName,
+		apptest.JointService_Patch_FullMethodName,
+		apptest.MachineService_Patch_FullMethodName,
+		apptest.PairingService_Patch_FullMethodName,
+		apptest.PlateService_Patch_FullMethodName,
+		apptest.PlateService_Apply_FullMethodName,
+		apptest.ReadingService_Patch_FullMethodName,
+		apptest.RobotService_Patch_FullMethodName,
+		apptest.RobotService_Apply_FullMethodName,
+		apptest.SealService_Patch_FullMethodName,
+		apptest.StintService_Patch_FullMethodName,
+		apptest.TenantService_Patch_FullMethodName,
+		apptest.ThingService_Patch_FullMethodName,
+		apptest.ThingService_Apply_FullMethodName:
+		return true
+	}
+
+	return false
+}
 
 // Resources serves the common Watch and Search API. project is required so custom read
 // layers cannot silently disappear from historical reads. The walled sink's

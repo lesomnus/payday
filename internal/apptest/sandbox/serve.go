@@ -22,7 +22,7 @@ import (
 // process, which closes them at the same place, last, once the caller and the
 // policy have been asked.
 func Chain(s *cmd.Server, c cmd.Config) grpcx.Chain {
-	return DevChain(s).WithUnary(grpcx.ClosedUnary(c.Server.Closed()))
+	return DevChain(s).WithUnary(grpcx.ClosedUnary(c.Server.Closed(pd.GeneralWrite)))
 }
 
 // DevChain is what a call on the page's `dev` door passes through, in the order
