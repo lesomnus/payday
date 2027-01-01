@@ -3,40 +3,17 @@
 A framework for gRPC applications: declare an entity once, and what follows from
 it is generated rather than remembered.
 
-- [**Permissions and the wall**](docs/guide/permissions.md) — who sees what, and
+Read first:
+
+- [Permissions and the wall](docs/guide/permissions.md) — who sees what, and
   where each part of that answer is enforced. Start here.
-- [**Read-only method policies**](docs/guide/file-policy.md) — roles, groups,
-  bindings and safe reloads from a shared source.
-- [**Declaring an entity**](docs/guide/schema.md) — the options, the field
-  numbers, `list:` and `watch:`, and everything generation refuses.
-- [**The server**](docs/guide/server.md) — the stack and why it is ordered that
-  way, writing a layer, the interceptors, configuration, the commands.
-- [**The page**](docs/guide/client.md) — reads that keep themselves current,
-  writes that need no invalidation rule, and what persists across a reload.
-- [**Adding notifications**](docs/guide/notifications.md) — named and resource
-  Topics, app-defined readers, and read state that stays current across clients.
-- [**Measuring what a tenant holds**](docs/guide/meters.md) — meters declared in
-  the schema and held to it, measured tenant by tenant and handed to a billing
-  service's client; and the convention for what happens over time.
-- [**What a tenant is entitled to**](docs/guide/entitlements.md) — a copy of a
-  billing service's grants in the app's own database, kept by a loop that
-  follows it, and read inside the transaction of the write it decides.
-- [**One sign-in, many tenants**](docs/guide/accounts.md) — holders that are
-  memberships of an identity provider's account, a call served as the one it
-  names, and the few an account makes as itself, outside every tenant.
-- [**Commands on your binary**](docs/guide/commands.md) — `get`, `list`,
-  `watch`, `add`, `patch` and `erase` for every entity, from a `Connector` that
-  says how to reach the deployment, mounted wherever the app puts them; the
-  output formats, the words a command answers to, and a command for an RPC of
-  your own.
-- [docs/](docs/) — the rest: [keeping a past](docs/guide/past.md),
-  [more than one proto package](docs/guide/packages.md),
-  [refusals](docs/guide/errors.md), [files](docs/guide/files.md),
-  [signing somebody in](docs/guide/signing-in.md),
-  [testing](docs/guide/testing.md) and [upgrading](docs/guide/upgrading.md), and the
-  references behind all of it — [the runtime](docs/runtime.md),
-  [tenancy](docs/tenancy.md), [the generation contract](docs/schema.md),
-  [the browser](docs/client.md).
+- [Declaring an entity](docs/guide/schema.md) — what the schema says, and
+  everything generation refuses.
+- [The server](docs/guide/server.md) — the stack, writing a layer, configuration.
+- [The page](docs/guide/client.md) — reads that keep themselves current.
+- [Known limits](docs/limits.md) — how far each part goes.
+
+Every guide and reference is listed in [the documentation](docs/readme.md).
 
 ```sh
 $ go get -tool github.com/lesomnus/payday/cmd/pd
@@ -129,23 +106,19 @@ app.
 
 ## Layout
 
+The packages to begin with, and not all there are:
+[the runtime](docs/runtime.md#2-the-packages) lists every one.
+
 | | |
 | --- | --- |
 | [`pdid`](pdid) | the identifier, its domain, and the registry generated code fills |
-| [`slug`](slug) | `@acme/arm-01#robot` — the human-readable way to name a row |
 | [`frame`](frame) | who a request is from, and what they may see |
 | [`auth`](auth) | reading a credential: a header, a certificate, a token |
 | [`gate`](gate) | what a caller may do, and the seam a deployment injects |
-| [`account`](account) | a call of an account served as one of its memberships, or as itself |
 | [`audit`](audit) | the trail, written in the transaction that changed something |
 | [`tx`](tx) | several writes in one transaction |
 | [`watch`](watch) · [`spin`](spin) | publishing what changed, and the loops that do it |
-| [`meter`](meter) | what each tenant holds, measured and handed to a billing service's client |
-| [`entitle`](entitle) | what each tenant is entitled to, copied from a source of grants and read in the write's transaction |
 | [`web`](web) · [`serve`](serve) | the port a browser reaches, and every port answered on and stopped |
-| [`version`](version) | refusing a server whose payday moved |
-| [`rename`](rename) · [`valid`](valid) | what a migration asks of a database before it finds a table, a column or an index by name: what was renamed moved first, an index left invalid refused, and a column nothing writes that takes no row without a value refused |
-| [`tables`](tables) | whose the rows of each table are, for an app that purges or exports a tenant |
 | [`config`](config) · [`grpcx`](grpcx) · [`pderr`](pderr) | what an app was configured with, how it is served, how it refuses |
 | [`ts`](ts) | [`@lesomnus/payday`](https://www.npmjs.com/package/@lesomnus/payday) — the client half |
 | [`cmd/pd`](cmd/pd) | `new`, `gen`, `entity`, `sandbox`, `doctor`, `upgrade`, `versions`, `buf` |
