@@ -777,11 +777,19 @@ jobs:
       # above. Packed rather than linked: a linked package resolves its own
       # imports from its own directory, so `react` -- an optional peer -- looks
       # absent and the bundler stubs it out. An install is what an app has.
+      #
+      # Packed and checked by what a release is packed and checked by
+      # (`npm.yaml`), so that what would stop one is seen before its tag. `npm ls
+      # --all` is asked of the widget as well, which has every other package of
+      # a page beside payday's.
       - name: and the page it ships
         run: |
-          cd payday/ts && npm ci && npm pack --pack-destination "${GITHUB_WORKSPACE}"
+          npm --prefix payday/ts ci
+          ./payday/scripts/pack-ts.sh "${GITHUB_WORKSPACE}"
+          ./payday/scripts/check-ts-pack.sh lesomnus-payday-*.tgz
           cd "${GITHUB_WORKSPACE}/widget/ts"
           npm install --save "${GITHUB_WORKSPACE}"/lesomnus-payday-*.tgz
+          npm ls --all
           cd .. && go tool pd gen --ts .
           cd ts && npm run build
 

@@ -97,7 +97,7 @@ jobs:
             exit 1
           fi
 
-      # `prepack` runs the check, the tests and the build, so what is staged is
+      # `prepack` runs the check, the tests and the build, so what is packed is
       # what those passed on. It is named here anyway: a package that skipped
       # them because a flag changed would skip them silently.
       - run: npm run check
@@ -105,6 +105,16 @@ jobs:
       - run: npm test
         working-directory: ts
 
+      # Packed by the script and not by the publish, because the manifest in the
+      # package is not the one in the repository: the script says how they differ.
+      # Then installed into an empty project, as an app would have it.
+      - run: ./scripts/pack-ts.sh "${RUNNER_TEMP}/package"
+      - run: ./scripts/check-ts-pack.sh "${RUNNER_TEMP}"/package/lesomnus-payday-*.tgz
+
+      # The tarball just checked, and not the directory, which npm would pack
+      # again from the repository's manifest. npm sends a tarball it is given as
+      # it is, and signs the provenance over its digest.
+      #
       # `--provenance` is the other half of what OIDC buys: the tarball carries
       # a signed statement of the commit and the workflow that built it, which
       # is checkable by anybody rather than trusted.
@@ -113,8 +123,7 @@ jobs:
       # token -- and answers `undefined` to all of them. What the publish then
       # says is `ENEEDAUTH`, which is true and names nothing. The reason is one
       # `npm verb oidc` line away, and only at this level.
-      - run: npm stage publish --provenance --loglevel verbose
-        working-directory: ts
+      - run: npm stage publish "${RUNNER_TEMP}"/package/lesomnus-payday-*.tgz --provenance --loglevel verbose
 
       - name: what is left to do
         run: |
